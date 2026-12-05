@@ -520,7 +520,8 @@ found).
 - As a safety net for anything the bridge silently drops, a reconciliation `GET /clip/v2/resource/grouped_light`
   and `GET /clip/v2/resource/scene` runs every 5 minutes; differences are applied to the cache and logged.
 - Reconnect with jittered backoff (1 s to 60 s). A liveness probe (`GET /resource/bridge` every 30 s) drives
-  `bridge.online` and forces a reconnect, since the bridge sends no reliable keep-alive.
+  `bridge.online` and forces a reconnect, since the bridge sends no keep-alive. In the spike the stream held
+  for an hour with only the opening `: hi` comment, and quiet gaps of about 20 minutes.
 - Reported state is the latest event's value, never a count of events: the bridge merges events to about one per
   second per group (spike B6), so a command needn't get an event of its own. A command's outcome comes from the
   PUT's response, not from waiting for an event.

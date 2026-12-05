@@ -220,8 +220,11 @@ didn't go as planned, it says so.
   - `Content-Type: text/event-stream; charset=utf-8`; headers in 8 ms; one `: hi` comment on connect.
   - A light toggle arrives as a `light` event, then a `grouped_light` event about 1 s later, in separate batches.
     Events carry a `creationtime`.
-  - The stream stayed open with no close or reset for the whole session (51 batches in the first 20 minutes). The
-    full hour ends at 19:10 UTC; if it closes early, that will be added here.
+  - **The stream held for the full hour** (58 batches, 83 events). It ended at exactly 3600 s, which is the
+    script's own limit, with no close or reset from the bridge.
+  - **The bridge sends no keep-alive.** After the opening `: hi` there was no comment or heartbeat all hour, and
+    the longest quiet gap between events was about 20 minutes. So silence can't tell a dead stream from a quiet
+    house, which confirms §6.3's 30 s liveness probe.
 - **B5b: resync ordering — not exercised.**
   - The probe opened a second stream, waited 1 s, and read the group's state.
   - In all three runs the owner's toggle landed **after** the GET (at +3 to +6 s), never inside the 1 s window.
