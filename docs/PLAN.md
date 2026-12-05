@@ -179,8 +179,11 @@ not new conventions.
   - The subscriber is registered and the snapshot taken under the state-store lock, so no change falls between
     them. The stream opens with one `snapshot` event (all resources, with its `seq`), then events with higher
     `seq`.
-  - Every event has `id: <epoch>-<seq>`. On `Last-Event-ID` with the current epoch, missed events are replayed from
-    a 1,000-event ring buffer; otherwise a fresh snapshot is sent.
+  - Every event has `id: <epoch>-<seq>`. Events are kept in a 1,000-event ring buffer. A `Last-Event-ID` is replayed
+    from the buffer only if **both** its epoch is the current one **and** its `seq` is still inside the buffer (the
+    event right after it is the oldest retained one or newer), so nothing in between has been evicted. Otherwise,
+    including a malformed ID or a `seq` ahead of the service, a fresh snapshot is sent. A partial replay is never
+    sent. A test resumes from just inside and just outside the window.
   - Each subscriber has its own sender on a virtual thread and **one** ordered queue (256 entries). A new `state`
     event removes that resource's pending `state` event, if any, and is appended at the tail; other types are only
     appended. A full queue or a subscriber stalled for 30 s is disconnected, and it gets a fresh snapshot on
@@ -755,6 +758,9 @@ Codex review of PR #3 (both accepted):
 - **Per-coordinator serialisation** (3.3): the topology read lock let two rooms' multi-call transport sequences
   (a favourite's queue, URI, seek and play) interleave on a shared coordinator. Transport commands now hold a
   per-coordinator lock for their whole sequence.
+- **Replay only within the buffer** (3.4): a `Last-Event-ID` older than the ring buffer, in the current epoch, would
+  have got a partial replay and left the client silently stale. It now gets a fresh snapshot.
+- **Changelog entry** added for this PR.
 
 ### v1 → v2 (first review)
 
