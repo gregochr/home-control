@@ -1,0 +1,36 @@
+# Copy to config.yaml (git-ignored) and fill in. Secrets come from .env, never from this file.
+# Keys (lounge, movie, radio6) are lowercase letters, digits and underscores; they appear in API paths and in
+# Companion variable names. The quoted values are the names the devices themselves use.
+
+sonos:
+  port: 8781
+  event-port: 3400
+  advertise-ip: ""             # IP the speakers call back on; blank = auto-detect
+  static-ips: []               # used when SSDP discovery finds nothing
+  volume-step: 3
+  default-coordinator: lounge
+  rooms:                       # key: Sonos room name
+    lounge: "Living Room"
+    kitchen: "Kitchen"
+  favourites:                  # alias: exact Sonos favourite name
+    radio6: "BBC Radio 6 Music"
+
+hue:
+  port: 8782
+  bridge-ip: 192.168.1.10
+  bridge-id: "001788fffeXXXXXX"
+  app-key: ${HUE_APP_KEY}
+  verify-tls: true
+  rooms:                       # key: Hue room name
+    lounge: "Living room"
+  scenes:                      # key: room key and Hue scene name
+    movie:
+      room: lounge
+      name: "Relax"
+
+deck:
+  port: 8783
+  companion-url: http://localhost:8000
+  sonos-url: http://localhost:8781
+  hue-url: http://localhost:8782
+  resync-seconds: 60

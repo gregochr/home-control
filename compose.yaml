@@ -1,0 +1,42 @@
+# All services run on the host network: Sonos discovery uses SSDP multicast, and speakers call the event
+# listener back on the host's own address. Each service reads its section of the shared config.yaml.
+# The service modules arrive in build steps 3 to 5 (docs/PLAN.md); until then only `docker compose config` works.
+
+x-service: &service
+  network_mode: host
+  restart: unless-stopped
+  env_file:
+    - path: .env
+      required: false
+  volumes:
+    - ./config.yaml:/config/config.yaml:ro
+  environment:
+    SPRING_CONFIG_IMPORT: optional:file:/config/config.yaml
+
+services:
+  hue-service:
+    <<: *service
+    image: ghcr.io/gregochr/home-control/hue-service:${TAG:-latest}
+    build:
+      context: .
+      args:
+        MODULE: hue-service
+
+  sonos-service:
+    <<: *service
+    image: ghcr.io/gregochr/home-control/sonos-service:${TAG:-latest}
+    build:
+      context: .
+      args:
+        MODULE: sonos-service
+
+  deck-adapter:
+    <<: *service
+    image: ghcr.io/gregochr/home-control/deck-adapter:${TAG:-latest}
+    build:
+      context: .
+      args:
+        MODULE: deck-adapter
+    depends_on:
+      - hue-service
+      - sonos-service
