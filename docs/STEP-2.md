@@ -602,8 +602,9 @@ Both are registered in `AutoConfiguration.imports`.
     | `superseded` | 200 with the original `status`, `intoCommandId` and the survivor's `finalStatus`, with `Preference-Applied: wait` |
     | wait timed out | 202 with `Location`, without `Preference-Applied` |
 
-    The core `await` already follows to the survivor; the response keeps the original command's own outcome from
-    the `OutcomeStore` for the `superseded` row. If core needs a small overload for that, 2c adds it.
+    The core `await` already follows to the survivor and supplies `finalStatus`; the `superseded` row's own
+    `status` and `intoCommandId` come from `OutcomeStore.find(id)`, which returns the original command's outcome.
+    No core change is needed.
   - **Retry-After and bodyless POSTs.** 429 and 503 problems carry `Retry-After` in seconds (1 for `queue-full` and
     `rate-limited`, 5 for the other 503 types). A `POST` command that takes an optional body is declared with no
     required body and no required `Content-Type`, so Companion's bodyless `POST` works (PLAN §3.1).
