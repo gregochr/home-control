@@ -124,12 +124,12 @@ class CommandQueuesTest {
     }
 
     @Test
-    void resourcesAreRegisteredOnceAndOnlyBeforeStart() {
+    void aResourceIsRegisteredOnceEvenAfterStart() {
         assertThatIllegalStateException().isThrownBy(() -> h.queues.register(lounge))
             .withMessageContaining("already registered");
         h.queues.start();
-        assertThatIllegalStateException().isThrownBy(() -> h.queues.register(QueueHarness.room("kitchen")))
-            .withMessageContaining("before the queues start");
+        assertThatIllegalStateException().isThrownBy(() -> h.queues.register(lounge))
+            .withMessageContaining("already registered");
         assertThatIllegalStateException().isThrownBy(h.queues::start).withMessageContaining("already started");
         h.queues.shutdown(Duration.ofSeconds(1));
     }

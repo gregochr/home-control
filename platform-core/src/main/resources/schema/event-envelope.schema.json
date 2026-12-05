@@ -112,14 +112,22 @@
         "commandId": {"type": "string"},
         "command": {"type": "string"},
         "status": {
-          "description": "Clients must tolerate values they do not know.",
+          "description": "One of succeeded, failed, dropped_stale, abandoned, superseded or merged. Clients must tolerate values they do not know.",
           "type": "string"
         },
         "intoCommandId": {"type": "string"},
         "noop": {"type": "boolean"},
-        "problem": {"$ref": "#/$defs/problem"}
+        "problem": {"$ref": "#/$defs/problem"},
+        "clientId": {"type": "string"},
+        "enqueuedAt": {"$ref": "#/$defs/timestamp"},
+        "startedAt": {"$ref": "#/$defs/timestamp"},
+        "finishedAt": {"$ref": "#/$defs/timestamp"}
       },
       "additionalProperties": false
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
     },
     "problem": {
       "description": "An RFC 9457 problem; extension members sit beside the standard ones.",

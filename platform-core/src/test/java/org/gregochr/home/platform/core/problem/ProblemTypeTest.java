@@ -29,6 +29,9 @@ class ProblemTypeTest {
         EXPECTED.put(ProblemType.RATE_LIMITED, "rate-limited 503");
         EXPECTED.put(ProblemType.SHUTTING_DOWN, "shutting-down 503");
         EXPECTED.put(ProblemType.SUBSCRIBER_LIMIT, "subscriber-limit 503");
+        EXPECTED.put(ProblemType.PAYLOAD_TOO_LARGE, "payload-too-large 413");
+        EXPECTED.put(ProblemType.DEVICE_ERROR, "device-error 502");
+        EXPECTED.put(ProblemType.DEVICE_TIMEOUT, "device-timeout 504");
         EXPECTED.put(ProblemType.INTERNAL, "internal 500");
     }
 
@@ -44,6 +47,13 @@ class ProblemTypeTest {
     void theTableCoversEveryType() {
         assertThat(EXPECTED.keySet()).containsExactlyInAnyOrder(ProblemType.values());
         assertThat(Arrays.stream(ProblemType.values()).map(ProblemType::slug)).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void theThreeTypesOfTheApiReviewHaveTheirUris() {
+        assertThat(ProblemType.DEVICE_ERROR.uri()).isEqualTo("urn:home-control:problem:device-error");
+        assertThat(ProblemType.DEVICE_TIMEOUT.uri()).isEqualTo("urn:home-control:problem:device-timeout");
+        assertThat(ProblemType.PAYLOAD_TOO_LARGE.uri()).isEqualTo("urn:home-control:problem:payload-too-large");
     }
 
     @Test

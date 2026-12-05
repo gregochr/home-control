@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
@@ -18,7 +19,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Every resource's command queue for one service, and the entry point for commands.
  *
- * <p>Queues are registered at startup, before {@link #start()}; no queue is ever created on demand. Enqueue
+ * <p>Queues are registered with {@link #register}, before {@link #start()} or after it (discovery adds rooms and
+ * scenes later); none is ever created by an enqueue, and none is ever removed. Enqueue
  * validates, plans and returns the command's ID, and never touches a device: workers run the commands later, one at
  * a time per resource, in order.
  */
@@ -39,6 +41,7 @@ public final class CommandQueues {
     private final Map<ResourceId, ResourceQueue> queues = new LinkedHashMap<>();
     private final OutcomeStore outcomes;
     private final LongSupplier nanoTime;
+    private final AtomicLong sequence = new AtomicLong();
     private volatile boolean accepting = true;
     private volatile boolean started;
     private final List<ResourceId> abandoned = new ArrayList<>();
@@ -72,21 +75,26 @@ public final class CommandQueues {
 
     /**
      * Registers a resource: creates its queue, seeds its state in the store so it appears in snapshots before any
-     * report, and registers its liveness checks.
+     * report, and registers its liveness checks. After {@link #start()} the queue's worker starts at once. There is
+     * no deregistration: a resource that vanishes stays registered.
      *
      * @param resource the resource
-     * @throws IllegalStateException if the queues are already started, or the resource is registered
+     * @throws IllegalStateException if the resource is registered, or shutdown has begun
      */
     public synchronized void register(ResourceId resource) {
-        if (started) {
-            throw new IllegalStateException("Resources are registered before the queues start: " + resource);
+        if (!accepting) {
+            throw new IllegalStateException("Resources are not registered during or after shutdown: " + resource);
         }
         if (queues.containsKey(resource)) {
             throw new IllegalStateException("Resource already registered: " + resource);
         }
-        ResourceQueue queue = new ResourceQueue(resource, deps, outcomes, config);
+        ResourceQueue queue = new ResourceQueue(resource, deps, outcomes, config, sequence::incrementAndGet);
+        Thread worker = started ? deps.threads().newThread(new QueueWorker(queue)) : null;
         deps.store().update(resource, state -> state);
         QueueLiveness.register(deps.liveness(), queue, deps.clock(), config);
+        if (worker != null) {
+            queue.start(worker);
+        }
         queues.put(resource, queue);
     }
 
@@ -124,6 +132,38 @@ public final class CommandQueues {
         queue.enqueue(new QueuedCommand(spec, id, resource, deps.clock().instant(),
             clientId == null ? UNKNOWN_CLIENT : clientId));
         return id;
+    }
+
+    /**
+     * Removes the queued commands of a family on one resource that were accepted before the command {@code into},
+     * and records each as superseded by it. A command accepted after {@code into} is kept, and so is the running
+     * command, which is only named in the result when it is of the family and was accepted before {@code into}.
+     * It takes that one queue's lock and no other, so a caller sweeping several resources holds two locks never.
+     *
+     * @param resource the resource whose queue is swept
+     * @param family the family to sweep
+     * @param into the superseding command, which may be queued or running anywhere, or already finished
+     * @return how many commands were removed and the running one that came before, if any
+     * @throws IllegalArgumentException if the resource is not registered or {@code into} is unknown or expired
+     */
+    public Sweep supersedeQueued(ResourceId resource, CommandFamily family, CommandId into) {
+        Objects.requireNonNull(family, "family");
+        Objects.requireNonNull(into, "into");
+        ResourceQueue queue = requireQueue(resource);
+        long intoSequence = sequenceOf(into).orElseThrow(() -> new IllegalArgumentException(
+            "Command is unknown or has expired: " + into));
+        return queue.supersedeQueued(family, into, intoSequence);
+    }
+
+    /** Finds a command's acceptance sequence: in its queue if it is queued or running, else in the outcome store. */
+    private Optional<Long> sequenceOf(CommandId id) {
+        for (ResourceQueue queue : allQueues()) {
+            Optional<Long> found = queue.sequenceOf(id);
+            if (found.isPresent()) {
+                return found;
+            }
+        }
+        return outcomes.sequenceOf(id);
     }
 
     /**
@@ -179,9 +219,9 @@ public final class CommandQueues {
 
     /**
      * Stops the queues: refuses new commands, lets the queues drain for up to {@code drain}, drops what is left
-     * (including the running command, whose late result is ignored), interrupts the workers and joins them within
-     * one shared 2 s budget, logging and abandoning any that are stuck. It returns within {@code drain} + 2 s and
-     * never throws, so the caller's clean-up still runs.
+     * (queued commands as dropped, the running command as abandoned, whose late result is ignored), interrupts the
+     * workers and joins them within one shared 2 s budget, logging and abandoning any that are stuck. It returns
+     * within {@code drain} + 2 s and never throws, so the caller's clean-up still runs.
      *
      * @param drain how long to let the queues drain
      */

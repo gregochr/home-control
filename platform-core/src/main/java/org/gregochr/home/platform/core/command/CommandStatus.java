@@ -1,5 +1,6 @@
 package org.gregochr.home.platform.core.command;
 
+import java.time.Instant;
 import java.util.Objects;
 
 /**
@@ -9,8 +10,13 @@ import java.util.Objects;
  * @param command the command's name
  * @param phase queued, running or final
  * @param outcome the final outcome, and only then
+ * @param clientId the caller, or null if not known
+ * @param enqueuedAt when the command was accepted (a merged command keeps the earlier time), or null
+ * @param startedAt when it started running; null if it has not, or never did
+ * @param finishedAt when it ended; null unless it is final
  */
-public record CommandStatus(CommandId commandId, String command, Phase phase, Outcome outcome) {
+public record CommandStatus(CommandId commandId, String command, Phase phase, Outcome outcome, String clientId,
+        Instant enqueuedAt, Instant startedAt, Instant finishedAt) {
 
     /** The stages of a command's life. */
     public enum Phase {
@@ -35,6 +41,18 @@ public record CommandStatus(CommandId commandId, String command, Phase phase, Ou
         if ((phase == Phase.FINAL) != (outcome != null)) {
             throw new IllegalArgumentException("A final status has an outcome, and no other has: " + phase);
         }
+    }
+
+    /**
+     * Describes a command without its caller and times.
+     *
+     * @param commandId the command
+     * @param command the command's name
+     * @param phase queued, running or final
+     * @param outcome the final outcome, and only then
+     */
+    public CommandStatus(CommandId commandId, String command, Phase phase, Outcome outcome) {
+        this(commandId, command, phase, outcome, null, null, null, null);
     }
 
     /**

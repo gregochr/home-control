@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.command;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -28,6 +29,7 @@ class OutcomeStoreTest {
     private static final Duration WAIT = Duration.ofSeconds(10);
 
     private final ManualScheduler scheduler = new ManualScheduler();
+    private final Map<Long, Instant> at = new HashMap<>();
     private final Map<CommandId, CommandStatus> live = new HashMap<>();
     private Function<CommandId, Optional<CommandStatus>> lookup = id -> Optional.ofNullable(live.get(id));
     private final OutcomeStore store = new OutcomeStore(scheduler.clock(), scheduler, id -> lookup.apply(id));
@@ -41,7 +43,9 @@ class OutcomeStoreTest {
     }
 
     private void record(long n, Outcome outcome) {
-        store.record(command(n), outcome);
+        Instant now = scheduler.clock().instant();
+        at.put(n, now);
+        store.record(command(n), outcome, null, now);
     }
 
     private void running(long n) {
@@ -52,8 +56,10 @@ class OutcomeStoreTest {
         live.put(id(n), new CommandStatus(id(n), "cmd" + n, CommandStatus.Phase.QUEUED, null));
     }
 
-    private static CommandStatus finalStatus(long original, long shown, Outcome outcome) {
-        return new CommandStatus(id(original), "cmd" + shown, CommandStatus.Phase.FINAL, outcome);
+    /** What a waiter or a lookup sees: the original's caller and enqueue time, the shown command's end time. */
+    private CommandStatus finalStatus(long original, long endedBy, Outcome outcome) {
+        return new CommandStatus(id(original), "cmd" + original, CommandStatus.Phase.FINAL, outcome, "c",
+            at.get(original), null, at.get(endedBy));
     }
 
     @Test
@@ -204,7 +210,7 @@ class OutcomeStoreTest {
         store.wake();
 
         assertThat(future).isCompleted();
-        assertThat(future.join()).isEqualTo(finalStatus(1, 1, new Outcome.Succeeded(false, 40)));
+        assertThat(future.join()).isEqualTo(finalStatus(1, 3, new Outcome.Succeeded(false, 40)));
         assertThat(future.join().commandId()).isEqualTo(id(1));
         assertThat(scheduler.pendingTasks()).isZero();
     }
@@ -271,6 +277,58 @@ class OutcomeStoreTest {
 
         assertThat(future.join()).isEqualTo(new CommandStatus(id(1), "cmd1", CommandStatus.Phase.QUEUED, null));
         assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void theDeadlineShowsTheRunningSurvivorsStartUnderTheOriginalsCallerAndEnqueueTime() {
+        Instant enqueued = scheduler.clock().instant();
+        Instant started = enqueued.plusSeconds(1);
+        live.put(id(2), new CommandStatus(id(2), "cmd2", CommandStatus.Phase.RUNNING, null, "other",
+            enqueued.plusMillis(5), started, null));
+        record(1, new Outcome.Merged(id(2)));
+        CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
+
+        scheduler.advance(WAIT);
+
+        assertThat(future.join()).isEqualTo(new CommandStatus(id(1), "cmd1", CommandStatus.Phase.RUNNING, null, "c",
+            enqueued, started, null));
+    }
+
+    @Test
+    void aSurvivorThatHasExpiredLeavesTheOriginalQueuedWithItsCallerAndEnqueueTime() {
+        Instant enqueued = scheduler.clock().instant();
+        record(1, new Outcome.Merged(id(2)));
+        CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
+
+        scheduler.advance(WAIT);
+
+        assertThat(future.join()).isEqualTo(new CommandStatus(id(1), "cmd1", CommandStatus.Phase.QUEUED, null, "c",
+            enqueued, null, null));
+    }
+
+    @Test
+    void anEntryKeepsTheCallerTheTimesAndTheAcceptanceSequence() {
+        Instant enqueued = scheduler.clock().instant();
+        QueuedCommand accepted = command(1).accepted(7);
+        store.record(accepted, new Outcome.Succeeded(false, null), enqueued.plusSeconds(1), enqueued.plusSeconds(2));
+
+        assertThat(store.find(id(1))).contains(new CommandStatus(id(1), "cmd1", CommandStatus.Phase.FINAL,
+            new Outcome.Succeeded(false, null), "c", enqueued, enqueued.plusSeconds(1), enqueued.plusSeconds(2)));
+        assertThat(store.sequenceOf(id(1))).contains(7L);
+        assertThat(store.sequenceOf(id(2))).isEmpty();
+    }
+
+    @Test
+    void aSequenceExpiresWithItsEntryAndSurvivesRedirection() {
+        store.record(command(1).accepted(3), new Outcome.Merged(id(2)), null, scheduler.clock().instant());
+        store.record(command(2).accepted(4), new Outcome.Superseded(id(3)), null, scheduler.clock().instant());
+
+        assertThat(store.sequenceOf(id(1))).contains(3L);
+        assertThat(store.find(id(1)).orElseThrow().outcome()).isEqualTo(new Outcome.Merged(id(3)));
+
+        scheduler.advance(OutcomeStore.TTL);
+
+        assertThat(store.sequenceOf(id(1))).isEmpty();
     }
 
     @Test

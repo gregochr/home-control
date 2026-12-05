@@ -36,11 +36,21 @@ public final class OutcomeStore {
     /** How many final outcomes are kept. */
     public static final int CAPACITY = 1000;
 
-    private record Entry(CommandId id, String command, Outcome outcome, Instant recordedAt) {
+    /** A final outcome with what the 2c listing needs: the acceptance sequence, the caller and the times. */
+    private record Entry(CommandId id, String command, Outcome outcome, Instant recordedAt, long sequence,
+            Caller caller) {
 
         CommandStatus status() {
-            return new CommandStatus(id, command, CommandStatus.Phase.FINAL, outcome);
+            return new CommandStatus(id, command, CommandStatus.Phase.FINAL, outcome, caller.clientId(),
+                caller.enqueuedAt(), caller.startedAt(), caller.finishedAt());
         }
+
+        Entry redirected(CommandId survivor) {
+            return new Entry(id, command, outcome.redirected(survivor), recordedAt, sequence, caller);
+        }
+    }
+
+    private record Caller(String clientId, Instant enqueuedAt, Instant startedAt, Instant finishedAt) {
     }
 
     private record Followed(CommandStatus first, CommandStatus last) {
@@ -52,9 +62,11 @@ public final class OutcomeStore {
          */
         CommandStatus asSeenBy(CommandId original) {
             if (last.phase() == CommandStatus.Phase.FINAL && !last.terminal()) {
-                return new CommandStatus(original, first.command(), CommandStatus.Phase.QUEUED, null);
+                return new CommandStatus(original, first.command(), CommandStatus.Phase.QUEUED, null,
+                    first.clientId(), first.enqueuedAt(), null, null);
             }
-            return new CommandStatus(original, first.command(), last.phase(), last.outcome());
+            return new CommandStatus(original, first.command(), last.phase(), last.outcome(), first.clientId(),
+                first.enqueuedAt(), last.startedAt(), last.finishedAt());
         }
     }
 
@@ -120,15 +132,19 @@ public final class OutcomeStore {
     }
 
     /**
-     * Records a command's final outcome. Waiters are not woken: call {@link #wake()} once no lock is held.
+     * Records a command's final outcome, with the acceptance sequence and the caller and times the 2c listing
+     * needs. Waiters are not woken: call {@link #wake()} once no lock is held.
      *
      * @param command the command
      * @param outcome how it ended
+     * @param startedAt when it started running, or null if it never did
+     * @param finishedAt when it ended
      */
-    public synchronized void record(QueuedCommand command, Outcome outcome) {
+    public synchronized void record(QueuedCommand command, Outcome outcome, Instant startedAt, Instant finishedAt) {
         Instant now = clock.instant();
         purge(now);
-        entries.put(command.id(), new Entry(command.id(), command.spec().name(), outcome, now));
+        entries.put(command.id(), new Entry(command.id(), command.spec().name(), outcome, now, command.sequence(),
+            new Caller(command.clientId(), command.enqueuedAt(), startedAt, finishedAt)));
         outcome.survivor().ifPresent(survivor -> {
             redirectPointers(command.id(), survivor);
             pointers.computeIfAbsent(survivor, key -> new LinkedHashSet<>()).add(command.id());
@@ -149,6 +165,16 @@ public final class OutcomeStore {
     }
 
     /**
+     * Returns the acceptance sequence of a command that has finished.
+     *
+     * @param id the command
+     * @return its sequence, or empty if it is unknown or has expired
+     */
+    public Optional<Long> sequenceOf(CommandId id) {
+        return entry(id).map(Entry::sequence);
+    }
+
+    /**
      * Re-checks every waiter. Call it after recording outcomes, with no lock held, because it completes futures.
      */
     public void wake() {
@@ -160,7 +186,8 @@ public final class OutcomeStore {
     /**
      * Waits for a command's terminal outcome. The waiter is registered before the first check, so no wake-up is
      * lost. It follows a merge or supersession to the survivor, keeping the original deadline, and completes only
-     * on {@code succeeded} (including noop), {@code failed} or {@code dropped_stale}, with the original command's ID
+     * on {@code succeeded} (including noop), {@code failed}, {@code dropped_stale} or {@code abandoned}, with the
+     * original command's ID
      * in the status. At the deadline it completes with the latest status of the command it is following. A command
      * that is unknown or has expired completes exceptionally with a {@code not-found} rejection.
      *
@@ -216,7 +243,7 @@ public final class OutcomeStore {
         for (CommandId id : earlier) {
             Entry old = entries.get(id);
             if (old != null) {
-                entries.put(id, new Entry(id, old.command(), old.outcome().redirected(survivor), old.recordedAt()));
+                entries.put(id, old.redirected(survivor));
                 pointers.computeIfAbsent(survivor, key -> new LinkedHashSet<>()).add(id);
             }
         }

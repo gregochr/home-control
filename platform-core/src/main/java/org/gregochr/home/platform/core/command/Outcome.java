@@ -101,6 +101,18 @@ public sealed interface Outcome {
     }
 
     /**
+     * The command was running when the service shut down. The device may or may not have applied it, and its late
+     * result is ignored.
+     */
+    record Abandoned() implements Outcome {
+
+        @Override
+        public CommandEventData event(CommandId id, String command) {
+            return new CommandEventData(id.toString(), command, CommandEventStatus.ABANDONED, null, null, null);
+        }
+    }
+
+    /**
      * A later command of the same family replaced the command before it ran.
      *
      * @param into the later command

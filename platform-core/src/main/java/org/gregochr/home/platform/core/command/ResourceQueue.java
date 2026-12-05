@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.slf4j.Logger;
@@ -29,6 +30,7 @@ final class ResourceQueue {
     private final OutcomeStore outcomes;
     private final QueueConfig config;
     private final DesiredTracker tracker;
+    private final LongSupplier sequence;
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition work = lock.newCondition();
     private final Condition idle = lock.newCondition();
@@ -37,11 +39,13 @@ final class ResourceQueue {
     private volatile boolean closed;
     private volatile Thread worker;
 
-    ResourceQueue(ResourceId id, QueueDependencies deps, OutcomeStore outcomes, QueueConfig config) {
+    ResourceQueue(ResourceId id, QueueDependencies deps, OutcomeStore outcomes, QueueConfig config,
+            LongSupplier sequence) {
         this.id = id;
         this.deps = deps;
         this.outcomes = outcomes;
         this.config = config;
+        this.sequence = sequence;
         this.tracker = new DesiredTracker(deps.projection(), deps.scheduler(), config.settleTimeout(),
             this::settleExpired);
     }
@@ -53,7 +57,8 @@ final class ResourceQueue {
     /**
      * Plans and commits a command. Everything that can fail (the planner, the spec hooks, the invariants of a
      * merged spec, the outcome events) runs before anything is changed, so a rejection or a failing hook leaves
-     * the queue exactly as it was.
+     * the queue exactly as it was. The command's acceptance sequence is taken here, under the lock, in the same
+     * critical section that inserts it.
      */
     void enqueue(QueuedCommand command) {
         lock.lock();
@@ -61,9 +66,9 @@ final class ResourceQueue {
             if (closed) {
                 throw Problems.shuttingDown();
             }
-            PlanResult.Plan plan = planned(command);
+            PlanResult.Plan plan = planned(command.accepted(sequence.getAsLong()));
             queued = new ArrayList<>(plan.queue());
-            plan.settled().forEach(this::settle);
+            plan.settled().forEach(settled -> settle(settled.command(), settled.outcome()));
             publish(reported());
             work.signal();
             signalIdle();
@@ -77,9 +82,8 @@ final class ResourceQueue {
         if (!(QueuePlanner.plan(queued, command) instanceof PlanResult.Plan plan)) {
             throw Problems.queueFull(id);
         }
-        for (Settled settled : plan.settled()) {
-            settled.outcome().event(settled.command().id(), settled.command().spec().name());
-        }
+        plan.settled().forEach(settled ->
+            settled.outcome().event(settled.command().id(), settled.command().spec().name()));
         return plan;
     }
 
@@ -97,9 +101,7 @@ final class ResourceQueue {
             }
             return taken.handled();
         }
-        ExecutionContext context = new ExecutionContext(started.before(), started.target(), id,
-            deps.clock(), started.startedAt().plus(config.maxRun()));
-        Outcome.Executed result = GuardedExecution.run(deps.executor(), started.command(), context);
+        Outcome.Executed result = started.execute(deps, config);
         if (!closed) {
             // An executor that left its interrupt flag set must not fail the next command; only shutdown interrupts.
             Thread.interrupted();
@@ -130,7 +132,10 @@ final class ResourceQueue {
         }
     }
 
-    /** Stops taking heads and drops everything queued or running; the running command's late result is ignored. */
+    /**
+     * Stops taking heads, drops everything queued and abandons the running command: it may have been applied. Its
+     * late result is ignored.
+     */
     void abort() {
         lock.lock();
         closed = true;
@@ -138,7 +143,7 @@ final class ResourceQueue {
             queued.forEach(this::dropped);
             queued = new ArrayList<>();
             if (running != null) {
-                dropped(running.command());
+                settle(running.command(), Outcomes.abandoned(), running.startedAt());
                 running = null;
             }
             publish(reported());
@@ -236,12 +241,12 @@ final class ResourceQueue {
         lock.lock();
         try {
             if (running != null && running.command().id().equals(commandId)) {
-                return Optional.of(running.command().status(true));
+                return Optional.of(running.status());
             }
             return queued.stream()
                 .filter(command -> command.id().equals(commandId))
                 .findFirst()
-                .map(command -> command.status(false));
+                .map(QueuedCommand::queuedStatus);
         } finally {
             lock.unlock();
         }
@@ -269,7 +274,7 @@ final class ResourceQueue {
     private Taken begin(QueuedCommand head, Instant now, Object reported) {
         try {
             if (head.staleAt(now)) {
-                settle(head, new Outcome.DroppedStale());
+                settle(head, Outcomes.droppedStale());
                 return Taken.DROPPED;
             }
             running = RunningCommand.freeze(head, now, reported, tracker);
@@ -277,7 +282,7 @@ final class ResourceQueue {
         } catch (RuntimeException e) {
             LOG.error("Command {} could not be started", head.id(), e);
             running = null;
-            settle(head, new Outcome.Failed(Problems.internal()));
+            settle(head, Outcomes.failedInternally());
             return Taken.DROPPED;
         }
     }
@@ -292,7 +297,7 @@ final class ResourceQueue {
             }
             running = null;
             try {
-                settle(finished.command(), result);
+                settle(finished.command(), result, finished.startedAt());
                 settleResult(finished, result);
             } finally {
                 publish(reported());
@@ -327,16 +332,69 @@ final class ResourceQueue {
     }
 
     private void dropped(QueuedCommand command) {
-        settle(command, new Outcome.DroppedStale());
+        settle(command, Outcomes.droppedStale());
     }
 
-    private void settle(Settled settled) {
-        settle(settled.command(), settled.outcome());
-    }
-
+    /** Records an outcome for a command that never started. */
     private void settle(QueuedCommand command, Outcome outcome) {
-        outcomes.record(command, outcome);
-        deps.store().publishCommand(id, outcome.event(command.id(), command.spec().name()));
+        settle(command, outcome, null);
+    }
+
+    /** Records the outcome and emits the {@code command} event, both carrying the caller and the same times. */
+    private void settle(QueuedCommand command, Outcome outcome, Instant startedAt) {
+        Instant finishedAt = deps.clock().instant();
+        outcomes.record(command, outcome, startedAt, finishedAt);
+        deps.store().publishCommand(id, outcome.event(command.id(), command.spec().name())
+            .withCaller(command.clientId(), command.enqueuedAt(), startedAt, finishedAt));
+    }
+
+    /**
+     * Removes the queued commands of a family that were accepted before {@code into}, and says whether the running
+     * command is one of them. The running command is never touched.
+     */
+    Sweep supersedeQueued(CommandFamily family, CommandId into, long intoSequence) {
+        lock.lock();
+        try {
+            List<QueuedCommand> kept = new ArrayList<>();
+            List<QueuedCommand> removed = new ArrayList<>();
+            for (QueuedCommand command : queued) {
+                (acceptedBefore(command, family, intoSequence) ? removed : kept).add(command);
+            }
+            Optional<CommandId> before = Optional.ofNullable(running)
+                .map(RunningCommand::command)
+                .filter(current -> acceptedBefore(current, family, intoSequence))
+                .map(QueuedCommand::id);
+            if (!removed.isEmpty()) {
+                removed.forEach(command -> settle(command, Outcomes.superseded(into)));
+                queued = kept;
+                publish(reported());
+                signalIdle();
+            }
+            return new Sweep(removed.size(), before);
+        } finally {
+            lock.unlock();
+            outcomes.wake();
+        }
+    }
+
+    private static boolean acceptedBefore(QueuedCommand command, CommandFamily family, long intoSequence) {
+        return command.sequence() < intoSequence && command.spec().family().filter(family::equals).isPresent();
+    }
+
+    /** Finds the acceptance sequence of a command that is queued or running here. */
+    Optional<Long> sequenceOf(CommandId commandId) {
+        lock.lock();
+        try {
+            if (running != null && running.command().id().equals(commandId)) {
+                return Optional.of(running.command().sequence());
+            }
+            return queued.stream()
+                .filter(command -> command.id().equals(commandId))
+                .findFirst()
+                .map(QueuedCommand::sequence);
+        } finally {
+            lock.unlock();
+        }
     }
 
     /** The reported value is only ever changed under this lock, so it is stable while the lock is held. */

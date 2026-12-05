@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
@@ -21,7 +22,7 @@ class LockOrderStressTest {
     private static final Duration LIMIT = Duration.ofSeconds(60);
     private static final int ROUNDS = 3000;
 
-    private final QueueHarness h = new QueueHarness("lounge");
+    private final QueueHarness h = new QueueHarness("lounge", "kitchen");
 
     @Test
     void enqueueReportAndSettleTimeoutsTogetherNeitherDeadlockNorLoseCommands() {
@@ -50,15 +51,35 @@ class LockOrderStressTest {
             }
         });
 
-        CompletableFuture.allOf(enqueuer, reporter, timeouts).orTimeout(LIMIT.toSeconds(),
-            java.util.concurrent.TimeUnit.SECONDS).join();
+        CompletableFuture<Void> sweeper = CompletableFuture.runAsync(this::sweepAcrossQueues);
+
+        CompletableFuture.allOf(enqueuer, reporter, timeouts, sweeper).orTimeout(LIMIT.toSeconds(),
+            TimeUnit.SECONDS).join();
 
         await().atMost(LIMIT).untilAsserted(() -> {
             ResourceState state = h.state("lounge");
             assertThat(state.pendingCommandId()).isNull();
+            assertThat(h.state("kitchen").pendingCommandId()).isNull();
             assertThat(h.queues.status(last.get()).orElseThrow().phase()).isEqualTo(CommandStatus.Phase.FINAL);
         });
         assertThat(h.scheduler.failures()).isEmpty();
         h.queues.shutdown(Duration.ofSeconds(2));
+    }
+
+    /**
+     * Sweeps each room on behalf of a command on the other one, as all-off does, while both queues are being
+     * enqueued to, reported to and run: one queue lock at a time, so no lock order to get wrong.
+     */
+    private void sweepAcrossQueues() {
+        CommandFamily lighting = CommandFamily.of(TestSpecs.LIGHTING);
+        for (int i = 0; i < ROUNDS / 3; i++) {
+            try {
+                CommandId into = h.enqueue("kitchen", i % 2 == 0 ? TestSpecs.off() : TestSpecs.on());
+                h.queues.supersedeQueued(QueueHarness.room("lounge"), lighting, into);
+                h.queues.supersedeQueued(QueueHarness.room("kitchen"), lighting, into);
+            } catch (CommandRejectedException full) {
+                assertThat(full.problem().status()).isEqualTo(429);
+            }
+        }
     }
 }

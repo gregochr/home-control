@@ -82,7 +82,7 @@ class ShutdownTest {
     }
 
     @Test
-    void whatIsStillQueuedAtTheDrainDeadlineIsDroppedAndSoIsTheRunningCommand() throws InterruptedException {
+    void whatIsStillQueuedAtTheDrainDeadlineIsDroppedAndTheRunningCommandIsAbandoned() throws InterruptedException {
         h.behaviour = (command, context) -> {
             started.countDown();
             new CountDownLatch(1).await();
@@ -97,13 +97,14 @@ class ShutdownTest {
         long millis = elapsedMillis(() -> h.queues.shutdown(Duration.ofMillis(300)));
 
         assertThat(millis).isGreaterThanOrEqualTo(300).isLessThan(300 + 2000);
-        for (CommandId id : List.of(running, queued, other)) {
+        for (CommandId id : List.of(queued, other)) {
             assertThat(h.outcome(id)).isEqualTo(new Outcome.DroppedStale());
         }
+        assertThat(h.outcome(running)).isEqualTo(new Outcome.Abandoned());
         assertThat(h.state("lounge").pendingCommandId()).isNull();
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(h.queues.queueFor(QueueHarness.room("lounge"))
             .orElseThrow().workerThread().isAlive()).isFalse());
-        assertThat(h.outcome(running)).isEqualTo(new Outcome.DroppedStale());
+        assertThat(h.outcome(running)).isEqualTo(new Outcome.Abandoned());
         assertThat(h.seen).hasSize(1);
     }
 
@@ -117,7 +118,7 @@ class ShutdownTest {
         long millis = elapsedMillis(() -> h.queues.shutdown(Duration.ofMillis(200)));
 
         assertThat(millis).isLessThan(200 + 2000 + 750).isGreaterThanOrEqualTo(2000);
-        assertThat(h.outcome(id)).isEqualTo(new Outcome.DroppedStale());
+        assertThat(h.outcome(id)).isEqualTo(new Outcome.Abandoned());
         assertThat(h.queues.abandonedWorkers()).contains(QueueHarness.room("lounge"));
         assertThat(logs.list).anySatisfy(event -> {
             assertThat(event.getLevel()).isEqualTo(Level.WARN);
@@ -127,7 +128,7 @@ class ShutdownTest {
         release.set(true);
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(h.queues.queueFor(QueueHarness.room("lounge"))
             .orElseThrow().workerThread().isAlive()).isFalse());
-        assertThat(h.outcome(id)).isEqualTo(new Outcome.DroppedStale());
+        assertThat(h.outcome(id)).isEqualTo(new Outcome.Abandoned());
         assertThat(h.state("lounge").desired()).isNull();
     }
 
@@ -162,7 +163,7 @@ class ShutdownTest {
     }
 
     @Test
-    void aHeadAlreadyTakenWhenTheQueueIsAbortedRunsButIsRecordedDroppedAndItsResultIsIgnored() {
+    void aHeadAlreadyTakenWhenTheQueueIsAbortedRunsButIsRecordedAbandonedAndItsResultIsIgnored() {
         h.behaviour = (command, context) -> {
             h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().abort();
             return new Outcome.Succeeded(false, 5);
@@ -172,7 +173,7 @@ class ShutdownTest {
         h.runNext("lounge");
 
         assertThat(h.seen).hasSize(1);
-        assertThat(h.outcome(id)).isEqualTo(new Outcome.DroppedStale());
+        assertThat(h.outcome(id)).isEqualTo(new Outcome.Abandoned());
         assertThat(h.state("lounge").desired()).isNull();
         assertThat(h.scheduler.pendingTasks()).isZero();
     }
@@ -190,7 +191,7 @@ class ShutdownTest {
                 assertThat(status.outcome()).isEqualTo(new Outcome.DroppedStale());
             } else {
                 assertThat(round.seen).hasSize(1);
-                assertThat(status.outcome()).isIn(new Outcome.DroppedStale(), new Outcome.Succeeded(false, null));
+                assertThat(status.outcome()).isIn(new Outcome.Abandoned(), new Outcome.Succeeded(false, null));
             }
             assertThat(round.state("lounge").pendingCommandId()).isNull();
         }

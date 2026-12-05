@@ -92,7 +92,7 @@ class ResilienceTest {
 
         h.queues.shutdown(Duration.ofMillis(100));
 
-        assertThat(h.outcome(kitchen)).isEqualTo(new Outcome.DroppedStale());
+        assertThat(h.outcome(kitchen)).isEqualTo(new Outcome.Abandoned());
         assertThat(h.queues.queueFor(QueueHarness.room("kitchen")).orElseThrow().workerThread().isAlive()).isFalse();
         assertThat(h.queues.queueFor(QueueHarness.room("kitchen")).orElseThrow().isClosed()).isTrue();
         assertThat(logs.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
