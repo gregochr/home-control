@@ -62,7 +62,11 @@ public final class LivenessRegistry {
         LivenessReport report = new LivenessReport(results);
         if (lastHealthy.getAndSet(report.healthy()) != report.healthy()) {
             for (LivenessListener listener : listeners) {
-                listener.livenessChanged(report);
+                try {
+                    listener.livenessChanged(report);
+                } catch (RuntimeException e) {
+                    LOG.warn("A liveness listener threw", e);
+                }
             }
         }
         return report;

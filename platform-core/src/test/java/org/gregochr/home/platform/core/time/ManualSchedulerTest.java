@@ -110,4 +110,19 @@ class ManualSchedulerTest {
         scheduler.advance(Duration.ofSeconds(5));
         assertThat(log).isEmpty();
     }
+
+    @Test
+    void aThrowingTaskDoesNotStopItsLaterRunsOrOtherTasks() {
+        scheduler.scheduleAtFixedRate(() -> {
+            log.add("tick");
+            if (log.size() == 1) {
+                throw new IllegalStateException("first run fails");
+            }
+        }, Duration.ofSeconds(1), Duration.ofSeconds(1));
+        scheduler.schedule(() -> log.add("other"), Duration.ofMillis(1500));
+        scheduler.advance(Duration.ofSeconds(3));
+        assertThat(log).containsExactly("tick", "other", "tick", "tick");
+        assertThat(scheduler.failures()).singleElement().isInstanceOf(IllegalStateException.class);
+        assertThat(scheduler.clock().instant()).isEqualTo(ManualClock.DEFAULT_START.plusSeconds(3));
+    }
 }

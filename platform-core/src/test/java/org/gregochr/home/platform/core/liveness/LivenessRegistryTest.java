@@ -120,4 +120,16 @@ class LivenessRegistryTest {
         assertThatNullPointerException().isThrownBy(() -> registry.register("a", null)).withMessage("check");
         assertThatNullPointerException().isThrownBy(() -> registry.addListener(null)).withMessage("listener");
     }
+
+    @Test
+    void aListenerThatThrowsDoesNotStopTheOthersOrTheEvaluation() {
+        registry.register("worker", () -> Liveness.failing("stuck"));
+        registry.addListener(report -> {
+            throw new IllegalStateException("listener bug");
+        });
+        registry.addListener(notified::add);
+        LivenessReport report = registry.evaluate();
+        assertThat(notified).containsExactly(report);
+        assertThat(report.healthy()).isFalse();
+    }
 }

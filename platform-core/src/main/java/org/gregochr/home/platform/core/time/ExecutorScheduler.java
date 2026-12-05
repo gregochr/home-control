@@ -6,8 +6,19 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
-/** The production {@link Scheduler}, a thin wrapper over a {@link ScheduledExecutorService}. */
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * The production {@link Scheduler}, a thin wrapper over a {@link ScheduledExecutorService}.
+ *
+ * <p>Every task is wrapped so that a {@link Throwable} is logged at ERROR and swallowed. Without that,
+ * {@code scheduleAtFixedRate} silently cancels all later runs of a task that throws once, which would stop the
+ * watchdog for good.
+ */
 public final class ExecutorScheduler implements Scheduler {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ExecutorScheduler.class);
 
     private final ScheduledExecutorService executor;
 
@@ -22,14 +33,25 @@ public final class ExecutorScheduler implements Scheduler {
 
     @Override
     public ScheduledHandle schedule(Runnable task, Duration delay) {
-        ScheduledFuture<?> future = executor.schedule(task, delay.toNanos(), TimeUnit.NANOSECONDS);
+        ScheduledFuture<?> future = executor.schedule(guarded(task), delay.toNanos(), TimeUnit.NANOSECONDS);
         return () -> future.cancel(false);
     }
 
     @Override
     public ScheduledHandle scheduleAtFixedRate(Runnable task, Duration initialDelay, Duration period) {
-        ScheduledFuture<?> future = executor.scheduleAtFixedRate(task, initialDelay.toNanos(), period.toNanos(),
-            TimeUnit.NANOSECONDS);
+        ScheduledFuture<?> future = executor.scheduleAtFixedRate(guarded(task), initialDelay.toNanos(),
+            period.toNanos(), TimeUnit.NANOSECONDS);
         return () -> future.cancel(false);
+    }
+
+    private static Runnable guarded(Runnable task) {
+        Objects.requireNonNull(task, "task");
+        return () -> {
+            try {
+                task.run();
+            } catch (Throwable t) {
+                LOG.error("Scheduled task {} failed", task, t);
+            }
+        };
     }
 }

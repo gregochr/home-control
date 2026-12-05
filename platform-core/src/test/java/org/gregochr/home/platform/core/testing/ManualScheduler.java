@@ -3,7 +3,9 @@ package org.gregochr.home.platform.core.testing;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.List;
 import java.util.PriorityQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
@@ -19,6 +21,7 @@ public final class ManualScheduler implements Scheduler {
     private final ManualClock clock;
     private final PriorityQueue<Task> tasks = new PriorityQueue<>(
         Comparator.comparing((Task task) -> task.due).thenComparingLong(task -> task.order));
+    private final List<Throwable> failures = new CopyOnWriteArrayList<>();
     private long nextOrder;
 
     /** Creates a scheduler with a clock at {@link ManualClock#DEFAULT_START}. */
@@ -62,6 +65,16 @@ public final class ManualScheduler implements Scheduler {
     }
 
     /**
+     * Returns what tasks have thrown. Like {@code ExecutorScheduler}, {@code advance} swallows a throwing task, so
+     * later runs and other tasks are not affected; tests can look at the failures here.
+     *
+     * @return the throwables, oldest first
+     */
+    public List<Throwable> failures() {
+        return List.copyOf(failures);
+    }
+
+    /**
      * Returns how many tasks are waiting to run.
      *
      * @return the number of tasks not cancelled and not finished
@@ -79,7 +92,11 @@ public final class ManualScheduler implements Scheduler {
         Instant target = clock.instant().plus(amount);
         Runnable next = takeDue(target);
         while (next != null) {
-            next.run();
+            try {
+                next.run();
+            } catch (Throwable t) {
+                failures.add(t);
+            }
             next = takeDue(target);
         }
         clock.advance(Duration.between(clock.instant(), target));
