@@ -96,8 +96,8 @@ not new conventions.
 ### 3.2 Commands and outcomes
 
 - A command returns **202** with `{"commandId":"…","status":"queued"}` and `Location: /v1/commands/{id}`.
-- Outcomes: `succeeded`, `failed` (with a problem), `dropped_stale`, `superseded` (a later command for the same
-  resource replaced it before it ran), `merged` (folded into another, e.g. volume steps). `superseded` and `merged`
+- Outcomes: `succeeded`, `failed` (with a problem), `dropped_stale`, `superseded` (a later command of the same
+  family for the same resource replaced it before it ran; see 3.3), `merged` (folded into another, e.g. volume steps). `superseded` and `merged`
   carry `intoCommandId`. A toggle pair that cancels out records both as `succeeded` with `"noop":true`. Outcomes
   are kept in a TTL ring buffer (10 minutes, 1,000 entries), served at `GET /v1/commands/{id}`, and emitted as
   `command` events. Clients must tolerate outcome values they don't know.
@@ -126,10 +126,26 @@ not new conventions.
   | Class | Commands | Rule |
   |---|---|---|
   | Relative | transport (play, pause, next, previous), volume up/down, favourite, stream | `dropped_stale` if not started within 5 s, so a recovered speaker doesn't replay a burst |
-  | Desired state | on, off, light, scene recall, set volume, group, ungroup, all-off | never stale; `superseded` by a later one for the same resource |
+  | Desired state | on, off, light, scene recall, set volume, group, ungroup, all-off | never stale; `superseded` only by a later command of the **same family** for the same resource |
   | Read at run time | toggle, `playpause`, `group/toggle` | reads `desired`, else `reported`, when it starts |
 
-  When a command fails, `desired` is recomputed from the commands still queued (or cleared if none are).
+- **Supersession is per family, not per resource.** A family is the part of a resource's state that commands
+  replace wholesale:
+
+  | Family | Commands | Resource |
+  |---|---|---|
+  | Sonos `volume` | set volume | `rooms/{room}` |
+  | Sonos `grouping` | group, ungroup, `group/toggle` | `rooms/{room}` |
+  | Hue `lighting` | on, off, toggle, light, scene recall | the room or zone |
+  | Hue `all-off` | all-off | `bridge/home` |
+
+  A queued command is superseded only by a later command of the same family on the same resource. Commands of
+  different families never supersede each other and keep their queue order: a queued `group` followed by a set
+  volume both run, group first. Relative commands have no family and are never superseded (they can only be
+  `merged`, as volume steps, or `dropped_stale`). `desired` is likewise held per family, so a pending volume never
+  hides a pending group change.
+- When a command fails, `desired` for its family is recomputed from that family's commands still queued (or
+  cleared if none are).
 - **Volume cap:** every Sonos volume command clamps to `sonos.max-volume` (default 60, optional per room). A clamped
   command still succeeds and the clamp is logged, so a bug, retry or replay can never take a bedroom to 100.
 - **Timeouts** on every device call: connect 2 s, request 5 s (configurable). A timeout fails that command and marks
@@ -469,9 +485,16 @@ unresolved name (logged, 404 on use), not a guess.
   failure signal a deck user sees.
 - A 404 from Companion is logged once per variable ("create it in Companion"). Companion down is logged once until
   it returns.
-- Pushes `deck_sync_ts` (Unix seconds) on every resync. Buttons use an expression feedback that greys out when it's
-  over 90 s old (the exact Companion 5.1 time variable is checked in step 6). On graceful shutdown, pushes
-  `*_online=0`.
+- **Freshness is tracked per service, not per push.** Resending the cache proves only that the adapter is alive, not
+  that its view is current, so the adapter keeps two kinds of timestamp (Unix seconds):
+  - `sonos_sync_ts` and `hue_sync_ts` advance only while that service's stream is **fresh**: connected, its
+    snapshot or replay fully applied since the last (re)connect, and an event or heartbeat received within the last
+    30 s (the services send a heartbeat every 15 s, 3.4). While a stream is disconnected or still catching up, its
+    timestamp stops advancing, even though the cache resync keeps running.
+  - `deck_sync_ts` is the adapter's own heartbeat, pushed on every resync whatever the streams' state.
+- A service's buttons use an expression feedback that greys out when that service's `*_sync_ts` is over 90 s old
+  (the exact Companion 5.1 time variable is checked in step 1c). If `deck_sync_ts` is stale too, the adapter
+  itself is down. On graceful shutdown, the adapter pushes `*_online=0`.
 - `--print-variables` prints the exact variable list for the configured `deck.variables`. The list is committed to
   `companion/` with the exported config.
 - Variables (keys from config):
@@ -485,12 +508,15 @@ unresolved name (logged, 404 on use), not a guess.
 | `hue_room_<room>_on`, `hue_zone_<zone>_on` | `1` / `0` |
 | `hue_scene_<scene>_active` | `1` / `0` |
 | `hue_online` | `1` / `0`, from `bridge/home` |
-| `deck_sync_ts`, `deck_last_error` | Unix seconds; short text or empty |
+| `sonos_sync_ts`, `hue_sync_ts` | Unix seconds, advanced only while that service's stream is fresh |
+| `deck_sync_ts`, `deck_last_error` | Unix seconds (adapter heartbeat); short text or empty |
 
 - Companion layout for the Mini: a home page (Sonos play/pause, Hue room toggle, movie scene, all-off, page keys)
   and one page per service. Designed in step 6 with the owner.
 - Companion buttons call the services directly, so they keep working while the adapter is down; only feedback goes
   stale, and `deck_sync_ts` shows that.
+- deck-adapter health reports each stream's freshness (connected, caught up, last event age) alongside Companion
+  status (3.6).
 
 ## 8. Testing
 
@@ -580,7 +606,8 @@ unresolved name (logged, 404 on use), not a guess.
   host systemd timer runs every 5 minutes and checks three things:
   - each service's liveness;
   - that each RestartCount rose by fewer than 3 in the last hour;
-  - that `deck_sync_ts` is under 5 minutes old.
+  - that `deck_sync_ts`, `sonos_sync_ts` and `hue_sync_ts` are each under 5 minutes old, read back from
+    Companion's variables, so a dead stream alerts even while the adapter keeps resending its cache.
 
   Only if all pass does it ping a [healthchecks.io](https://healthchecks.io) check (one check, 5-minute period,
   10-minute grace; its ping URL is a secret file on the host, like the Hue key), which alerts the owner privately
@@ -629,7 +656,7 @@ unresolved name (logged, 404 on use), not a guess.
    - SUBSCRIBE from a `network_mode: host` container and receive a NOTIFY on :3400 through ufw;
    - SSDP from the fixed source port through ufw;
    - POST a Companion custom variable, with and without the admin password set; find Companion 5.1's time
-     variable for the `deck_sync_ts` feedback;
+     variable for the `*_sync_ts` feedbacks, and check the timer can read a custom variable back over HTTP;
    - answer open question 7.
 2. `platform-core` and `platform-spring-boot-starter`: envelope, queues, outcomes, state store, events endpoint,
    problems, the Origin filter and client-id logging, health and the watchdog, the OpenAPI drift test, `openapi-diff`
@@ -701,6 +728,12 @@ Changed:
   by itself; auto-merge is narrowed anyway.
 
 Rejected: none.
+
+Codex review of PR #3 (both accepted):
+- **Supersession by family** (3.3): superseding per resource would let a set volume silently discard a queued
+  group change.
+- **Per-service stream freshness** (7, 9): resending the cache kept `deck_sync_ts` fresh while a service's stream
+  was dead, so neither the buttons nor the alert timer would notice.
 
 ### v1 → v2 (first review)
 
