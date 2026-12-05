@@ -814,7 +814,7 @@ Each step is planned here, implemented by Sonnet, and lands as its own PR with e
 
    **What this changes, for the step 3 and step 4 plans:**
    - **Discovery, not configuration.** Rooms, zones, scenes and favourites are discovered from the devices. Their
-     keys are derived from device names (lowercase, non-alphanumerics to `_`, for example `main_bedroom`), with
+     keys are derived from device names (lowercase, non-alphanumerics to `_`, for example `guest_room`), with
      optional config overrides that pin a key or rename one. §4's maps become those overrides.
    - **Renames.** A key derived from a name changes if the room is renamed in the Sonos or Hue app, which breaks the
      permanence §3.1 asks for. So the service logs the change, and a pinned override keeps a key stable. A future
