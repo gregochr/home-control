@@ -97,7 +97,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          pip install diff-cover==12.0.0
+          pip install --only-binary :all: diff-cover==12.0.0
           git fetch --no-tags origin "$BASE_REF"
           mapfile -t reports < <(ls ./*/target/site/jacoco/jacoco.xml)
           mapfile -t roots < <(ls -d ./*/src/main/java)
@@ -170,7 +170,7 @@ jobs:
       - name: yamllint
         if: env.DOCS_ONLY != 'true'
         run: |
-          pip install yamllint==1.38.0
+          pip install --only-binary :all: yamllint==1.38.0
           yamllint --strict .
 
       - name: ShellCheck
