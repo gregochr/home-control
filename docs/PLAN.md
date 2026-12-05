@@ -111,6 +111,9 @@ not new conventions.
   carry `intoCommandId`. A toggle pair that cancels out records both as `succeeded` with `"noop":true`. Outcomes
   are kept in a TTL ring buffer (10 minutes, 1,000 entries), served at `GET /v1/commands/{id}`, and emitted as
   `command` events. Clients must tolerate outcome values they don't know.
+- Every outcome records the caller's `X-Client-Id` (3.5) and its enqueue, start and finish times.
+  `GET /v1/commands?resource=&client=&limit=` lists the buffer newest first, for the admin screens' command log
+  (step 8) and for debugging; it is never a source of state.
 - `Prefer: wait=N` (RFC 7240, N ≤ 10 s) waits for the **final** outcome, following `intoCommandId`: `succeeded`
   returns 200 with `Preference-Applied: wait`, `failed` returns its problem, `dropped_stale` returns 409 `stale`. If
   N passes first, it returns the normal 202 without `Preference-Applied`. CineLight and liminal use it; Companion
@@ -393,15 +396,17 @@ deck:
 | `POST /v1/rooms/{room}/group` `{"to":"<room>"}` | Join the *coordinator* of `to`'s group; `to` defaults to `default-coordinator`; synchronous 409 for self-join |
 | `POST /v1/rooms/{room}/ungroup` | Leave the group (see 5.4) |
 | `POST /v1/rooms/{room}/group/toggle` | Join the default coordinator's group, or leave if already in it |
-| `POST /v1/rooms/{room}/favourites/{alias}` | Play a favourite (see 5.5) |
-| `POST /v1/rooms/{room}/stream` `{"url":"…","title":"…"}` | Play an http(s) stream URL (for liminal; see 5.6); 400 otherwise |
+| `POST /v1/rooms/{room}/favourites/{alias}` `{"members"?,"volume"?}` | Play a favourite (see 5.5); `members` and `volume` as for `stream` |
+| `POST /v1/rooms/{room}/stream` `{"url":"…","title":"…","members"?,"volume"?}` | Play an http(s) stream URL (for liminal; see 5.6); 400 otherwise. `members` and `volume`: see 5.4a |
+| `PUT /v1/rooms/{room}/group-volume` `{"value":0-100}` | Set the volume of the room's whole group (`GroupRenderingControl`), capped at `max-volume`; members scale proportionally, as in the Sonos app |
 | `GET /v1/rooms/{room}` | One room's state |
+| `GET /v1/catalogue` | Every discovered room (key, name, model, coordinator) and favourite (key, name, type such as radio, playlist, Apple Music station or artist Essentials, and whether it is playable); for liminal's settings, the admin screens and the deck |
 
-Not in v1, noted for later: mute, group volume (`GroupRenderingControl`), seek.
+Not in v1, noted for later: mute, seek. Group volume moved into v1 for liminal (2026-12-05, 5.4a).
 
 Room `reported` state: `online`, `apiDisabled`, `coordinator` (room key), `members`, `playback`
 (`PLAYING`/`PAUSED`/`STOPPED`/`TRANSITIONING`/`NO_MEDIA`, mapped from Sonos's `PAUSED_PLAYBACK` and
-`NO_MEDIA_PRESENT`), `volume`, `muted`, `track` (`title`, `artist`, `album`; for radio, parsed from
+`NO_MEDIA_PRESENT`), `volume`, `groupVolume` (on the coordinator), `muted`, `track` (`title`, `artist`, `album`; for radio, parsed from
 `r:streamContent`), `source` (`queue`, `radio`, `stream`, `tv`, `linein`, `airplay`, `favourite:<alias>` when known).
 A member's playback and track come from its coordinator.
 
@@ -435,7 +440,24 @@ A member's playback and track come from its coordinator.
   playback to another member: the old group keeps playing and the leaver goes quiet. Documented in `docs/API.md`.
 - After every group change, topology is re-read rather than predicted.
 
-### 5.5 Favourites
+### 5.4a Playing on a set of rooms (for liminal)
+
+liminal plays one stream on several bedrooms' speakers as one group, and must set the volume **before** audio
+starts (today it plays briefly at the previous volume, then drops). So `stream` and `favourites` take two optional
+fields, and the whole sequence is **one command**, queued on the room (the coordinator) and run under the household
+topology write lock (3.3):
+
+- `members` (room keys): the group becomes exactly this room plus `members`. Rooms not listed leave it, and listed
+  rooms leave their old groups. `[]` means "this room alone". Absent means "keep the current grouping", so the
+  stream plays into whatever group the room is already in (documented in `docs/API.md`; liminal always sends it).
+- `volume` (0–100, capped at `max-volume`): applied with `SetGroupVolume` after the topology change and before
+  `SetAVTransportURI` and `Play`.
+- Order: leave or join (5.4), re-read topology, set volume, set URI, play. A failure at any step fails the command
+  with the step named; nothing is rolled back, and the outcome's problem says how far it got. A self-join or an
+  unknown member is rejected at enqueue.
+- The outcome and the room's reported state carry the resulting `coordinator` and `members`, so the client needs
+  no extra read.
+
 
 - Each favourite play browses `ContentDirectory FV:2` on the coordinator and matches by name. Commands are
   asynchronous, so the extra 100–300 ms is invisible, and there is no cache or ContentDirectory subscription to
@@ -516,12 +538,15 @@ Sonos retires UPnP for the port-1443 API, a second implementation replaces it wi
 | `PUT /v1/rooms/{room}/light`, `/v1/zones/{zone}/light` `{"on","brightness","mirek","transitionMs"}` | Any of these together, in one bridge call |
 | `POST /v1/scenes/{scene}/recall` `{"transitionMs","brightness","mode":"active|static"}` | Recall, queued on the scene's group; body optional; `static` stops a dynamic scene animating |
 | `POST /v1/all-off` `{"transitionMs"}` | Everything off via the `bridge_home` group, queued on `bridge/home` |
+| `GET /v1/catalogue` | Every discovered room and zone (key, name), scene (key, name, its room or zone, and its intended level: the mean of its actions' brightness, an "off" action counting as 0) and light (key, name, room, capabilities); for CineLight's Lighting screen, liminal's settings and the admin screens. Served from the service's cache, so a client's read never causes bridge traffic |
 
 - `brightness` is a percentage, 0 < b ≤ 100 (the bridge treats 0 as minimum, not off). CineLight converts from its
   1–254 scale.
 - `mirek` is 153–500. Lights without colour temperature ignore it.
 - Setting brightness or mirek on a room that is off turns it on.
-- `transitionMs` is 0–60,000.
+- `transitionMs` is 0 up to the bridge's own `dynamics.duration` maximum, which step 3 confirms on hardware
+  and records here; there is no lower cap of ours. liminal's sleep fade gives a step a transition of up to about
+  10 minutes (owner decision 2026-12-05: the curve's shape must survive exactly; see step 9).
 
 Group `reported` state: `online`, `on` (true if any light is on), `brightness`, `activeScene` (the configured scene
 in that group whose `status.active` isn't `inactive`, else null). Colour temperature isn't reported, because the
@@ -793,6 +818,28 @@ unresolved name (logged, 404 on use), not a guess.
 6. `companion/` layout and variables for the Mini, `docs/API.md`.
 7. Alerting timer and heartbeat, backups; real-device smoke tests on `dockermacmini` (needs you).
 
+**After v1** (out of v1 scope, planned now so v1 doesn't block them):
+
+8. **Admin screens**, a separate client app, never part of a service. Mockups of four screens exist (devices,
+   discovery and keys, commands and health, favourites and scenes). It needs its own auth and origin, because the
+   services reject browser origins (3.5), and it uses `GET /v1/catalogue` and `GET /v1/commands`. Editing key
+   overrides from the UI would need a config write API; until then it shows YAML to copy.
+9. **Curved ramps, then liminal and CineLight move onto the services.** See 11, question 9.
+   - **Ramps belong to the services** (owner, 2026-12-05). A fade is one resource's desired state over time, so
+     every client gets the same curve, and only the service can settle a ramp against other commands.
+   - `POST …/ramp` on a Hue room or zone and on a Sonos room or group:
+     `{"to","durationMs","curve":"linear|logarithmic|cubic","mirekTo"?,"thenOff"?}`. The curve is kept exactly:
+     the runner sends points on the curve as ordinary short commands through the normal queue, each Hue point
+     with a transition equal to the gap to the next, so the bridge interpolates between them (liminal's method
+     today, without its ~253 scheduled jobs).
+   - Any other command for the same family cancels the ramp, recorded as `superseded`. `DELETE` on the ramp's
+     command cancels it too. Progress is emitted as events, for liminal's progress display.
+   - A ramp outlives the 30 s `max-run` (3.3), so it has its own runner beside the queue. What a service restart
+     does to a running ramp (resume or drop, and say so) is decided when this step is planned.
+   - liminal fixes to make as it moves (found 2026-12-05): its sleep fade cancels the final "off" step, so the
+     lights stay at about 1% (owner: a bug, they should turn off); one speaker plays into its existing group
+     (fixed by `members`, 5.4a); pausing in the Sonos app during a sleep ramp is undone as if it were a drop.
+
 Each step is planned here, implemented by Sonnet, and lands as its own PR with every gate green.
 
 ## 11. Open questions
@@ -832,6 +879,22 @@ Each step is planned here, implemented by Sonnet, and lands as its own PR with e
    (3.5), so enabling it, with rules for SSH and the box's existing services first, is a planned owner change made
    before step 3's first deploy.
 8. ~~Which external heartbeat service for alerting?~~ healthchecks.io (owner, 2026-12-05).
+9. ~~What do liminal and CineLight really need?~~ Read from their code on 2026-12-05 (CineLight from GitHub
+   `master`, since the local copy was stale).
+   - **CineLight** recalls one start scene or one stop scene per Plex event, with a 10 s transition. It sets no
+     brightness or colour temperature, captures and restores nothing, and doesn't use Sonos. It also reads scenes
+     (with their room or zone and intended level), rooms, zones and the bridge's status. Covered by scene recall
+     with `transitionMs`, `Prefer: wait` for its success or failure, and `GET /v1/catalogue`. Its current client
+     has no timeout, so a hung bridge blocks the Plex webhook; the services fix that.
+   - **liminal** uses the Sonos cloud API today: it plays a stream on several speakers as one group, sets and
+     reads group volume, pauses, reads "is it playing?" in three states (playing, not playing, couldn't ask) and
+     restarts on a drop. On Hue it sets rooms' brightness and colour temperature with transitions. It ramps both
+     itself, with curves whose shape matters (owner).
+     - Covered in v1: `members` and `volume` on play (5.4a), group volume, outcomes with `Prefer: wait`, `online`
+       and 503 for "couldn't ask", events with the 15 s heartbeat, and long Hue transitions (6.1).
+     - After v1: curved ramps in the services (step 9).
+     - Its cloud-only pieces (OAuth, household choice, sessions, signed webhooks) disappear. Its saved cloud
+       player IDs map to RINCON UUIDs, to be checked on hardware when it moves.
 
 ## 12. Review log
 

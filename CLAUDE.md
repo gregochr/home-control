@@ -51,8 +51,9 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
   by liminal) are not changed by this project.
 
 ## Scope for v1
-- Sonos: play/pause, next/previous, volume up/down and set, group/ungroup, play a named favourite, play a stream
-  URL (for liminal later).
+- Sonos: play/pause, next/previous, volume up/down and set, group volume, group/ungroup, play a named favourite,
+  play a stream URL (for liminal later); a play can name the member rooms and a volume to set before audio starts.
+- A `GET /v1/catalogue` on both services listing rooms, zones, scenes, lights and favourites.
 - Hue: on/off/toggle a room, set brightness and colour temperature with a transition (for CineLight later), recall
   a named scene, all-off.
 - `GET /v1/state`, `GET /v1/events`, `GET /v1/commands/{id}` and `/actuator/health` on both services;
@@ -98,5 +99,6 @@ given 👍 on the exact head commit. Review rules for Codex and everyone else ar
 "deliberate decisions" list current when a decision is taken.
 
 ## Out of scope for v1
-Moving CineLight and liminal onto the services, an Apple Home bridge, heating and doorbell services, auth beyond
-the LAN/Tailscale boundary, a UI, and multi-deck support. Keep the design open to all of them.
+Moving CineLight and liminal onto the services, curved ramps in the services (decided 2026-12-05: they belong
+there; `docs/PLAN.md` step 9), an Apple Home bridge, heating and doorbell services, auth beyond the LAN/Tailscale
+boundary, a UI (admin screens are mocked up; step 8), and multi-deck support. Keep the design open to all of them.

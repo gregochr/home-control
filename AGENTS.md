@@ -71,5 +71,12 @@ Focus on:
   and is covered by JaCoCo through tests tagged `spring`.
 - The Dockerfile builds with `-DskipTests`, not `-Dmaven.test.skip=true`, so platform-core's test-fixtures jar
   exists for services' test-scoped dependency.
+- Sonos `stream` and `favourites` with `members` and `volume` are one command, not three: grouping, volume and play
+  must happen in that order, before audio starts. Partial failure is reported, not rolled back. Absent `members`
+  plays into the room's current group on purpose.
+- Hue `transitionMs` has no cap of ours below the bridge's maximum: liminal's curved fades need steps of minutes.
+- Curved ramps belong in the services, after v1 (PLAN step 9). Until then clients may step ramps themselves; don't
+  add a ramp to a client of ours as a "fix".
+- `GET /v1/commands` is a debugging and admin view of the outcome buffer, never a source of state.
 - No container gets the Docker socket. A wedged process is halted by the in-process watchdog and restarted by
   `restart: unless-stopped`; there is no autoheal container.
