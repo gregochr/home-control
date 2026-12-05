@@ -1,0 +1,73 @@
+# Development
+
+## Build ladder
+
+| Command | What it runs | Time |
+|---|---|---|
+| `./mvnw -q compile` | Compile only | seconds |
+| `./mvnw validate` | Checkstyle (style and size/complexity) | seconds |
+| `./mvnw test` | Unit and ArchUnit tests | fast |
+| `./mvnw clean verify` | Everything CI's Maven step runs: Checkstyle, tests, ArchUnit, JaCoCo per class, SpotBugs + FindSecBugs. It does not run PIT | about a minute today |
+| `./mvnw -Ppit test-compile pitest:mutationCoverage` | PIT mutation testing, as CI's "Mutation testing (PIT)" job runs it (`-Ppit verify` runs it after every other gate too) | slower; grows with the code |
+| `./mvnw -pl <module> -am verify` | The same for one module and what it depends on | |
+| `./mvnw org.owasp:dependency-check-maven:aggregate` | OWASP Dependency-Check (set `NVD_API_KEY` first) | slow the first time |
+| `bash scripts/test/run-all.sh` | Shell script tests | seconds |
+
+Gate on Maven's exit code, never on grepping its output. Reports land in each module's `target/`:
+`site/jacoco/index.html`, `pit-reports/index.html` (after a PIT run), `spotbugsXml.xml`, `checkstyle-result.xml`.
+
+## Quality gates
+
+| Gate | Threshold | Where it is set |
+|---|---|---|
+| Checkstyle style | CineFilm's rules (Javadoc on public API, 120 columns, naming, braces), tests included | `build-config/checkstyle.xml` |
+| Checkstyle size and complexity | file 500 lines, method 60, cyclomatic 12, NPath 200, fan-out 25, 7 parameters | `build-config/checkstyle.xml` |
+| ArchUnit | per module: layering, no service-to-service dependency, no standard streams, no field injection | each module's `*ArchitectureTest` |
+| JaCoCo | every class 95% lines, 90% branches | root `pom.xml` properties |
+| Changed-lines coverage | 90% of changed `src/main` lines (PRs only) | `.github/workflows/ci.yml` |
+| PIT (`-Ppit`) | `STRONGER` mutators, 85% mutation score, 4 threads, no separate coverage threshold (JaCoCo owns that); excludes `*Application`, `config`, `api` and `org.gregochr.home.platform.web` classes, tests tagged `spring`, `pact` and `real-device`, and ArchUnit tests | `pit` profile in the root `pom.xml`; own parallel CI job |
+| SpotBugs | effort Max, threshold High, FindSecBugs; every exclusion needs a written reason | `build-config/spotbugs-exclude.xml` |
+| SonarCloud | "Sonar way" quality gate on new code; the job waits for the result | `.github/workflows/ci.yml` |
+| Dependency-Check | fails at CVSS 7 | root `pom.xml`, `security-scan.yml` |
+| CodeQL | Java and Actions, default queries | `codeql.yml` |
+| Lint | actionlint, hadolint, yamllint (strict), ShellCheck | `ci.yml` "Lint" job |
+
+**Never lower a threshold, or add an exclusion or suppression, to make a build pass without the owner's say-so.**
+Fix the code or the test instead. If a gate is genuinely wrong for a case, raise it in the PR.
+
+### Checking the diff-cover mapping locally
+
+diff-cover passes silently when it cannot map JaCoCo's paths to the diff. After `./mvnw verify` on a branch:
+
+```bash
+pip install diff-cover==12.0.0
+diff-cover */target/site/jacoco/jacoco.xml --src-roots */src/main/java --compare-branch=origin/main
+```
+
+It must print real percentages for the changed files, not "No lines with coverage information".
+
+## How a change is made
+
+Who does what: an Opus session plans the change and has the plan reviewed adversarially, then a Sonnet session
+writes the code and runs the gates (`CLAUDE.md`, "Opus plans, Sonnet implements").
+
+1. Branch from `main` (`feat/…`, `fix/…`, `chore/…`, `docs/…`). Conventional commit messages.
+2. Run `./mvnw clean verify` until it is green, and add a `changelog.d/` entry.
+3. Push and open a ready PR (not a draft) against `main`.
+4. **CI and Codex review every PR.** Codex reacts 👀 while it is reviewing and 👍 when it finds nothing; anything
+   else arrives as review comments. Fix findings and push again. On a later round, judge only comments on the
+   current head commit; ask for another round with an `@codex review` comment.
+5. **Squash-merge only when CI is green and Codex has given 👍 on the exact head commit.** Re-check both just
+   before merging.
+
+## One-off repository setup
+
+These are done once, by the owner, on GitHub and SonarCloud:
+
+- **Branch protection on `main`:** require a PR, require the `Build — verify, coverage & Sonar`,
+  `Mutation testing (PIT)`, `Lint — workflows, Dockerfile, YAML & shell` and `CodeQL` checks, and allow squash merging only.
+- **Allow auto-merge** in the repository settings (for `dependabot-auto-merge.yml`).
+- **SonarCloud:** import the repository in the `gregochr` organisation, turn off *automatic analysis* (CI does the
+  scan), and add the `SONAR_TOKEN` secret.
+- **NVD:** add `NVD_API_KEY` as an Actions secret only (not as a Dependabot secret) for Dependency-Check. Until it exists, PRs skip the scan with a notice (the weekly run fails instead). Fork and Dependabot PRs get no Actions secrets, so they skip it too; the weekly run covers them.
+- **Codex:** turn on code review for this repository in Codex's settings, as for goldenhour.

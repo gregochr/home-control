@@ -1,0 +1,55 @@
+# Copy to config.yaml (ignored by Git) and fill in. One file, mounted read-only into every container; each service
+# binds and validates `home` and its own section. The Hue app key is NOT here: it is the compose secret
+# /run/secrets/hue.app-key (docs/SETUP.md).
+# Keys (lounge, cinema, movie, radio6) are lowercase letters, digits and underscores, up to 32 characters; they
+# appear in API paths and in Companion variable names, and are permanent. The quoted values are the names the
+# devices themselves use. Only references inside this file stop start-up; a device name that matches nothing is
+# retried and shows in health.
+
+home:
+  rooms:                       # the cross-device registry: key -> display name
+    lounge: "Lounge"
+    kitchen: "Kitchen"
+
+sonos:
+  server-port: 8781
+  event-port: 3400
+  ssdp-port: 1905              # fixed M-SEARCH source port, so the firewall can allow the replies
+  advertise-ip: ""             # blank: the source address used to reach a speaker
+  seed-ips: []                 # optional: speakers to ask for the topology if SSDP finds nothing
+  household: ""                # blank: the only household found
+  volume-step: 3
+  max-volume: 60               # every volume command clamps to this
+  max-volume-per-room: {}      # optional: room key -> cap
+  default-coordinator: lounge
+  rooms:                       # room key (from home.rooms) -> Sonos room name
+    lounge: "Living Room"
+    kitchen: "Kitchen"
+  favourites:                  # alias -> exact Sonos favourite name
+    radio6: "BBC Radio 6 Music"
+
+hue:
+  server-port: 8782
+  bridge-ip: 192.168.1.10
+  bridge-id: "001788fffeXXXXXX"
+  # app-key comes from the compose secret /run/secrets/hue.app-key, never from this file or the environment
+  tls:
+    pin-sha256: ""             # optional leaf-certificate pin, for a bridge no bundled CA covers
+  rooms:                       # room key (from home.rooms) -> Hue room name
+    lounge: "Living room"
+  zones:                       # zone key (Hue-only areas) -> Hue zone name
+    cinema: "Cinema"
+  scenes:                      # scene key -> its group (rooms/<key> or zones/<key>, configured above) and Hue name
+    movie: {group: zones/cinema, name: "Relax"}
+
+deck:
+  server-port: 8783            # bound to 127.0.0.1
+  companion-url: http://localhost:8000
+  sonos-url: http://localhost:8781
+  hue-url: http://localhost:8782
+  resync-seconds: 60
+  variables:                   # which resources this deck shows (a Mini has 6 keys)
+    sonos-rooms: [lounge]
+    hue-rooms: [lounge]
+    hue-zones: []
+    hue-scenes: [movie]
