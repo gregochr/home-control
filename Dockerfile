@@ -21,7 +21,7 @@ RUN ./mvnw --batch-mode --no-transfer-progress -pl "${MODULE}" -am \
 # Layer 2: the source. Each module sets <finalName>app</finalName>.
 COPY . .
 RUN ./mvnw --batch-mode --no-transfer-progress -pl "${MODULE}" -am package \
-        -Dmaven.test.skip=true -Djacoco.skip=true -Dcheckstyle.skip=true -Dspotbugs.skip=true \
+        -DskipTests -Djacoco.skip=true -Dcheckstyle.skip=true -Dspotbugs.skip=true \
     && java -Djarmode=tools -jar "${MODULE}/target/app.jar" extract --layers --destination /extracted \
     && javac -d /healthcheck docker/Healthcheck.java
 

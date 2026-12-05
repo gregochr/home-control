@@ -1,0 +1,59 @@
+package org.gregochr.home.platform.core.state;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * The state of one resource, as served in {@code GET /v1/state} and in {@code state} events.
+ *
+ * <p>Equality decides whether an update emits an event, so {@code reported} must be an immutable value with a
+ * sensible {@code equals}, such as a record or an unmodifiable map.
+ *
+ * @param reported what the device last reported: a service-defined value, or null before the first report
+ * @param desired the optimistic intent per command family, or null when there is none (an empty map is turned
+ *     into null)
+ * @param pendingCommandId the newest queued or running command, or null
+ */
+public record ResourceState(Object reported, Map<String, Object> desired, String pendingCommandId) {
+
+    /** A resource nothing is known about: no report, no intent, no pending command. */
+    public static final ResourceState EMPTY = new ResourceState(null, null, null);
+
+    /** Copies {@code desired} and turns an empty map into null. */
+    public ResourceState {
+        desired = desired == null || desired.isEmpty()
+            ? null
+            : Collections.unmodifiableMap(new LinkedHashMap<>(desired));
+    }
+
+    /**
+     * Returns a copy with a new report.
+     *
+     * @param newReported the new reported value
+     * @return the new state
+     */
+    public ResourceState withReported(Object newReported) {
+        return new ResourceState(newReported, desired, pendingCommandId);
+    }
+
+    /**
+     * Returns a copy with a new intent.
+     *
+     * @param newDesired the new desired map, or null for none
+     * @return the new state
+     */
+    public ResourceState withDesired(Map<String, Object> newDesired) {
+        return new ResourceState(reported, newDesired, pendingCommandId);
+    }
+
+    /**
+     * Returns a copy with a new pending command.
+     *
+     * @param newPendingCommandId the newest queued or running command ID, or null for none
+     * @return the new state
+     */
+    public ResourceState withPendingCommandId(String newPendingCommandId) {
+        return new ResourceState(reported, desired, newPendingCommandId);
+    }
+}
