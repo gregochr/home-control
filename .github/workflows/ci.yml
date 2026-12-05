@@ -88,7 +88,7 @@ jobs:
       # information" and passes, so docs/DEVELOPMENT.md shows how to check the mapping locally.
       - name: Set up Python (diff-cover)
         if: env.DOCS_ONLY != 'true' && github.event_name == 'pull_request'
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.13'
 
