@@ -630,7 +630,7 @@ unresolved name (logged, 404 on use), not a guess.
    - SSDP from the fixed source port through ufw;
    - POST a Companion custom variable, with and without the admin password set; find Companion 5.1's time
      variable for the `deck_sync_ts` feedback;
-   - answer open questions 1, 2, 6 and 7.
+   - answer open questions 1, 2 and 7.
 2. `platform-core` and `platform-spring-boot-starter`: envelope, queues, outcomes, state store, events endpoint,
    problems, the Origin filter and client-id logging, health and the watchdog, the OpenAPI drift test, `openapi-diff`
    in CI, and the `pacts/` stale check.
@@ -651,8 +651,8 @@ Each step is planned here, implemented by Sonnet, and lands as its own PR with e
 3. Which Sonos rooms, Hue rooms, zones, scenes and favourites? Placeholders work to start.
 4. Rename the folder from `streamdeck` to `home-control`? (The GitHub repo already uses the new name.)
 5. ~~Public repo?~~ Yes.
-6. **In the Sonos app, Settings → System → Connection Security:** is UPnP on and Authentication off? The local API
-   needs both.
+6. ~~Sonos Connection Security?~~ UPnP on, Authentication off (owner, 2026-12-05), as the local API needs. If a
+   Sonos update or the owner changes either, the rooms show `apiDisabled` (5.7).
 7. Is `ufw` installed and active on `dockermacmini`? It is required (3.5), so it is installed if absent; the
    question is whether it already has rules for goldenhour and Postgres to keep.
 8. ~~Which external heartbeat service for alerting?~~ healthchecks.io (owner, 2026-12-05).
