@@ -1,0 +1,250 @@
+package org.gregochr.home.platform.core.command;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+
+import org.gregochr.home.platform.core.time.ScheduledHandle;
+import org.gregochr.home.platform.core.time.Scheduler;
+
+/**
+ * Final outcomes, kept for 10 minutes or 1,000 entries, and the waiters that follow a command to its end.
+ *
+ * <p>It holds final outcomes only: queued and running commands are found through the {@code live} lookup (the
+ * queues themselves), so a long wait can't expire them. Merge and supersession links are path-compressed: when a
+ * command is itself merged or superseded, every earlier {@code into} that pointed at it is rewritten to point at
+ * the survivor, so a chain is one hop.
+ *
+ * <p>{@link #record} only changes the map, under this store's own short lock, so queues may call it under their
+ * lock. Waiters are completed by {@link #wake()}, which callers invoke after releasing their locks.
+ */
+public final class OutcomeStore {
+
+    /** How long a final outcome is kept. */
+    public static final Duration TTL = Duration.ofMinutes(10);
+
+    /** How many final outcomes are kept. */
+    public static final int CAPACITY = 1000;
+
+    private record Entry(CommandId id, String command, Outcome outcome, Instant recordedAt) {
+
+        CommandStatus status() {
+            return new CommandStatus(id, command, CommandStatus.Phase.FINAL, outcome);
+        }
+    }
+
+    private record Followed(CommandStatus first, CommandStatus last) {
+
+        /**
+         * The status a waiter reports: the survivor's, under the original's ID. If the chain ends at a merged or
+         * superseded command (its survivor has expired), the waiter sees the original as still queued: such
+         * outcomes never reach a wait response.
+         */
+        CommandStatus asSeenBy(CommandId original) {
+            if (last.phase() == CommandStatus.Phase.FINAL && !last.terminal()) {
+                return new CommandStatus(original, first.command(), CommandStatus.Phase.QUEUED, null);
+            }
+            return new CommandStatus(original, first.command(), last.phase(), last.outcome());
+        }
+    }
+
+    private final class Waiter {
+        private final CommandId original;
+        private final CompletableFuture<CommandStatus> future = new CompletableFuture<>();
+        private volatile ScheduledHandle deadline;
+
+        Waiter(CommandId original) {
+            this.original = original;
+        }
+
+        void evaluate() {
+            if (future.isDone()) {
+                finish(() -> { });
+                return;
+            }
+            Optional<Followed> followed = follow(original);
+            if (followed.isEmpty()) {
+                finish(() -> future.completeExceptionally(Problems.unknownCommand()));
+            } else if (followed.get().last().terminal()) {
+                finish(() -> future.complete(followed.get().asSeenBy(original)));
+            }
+        }
+
+        void expire() {
+            Optional<Followed> followed = follow(original);
+            if (followed.isEmpty()) {
+                finish(() -> future.completeExceptionally(Problems.unknownCommand()));
+            } else {
+                finish(() -> future.complete(followed.get().asSeenBy(original)));
+            }
+        }
+
+        private void finish(Runnable completion) {
+            waiters.remove(this);
+            ScheduledHandle handle = deadline;
+            if (handle != null) {
+                handle.cancel();
+            }
+            completion.run();
+        }
+    }
+
+    private final Clock clock;
+    private final Scheduler scheduler;
+    private final Function<CommandId, Optional<CommandStatus>> live;
+    private final Map<CommandId, Entry> entries = new LinkedHashMap<>();
+    private final Map<CommandId, Set<CommandId>> pointers = new HashMap<>();
+    private final Set<Waiter> waiters = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Creates a store.
+     *
+     * @param clock stamps and expires entries
+     * @param scheduler fires {@code await} deadlines
+     * @param live finds a command that is queued or running; it must not call back into this store's lock
+     */
+    public OutcomeStore(Clock clock, Scheduler scheduler, Function<CommandId, Optional<CommandStatus>> live) {
+        this.clock = clock;
+        this.scheduler = scheduler;
+        this.live = live;
+    }
+
+    /**
+     * Records a command's final outcome. Waiters are not woken: call {@link #wake()} once no lock is held.
+     *
+     * @param command the command
+     * @param outcome how it ended
+     */
+    public synchronized void record(QueuedCommand command, Outcome outcome) {
+        Instant now = clock.instant();
+        purge(now);
+        entries.put(command.id(), new Entry(command.id(), command.spec().name(), outcome, now));
+        outcome.survivor().ifPresent(survivor -> {
+            redirectPointers(command.id(), survivor);
+            pointers.computeIfAbsent(survivor, key -> new LinkedHashSet<>()).add(command.id());
+        });
+        while (entries.size() > CAPACITY) {
+            evict(entries.keySet().iterator().next());
+        }
+    }
+
+    /**
+     * Returns a command's final status, if it has one and it hasn't expired.
+     *
+     * @param id the command
+     * @return its final status, or empty
+     */
+    public Optional<CommandStatus> find(CommandId id) {
+        return entry(id).map(Entry::status);
+    }
+
+    /**
+     * Re-checks every waiter. Call it after recording outcomes, with no lock held, because it completes futures.
+     */
+    public void wake() {
+        for (Waiter waiter : waiters) {
+            waiter.evaluate();
+        }
+    }
+
+    /**
+     * Waits for a command's terminal outcome. The waiter is registered before the first check, so no wake-up is
+     * lost. It follows a merge or supersession to the survivor, keeping the original deadline, and completes only
+     * on {@code succeeded} (including noop), {@code failed} or {@code dropped_stale}, with the original command's ID
+     * in the status. At the deadline it completes with the latest status of the command it is following. A command
+     * that is unknown or has expired completes exceptionally with a {@code not-found} rejection.
+     *
+     * @param id the command
+     * @param wait how long to wait at most
+     * @return a future that completes with the status
+     */
+    public CompletableFuture<CommandStatus> await(CommandId id, Duration wait) {
+        Waiter waiter = new Waiter(id);
+        waiters.add(waiter);
+        waiter.deadline = scheduler.schedule(waiter::expire, wait);
+        waiter.evaluate();
+        return waiter.future;
+    }
+
+    private Optional<Followed> follow(CommandId original) {
+        Optional<CommandStatus> first = lookup(original);
+        if (first.isEmpty()) {
+            return Optional.empty();
+        }
+        CommandStatus current = first.get();
+        while (current.phase() == CommandStatus.Phase.FINAL && current.outcome().survivor().isPresent()) {
+            Optional<CommandStatus> next = lookup(current.outcome().survivor().get());
+            if (next.isEmpty()) {
+                break;
+            }
+            current = next.get();
+        }
+        return Optional.of(new Followed(first.get(), current));
+    }
+
+    private Optional<CommandStatus> lookup(CommandId id) {
+        Optional<CommandStatus> status = find(id);
+        if (status.isPresent()) {
+            return status;
+        }
+        Optional<CommandStatus> running = live.apply(id);
+        // A command that finished between the two looks is in the map by now, because queues record an outcome in
+        // the same critical section that takes the command out.
+        return running.isPresent() ? running : find(id);
+    }
+
+    private synchronized Optional<Entry> entry(CommandId id) {
+        purge(clock.instant());
+        return Optional.ofNullable(entries.get(id));
+    }
+
+    private void redirectPointers(CommandId from, CommandId survivor) {
+        Set<CommandId> earlier = pointers.remove(from);
+        if (earlier == null) {
+            return;
+        }
+        for (CommandId id : earlier) {
+            Entry old = entries.get(id);
+            if (old != null) {
+                entries.put(id, new Entry(id, old.command(), old.outcome().redirected(survivor), old.recordedAt()));
+                pointers.computeIfAbsent(survivor, key -> new LinkedHashSet<>()).add(id);
+            }
+        }
+    }
+
+    private void purge(Instant now) {
+        Iterator<Entry> oldest = entries.values().iterator();
+        while (oldest.hasNext()) {
+            Entry entry = oldest.next();
+            if (now.isBefore(entry.recordedAt().plus(TTL))) {
+                return;
+            }
+            evict(entry.id());
+            oldest = entries.values().iterator();
+        }
+    }
+
+    private void evict(CommandId id) {
+        Entry removed = entries.remove(id);
+        pointers.remove(id);
+        removed.outcome().survivor().ifPresent(survivor -> {
+            Set<CommandId> siblings = pointers.get(survivor);
+            if (siblings != null) {
+                siblings.remove(id);
+                if (siblings.isEmpty()) {
+                    pointers.remove(survivor);
+                }
+            }
+        });
+    }
+}
