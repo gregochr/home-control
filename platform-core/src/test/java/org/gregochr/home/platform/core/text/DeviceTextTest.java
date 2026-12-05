@@ -29,20 +29,20 @@ class DeviceTextTest {
 
     @Test
     void keepsTheCharactersJustOutsideTheControlRanges() {
-        assertThat(DeviceText.sanitize(" ~ ¡", LONG)).isEqualTo(" ~ ¡");
+        assertThat(DeviceText.sanitize(" ~\u00A0\u00A1", LONG)).isEqualTo(" ~\u00A0\u00A1");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"‪", "‫", "‬", "‭", "‮", "⁦", "⁧", "⁨",
-        "⁩", "‎", "‏", "؜"})
+    @ValueSource(strings = {"\u202A", "\u202B", "\u202C", "\u202D", "\u202E", "\u2066", "\u2067", "\u2068",
+        "\u2069", "\u200E", "\u200F", "\u061C"})
     void stripsBidirectionalControls(String control) {
         assertThat(DeviceText.sanitize("ab" + control + "cd", LONG)).isEqualTo("abcd");
     }
 
     @Test
     void keepsTheCharactersJustOutsideTheBidiRanges() {
-        assertThat(DeviceText.sanitize("  ⁥⁪‍ؐ", LONG))
-            .isEqualTo("  ⁥⁪‍ؐ");
+        assertThat(DeviceText.sanitize("\u2029\u202F\u2065\u206A\u200D\u0610", LONG))
+            .isEqualTo("\u2029\u202F\u2065\u206A\u200D\u0610");
     }
 
     @Test
@@ -61,7 +61,7 @@ class DeviceTextTest {
         assertThat(DeviceText.sanitize("$$$(((x", LONG)).isEqualTo("x");
         assertThat(DeviceText.sanitize("$(\u0000$(", LONG)).isEmpty();
         assertThat(DeviceText.sanitize("$\u0000(", LONG)).isEmpty();
-        assertThat(DeviceText.sanitize("$‮(", LONG)).isEmpty();
+        assertThat(DeviceText.sanitize("$\u202E(", LONG)).isEmpty();
     }
 
     @Test
@@ -80,7 +80,7 @@ class DeviceTextTest {
 
     @Test
     void neverSplitsASurrogatePair() {
-        String note = "🎵";
+        String note = "\uD83C\uDFB5";
         assertThat(DeviceText.sanitize("a" + note + "b", 2)).isEqualTo("a" + note);
         assertThat(DeviceText.sanitize("a" + note + "b", 1)).isEqualTo("a");
         assertThat(DeviceText.sanitize(note + note, 1)).isEqualTo(note);

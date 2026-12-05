@@ -11,7 +11,7 @@ import java.util.Objects;
 public record Liveness(boolean healthy, String reason) {
 
     /** The result of a check that passed. */
-    public static final Liveness HEALTHY = new Liveness(true, null);
+    public static final Liveness OK = new Liveness(true, null);
 
     /**
      * Checks that a failing result has a reason and a healthy one has none.

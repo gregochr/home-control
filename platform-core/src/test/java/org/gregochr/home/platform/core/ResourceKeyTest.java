@@ -18,7 +18,7 @@ class ResourceKeyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "Lounge", "2lounge", "_lounge", "living room", "living-room", "café",
+    @ValueSource(strings = {"", "Lounge", "2lounge", "_lounge", "living room", "living-room", "caf\u00E9",
         "abcdefghijklmnopqrstuvwxyz_012345"})
     void rejectsInvalidKeys(String value) {
         assertThatIllegalArgumentException()

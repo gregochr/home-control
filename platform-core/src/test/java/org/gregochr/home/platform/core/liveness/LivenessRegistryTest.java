@@ -18,8 +18,8 @@ class LivenessRegistryTest {
 
     @Test
     void livenessRulesAreEnforced() {
-        assertThat(Liveness.HEALTHY.healthy()).isTrue();
-        assertThat(Liveness.HEALTHY.reason()).isNull();
+        assertThat(Liveness.OK.healthy()).isTrue();
+        assertThat(Liveness.OK.reason()).isNull();
         assertThat(Liveness.failing("worker dead").healthy()).isFalse();
         assertThat(Liveness.failing("worker dead").reason()).isEqualTo("worker dead");
         assertThatIllegalArgumentException().isThrownBy(() -> new Liveness(true, "why"))
@@ -36,20 +36,20 @@ class LivenessRegistryTest {
 
     @Test
     void evaluatesEveryCheckAndReportsInNameOrder() {
-        registry.register("worker", () -> Liveness.HEALTHY);
+        registry.register("worker", () -> Liveness.OK);
         registry.register("listener", () -> Liveness.failing("not bound"));
-        registry.register("events", () -> Liveness.HEALTHY);
+        registry.register("events", () -> Liveness.OK);
         LivenessReport report = registry.evaluate();
         assertThat(report.checks()).containsExactly(
-            Map.entry("events", Liveness.HEALTHY),
+            Map.entry("events", Liveness.OK),
             Map.entry("listener", Liveness.failing("not bound")),
-            Map.entry("worker", Liveness.HEALTHY));
+            Map.entry("worker", Liveness.OK));
         assertThat(report.healthy()).isFalse();
     }
 
     @Test
     void checksAreComputedOnEveryEvaluation() {
-        AtomicReference<Liveness> state = new AtomicReference<>(Liveness.HEALTHY);
+        AtomicReference<Liveness> state = new AtomicReference<>(Liveness.OK);
         registry.register("worker", state::get);
         assertThat(registry.evaluate().healthy()).isTrue();
         state.set(Liveness.failing("stuck"));
@@ -74,7 +74,7 @@ class LivenessRegistryTest {
 
     @Test
     void listenersHearOnlyAboutChangesOfTheOverallHealth() {
-        AtomicReference<Liveness> state = new AtomicReference<>(Liveness.HEALTHY);
+        AtomicReference<Liveness> state = new AtomicReference<>(Liveness.OK);
         registry.register("worker", state::get);
         registry.addListener(notified::add);
 
@@ -89,7 +89,7 @@ class LivenessRegistryTest {
         registry.evaluate();
         assertThat(notified).hasSize(1);
 
-        state.set(Liveness.HEALTHY);
+        state.set(Liveness.OK);
         LivenessReport recovered = registry.evaluate();
         assertThat(notified).containsExactly(failing, recovered);
         assertThat(recovered.healthy()).isTrue();
@@ -108,14 +108,14 @@ class LivenessRegistryTest {
 
     @Test
     void refusesADuplicateName() {
-        registry.register("worker", () -> Liveness.HEALTHY);
-        assertThatIllegalArgumentException().isThrownBy(() -> registry.register("worker", () -> Liveness.HEALTHY))
+        registry.register("worker", () -> Liveness.OK);
+        assertThatIllegalArgumentException().isThrownBy(() -> registry.register("worker", () -> Liveness.OK))
             .withMessage("Liveness check 'worker' is already registered");
     }
 
     @Test
     void refusesMissingArguments() {
-        assertThatNullPointerException().isThrownBy(() -> registry.register(null, () -> Liveness.HEALTHY))
+        assertThatNullPointerException().isThrownBy(() -> registry.register(null, () -> Liveness.OK))
             .withMessage("name");
         assertThatNullPointerException().isThrownBy(() -> registry.register("a", null)).withMessage("check");
         assertThatNullPointerException().isThrownBy(() -> registry.addListener(null)).withMessage("listener");

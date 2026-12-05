@@ -23,7 +23,7 @@ class WatchdogTest {
 
     private final ManualScheduler scheduler = new ManualScheduler();
     private final LivenessRegistry registry = new LivenessRegistry();
-    private final AtomicReference<Liveness> worker = new AtomicReference<>(Liveness.HEALTHY);
+    private final AtomicReference<Liveness> worker = new AtomicReference<>(Liveness.OK);
     private final List<Integer> halts = new ArrayList<>();
     private final List<String> loggedWhenHalting = new ArrayList<>();
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
@@ -52,7 +52,7 @@ class WatchdogTest {
         List<Integer> evaluations = new ArrayList<>();
         registry.register("counter", () -> {
             evaluations.add(evaluations.size());
-            return Liveness.HEALTHY;
+            return Liveness.OK;
         });
         scheduler.advance(Duration.ofMillis(4999));
         assertThat(evaluations).isEmpty();
@@ -120,7 +120,7 @@ class WatchdogTest {
         worker.set(Liveness.failing("stuck"));
         scheduler.advance(Duration.ofSeconds(5));
         scheduler.advance(Duration.ofSeconds(50));
-        worker.set(Liveness.HEALTHY);
+        worker.set(Liveness.OK);
         scheduler.advance(Duration.ofSeconds(5));
         worker.set(Liveness.failing("stuck again"));
         scheduler.advance(Duration.ofSeconds(5));
@@ -132,7 +132,7 @@ class WatchdogTest {
 
     @Test
     void eachCheckIsCountedOnItsOwn() {
-        AtomicReference<Liveness> listener = new AtomicReference<>(Liveness.HEALTHY);
+        AtomicReference<Liveness> listener = new AtomicReference<>(Liveness.OK);
         registry.register("listener", listener::get);
         worker.set(Liveness.failing("stuck"));
         scheduler.advance(Duration.ofSeconds(5));
