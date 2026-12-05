@@ -257,7 +257,10 @@ emits the `state` and `command` events.
   - Before shutdown, enqueue answers 503 `shutting-down`.
 - `ResourceQueue.runNext()` is synchronous, so unit tests call it directly:
   1. **Take the head** and set it as running, in one critical section under the queue lock. The running entry
-     freezes `before`, the family's current desired-or-reported value, and the target `desired(before)`.
+     freezes `before` and the target `desired(before)`. `before` is the family's state **preceding** the head: the
+     reported value with the settling value applied, if there is one. It excludes the head itself and every
+     command queued after it. The family's folded `desired` already includes the head's own effect, so using it
+     would make a single toggle from "off" compute "on" as `before` and send "off" (Codex, PR #14).
   2. If `staleAfter` has passed since `enqueuedAt`, record `DroppedStale`.
   3. Otherwise, call `executor.execute(command, context)` outside the lock. The MDC carries `client`, `command`
      and `resource` for its duration.
@@ -309,7 +312,14 @@ succeeds (spike B6), and a second toggle in that window would otherwise read the
   at it is rewritten to point at the survivor, so a chain is always one hop.
 - `await(id, Duration)` returns `CompletableFuture<CommandStatus>`:
   - it registers its waiter **before** checking for a final outcome, so no wake-up is lost;
-  - the outcome completes it, or a `Scheduler` task completes it at the deadline with the latest status;
+  - **It follows replacements** (PLAN §3.2, Codex on PR #14). If the awaited command is `Merged` or
+    `Superseded`, the waiter moves to the survivor and keeps its original deadline. It completes only on a
+    terminal outcome: `succeeded` (including `noop`), `failed` or `dropped_stale`. A `CancelOut` pair is terminal
+    at once, because both commands are `succeeded` with `noop`. The response then reflects the survivor's
+    outcome, with the original command's ID in the body. `merged` and `superseded` never reach a `Prefer: wait`
+    response; they appear only in `GET /v1/commands/{id}` and in `command` events.
+  - It completes on that terminal outcome, or a `Scheduler` task completes it at the original deadline with the
+    latest status of the command it is following;
   - 2c maps it to `DeferredResult`, so no request thread is parked.
 - `PreferWait.parse(List<String> preferHeaders)`:
   - handles several headers, comma lists, case-insensitive tokens and quoted values;
@@ -360,6 +370,10 @@ All use `runNext()` and `ManualScheduler`; Awaitility only in the one real-worke
   - a 429 records no outcomes and emits no events.
 - **Invariants:** each breach throws.
 - **Run-time reads:**
+  - **single toggle:** reported "off", one toggle queued and run, so the target is "on" (regression test for
+    Codex's PR #14 finding);
+  - two toggles queued: the first targets "on", the second "off";
+  - commands queued after the head don't affect the head's `before`;
   - the frozen `before`: an event arriving while the toggle is running doesn't change its target;
   - an event arriving before the outcome is recorded doesn't change the settled value.
 - **Settling:**
@@ -377,6 +391,11 @@ All use `runNext()` and `ManualScheduler`; Awaitility only in the one real-worke
   recovery.
 - **Outcome store:**
   - path compression with a chain longer than 16;
+  - `await` on a command that is merged and then superseded before the survivor succeeds: it completes with the
+    survivor's success, at the survivor's time;
+  - the same when the survivor fails, and when it goes stale;
+  - the original deadline is kept across a replacement;
+  - a `CancelOut` completes at once with `noop`;
   - `await` races (an outcome recorded between registering and checking);
   - deadline completion with `ManualScheduler`.
 - **`PreferWait`:** each header form.
@@ -604,6 +623,13 @@ Tomcat's graceful shutdown then has no open async requests to wait for. Boot 4.1
   squash-merge.
 
 ## Review log
+
+### Codex on PR #14
+
+- **The head's `before`** is the state preceding it (reported plus settling), not the folded `desired`, which
+  already includes the head's own effect. There is a single-toggle regression test.
+- **`Prefer: wait` follows merges and supersessions** to the survivor's terminal outcome, keeping the original
+  deadline.
 
 ### v1 → v2 (three lenses, 2026-12-05)
 
