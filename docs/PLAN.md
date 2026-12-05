@@ -145,8 +145,18 @@ not new conventions.
   | Hue `lighting` | on, off, toggle, light, scene recall | the room or zone |
   | Hue `all-off` | all-off | `bridge/home` |
 
-  A queued command is superseded only by a later command of the same family on the same resource, **and only if no
-  command queued between them depends on that family's state**. If one does, both run, in order. These commands
+  A queued command is superseded only by a later command of the same family on the same resource that **covers**
+  it, **and only if no command queued between them depends on that family's state**. Otherwise both run, in order.
+
+  "Covers" means the later command leaves nothing of the earlier one's effect worth keeping. Every command except
+  a partial light update replaces its family's state wholesale. A partial light update, `PUT …/light` with only
+  some of `on`, `brightness`, `mirek`, sets only those fields:
+  - `off` and all-off cover everything in their family, since nothing else matters once the lights are off;
+  - a scene recall covers on, `light` and earlier recalls;
+  - `on` covers only `on` and `off`;
+  - a partial `light` covers only earlier `light` commands whose fields it fully includes. It never covers a scene
+    recall: brightness after a scene runs after the scene, so the scene's colours stay.
+  - Sonos set volume, group and ungroup replace their family's state wholesale, so each covers its own family. These commands
   depend on a family:
 
   | Family | Depended on by |
@@ -463,7 +473,9 @@ found).
   (`grouped_light` or a scene), so v1 has one class: at most 1/s, or the rate the step 1c spike measures. The
   10/s per-light class comes with the first per-light endpoint. Before a command reaches the limiter, pending
   commands for the same group are merged, last write wins (toggles collapse to their net result, recorded as in
-  3.2; on, brightness, mirek and transition merge into one PUT).
+  3.2; on, brightness, mirek and transition merge into one PUT). Merging follows the covers rule in 3.3: a scene
+  recall is a different bridge call and is never folded into a `grouped_light` PUT, so a light update queued after
+  a recall runs after it.
 - A 429 is retried with backoff until 5 s have passed since enqueue, then fails with `rate-limited`.
 - Results are typed: success, the bridge's `errors[]` (as a 4xx/5xx problem), 429, offline. No call is reduced to a
   boolean.
@@ -777,6 +789,8 @@ Codex review of PR #3 (both accepted):
 - **Supersession respects dependent commands** (3.3): with `group`, favourite, `ungroup` queued, superseding the
   `group` would have played the favourite on the wrong coordinator. A command is now superseded only when nothing
   queued between it and its replacement depends on that family's state.
+- **Partial updates don't supersede** (3.3): a brightness-only light update would have discarded a queued scene
+  recall. A later command now supersedes only if it covers the earlier one's whole effect.
 
 ### v1 → v2 (first review)
 
