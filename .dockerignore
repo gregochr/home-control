@@ -1,0 +1,12 @@
+.git
+.github
+.idea
+.claude
+**/target
+docs
+changelog.d
+*.md
+.env
+.env.*
+config.yaml
+secrets/
