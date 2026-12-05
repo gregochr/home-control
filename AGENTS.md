@@ -14,10 +14,12 @@ Focus on:
 
 1. **Concurrency.** Commands run on per-resource queues (virtual threads), in order for each resource, with the
    Sonos topology read/write lock (group and ungroup take the write lock), a per-coordinator lock held for each
-   whole transport sequence (play through favourite and stream), and the FIFO bridge limiter for every Hue call.
+   whole transport sequence (play through favourite and stream), a per-group volume lock for every volume write
+   (`group-volume` holds it for its whole sequence), and the FIFO bridge limiter for every Hue call.
    Look for commands for one resource that could run out of order or in parallel, a Sonos command that skips the
    topology lock, a transport sequence that releases the coordinator lock part-way or takes it before the topology
-   lock, a Hue call that bypasses the limiter, state updated from two threads without a guard, and blocking device
+   lock, a volume write outside the volume lock or holding it together with the coordinator lock, a Hue call
+   that bypasses the limiter, state updated from two threads without a guard, and blocking device
    calls on a request thread (endpoints must enqueue and return 202).
 2. **Device failure.** A speaker or the bridge can vanish at any moment. Every device call needs a timeout; a
    failure must mark the device offline, never crash a queue or leak a subscription. Offline-at-enqueue is 503.
@@ -71,5 +73,27 @@ Focus on:
   and is covered by JaCoCo through tests tagged `spring`.
 - The Dockerfile builds with `-DskipTests`, not `-Dmaven.test.skip=true`, so platform-core's test-fixtures jar
   exists for services' test-scoped dependency.
+- Sonos `stream` and `favourites` with `members` and `volume` are one command, not three: grouping, volume and play
+  must happen in that order, before audio starts. Partial failure is reported, not rolled back. Absent `members`
+  plays into the room's current group on purpose.
+- Hue `transitionMs` has no cap of ours below the bridge's maximum: liminal's curved fades need steps of minutes.
+- A command's `before` is frozen when the head is taken, before it waits for device locks or the Hue limiter. The
+  window (about 1 s) between taking it and the call is accepted; don't add a re-read after the locks.
+- Topology commands for different Sonos rooms run in the order they reach the topology lock, so the last to run
+  wins. Documented in `docs/API.md`, not serialised further.
+- A Hue toggle pair on a partly lit room cancels out, though the room isn't fully on or off. Accepted on purpose
+  (owner default O16): a double press is "no change".
+- `X-Client-Id` is a label for logs, the outcome buffer and the deck's own error display. It is never an input to
+  authorization, because any client can send any value.
+- Setting volume on several Sonos rooms (`volume` in a play, `group-volume`) sets **every** room with `SetVolume`,
+  each capped at its own maximum. No proportional group volume: it would break per-room caps (owner O8).
+- All-off supersedes lighting commands queued on every Hue group before it (owner default O13), so a queued `on`
+  can't relight a room afterwards, and it waits (at most 10 s) for an older one already running before it sends.
+  "Before" is by the platform's acceptance sequence; commands accepted after it run normally.
+- A ramp's points are internal: they never appear in the outcome buffer, the event ring or `GET /v1/commands`.
+  Progress is a `ramp{…}` object in the resource's state (PLAN step 9).
+- Curved ramps belong in the services, after v1 (PLAN step 9). Until then clients may step ramps themselves; don't
+  add a ramp to a client of ours as a "fix".
+- `GET /v1/commands` is a debugging and admin view of the outcome buffer, never a source of state.
 - No container gets the Docker socket. A wedged process is halted by the in-process watchdog and restarted by
   `restart: unless-stopped`; there is no autoheal container.
