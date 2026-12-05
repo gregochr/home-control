@@ -1056,8 +1056,17 @@ override pins its key by id (3.1). Step 3 must implement this.
    - **Runner.** A ramp outlives the 30 s `max-run` (3.3), so it has its own runner beside the queue, with:
      - an absolute schedule from `startAt` (not sleeps), and the transition computed at run time from the point's
        real due time, so a late point doesn't drift;
-     - a **minimum spacing between points** per bridge (default 1 s, the limiter's rate), so several bedrooms
-       faded together send their points as chords at the same instant rather than queueing behind each other;
+     - **one bridge-wide budget for all Hue ramps.** The bridge takes one group call a second (6.2) and each room is
+       its own call, so rooms can't step at the same instant and a point per room per second would overrun the
+       limiter. So the Hue ramp scheduler owns the ramp share of the limiter: at most one ramp call per limiter slot,
+       taken only when no command is waiting in the FIFO, so a user command waits at most one slot behind a ramp.
+       It serves the active ramps round-robin, and a ramp's call is **resampled** when its slot comes: the target is
+       the curve's value at the ramp's next expected slot, and the transition runs until then. Points that never get a
+       slot are skipped, not queued, so with three bedrooms each glides in roughly 3 s steps and still ends exactly
+       on the curve's end. A ramp whose remaining time is shorter than its next slot sends the end value with the
+       remaining time as its transition. Sonos ramps have no shared limiter and keep their own schedule.
+       Tests: three concurrent Hue ramps never exceed one call a second in total; each ends on its end value at its
+       `endAt`; a user command during the ramps waits at most one slot;
      - **chords** when a gap exceeds the bridge's maximum `dynamics.duration`: a long gap is split into consecutive
        transitions, each within the maximum, with intermediate values taken from the curve;
      - ramp state held under the resource queue's lock, so cancelling and the next point can't race;
@@ -1067,7 +1076,7 @@ override pins its key by id (3.1). Step 3 must implement this.
        with 400 outside them. `transitionMs` itself stays capped at the bridge's maximum.
    - `thenOff` (Hue: lights off at the end; Sonos: **pause** at the end).
    - **Hardware checks (step 9):** the curves against liminal's calculators on the real devices; the wake glide;
-     the point spacing with several bedrooms ramping together.
+     the shared Hue ramp budget with several bedrooms ramping together (smooth enough at ~3 s steps).
    - liminal fixes to make as it moves: its sleep fade cancels the final "off" step, so the lights stay at about
      1% (owner: a bug, they should turn off); one speaker plays into its existing group (fixed by `members`, 5.4a);
      pausing in the Sonos app during a sleep ramp is undone as if it were a drop (fixed by O4 above).
