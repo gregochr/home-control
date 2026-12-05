@@ -335,7 +335,14 @@ succeeds (spike B6), and a second toggle in that window would otherwise read the
    `DroppedStale`.
 4. Workers are interrupted. A running command still running at the deadline is recorded `DroppedStale`, and its
    later result is ignored.
-5. Workers are joined.
+5. Workers are joined within **one shared 2 s budget**, not a timeout per worker (Codex, PR #14). An executor that
+   ignores interruption can't hold shutdown: any worker still alive when the budget runs out is logged at WARN
+   with its resource and abandoned. Virtual threads don't keep the JVM alive. Its command already has its
+   `DroppedStale` outcome from step 4, and its late result is ignored.
+
+`shutdown` always returns within drain + 2 s, and never throws, so the caller's clean-up still runs. The whole
+stop fits inside compose's 20 s: 8 s of drain, 2 s of joins, then the starter's clean-up and Spring's 5 s web
+phase.
 
 ### 2b tests
 
@@ -403,6 +410,9 @@ All use `runNext()` and `ManualScheduler`; Awaitility only in the one real-worke
   - drains within the deadline, and leftovers become `DroppedStale`;
   - the interrupted running command gets `DroppedStale`;
   - a head taken at the deadline is either run or dropped, never both;
+  - **an executor that ignores interruption:** `shutdown` returns within drain + 2 s, its command is
+    `DroppedStale`, and the WARN names the resource. The join budget is shared: two stuck workers still return
+    within 2 s, not 4.
   - enqueue then answers 503.
 - **Lock-order stress test:** see "Concurrency rules".
 - **`AvailabilityCheck`** is not called under the queue lock: the test holds the lock from another thread and
@@ -526,9 +536,11 @@ service can still override each value:
 A `SmartLifecycle` at phase `Integer.MAX_VALUE` starts the workers and the watchdog. It stops **before** the web
 server's graceful-shutdown phase, in this order:
 1. stop the watchdog;
-2. run the queue shutdown (8 s drain);
+2. run the queue shutdown (8 s drain, plus at most 2 s of worker joins);
 3. complete every `DeferredResult` with its latest status;
 4. complete every emitter and release its subscriber.
+
+Steps 3 and 4 run in a `finally`, so they happen even if step 2 fails or a worker is still alive.
 
 Tomcat's graceful shutdown then has no open async requests to wait for. Boot 4.1 defaults to
 `server.shutdown=graceful`, and it waits for every in-progress async request.
@@ -566,7 +578,8 @@ Tomcat's graceful shutdown then has no open async requests to wait for. Boot 4.1
   - a client disconnect releases the slot;
   - with `spring.mvc.async.request-timeout=1s`, the stream is still open after 2 s (Awaitility `during`).
 - **Shutdown, with a real server:** with an SSE client connected and a `Prefer: wait` in flight,
-  `context.close()` returns within the phase timeout, and leftovers become `DroppedStale`.
+  `context.close()` returns within the phase timeout, and leftovers become `DroppedStale`. The same holds with the
+  fixture's executor ignoring interruption: the SSE client and the waiting request are still completed.
 - **Health:**
   - liveness goes DOWN when a registry check fails;
   - `devices` stays UP with a device offline;
@@ -630,6 +643,8 @@ Tomcat's graceful shutdown then has no open async requests to wait for. Boot 4.1
   already includes the head's own effect. There is a single-toggle regression test.
 - **`Prefer: wait` follows merges and supersessions** to the survivor's terminal outcome, keeping the original
   deadline.
+- **Shutdown joins workers within one shared 2 s budget,** and the starter's clean-up runs in a `finally`, so an
+  executor that ignores interruption can't stop responses and event streams from being completed.
 
 ### v1 → v2 (three lenses, 2026-12-05)
 
