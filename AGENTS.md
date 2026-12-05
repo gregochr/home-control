@@ -41,8 +41,9 @@ Focus on:
 - The local Sonos UPnP API is used, not the Sonos cloud API, and the client is written here rather than taken
   from a library (no maintained Java library exists).
 - Hue and Sonos are separate services even though both are small: each owns its devices' connections.
-- Companion is reached through its legacy `POST /api/custom-variable/<name>/value` endpoint: the 5.1 REST API has
-  no custom-variable route yet.
+- Companion is reached through `POST /api/custom-variable/<name>/value` on its HTTP API, with no auth: the 5.1
+  REST API (`/api/v2`, bearer tokens) has no custom-variable route yet. The route is in the main HTTP API, not the
+  "Deprecated HTTP API", which stays off. Port 8000 is protected by ufw, not by Companion's admin lock.
 - `network_mode: host` in `compose.yaml`: SSDP multicast and Sonos event callbacks need it.
 - No authentication: the services are LAN/Tailscale-only for v1.
 - Three services (Sonos, Hue, the deck adapter), not one app with modules: each client talks to real service

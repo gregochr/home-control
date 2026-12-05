@@ -9,7 +9,10 @@ operations): 58 findings. v2 was re-reviewed through three (consistency, proport
 
 - **Companion 5.1.3** (installed on `dockermacmini`, Stream Deck **Mini**: 6 keys, 2×3). `POST /api/custom-variable/<name>/value`
   with a `text/plain` body sets a variable; an unknown variable gets 404 (`companion/lib/Service/HttpApi.ts` at
-  v5.1.3, confirmed on the host). No token. The 5.1 REST API (`/api/v2`) has no custom-variable route yet.
+  v5.1.3, confirmed on the host). No token. The route belongs to the main "HTTP API" setting, not the "Deprecated
+  HTTP API" one, which is off. The admin lock guards only the web UI. Companion's own expression feedbacks
+  re-evaluate on its clock, so `$(internal:time_unix)` works for staleness (spike D1–D3). The 5.1 REST API
+  (`/api/v2`) has no custom-variable route yet.
 - **Hue CLIP v2** (community OpenHue OpenAPI spec; Signify's docs need a login). Line numbers below refer to that
   spec.
   - Scene recall: `PUT /clip/v2/resource/scene/{id}` with `{"recall":{"action":"active"|"static","duration":ms,
@@ -19,9 +22,13 @@ operations): 58 findings. v2 was re-reviewed through three (consistency, proport
   - All-off: the `grouped_light` in `bridge_home.services` (id_v1 `/groups/0`).
   - Events: `GET /eventstream/clip/v2` (SSE). Partial deltas of type add/update/delete/error, batched about once a
     second, no persistent buffer and no "you missed events" signal.
-  - Rate limits (Signify guidance, from memory, measured in the step 1c spike): about 10 light commands/s and
-    about 1 group command/s per bridge; the bridge answers 429 beyond that.
-  - TLS: the certificate chains to a Signify root CA and its CN is the bridge ID (lowercase); there is no IP SAN.
+  - Rate limits: Signify's guidance (from memory) is about 10 light commands/s and about 1 group command/s per
+    bridge. Measured in step 1c on one zone, the bridge answered 200 to every command up to 2/s, with no 429. But
+    it merges events to about one `grouped_light` event per second, so above 1/s some commands get no event of
+    their own. The final state was always right.
+  - Events (step 1c): a light change arrives as a `light` event, then a `grouped_light` event about 1 s later.
+  - TLS (step 1c, BSB002 firmware 1978753000): the bridge sends **only the leaf**, issued by the legacy
+    `CN=root-bridge, O=Philips Hue`. The leaf has **no SAN**, and its CN is the bridge ID (lowercase).
 - **Sonos local API.** SOAP over HTTP on port 1400 and GENA events. No maintained Java library exists, and
   `sonos-java-client` uses the cloud API, so the client is written here.
   - **Sonos can switch it off.** The Sonos app has *Connection Security* settings: **UPnP** (default on),
@@ -211,6 +218,9 @@ not new conventions.
     event removes that resource's pending `state` event, if any, and is appended at the tail; other types are only
     appended. A full queue or a subscriber stalled for 30 s is disconnected, and it gets a fresh snapshot on
     reconnect. At most 32 subscribers. `SseEmitter` with no timeout; a comment heartbeat every 15 s.
+- A `state` event is emitted only when the resource's state actually changes. Sonos repeats AVTransport
+  metadata every 10 s while a radio stream plays (spike C4). An update that leaves the derived state equal to the
+  stored state changes nothing and emits nothing. A test feeds the same NOTIFY twice.
 - Text that came from a device (track, artist, names) is stripped of control characters and Companion `$(`
   sequences and cut to length before it enters state.
 - The JSON Schema for the envelope (all four types) is committed in `platform-core` and tested against.
@@ -239,8 +249,10 @@ No auth in v1. The boundary is the network (below); one platform filter on `/v1/
     to that port is allowed (conntrack doesn't match unicast replies to a multicast query);
   - Companion's 8000 only from `tailscale0` and localhost; deck-adapter reaches it on `localhost`;
   - Tailscale ACLs limit who on the tailnet can reach 8781 and 8782.
-- **Companion** has no auth by default and can press any button. Its admin password is set (whether it also guards
-  the HTTP API is checked in the step 1c spike), and the ufw rule above keeps it off the LAN.
+- **Companion** has no auth by default and can press any button. Its admin password is set, but it guards only the
+  web UI, never the HTTP API (spike D2). So the ufw rule above is the only thing keeping it off the LAN.
+- **ufw is installed but inactive** on `dockermacmini` (spike A1). Enabling it is a planned owner change, made
+  before step 3's first deploy: SSH and the existing services' rules first, then default deny.
 
 ### 3.6 Health
 
@@ -400,6 +412,11 @@ A member's playback and track come from its coordinator.
     (`file:///jffs/settings/savedqueues.rsq#N`), single tracks. `AddURIToQueue` with `EnqueueAsNext`, then
     `SetAVTransportURI x-rincon-queue:<coordinator UUID>#0`, `Seek TRACK_NR` to the added track, `Play`. The user's
     queue is not wiped.
+- **Favourites with no URI.** In the spike (C3), 3 of 5 favourites had no `res` element at all, only `r:resMD`. They
+  have no scheme to route by. Step 4 captures one such favourite's `r:resMD` privately, works out how to play it
+  (build the URI from its item ID and service descriptor, or play its container through the queue), and adds a
+  saved, scrubbed fixture. Until that works, playing one fails with a problem that names the alias and says it has
+  no playable URI. It never sends an empty URI.
 - Faults 402/701/714/800 fail the command with the room and alias; a favourite whose music service is no longer
   signed in fails every time, which the problem says.
 
@@ -414,7 +431,13 @@ needs a certificate the speakers trust. Formats: MP3, AAC, FLAC, WAV, ALAC, Ogg 
 - AVTransport and RenderingControl on every visible player (coordinators change); ZoneGroupTopology on one.
 - SUBSCRIBE sends `CALLBACK: <http://ip:3400/…>`, `NT: upnp:event` and `TIMEOUT: Second-1800`; renewal sends `SID`
   and `TIMEOUT` only. Renewal is scheduled at 80% of the timeout **the speaker returned**.
-- A renewal answered **412** (the speaker rebooted and forgot the SID) gets a fresh SUBSCRIBE; only a connection
+- **Exactly one subscription per (speaker, service).** A speaker keeps one subscription per service for each
+  callback address: a second SUBSCRIBE silently replaces the first, whose SID then gets 412 (spike C4). So the
+  subscription manager holds one SID per (player, service). It never subscribes again while that SID is live, and
+  it re-subscribes only after a 412, an expiry, or a re-subscribe trigger below. A test asserts no duplicate
+  SUBSCRIBE when topology events arrive in a burst.
+- A renewal answered **412** (the speaker rebooted and forgot the SID, or another SUBSCRIBE from this address
+  replaced it) gets a fresh SUBSCRIBE; only a connection
   timeout or refusal marks the speaker offline. Topology showing a changed address or `BootSeq` also re-subscribes.
 - `SEQ` is tracked per SID: a lower SEQ is dropped; a gap or a new SID triggers a full read
   (`GetTransportInfo`, `GetPositionInfo`, `GetVolume`). The initial event after SUBSCRIBE is the starting state.
@@ -470,7 +493,8 @@ found).
 ### 6.2 Bridge calls
 
 - **One FIFO limiter for the whole bridge**, behind the per-resource queues. Every v1 command addresses a group
-  (`grouped_light` or a scene), so v1 has one class: at most 1/s, or the rate the step 1c spike measures. The
+  (`grouped_light` or a scene), so v1 has one class: at most 1/s. The spike saw no 429 up to 2/s, but the bridge
+  merges events to about one per second per group, and 1/s keeps headroom for CineLight on the same bridge. The
   10/s per-light class comes with the first per-light endpoint. Before a command reaches the limiter, pending
   commands for the same group are merged, last write wins (toggles collapse to their net result, recorded as in
   3.2; on, brightness, mirek and transition merge into one PUT). Merging follows the covers rule in 3.3: a scene
@@ -497,6 +521,9 @@ found).
   and `GET /clip/v2/resource/scene` runs every 5 minutes; differences are applied to the cache and logged.
 - Reconnect with jittered backoff (1 s to 60 s). A liveness probe (`GET /resource/bridge` every 30 s) drives
   `bridge.online` and forces a reconnect, since the bridge sends no reliable keep-alive.
+- Reported state is the latest event's value, never a count of events: the bridge merges events to about one per
+  second per group (spike B6), so a command needn't get an event of its own. A command's outcome comes from the
+  PUT's response, not from waiting for an event.
 - grouped_light events map to rooms and zones through `owner.rtype`. Add and delete events, and name changes on
   rooms, zones and scenes, rebuild the name→ID maps. `error` events are logged.
 
@@ -507,16 +534,20 @@ unresolved name (logged, 404 on use), not a guess.
 
 ### 6.5 TLS
 
-- Connect to `bridge-ip`. A custom `X509ExtendedTrustManager` checks the chain against the bundled Signify CAs (the
-  legacy "root-bridge" CA and the newer Hue root, for newer firmware and the Bridge Pro) without hostname
-  verification, then checks the leaf CN equals `bridge-id`, ignoring case. It doesn't use the JDK-wide
+- Connect to `bridge-ip`. A custom `X509ExtendedTrustManager` checks the chain against the bundled legacy
+  "root-bridge" CA without hostname verification, then checks the leaf CN equals `bridge-id`, ignoring case. The
+  bridge sends only the leaf, so the CA must verify the leaf directly. The leaf has no SAN, so CN is the only
+  identity (spike B2). It doesn't use the JDK-wide
   hostname-verification switch.
 - `tls.pin-sha256` pins the leaf for a bridge no bundled CA covers. There is no way to turn verification off and
   no CA-bundle override: an unverified connection would hand the app key to anyone on the LAN who can intercept
   traffic.
 - A failure logs the leaf certificate's subject, issuer and SHA-256, so it can be pinned; `docs/SETUP.md` gives the
   `openssl s_client` command for diagnosis.
-- Which CAs ship is decided from the chain the step 1c spike records.
+- **Only the legacy "root-bridge" CA ships**, decided from the chain the spike recorded. The newer Hue root is
+  added only when a bridge that uses it (newer firmware, a Bridge Pro) appears. Step 3 commits the CA PEM with its
+  SHA-256 fingerprint in this section and a test that a leaf issued by it verifies. The spike didn't run
+  `openssl verify` against the CA file itself.
 
 ## 7. deck-adapter (port 8783, localhost only)
 
@@ -536,7 +567,8 @@ unresolved name (logged, 404 on use), not a guess.
     timestamp stops advancing, even though the cache resync keeps running.
   - `deck_sync_ts` is the adapter's own heartbeat, pushed on every resync whatever the streams' state.
 - A service's buttons use an expression feedback that greys out when that service's `*_sync_ts` is over 90 s old
-  (the exact Companion 5.1 time variable is checked in step 1c). If `deck_sync_ts` is stale too, the adapter
+  (`$(internal:time_unix) - $(custom:hue_sync_ts) > 90` with the internal "Variable: Check boolean expression"
+  feedback, shown working in spike D3). If `deck_sync_ts` is stale too, the adapter
   itself is down. On graceful shutdown, the adapter pushes `*_online=0`.
 - `--print-variables` prints the exact variable list for the configured `deck.variables`. The list is committed to
   `companion/` with the exported config.
@@ -701,6 +733,9 @@ unresolved name (logged, 404 on use), not a guess.
    - POST a Companion custom variable, with and without the admin password set; find Companion 5.1's time
      variable for the `*_sync_ts` feedbacks, and check the timer can read a custom variable back over HTTP;
    - answer open question 7.
+
+   **Done 2026-12-05.** Results are in `docs/SPIKE-1C.md` and folded into 1, 3.4, 3.5, 5.5, 5.7, 6.2, 6.3, 6.5
+   and 7.
 2. `platform-core` and `platform-spring-boot-starter`: envelope, queues, outcomes, state store, events endpoint,
    problems, the Origin filter and client-id logging, health and the watchdog, the OpenAPI drift test, `openapi-diff`
    in CI, and the `pacts/` stale check.
@@ -717,16 +752,17 @@ Each step is planned here, implemented by Sonnet, and lands as its own PR with e
 
 1. ~~Is `dockermacmini` the target?~~ Yes: Ubuntu 24.04, x86_64, Companion installed, the Mini connected.
    It's on the same LAN as the speakers and the bridge (owner, 2026-12-05); the spike confirms multicast reaches it.
-2. ~~Original square Hue bridge or Bridge Pro?~~ The square bridge, v2 (BSB002) (owner, 2026-12-05). Its
-   certificate may chain to the legacy "root-bridge" CA or, on newer firmware, the newer Hue root; the spike records
-   the actual chain, and only that CA ships (plus `pin-sha256` as the fallback).
+2. ~~Original square Hue bridge or Bridge Pro?~~ The square bridge, v2 (BSB002) (owner, 2026-12-05). The spike
+   found its leaf issued by the legacy "root-bridge" CA, which is the only CA that ships (plus `pin-sha256` as the
+   fallback).
 3. Which Sonos rooms, Hue rooms, zones, scenes and favourites? Placeholders work to start.
 4. Rename the folder from `streamdeck` to `home-control`? (The GitHub repo already uses the new name.)
 5. ~~Public repo?~~ Yes.
 6. ~~Sonos Connection Security?~~ UPnP on, Authentication off (owner, 2026-12-05), as the local API needs. If a
    Sonos update or the owner changes either, the rooms show `apiDisabled` (5.7).
-7. Is `ufw` installed and active on `dockermacmini`? It is required (3.5), so it is installed if absent; the
-   question is whether it already has rules for goldenhour and Postgres to keep.
+7. ~~Is `ufw` installed and active on `dockermacmini`?~~ Installed, but **inactive** (spike A1). It is required
+   (3.5), so enabling it, with rules for SSH and the box's existing services first, is a planned owner change made
+   before step 3's first deploy.
 8. ~~Which external heartbeat service for alerting?~~ healthchecks.io (owner, 2026-12-05).
 
 ## 12. Review log

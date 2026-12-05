@@ -1,8 +1,8 @@
 # Step 1c: spike on dockermacmini
 
-Status: **plan, revised after adversarial review** (2026-12-05): safety and privacy, technical correctness. Results
-are recorded in this file under each experiment, and the conclusions are folded into `docs/PLAN.md` §1 and §11.
-Steps 2–7 start only after this spike.
+Status: **run on 2026-12-05.** The plan below was revised after an adversarial review (safety and privacy,
+technical correctness) before the session. Results are under [Results](#results), and the conclusions are folded
+into `docs/PLAN.md`. Steps 2–7 start only after this spike.
 
 ## Purpose
 
@@ -77,7 +77,7 @@ Expected time: about 2½ hours, of which you're needed for about 1¼ hours.
 - Ubuntu 24.04, 8 cores, 16 GB RAM (about 11.7 GB available). Docker is running; Python 3, curl, jq and openssl are
   installed.
 - One LAN interface on a /24 by **DHCP**, plus Tailscale and several Docker bridges.
-- **ufw is active and enabled at boot (open question 7).** Its rules need sudo to read.
+- ufw is installed and its boot service is enabled. Its status needed sudo to read; A1 found it **inactive**.
 - Companion listens on all interfaces. Ports 8781, 8782, 8783, 3400 and 1905 are free.
 - Docker-published ports bypass ufw. One existing port outside home-control is affected; that has been reported
   to the owner privately. home-control's services use host networking and publish no ports, so ufw applies to
@@ -186,4 +186,157 @@ re-evaluate without input, deck-adapter must push a staleness flag instead of a 
 
 ## Results
 
-_To be filled in during the spike._
+Run on 2026-12-05, about 17:30–18:30 UTC. Every identifier stayed in the private folder on the box. Where a step
+didn't go as planned, it says so.
+
+### A. Firewall, network and outbound
+
+- **A1: ufw is inactive.** It is installed and its boot service is enabled, but the firewall is off, so every
+  listening port on the box is reachable from the LAN and the tailnet. This answers open question 7.
+- **A2–A4 were skipped.** With no firewall, a negative control and rule counters prove nothing. No rules were
+  added. Enabling ufw is a separate, planned change with the owner (SSH and existing services first), made before
+  step 3's first deploy.
+- **A5:** multicast to `239.255.255.250` and unicast to a speaker both route out of the LAN interface, with the
+  LAN address as source. §5.2's local-address rule holds.
+- **A6:** `https://hc-ping.com/` answers 301, so outbound HTTPS and DNS work for §9's heartbeat.
+
+### B. Hue bridge
+
+- **B1:** BSB002 (the square Bridge v2), `swversion` 1978753000, `apiversion` 1.78.0.
+- **B2: the legacy chain.**
+  - The bridge sends **only the leaf** (chain length 1), the same with and without SNI.
+  - The leaf is issued by `CN=root-bridge, O=Philips Hue, C=NL`: the legacy CA, not the newer Hue root.
+  - The leaf has **no SAN** at all. Its CN equals the bridge ID, lowercased.
+  - So hue-service ships the legacy "root-bridge" CA. The newer root isn't needed on this firmware.
+  - `openssl verify` against the CA file itself was **not run**, because the CA PEM wasn't downloaded during the
+    session. It is a step 3 task: the CA's fingerprint goes into §6.5 and a test verifies a leaf against it. The
+    spike's later steps used the privately pinned leaf.
+- **B3:** an app key was created on the second attempt (the first came before the link button). It went straight to
+  a 0600 file and was never displayed.
+- **B4:** 1 room, 3 zones, 19 scenes, 5 `grouped_light`s (one per room and zone, plus `bridge_home`). Each GET took
+  9–56 ms. Names went to the private folder for Q3. With only one room, most deck targets will be **zones**, which
+  §6.4 already resolves by name.
+- **B5: the event stream.**
+  - `Content-Type: text/event-stream; charset=utf-8`; headers in 8 ms; one `: hi` comment on connect.
+  - A light toggle arrives as a `light` event, then a `grouped_light` event about 1 s later, in separate batches.
+    Events carry a `creationtime`.
+  - The stream stayed open with no close or reset for the whole session (51 batches in the first 20 minutes). The
+    full hour ends at 19:10 UTC; if it closes early, that will be added here.
+- **B5b: resync ordering — not exercised.**
+  - The probe opened a second stream, waited 1 s, and read the group's state.
+  - In all three runs the owner's toggle landed **after** the GET (at +3 to +6 s), never inside the 1 s window.
+  - So it did not show whether an event from that window arrives before or after the GET response.
+  - What it did show: no event was lost, and the GET's state matched the latest event every time.
+  - §6.3's buffer-then-replay order doesn't depend on this: replaying absolute values is safe either way. A probe
+    that issues its own PUT inside the window would settle it, if it ever matters.
+- **B6: the rate test** ran on one zone, one request in flight at a time:
+
+  | Rate | HTTP | p50 / p95 latency | `grouped_light` events / commands | Final state right |
+  |---|---|---|---|---|
+  | 0.5/s | 200 ×6 | 55 / 76 ms | 6 / 6 | yes |
+  | 1/s | 200 ×10 | 58 / 61 ms | 9 / 10 | yes |
+  | 2/s | 200 ×20 | 59 / 81 ms | 10 / 20 | yes |
+
+  - **No 429 at any rate,** so the bridge accepted every command.
+  - **The bridge merges events.** It sends about one `grouped_light` event per second whatever the command rate.
+    So at 1/s and above, some commands get no event of their own. Nothing was lost: the last event always matched
+    the final state.
+  - 5/s was skipped because 2/s wasn't clean by that measure.
+  - The interleaved scene-recall burst was not run (no scene was chosen).
+  - The zone ended in its recorded state, which the owner checked visually.
+- **The script faults** in B5b and B6 (a reader-thread traceback when a stream closed) were in the spike scripts,
+  not the bridge.
+
+### C. Sonos
+
+- **C1: discovery.**
+  - **4 responders** (models ZPS13 ×1, ZPS27 ×2, ZPS31 ×1), 1 household, firmware 98.0-82170.
+  - **Replies come from random source ports**, not 1900, to destination 1905. A firewall rule must match the
+    destination port only, as §3.5's does.
+  - **The container sees the same 4** as the host, running as uid 10001 with every capability dropped and a
+    read-only root.
+  - **The very first run got no replies.** A diagnostic and the rerun found all four. The miss was intermittent
+    multicast over Wi-Fi, which supports §5.2's repeated M-SEARCH plus static seed IPs.
+- **C2: topology.** 3 groups; 3 visible members, 1 invisible, no satellites. The invisible member is the second
+  speaker of a **stereo pair**: the pair is one room, and its visible speaker is the group coordinator. That is the
+  case §5.3 already handles: commands and subscriptions go to visible players.
+  - The firmware read failed with 404: the spike requested `/xml/device_description.rhtml`, and this firmware
+    doesn't serve that path. C1 had already recorded the firmware.
+- **C3: favourites.**
+  - 5 favourites (`NumberReturned` = `TotalMatches` = 5), and every one has `r:resMD`.
+  - Two have an `x-sonosapi-stream:` URI (radio).
+  - **Three have no `res` element at all**, so no URI.
+  - §5.5 assumed every favourite has a URI to route by scheme, so it changes (see PLAN §5.5).
+- **C4: events, on the stereo-pair room.**
+  - **Timeouts:** the speaker returned exactly what was asked for (`Second-300` and `Second-1800`).
+  - **First event:** each subscription's first NOTIFY arrived immediately after it (all four within 0.5 s), with
+    `SEQ` 0 and the full state of its service (for AVTransport, every LastChange variable).
+  - **`Host` header:** an IPv4 literal with the port, as §5.8 checks.
+  - **App actions:** two volume steps produced exactly two Volume-only RenderingControl events. Play/pause and track
+    changes came through AVTransport.
+  - **Radio metadata churn:** with a live radio stream playing, AVTransport sent a track-metadata event **every
+    10 s** with nothing that matters to a button changing. The state store must not emit an event when the derived
+    state is unchanged (see PLAN §3.4).
+  - **Renewal within the timeout keeps the same SID** and returns the requested timeout.
+  - **One subscription per service and callback.** A second SUBSCRIBE from the same callback to the same service on
+    the same speaker **silently replaces the first**. The first SID then gets **412** on renewal and on
+    UNSUBSCRIBE. This was repeated on purpose and reproduced. The other UNSUBSCRIBEs returned 200, and none were
+    left.
+- **C5:** the ZoneGroupTopology NOTIFY carries the **full** `ZoneGroupState` (3 groups, 4 members), the same counts
+  as C2, both in its first event and later ones.
+- **C6:** no 401 or 403 anywhere. UPnP is on and authentication off, as Q6 says.
+
+### D. Companion
+
+Companion **v5.1.3**.
+
+- **D0:** the configuration export is saved privately. It was nearly empty (820 bytes): Companion is a fresh
+  install with no buttons of its own yet.
+- **D1:**
+  - POST returns 200, and GET returns exactly the value posted, including non-ASCII text (`▶ 12%`).
+  - POST to an unknown variable returns 404 and does **not** create it.
+  - Its grid is 4 rows × 8 columns. That is Companion's default page size, not the attached Mini's 2×3.
+- **D2: protocol settings and the admin password.**
+  - In Settings → Protocols, before the spike: **HTTP API on; "Deprecated HTTP API" already off**. Also off: the
+    REST API (`/api/v2`), TCP, UDP, OSC, Satellite button subscriptions, RossTalk, Ember+ and Art-Net.
+  - D1 passed with the deprecated API off, so **`/api/custom-variable/<name>/value` belongs to the main HTTP API,
+    not the deprecated one**.
+  - The admin password ("Enable Locking", Settings → Advanced, 5-minute session timeout) was then set. With it on,
+    POST still returns 200 and the unknown variable still returns 404. **The lock guards only the web UI, never the
+    HTTP API.** Companion's own note says the lock is not security.
+- **D3: the staleness feedback works.**
+  - The test button used the internal "Variable: Check boolean expression" feedback with
+    `$(internal:time_unix) - $(custom:spike_test) > 90`, styled red.
+  - The current Unix time was posted to `spike_test` at 18:27:01 UTC.
+  - The button showed the value on black (expression false), then turned red by itself after about 90 s with no
+    input. So feedbacks re-evaluate on Companion's clock, and §7's `*_sync_ts` design works as planned.
+- **D4:** Companion's HTTP API listens on all interfaces with no authentication, and its UI lock doesn't cover the
+  API. Only the firewall can protect port 8000: §3.5's rule (8000 from `tailscale0` and localhost only) is
+  required, and needs ufw enabled first (A1).
+
+### Cleanup state
+
+| Change | State |
+|---|---|
+| `/opt/home-control/` and `secrets/` | Kept, for step 3 |
+| ufw rules | None added (A1) |
+| Hue app key | In the spike folder (0600). Moving it to `secrets/hue.app-key` (0400, uid 10001) and shredding the copy is an owner step at the end of the session. |
+| Sonos subscriptions | All unsubscribed. The replaced SIDs had already been dropped by the speaker (412). |
+| Hue test zone | Restored by B6 |
+| Companion | Admin password on, deprecated API off (as it was). Test button 1/0/1 and `spike_test` to be deleted by the owner. |
+| Spike container image | To be removed at the end of the session |
+| `/opt/home-control/spike/` | Deleted once the owner has copied what Q3 needs |
+
+### What changes in the plan
+
+Folded into `docs/PLAN.md` in the same PR:
+- §1 and §6.5: the bridge sends only the leaf, issued by the legacy "root-bridge" CA. Only that CA ships, and the
+  leaf has no SAN.
+- §1 and §6.2: no 429 up to 2/s, and events are merged to about one per second per group. v1's 1/s limit stays.
+  Reported state comes from the event stream's latest value, not from one event per command.
+- §3.4: an event is emitted only when a resource's derived state actually changes (the 10 s radio metadata churn).
+- §5.5: favourites without a `res` URI.
+- §5.7: one subscription per (speaker, service). Never subscribe twice, and a 412 means re-subscribe.
+- §3.5, §7 and `AGENTS.md`: the custom-variable route is on the main HTTP API, not the deprecated one, and the
+  Companion lock doesn't guard it.
+- §11: Q7 is answered (ufw installed but inactive). Enabling it is a prerequisite for step 3.
