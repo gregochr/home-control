@@ -145,9 +145,22 @@ not new conventions.
   | Hue `lighting` | on, off, toggle, light, scene recall | the room or zone |
   | Hue `all-off` | all-off | `bridge/home` |
 
-  A queued command is superseded only by a later command of the same family on the same resource. Commands of
-  different families never supersede each other and keep their queue order: a queued `group` followed by a set
-  volume both run, group first. Relative commands have no family and are never superseded (they can only be
+  A queued command is superseded only by a later command of the same family on the same resource, **and only if no
+  command queued between them depends on that family's state**. If one does, both run, in order. These commands
+  depend on a family:
+
+  | Family | Depended on by |
+  |---|---|
+  | Sonos `grouping` | every coordinator command: transport, `playpause`, favourite, stream, and `group/toggle` |
+  | Sonos `volume` | volume up and down (relative to the current volume) |
+  | Hue `lighting` | toggle (reads the current on state) |
+  | Hue `all-off` | nothing |
+
+  So `group(to=kitchen)`, favourite, `ungroup` all run in that order, and the favourite plays on the kitchen
+  coordinator. With no favourite between them, the `ungroup` would supersede the `group`. Commands of different
+  families never supersede each other and keep their queue order: a queued `group` followed by a set volume both
+  run, group first. The same rule limits the Hue limiter's merging (6.2): pending commands merge only across a run
+  with nothing between them that depends on the group's state. Relative commands have no family and are never superseded (they can only be
   `merged`, as volume steps, or `dropped_stale`). `desired` is likewise held per family, so a pending volume never
   hides a pending group change.
 - When a command fails, `desired` for its family is recomputed from that family's commands still queued (or
@@ -761,6 +774,9 @@ Codex review of PR #3 (both accepted):
 - **Replay only within the buffer** (3.4): a `Last-Event-ID` older than the ring buffer, in the current epoch, would
   have got a partial replay and left the client silently stale. It now gets a fresh snapshot.
 - **Changelog entry** added for this PR.
+- **Supersession respects dependent commands** (3.3): with `group`, favourite, `ungroup` queued, superseding the
+  `group` would have played the favourite on the wrong coordinator. A command is now superseded only when nothing
+  queued between it and its replacement depends on that family's state.
 
 ### v1 → v2 (first review)
 
