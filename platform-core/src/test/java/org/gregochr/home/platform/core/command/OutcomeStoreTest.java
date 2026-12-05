@@ -1,0 +1,360 @@
+package org.gregochr.home.platform.core.command;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Function;
+
+import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.ResourceKind;
+import org.gregochr.home.platform.core.problem.CommandRejectedException;
+import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.time.ScheduledHandle;
+import org.gregochr.home.platform.core.time.Scheduler;
+import org.junit.jupiter.api.Test;
+
+class OutcomeStoreTest {
+
+    private static final ResourceId LOUNGE = new ResourceId(ResourceKey.of("hue"), ResourceKind.of("rooms"),
+        ResourceKey.of("lounge"));
+    private static final Duration WAIT = Duration.ofSeconds(10);
+
+    private final ManualScheduler scheduler = new ManualScheduler();
+    private final Map<CommandId, CommandStatus> live = new HashMap<>();
+    private Function<CommandId, Optional<CommandStatus>> lookup = id -> Optional.ofNullable(live.get(id));
+    private final OutcomeStore store = new OutcomeStore(scheduler.clock(), scheduler, id -> lookup.apply(id));
+
+    private static CommandId id(long n) {
+        return new CommandId(new UUID(0, n));
+    }
+
+    private QueuedCommand command(long n) {
+        return new QueuedCommand(TestSpecs.plain("cmd" + n), id(n), LOUNGE, scheduler.clock().instant(), "c");
+    }
+
+    private void record(long n, Outcome outcome) {
+        store.record(command(n), outcome);
+    }
+
+    private void running(long n) {
+        live.put(id(n), new CommandStatus(id(n), "cmd" + n, CommandStatus.Phase.RUNNING, null));
+    }
+
+    private void queued(long n) {
+        live.put(id(n), new CommandStatus(id(n), "cmd" + n, CommandStatus.Phase.QUEUED, null));
+    }
+
+    private static CommandStatus finalStatus(long original, long shown, Outcome outcome) {
+        return new CommandStatus(id(original), "cmd" + shown, CommandStatus.Phase.FINAL, outcome);
+    }
+
+    @Test
+    void aRecordedOutcomeCanBeFound() {
+        record(1, new Outcome.Succeeded(false, null));
+
+        assertThat(store.find(id(1))).contains(finalStatus(1, 1, new Outcome.Succeeded(false, null)));
+        assertThat(store.find(id(2))).isEmpty();
+    }
+
+    @Test
+    void anOutcomeLivesExactlyTenMinutes() {
+        record(1, new Outcome.DroppedStale());
+
+        scheduler.advance(Duration.ofMinutes(10).minusMillis(1));
+        assertThat(store.find(id(1))).isPresent();
+
+        scheduler.advance(Duration.ofMillis(1));
+        assertThat(store.find(id(1))).isEmpty();
+    }
+
+    @Test
+    void aThousandOutcomesAreKeptAndTheThousandAndFirstEvictsTheOldest() {
+        for (int i = 1; i <= OutcomeStore.CAPACITY; i++) {
+            record(i, new Outcome.DroppedStale());
+        }
+        assertThat(store.find(id(1))).isPresent();
+        assertThat(store.find(id(OutcomeStore.CAPACITY))).isPresent();
+
+        record(OutcomeStore.CAPACITY + 1, new Outcome.DroppedStale());
+
+        assertThat(store.find(id(1))).isEmpty();
+        assertThat(store.find(id(2))).isPresent();
+        assertThat(store.find(id(OutcomeStore.CAPACITY + 1))).isPresent();
+    }
+
+    @Test
+    void theConstantsAreTenMinutesAndAThousand() {
+        assertThat(OutcomeStore.TTL).isEqualTo(Duration.ofMinutes(10));
+        assertThat(OutcomeStore.CAPACITY).isEqualTo(1000);
+    }
+
+    // Path compression
+
+    @Test
+    void aChainLongerThanSixteenIsCompressedToOneHop() {
+        int length = 20;
+        for (int i = 1; i < length; i++) {
+            record(i, new Outcome.Merged(id(i + 1)));
+        }
+        for (int i = 1; i < length; i++) {
+            assertThat(store.find(id(i)).orElseThrow().outcome()).isEqualTo(new Outcome.Merged(id(length)));
+        }
+        record(length, new Outcome.Succeeded(false, null));
+        assertThat(store.find(id(1)).orElseThrow().outcome()).isEqualTo(new Outcome.Merged(id(length)));
+    }
+
+    @Test
+    void supersededLinksAreCompressedToo() {
+        record(1, new Outcome.Merged(id(2)));
+        record(2, new Outcome.Superseded(id(3)));
+
+        assertThat(store.find(id(1)).orElseThrow().outcome()).isEqualTo(new Outcome.Merged(id(3)));
+        assertThat(store.find(id(2)).orElseThrow().outcome()).isEqualTo(new Outcome.Superseded(id(3)));
+    }
+
+    @Test
+    void evictingOneOfSeveralPointersKeepsTheOthersCompressible() {
+        record(1, new Outcome.Merged(id(100)));
+        record(2, new Outcome.Merged(id(100)));
+        for (int i = 3; i < OutcomeStore.CAPACITY + 1; i++) {
+            record(i, new Outcome.DroppedStale());
+        }
+        assertThat(store.find(id(1))).isPresent();
+        record(5000, new Outcome.DroppedStale());
+        assertThat(store.find(id(1))).isEmpty();
+        assertThat(store.find(id(2))).isPresent();
+
+        record(100, new Outcome.Superseded(id(200)));
+
+        assertThat(store.find(id(2)).orElseThrow().outcome()).isEqualTo(new Outcome.Merged(id(200)));
+    }
+
+    @Test
+    void evictingTheOnlyPointerAndThenRecordingTheSurvivorIsHarmless() {
+        record(1, new Outcome.Merged(id(100)));
+        for (int i = 2; i <= OutcomeStore.CAPACITY; i++) {
+            record(i, new Outcome.DroppedStale());
+        }
+        record(5000, new Outcome.DroppedStale());
+        assertThat(store.find(id(1))).isEmpty();
+
+        record(100, new Outcome.Succeeded(false, null));
+
+        assertThat(store.find(id(100))).isPresent();
+    }
+
+    // Await
+
+    @Test
+    void awaitCompletesAtOnceForEveryTerminalOutcome() {
+        record(1, new Outcome.Succeeded(false, 7));
+        record(2, new Outcome.Succeeded(true, null));
+        record(3, new Outcome.Failed(Problems.internal()));
+        record(4, new Outcome.DroppedStale());
+
+        for (int n = 1; n <= 4; n++) {
+            CompletableFuture<CommandStatus> future = store.await(id(n), WAIT);
+            assertThat(future).isCompleted();
+            assertThat(future.join()).isEqualTo(store.find(id(n)).orElseThrow());
+        }
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void awaitOnAQueuedCommandCompletesWhenItSucceeds() {
+        queued(1);
+        CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
+        assertThat(future).isNotDone();
+
+        live.remove(id(1));
+        record(1, new Outcome.Succeeded(false, null));
+        store.wake();
+
+        assertThat(future.join()).isEqualTo(finalStatus(1, 1, new Outcome.Succeeded(false, null)));
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void awaitFollowsAMergeAndThenASupersessionToTheSurvivorsSuccess() {
+        queued(1);
+        CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
+        live.remove(id(1));
+        record(1, new Outcome.Merged(id(2)));
+        queued(2);
+        store.wake();
+        assertThat(future).isNotDone();
+
+        live.remove(id(2));
+        record(2, new Outcome.Superseded(id(3)));
+        running(3);
+        store.wake();
+        assertThat(future).isNotDone();
+
+        scheduler.advance(Duration.ofSeconds(3));
+        live.remove(id(3));
+        record(3, new Outcome.Succeeded(false, 40));
+        store.wake();
+
+        assertThat(future).isCompleted();
+        assertThat(future.join()).isEqualTo(finalStatus(1, 1, new Outcome.Succeeded(false, 40)));
+        assertThat(future.join().commandId()).isEqualTo(id(1));
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void awaitFollowsAMergeToTheSurvivorsFailure() {
+        queued(1);
+        CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
+        live.remove(id(1));
+        record(1, new Outcome.Merged(id(2)));
+        running(2);
+        store.wake();
+        assertThat(future).isNotDone();
+
+        live.remove(id(2));
+        record(2, new Outcome.Failed(Problems.internal()));
+        store.wake();
+
+        assertThat(future.join().outcome()).isEqualTo(new Outcome.Failed(Problems.internal()));
+    }
+
+    @Test
+    void awaitFollowsAMergeToTheSurvivorGoingStale() {
+        queued(1);
+        CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
+        live.remove(id(1));
+        record(1, new Outcome.Merged(id(2)));
+        queued(2);
+        live.remove(id(2));
+        record(2, new Outcome.DroppedStale());
+        store.wake();
+
+        assertThat(future.join().outcome()).isEqualTo(new Outcome.DroppedStale());
+    }
+
+    @Test
+    void theOriginalDeadlineIsKeptAcrossAReplacementAndCompletesWithTheLatestStatus() {
+        queued(1);
+        CompletableFuture<CommandStatus> future = store.await(id(1), Duration.ofSeconds(5));
+        scheduler.advance(Duration.ofSeconds(4));
+        live.remove(id(1));
+        record(1, new Outcome.Merged(id(2)));
+        running(2);
+        store.wake();
+        assertThat(future).isNotDone();
+
+        scheduler.advance(Duration.ofMillis(999));
+        assertThat(future).isNotDone();
+        scheduler.advance(Duration.ofMillis(1));
+
+        assertThat(future).isCompleted();
+        CommandStatus status = future.join();
+        assertThat(status.commandId()).isEqualTo(id(1));
+        assertThat(status.phase()).isEqualTo(CommandStatus.Phase.RUNNING);
+        assertThat(status.outcome()).isNull();
+    }
+
+    @Test
+    void theDeadlineCompletesAStillQueuedCommandWithItsLatestStatus() {
+        queued(1);
+        CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
+
+        scheduler.advance(WAIT);
+
+        assertThat(future.join()).isEqualTo(new CommandStatus(id(1), "cmd1", CommandStatus.Phase.QUEUED, null));
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aCancelOutPairIsTerminalAtOnceWithNoop() {
+        record(1, new Outcome.Succeeded(true, null));
+        record(2, new Outcome.Succeeded(true, null));
+
+        assertThat(store.await(id(1), WAIT).join().outcome()).isEqualTo(new Outcome.Succeeded(true, null));
+        assertThat(store.await(id(2), WAIT).join().outcome()).isEqualTo(new Outcome.Succeeded(true, null));
+    }
+
+    @Test
+    void anOutcomeRecordedBetweenRegisteringAndCheckingIsNotLost() {
+        lookup = id -> {
+            record(1, new Outcome.Succeeded(false, null));
+            return Optional.empty();
+        };
+
+        CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
+
+        assertThat(future.join().outcome()).isEqualTo(new Outcome.Succeeded(false, null));
+    }
+
+    @Test
+    void awaitOnAnUnknownCommandIsRejectedAsNotFound() {
+        CompletableFuture<CommandStatus> future = store.await(id(9), WAIT);
+
+        assertThat(future).isCompletedExceptionally();
+        assertThat(future).failsWithin(Duration.ofSeconds(1)).withThrowableOfType(ExecutionException.class)
+            .havingCause().isInstanceOf(CommandRejectedException.class)
+            .satisfies(cause -> assertThat(((CommandRejectedException) cause).problem().type())
+                .isEqualTo(ProblemType.NOT_FOUND));
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aCommandThatDisappearsBeforeTheDeadlineIsRejectedAsNotFound() {
+        queued(1);
+        CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
+        live.remove(id(1));
+
+        scheduler.advance(WAIT);
+
+        assertThat(future).isCompletedExceptionally();
+    }
+
+    @Test
+    void aSurvivorThatHasExpiredLeavesTheWaiterWithTheMergedStatusAtTheDeadline() {
+        record(1, new Outcome.Merged(id(2)));
+        CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
+        assertThat(future).isNotDone();
+
+        scheduler.advance(WAIT);
+
+        assertThat(future.join().outcome()).isEqualTo(new Outcome.Merged(id(2)));
+    }
+
+    @Test
+    void aDeadlineThatFiresBeforeTheWaiterIsRegisteredStillCompletes() {
+        queued(1);
+        Scheduler runsAtOnce = new Scheduler() {
+            @Override
+            public ScheduledHandle schedule(Runnable task, Duration delay) {
+                task.run();
+                return () -> { };
+            }
+
+            @Override
+            public ScheduledHandle scheduleAtFixedRate(Runnable task, Duration initialDelay, Duration period) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        OutcomeStore immediate = new OutcomeStore(scheduler.clock(), runsAtOnce,
+            id -> Optional.ofNullable(live.get(id)));
+
+        CompletableFuture<CommandStatus> future = immediate.await(id(1), Duration.ZERO);
+
+        assertThat(future.join().phase()).isEqualTo(CommandStatus.Phase.QUEUED);
+    }
+
+    @Test
+    void wakingWithNoWaitersIsHarmless() {
+        store.wake();
+
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+}

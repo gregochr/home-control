@@ -1,0 +1,252 @@
+package org.gregochr.home.platform.core.command;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+
+import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.problem.CommandRejectedException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Every resource's command queue for one service, and the entry point for commands.
+ *
+ * <p>Queues are registered at startup, before {@link #start()}; no queue is ever created on demand. Enqueue
+ * validates, plans and returns the command's ID, and never touches a device: workers run the commands later, one at
+ * a time per resource, in order.
+ */
+public final class CommandQueues {
+
+    /** How long shutdown lets the queues drain before it drops what is left. */
+    public static final Duration DEFAULT_DRAIN = Duration.ofSeconds(8);
+
+    /** The one budget, shared by all workers, that shutdown spends joining them. */
+    public static final Duration JOIN_BUDGET = Duration.ofSeconds(2);
+
+    private static final Logger LOG = LoggerFactory.getLogger(CommandQueues.class);
+    private static final String UNKNOWN_CLIENT = "unknown";
+
+    private final QueueDependencies deps;
+    private final QueueConfig config;
+    private final Map<ResourceId, ResourceQueue> queues = new LinkedHashMap<>();
+    private final OutcomeStore outcomes;
+    private volatile boolean accepting = true;
+    private volatile boolean started;
+    private final List<ResourceId> abandoned = new ArrayList<>();
+
+    /**
+     * Creates the queues for a service, with the default timings.
+     *
+     * @param deps the service's collaborators
+     */
+    public CommandQueues(QueueDependencies deps) {
+        this(deps, QueueConfig.DEFAULT);
+    }
+
+    /**
+     * Creates the queues for a service.
+     *
+     * @param deps the service's collaborators
+     * @param config the timings
+     */
+    public CommandQueues(QueueDependencies deps, QueueConfig config) {
+        this.deps = Objects.requireNonNull(deps, "deps");
+        this.config = Objects.requireNonNull(config, "config");
+        this.outcomes = new OutcomeStore(deps.clock(), deps.scheduler(), this::live);
+    }
+
+    /**
+     * Registers a resource: creates its queue, seeds its state in the store so it appears in snapshots before any
+     * report, and registers its liveness checks.
+     *
+     * @param resource the resource
+     * @throws IllegalStateException if the queues are already started, or the resource is registered
+     */
+    public synchronized void register(ResourceId resource) {
+        if (started) {
+            throw new IllegalStateException("Resources are registered before the queues start: " + resource);
+        }
+        if (queues.containsKey(resource)) {
+            throw new IllegalStateException("Resource already registered: " + resource);
+        }
+        ResourceQueue queue = new ResourceQueue(resource, deps, outcomes, config);
+        deps.store().update(resource, state -> state);
+        QueueLiveness.register(deps.liveness(), queue, deps.clock(), config);
+        queues.put(resource, queue);
+    }
+
+    /** Starts one worker per registered queue, on threads from the {@code ThreadFactory} seam. */
+    public synchronized void start() {
+        if (started) {
+            throw new IllegalStateException("The queues are already started");
+        }
+        started = true;
+        queues.values().forEach(queue -> queue.start(deps.threads().newThread(new QueueWorker(queue))));
+    }
+
+    /**
+     * Accepts a command: validates it, plans it into the resource's queue and returns its ID.
+     *
+     * @param resource the resource the command acts on
+     * @param spec the command
+     * @param clientId the caller's ID, or null if unknown
+     * @return the new command's ID
+     * @throws CommandRejectedException {@code shutting-down} (503), {@code unknown-resource} (404),
+     *     {@code device-offline} (503) or {@code queue-full} (429)
+     * @throws IllegalStateException if the spec breaks one of its invariants (a bug in the service)
+     */
+    public CommandId enqueue(ResourceId resource, CommandSpec spec, String clientId) {
+        Objects.requireNonNull(spec, "spec");
+        if (!accepting) {
+            throw Problems.shuttingDown();
+        }
+        ResourceQueue queue = queueFor(resource).orElseThrow(() -> Problems.unknownResource(resource));
+        CommandInvariants.check(spec);
+        if (deps.availability().offline(resource, deps.store().get(resource))) {
+            throw Problems.deviceOffline(resource);
+        }
+        CommandId id = new CommandId(deps.ids().get());
+        queue.enqueue(new QueuedCommand(spec, id, resource, deps.clock().instant(),
+            clientId == null ? UNKNOWN_CLIENT : clientId));
+        return id;
+    }
+
+    /**
+     * Takes a report from a device. It goes through the resource's queue: the queue lock, then settling, then the
+     * state store.
+     *
+     * @param resource the resource
+     * @param reported the reported state record
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    public void updateReported(ResourceId resource, Object reported) {
+        requireQueue(resource).onReported(reported);
+    }
+
+    /**
+     * Gives up a resource's settling values, for effects that cross resources (all-off clears every room).
+     *
+     * @param resource the resource
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    public void clearSettling(ResourceId resource) {
+        requireQueue(resource).clearSettling();
+    }
+
+    /**
+     * Reports where a command is: queued or running from the queues themselves, else its final outcome.
+     *
+     * @param id the command
+     * @return its status, or empty if unknown or expired
+     */
+    public Optional<CommandStatus> status(CommandId id) {
+        Optional<CommandStatus> current = live(id);
+        return current.isPresent() ? current : outcomes.find(id);
+    }
+
+    /**
+     * Returns the outcome store, for {@code await}.
+     *
+     * @return the store
+     */
+    public OutcomeStore outcomes() {
+        return outcomes;
+    }
+
+    /**
+     * Returns the resources whose workers shutdown had to abandon.
+     *
+     * @return the resources, oldest first
+     */
+    public synchronized List<ResourceId> abandonedWorkers() {
+        return List.copyOf(abandoned);
+    }
+
+    /**
+     * Stops the queues: refuses new commands, lets the queues drain for up to {@code drain}, drops what is left
+     * (including the running command, whose late result is ignored), interrupts the workers and joins them within
+     * one shared 2 s budget, logging and abandoning any that are stuck. It returns within {@code drain} + 2 s and
+     * never throws, so the caller's clean-up still runs.
+     *
+     * @param drain how long to let the queues drain
+     */
+    public void shutdown(Duration drain) {
+        try {
+            accepting = false;
+            drain(System.nanoTime() + drain.toNanos());
+            List<ResourceQueue> all = allQueues();
+            all.forEach(ResourceQueue::abort);
+            all.forEach(ResourceQueue::interruptWorker);
+            join(all, System.nanoTime() + JOIN_BUDGET.toNanos());
+        } catch (RuntimeException e) {
+            LOG.error("Queue shutdown failed", e);
+        }
+    }
+
+    private void drain(long deadline) {
+        try {
+            for (ResourceQueue queue : allQueues()) {
+                if (!queue.awaitIdle(deadline - System.nanoTime())) {
+                    return;
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOG.warn("Interrupted while draining the queues");
+        }
+    }
+
+    private void join(List<ResourceQueue> all, long deadline) {
+        try {
+            for (ResourceQueue queue : all) {
+                Thread worker = queue.workerThread();
+                long remaining = deadline - System.nanoTime();
+                if (worker != null && remaining > 0) {
+                    worker.join(Duration.ofNanos(remaining));
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOG.warn("Interrupted while joining the workers");
+        }
+        for (ResourceQueue queue : all) {
+            Thread worker = queue.workerThread();
+            if (worker != null && worker.isAlive()) {
+                LOG.warn("The worker for {} did not stop within the shutdown budget and is abandoned",
+                    queue.id().identity());
+                synchronized (this) {
+                    abandoned.add(queue.id());
+                }
+            }
+        }
+    }
+
+    private synchronized List<ResourceQueue> allQueues() {
+        return List.copyOf(queues.values());
+    }
+
+    /** Finds a registered queue; tests drive it directly through {@code runNext()}. */
+    synchronized Optional<ResourceQueue> queueFor(ResourceId resource) {
+        return Optional.ofNullable(queues.get(resource));
+    }
+
+    private ResourceQueue requireQueue(ResourceId resource) {
+        return queueFor(resource).orElseThrow(() -> new IllegalArgumentException(
+            "Resource is not registered: " + resource.identity()));
+    }
+
+    private Optional<CommandStatus> live(CommandId id) {
+        for (ResourceQueue queue : allQueues()) {
+            Optional<CommandStatus> status = queue.live(id);
+            if (status.isPresent()) {
+                return status;
+            }
+        }
+        return Optional.empty();
+    }
+}
