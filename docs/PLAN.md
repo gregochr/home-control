@@ -705,8 +705,10 @@ found), `tlsFailed` (the bridge's certificate didn't verify, 6.5). A group's `re
   scene, the light listing) are at most 1/s; light calls, which only snapshot restore makes in v1, at most 10/s. The spike saw no 429 up to 2/s, but the bridge
   merges events to about one per second per group, and 1/s keeps headroom for CineLight on the same bridge. The
   10/s per-light class comes with the first per-light endpoint, which is snapshot restore (6.6): the limiter
-  then works in tokens, **capacity 10**, refilled at 10 a second, where a group call costs 10 and a light call 1,
-  so groups stay at 1/s, lights at 10/s, the total never exceeds either, and an idle bridge allows no burst. A
+  then **spaces** calls rather than budgeting them: it keeps the earliest time the next call may go, a call
+  waits until then, and sending it moves that time on by 1 s after a group call and by 100 ms after a light call.
+  There is no stored allowance, so an idle bridge allows no burst, groups stay at 1/s, lights at 10/s, and a mix
+  never exceeds either (the spacing a call leaves is its own cost). A
   command that makes several calls acquires per call, so other groups' commands interleave between its calls. **The limiter is a plain FIFO and merges
   nothing.** Each group's queue hands the executor one command at a time, so the limiter never holds two commands
   for one group. All merging is the queue's combining and supersession on the group's queue (3.3): toggles cancel
@@ -1038,7 +1040,7 @@ fixed stop scene.
    - **Step 3 must** (from the API review): scene keys `<groupkey>_<scenekey>` (6.4); the overlap map and
      settling clear (6.2); `bridge/home` with `tlsFailed`, both Signify roots, and `catalogue-changed` (6.5, 3.4);
      all-off at `POST /v1/bridge/home/all-off` calling `supersedeQueued` per group (3.3); decimal brightness (6.1);
-     one overall deadline per bridge call (3.3); snapshot and restore with the token limiter (6.6, 6.2).
+     one overall deadline per bridge call (3.3); snapshot and restore with the spacing limiter (6.6, 6.2).
    - **Hardware checks (step 3, Hue):** the bridge's maximum `dynamics.duration`; decimal brightness accepted and how
      it is rounded; whether the chain verifies against the legacy root, the newer root or both, per bridge;
      lights shared by an overlapping room and zone, and what each group's state shows; a toggle pair on a partly
@@ -1140,7 +1142,7 @@ fixed stop scene.
        real due time, so a late point doesn't drift;
      - **one bridge-wide budget for all Hue ramps.** The bridge takes one group call a second (6.2) and each room is
        its own call, so rooms can't step at the same instant and a point per room per second would overrun the
-       limiter. So the Hue ramp scheduler owns the ramp share of the limiter: at most one ramp call per limiter slot (a slot is one group-class acquisition, 10 tokens),
+       limiter. So the Hue ramp scheduler owns the ramp share of the limiter: at most one ramp call per limiter slot (a slot is one group-class call, 1 s of spacing),
        taken only when no command is waiting in the FIFO, so a user command waits at most one slot behind a ramp.
        It serves the active ramps round-robin, and a ramp's call is **resampled** when its slot comes: the target is
        the curve's value at the ramp's next expected slot, and the transition runs until then. Points that never get a
