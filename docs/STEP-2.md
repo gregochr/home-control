@@ -447,8 +447,17 @@ The queues are per resource, so Hue's all-off on `bridge/home` can't reach a lig
 - `CommandQueues.supersedeQueued(ResourceId resource, CommandFamily family, CommandId into)` takes **that queue's
   lock only**, removes the **queued** commands of the family that were **accepted before `into`** (never the running
   one, never one accepted after `into`), records `Superseded(into)` for each, recomputes `desired`, and emits the
-  `state` and `command` events. It returns the number removed. The caller invokes it for one resource after
-  another, so no two queue locks are ever held together and the lock order of "Concurrency rules" holds.
+  `state` and `command` events. It returns a `Sweep(int superseded, Optional<CommandId> runningBefore)`:
+  `runningBefore` is the queue's **running** command when it is of the family and was accepted before `into`. The
+  caller invokes it for one resource after another, so no two queue locks are ever held together and the lock
+  order of "Concurrency rules" holds.
+- **Already running.** A room's worker may take an older lighting command off its queue just before the sweep
+  reaches it, and that command would then reach the bridge limiter after all-off and relight the room. So the sweep
+  belongs to the all-off **executor**, at its start and before it takes the limiter (not to the enqueue path), and
+  the executor then awaits every `runningBefore` through `OutcomeStore.await`, holding no lock and no limiter
+  slot, for at most 10 s (logged if it gives up), and only then sends all-off. Those commands need only the limiter,
+  which all-off doesn't hold, so this can't deadlock. 2b.1 provides `Sweep` and its `runningBefore`; the executor is
+  step 3's.
 - **Acceptance order.** A sweep runs after `into` is accepted, so without a cutoff it would also remove a room's
   `on` accepted in between, and a command accepted after all-off must run normally (PLAN §3.3). `CommandQueues`
   gives every accepted command a household-wide **acceptance sequence**, a `long` from one `AtomicLong`, taken
@@ -463,8 +472,9 @@ The queues are per resource, so Hue's all-off on `bridge/home` can't reach a lig
   it from the store, not the queue).
 - Tests: queued commands of the family accepted before `into` are superseded and others kept; a command of the
   family accepted **after** `into` and before the sweep reaches its queue is kept and runs (deterministic, with the
-  `ThreadFactory` seam holding the sweep); a concurrent test enqueues on rooms while sweeping and checks that
-  exactly the lower sequences are superseded; the running command is untouched; an empty queue returns 0; an
+  `ThreadFactory` seam holding the sweep); a running command of the family with a lower sequence is returned as
+  `runningBefore` and one with a higher sequence is not; a concurrent test enqueues on rooms while sweeping and checks that
+  exactly the lower sequences are superseded; the running command is untouched; an empty queue returns `Sweep(0, empty)`; an
   unknown resource or `into` is `IllegalArgumentException`, as in `enqueue`; `await` on a superseded command
   resolves; the lock-order stress test gains calls to `supersedeQueued` across queues, under its deadlock timeout.
 

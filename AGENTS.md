@@ -86,7 +86,8 @@ Focus on:
 - Setting volume on several Sonos rooms (`volume` in a play, `group-volume`) sets **every** room with `SetVolume`,
   each capped at its own maximum. No proportional group volume: it would break per-room caps (owner O8).
 - All-off supersedes lighting commands queued on every Hue group before it (owner default O13), so a queued `on`
-  can't relight a room afterwards. Commands queued after it run normally.
+  can't relight a room afterwards, and it waits (at most 10 s) for an older one already running before it sends.
+  "Before" is by the platform's acceptance sequence; commands accepted after it run normally.
 - A ramp's points are internal: they never appear in the outcome buffer, the event ring or `GET /v1/commands`.
   Progress is a `ramp{…}` object in the resource's state (PLAN step 9).
 - Curved ramps belong in the services, after v1 (PLAN step 9). Until then clients may step ramps themselves; don't

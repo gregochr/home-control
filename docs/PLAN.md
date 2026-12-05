@@ -219,8 +219,10 @@ not new conventions.
   no outcome or event behind. Nothing ever combines with, supersedes or interrupts the running command.
 
   **All-off supersedes across queues.** The queues are per group, so all-off on `bridge/home` can't reach a
-  `lighting` command queued on a room, and the room would relight after it. So when all-off is accepted, hue-service
-  calls the platform's `supersedeQueued(resource, family, intoCommandId)` for every room and zone, taking one
+  `lighting` command queued on a room, and the room would relight after it. So when all-off **starts**, before it
+  takes the limiter, its executor calls the platform's `supersedeQueued(resource, family, intoCommandId)` for every
+  room and zone, then awaits any older lighting command that was already running on one of them (at most 10 s), and
+  only then sends its own call; see STEP-2 2b.1. It takes one
   queue's lock at a time, never two. Each `lighting` command queued and **accepted before** the all-off (by the
   platform's household-wide acceptance sequence) is recorded `superseded` into the all-off. When
   all-off succeeds it calls `clearSettling` on those groups. Lighting commands queued **after** the all-off run
@@ -563,8 +565,12 @@ fields, and the whole sequence is **one command**, queued on the room (the coord
 
 - Each favourite play browses `ContentDirectory FV:2` on the coordinator and matches by name. Commands are
   asynchronous, so the extra 100–300 ms is invisible, and the play never trusts a cache. A cached list of
-  favourites exists only for the catalogue (5.1) and the enqueue check; it is refreshed on discovery and on a
-  favourites change. A favourite's alias is its discovered key (3.1), checked at enqueue against that cached list
+  favourites exists only for the catalogue (5.1) and the enqueue check. It is refreshed on discovery, on a
+  ContentDirectory event (5.7), and by a fallback poll every 10 minutes (`home.sonos.favourites-refresh`), so a
+  favourite added in the Sonos app becomes playable within seconds without rediscovery, or within the poll interval
+  if events are lost. An unknown alias at enqueue also triggers one coalesced refresh (the enqueue itself still
+  answers 404 at once). Tests: a ContentDirectory event adds a favourite to the cache; the poll does when no event
+  arrives; a missed alias schedules exactly one refresh. A favourite's alias is its discovered key (3.1), checked at enqueue against that cached list
   (unknown is 404 `unknown-resource`); a name that has gone by play time fails with `unknown-resource` too.
 - Each favourite's `r:resMD` is passed through as `CurrentURIMetaData`, unescaped exactly once; Spotify, Apple
   Music and TuneIn favourites fail without it (UPnP 714/800).
@@ -603,7 +609,11 @@ needs a certificate the speakers trust. Formats: MP3, AAC, FLAC, WAV, ALAC, Ogg 
 
 ### 5.7 Events (GENA)
 
-- AVTransport and RenderingControl on every visible player (coordinators change); ZoneGroupTopology on one.
+- AVTransport and RenderingControl on every visible player (coordinators change); ZoneGroupTopology and
+  ContentDirectory on one. ContentDirectory is only a trigger for the favourites cache (5.5): a change in its
+  `FavoritesUpdateID` (or `ContainerUpdateIDs` naming `FV:2`) re-browses `FV:2`, coalesced like other full reads.
+  It follows the same one-SID, renewal and 412 rules as the others, and moves to another player with
+  ZoneGroupTopology when that player goes.
 - SUBSCRIBE sends `CALLBACK: <http://ip:3400/…>`, `NT: upnp:event` and `TIMEOUT: Second-1800`; renewal sends `SID`
   and `TIMEOUT` only. Renewal is scheduled at 80% of the timeout **the speaker returned**.
 - **Exactly one subscription per (speaker, service).** A speaker keeps one subscription per service for each
