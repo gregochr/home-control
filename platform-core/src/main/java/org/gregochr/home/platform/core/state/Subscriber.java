@@ -1,0 +1,253 @@
+package org.gregochr.home.platform.core.state;
+
+import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
+
+import org.gregochr.home.platform.core.time.ScheduledHandle;
+import org.gregochr.home.platform.core.time.Scheduler;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * One client of {@code GET /v1/events}: a single ordered queue of at most {@value #QUEUE_CAPACITY} entries, drained
+ * by the subscriber's own sender thread into a {@link SubscriberSink}.
+ *
+ * <p>Producers (the {@link StateStore}, under its lock) only append to the queue, which takes this subscriber's
+ * short lock and never calls the sink. A new {@code state} event removes that resource's pending {@code state}
+ * event and goes to the tail, so the queue stays in {@code seq} order. Heartbeats go through the same queue, so the
+ * sender is the only writer to the sink.
+ *
+ * <p>The subscriber closes itself when its queue is full, when the sink fails, and when one delivery has blocked
+ * for {@value #STALL_LIMIT_SECONDS} seconds. Closing releases the subscriber's slot first, and then closes the
+ * sink on a separate virtual thread, never from a lock holder or the scheduler, because closing can block behind
+ * a stalled write.
+ */
+public final class Subscriber {
+
+    /** The most entries one subscriber's queue holds. */
+    public static final int QUEUE_CAPACITY = 256;
+
+    /** How long one delivery may block before the subscriber is closed, in seconds. */
+    public static final long STALL_LIMIT_SECONDS = 30;
+
+    /** How often a heartbeat is queued, in seconds. */
+    public static final long HEARTBEAT_PERIOD_SECONDS = 15;
+
+    private static final Logger LOG = LoggerFactory.getLogger(Subscriber.class);
+    private static final Duration STALL_LIMIT = Duration.ofSeconds(STALL_LIMIT_SECONDS);
+    private static final Duration STALL_CHECK_PERIOD = Duration.ofSeconds(1);
+    private static final Duration HEARTBEAT_PERIOD = Duration.ofSeconds(HEARTBEAT_PERIOD_SECONDS);
+
+    /** One queue entry. */
+    sealed interface Entry {
+    }
+
+    /** An event waiting for delivery. */
+    record EventEntry(Event event) implements Entry {
+    }
+
+    /** A heartbeat waiting for delivery. */
+    record HeartbeatEntry() implements Entry {
+    }
+
+    private final SubscriberSink sink;
+    private final Clock clock;
+    private final Scheduler scheduler;
+    private final Consumer<Subscriber> onClose;
+
+    private final ReentrantLock lock = new ReentrantLock();
+    private final Condition ready = lock.newCondition();
+    private final ArrayDeque<Entry> initial = new ArrayDeque<>();
+    private final ArrayDeque<Entry> queue = new ArrayDeque<>();
+    private final List<ScheduledHandle> timers = new ArrayList<>();
+    private final AtomicBoolean closed = new AtomicBoolean();
+    private volatile Instant sendStartedAt;
+
+    /**
+     * Creates a subscriber that does nothing until {@link #start()}.
+     *
+     * @param sink where events are delivered
+     * @param clock the time source for stall detection
+     * @param scheduler runs the stall check and the heartbeat
+     * @param onClose releases this subscriber's slot; it runs first when the subscriber closes
+     * @param opening the events that open the stream (a snapshot or a replay); they are delivered first and do not
+     *     count toward the queue's capacity
+     */
+    Subscriber(SubscriberSink sink, Clock clock, Scheduler scheduler, Consumer<Subscriber> onClose,
+            List<Event> opening) {
+        this.sink = Objects.requireNonNull(sink, "sink");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
+        this.onClose = Objects.requireNonNull(onClose, "onClose");
+        opening.forEach(event -> initial.addLast(new EventEntry(event)));
+    }
+
+    /** Starts the sender thread, the stall check and the heartbeat. Does nothing if already closed. */
+    void start() {
+        lock.lock();
+        try {
+            if (closed.get()) {
+                return;
+            }
+            timers.add(scheduler.scheduleAtFixedRate(this::checkStall, STALL_CHECK_PERIOD, STALL_CHECK_PERIOD));
+            timers.add(scheduler.scheduleAtFixedRate(this::heartbeat, HEARTBEAT_PERIOD, HEARTBEAT_PERIOD));
+            Thread.ofVirtual().name("event-subscriber").start(this::runSender);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Appends an event to the queue. It never blocks and never calls the sink, so the state store may call it
+     * while holding its lock.
+     *
+     * @param event the event; a {@code state} event replaces this resource's pending {@code state} event
+     */
+    void offer(Event event) {
+        append(new EventEntry(event), event.type() == EventType.STATE ? event.resource() : null);
+    }
+
+    /** Appends a heartbeat to the queue, behind every event already queued. */
+    void heartbeat() {
+        append(new HeartbeatEntry(), null);
+    }
+
+    private void append(Entry entry, String stateResource) {
+        boolean full;
+        lock.lock();
+        try {
+            if (closed.get()) {
+                return;
+            }
+            if (stateResource != null) {
+                queue.removeIf(queued -> isStateOf(queued, stateResource));
+            }
+            full = queue.size() >= QUEUE_CAPACITY;
+            if (!full) {
+                queue.addLast(entry);
+                ready.signal();
+            }
+        } finally {
+            lock.unlock();
+        }
+        if (full) {
+            close();
+        }
+    }
+
+    private static boolean isStateOf(Entry entry, String resource) {
+        return entry instanceof EventEntry queued
+            && queued.event().type() == EventType.STATE
+            && queued.event().resource().equals(resource);
+    }
+
+    /**
+     * Closes this subscriber: releases its slot, stops its timers and the sender, and closes the sink on a
+     * separate virtual thread. Calling it again does nothing.
+     */
+    public void close() {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
+        onClose.accept(this);
+        lock.lock();
+        try {
+            timers.forEach(ScheduledHandle::cancel);
+            timers.clear();
+            initial.clear();
+            queue.clear();
+            ready.signalAll();
+        } finally {
+            lock.unlock();
+        }
+        Thread.ofVirtual().name("event-subscriber-close").start(this::closeSink);
+    }
+
+    /**
+     * Tells whether the subscriber has closed.
+     *
+     * @return {@code true} once {@link #close()} has run, whoever called it
+     */
+    public boolean isClosed() {
+        return closed.get();
+    }
+
+    private void closeSink() {
+        try {
+            sink.close();
+        } catch (RuntimeException e) {
+            LOG.warn("Closing an event subscriber's sink failed", e);
+        }
+    }
+
+    private void checkStall() {
+        Instant started = sendStartedAt;
+        if (started != null && Duration.between(started, clock.instant()).compareTo(STALL_LIMIT) >= 0) {
+            LOG.warn("Closing an event subscriber blocked for {} s", STALL_LIMIT_SECONDS);
+            close();
+        }
+    }
+
+    private void runSender() {
+        Entry next = take();
+        while (next != null) {
+            sendStartedAt = clock.instant();
+            try {
+                deliver(next);
+            } catch (IOException | RuntimeException e) {
+                LOG.debug("Closing an event subscriber after a failed delivery", e);
+                close();
+                return;
+            } finally {
+                sendStartedAt = null;
+            }
+            next = take();
+        }
+    }
+
+    private void deliver(Entry entry) throws IOException {
+        switch (entry) {
+            case EventEntry queued -> sink.send(queued.event());
+            case HeartbeatEntry ignored -> sink.sendHeartbeat();
+        }
+    }
+
+    private Entry take() {
+        lock.lock();
+        try {
+            while (!closed.get() && initial.isEmpty() && queue.isEmpty()) {
+                ready.awaitUninterruptibly();
+            }
+            if (closed.get()) {
+                return null;
+            }
+            return initial.isEmpty() ? queue.removeFirst() : initial.removeFirst();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Returns a copy of the queued entries, oldest first, for tests.
+     *
+     * @return the entries not yet taken by the sender
+     */
+    List<Entry> pending() {
+        lock.lock();
+        try {
+            return List.copyOf(queue);
+        } finally {
+            lock.unlock();
+        }
+    }
+}

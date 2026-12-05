@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:home-control:schema:event-envelope",
+  "title": "Event envelope",
+  "description": "One event of a device service's GET /v1/events stream: snapshot, state, occurrence or command.",
+  "type": "object",
+  "required": ["type", "service", "seq", "epoch", "ts", "data"],
+  "properties": {
+    "type": {
+      "enum": ["snapshot", "state", "occurrence", "command"]
+    },
+    "service": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+    },
+    "resource": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}/[a-z][a-z0-9_]{0,31}$"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "epoch": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {"type": {"const": "snapshot"}},
+        "required": ["type"]
+      },
+      "then": {
+        "not": {"required": ["resource"]},
+        "properties": {"data": {"$ref": "#/$defs/snapshotData"}}
+      }
+    },
+    {
+      "if": {
+        "properties": {"type": {"const": "state"}},
+        "required": ["type"]
+      },
+      "then": {
+        "required": ["resource"],
+        "properties": {"data": {"$ref": "#/$defs/state"}}
+      }
+    },
+    {
+      "if": {
+        "properties": {"type": {"const": "occurrence"}},
+        "required": ["type"]
+      },
+      "then": {
+        "required": ["resource"]
+      }
+    },
+    {
+      "if": {
+        "properties": {"type": {"const": "command"}},
+        "required": ["type"]
+      },
+      "then": {
+        "required": ["resource"],
+        "properties": {"data": {"$ref": "#/$defs/commandData"}}
+      }
+    }
+  ],
+  "$defs": {
+    "state": {
+      "description": "The full state of one resource, never a delta.",
+      "type": "object",
+      "required": ["reported", "desired", "pendingCommandId"],
+      "properties": {
+        "reported": {},
+        "desired": {
+          "type": ["object", "null"]
+        },
+        "pendingCommandId": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "snapshotData": {
+      "type": "object",
+      "required": ["resources"],
+      "properties": {
+        "resources": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]{0,31}/[a-z][a-z0-9_]{0,31}$"
+          },
+          "additionalProperties": {"$ref": "#/$defs/state"}
+        }
+      },
+      "additionalProperties": false
+    },
+    "commandData": {
+      "type": "object",
+      "required": ["commandId", "command", "status"],
+      "properties": {
+        "commandId": {"type": "string"},
+        "command": {"type": "string"},
+        "status": {
+          "description": "Clients must tolerate values they do not know.",
+          "type": "string"
+        },
+        "intoCommandId": {"type": "string"},
+        "noop": {"type": "boolean"},
+        "problem": {"$ref": "#/$defs/problem"}
+      },
+      "additionalProperties": false
+    },
+    "problem": {
+      "description": "An RFC 9457 problem; extension members sit beside the standard ones.",
+      "type": "object",
+      "required": ["type", "title", "status"],
+      "properties": {
+        "type": {"type": "string", "pattern": "^urn:home-control:problem:[a-z-]+$"},
+        "title": {"type": "string"},
+        "status": {"type": "integer", "minimum": 400, "maximum": 599},
+        "detail": {"type": "string"}
+      }
+    }
+  }
+}
