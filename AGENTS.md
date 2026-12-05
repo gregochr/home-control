@@ -61,5 +61,15 @@ Focus on:
   or a CORS filter "for a dashboard"; that is a design change.
 - No self-hosted runner is registered to this repository (it is public, and a fork PR could run on it). v1
   deploys by `scripts/deploy.sh` over Tailscale SSH.
+- Problem `type` URIs are `urn:home-control:problem:<slug>` and resolve nowhere; RFC 9457 allows it.
+- `max-run` is a liveness signal only. The platform never interrupts a running command; executors use the
+  command's deadline for timed waits instead.
+- Settling: a succeeded command's result stays in `desired` until the device reports it or 3 s pass, so an outside
+  change can be hidden for up to 3 s. That is the price of a second toggle reading the right value.
+- The Hue bridge limiter is a plain FIFO and merges nothing: merging is the per-resource queue's job.
+- The starter's PIT `failWhenNoMutations=false`: every starter class is in the PIT-excluded `platform.web` package
+  and is covered by JaCoCo through tests tagged `spring`.
+- The Dockerfile builds with `-DskipTests`, not `-Dmaven.test.skip=true`, so platform-core's test-fixtures jar
+  exists for services' test-scoped dependency.
 - No container gets the Docker socket. A wedged process is halted by the in-process watchdog and restarted by
   `restart: unless-stopped`; there is no autoheal container.

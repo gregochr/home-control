@@ -1,0 +1,661 @@
+# Step 2: the platform modules
+
+Status: **plan v2** (2026-12-05), revised after three adversarial reviews: queue semantics and concurrency; Boot
+4.1, Spring Framework 7 and Jackson 3 feasibility, checked against the resolved jars; and proportionality and gate
+fit. The detail behind it is in `docs/PLAN.md` §2, §3, §8 and §9, which this PR updates to match. The review log is
+at the end.
+
+## Scope and split
+
+Step 2 builds what every device service shares, before any service exists. It lands as **three PRs**, in order.
+Each depends on the one before:
+
+| PR | Module | Contents |
+|---|---|---|
+| **2a** | `platform-core` | Identity, problem types, the time, liveness and watchdog seams, `DeviceText`, the state store, the event log and its subscribers, the event JSON codec and schema, and the test-fixtures jar |
+| **2b** | `platform-core` | Command specs and outcomes, the enqueue planner, the per-resource queue and worker, `desired` with settling, the outcome store, `PreferWait` parsing |
+| **2c** | `platform-spring-boot-starter` | Two auto-configurations, problem JSON, the filters, the `/v1` endpoints, SSE, `Prefer: wait`, health and liveness, the shutdown lifecycle, and environment defaults |
+
+The queue depends on the state store, not the reverse, so 2a comes first.
+
+**Moved out of step 2** (PLAN §10 updated):
+- **To step 3, with hue-service:**
+  - the OpenAPI drift test;
+  - `openapi-diff` in CI, which must tolerate `main` having no `openapi.json` yet;
+  - the starter's springdoc metadata for `/v1/state`, `/v1/events`, `/v1/commands/{id}` and problem responses. That
+    means retrofitting the starter in step 3, which is accepted.
+- **To step 5, with deck-adapter's first pact:** the `pacts/` stale check and provider verification. "A missing
+  pact fails" would break hue-service's build in step 3, so step 3 adds no provider pact test.
+
+Every gate stays as it is. The one configuration change is in 2c: the starter's pom turns off PIT's
+`failWhenNoMutations`. By design, every starter class sits in the PIT-excluded `platform.web` package and is
+covered by JaCoCo through tests tagged `spring`, so PIT finds nothing to mutate there and would otherwise fail the
+job. That is not a lower threshold, but it is a build-config change, so the PR calls it out for the owner.
+
+## Concurrency rules (all three PRs)
+
+These rules are stated first because the reviews found deadlocks without them:
+
+1. **Lock order:** a resource's queue lock, then the global state-store lock. Never the reverse.
+2. **Nothing that holds the state-store lock calls out:** not into a queue, not into service code, and not into a
+   subscriber's delivery. Under that lock, events are only appended to the ring and to subscriber queues.
+3. **`updateReported(id, value)`** is called by services from their event loops. It goes through the resource's
+   queue: `queue.onReported(value)` takes the queue lock, updates settling, then takes the state lock to store and
+   emit.
+4. **Service hooks are pure and non-blocking:**
+   - `covers`, `combineWith`, `desired` and `FamilyProjection` run under the queue lock;
+   - their Javadoc says they must not block, lock or call out;
+   - `AvailabilityCheck` runs **before** the queue lock is taken and reads cached state only.
+5. **Device locks belong to the executor**, never to the platform. That covers Sonos's topology and coordinator
+   locks and the Hue bridge limiter. The platform promises one command at a time per resource, in order.
+
+A stress test in 2b runs concurrent enqueues, `updateReported` calls and settle timeouts on one resource, under a
+timeout that fails on deadlock.
+
+## 2a: `platform-core`, foundations
+
+Package `org.gregochr.home.platform.core`, with sub-packages by concern. ArchUnit's allow-list stays the JDK,
+SLF4J and Jackson 3.
+
+### Identity
+
+- `ResourceKind`: the same format rules as `ResourceKey` (`rooms`, `zones`, `scenes`, `bridge`).
+- `ResourceId(ResourceKey service, ResourceKind kind, ResourceKey key)`, with `path()` (`rooms/lounge`) and
+  `identity()` (`hue:rooms/lounge`). It only formats, with no parsing of the identity form: nothing in v1 receives
+  one.
+
+### Problem types
+
+- `ProblemType` is an enum, each entry with a slug and an HTTP status. `type` is `urn:home-control:problem:<slug>`.
+- These are PLAN §3.1's types, plus the ones the reviews found missing:
+
+  | Slug | Status | Used for |
+  |---|---|---|
+  | `unknown-resource` | 404 | an unknown room, zone or scene |
+  | `not-found` | 404 | an unknown path, an unknown, expired or malformed command ID |
+  | `invalid-request` | 400 | |
+  | `method-not-allowed` | 405 | |
+  | `not-acceptable` | 406 | |
+  | `unsupported-media-type` | 415 | |
+  | `forbidden-origin` | 403 | |
+  | `conflict` | 409 | |
+  | `stale` | 409 | |
+  | `queue-full` | 429 | |
+  | `device-offline` | 503 | |
+  | `api-disabled` | 503 | |
+  | `rate-limited` | 503 | |
+  | `shutting-down` | 503 | a command arriving after shutdown starts |
+  | `subscriber-limit` | 503 | the 33rd `/v1/events` subscriber |
+  | `internal` | 500 | an executor bug; the detail never carries a stack trace or exception message |
+
+- `Problem(ProblemType type, String title, String detail, Map<String,String> extensions)` and
+  `CommandRejectedException(Problem)`.
+
+### Time, liveness and the watchdog
+
+- `Clock`, plus a `Scheduler` interface (`schedule`, `scheduleAtFixedRate`, cancellable handles). The production
+  version wraps a `ScheduledExecutorService`.
+- **The test-fixtures jar** (`platform-core` `test-jar`):
+  - it contains only the package `org.gregochr.home.platform.core.testing`, using `<includes>`, so no test classes
+    ship to services;
+  - `ManualScheduler` owns a `ManualClock`; `advance(Duration)` moves the clock and runs due tasks in time order,
+    including any tasks those tasks schedule;
+  - `RecordingSubscriber`;
+  - a `FakeCommandSpec` builder, added in 2b.
+- **Dockerfile:** `-Dmaven.test.skip=true` becomes `-DskipTests`. A service's test-scoped dependency on the
+  test-jar must resolve, which needs test classes to compile. Image builds take a few seconds longer.
+- `LivenessRegistry`: named checks, each a `Supplier<Liveness>` that is **computed, not pinged**, returning
+  healthy or failing with a reason. The registry publishes changes as listener callbacks; 2c turns them into
+  Spring `AvailabilityChangeEvent`s.
+- `Watchdog`:
+  - every 5 s it evaluates the registry;
+  - a check failing continuously for 60 s logs the reason at ERROR, then calls `Halter.halt(int)`;
+  - core holds only the `Halter` interface. Production uses the method reference `Runtime.getRuntime()::halt`
+    from 2c's auto-configuration, so there is no uncoverable body;
+  - add no SpotBugs exclusion unless the build actually reports one.
+
+### Text
+
+`DeviceText.sanitize(String, int maxLength)` strips control characters, `$(` sequences and bidi overrides, and
+cuts the text on a code-point boundary.
+
+### State store and event log
+
+- **`ResourceState`:**
+  - `reported`: a service record, compared with `equals`;
+  - `desired`: a map from family name to value, or `null` when empty;
+  - `pendingCommandId`: the newest queued or running command, or `null`.
+- **`StateStore`** holds one global lock. Its update methods are package-private, and the queue (2b) and
+  `onReported` call them per the concurrency rules.
+  - An update emits a `state` event only if the new `ResourceState` differs from the stored one. That is the
+    radio-metadata rule from the spike (C4).
+- **`EventLog`**, under that lock:
+  - `seq` per service, and `epoch`, a random UUID at start;
+  - a ring of 1,000 events;
+  - `Event(EventType type, ResourceKey service, String resource, long seq, String epoch, Instant ts, Object data)`.
+- **`subscribe(String lastEventId)`** returns `Replay(events)` or `Snapshot(event)`.
+  - It replays only if the ID parses, the epoch matches, and `seq + 1` is still in the ring.
+  - It parses `<epoch>-<seq>` with `lastIndexOf('-')`, because the epoch contains hyphens.
+  - Anything else gets a fresh snapshot: a malformed ID, a wrong epoch, a `seq` ahead of the service, or a gap.
+- **`Subscriber`:**
+  - one ordered queue of 256 entries; a new `state` event removes that resource's pending one and is appended at
+    the tail;
+  - heartbeats go through the same queue, so there is a single writer;
+  - delivery is a `SubscriberSink` seam that 2c implements with `SseEmitter`;
+  - a full queue, or a sink blocked for 30 s, closes the subscriber;
+  - at most 32 subscribers, and `subscribe` refuses the 33rd with `subscriber-limit`;
+  - closing releases the slot first, then closes the sink on a separate virtual thread. It never closes it from
+    the scheduler or a lock holder, because closing can block behind a stalled write.
+- **`EventCodec`** (Jackson 3 `JsonMapper`) owns the wire shape, so it's tested in one place. Field order is fixed
+  with `@JsonPropertyOrder`, and `ts` is ISO-8601 UTC with milliseconds.
+  - **Envelope:** `type`, `service`, `resource`, `seq`, `epoch`, `ts`, `data`. `resource` is omitted on
+    `snapshot`.
+  - **`snapshot.data`:** `{"resources":{"rooms/lounge":<state>,…}}`.
+  - **`state.data`:** `{"reported":{…},"desired":{"<family>":…}|null,"pendingCommandId":"…"|null}`.
+  - **`command.data`:** `{"commandId","command","status","intoCommandId"?,"noop"?,"problem"?}`, with `status`
+    one of `succeeded`, `failed`, `dropped_stale`, `superseded` or `merged`.
+- **Schema:** `platform-core/src/main/resources/schema/event-envelope.schema.json`, covering all four types.
+  - The test validates golden events of each type, and fails one with a missing field.
+  - Validator: networknt `json-schema-validator` **3.0.6**, test scope. It is built on Jackson 3, and that version
+    is the one compatible with Boot 4.1.2's managed Jackson 3.1.7. If the enforcer's upper-bound check still
+    objects, choose the nearest version that passes, and say so in the PR.
+
+### 2a tests
+
+All plain JUnit with `ManualScheduler`.
+- **ArchUnit:** a test-only rule (`@AnalyzeClasses` with `OnlyIncludeTests`) bans `Thread.sleep`, in a class
+  named `*ArchitectureTest`.
+- **Boundary tests for every threshold,** because PIT's `STRONGER` mutators change `>` to `>=`:
+  - 1,000 ring entries, 256 subscriber-queue entries, 32 subscribers;
+  - the 30 s stall;
+  - the 60 s watchdog, with ticks at 55, 60 and 65 s.
+- **Event log:**
+  - replay just inside the ring, and a snapshot just outside it;
+  - wrong epoch, malformed ID, `seq` ahead of the service;
+  - no partial replay;
+  - `seq` order equals delivery order under concurrent updates.
+- **State store:** an equal update emits nothing; a changed `desired` or `pendingCommandId` emits.
+- **Subscriber:** coalescing moves the event to the tail; a full queue closes; a stall closes, and the slot is
+  released before the sink closes; the 33rd subscriber is refused; heartbeats are ordered with events.
+- **Watchdog:** halts after 60 s of continuous failure and not before; recovery resets the count.
+- **Codec:** golden JSON for every event and outcome type, and the schema checks above.
+- **`DeviceText`:** control characters, `$(`, bidi overrides, and surrogate pairs at the cut.
+
+## 2b: `platform-core`, commands and queues
+
+### Command specs
+
+A service describes each command type with a `CommandSpec`. The platform never sees a device type.
+
+```java
+public interface CommandSpec {
+    String name();                              // "volume-up", for logs and outcomes
+    Optional<CommandFamily> family();           // the state it replaces wholesale; empty for relative commands
+    Set<CommandFamily> dependsOn();             // families whose state it reads or acts through
+    boolean readsAtRunTime();                   // toggle, playpause, group/toggle
+    Optional<Duration> staleAfter();            // dropped_stale if not started in time
+    boolean covers(CommandSpec earlier);        // asked only for the same family
+    Optional<Combination> combineWith(CommandSpec earlierAdjacent);   // Merged(spec) or CancelOut
+    Object desired(Object before);              // this command's target for its family; null before = unknown
+}
+```
+
+- **Staleness is separate from reading at run time,** so `playpause` fits. It reads at run time and goes stale
+  after 5 s, has no family, and depends on `grouping`.
+- **Invariants, checked at enqueue.** Breaking one throws `IllegalStateException`, so a service's bug fails its
+  tests:
+  - a command with a family and `readsAtRunTime` must depend on its own family;
+  - a command with no family has no `desired` (it returns `before`) and is never superseded.
+- **`CancelOut` is only for pairs whose net effect is exactly nothing**, as the `CommandSpec` Javadoc says.
+  - A Hue room toggle pair cancels.
+  - `group/toggle` and `playpause` pairs never do, because their end state can differ from the start.
+- **`combineWith` and `covers` must return the same answers for equal arguments.** The planner may call them
+  more than once.
+
+### Outcomes
+
+`Outcome` is sealed:
+- `Succeeded(boolean noop, Object applied)`: `applied` is the value actually set (a clamped volume), or `null` to
+  use the frozen target;
+- `Failed(Problem problem)`;
+- `DroppedStale`;
+- `Superseded(CommandId into)`;
+- `Merged(CommandId into)`.
+
+### The enqueue planner (pure)
+
+`QueuePlanner.plan(List<QueuedCommand> queued, QueuedCommand n)` returns either a `Plan` (the new queued list plus
+the outcomes to record) or `Full`. It has no side effects, so the queue commits a plan or a 429 with nothing to
+undo. It's the main PIT target. The running command is not in `queued` and doesn't count toward the bound.
+
+1. **Combine.** If the last queued command and N combine:
+   - **`Merged(spec)`:** the last entry is replaced by one with the merged spec, **N's ID and client ID**, and the
+     **earlier** `enqueuedAt`, so a burst can't stretch staleness. The earlier command's outcome is
+     `Merged(into = N)`. The merged entry then plays N's part in step 2.
+   - **`CancelOut`:** the last entry is removed. Both outcomes are `Succeeded(noop = true)`. Steps 2 and 3 are
+     skipped, and the plan returns.
+2. **Supersede.** Walk the queued commands from newest to oldest, below N (or the merged entry). Command E is
+   superseded only if all of these hold:
+   - E and N have the same family, and that family is present;
+   - `N.covers(E)`;
+   - **N doesn't depend on its own family.** This is the rule deferred from PR #3: a `group/toggle` never
+     supersedes a `group`.
+   - No command **still in the list** between E and N depends on that family.
+
+   A superseded E is removed, gets `Superseded(into = N)`, and no longer counts as "between". The walk stops at
+   the first command that depends on the family and is **not** superseded itself.
+3. **Bound.** If a new entry is appended (not after `Merged` or `CancelOut`) and the list would then exceed 16,
+   the result is `Full`: 429 `queue-full`, no outcomes, no events.
+
+The queue holds its lock while it plans and commits. It records the plan's outcomes, recomputes `desired`, and
+emits the `state` and `command` events.
+
+### The queue and the worker
+
+- `CommandQueues` holds a `ResourceQueue` for each `ResourceId` registered at startup.
+  - An unknown resource is a 404 `unknown-resource` rejection, and no queue is created on demand.
+  - Before shutdown, enqueue answers 503 `shutting-down`.
+- `ResourceQueue.runNext()` is synchronous, so unit tests call it directly:
+  1. **Take the head** and set it as running, in one critical section under the queue lock. The running entry
+     freezes `before`, the family's current desired-or-reported value, and the target `desired(before)`.
+  2. If `staleAfter` has passed since `enqueuedAt`, record `DroppedStale`.
+  3. Otherwise, call `executor.execute(command, context)` outside the lock. The MDC carries `client`, `command`
+     and `resource` for its duration.
+     - Any `Throwable` becomes `Failed(internal)` and is logged at ERROR with the stack trace.
+     - An `InterruptedException` outside shutdown is treated the same way, and the loop continues.
+  4. Record the outcome under the lock and update `desired` and settling.
+- **The worker** is a loop over `runNext()`, started through a `ThreadFactory` seam: virtual threads in
+  production, controlled in tests. One test proves the real loop.
+- **`ExecutionContext`** gives:
+  - the frozen `before` (never recomputed, so a toggle can't read its own result);
+  - the resource ID and the clock;
+  - a **deadline** (enqueue start + `max-run`, default 30 s). Executors use it for timed lock and limiter waits,
+    and fail the command when it passes. A busy coordinator or the Hue limiter then fails one command instead of
+    tripping the watchdog.
+- **Liveness, per queue (computed):**
+  - the worker thread is alive;
+  - the running command has run for less than `max-run` + 30 s;
+  - if nothing is running, the head has waited for less than `max-run` + 30 s.
+
+  A failing check reaches the watchdog only after 60 s more, so a halt needs a genuinely wedged queue.
+
+### `desired` and settling
+
+For each family, `desired` is a fold, in order, over the settling value, the running command's frozen target, and
+the queued commands' `desired(before)`. `before` starts as the family's reported value
+(`FamilyProjection.reported(state, family)`).
+
+**Settling** keeps an accepted change visible until the device reports it. Hue reports about 1 s after the PUT
+succeeds (spike B6), and a second toggle in that window would otherwise read the stale value.
+- On `Succeeded`, the family's settling value becomes `applied`, or else the frozen target. It replaces any
+  earlier settling value for that family.
+- It clears in three cases:
+  - when `FamilyProjection.settledBy(settling, reported)` says the report matches (the service decides "matches",
+    so brightness rounding doesn't defeat it);
+  - when `settle-timeout` (3 s) passes, which is a scheduled task that recomputes and emits;
+  - when a later command that depends on the family succeeds. A volume-up after a settled set-volume clears it.
+- A service can call `clearSettling(resourceId)` for cross-resource effects. hue-service calls it on every room and
+  zone when `all-off` succeeds.
+- On `Failed`, nothing settles.
+- Known cost: an outside change (from the Hue app) is hidden for up to 3 s after one of ours. This is accepted and
+  documented in PLAN §3.4.
+
+### Outcome store and `Prefer: wait`
+
+- `OutcomeStore` holds **final outcomes only**: a TTL ring of 10 minutes and 1,000 entries.
+- `CommandQueues.status(id)` reports queued and running commands from the queues themselves, so a long wait can't
+  expire them.
+- **Merge chains are path-compressed.** When a command is merged or superseded, every earlier `into` that pointed
+  at it is rewritten to point at the survivor, so a chain is always one hop.
+- `await(id, Duration)` returns `CompletableFuture<CommandStatus>`:
+  - it registers its waiter **before** checking for a final outcome, so no wake-up is lost;
+  - the outcome completes it, or a `Scheduler` task completes it at the deadline with the latest status;
+  - 2c maps it to `DeferredResult`, so no request thread is parked.
+- `PreferWait.parse(List<String> preferHeaders)`:
+  - handles several headers, comma lists, case-insensitive tokens and quoted values;
+  - `wait=0` means no wait, and the value is capped at 10 s;
+  - anything invalid is ignored.
+
+### Shutdown
+
+`CommandQueues.shutdown(Duration drain)`:
+1. Enqueue answers 503 `shutting-down`.
+2. Workers keep running until the queues are empty or the drain deadline (8 s) passes.
+3. At the deadline, workers stop taking heads (checked under each queue's lock). Everything still queued becomes
+   `DroppedStale`.
+4. Workers are interrupted. A running command still running at the deadline is recorded `DroppedStale`, and its
+   later result is ignored.
+5. Workers are joined.
+
+### 2b tests
+
+All use `runNext()` and `ManualScheduler`; Awaitility only in the one real-worker test and the stress test.
+- **Boundary tests:**
+  - stale exactly at 5 s runs, and just over drops;
+  - 16 queued is accepted and the 17th is 429;
+  - settle exactly at 3 s;
+  - TTL exactly at 10 minutes, and 1,000 outcomes;
+  - the 8 s drain;
+  - `max-run`.
+- **Supersession, a test per PLAN §3.3 row:**
+  - set volume over set volume;
+  - `group(kitchen)`, favourite, `ungroup`: all three run;
+  - `group`, then `ungroup`: the group is superseded;
+  - **deferred case:** `group(default)`, then `group/toggle`: both run, and the toggle reads the group's target;
+  - **not over-restricted:**
+    - `toggle`, then `off`: the toggle is superseded;
+    - `group/toggle`, then `ungroup`: the toggle is superseded;
+    - `group`, `group/toggle`, `ungroup`: only the `ungroup` runs;
+    - `toggle`, then `on`: both run;
+  - Hue `off` covers `light` and scene recall;
+  - a partial `light` never covers a recall, and covers only an earlier `light` whose fields it includes;
+  - merge, then supersede: a merged `light` covers more than either part;
+  - different families never supersede;
+  - the running command is never touched.
+- **Combining:**
+  - a merge keeps N's ID and the earliest `enqueuedAt`;
+  - `CancelOut` records two noop outcomes;
+  - `CancelOut` removes a dependent toggle, and a later command then supersedes across the gap;
+  - a merge into a full queue is accepted;
+  - a 429 records no outcomes and emits no events.
+- **Invariants:** each breach throws.
+- **Run-time reads:**
+  - the frozen `before`: an event arriving while the toggle is running doesn't change its target;
+  - an event arriving before the outcome is recorded doesn't change the settled value.
+- **Settling:**
+  - the second-toggle race, with no event yet, turns the lights off;
+  - cleared by a match, by `settledBy` with rounding, by timeout (with a `state` event), and by a dependent
+    relative success;
+  - two families settle independently;
+  - a failure after a settled success keeps the settling;
+  - `clearSettling`;
+  - `applied` overrides the target (a clamp).
+- **Worker:**
+  - an executor `Error` and a stray `InterruptedException` become `Failed(internal)`, and the loop continues;
+  - the MDC is set during `execute` and cleared after.
+- **Liveness:** a dead worker thread, an over-long running command, an over-long head with nothing running, and
+  recovery.
+- **Outcome store:**
+  - path compression with a chain longer than 16;
+  - `await` races (an outcome recorded between registering and checking);
+  - deadline completion with `ManualScheduler`.
+- **`PreferWait`:** each header form.
+- **Shutdown:**
+  - drains within the deadline, and leftovers become `DroppedStale`;
+  - the interrupted running command gets `DroppedStale`;
+  - a head taken at the deadline is either run or dropped, never both;
+  - enqueue then answers 503.
+- **Lock-order stress test:** see "Concurrency rules".
+- **`AvailabilityCheck`** is not called under the queue lock: the test holds the lock from another thread and
+  enqueues.
+
+## 2c: `platform-spring-boot-starter`
+
+Package `org.gregochr.home.platform.web`, excluded from PIT, and covered by tests tagged `spring`.
+
+**Dependencies:**
+- `platform-core`;
+- `spring-boot-starter-webmvc`. `spring-boot-starter-web` is deprecated in Boot 4.
+- `spring-boot-starter-actuator`;
+- `spring-boot-starter-jackson`;
+- for tests, `spring-boot-starter-webmvc-test`.
+
+Health types now live in `org.springframework.boot.health.contributor`.
+
+### Two auto-configurations
+
+Both are registered in `AutoConfiguration.imports`.
+- **`HomePlatformWebAutoConfiguration`**, always on, with `@AutoConfiguration(before = WebMvcAutoConfiguration.class)`:
+  - problem JSON, the error controller and the filters;
+  - the `LivenessRegistry` and its availability bridge;
+  - the watchdog, with the `Halter` as `Runtime.getRuntime()::halt`;
+  - `Clock` and `Scheduler`, both `@ConditionalOnMissingBean`.
+
+  deck-adapter uses this one. It is also listed in
+  `META-INF/spring/org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureWebMvc.imports`, so services'
+  `@WebMvcTest` slices get the advice and filters.
+- **`HomePlatformServiceAutoConfiguration`**, `@ConditionalOnBean(ServiceDescriptor.class)`:
+  - the queues, outcome store, state store, event log and `/v1` controllers;
+  - the lifecycle;
+  - the ID `Supplier<UUID>`, `@ConditionalOnMissingBean`.
+
+  It injects `CommandExecutor` **without** a condition, so a service that forgets one fails at startup.
+
+### Problem JSON
+
+- **The advice extends `ResponseEntityExceptionHandler`.**
+  - Its presence makes Boot's own `ProblemDetailsExceptionHandler` back off. That handler is
+    `@ConditionalOnMissingBean(ResponseEntityExceptionHandler.class)`.
+  - `spring.mvc.problemdetails.enabled` is left unset.
+  - It overrides `createProblemDetail`/`handleExceptionInternal` to set the `urn:` types.
+  - It adds handlers for `CommandRejectedException`, and for `Exception` as 500 `internal`, with no message or
+    trace.
+- **Mapping:**
+  - `NoResourceFoundException` and `NoHandlerFoundException` → `not-found`;
+  - a type mismatch on `/v1/commands/{id}` (a malformed UUID) → `not-found`;
+  - 405, 406 and 415 → their types.
+- **An `ErrorController` for `/error`** renders problem JSON, so errors outside the DispatcherServlet aren't Boot's
+  default `{timestamp,…}` body.
+- **Filters write problem JSON themselves,** through the Boot-built `JsonMapper` bean, which carries
+  `ProblemDetailJacksonMixin`, with `Content-Type: application/problem+json`.
+
+### Filters
+
+- **`OriginRejectingFilter`:**
+  - registered on `/*` at `HIGHEST_PRECEDENCE`, for every dispatch type;
+  - exempts exactly `/actuator/health` and `/actuator/health/*`, so everything else is denied by default (PLAN
+    §3.5);
+  - any `Origin` header, including `null`, gets 403 `forbidden-origin`.
+
+  The preflight test targets a real `/v1` handler path. It proves the filter, because Boot configures no CORS by
+  default.
+- **`ClientIdFilter`:**
+  - MDC `client` is `unknown` when absent, `invalid` when the value isn't `ResourceKey`-shaped, and cleared in
+    `finally`;
+  - it logs one line per request: method, path, status, client and duration (PLAN §3.5, "logged on every
+    request").
+
+### Endpoints
+
+- `GET /v1/state`: `{"service":"hue","resources":{"rooms/lounge":<state>,…}}`.
+- `GET /v1/commands/{id}`: `{"commandId","command","status",…}`, with `status` one of `queued`, `running` or a
+  final outcome. An unknown, expired or malformed ID is 404 `not-found`.
+- `GET /v1/events`:
+  - the subscriber limit is checked **before** an emitter is created, so the 503 is problem JSON even with
+    `Accept: text/event-stream`;
+  - `new SseEmitter(0L)`, which means no timeout. `new SseEmitter()` would fall back to the 30 s async default;
+  - `Last-Event-ID` goes to `EventLog.subscribe`; the SSE `id` is `<epoch>-<seq>`;
+  - a heartbeat comment every 15 s goes through the subscriber's queue;
+  - a send failure, completion or timeout releases the subscriber.
+- **`CommandResponses`**, for service controllers:
+  - `accepted(commandId)` returns 202 with `{"commandId","status":"queued"}` and `Location`.
+  - `respond(request, commandId)` applies `PreferWait`, using `DeferredResult`:
+
+    | Final status | Response |
+    |---|---|
+    | `succeeded` | 200 with `Preference-Applied: wait` |
+    | `failed` | its problem, with `Preference-Applied: wait` |
+    | `dropped_stale` | 409 `stale`, with `Preference-Applied: wait` |
+    | wait timed out | 202 with `Location`, without `Preference-Applied` |
+
+### Health
+
+- **Liveness:** the `LivenessRegistry` bridge publishes `AvailabilityChangeEvent` with `LivenessState.BROKEN` or
+  `CORRECT`, and Boot's built-in `livenessState` indicator reflects it. This needs no group configuration, so
+  nothing breaks in an app without the bean.
+- **Readiness:** Boot's default `ReadinessState`. It is `REFUSING_TRAFFIC` from the start of shutdown.
+- **`devices`:** a contributor that is always UP, with detail from an optional `DeviceStatusProvider`. Health
+  details stay at Boot's default, `never`. Device state is served by `/v1/state`, and health never shows device
+  addresses on a LAN-reachable port.
+- Exposure is Boot 4.1's default, `health` only. A test asserts nothing else is exposed.
+
+### Environment defaults
+
+An `EnvironmentPostProcessor`, registered in `spring.factories`, adds a lowest-precedence property source, so a
+service can still override each value:
+
+| Property | Value | Why |
+|---|---|---|
+| `spring.threads.virtual.enabled` | `true` | request threads |
+| `spring.lifecycle.timeout-per-shutdown-phase` | `5s` | the whole stop fits in compose's 20 s |
+| `spring.web.resources.add-mappings` | `false` | no static files; unknown paths become `NoHandlerFoundException` |
+| `server.tomcat.connection-timeout` | `10s` | |
+| `logging.structured.format.console` | `ecs` | JSON logs with the MDC keys (PLAN §9) |
+
+### Lifecycle
+
+A `SmartLifecycle` at phase `Integer.MAX_VALUE` starts the workers and the watchdog. It stops **before** the web
+server's graceful-shutdown phase, in this order:
+1. stop the watchdog;
+2. run the queue shutdown (8 s drain);
+3. complete every `DeferredResult` with its latest status;
+4. complete every emitter and release its subscriber.
+
+Tomcat's graceful shutdown then has no open async requests to wait for. Boot 4.1 defaults to
+`server.shutdown=graceful`, and it waits for every in-progress async request.
+
+### Test application
+
+`src/test/.../fixture/LampTestApplication`:
+- a `lamps` kind with three commands: `on`, `toggle` and `brighten`;
+- a fake executor;
+- it isn't shipped.
+
+### 2c tests (tagged `spring`)
+
+- **Auto-configuration**, with `WebApplicationContextRunner`:
+  - the web configuration alone, with no `ServiceDescriptor`;
+  - default beans present;
+  - fail-fast without a `CommandExecutor`;
+  - overrides for `Clock` and `Scheduler`.
+- **Problems:** every type, with status and content type, and no trace. Unknown path, 405, 415, malformed UUID, and
+  `/error`.
+- **Origin:**
+  - preflight and POST on a `/v1` handler, with a real `Origin` and with `Origin: null`;
+  - no `Access-Control-*` headers;
+  - `/actuator/health` and its probes are not filtered;
+  - `/actuator/info` and others are filtered.
+- **Client ID:** absent, valid and invalid; the MDC is cleared; the request log line.
+- **Golden JSON:** `/v1/state` and `/v1/commands/{id}`.
+- **`Prefer: wait`:** success, failure, stale, timeout and capped values; an invalid value is ignored;
+  `Location` stays on the 202.
+- **SSE, with real-server tests at `RANDOM_PORT`:**
+  - the snapshot first, then `seq` order;
+  - resume inside the ring, and a snapshot outside it;
+  - heartbeats, advancing the manual scheduler several times inside Awaitility;
+  - the 33rd subscriber gets problem JSON;
+  - a client disconnect releases the slot;
+  - with `spring.mvc.async.request-timeout=1s`, the stream is still open after 2 s (Awaitility `during`).
+- **Shutdown, with a real server:** with an SSE client connected and a `Prefer: wait` in flight,
+  `context.close()` returns within the phase timeout, and leftovers become `DroppedStale`.
+- **Health:**
+  - liveness goes DOWN when a registry check fails;
+  - `devices` stays UP with a device offline;
+  - readiness refuses traffic during shutdown;
+  - only `health` is exposed.
+- **ArchUnit:** the starter's allow-list (PLAN §2), and the test-only `Thread.sleep` ban.
+- **PIT drift test:** PLAN §8's "drift test keeps those lists honest". This step introduces the first `spring` tag,
+  so it lands here. It asserts that every test class using Spring test annotations is tagged `spring`.
+
+## Changes in this PR, outside STEP-2.md
+
+- **`docs/PLAN.md`:**
+  - §2: platform-core's contents (seams, liveness, watchdog, codec, the test-fixtures jar).
+  - §3.1: the problem types above, and the `urn:` type URIs.
+  - §3.3:
+    - the command attributes (family, depends-on, read at run time, staleness), with `playpause` as the example;
+    - the supersession rules in full, including the deferred rule from PR #3;
+    - combining, `CancelOut` limited to exact involutions, and the bound excluding the running command;
+    - the execution deadline, and `max-run` as liveness only;
+    - the shutdown outcome of the running command.
+  - §3.4:
+    - settling, and that `desired` can be non-null while `pendingCommandId` is null;
+    - the JSON shapes;
+    - the 3 s blind spot.
+  - §3.5: the filter covers every path except health.
+  - §6.2: the Hue limiter is a plain FIFO. Merging is the queue's combining and supersession, because a
+    per-resource worker never gives the limiter two commands for one group.
+  - §8: the test-fixtures jar, and the Dockerfile's `-DskipTests`.
+  - §10: the step 2 split, and the moves to steps 3 and 5.
+- **`AGENTS.md`**, under deliberate decisions:
+  - `urn:` problem types resolve nowhere;
+  - `max-run` never interrupts;
+  - settling hides outside changes for up to 3 s;
+  - the Hue limiter doesn't merge;
+  - the starter's PIT `failWhenNoMutations=false`.
+
+## Open points for later steps (recorded, not done here)
+
+- **Step 3:**
+  - Pin springdoc **3.2.0**. 3.2.1 is built on Boot 4.2.0, which upper-bound checks would reject.
+  - Use `springdoc-openapi-starter-webmvc-api`, not `-ui`, enabled only in tests and the build, so the services
+    expose nothing but `/v1` and health.
+  - Note that a merged Hue command keeps the earlier `enqueuedAt`, so its 429 retry budget is shorter.
+- **Step 5:** confirm that Companion's Generic HTTP module sends no `Origin` header. If it does, every button gets
+  403, and the filter needs a narrow, documented exception.
+
+## Delivery
+
+- Each PR is built by Sonnet in a worktree, from this file, with the PLAN sections it names.
+- Gates: `./mvnw clean verify`, `./mvnw -Ppit test-compile pitest:mutationCoverage`, and the linters for anything
+  touched.
+- Each PR adds a `changelog.d/` entry.
+- Opus reviews each diff read-only before the PR opens, then CI, Codex 👍 on the exact head commit, and a
+  squash-merge.
+
+## Review log
+
+### v1 → v2 (three lenses, 2026-12-05)
+
+- **Queue semantics:**
+  - the lock-order deadlock between queue and state store;
+  - service hooks running under the queue lock;
+  - a toggle's target recomputed from live events, now frozen at start;
+  - settled values that never equal reported (`applied` and `settledBy`);
+  - `playpause` not expressible (staleness separated from run-time reads);
+  - watchdog false halts under load (execution deadline);
+  - dead workers invisible to liveness;
+  - shutdown outcome of the running command;
+  - §6.2's merging impossible as written;
+  - merge chains over the hop limit (path compression);
+  - `CancelOut` for non-involutions;
+  - ambiguous enqueue steps (now a pure planner);
+  - outcome store evicting queued commands;
+  - an atomic head take;
+  - lost `await` wake-ups.
+- **Boot 4.1 feasibility:**
+  - graceful shutdown hanging on SSE;
+  - Boot's problem handler winning over a plain advice;
+  - missing problem types;
+  - filter and error-page responses not being problem JSON;
+  - an invalid `/v1/**` filter pattern;
+  - `SseEmitter`'s implicit 30 s timeout, and the write-lock stall;
+  - `@WebMvcTest` slices not loading the starter;
+  - health groups, `show-details` and probes defaults;
+  - the deprecated `spring-boot-starter-web`;
+  - explicit wire shapes;
+  - networknt 3.x is Jackson 3, so pin 3.0.6;
+  - `Prefer: wait` blocking request threads;
+  - MDC on worker threads;
+  - `add-mappings`;
+  - springdoc pins for step 3;
+  - Companion's `Origin` header.
+- **Proportionality and gates:**
+  - PIT failing on a module with no mutable classes;
+  - the free-running worker making tests flaky (`runNext()`);
+  - Checkstyle risk in enqueue (the planner);
+  - `Prefer: wait` untestable with a manual clock (a future plus the scheduler);
+  - the uncoverable `Halter`;
+  - the test-jar breaking the Docker build;
+  - unspecified JSON shapes;
+  - environment defaults needing an `EnvironmentPostProcessor`;
+  - one auto-configuration being both silent and needed;
+  - 2a being too large (now three PRs);
+  - JSON logging and the request log line;
+  - boundary tests for every threshold;
+  - the Spring-test tagging drift test;
+  - identity parsing cut;
+  - readiness;
+  - computed liveness;
+  - `PreferWait` moved into core;
+  - the coupling between the manual clock and scheduler.

@@ -48,7 +48,7 @@ operations): 58 findings. v2 was re-reviewed through three (consistency, proport
 ```
 pom.xml                         parent: Java 25, Spring Boot 4.1, every gate
 build-config/                   Checkstyle, SpotBugs, Dependency-Check suppressions
-platform-core/                  Spring-free: ResourceKey, event envelope, command queue and outcomes, state store, Clock seams
+platform-core/                  Spring-free: identity, problems, command queue and outcomes, state store, event log, codec, Clock/Scheduler seams, liveness, watchdog
 platform-spring-boot-starter/   @AutoConfiguration: problem JSON, /v1 state, events and commands endpoints, client-id filter, health
 sonos-service/                  api/ config/ core/ + upnp/ (Spring-free client behind SonosTransport)
 hue-service/                    api/ config/ core/ + client/ (Spring-free CLIP v2 client)
@@ -94,7 +94,10 @@ not new conventions.
   `device-offline` (503), `queue-full` (429), `conflict` (409, e.g. a room joining its own group, volume on a
   fixed-volume player), `invalid-request` (400), `api-disabled` (503, e.g. Sonos UPnP off), `stale` (409, a
   command dropped as stale, returned only under `Prefer: wait`), `rate-limited` (503, the bridge kept answering
-  429), `forbidden-origin` (403).
+  429), `forbidden-origin` (403), `not-found` (404, an unknown path or command ID), `method-not-allowed` (405),
+  `not-acceptable` (406), `unsupported-media-type` (415), `shutting-down` (503), `subscriber-limit` (503, the 33rd
+  `/v1/events` subscriber) and `internal` (500, never with a stack trace or exception message). The `type` URI is
+  `urn:home-control:problem:<slug>`: it's stable and resolves nowhere, which RFC 9457 allows.
 - Which errors are **rejected at enqueue** (synchronously, instead of a 202): 400, 404, 429 (queue full), 503 when
   the device is already known offline or the API disabled, and 409 only where the request alone shows the conflict
   (self-join). Everything the device decides (a fixed-volume player, next on radio) is a `failed` outcome with
@@ -134,6 +137,10 @@ not new conventions.
 - **Hue** queues are keyed by the group a command acts on: a scene recall is queued on its group's resource
   (`zones/cinema`), not on `scenes/movie`; `all-off` is queued on `bridge/home`. All of them then pass one FIFO
   bridge limiter (6.2).
+- **Command attributes.** Each command type declares its family (or none), the families it depends on, whether
+  it reads state at run time, and whether it goes stale. Staleness and run-time reads are separate attributes:
+  `playpause` reads at run time, goes stale after 5 s, has no family, and depends on `grouping`. The full contract
+  (`CommandSpec`) is in `docs/STEP-2.md`.
 - **Staleness and run-time reads, by command type.** Staleness is measured from enqueue to start.
 
   | Class | Commands | Rule |
@@ -153,7 +160,18 @@ not new conventions.
   | Hue `all-off` | all-off | `bridge/home` |
 
   A queued command is superseded only by a later command of the same family on the same resource that **covers**
-  it, **and only if no command queued between them depends on that family's state**. Otherwise both run, in order.
+  it, **only if no command still queued between them depends on that family's state**, and **only if the later
+  command doesn't itself depend on its own family**. Otherwise both run, in order. The last rule came from Codex's
+  review of PR #3 and was deferred to step 2: with `group(to=default)` then `group/toggle` queued, the toggle reads
+  the grouping that `group` creates, so it must never supersede it. `off` still supersedes a queued toggle, because
+  `off` doesn't depend on the lighting state. A superseded command no longer counts as "between", so `group`,
+  `group/toggle`, `ungroup` leaves only the `ungroup`.
+
+  **Combining** happens only with the adjacent queued command: volume steps merge into one, which keeps the later
+  ID and the earlier enqueue time; a pair whose net effect is exactly nothing (a Hue toggle pair) cancels, and both
+  are recorded `succeeded` with `noop`. `group/toggle` and `playpause` pairs never cancel, because their end state
+  can differ from the start. The 16-entry bound counts queued commands only, not the running one, and a 429 leaves
+  no outcome or event behind. Nothing ever combines with, supersedes or interrupts the running command.
 
   "Covers" means the later command leaves nothing of the earlier one's effect worth keeping. Every command except
   a partial light update replaces its family's state wholesale. A partial light update, `PUT …/light` with only
@@ -186,14 +204,30 @@ not new conventions.
   command still succeeds and the clamp is logged, so a bug, retry or replay can never take a bedroom to 100.
 - **Timeouts** on every device call: connect 2 s, request 5 s (configurable). A timeout fails that command and marks
   the device suspect (see 3.6).
-- **Shutdown** (Docker allows 10 s; `stop_grace_period: 20s` in compose): stop accepting (503), drain with an 8 s
-  deadline, record undrained commands as `dropped_stale`, unsubscribe from devices, close event streams.
+- **Execution deadline.** Each command gets a deadline (`max-run`, default 30 s). Executors use it for timed waits
+  on locks and the Hue limiter, and fail the command when it passes, so a busy coordinator fails one command
+  instead of wedging a queue. `max-run` is a liveness signal only: the platform never interrupts a running
+  command.
+- **Shutdown** (`stop_grace_period: 20s` in compose; Spring's per-phase timeout is 5 s):
+  1. stop accepting commands (503 `shutting-down`);
+  2. drain with an 8 s deadline;
+  3. record undrained commands, including one still running at the deadline, as `dropped_stale`;
+  4. complete pending `Prefer: wait` responses and close event streams (before the web server's graceful phase,
+     which would otherwise wait on them);
+  5. unsubscribe from devices.
 
 ### 3.4 State and events
 
-- State is per resource: `{"reported":{…},"desired":{…}|null,"pendingCommandId":"…"|null}`. `desired` is the
-  optimistic intent from queued or running commands; `reported` comes from the device. Run-time-read commands use
-  `desired` if present, else `reported` (3.3), so two quick presses don't both read a stale "off".
+- State is per resource: `{"reported":{…},"desired":{"<family>":…}|null,"pendingCommandId":"…"|null}`.
+  `reported` comes from the device. `desired` is the optimistic intent per family, from queued and running
+  commands **and from settling**. Run-time-read commands use `desired` if present, else `reported` (3.3), so two
+  quick presses don't both read a stale "off". A running command reads the value frozen when it started, never one
+  that changes under it.
+- **Settling.** A device reports a change after the command succeeds (Hue about 1 s later, spike B6). So a
+  succeeded command's result stays in `desired` until the service says the report matches it (allowing for
+  rounding), or 3 s pass, or a later dependent command succeeds. `desired` can therefore be non-null while
+  `pendingCommandId` is null. The cost, accepted: an outside change (from the Hue app) is hidden for up to 3 s
+  after one of ours. A failed command never settles.
 - **Event envelope**, defined once in `platform-core`:
   `{"type":"snapshot|state|occurrence|command","service":"hue","resource":"rooms/lounge","seq":n,"epoch":"…",
   "ts":"…","data":{…}}`.
@@ -227,8 +261,8 @@ not new conventions.
 
 ### 3.5 Clients and the LAN
 
-No auth in v1. The boundary is the network (below); one platform filter on `/v1/**` (every path except
-`/actuator/health/**`, including `/v1/events`) is where a token check slots in later.
+No auth in v1. The boundary is the network (below). One platform filter covers every path except
+`/actuator/health` and its probes, so it's deny by default, and that's where a token check slots in later.
 
 - **`X-Client-Id`** (e.g. `deck`, `cinelight`) is logged on every request, and `unknown` when absent. It is optional,
   so curl works for debugging.
@@ -495,11 +529,13 @@ found).
 - **One FIFO limiter for the whole bridge**, behind the per-resource queues. Every v1 command addresses a group
   (`grouped_light` or a scene), so v1 has one class: at most 1/s. The spike saw no 429 up to 2/s, but the bridge
   merges events to about one per second per group, and 1/s keeps headroom for CineLight on the same bridge. The
-  10/s per-light class comes with the first per-light endpoint. Before a command reaches the limiter, pending
-  commands for the same group are merged, last write wins (toggles collapse to their net result, recorded as in
-  3.2; on, brightness, mirek and transition merge into one PUT). Merging follows the covers rule in 3.3: a scene
-  recall is a different bridge call and is never folded into a `grouped_light` PUT, so a light update queued after
-  a recall runs after it.
+  10/s per-light class comes with the first per-light endpoint. **The limiter is a plain FIFO and merges
+  nothing.** Each group's queue hands the executor one command at a time, so the limiter never holds two commands
+  for one group. All merging is the queue's combining and supersession on the group's queue (3.3): toggles cancel
+  in pairs, and `on`, brightness, mirek and transition are combined into one `light` command before it runs. A
+  scene recall is a different bridge call and is never combined into a `grouped_light` PUT, so a light update
+  queued after a recall runs after it. A command waiting at the limiter is already running and can't be merged;
+  at 1/s, that wait is short.
 - A 429 is retried with backoff until 5 s have passed since enqueue, then fails with `rate-limited`.
 - Results are typed: success, the bridge's `errors[]` (as a 4xx/5xx problem), 429, offline. No call is reduced to a
   boolean.
@@ -600,7 +636,9 @@ unresolved name (logged, 404 on use), not a guess.
   with fakes for device clients.
 - **Time:** every class that waits, schedules or measures age takes a `java.time.Clock` and a scheduler; tests
   advance a manual clock. `Thread.sleep` is banned in `src/test` (ArchUnit). Awaitility only for hand-offs between
-  threads.
+  threads. The fakes (`ManualScheduler` with its clock, a recording subscriber, a command-spec builder) ship in
+  `platform-core`'s test-fixtures jar (package `…platform.core.testing` only), and services depend on it in test
+  scope. The Dockerfile therefore builds with `-DskipTests`, not `-Dmaven.test.skip=true`, so that jar exists.
 - **Sonos XML fixtures:** topology (a stereo pair, a sub, surrounds, two households), `LastChange` events,
   favourites (radio, Spotify, playlist, container), SOAP faults, and an XXE payload that must be rejected.
 - **Fake devices, no WireMock:** WireMock 4 is still a beta and its Jetty clashes with Boot's. Instead:
@@ -737,13 +775,17 @@ unresolved name (logged, 404 on use), not a guess.
 
    **Done 2026-12-05.** Results are in `docs/SPIKE-1C.md` and folded into 1, 3.4, 3.5, 5.5, 5.7, 6.2, 6.3, 6.5
    and 7.
-2. `platform-core` and `platform-spring-boot-starter`: envelope, queues, outcomes, state store, events endpoint,
-   problems, the Origin filter and client-id logging, health and the watchdog, the OpenAPI drift test, `openapi-diff`
-   in CI, and the `pacts/` stale check.
-3. hue-service, then `docs/SETUP.md` (app key as a secret, ufw, Companion password, compose) and the first real
+2. The platform modules, planned in `docs/STEP-2.md`, as three PRs:
+   - **2a:** `platform-core` foundations: identity, problems, seams, liveness and the watchdog, the state store,
+     the event log, the codec and schema, and the test-fixtures jar.
+   - **2b:** `platform-core` commands: specs, the planner, queues and settling, outcomes, `Prefer: wait` parsing.
+   - **2c:** the starter: problem JSON, the filters, the `/v1` endpoints and SSE, health, lifecycle, defaults.
+3. hue-service, with the OpenAPI drift test, `openapi-diff` in CI and the starter's springdoc metadata (moved from
+   step 2: they need a service's `openapi.json`). Then `docs/SETUP.md` (app key as a secret, ufw, Companion password, compose) and the first real
    deploy with `scripts/deploy.sh`.
 4. sonos-service: transport seam and parsing first, then events, then queues and endpoints.
-5. deck-adapter.
+5. deck-adapter, with the first pacts, provider verification and the `pacts/` stale check (moved from step 2: until
+   a consumer writes a pact there is nothing to verify, and "a missing pact fails" would break step 3).
 6. `companion/` layout and variables for the Mini, `docs/API.md`.
 7. Alerting timer and heartbeat, backups; real-device smoke tests on `dockermacmini` (needs you).
 
