@@ -116,8 +116,14 @@ not new conventions.
   every other Sonos command takes it in read mode while it resolves the room's coordinator (at run time, never at
   enqueue) and makes its call. A topology command re-reads topology with a synchronous `GetZoneGroupState` while it
   holds the lock and never waits for an event, so it can't deadlock. Two rooms in one group therefore can't send
-  conflicting transport commands to the coordinator mid-regroup; transport commands for two rooms in the same group
-  can still interleave, and the later one wins, as on the Sonos app.
+  conflicting transport commands to the coordinator mid-regroup.
+- **Per-coordinator lock.** Rooms in one group share a coordinator, and several commands are multi-call sequences
+  (a favourite is `AddURIToQueue`, `SetAVTransportURI`, `Seek`, `Play`). So every command that acts on the
+  coordinator's transport (play, pause, `playpause`, next, previous, favourite, stream) also holds a lock keyed by
+  the coordinator's UUID, resolved at run time, for its **whole** sequence. Two rooms' sequences on one coordinator
+  then run one after the other, never interleaved, and the later one wins as on the Sonos app. Room-local commands
+  (volume up, down and set) don't take it and stay concurrent. Lock order is always topology read lock, then
+  coordinator lock, so neither can deadlock.
 - **Hue** queues are keyed by the group a command acts on: a scene recall is queued on its group's resource
   (`zones/cinema`), not on `scenes/movie`; `all-off` is queued on `bridge/home`. All of them then pass one FIFO
   bridge limiter (6.2).
@@ -746,6 +752,9 @@ Codex review of PR #3 (both accepted):
 - **Buffer Hue events during the resync** (6.3): a change between the snapshot GET and the start of delta
   processing was lost, because the bridge keeps no event buffer. The stream now opens first and its events are
   buffered and replayed after the snapshot; a 5-minute reconciliation GET backs it up.
+- **Per-coordinator serialisation** (3.3): the topology read lock let two rooms' multi-call transport sequences
+  (a favourite's queue, URI, seek and play) interleave on a shared coordinator. Transport commands now hold a
+  per-coordinator lock for their whole sequence.
 
 ### v1 → v2 (first review)
 
