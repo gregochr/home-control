@@ -1041,13 +1041,18 @@ override pins its key by id (3.1). Step 3 must implement this.
    - **Outcomes and state.** A ramp command returns 202; `Prefer: wait` returns 202 for a ramp, not the end of the
      fade, and the status comes from the ramp runner. The ramp's points are **internal**: they enter neither the
      outcome buffer nor the event ring, so a 30-minute fade doesn't flood them. Progress shows as a `ramp{…}` object in
-     the resource's state (`rampKey`, `curve`, `from`, `to`, `startAt`, `endAt`, `state`), an additive field (3.1),
-     so liminal's progress display follows `state` events.
-   - **Resume after a restart** (owner O10). The schedule is a pure function of the curve and `startAt`, and the
-     service keeps no durable ramp state. A client that sees the service's `epoch` change posts the same ramp again
-     with the same `rampKey` and the **original `startAt`**: the service jumps to the right point on the curve, or
-     applies the end state at once if the ramp should already be over (including `thenOff`). The same key twice
-     without a restart is a no-op.
+     the resource's state (`rampKey`, `curve`, `from`, `to`, `mirekFrom`, `mirekTo`, `startAt`, `endAt`, `state`),
+     an additive field (3.1), so liminal's progress display follows `state` events. `from` and `mirekFrom` there are
+     always the **resolved** starting values, also when the request left them to default.
+   - **Resume after a restart** (owner O10). The schedule is a pure function of the curve, the resolved starting
+     values and `startAt`, and the service keeps no durable ramp state. A client that sees the service's `epoch`
+     change posts the same ramp again with the same `rampKey`, the **original `startAt`** and the **resolved `from`
+     (and `mirekFrom`)** it saw in the ramp state, because defaulting them now would read the half-faded current value
+     and restart the curve from there. So a ramp whose `startAt` is already in the past must carry `from` (and
+     `mirekFrom` when it has `mirekTo`), else 400 `invalid-request`. The service jumps to the right point on the
+     curve, or applies the end state at once if the ramp should already be over (including `thenOff`). The same key
+     twice without a restart is a no-op. Tests: a cubic fade from 100 % resumed halfway continues at 12.5 %, not
+     from the current value; a past `startAt` without `from` is 400.
    - **Runner.** A ramp outlives the 30 s `max-run` (3.3), so it has its own runner beside the queue, with:
      - an absolute schedule from `startAt` (not sleeps), and the transition computed at run time from the point's
        real due time, so a late point doesn't drift;
@@ -1143,8 +1148,8 @@ override pins its key by id (3.1). Step 3 must implement this.
       room's current group.
     - **O9** Keys follow names by default; keys clients rely on are pinned by device id in config; a rename of an
       unpinned key is logged; nothing is persisted at run time. State carries an opaque hashed `id`.
-    - **O10** After a restart a ramp is resumed by the client re-posting with the same `rampKey` and original
-      `startAt`; the service keeps no durable ramp state.
+    - **O10** After a restart a ramp is resumed by the client re-posting with the same `rampKey`, original
+      `startAt` and the resolved `from`/`mirekFrom` shown in the ramp state; the service keeps no durable ramp state.
     - **O11** Companion is bound to `127.0.0.1` and reached by SSH tunnel or `tailscale serve`. An owner change on the
       box.
 
