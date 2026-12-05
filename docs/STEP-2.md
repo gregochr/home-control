@@ -88,6 +88,9 @@ SLF4J and Jackson 3.
   | `rate-limited` | 503 | |
   | `shutting-down` | 503 | a command arriving after shutdown starts |
   | `subscriber-limit` | 503 | the 33rd `/v1/events` subscriber |
+  | `payload-too-large` | 413 | a request body over the limit |
+  | `device-error` | 502 | the device answered with a fault we can't map to a better type |
+  | `device-timeout` | 504 | the device did not answer in time |
   | `internal` | 500 | an executor bug; the detail never carries a stack trace or exception message |
 
 - `Problem(ProblemType type, String title, String detail, Map<String,String> extensions)` and
@@ -154,8 +157,9 @@ cuts the text on a code-point boundary.
     `snapshot`.
   - **`snapshot.data`:** `{"resources":{"rooms/lounge":<state>,…}}`.
   - **`state.data`:** `{"reported":{…},"desired":{"<family>":…}|null,"pendingCommandId":"…"|null}`.
-  - **`command.data`:** `{"commandId","command","status","intoCommandId"?,"noop"?,"problem"?}`, with `status`
-    one of `succeeded`, `failed`, `dropped_stale`, `superseded` or `merged`.
+  - **`command.data`:** `{"commandId","command","status","intoCommandId"?,"noop"?,"problem"?,"clientId"?,
+    "enqueuedAt"?,"startedAt"?,"finishedAt"?}`, with `status` one of `succeeded`, `failed`, `dropped_stale`,
+    `abandoned`, `superseded` or `merged`, and the times formatted like `ts`.
 - **Schema:** `platform-core/src/main/resources/schema/event-envelope.schema.json`, covering all four types.
   - The test validates golden events of each type, and fails one with a missing field.
   - Validator: networknt `json-schema-validator` **3.0.6**, test scope. It is built on Jackson 3, and that version
@@ -254,7 +258,7 @@ emits the `state` and `command` events.
 
 ### The queue and the worker
 
-- `CommandQueues` holds a `ResourceQueue` for each `ResourceId` registered at startup.
+- `CommandQueues` holds a `ResourceQueue` for each registered `ResourceId`; 2b.1 lets `register` run after `start()`.
   - An unknown resource is a 404 `unknown-resource` rejection, and no queue is created on demand.
   - Before shutdown, enqueue answers 503 `shutting-down`.
 - `ResourceQueue.runNext()` is synchronous, so unit tests call it directly:
@@ -336,12 +340,12 @@ succeeds (spike B6), and a second toggle in that window would otherwise read the
 2. Workers keep running until the queues are empty or the drain deadline (8 s) passes.
 3. At the deadline, workers stop taking heads (checked under each queue's lock). Everything still queued becomes
    `DroppedStale`.
-4. Workers are interrupted. A running command still running at the deadline is recorded `DroppedStale`, and its
-   later result is ignored.
+4. Workers are interrupted. A running command still running at the deadline is recorded `Abandoned` (it may have
+   been applied), and its later result is ignored. Queued leftovers stay `DroppedStale`.
 5. Workers are joined within **one shared 2 s budget**, not a timeout per worker (Codex, PR #14). An executor that
    ignores interruption can't hold shutdown: any worker still alive when the budget runs out is logged at WARN
    with its resource and abandoned. Virtual threads don't keep the JVM alive. Its command already has its
-   `DroppedStale` outcome from step 4, and its late result is ignored.
+   `Abandoned` outcome from step 4, and its late result is ignored.
 
 `shutdown` always returns within drain + 2 s, and never throws, so the caller's clean-up still runs. The whole
 stop fits inside compose's 20 s: 8 s of drain, 2 s of joins, then the starter's clean-up and Spring's 5 s web
@@ -411,10 +415,10 @@ All use `runNext()` and `ManualScheduler`; Awaitility only in the one real-worke
 - **`PreferWait`:** each header form.
 - **Shutdown:**
   - drains within the deadline, and leftovers become `DroppedStale`;
-  - the interrupted running command gets `DroppedStale`;
+  - the interrupted running command gets `Abandoned`;
   - a head taken at the deadline is either run or dropped, never both;
   - **an executor that ignores interruption:** `shutdown` returns within drain + 2 s, its command is
-    `DroppedStale`, and the WARN names the resource. The join budget is shared: two stuck workers still return
+    `Abandoned`, and the WARN names the resource. The join budget is shared: two stuck workers still return
     within 2 s, not 4.
   - enqueue then answers 503.
 - **Lock-order stress test:** see "Concurrency rules".
