@@ -30,7 +30,8 @@ Focus on:
    combines devices belongs in a client (such as `deck-adapter`), not in a service. ArchUnit enforces most of this;
    flag what it can't see.
 6. **Security.** No secrets in code, logs, responses or test fixtures (the Hue key is a compose secret file, never
-   an environment variable). Hue TLS verification must not be weakened. XML from speakers is untrusted: parsers must disable external entities.
+   an environment variable). Hue TLS verification must not be weakened. XML from speakers is untrusted: parsers
+   must disable external entities.
 7. **Tests.** New behaviour has tests that would fail without it. Flag broad Mockito `any()` / `lenient()`,
    assertions that only check "not null", and tests that sleep instead of waiting on a condition.
 8. **Changelog.** Every PR adds a `changelog.d/YYYYMMDD-<slug>.md` entry.
