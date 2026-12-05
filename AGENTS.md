@@ -14,10 +14,12 @@ Focus on:
 
 1. **Concurrency.** Commands run on per-resource queues (virtual threads), in order for each resource, with the
    Sonos topology read/write lock (group and ungroup take the write lock), a per-coordinator lock held for each
-   whole transport sequence (play through favourite and stream), and the FIFO bridge limiter for every Hue call.
+   whole transport sequence (play through favourite and stream), a per-group volume lock for every volume write
+   (`group-volume` holds it for its whole sequence), and the FIFO bridge limiter for every Hue call.
    Look for commands for one resource that could run out of order or in parallel, a Sonos command that skips the
    topology lock, a transport sequence that releases the coordinator lock part-way or takes it before the topology
-   lock, a Hue call that bypasses the limiter, state updated from two threads without a guard, and blocking device
+   lock, a volume write outside the volume lock or holding it together with the coordinator lock, a Hue call
+   that bypasses the limiter, state updated from two threads without a guard, and blocking device
    calls on a request thread (endpoints must enqueue and return 202).
 2. **Device failure.** A speaker or the bridge can vanish at any moment. Every device call needs a timeout; a
    failure must mark the device offline, never crash a queue or leak a subscription. Offline-at-enqueue is 503.

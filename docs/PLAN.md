@@ -160,11 +160,12 @@ not new conventions.
 - One bounded queue per **resource key** (16 entries, after merging; full → 429), worked by one virtual thread, so
   commands for a resource run in order.
 - **Sonos topology lock.** Each household has a `ReentrantReadWriteLock`. Group and ungroup, and a play with
-  `members` (5.4a), take it in write mode **only for the regroup and the synchronous `GetZoneGroupState` re-read**,
+  `members` (5.4a), take it in write mode **only for the regroup and the synchronous `GetZoneGroupState` re-read**
+  (and, for a play with `volume`, the per-room volume step just before the regroup),
   then downgrade to read mode before taking the coordinator lock for the rest of the sequence. Every other command
   that acts on a coordinator takes it in read mode while it resolves the room's coordinator (at run time, never at
-  enqueue) and makes its call. Room-local volume commands (up, down, set) act on that room's own player and take
-  **no topology lock**. A topology command re-reads topology with a synchronous `GetZoneGroupState` while it holds
+  enqueue) and makes its call; that includes the volume commands below, which need the room's current group. A
+  topology command re-reads topology with a synchronous `GetZoneGroupState` while it holds
   the lock and never waits for an event, so it can't deadlock. Two rooms in one group therefore can't send
   conflicting transport commands to the coordinator mid-regroup, and a writer waiting behind a long play never
   blocks readers for the length of that play. Topology commands queued on different rooms run in the order they
@@ -174,8 +175,18 @@ not new conventions.
   coordinator's transport (play, pause, `playpause`, next, previous, favourite, stream) also holds a lock keyed by
   the coordinator's UUID, resolved at run time, for its **whole** sequence. Two rooms' sequences on one coordinator
   then run one after the other, never interleaved, and the later one wins as on the Sonos app. Room-local commands
-  (volume up, down and set) don't take it and stay concurrent. Lock order is always topology lock (read, or write
-  then downgraded), then coordinator lock, so neither can deadlock.
+  (volume up, down and set) don't take it, so a nudge never waits behind a play.
+- **Per-group volume lock.** Volume writes on rooms of one group run on different workers, so two `group-volume`
+  commands on rooms A and B of one group could interleave (A=10, A=20, B=20, B=10) and leave mixed volumes. So every
+  volume write takes, under the topology read lock, a second lock keyed by the group's coordinator UUID, separate
+  from the transport lock: room-local volume (up, down, set) for its one call, `group-volume` for its whole sequence
+  over every member. A play with `volume` sets volumes under the topology **write** lock, which already excludes
+  them all. So all volume writes in one group are serialised, the later command wins for every room, and a nudge
+  still never waits behind a transport sequence. Lock order is always topology lock (read, or write then
+  downgraded), then the volume lock or the coordinator lock, never both at once, so nothing can deadlock. Tests: two
+  `group-volume` commands on two rooms of one group, interleaved deterministically through the client fake, leave
+  every room at the later value; a room-local set during a `group-volume` lands before or after the whole sequence,
+  never inside it.
 - **Hue** queues are keyed by the group a command acts on: a scene recall is queued on its group's resource
   (`zones/cinema`), not on `scenes/movie`; `all-off` is queued on `bridge/home`. All of them then pass one FIFO
   bridge limiter (6.2).
@@ -544,8 +555,8 @@ fields, and the whole sequence is **one command**, queued on the room (the coord
   sends it).
 - `volume` (0–100): **every** room of the resulting group (this room and `members`) is set to it with `SetVolume`,
   each capped at its own maximum (3.3). There is no proportional group volume.
-- **Order.** Validate; set each target room's own volume while it is still where it is, so a speaker that joins a
-  group that is already playing never plays at its old volume; then regroup under the topology write lock (5.4),
+- **Order.** Validate; take the topology write lock; set each target room's own volume while it is still where it
+  is, so a speaker that joins a group that is already playing never plays at its old volume; then regroup (5.4),
   re-read topology, downgrade to the read lock and take the coordinator lock (3.3); set the URI; play. A failure at
   any step fails the command with `failedStep` naming the step; nothing is rolled back, and the problem says how
   far it got.
@@ -977,7 +988,8 @@ override pins its key by id (3.1). Step 3 must implement this.
      lit room; all-off with a transition.
 4. sonos-service: transport seam and parsing first, then events, then queues and endpoints.
    - **Step 4 must** (from the API review): the `household/home` resource and `catalogue-changed` (5.1); the
-     lock discipline of 3.3 (write lock only for regroup and re-read; room-local volume takes no topology lock);
+     lock discipline of 3.3 (write lock only for a play's volume step, the regroup and the re-read; every volume
+     write under the read lock and the per-group volume lock);
      `playpause` via `GetTransportInfo` (3.3); the 5.4a sequence with per-member volume before regrouping and
      the resolved coordinator as `applied`; `updateReported` and `clearSettling` on every affected room after a
      topology change (5.4a); members validation (5.4a); stream URL validation, no https downgrade, DIDL writer
