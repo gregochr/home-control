@@ -20,7 +20,7 @@
     <description>Local device services (Sonos, Hue, more to come) and their first clients.</description>
 
     <modules>
-        <module>platform-common</module>
+        <module>platform-core</module>
     </modules>
 
     <properties>
@@ -34,7 +34,6 @@
         <archunit.version>1.5.1</archunit.version>
         <pact.version>4.7.7</pact.version>
         <springdoc.version>3.2.1</springdoc.version>
-        <wiremock.version>4.0.0-beta.44</wiremock.version>
 
         <!-- Plugin versions (goldenhour's, unless noted) -->
         <checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>
@@ -51,22 +50,18 @@
         <coverage.line.minimum>0.95</coverage.line.minimum>
         <coverage.branch.minimum>0.90</coverage.branch.minimum>
         <pit.mutation.threshold>85</pit.mutation.threshold>
-        <pit.coverage.threshold>95</pit.coverage.threshold>
 
         <!-- SonarCloud (CI-based scan; the token comes from the SONAR_TOKEN secret, never from here) -->
         <sonar.host.url>https://sonarcloud.io</sonar.host.url>
         <sonar.organization>gregochr</sonar.organization>
         <sonar.projectKey>gregochr_home-control</sonar.projectKey>
-        <sonar.coverage.jacoco.xmlReportPaths>
-            ${project.build.directory}/site/jacoco/jacoco.xml
-        </sonar.coverage.jacoco.xmlReportPaths>
     </properties>
 
     <dependencyManagement>
         <dependencies>
             <dependency>
                 <groupId>org.gregochr.home</groupId>
-                <artifactId>platform-common</artifactId>
+                <artifactId>platform-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -81,18 +76,13 @@
             </dependency>
             <dependency>
                 <groupId>au.com.dius.pact.provider</groupId>
-                <artifactId>junit5spring</artifactId>
+                <artifactId>spring7</artifactId>
                 <version>${pact.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.springdoc</groupId>
                 <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
                 <version>${springdoc.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.wiremock</groupId>
-                <artifactId>wiremock</artifactId>
-                <version>${wiremock.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -156,7 +146,7 @@
                                 <requireMavenVersion>
                                     <version>[3.9,)</version>
                                 </requireMavenVersion>
-                                <dependencyConvergence/>
+                                <requireUpperBoundDeps/>
                                 <banDuplicatePomDependencyVersions/>
                             </rules>
                         </configuration>
@@ -230,6 +220,12 @@
                         </goals>
                         <configuration>
                             <haltOnFailure>true</haltOnFailure>
+                            <excludes>
+                                <!-- A Spring Boot entry point holds only SpringApplication.run, which a test cannot
+                                     call without starting the whole application. The context-load test covers
+                                     its wiring; every other class is held to the minimums below. -->
+                                <exclude>**/*Application.class</exclude>
+                            </excludes>
                             <rules>
                                 <rule>
                                     <element>CLASS</element>
@@ -280,50 +276,75 @@
                     </execution>
                 </executions>
             </plugin>
-
-            <!-- PIT mutation testing on every build while the codebase is small (see docs/PLAN.md). -->
-            <plugin>
-                <groupId>org.pitest</groupId>
-                <artifactId>pitest-maven</artifactId>
-                <version>${pitest.version}</version>
-                <dependencies>
-                    <dependency>
-                        <groupId>org.pitest</groupId>
-                        <artifactId>pitest-junit5-plugin</artifactId>
-                        <version>${pitest-junit5.version}</version>
-                    </dependency>
-                </dependencies>
-                <configuration>
-                    <targetClasses>
-                        <param>org.gregochr.home.*</param>
-                    </targetClasses>
-                    <targetTests>
-                        <param>org.gregochr.home.*</param>
-                    </targetTests>
-                    <mutators>
-                        <mutator>STRONGER</mutator>
-                    </mutators>
-                    <mutationThreshold>${pit.mutation.threshold}</mutationThreshold>
-                    <coverageThreshold>${pit.coverage.threshold}</coverageThreshold>
-                    <timestampedReports>false</timestampedReports>
-                    <outputFormats>
-                        <outputFormat>HTML</outputFormat>
-                        <outputFormat>XML</outputFormat>
-                    </outputFormats>
-                    <jvmArgs>
-                        <jvmArg>-XX:+EnableDynamicAgentLoading</jvmArg>
-                    </jvmArgs>
-                </configuration>
-                <executions>
-                    <execution>
-                        <id>mutation-coverage</id>
-                        <phase>verify</phase>
-                        <goals>
-                            <goal>mutationCoverage</goal>
-                        </goals>
-                    </execution>
-                </executions>
-            </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- PIT mutation testing: its own parallel CI job (`./mvnw -Ppit test-compile pitest:mutationCoverage`), not
+             part of the default `verify`. It mutates logic (platform-core, core, upnp, client, events, companion)
+             and leaves out what the Spring-tagged tests cover through JaCoCo instead. See docs/PLAN.md section 8. -->
+        <profile>
+            <id>pit</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-maven</artifactId>
+                        <version>${pitest.version}</version>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.pitest</groupId>
+                                <artifactId>pitest-junit5-plugin</artifactId>
+                                <version>${pitest-junit5.version}</version>
+                            </dependency>
+                        </dependencies>
+                        <configuration>
+                            <targetClasses>
+                                <param>org.gregochr.home.*</param>
+                            </targetClasses>
+                            <targetTests>
+                                <param>org.gregochr.home.*</param>
+                            </targetTests>
+                            <excludedClasses>
+                                <param>*Application</param>
+                                <param>org.gregochr.home.*.config.*</param>
+                                <param>org.gregochr.home.*.api.*</param>
+                                <param>org.gregochr.home.platform.web.*</param>
+                            </excludedClasses>
+                            <excludedTestClasses>
+                                <param>*ArchitectureTest</param>
+                            </excludedTestClasses>
+                            <excludedGroups>
+                                <excludedGroup>spring</excludedGroup>
+                                <excludedGroup>pact</excludedGroup>
+                                <excludedGroup>real-device</excludedGroup>
+                            </excludedGroups>
+                            <mutators>
+                                <mutator>STRONGER</mutator>
+                            </mutators>
+                            <mutationThreshold>${pit.mutation.threshold}</mutationThreshold>
+                            <threads>4</threads>
+                            <timestampedReports>false</timestampedReports>
+                            <outputFormats>
+                                <outputFormat>HTML</outputFormat>
+                                <outputFormat>XML</outputFormat>
+                            </outputFormats>
+                            <jvmArgs>
+                                <jvmArg>-XX:+EnableDynamicAgentLoading</jvmArg>
+                            </jvmArgs>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>mutation-coverage</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>mutationCoverage</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

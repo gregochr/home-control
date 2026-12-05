@@ -9,3 +9,4 @@ changelog.d
 .env
 .env.*
 config.yaml
+secrets/

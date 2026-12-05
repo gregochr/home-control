@@ -1,8 +1,14 @@
 name: Dependabot auto-merge
 
-# Turns on GitHub's native auto-merge (squash) for minor and patch Dependabot PRs. GitHub then merges only once
-# every required check on main's branch protection has passed, so this workflow never decides "green" itself.
-# Major updates are left for a person. Needs "Allow auto-merge" in the repository settings.
+# Turns on GitHub's native auto-merge (squash) for Dependabot's Maven PRs: every patch update, and a minor update
+# only when Dependabot classifies the dependency as direct:development. For Maven that means a `test`-scoped
+# dependency or a build plugin (dependabot-core's Maven parser gives those the groups ["test"] and ["plugin"], and
+# its production check is `groups != ["test"] && groups != ["plugin"]`). fetch-metadata reports the type of the
+# first dependency in a grouped PR, so a grouped PR is never auto-merged on a minor update. GitHub then merges only
+# once every required check on main's branch protection has passed, so this workflow never decides "green" itself.
+# github-actions and docker updates, and every major update, are left for a person: nothing deploys automatically,
+# but a merged update reaches the box with the next release (docs/PLAN.md section 9).
+# Needs "Allow auto-merge" in the repository settings.
 
 on:
   pull_request:
@@ -12,7 +18,7 @@ permissions: {}
 
 jobs:
   enable-auto-merge:
-    name: Enable auto-merge for minor and patch updates
+    name: Enable auto-merge for Maven patch and test-scope minor updates
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -32,13 +38,25 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          DEPENDENCY_TYPE: ${{ steps.metadata.outputs.dependency-type }}
+          DEPENDENCY_GROUP: ${{ steps.metadata.outputs.dependency-group }}
+          ECOSYSTEM: ${{ steps.metadata.outputs.package-ecosystem }}
         run: |
           set -euo pipefail
-          case "$UPDATE_TYPE" in
-            version-update:semver-minor|version-update:semver-patch)
-              gh pr merge --auto --squash "$PR_URL"
-              echo "Update type $UPDATE_TYPE: auto-merge enabled." ;;
-            *)
-              gh pr merge --disable-auto "$PR_URL" 2>/dev/null || true
-              echo "Update type '$UPDATE_TYPE': left for review." ;;
-          esac
+          if [ "$ECOSYSTEM" = "maven" ]; then
+            case "$UPDATE_TYPE" in
+              version-update:semver-patch)
+                gh pr merge --auto --squash "$PR_URL"
+                echo "Maven patch update: auto-merge enabled."
+                exit 0 ;;
+              version-update:semver-minor)
+                if [ "$DEPENDENCY_TYPE" = "direct:development" ] && [ -z "$DEPENDENCY_GROUP" ]; then
+                  gh pr merge --auto --squash "$PR_URL"
+                  echo "Maven minor update of a test or plugin dependency: auto-merge enabled."
+                  exit 0
+                fi ;;
+              *) ;;
+            esac
+          fi
+          gh pr merge --disable-auto "$PR_URL" 2>/dev/null || true
+          echo "Ecosystem '$ECOSYSTEM', update '$UPDATE_TYPE', type '$DEPENDENCY_TYPE': left for review."

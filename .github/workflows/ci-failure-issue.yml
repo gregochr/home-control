@@ -1,6 +1,6 @@
 name: CI failure issue
 
-# Opens (or updates) a GitHub issue when a scheduled workflow fails.
+# Opens (or updates) a GitHub issue when a scheduled workflow, or ci.yml on main, fails.
 #
 # Why this exists: PIT and ZAP were both red every Monday from 2026-06-29 to
 # 2026-07-20 and nothing said so. A gate nobody hears about is not a gate. The

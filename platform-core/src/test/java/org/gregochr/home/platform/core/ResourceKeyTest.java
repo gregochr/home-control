@@ -1,4 +1,4 @@
-package org.gregochr.home.platform;
+package org.gregochr.home.platform.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;

@@ -7,13 +7,14 @@
 | `./mvnw -q compile` | Compile only | seconds |
 | `./mvnw validate` | Checkstyle (style and size/complexity) | seconds |
 | `./mvnw test` | Unit and ArchUnit tests | fast |
-| `./mvnw clean verify` | Everything CI's Maven step runs: Checkstyle, tests, JaCoCo per class, SpotBugs + FindSecBugs, PIT | about a minute today |
+| `./mvnw clean verify` | Everything CI's Maven step runs: Checkstyle, tests, ArchUnit, JaCoCo per class, SpotBugs + FindSecBugs. It does not run PIT | about a minute today |
+| `./mvnw -Ppit test-compile pitest:mutationCoverage` | PIT mutation testing, as CI's "Mutation testing (PIT)" job runs it (`-Ppit verify` runs it after every other gate too) | slower; grows with the code |
 | `./mvnw -pl <module> -am verify` | The same for one module and what it depends on | |
 | `./mvnw org.owasp:dependency-check-maven:aggregate` | OWASP Dependency-Check (set `NVD_API_KEY` first) | slow the first time |
 | `bash scripts/test/run-all.sh` | Shell script tests | seconds |
 
 Gate on Maven's exit code, never on grepping its output. Reports land in each module's `target/`:
-`site/jacoco/index.html`, `pit-reports/index.html`, `spotbugsXml.xml`, `checkstyle-result.xml`.
+`site/jacoco/index.html`, `pit-reports/index.html` (after a PIT run), `spotbugsXml.xml`, `checkstyle-result.xml`.
 
 ## Quality gates
 
@@ -24,7 +25,7 @@ Gate on Maven's exit code, never on grepping its output. Reports land in each mo
 | ArchUnit | per module: layering, no service-to-service dependency, no standard streams, no field injection | each module's `*ArchitectureTest` |
 | JaCoCo | every class 95% lines, 90% branches | root `pom.xml` properties |
 | Changed-lines coverage | 90% of changed `src/main` lines (PRs only) | `.github/workflows/ci.yml` |
-| PIT | `STRONGER` mutators, 85% mutation score, 95% line coverage of mutated classes | root `pom.xml` properties |
+| PIT (`-Ppit`) | `STRONGER` mutators, 85% mutation score, 4 threads, no separate coverage threshold (JaCoCo owns that); excludes `*Application`, `config`, `api` and `org.gregochr.home.platform.web` classes, tests tagged `spring`, `pact` and `real-device`, and ArchUnit tests | `pit` profile in the root `pom.xml`; own parallel CI job |
 | SpotBugs | effort Max, threshold High, FindSecBugs; every exclusion needs a written reason | `build-config/spotbugs-exclude.xml` |
 | SonarCloud | "Sonar way" quality gate on new code; the job waits for the result | `.github/workflows/ci.yml` |
 | Dependency-Check | fails at CVSS 7 | root `pom.xml`, `security-scan.yml` |
@@ -64,9 +65,9 @@ writes the code and runs the gates (`CLAUDE.md`, "Opus plans, Sonnet implements"
 These are done once, by the owner, on GitHub and SonarCloud:
 
 - **Branch protection on `main`:** require a PR, require the `Build — verify, coverage & Sonar`,
-  `Lint — workflows, Dockerfile, YAML & shell` and `CodeQL` checks, and allow squash merging only.
+  `Mutation testing (PIT)`, `Lint — workflows, Dockerfile, YAML & shell` and `CodeQL` checks, and allow squash merging only.
 - **Allow auto-merge** in the repository settings (for `dependabot-auto-merge.yml`).
 - **SonarCloud:** import the repository in the `gregochr` organisation, turn off *automatic analysis* (CI does the
   scan), and add the `SONAR_TOKEN` secret.
-- **NVD:** add `NVD_API_KEY` both as an Actions secret and as a Dependabot secret for Dependency-Check. Until it exists, PRs skip the scan with a notice (the weekly run fails instead).
+- **NVD:** add `NVD_API_KEY` as an Actions secret only (not as a Dependabot secret) for Dependency-Check. Until it exists, PRs skip the scan with a notice (the weekly run fails instead). Fork and Dependabot PRs get no Actions secrets, so they skip it too; the weekly run covers them.
 - **Codex:** turn on code review for this repository in Codex's settings, as for goldenhour.

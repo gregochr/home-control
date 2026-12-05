@@ -1,8 +1,9 @@
 name: CI
 
 # Every gate in one place. `./mvnw clean verify` runs the same Maven gates locally (Checkstyle, tests, ArchUnit,
-# JaCoCo per class, SpotBugs + FindSecBugs, PIT); this workflow adds changed-lines coverage, SonarCloud, linting
-# and the shell tests. Docs: docs/DEVELOPMENT.md.
+# JaCoCo per class, SpotBugs + FindSecBugs); PIT mutation testing runs as its own parallel job (`-Ppit`, also
+# runnable locally); this workflow adds changed-lines coverage, SonarCloud, linting and the shell tests.
+# A failure on main opens an issue (notify-failure). Docs: docs/DEVELOPMENT.md.
 
 on:
   push:
@@ -77,7 +78,7 @@ jobs:
         if: env.DOCS_ONLY != 'true'
         uses: ./.github/actions/maven-wrapper
 
-      - name: Verify (Checkstyle, tests, ArchUnit, JaCoCo, SpotBugs, PIT)
+      - name: Verify (Checkstyle, tests, ArchUnit, JaCoCo, SpotBugs)
         if: env.DOCS_ONLY != 'true'
         run: ./mvnw clean verify --batch-mode --no-transfer-progress
 
@@ -137,9 +138,49 @@ jobs:
           name: build-reports
           path: |
             */target/site/jacoco/
-            */target/pit-reports/
             */target/spotbugsXml.xml
             */target/checkstyle-result.xml
+          if-no-files-found: ignore
+
+      - name: Documentation-only change — suite skipped
+        if: env.DOCS_ONLY == 'true'
+        run: echo "Every changed path is documentation; the suite was skipped and this check reports success."
+
+  # Mutation testing in parallel with the build: a docs-only change skips it, like the build job. The pitest goal
+  # runs the mutationThreshold check configured in the `pit` profile of the root pom.
+  mutation:
+    needs: changes
+    name: Mutation testing (PIT)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.DOCS_ONLY != 'true'
+
+      - name: Set up JDK 25
+        if: env.DOCS_ONLY != 'true'
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Prepare Maven wrapper
+        if: env.DOCS_ONLY != 'true'
+        uses: ./.github/actions/maven-wrapper
+
+      - name: PIT (STRONGER mutators, 85% mutation score)
+        if: env.DOCS_ONLY != 'true'
+        run: ./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage
+
+      - name: Upload PIT report
+        if: always() && env.DOCS_ONLY != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pit-report
+          path: '*/target/pit-reports/'
           if-no-files-found: ignore
 
       - name: Documentation-only change — suite skipped
@@ -186,3 +227,17 @@ jobs:
       - name: Documentation-only change — suite skipped
         if: env.DOCS_ONLY == 'true'
         run: echo "Every changed path is documentation; the suite was skipped and this check reports success."
+
+  # A failure on main opens (or updates) an issue; ci-failure-issue.yml holds no house data. PR failures are
+  # already visible on the PR, so this fires only for pushes to main.
+  notify-failure:
+    needs: [build, mutation, lint]
+    if: >-
+      always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && contains(needs.*.result, 'failure')
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-failure-issue.yml
+    with:
+      workflow-name: CI

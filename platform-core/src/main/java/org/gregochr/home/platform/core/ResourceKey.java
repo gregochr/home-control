@@ -1,4 +1,4 @@
-package org.gregochr.home.platform;
+package org.gregochr.home.platform.core;
 
 import java.util.Objects;
 import java.util.regex.Pattern;

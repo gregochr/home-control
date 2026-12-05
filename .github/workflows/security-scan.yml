@@ -1,9 +1,9 @@
 name: Security scan
 
 # OWASP Dependency-Check over every module: fails at CVSS 7 or higher. Runs weekly and on any PR that changes a
-# pom.xml. Needs the NVD_API_KEY secret (free from nvd.nist.gov). Without it, PRs skip the scan with a notice (fork and
-# Dependabot PRs have no secrets); schedule and manual runs fail, and a scheduled failure opens an issue through
-# ci-failure-issue.yml.
+# pom.xml. Needs the NVD_API_KEY secret (free from nvd.nist.gov), set as an Actions secret only. Without it, PRs skip
+# the scan with a notice (fork and Dependabot PRs get no Actions secrets); schedule and manual runs fail, and a
+# scheduled failure opens an issue through ci-failure-issue.yml.
 
 on:
   schedule:
@@ -45,13 +45,13 @@ jobs:
           if [ -n "${NVD_API_KEY}" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
           elif [ "${EVENT_NAME}" = "pull_request" ]; then
-            msg="No NVD_API_KEY for this run (not set yet, a fork PR, or a Dependabot PR without the Dependabot"
-            msg="${msg} secret). The weekly scheduled run still scans."
+            msg="No NVD_API_KEY for this run (not set yet, or a fork or Dependabot PR, which get no Actions secrets)."
+            msg="${msg} The weekly scheduled run still scans."
             echo "::notice title=Dependency-Check skipped::${msg}"
             echo "${msg}" >> "$GITHUB_STEP_SUMMARY"
             echo "present=false" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::The NVD_API_KEY secret is missing. Add it as an Actions secret (and as a Dependabot secret)."
+            echo "::error::The NVD_API_KEY secret is missing. Add it as an Actions secret."
             exit 1
           fi
 
