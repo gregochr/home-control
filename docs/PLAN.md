@@ -450,8 +450,17 @@ found).
 
 ### 6.3 Event stream
 
-- Exactly one connection. On every connect and reconnect, a full `GET /clip/v2/resource` resync first, then deltas
-  are merged field by field into the cached resources.
+- Exactly one connection. The bridge keeps no event buffer (1), so on every connect and reconnect the order is:
+  1. open the event stream and **buffer** its events, applying none yet;
+  2. `GET /clip/v2/resource` for the full resync, and replace the cache with it;
+  3. apply the buffered events in arrival order, then apply live events as they come.
+
+  Hue deltas carry absolute field values (`on: true`, a brightness), so replaying an event the snapshot already
+  includes is harmless, and replaying the buffer in order converges on the latest value. Nothing that changed
+  between the stream opening and the GET is lost. Only after step 3 is the stream "caught up", which is when the
+  service's state counts as fresh (7). The buffer is bounded (1,000 events); overflow restarts the sequence.
+- As a safety net for anything the bridge silently drops, a reconciliation `GET /clip/v2/resource/grouped_light`
+  and `GET /clip/v2/resource/scene` runs every 5 minutes; differences are applied to the cache and logged.
 - Reconnect with jittered backoff (1 s to 60 s). A liveness probe (`GET /resource/bridge` every 30 s) drives
   `bridge.online` and forces a reconnect, since the bridge sends no reliable keep-alive.
 - grouped_light events map to rooms and zones through `owner.rtype`. Add and delete events, and name changes on
@@ -734,6 +743,9 @@ Codex review of PR #3 (both accepted):
   group change.
 - **Per-service stream freshness** (7, 9): resending the cache kept `deck_sync_ts` fresh while a service's stream
   was dead, so neither the buttons nor the alert timer would notice.
+- **Buffer Hue events during the resync** (6.3): a change between the snapshot GET and the start of delta
+  processing was lost, because the bridge keeps no event buffer. The stream now opens first and its events are
+  buffered and replayed after the snapshot; a 5-minute reconciliation GET backs it up.
 
 ### v1 → v2 (first review)
 
