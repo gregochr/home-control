@@ -28,6 +28,9 @@ final class GuardedExecution {
         try {
             return Objects.requireNonNull(executor.execute(command, context), "executor result");
         } catch (Throwable t) {
+            if (t instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             LOG.error("Command {} ({}) failed unexpectedly", command.id(), command.spec().name(), t);
             return new Outcome.Failed(Problems.internal());
         } finally {

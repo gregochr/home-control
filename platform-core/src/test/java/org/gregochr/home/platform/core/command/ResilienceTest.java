@@ -35,16 +35,19 @@ class ResilienceTest {
     private final ResourceId lounge = QueueHarness.room("lounge");
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
     private final Logger queuesLogger = (Logger) LoggerFactory.getLogger(CommandQueues.class);
+    private final Logger workerLogger = (Logger) LoggerFactory.getLogger(QueueWorker.class);
 
     @BeforeEach
     void captureLogs() {
         logs.start();
         queuesLogger.addAppender(logs);
+        workerLogger.addAppender(logs);
     }
 
     @AfterEach
     void releaseLogs() {
         queuesLogger.detachAppender(logs);
+        workerLogger.detachAppender(logs);
         logs.stop();
     }
 
@@ -166,5 +169,38 @@ class ResilienceTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> h.enqueue("lounge", TestSpecs.plain("x")))
             .isInstanceOfSatisfying(org.gregochr.home.platform.core.problem.CommandRejectedException.class,
                 e -> assertThat(e.problem().type()).isEqualTo(ProblemType.QUEUE_FULL));
+    }
+
+    @Test
+    void anInterruptedExecutorRestoresTheFlagAndFailsTheCommandInternally() {
+        QueuedCommand command = new QueuedCommand(TestSpecs.plain("interrupted"), new CommandId(new UUID(5, 5)),
+            lounge, java.time.Instant.EPOCH, "c");
+        Outcome.Executed result = GuardedExecution.run((queued, context) -> {
+            throw new InterruptedException("stop");
+        }, command, null);
+        boolean flagAfter = Thread.interrupted();
+
+        assertThat(flagAfter).isTrue();
+        assertThat(result).isInstanceOf(Outcome.Failed.class);
+    }
+
+    @Test
+    void aStrayInterruptOnAnIdleOpenWorkerIsClearedOnceAndTheNextCommandStillRuns() {
+        h.queues.start();
+        Thread worker = h.queues.queueFor(lounge).orElseThrow().workerThread();
+        await().atMost(PATIENCE).until(() -> worker.getState() == Thread.State.WAITING);
+
+        h.queues.queueFor(lounge).orElseThrow().interruptWorker();
+
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(logs.list).anySatisfy(event ->
+            assertThat(event.getFormattedMessage()).contains("cleared a stray interrupt")));
+        await().atMost(PATIENCE).until(() -> worker.getState() == Thread.State.WAITING);
+        CommandId id = h.enqueue("lounge", TestSpecs.group());
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(h.queues.status(id).orElseThrow().phase())
+            .isEqualTo(CommandStatus.Phase.FINAL));
+        assertThat(logs.list).filteredOn(event -> event.getFormattedMessage().contains("stray interrupt"))
+            .hasSize(1);
+        assertThat(worker.isAlive()).isTrue();
+        h.queues.shutdown(Duration.ofSeconds(1));
     }
 }

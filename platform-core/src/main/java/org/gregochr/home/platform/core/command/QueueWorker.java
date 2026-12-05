@@ -22,6 +22,7 @@ final class QueueWorker implements Runnable {
     @Override
     public void run() {
         while (!queue.isClosed()) {
+            clearStrayInterrupt();
             try {
                 if (!queue.runNext()) {
                     waitForWork();
@@ -37,8 +38,15 @@ final class QueueWorker implements Runnable {
         try {
             queue.awaitWork();
         } catch (InterruptedException e) {
-            // Only shutdown interrupts a worker, and the loop condition re-checks whether the queue is closed.
-            return;
+            // Only shutdown interrupts a worker; restore the flag so the loop can tell shutdown from a stray one.
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Called only while the queue is open: shutdown closes it before it interrupts. */
+    private void clearStrayInterrupt() {
+        if (Thread.interrupted()) {
+            LOG.warn("The worker for {} cleared a stray interrupt", queue.id().identity());
         }
     }
 }

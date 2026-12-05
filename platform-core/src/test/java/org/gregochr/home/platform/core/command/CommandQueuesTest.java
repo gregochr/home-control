@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
@@ -29,10 +30,16 @@ class CommandQueuesTest {
     private final ResourceId lounge = QueueHarness.room("lounge");
 
     private ProblemType rejection(Runnable action) {
-        AtomicReference<ProblemType> type = new AtomicReference<>();
-        assertThatThrownBy(action::run).isInstanceOfSatisfying(CommandRejectedException.class,
-            e -> type.set(e.problem().type()));
-        return type.get();
+        Throwable thrown = catchThrowable(action::run);
+        assertThat(thrown).isInstanceOf(CommandRejectedException.class);
+        return ((CommandRejectedException) thrown).problem().type();
+    }
+
+    private void assertQueued(CommandId id, String command) {
+        CommandStatus status = h.queues.status(id).orElseThrow();
+        assertThat(status.commandId()).isEqualTo(id);
+        assertThat(status.command()).isEqualTo(command);
+        assertThat(status.phase()).isEqualTo(CommandStatus.Phase.QUEUED);
     }
 
     @Test
@@ -55,7 +62,7 @@ class CommandQueuesTest {
 
         assertThat(h.state("lounge").pendingCommandId()).isNull();
         h.offline.clear();
-        assertThat(h.enqueue("lounge", TestSpecs.on())).isNotNull();
+        assertQueued(h.enqueue("lounge", TestSpecs.on()), "on");
     }
 
     @Test
@@ -82,7 +89,7 @@ class CommandQueuesTest {
             .isEqualTo(ProblemType.QUEUE_FULL);
 
         h.runNext("lounge");
-        assertThat(h.enqueue("lounge", TestSpecs.plain("fits-now"))).isNotNull();
+        assertQueued(h.enqueue("lounge", TestSpecs.plain("fits-now")), "fits-now");
     }
 
     @Test
@@ -104,11 +111,11 @@ class CommandQueuesTest {
 
     @Test
     void validSpecsPassTheInvariants() {
-        assertThat(h.enqueue("lounge", TestSpecs.toggle())).isNotNull();
-        assertThat(h.enqueue("lounge", TestSpecs.favourite())).isNotNull();
-        assertThat(h.enqueue("lounge", TestSpecs.playpause())).isNotNull();
+        assertQueued(h.enqueue("lounge", TestSpecs.toggle()), "toggle");
+        assertQueued(h.enqueue("lounge", TestSpecs.favourite()), "favourite");
+        assertQueued(h.enqueue("lounge", TestSpecs.playpause()), "playpause");
         FakeCommandSpec readsNoFamily = FakeCommandSpec.named("reads").readsAtRunTime().build();
-        assertThat(h.enqueue("lounge", readsNoFamily)).isNotNull();
+        assertQueued(h.enqueue("lounge", readsNoFamily), "reads");
     }
 
     @Test
@@ -185,8 +192,8 @@ class CommandQueuesTest {
         assertThat(holder).isNotDone();
 
         release.countDown();
-        assertThat(second.orTimeout(20, TimeUnit.SECONDS).join()).isNotNull();
-        assertThat(holder.orTimeout(20, TimeUnit.SECONDS).join()).isNotNull();
+        assertQueued(second.orTimeout(20, TimeUnit.SECONDS).join(), "second");
+        assertQueued(holder.orTimeout(20, TimeUnit.SECONDS).join(), "holder");
     }
 
     private static void awaitQuietly(CountDownLatch latch) {
