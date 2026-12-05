@@ -13,21 +13,25 @@ gated by Checkstyle, SpotBugs and SonarCloud in CI: don't spend findings on them
 Focus on:
 
 1. **Concurrency.** Commands run on per-resource queues (virtual threads), in order for each resource, with the
-   Sonos topology read/write lock (group and ungroup take the write lock) and the FIFO bridge limiter for every
-   Hue call. Look for commands for one resource that could run out of order or in parallel, a Sonos command that
-   skips the topology lock, a Hue call that bypasses the limiter, state updated from two threads without a guard,
-   and blocking device calls on a request thread (endpoints must enqueue and return 202).
+   Sonos topology read/write lock (group and ungroup take the write lock), a per-coordinator lock held for each
+   whole transport sequence (play through favourite and stream), and the FIFO bridge limiter for every Hue call.
+   Look for commands for one resource that could run out of order or in parallel, a Sonos command that skips the
+   topology lock, a transport sequence that releases the coordinator lock part-way or takes it before the topology
+   lock, a Hue call that bypasses the limiter, state updated from two threads without a guard, and blocking device
+   calls on a request thread (endpoints must enqueue and return 202).
 2. **Device failure.** A speaker or the bridge can vanish at any moment. Every device call needs a timeout; a
    failure must mark the device offline, never crash a queue or leak a subscription. Offline-at-enqueue is 503.
 3. **Event subscriptions.** Sonos UPnP subscriptions must be renewed before they expire and cancelled on shutdown;
    the Hue event stream must reconnect. Look for subscriptions that are never renewed, renewed twice, or leaked.
 4. **API contract.** Paths are under `/v1`. A change to a request, response or event payload must update
-   `docs/PLAN.md` (until `docs/API.md` exists), the committed `openapi.json` and the Pact tests in the same PR. A breaking change needs `/v2`.
+   `docs/PLAN.md` (until `docs/API.md` exists), the committed `openapi.json` and the Pact tests in the same PR.
+   A breaking change needs `/v2`.
 5. **Layering.** Services never depend on each other. `client`/`upnp` packages import no Spring. Anything that
    combines devices belongs in a client (such as `deck-adapter`), not in a service. ArchUnit enforces most of this;
    flag what it can't see.
-6. **Security.** No secrets in code, logs, responses or test fixtures (the Hue key is a compose secret file, never an environment variable). Hue TLS
-   verification must not be weakened. XML from speakers is untrusted: parsers must disable external entities.
+6. **Security.** No secrets in code, logs, responses or test fixtures (the Hue key is a compose secret file, never
+   an environment variable). Hue TLS verification must not be weakened. XML from speakers is untrusted: parsers
+   must disable external entities.
 7. **Tests.** New behaviour has tests that would fail without it. Flag broad Mockito `any()` / `lenient()`,
    assertions that only check "not null", and tests that sleep instead of waiting on a condition.
 8. **Changelog.** Every PR adds a `changelog.d/YYYYMMDD-<slug>.md` entry.

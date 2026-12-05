@@ -16,16 +16,17 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
 
 ## Architecture (decided 2026-12-05)
 - **Three Spring Boot apps in one Maven multi-module repo:** `sonos-service`, `hue-service` and `deck-adapter`,
-  plus the shared `platform-common` library module.
+  plus the shared `platform-core` and `platform-spring-boot-starter` library modules.
   Java 25, Spring Boot 4.1. One `compose.yaml` runs all three with `network_mode: host` (Sonos discovery uses SSDP
   multicast, and speakers must reach the event callback).
 - **The services own the devices.** Each holds the only connection to its devices: discovery, event subscriptions,
   reconnects, TLS checks. Callers never talk to a speaker or the bridge directly.
-- **Commands respond fast:** validate, enqueue, return 202. Device calls happen asynchronously, in order per Sonos
-  group and per bridge. Unknown names return 404. A device already known to be offline returns 503, so callers
-  such as CineLight can give up at once.
-- **State out:** each service keeps an in-memory state store fed by device events, serves `GET /state`, and
-  streams changes as server-sent events on `GET /events` (a full snapshot first, then changes).
+- **Commands respond fast:** validate, enqueue, return 202. Device calls happen asynchronously, in order per
+  resource, with a Sonos household topology read/write lock, a per-coordinator lock around each whole transport
+  sequence, and one FIFO rate limiter per Hue bridge. Unknown names return 404. A device already known to be
+  offline returns 503, so callers such as CineLight can give up at once.
+- **State out:** each service keeps an in-memory state store fed by device events, serves `GET /v1/state`, and
+  streams changes as server-sent events on `GET /v1/events` (a full snapshot first, then changes, resumable).
 - **Companion** runs on the host as a systemd service, installed with the official companion-pi `install.sh`. It
   owns the USB Stream Deck and is configured through its web UI on :8000. Companion is NOT containerised.
 - **Button presses:** Companion's Generic HTTP module calls the two services directly.
@@ -33,15 +34,17 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
   `POST /api/custom-variable/<name>/value` (text/plain body). Variables must exist in Companion first (it returns
   404 otherwise), so the exported Companion config defines them all. Button feedbacks key off those variables. No
   polling from Companion.
-- **Hue:** the bridge's local CLIP v2 HTTPS API. Bridge IP, bridge ID and app key come from config; no discovery.
-  Verify the bridge certificate against Signify's root CA and the bridge ID. The client code starts from
-  `~/IdeaProjects/hue-java-client` and lives inside `hue-service`.
+- **Hue:** the bridge's local CLIP v2 HTTPS API. Bridge IP and bridge ID come from config and the app key from a
+  secrets file; no discovery. Verify the bridge certificate against Signify's root CA and the bridge ID. The client
+  is written here and lives inside `hue-service`; `~/IdeaProjects/hue-java-client` is a reference only.
 - **Sonos:** the speakers' local UPnP/SOAP API, not the Sonos cloud API. Discover speakers by SSDP, with static IPs
   in config as a fallback. Subscribe to UPnP events, received on a small JDK HTTP listener (Spring MVC does not
   route the `NOTIFY` method). The client is written here, Spring-free, inside `sonos-service`.
-- **Every device service has the same shape**, provided by a shared `platform-common` module: versioned paths
-  under `/v1`, commands that return 202, `GET /state`, `GET /events`, `GET /health`, RFC 9457 problem JSON, an
-  OpenAPI document, JSON logging and per-device command queues. A new device type is a new module that reuses it.
+- **Every device service has the same shape**, provided by `platform-core` (Spring-free) and
+  `platform-spring-boot-starter`: resources at `/v1/{kind}/{key}`, commands that return 202 with a command id and
+  an outcome, desired and reported state, one event envelope on `GET /v1/events`, RFC 9457 problem JSON, a committed
+  OpenAPI document, JSON logging and bounded per-resource command queues. A new device type is a new module that
+  adds resource kinds, not new conventions. Detail in `docs/PLAN.md` §3.
 - **Services never call each other.** Anything that combines devices (a "movie mode", the deck, Apple Home) is a
   client of the services, not part of them.
 - **Leave the old libraries alone:** `hue-java-client` (used by CineLight) and `sonos-java-client` (cloud API, used
@@ -52,13 +55,14 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
   URL (for liminal later).
 - Hue: on/off/toggle a room, set brightness and colour temperature with a transition (for CineLight later), recall
   a named scene, all-off.
-- `GET /health`, `GET /state` and `GET /events` on both services; `GET /health` on the adapter.
-- Config via a mounted YAML file plus env vars for secrets (room names, scene names, favourites, Companion URL, Hue
-  bridge IP, ID and key).
+- `GET /v1/state`, `GET /v1/events`, `GET /v1/commands/{id}` and `/actuator/health` on both services;
+  `/actuator/health` on the adapter.
+- Config via a mounted YAML file (room names, scene names, favourites, Companion URL, Hue bridge IP and ID), plus
+  a compose secrets file for the Hue app key.
 - Structured (JSON) logging, and graceful handling when a speaker or the bridge is offline.
 - Tests: unit tests with the device clients mocked, Sonos XML parsing against saved responses, Pact consumer tests
   in deck-adapter verified by both services (REST and event messages), MockMvc tests for the command endpoints, and
-  a WireMock contract test for the Companion variable push (Companion isn't ours, so no pact there).
+  a `MockRestServiceServer` contract test for the Companion variable push (Companion isn't ours, so no pact there).
 - `docs/API.md` describing both services' REST and event API for other callers.
 - A `companion/` folder for exported Companion config, with a README explaining import/export.
 - A `docs/SETUP.md` covering the Companion install, the udev check, `docker compose up`, and creating the Hue app
@@ -67,7 +71,7 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
 ## Engineering standards (the goldenhour bar, from day one)
 Build it properly: the codebase starts clean, so every gate is a hard failure from the first commit, with no
 budgets or allowlists to pay down. `./mvnw verify` runs the same gates locally as CI. The detail is in
-`docs/PLAN.md` ("Engineering standards").
+`docs/PLAN.md` §8 (testing) and §9 (operations).
 - Checkstyle (goldenhour's style rules plus its metrics limits), SpotBugs with FindSecBugs, ArchUnit layering rules.
 - JaCoCo per class: 95% lines, 90% branches. Changed lines in a PR: 90%.
 - PIT mutation testing on every PR, with a threshold.
