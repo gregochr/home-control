@@ -1,0 +1,7 @@
+### Changed — platform-core amendments (step 2b.1)
+
+`CommandQueues.register` now works after `start()`: the new queue's worker starts at once and joins the liveness checks, so discovery can add rooms, zones and scenes at run time. Shutdown drains and joins late queues within the same 8 s and 2 s budgets. A resource can't be deregistered in v1.
+
+`CommandQueues.supersedeQueued(resource, family, into)` removes the queued commands of a family on one resource that were accepted before the command `into` (never a later one, never the running one) and returns a `Sweep(superseded, runningBefore)`. It goes by a household-wide acceptance sequence taken under the accepting queue's lock in the same critical section that inserts the command (merged and cancelled commands take one too), takes one queue lock at a time, and `await` on a superseded command follows it to `into` in another queue.
+
+`ProblemType` gains `device-error` (502), `device-timeout` (504) and `payload-too-large` (413). A command still running at the shutdown deadline now ends `abandoned` (it may have been applied) instead of `dropped_stale`; queued leftovers stay `dropped_stale`. `command` events and `CommandStatus` carry the optional `clientId`, `enqueuedAt`, `startedAt` and `finishedAt` (a merged command keeps the earlier `enqueuedAt`), and the event schema accepts them. `OutcomeStore` keeps them and the sequence for the coming `GET /v1/commands` listing.

@@ -192,4 +192,44 @@ class EventSchemaTest {
     void anEventWithAnUnknownTopLevelMemberFails() {
         assertThat(validate(STATE_JSON.replace("\"seq\":8,", "\"seq\":8,\"extra\":true,"))).isNotEmpty();
     }
+
+    private static final Instant T0 = Instant.parse("2026-12-05T10:00:00Z");
+
+    @Test
+    void aCommandWithItsClientAndTimesIsValidAndSoIsOneWithoutThem() {
+        CommandEventData full = new CommandEventData("c1", "on", CommandEventStatus.ABANDONED, null, null, null)
+            .withCaller("deck", T0, T0.plusMillis(5), T0.plusSeconds(8));
+        CommandEventData onlyClient = new CommandEventData("c2", "on", CommandEventStatus.DROPPED_STALE, null, null,
+            null).withCaller("deck", T0, null, T0);
+        CommandEventData bare = new CommandEventData("c3", "on", CommandEventStatus.SUCCEEDED, null, null, null);
+        for (CommandEventData data : List.of(full, onlyClient, bare)) {
+            assertThat(validate(codec.encode(event(EventType.COMMAND, "rooms/lounge", data))))
+                .as(data.commandId()).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"enqueuedAt", "startedAt", "finishedAt"})
+    void aCommandTimeThatIsNotAMillisecondTimestampFails(String field) {
+        String json = codec.encode(event(EventType.COMMAND, "rooms/lounge", new CommandEventData("c1", "on",
+            CommandEventStatus.SUCCEEDED, null, null, null).withCaller("deck", T0, T0, T0)));
+        assertThat(validate(json)).isEmpty();
+        assertThat(validate(json.replace("\"" + field + "\":\"2026-12-05T10:00:00.000Z\"",
+            "\"" + field + "\":\"2026-12-05T10:00:00Z\""))).isNotEmpty();
+        assertThat(validate(json.replace("\"clientId\":\"deck\"", "\"clientId\":7"))).isNotEmpty();
+    }
+
+    @Test
+    void aStatusTheClientDoesNotKnowIsStillValidForATolerantReader() {
+        String json = codec.encode(event(EventType.COMMAND, "rooms/lounge",
+            new CommandEventData("c1", "on", CommandEventStatus.SUCCEEDED, null, null, null)));
+        assertThat(validate(json.replace("\"succeeded\"", "\"teleported\""))).isEmpty();
+    }
+
+    @Test
+    void aFailedStepExtensionSitsBesideTheStandardMembers() {
+        Problem problem = new Problem(ProblemType.DEVICE_ERROR, "Device error", null, Map.of("failedStep", "group"));
+        CommandEventData data = new CommandEventData("c1", "play", CommandEventStatus.FAILED, null, null, problem);
+        assertThat(validate(codec.encode(event(EventType.COMMAND, "rooms/lounge", data)))).isEmpty();
+    }
 }

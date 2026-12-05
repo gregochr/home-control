@@ -1,5 +1,6 @@
 package org.gregochr.home.platform.core.codec;
 
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
@@ -26,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li><strong>snapshot data:</strong> {@code {"resources":{"rooms/lounge":<state>,...}}}
  *   <li><strong>state data:</strong> {@code {"reported":...,"desired":{...}|null,"pendingCommandId":"..."|null}}
  *   <li><strong>command data:</strong> {@code {"commandId","command","status","intoCommandId"?,"noop"?,
- *       "problem"?}}
+ *       "problem"?,"clientId"?,"enqueuedAt"?,"startedAt"?,"finishedAt"?}}; the times are formatted like {@code ts}
  *   <li><strong>occurrence data:</strong> whatever the service put in the event.
  * </ul>
  *
@@ -95,7 +96,12 @@ public final class EventCodec {
         ProblemWire problemWire = problem == null ? null : new ProblemWire(problem.typeUri(), problem.title(),
             problem.status(), problem.detail(), problem.extensions());
         return new CommandWire(command.commandId(), command.command(), command.status().wire(),
-            command.intoCommandId(), command.noop(), problemWire);
+            command.intoCommandId(), command.noop(), problemWire, command.clientId(),
+            format(command.enqueuedAt()), format(command.startedAt()), format(command.finishedAt()));
+    }
+
+    private static String format(Instant instant) {
+        return instant == null ? null : TIMESTAMP.format(instant);
     }
 
     @JsonPropertyOrder({"type", "service", "resource", "seq", "epoch", "ts", "data"})
@@ -112,10 +118,11 @@ public final class EventCodec {
     private record StateWire(Object reported, Map<String, Object> desired, String pendingCommandId) {
     }
 
-    @JsonPropertyOrder({"commandId", "command", "status", "intoCommandId", "noop", "problem"})
+    @JsonPropertyOrder({"commandId", "command", "status", "intoCommandId", "noop", "problem", "clientId",
+        "enqueuedAt", "startedAt", "finishedAt"})
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private record CommandWire(String commandId, String command, String status, String intoCommandId, Boolean noop,
-            ProblemWire problem) {
+            ProblemWire problem, String clientId, String enqueuedAt, String startedAt, String finishedAt) {
     }
 
     @JsonPropertyOrder({"type", "title", "status", "detail"})

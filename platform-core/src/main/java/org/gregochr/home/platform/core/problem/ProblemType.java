@@ -35,6 +35,12 @@ public enum ProblemType {
     SHUTTING_DOWN("shutting-down", 503),
     /** The 33rd event subscriber. */
     SUBSCRIBER_LIMIT("subscriber-limit", 503),
+    /** A request body over the size limit. */
+    PAYLOAD_TOO_LARGE("payload-too-large", 413),
+    /** A device answered with an error the service could not turn into anything more specific. */
+    DEVICE_ERROR("device-error", 502),
+    /** A device did not answer in time. */
+    DEVICE_TIMEOUT("device-timeout", 504),
     /** An executor bug. The detail never carries a stack trace or an exception message. */
     INTERNAL("internal", 500);
 

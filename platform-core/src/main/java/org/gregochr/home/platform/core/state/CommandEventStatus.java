@@ -8,6 +8,8 @@ public enum CommandEventStatus {
     FAILED("failed"),
     /** The command waited too long and was dropped. */
     DROPPED_STALE("dropped_stale"),
+    /** It was running when the service shut down; the device may or may not have applied it. */
+    ABANDONED("abandoned"),
     /** A later command of the same family replaced it before it ran. */
     SUPERSEDED("superseded"),
     /** It was folded into another command. */

@@ -181,4 +181,47 @@ class EventCodecTest {
     void needsAMapper() {
         assertThatNullPointerException().isThrownBy(() -> new EventCodec(null)).withMessage("mapper");
     }
+
+    @Test
+    void anAbandonedCommandUsesItsOwnName() {
+        CommandEventData data = new CommandEventData("c1", "on", CommandEventStatus.ABANDONED, null, null, null);
+        assertThat(codec.encode(event(EventType.COMMAND, 18, "rooms/lounge", data))).contains(
+            "\"data\":{\"commandId\":\"c1\",\"command\":\"on\",\"status\":\"abandoned\"}}");
+    }
+
+    @Test
+    void aDeviceErrorCarriesItsFailedStepAsAStringExtension() {
+        Problem problem = new Problem(ProblemType.DEVICE_ERROR, "Device error", "The speaker refused the group",
+            Map.of("failedStep", "group"));
+        CommandEventData data = new CommandEventData("c2", "play", CommandEventStatus.FAILED, null, null, problem);
+        assertThat(codec.encode(event(EventType.COMMAND, 19, "rooms/lounge", data))).contains(
+            "\"problem\":{\"type\":\"urn:home-control:problem:device-error\",\"title\":\"Device error\","
+                + "\"status\":502,\"detail\":\"The speaker refused the group\",\"failedStep\":\"group\"}}}");
+    }
+
+    @Test
+    void theClientAndTheTimesFollowTheProblemInTheirOwnOrder() {
+        Problem problem = new Problem(ProblemType.DEVICE_TIMEOUT, "Device timeout", null, Map.of());
+        CommandEventData data = new CommandEventData("c3", "on", CommandEventStatus.FAILED, null, null, problem,
+            "deck", Instant.parse("2026-12-05T10:00:00Z"), Instant.parse("2026-12-05T10:00:00.250Z"),
+            Instant.parse("2026-12-05T10:00:01.0005Z"));
+        assertThat(codec.encode(event(EventType.COMMAND, 20, "rooms/lounge", data))).contains(
+            "\"data\":{\"commandId\":\"c3\",\"command\":\"on\",\"status\":\"failed\",\"problem\":{"
+                + "\"type\":\"urn:home-control:problem:device-timeout\",\"title\":\"Device timeout\","
+                + "\"status\":504},\"clientId\":\"deck\",\"enqueuedAt\":\"2026-12-05T10:00:00.000Z\","
+                + "\"startedAt\":\"2026-12-05T10:00:00.250Z\",\"finishedAt\":\"2026-12-05T10:00:01.000Z\"}}");
+    }
+
+    @Test
+    void aCommandThatNeverStartedLeavesStartedAtOutAndEveryOptionalFieldIsOptional() {
+        CommandEventData dropped = new CommandEventData("c4", "on", CommandEventStatus.DROPPED_STALE, null, null,
+            null, "cinema", Instant.parse("2026-12-05T10:00:00Z"), null, Instant.parse("2026-12-05T10:00:07Z"));
+        assertThat(codec.encode(event(EventType.COMMAND, 21, "rooms/lounge", dropped))).contains(
+            "\"status\":\"dropped_stale\",\"clientId\":\"cinema\",\"enqueuedAt\":\"2026-12-05T10:00:00.000Z\","
+                + "\"finishedAt\":\"2026-12-05T10:00:07.000Z\"}}");
+        CommandEventData bare = new CommandEventData("c5", "on", CommandEventStatus.SUCCEEDED, null, null, null)
+            .withCaller(null, null, null, null);
+        assertThat(codec.encode(event(EventType.COMMAND, 22, "rooms/lounge", bare)))
+            .endsWith("\"status\":\"succeeded\"}}");
+    }
 }

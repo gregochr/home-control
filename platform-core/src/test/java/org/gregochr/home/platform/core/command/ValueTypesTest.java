@@ -58,6 +58,8 @@ class ValueTypesTest {
             new CommandEventData(ID.toString(), "on", CommandEventStatus.FAILED, null, null, Problems.internal()));
         assertThat(new Outcome.DroppedStale().event(ID, "on")).isEqualTo(
             new CommandEventData(ID.toString(), "on", CommandEventStatus.DROPPED_STALE, null, null, null));
+        assertThat(new Outcome.Abandoned().event(ID, "on")).isEqualTo(
+            new CommandEventData(ID.toString(), "on", CommandEventStatus.ABANDONED, null, null, null));
         assertThat(new Outcome.Superseded(OTHER).event(ID, "on")).isEqualTo(
             new CommandEventData(ID.toString(), "on", CommandEventStatus.SUPERSEDED, OTHER.toString(), null, null));
         assertThat(new Outcome.Merged(OTHER).event(ID, "on")).isEqualTo(
@@ -69,6 +71,8 @@ class ValueTypesTest {
         assertThat(new Outcome.Succeeded(false, null).survivor()).isEmpty();
         assertThat(new Outcome.Failed(Problems.internal()).survivor()).isEmpty();
         assertThat(new Outcome.DroppedStale().survivor()).isEmpty();
+        assertThat(new Outcome.Abandoned().survivor()).isEmpty();
+        assertThat(new Outcome.Abandoned().terminal()).isTrue();
         assertThat(new Outcome.Merged(OTHER).survivor()).contains(OTHER);
         assertThat(new Outcome.Superseded(OTHER).survivor()).contains(OTHER);
         assertThat(new Outcome.Succeeded(true, null).terminal()).isTrue();
@@ -83,6 +87,7 @@ class ValueTypesTest {
         assertThat(new Outcome.Merged(ID).redirected(OTHER)).isEqualTo(new Outcome.Merged(OTHER));
         assertThat(new Outcome.Superseded(ID).redirected(OTHER)).isEqualTo(new Outcome.Superseded(OTHER));
         assertThat(new Outcome.DroppedStale().redirected(OTHER)).isEqualTo(new Outcome.DroppedStale());
+        assertThat(new Outcome.Abandoned().redirected(OTHER)).isEqualTo(new Outcome.Abandoned());
         assertThat(new Outcome.Succeeded(false, 1).redirected(OTHER)).isEqualTo(new Outcome.Succeeded(false, 1));
     }
 

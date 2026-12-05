@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -330,6 +331,7 @@ class ResourceQueueTest {
     @Test
     void commandEventsCarryEachOutcome() {
         RecordingSubscriber sink = new RecordingSubscriber();
+        Instant at = h.clock.instant();
         h.store.subscribe(null, sink);
         CommandId first = h.enqueue("lounge", TestSpecs.volumeUp(1));
         CommandId second = h.enqueue("lounge", TestSpecs.volumeUp(1));
@@ -339,9 +341,9 @@ class ResourceQueueTest {
             .filter(event -> event.type() == EventType.COMMAND).map(event -> (CommandEventData) event.data()))
             .containsExactly(
                 new CommandEventData(first.toString(), "volume-up", CommandEventStatus.MERGED, second.toString(),
-                    null, null),
+                    null, null, "test-client", at, null, at),
                 new CommandEventData(second.toString(), "volume-up", CommandEventStatus.SUCCEEDED, null, null,
-                    null)));
+                    null, "test-client", at, at, at)));
     }
 
     @Test

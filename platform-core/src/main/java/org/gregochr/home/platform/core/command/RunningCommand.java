@@ -24,6 +24,19 @@ record RunningCommand(QueuedCommand command, Instant startedAt, Object reported,
         return new RunningCommand(head, now, reported, before, head.spec().desired(before));
     }
 
+    /** Runs the command through the service's executor, with the inputs frozen when it started. */
+    Outcome.Executed execute(QueueDependencies deps, QueueConfig config) {
+        ExecutionContext context = new ExecutionContext(before, target, command.resource(), deps.clock(),
+            startedAt.plus(config.maxRun()));
+        return GuardedExecution.run(deps.executor(), command, context);
+    }
+
+    /** Describes the command as it runs. */
+    CommandStatus status() {
+        return new CommandStatus(command.id(), command.spec().name(), CommandStatus.Phase.RUNNING, null,
+            command.clientId(), command.enqueuedAt(), startedAt, null);
+    }
+
     Optional<CommandFamily> family() {
         return command.spec().family();
     }

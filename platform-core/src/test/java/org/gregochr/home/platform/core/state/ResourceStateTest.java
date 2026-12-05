@@ -124,6 +124,6 @@ class ResourceStateTest {
         assertThat(List.of(EventType.values())).extracting(EventType::wire)
             .containsExactly("snapshot", "state", "occurrence", "command");
         assertThat(List.of(CommandEventStatus.values())).extracting(CommandEventStatus::wire)
-            .containsExactly("succeeded", "failed", "dropped_stale", "superseded", "merged");
+            .containsExactly("succeeded", "failed", "dropped_stale", "abandoned", "superseded", "merged");
     }
 }
