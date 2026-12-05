@@ -630,7 +630,7 @@ unresolved name (logged, 404 on use), not a guess.
    - SSDP from the fixed source port through ufw;
    - POST a Companion custom variable, with and without the admin password set; find Companion 5.1's time
      variable for the `deck_sync_ts` feedback;
-   - answer open questions 1, 2 and 7.
+   - answer open questions 2 and 7.
 2. `platform-core` and `platform-spring-boot-starter`: envelope, queues, outcomes, state store, events endpoint,
    problems, the Origin filter and client-id logging, health and the watchdog, the OpenAPI drift test, `openapi-diff`
    in CI, and the `pacts/` stale check.
@@ -646,7 +646,7 @@ Each step is planned here, implemented by Sonnet, and lands as its own PR with e
 ## 11. Open questions
 
 1. ~~Is `dockermacmini` the target?~~ Yes: Ubuntu 24.04, x86_64, Companion installed, the Mini connected.
-   **Still to confirm:** it's on the same LAN (not just Tailscale) as the speakers and the bridge.
+   It's on the same LAN as the speakers and the bridge (owner, 2026-12-05); the spike confirms multicast reaches it.
 2. Original square Hue bridge or Bridge Pro? This decides which CAs ship.
 3. Which Sonos rooms, Hue rooms, zones, scenes and favourites? Placeholders work to start.
 4. Rename the folder from `streamdeck` to `home-control`? (The GitHub repo already uses the new name.)
