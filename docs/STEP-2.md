@@ -7,13 +7,15 @@ at the end.
 
 ## Scope and split
 
-Step 2 builds what every device service shares, before any service exists. It lands as **three PRs**, in order.
-Each depends on the one before:
+Step 2 builds what every device service shares, before any service exists. It lands as **four PRs**, in order.
+Each depends on the one before. 2a and 2b are merged. **2b.1** was added by the API review of 2026-12-05 (PLAN §11,
+question 10) and goes in before 2c:
 
 | PR | Module | Contents |
 |---|---|---|
 | **2a** | `platform-core` | Identity, problem types, the time, liveness and watchdog seams, `DeviceText`, the state store, the event log and its subscribers, the event JSON codec and schema, and the test-fixtures jar |
 | **2b** | `platform-core` | Command specs and outcomes, the enqueue planner, the per-resource queue and worker, `desired` with settling, the outcome store, `PreferWait` parsing |
+| **2b.1** | `platform-core` | Amendments to 2a and 2b from the API review: `register` after start, `supersedeQueued`, three problem types, the `abandoned` outcome, and optional client and time fields in `command` events |
 | **2c** | `platform-spring-boot-starter` | Two auto-configurations, problem JSON, the filters, the `/v1` endpoints, SSE, `Prefer: wait`, health and liveness, the shutdown lifecycle, and environment defaults |
 
 The queue depends on the state store, not the reverse, so 2a comes first.
@@ -316,8 +318,9 @@ succeeds (spike B6), and a second toggle in that window would otherwise read the
     `Superseded`, the waiter moves to the survivor and keeps its original deadline. It completes only on a
     terminal outcome: `succeeded` (including `noop`), `failed` or `dropped_stale`. A `CancelOut` pair is terminal
     at once, because both commands are `succeeded` with `noop`. The response then reflects the survivor's
-    outcome, with the original command's ID in the body. `merged` and `superseded` never reach a `Prefer: wait`
-    response; they appear only in `GET /v1/commands/{id}` and in `command` events.
+    outcome, with the original command's ID in the body. `merged` never reaches a `Prefer: wait` response.
+    (2c changes this for `superseded`: the response reports the command's own `superseded` status with the
+    survivor's final status, PLAN §3.2.)
   - It completes on that terminal outcome, or a `Scheduler` task completes it at the original deadline with the
     latest status of the command it is following;
   - 2c maps it to `DeferredResult`, so no request thread is parked.
@@ -418,6 +421,80 @@ All use `runNext()` and `ManualScheduler`; Awaitility only in the one real-worke
 - **`AvailabilityCheck`** is not called under the queue lock: the test holds the lock from another thread and
   enqueues.
 
+## 2b.1: platform amendments
+
+Its own PR, after 2b and before 2c. It changes merged 2a and 2b code, so each item names the classes and the tests.
+Source of each item: PLAN §11 question 10 and §3.
+
+### Runtime `register`
+
+Discovery adds rooms, zones and scenes after start, so queues can't be fixed at startup.
+- `CommandQueues.register(ResourceId)` is allowed **after** `start()`: it creates the `ResourceQueue`, starts its
+  worker at once through the `ThreadFactory` seam, and registers its liveness check. The checks in `register` that
+  forbid a call after start go. Registering a resource twice still throws, and registering during or after shutdown
+  throws `IllegalStateException`.
+- **No deregistration in v1.** A resource that vanishes stays registered and the service marks it `online:false`
+  until the next restart.
+- Classes: `CommandQueues`, `QueueWorker` (start on demand), `QueueLiveness` (a late queue joins the registry).
+- Tests: register after start runs a command on the new worker; register during shutdown throws; shutdown drains and
+  joins a late-registered queue within the same drain and 2 s budgets; the new queue appears in the liveness
+  report; a concurrent register and enqueue; the existing duplicate and unknown-resource tests.
+
+### `supersedeQueued`
+
+The queues are per resource, so Hue's all-off on `bridge/home` can't reach a lighting command queued on a room
+(PLAN §3.3).
+- `CommandQueues.supersedeQueued(ResourceId resource, CommandFamily family, CommandId into)` takes **that queue's
+  lock only**, removes every **queued** command of the family (never the running one), records `Superseded(into)`
+  for each, recomputes `desired`, and emits the `state` and `command` events. It returns the number removed. The
+  caller invokes it for one resource after another, so no two queue locks are ever held together and the lock order
+  of "Concurrency rules" holds.
+- Classes: `CommandQueues`, `ResourceQueue` (a method under the lock), `OutcomeStore` (the survivor `into` is a
+  command in another queue, so path compression and `await` must resolve it from the store, not the queue).
+- Tests: queued commands of the family are superseded and others kept; the running command is untouched; an empty
+  queue returns 0; an unknown resource is `IllegalArgumentException`, as in `enqueue`; `await` on a superseded
+  command resolves; the lock-order stress test gains calls to `supersedeQueued` across queues, under its
+  deadlock timeout.
+
+### Problem types and `Problem` extensions
+
+- `ProblemType` gains `device-error` (502), `device-timeout` (504) and `payload-too-large` (413); the 2a table
+  grows by those rows. The 2c advice and PLAN §3.1 refer to them.
+- `Problem.extensions` stays a `Map<String,String>`. `failedStep` is a string; `invalidMembers` is a comma-joined
+  list of room keys. If step 4 needs a real array it widens the map here first.
+- Classes: `ProblemType`, `Problems` (the command package's helper, if it names types), the codec's problem output
+  and `event-envelope.schema.json` (the problem object's `type` and extensions).
+- Tests: every new type's slug, status and URN; a golden `command` event with `failedStep`.
+
+### `abandoned`
+
+A running command at the shutdown deadline may have been applied, so `DroppedStale` is wrong for it.
+- `Outcome` gains `Abandoned`; `CommandEventStatus` gains `ABANDONED` (`abandoned`); the codec, the schema's status
+  enum and `CommandStatus` follow. Shutdown step 4 (above) records `Abandoned` for the running command instead of
+  `DroppedStale`; queued commands left at the deadline stay `DroppedStale`. A late result is still ignored.
+- Classes: `Outcome`, `CommandQueues` and `ResourceQueue` (shutdown), `OutcomeStore`, `CommandEventStatus`,
+  `EventCodec`, the schema.
+- Tests: the existing shutdown tests change their expectation for the running command; a late result after
+  `Abandoned` is ignored; `await` on an abandoned command completes with `abandoned`; golden JSON and a schema check;
+  a client that doesn't know the status is the schema test's tolerant-reader case.
+
+### Client and times in `command` events
+
+- `CommandEventData` gains optional `clientId`, `enqueuedAt`, `startedAt` and `finishedAt` (null when they don't
+  apply: a command dropped before it started has no `startedAt`). `QueuedCommand` and `RunningCommand` already know
+  the client and `enqueuedAt`; the running entry records `startedAt`; recording the outcome sets `finishedAt`.
+  `OutcomeStore` keeps them in its entries, which 2c's `GET /v1/commands` listing needs.
+- Classes: `CommandEventData`, `EventCodec` (field order after `problem`), `QueuedCommand`, `RunningCommand`,
+  `OutcomeStore`, `CommandStatus`, and the schema (the four fields optional).
+- Tests: golden JSON with and without the fields; times from the `ManualClock`; a merged command keeps the earlier
+  `enqueuedAt`; the schema accepts both shapes.
+
+### Gates and delivery
+
+As for every step: `./mvnw clean verify`, `./mvnw -Ppit test-compile pitest:mutationCoverage`, a `changelog.d/`
+entry, and the boundary tests PIT's `STRONGER` mutators need (the removed count, the optional fields). AGENTS.md's
+"deliberate decisions" already hold the decisions this PR relies on.
+
 ## 2c: `platform-spring-boot-starter`
 
 Package `org.gregochr.home.platform.web`, excluded from PIT, and covered by tests tagged `spring`.
@@ -481,31 +558,55 @@ Both are registered in `AutoConfiguration.imports`.
 - **`ClientIdFilter`:**
   - MDC `client` is `unknown` when absent, `invalid` when the value isn't `ResourceKey`-shaped, and cleared in
     `finally`;
-  - it logs one line per request: method, path, status, client and duration (PLAN §3.5, "logged on every
-    request").
+  - it logs one line per request: method, path, status, client, **remote address** and duration (PLAN §3.5,
+    "logged on every request"). The client id is a label, never an input to authorization.
+- **The Host check** (in `OriginRejectingFilter`, same exemptions):
+  - `Host` must be an IP literal, `localhost`, or a name in `home.allowed-hosts` (a starter property, default
+    empty); anything else is 403 `forbidden-origin`. The port is ignored;
+  - it doesn't track addresses, so a DHCP change breaks nothing (PLAN §3.5).
+- **`BodyLimitFilter`:** a request body over 16 KB, by `Content-Length` or counted while read, is 413
+  `payload-too-large`. `members` (at most 32) and `limit` (capped at 200) are checked in controllers and the
+  listing.
 
 ### Endpoints
 
 - `GET /v1/state`: `{"service":"hue","resources":{"rooms/lounge":<state>,…}}`.
 - `GET /v1/commands/{id}`: `{"commandId","command","status",…}`, with `status` one of `queued`, `running` or a
-  final outcome. An unknown, expired or malformed ID is 404 `not-found`.
+  final outcome. An unknown, expired or malformed ID is 404 `not-found`. It **honours `Prefer: wait`** with the same
+  rules as a command response (table below), so a client can wait on a command it started earlier.
+- `GET /v1/commands?resource=&client=&limit=`: the outcome buffer newest first, for the admin screens and debugging
+  (PLAN §3.2), never a source of state. `limit` defaults to 50 and is capped at 200. It needs a read-only list
+  method on `OutcomeStore`, built on the client and time fields added in 2b.1.
 - `GET /v1/events`:
   - the subscriber limit is checked **before** an emitter is created, so the 503 is problem JSON even with
     `Accept: text/event-stream`;
   - `new SseEmitter(0L)`, which means no timeout. `new SseEmitter()` would fall back to the 30 s async default;
   - `Last-Event-ID` goes to `EventLog.subscribe`; the SSE `id` is `<epoch>-<seq>`;
+  - **at most 8 subscribers per remote address**; the 9th is 503 `subscriber-limit`, checked with the global limit
+    before an emitter is created, and the slot is released with the subscriber;
   - a heartbeat comment every 15 s goes through the subscriber's queue;
   - a send failure, completion or timeout releases the subscriber.
 - **`CommandResponses`**, for service controllers:
-  - `accepted(commandId)` returns 202 with `{"commandId","status":"queued"}` and `Location`.
-  - `respond(request, commandId)` applies `PreferWait`, using `DeferredResult`:
+  - `accepted(commandId, status)` returns 202 with `{"commandId","status":"…"}` and `Location`. `status` is the
+    command's **real** status at that moment (`queued`, or `succeeded` with `noop` when a toggle pair cancelled out
+    at enqueue), not always `queued`.
+  - `respond(request, commandId)` applies `PreferWait`, using `DeferredResult`. A `merged` command follows to the
+    survivor; a command **superseded by another** doesn't (PLAN §3.2):
 
     | Final status | Response |
     |---|---|
     | `succeeded` | 200 with `Preference-Applied: wait` |
     | `failed` | its problem, with `Preference-Applied: wait` |
     | `dropped_stale` | 409 `stale`, with `Preference-Applied: wait` |
+    | `abandoned` | 503 `shutting-down`, with `Preference-Applied: wait` |
+    | `superseded` | 200 with the original `status`, `intoCommandId` and the survivor's `finalStatus`, with `Preference-Applied: wait` |
     | wait timed out | 202 with `Location`, without `Preference-Applied` |
+
+    The core `await` already follows to the survivor; the response keeps the original command's own outcome from
+    the `OutcomeStore` for the `superseded` row. If core needs a small overload for that, 2c adds it.
+  - **Retry-After and bodyless POSTs.** 429 and 503 problems carry `Retry-After` in seconds (1 for `queue-full` and
+    `rate-limited`, 5 for the other 503 types). A `POST` command that takes an optional body is declared with no
+    required body and no required `Content-Type`, so Companion's bodyless `POST` works (PLAN §3.1).
 
 ### Health
 
@@ -566,7 +667,15 @@ Tomcat's graceful shutdown then has no open async requests to wait for. Boot 4.1
   - no `Access-Control-*` headers;
   - `/actuator/health` and its probes are not filtered;
   - `/actuator/info` and others are filtered.
-- **Client ID:** absent, valid and invalid; the MDC is cleared; the request log line.
+- **Client ID:** absent, valid and invalid; the MDC is cleared; the request log line, which includes the remote
+  address.
+- **Host check:** an IP literal (v4 and v6) and `localhost` pass, with and without a port; an allowed name passes;
+  any other name is 403 `forbidden-origin`; health is exempt.
+- **Body limit:** exactly 16 KB passes and one byte more is 413, by `Content-Length` and by a chunked stream.
+- **`GET /v1/commands`:** newest first, filtered by resource and client, `limit` capped at 200.
+- **New response rules:** a 202 for a toggle pair that cancelled out says `succeeded` with `noop`; every `Prefer:
+  wait` row of the table, on the command endpoint and on `GET /v1/commands/{id}`; `Retry-After` on 429 and 503; a
+  bodyless `POST` with no `Content-Type` reaches the fixture's `toggle`.
 - **Golden JSON:** `/v1/state` and `/v1/commands/{id}`.
 - **`Prefer: wait`:** success, failure, stale, timeout and capped values; an invalid value is ignored;
   `Location` stays on the 202.
@@ -574,7 +683,7 @@ Tomcat's graceful shutdown then has no open async requests to wait for. Boot 4.1
   - the snapshot first, then `seq` order;
   - resume inside the ring, and a snapshot outside it;
   - heartbeats, advancing the manual scheduler several times inside Awaitility;
-  - the 33rd subscriber gets problem JSON;
+  - the 33rd subscriber gets problem JSON, and so does the 9th from one address while others are admitted;
   - a client disconnect releases the slot;
   - with `spring.mvc.async.request-timeout=1s`, the stream is still open after 2 s (Awaitility `during`).
 - **Shutdown, with a real server:** with an SSE client connected and a `Prefer: wait` in flight,
@@ -608,7 +717,7 @@ Tomcat's graceful shutdown then has no open async requests to wait for. Boot 4.1
   - §6.2: the Hue limiter is a plain FIFO. Merging is the queue's combining and supersession, because a
     per-resource worker never gives the limiter two commands for one group.
   - §8: the test-fixtures jar, and the Dockerfile's `-DskipTests`.
-  - §10: the step 2 split, and the moves to steps 3 and 5.
+  - §10: the step 2 split (now with 2b.1), and the moves to steps 3 and 5.
 - **`AGENTS.md`**, under deliberate decisions:
   - `urn:` problem types resolve nowhere;
   - `max-run` never interrupts;
@@ -624,7 +733,8 @@ Tomcat's graceful shutdown then has no open async requests to wait for. Boot 4.1
     expose nothing but `/v1` and health.
   - Note that a merged Hue command keeps the earlier `enqueuedAt`, so its 429 retry budget is shorter.
 - **Step 5:** confirm that Companion's Generic HTTP module sends no `Origin` header. If it does, every button gets
-  403, and the filter needs a narrow, documented exception.
+  403, and the filter needs a narrow, documented exception. Also confirm that its `Host` passes the Host check and
+  that a bodyless `POST` carries no `Content-Type`.
 
 ## Delivery
 
@@ -636,6 +746,14 @@ Tomcat's graceful shutdown then has no open async requests to wait for. Boot 4.1
   squash-merge.
 
 ## Review log
+
+### API review (2026-12-05: six lenses and a refuter)
+
+PLAN §11 question 10 has the decisions. For step 2 it added **2b.1** (runtime `register`, `supersedeQueued`, three
+problem types, `abandoned`, client and time fields) and extended 2c with the Host check, the body limit, the
+per-address SSE cap, the `GET /v1/commands` listing, `Prefer: wait` on `GET /v1/commands/{id}` and for supersession,
+the real status in a 202, `Retry-After`, bodyless `POST`s and the remote address in the request log. Rejected there
+and not built: idempotency keys, a distinct problem for an old-epoch command id, and a command-less service.
 
 ### Codex on PR #14
 

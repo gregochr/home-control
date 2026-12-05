@@ -75,6 +75,20 @@ Focus on:
   must happen in that order, before audio starts. Partial failure is reported, not rolled back. Absent `members`
   plays into the room's current group on purpose.
 - Hue `transitionMs` has no cap of ours below the bridge's maximum: liminal's curved fades need steps of minutes.
+- A command's `before` is frozen when the head is taken, before it waits for device locks or the Hue limiter. The
+  window (about 1 s) between taking it and the call is accepted; don't add a re-read after the locks.
+- Topology commands for different Sonos rooms run in the order they reach the topology lock, so the last to run
+  wins. Documented in `docs/API.md`, not serialised further.
+- A Hue toggle pair on a partly lit room cancels out, though the room isn't fully on or off. Accepted on purpose
+  (owner default O16): a double press is "no change".
+- `X-Client-Id` is a label for logs, the outcome buffer and the deck's own error display. It is never an input to
+  authorization, because any client can send any value.
+- Setting volume on several Sonos rooms (`volume` in a play, `group-volume`) sets **every** room with `SetVolume`,
+  each capped at its own maximum. No proportional group volume: it would break per-room caps (owner O8).
+- All-off supersedes lighting commands queued on every Hue group before it (owner default O13), so a queued `on`
+  can't relight a room afterwards. Commands queued after it run normally.
+- A ramp's points are internal: they never appear in the outcome buffer, the event ring or `GET /v1/commands`.
+  Progress is a `ramp{…}` object in the resource's state (PLAN step 9).
 - Curved ramps belong in the services, after v1 (PLAN step 9). Until then clients may step ramps themselves; don't
   add a ramp to a client of ours as a "fix".
 - `GET /v1/commands` is a debugging and admin view of the outcome buffer, never a source of state.

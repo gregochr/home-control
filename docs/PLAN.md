@@ -3,7 +3,9 @@
 Status: **v3, revised after the second adversarial review** (2026-12-05). The decided architecture is in
 `CLAUDE.md`; this file holds the detail. v1 was reviewed through four lenses (Sonos, Hue, architecture, testing and
 operations): 58 findings. v2 was re-reviewed through three (consistency, proportionality, security and operations):
-44 findings. "Review log" at the end records what was accepted, changed or rejected, and the owner's decisions.
+44 findings. An API review of the client-needs additions (2026-12-05: six lenses and a refuter, answers in §11
+question 10) then changed the plan in the places it names. "Review log" at the end records what was accepted,
+changed or rejected, and the owner's decisions.
 
 ## 1. Research notes
 
@@ -81,14 +83,22 @@ not new conventions.
 ### 3.1 Resources and versioning
 
 - Resources are `/v1/{kind}/{key}`: `rooms/lounge`, `zones/cinema`, `scenes/movie`, later `thermostats/hall`.
-  Keys are `ResourceKey`s and are **permanent**: a future HomeKit bridge derives accessory IDs from them, so a
-  rename breaks pairing.
+  Keys are `ResourceKey`s. A key follows the device's name by default, so a rename in the Sonos or Hue app changes
+  it, and the service logs that. A key that clients rely on (a HomeKit accessory, a deck button, CineLight) is
+  **pinned by device id** in a config override, and a pinned key survives any rename. Nothing is persisted at run
+  time. Each resource's `reported` carries an opaque `id` (a truncated SHA-256 of the device's own id, never the raw
+  RINCON or Hue UUID, 3.5), so a client can tell a rename from a different device.
 - **A resource's identity includes its service.** `rooms/lounge` exists in both Sonos and Hue, so the identity is
   `{service}:{kind}/{key}` (`hue:rooms/lounge`). Paths don't need it (each service has its own host and port), but
   the event envelope, state and anything that merges services (a HomeKit bridge, a combined dashboard) use the full
   identity. Each service's name (`sonos`, `hue`) is a `ResourceKey` set in its configuration class, not config.
-- Actions are always `/{kind}/{key}/{action}`, including scene recall (`/v1/scenes/{scene}/recall`).
-- `/v1/state`, `/v1/events`, `/v1/commands/{id}` and every command are versioned. `/actuator/health` (liveness and
+- Actions are always `/{kind}/{key}/{action}`, including scene recall (`/v1/scenes/{scene}/recall`) and all-off
+  (`POST /v1/bridge/home/all-off`, on the `bridge/home` resource).
+- **One bridge or household per service instance.** A second bridge or household would be a second instance of the
+  service with its own configuration; nothing in v1 shares one process between two. **Services don't correlate
+  rooms across services**: `rooms/lounge` in Sonos and in Hue are unrelated resources, and a client that combines
+  them (the deck, a HomeKit bridge) keeps its own mapping.
+- `/v1/state`, `/v1/events`, `/v1/catalogue`, `/v1/commands`, `/v1/commands/{id}` and every command are versioned. `/actuator/health` (liveness and
   readiness groups) is not. A breaking change means `/v2` beside `/v1`.
 - Errors are RFC 9457 problem JSON everywhere, with a `type` per error: `unknown-resource` (404),
   `device-offline` (503), `queue-full` (429), `conflict` (409, e.g. a room joining its own group, volume on a
@@ -96,28 +106,52 @@ not new conventions.
   command dropped as stale, returned only under `Prefer: wait`), `rate-limited` (503, the bridge kept answering
   429), `forbidden-origin` (403), `not-found` (404, an unknown path or command ID), `method-not-allowed` (405),
   `not-acceptable` (406), `unsupported-media-type` (415), `shutting-down` (503), `subscriber-limit` (503, the 33rd
-  `/v1/events` subscriber) and `internal` (500, never with a stack trace or exception message). The `type` URI is
+  `/v1/events` subscriber, or the 9th from one remote address), `payload-too-large` (413), `device-error` (502, the
+  device answered with a fault we can't map to a better type), `device-timeout` (504, it didn't answer in time) and
+  `internal` (500, never with a stack trace or exception message). A failed command's problem may carry the
+  extension `failedStep` (which step of a multi-step command failed, such as `set-volume`), and a 400 for bad
+  `members` carries `invalidMembers`. The `type` URI is
   `urn:home-control:problem:<slug>`: it's stable and resolves nowhere, which RFC 9457 allows.
 - Which errors are **rejected at enqueue** (synchronously, instead of a 202): 400, 404, 429 (queue full), 503 when
   the device is already known offline or the API disabled, and 409 only where the request alone shows the conflict
   (self-join). Everything the device decides (a fixed-volume player, next on radio) is a `failed` outcome with
   `conflict`, never a synchronous 409.
+- **Conventions.** `PUT` sets one property of a resource's desired state and is idempotent; `POST` performs an
+  action. Units and types: `volume` is an integer 0 to 100; `brightness` is a decimal percentage with two decimal
+  places; `mirek` is an integer; `transitionMs` is an integer in milliseconds. A `POST` that takes an optional body
+  also accepts **no body and no `Content-Type`**, which is what Companion's Generic HTTP module sends (step 5
+  checks it). 429 and 503 carry `Retry-After` in seconds. Request bodies are limited to 16 KB (413
+  `payload-too-large`), Jackson's stream constraints are set, `members` has at most 32 entries and `limit` on a
+  listing is capped at 200.
+- **Tolerant reader, additive change.** Inside `/v1` a change may add fields, event types, statuses, resource kinds
+  and problem types. Clients ignore what they don't know. The committed schema is closed on purpose, as the
+  producer's own test, and doesn't bind readers. Removing or changing a field's meaning is a `/v2`.
+- **No device internals in API output (3.5).** No media or stream URIs, tokens, IP addresses or raw device UUIDs
+  appear in any response or event: a resource's `id` is the hash above.
 
 ### 3.2 Commands and outcomes
 
-- A command returns **202** with `{"commandId":"…","status":"queued"}` and `Location: /v1/commands/{id}`.
+- A command returns **202** with `{"commandId":"…","status":"…"}` and `Location: /v1/commands/{id}`. `status` is the
+  command's real status at that moment: `queued`, or a final one when enqueue already settled it (a toggle pair that
+  cancels out is `succeeded` with `noop`).
 - Outcomes: `succeeded`, `failed` (with a problem), `dropped_stale`, `superseded` (a later command of the same
-  family for the same resource replaced it before it ran; see 3.3), `merged` (folded into another, e.g. volume steps). `superseded` and `merged`
-  carry `intoCommandId`. A toggle pair that cancels out records both as `succeeded` with `"noop":true`. Outcomes
+  family for the same resource replaced it before it ran; see 3.3), `merged` (folded into another, e.g. volume steps) and `abandoned` (it was running when the
+  service shut down and may have been applied, so it is not `dropped_stale`; 3.3). `superseded` and `merged`
+  carry `intoCommandId`. Step 9 adds `cancelled` with a `reason` for ramps. A toggle pair that cancels out records both as `succeeded` with `"noop":true`. Outcomes
   are kept in a TTL ring buffer (10 minutes, 1,000 entries), served at `GET /v1/commands/{id}`, and emitted as
   `command` events. Clients must tolerate outcome values they don't know.
-- Every outcome records the caller's `X-Client-Id` (3.5) and its enqueue, start and finish times.
+- Every outcome records the caller's `X-Client-Id` (3.5) and its enqueue, start and finish times, and `command`
+  events carry them as optional `clientId`, `enqueuedAt`, `startedAt` and `finishedAt`, so a client can pick out
+  its own commands (the deck shows `deck_last_error` for its own failures only, 7).
   `GET /v1/commands?resource=&client=&limit=` lists the buffer newest first, for the admin screens' command log
   (step 8) and for debugging; it is never a source of state.
-- `Prefer: wait=N` (RFC 7240, N ≤ 10 s) waits for the **final** outcome, following `intoCommandId`: `succeeded`
-  returns 200 with `Preference-Applied: wait`, `failed` returns its problem, `dropped_stale` returns 409 `stale`. If
-  N passes first, it returns the normal 202 without `Preference-Applied`. CineLight and liminal use it; Companion
-  buttons don't.
+- `Prefer: wait=N` (RFC 7240, N ≤ 10 s) waits for the **final** outcome, on the command endpoint and on
+  `GET /v1/commands/{id}` alike. It follows `merged` (the same effect, folded into the survivor) and returns the
+  survivor's result. `succeeded` returns 200 with `Preference-Applied: wait`, `failed` returns its problem,
+  `dropped_stale` returns 409 `stale`, and `abandoned` returns 503 `shutting-down`. A command **superseded by
+  another command** returns 200 with its own `status` (`superseded`), `intoCommandId` and the survivor's
+  `finalStatus`, because "your change was replaced" isn't a success of that command. If N passes first, it returns
+  the normal 202 without `Preference-Applied`. CineLight and liminal use it; Companion buttons don't.
 - 503 at enqueue is a **best-effort fast fail** when the device is already known offline. The authoritative
   failure is the outcome.
 
@@ -125,24 +159,30 @@ not new conventions.
 
 - One bounded queue per **resource key** (16 entries, after merging; full → 429), worked by one virtual thread, so
   commands for a resource run in order.
-- **Sonos topology lock.** Each household has a `ReentrantReadWriteLock`. Group and ungroup take it in write mode;
-  every other Sonos command takes it in read mode while it resolves the room's coordinator (at run time, never at
-  enqueue) and makes its call. A topology command re-reads topology with a synchronous `GetZoneGroupState` while it
-  holds the lock and never waits for an event, so it can't deadlock. Two rooms in one group therefore can't send
-  conflicting transport commands to the coordinator mid-regroup.
+- **Sonos topology lock.** Each household has a `ReentrantReadWriteLock`. Group and ungroup, and a play with
+  `members` (5.4a), take it in write mode **only for the regroup and the synchronous `GetZoneGroupState` re-read**,
+  then downgrade to read mode before taking the coordinator lock for the rest of the sequence. Every other command
+  that acts on a coordinator takes it in read mode while it resolves the room's coordinator (at run time, never at
+  enqueue) and makes its call. Room-local volume commands (up, down, set) act on that room's own player and take
+  **no topology lock**. A topology command re-reads topology with a synchronous `GetZoneGroupState` while it holds
+  the lock and never waits for an event, so it can't deadlock. Two rooms in one group therefore can't send
+  conflicting transport commands to the coordinator mid-regroup, and a writer waiting behind a long play never
+  blocks readers for the length of that play. Topology commands queued on different rooms run in the order they
+  reach the write lock, not the order they were enqueued: the last to run wins (3.7).
 - **Per-coordinator lock.** Rooms in one group share a coordinator, and several commands are multi-call sequences
   (a favourite is `AddURIToQueue`, `SetAVTransportURI`, `Seek`, `Play`). So every command that acts on the
   coordinator's transport (play, pause, `playpause`, next, previous, favourite, stream) also holds a lock keyed by
   the coordinator's UUID, resolved at run time, for its **whole** sequence. Two rooms' sequences on one coordinator
   then run one after the other, never interleaved, and the later one wins as on the Sonos app. Room-local commands
-  (volume up, down and set) don't take it and stay concurrent. Lock order is always topology read lock, then
-  coordinator lock, so neither can deadlock.
+  (volume up, down and set) don't take it and stay concurrent. Lock order is always topology lock (read, or write
+  then downgraded), then coordinator lock, so neither can deadlock.
 - **Hue** queues are keyed by the group a command acts on: a scene recall is queued on its group's resource
   (`zones/cinema`), not on `scenes/movie`; `all-off` is queued on `bridge/home`. All of them then pass one FIFO
   bridge limiter (6.2).
 - **Command attributes.** Each command type declares its family (or none), the families it depends on, whether
   it reads state at run time, and whether it goes stale. Staleness and run-time reads are separate attributes:
-  `playpause` reads at run time, goes stale after 5 s, has no family, and depends on `grouping`. The full contract
+  `playpause` reads at run time, goes stale after 5 s, has no family, and depends on `grouping`. It reads the
+  speaker, not `desired` (below). The full contract
   (`CommandSpec`) is in `docs/STEP-2.md`.
 - **Staleness and run-time reads, by command type.** Staleness is measured from enqueue to start.
 
@@ -150,7 +190,8 @@ not new conventions.
   |---|---|---|
   | Relative | transport (play, pause, next, previous), volume up/down, favourite, stream | `dropped_stale` if not started within 5 s, so a recovered speaker doesn't replay a burst |
   | Desired state | on, off, light, scene recall, set volume, group, ungroup, all-off | never stale; `superseded` only by a later command of the **same family** for the same resource |
-  | Read at run time | toggle, `playpause`, `group/toggle` | reads `desired`, else `reported`, when it starts |
+  | Read at run time | Hue toggle, `group/toggle` | reads `desired`, else `reported`, when it starts |
+  | Read from the device | `playpause` | calls `GetTransportInfo` on the coordinator under the coordinator lock; `PLAYING` and `TRANSITIONING` count as playing, so a press mid-start pauses |
 
 - **Supersession is per family, not per resource.** A family is the part of a resource's state that commands
   replace wholesale:
@@ -173,8 +214,16 @@ not new conventions.
   **Combining** happens only with the adjacent queued command: volume steps merge into one, which keeps the later
   ID and the earlier enqueue time; a pair whose net effect is exactly nothing (a Hue toggle pair) cancels, and both
   are recorded `succeeded` with `noop`. `group/toggle` and `playpause` pairs never cancel, because their end state
-  can differ from the start. The 16-entry bound counts queued commands only, not the running one, and a 429 leaves
+  can differ from the start. A Hue toggle pair on a **partly lit** room also cancels, although the room is
+  unchanged only if it was fully on or fully off: accepted on purpose (AGENTS). The 16-entry bound counts queued commands only, not the running one, and a 429 leaves
   no outcome or event behind. Nothing ever combines with, supersedes or interrupts the running command.
+
+  **All-off supersedes across queues.** The queues are per group, so all-off on `bridge/home` can't reach a
+  `lighting` command queued on a room, and the room would relight after it. So when all-off is accepted, hue-service
+  calls the platform's `supersedeQueued(resource, family, intoCommandId)` for every room and zone, taking one
+  queue's lock at a time, never two. Each queued `lighting` command is recorded `superseded` into the all-off. When
+  all-off succeeds it calls `clearSettling` on those groups. Lighting commands queued **after** the all-off run
+  normally.
 
   "Covers" means the later command leaves nothing of the earlier one's effect worth keeping. Every command except
   a partial light update replaces its family's state wholesale. A partial light update, `PUT …/light` with only
@@ -203,10 +252,14 @@ not new conventions.
   hides a pending group change.
 - When a command fails, `desired` for its family is recomputed from that family's commands still queued (or
   cleared if none are).
-- **Volume cap:** every Sonos volume command clamps to `sonos.max-volume` (default 60, optional per room). A clamped
-  command still succeeds and the clamp is logged, so a bug, retry or replay can never take a bedroom to 100.
-- **Timeouts** on every device call: connect 2 s, request 5 s (configurable). A timeout fails that command and marks
-  the device suspect (see 3.6).
+- **Volume cap:** every Sonos volume command clamps to `sonos.max-volume` (default 60, optional per room), and
+  when several rooms are set to one value each is capped at its **own** maximum. A clamped command still succeeds
+  and the clamp is logged, so a bug, retry or replay can never take a bedroom to 100. `reported` volume always shows
+  the truth, so a client sees the clamp, and the catalogue lists each room's effective cap.
+- **Timeouts** on every device call: connect 2 s, request 5 s (configurable). A timeout fails that command with
+  `device-timeout` and marks the device suspect (see 3.6). The request timeout is an **overall deadline for the
+  call, body included**, not a per-read timeout, so a peer that trickles a body can't hold a worker. The same
+  applies to every Companion push (7). A test uses a stalling fake.
 - **Execution deadline.** Each command gets a deadline (`max-run`, default 30 s). Executors use it for timed waits
   on locks and the Hue limiter, and fail the command when it passes, so a busy coordinator fails one command
   instead of wedging a queue. `max-run` is a liveness signal only: the platform never interrupts a running
@@ -214,7 +267,8 @@ not new conventions.
 - **Shutdown** (`stop_grace_period: 20s` in compose; Spring's per-phase timeout is 5 s):
   1. stop accepting commands (503 `shutting-down`);
   2. drain with an 8 s deadline;
-  3. record undrained commands, including one still running at the deadline, as `dropped_stale`;
+  3. record undrained commands as `dropped_stale`, and one still running at the deadline as `abandoned` (it may have
+     been applied);
   4. complete pending `Prefer: wait` responses and close event streams (before the web server's graceful phase,
      which would otherwise wait on them);
   5. unsubscribe from devices.
@@ -223,7 +277,8 @@ not new conventions.
 
 - State is per resource: `{"reported":{…},"desired":{"<family>":…}|null,"pendingCommandId":"…"|null}`.
   `reported` comes from the device. `desired` is the optimistic intent per family, from queued and running
-  commands **and from settling**. Run-time-read commands use `desired` if present, else `reported` (3.3), so two
+  commands **and from settling**. A family's value uses the reported field names (`{"volume":30}`), and
+  `docs/API.md` lists each family. Run-time-read commands use `desired` if present, else `reported` (3.3), so two
   quick presses don't both read a stale "off". A running command reads the value frozen when it started, never one
   that changes under it.
 - **Settling.** A device reports a change after the command succeeds (Hue about 1 s later, spike B6). So a
@@ -237,7 +292,9 @@ not new conventions.
   - `snapshot` carries every resource's state; it opens each stream and has its own `seq`.
   - `state` carries the full state of one resource (never a delta), so events can be merged and a resync is
     trivial.
-  - `occurrence` is something that happened and must not be merged (a doorbell ring, later).
+  - `occurrence` is something that happened and must not be merged (a doorbell ring, later). The first use is
+    `catalogue-changed`, on `bridge/home` (Hue) and `household/home` (Sonos), emitted when discovery adds, removes
+    or renames a room, zone, scene or favourite, so a client re-reads `GET /v1/catalogue`.
   - `command` carries an outcome.
   - `seq` increases per service; `epoch` changes when the service restarts. Every event of every type gets its
     `seq` and enters the ring buffer under the state-store lock, so `seq` order is delivery order. Ordering is
@@ -254,7 +311,7 @@ not new conventions.
   - Each subscriber has its own sender on a virtual thread and **one** ordered queue (256 entries). A new `state`
     event removes that resource's pending `state` event, if any, and is appended at the tail; other types are only
     appended. A full queue or a subscriber stalled for 30 s is disconnected, and it gets a fresh snapshot on
-    reconnect. At most 32 subscribers. `SseEmitter` with no timeout; a comment heartbeat every 15 s.
+    reconnect. At most 32 subscribers, and 8 from one remote address. `SseEmitter` with no timeout; a comment heartbeat every 15 s.
 - A `state` event is emitted only when the resource's state actually changes. Sonos repeats AVTransport
   metadata every 10 s while a radio stream plays (spike C4). An update that leaves the derived state equal to the
   stored state changes nothing and emits nothing. A test feeds the same NOTIFY twice.
@@ -267,14 +324,21 @@ not new conventions.
 No auth in v1. The boundary is the network (below). One platform filter covers every path except
 `/actuator/health` and its probes, so it's deny by default, and that's where a token check slots in later.
 
-- **`X-Client-Id`** (e.g. `deck`, `cinelight`) is logged on every request, and `unknown` when absent. It is optional,
-  so curl works for debugging.
-- **No browsers.** No v1 client is a browser, so any request carrying an `Origin` header, including `Origin: null`,
-  gets 403 `forbidden-origin`. That stops cross-site POSTs and DNS-rebinding POSTs (the rebinding page sends its own
-  origin) with no configuration. There is no `Host` allow-list: it would have to track LAN and Tailscale addresses,
-  and a DHCP change would break every client.
+- **`X-Client-Id`** (e.g. `deck`, `cinelight`) is logged on every request with the remote address, and `unknown` when
+  absent. It is optional, so curl works for debugging. It is a label, **never an input to authorization**: any
+  client can send any value (AGENTS).
+- **No browsers, and a Host check.** No v1 client is a browser, so any request carrying an `Origin` header,
+  including `Origin: null`, gets 403 `forbidden-origin`. That stops cross-site POSTs and DNS-rebinding POSTs (the
+  rebinding page sends its own origin). It does **not** stop a rebinding page's `GET`s: a same-origin `GET` carries
+  no `Origin`, so such a page could read every state and event. So the filter also checks `Host`: it must be an IP
+  literal, `localhost`, or a name in `home.allowed-hosts` (4), such as a Tailscale MagicDNS name. A rebinding page's
+  `Host` is its own domain, so it gets 403 `forbidden-origin`. The check doesn't track addresses, so a DHCP change
+  breaks nothing. This revisits the earlier rejection of a Host allow-list (12).
 - **No CORS, ever.** No endpoint sends `Access-Control-Allow-*`; a test asserts a preflight gets none. Adding
   `@CrossOrigin` "for a dashboard" is a design change, not a fix (recorded in `AGENTS.md`).
+- **Nothing replayable leaves the service.** API output never carries media or stream URIs, tokens, IP addresses
+  or device UUIDs. Logs may carry IP addresses (the remote address on every request), never URIs, tokens or
+  Companion variable values. A log-capture test covers it, as it does the Hue key (8).
 - **The NOTIFY listener** is outside this filter: it checks `Host` against the advertise address and accepts only
   the `NOTIFY` method (405 otherwise, including `OPTIONS`).
 - **Network boundary** (`docs/SETUP.md`): `ufw` is required, default deny incoming. With `network_mode: host`
@@ -284,10 +348,14 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
   - 8783 (deck-adapter, health only) is bound to `127.0.0.1` with `server.address`;
   - SSDP: the M-SEARCH socket binds a fixed source port (`sonos.ssdp-port`, default 1905) and only UDP from the LAN
     to that port is allowed (conntrack doesn't match unicast replies to a multicast query);
-  - Companion's 8000 only from `tailscale0` and localhost; deck-adapter reaches it on `localhost`;
+  - Companion's 8000 is **bound to `127.0.0.1`**, so deck-adapter reaches it on `localhost` and the owner reaches its
+    web UI through an SSH tunnel or `tailscale serve` (owner change on the box, below);
   - Tailscale ACLs limit who on the tailnet can reach 8781 and 8782.
 - **Companion** has no auth by default and can press any button. Its admin password is set, but it guards only the
-  web UI, never the HTTP API (spike D2). So the ufw rule above is the only thing keeping it off the LAN.
+  web UI, never the HTTP API (spike D2). So the loopback bind is the only thing keeping it off the LAN and the tailnet: with 8000 open to the tailnet, a
+  browser there could be used to press any button (a confused deputy). Binding Companion to loopback is an **owner
+  change on the box** (Companion's network setting), made with the ufw change and written up in `docs/SETUP.md` in
+  step 3; ufw still denies 8000 from outside.
 - **ufw is installed but inactive** on `dockermacmini` (spike A1). Enabling it is a planned owner change, made
   before step 3's first deploy: SSH and the existing services' rules first, then default deny.
 
@@ -296,7 +364,7 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
 - Liveness and readiness cover **the process only** (queues running, event loops alive). An unplugged speaker or an
   offline bridge never makes a container unhealthy: restarting can't fix it, and it would break health-gated deploys.
 - Device reachability is an informational `devices` health component that **always reports UP**, with the detail
-  in its body, and is part of state (`online`, plus `api-disabled` for Sonos). So root `/actuator/health` never goes
+  in its body, and is part of state (`online`, plus `api-disabled` for Sonos, on `household/home` and each room). So root `/actuator/health` never goes
   DOWN because of a device.
 - `management.endpoint.health.probes.enabled=true` (needed outside Kubernetes); `HEALTHCHECK`, the deploy script and
   the alert timer use `/actuator/health/liveness`. Only `health` is exposed under
@@ -309,6 +377,17 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
 - A device is marked offline on a failed or timed-out command, a failed liveness probe, or a failed subscription
   that can't be re-created; it is marked online again on the next success.
 
+### 3.7 What `docs/API.md` must say
+
+Short statements for clients, kept with the API rather than argued again here:
+- A `snapshot` straight after sending `Last-Event-ID` means events were missed: replace local state with it.
+- `404` covers an unknown or expired command id and an id from before a restart (the `epoch` changed).
+- Desired-state commands (`PUT …/volume`, `on`, `off`, scene recall) are idempotent; don't blindly retry relative
+  ones (`volume/up`, `next`, toggles).
+- Topology commands for different rooms run in the order they reach the topology lock; the last to run wins.
+- A stream or favourite play without `members` plays into the room's current group.
+- The Sonos coordinator-leave behaviour (5.4) and the 3 s settling blind spot (3.4).
+
 ## 4. Configuration
 
 One `config.yaml` (kebab-case, Spring's canonical form), mounted read-only into every container. Each service
@@ -318,13 +397,13 @@ can't check `deck.variables` against the other sections; an unknown key there si
 
 > **Superseded in part by the answer to Q3 (§11):** the services discover every room, zone, scene and favourite
 > from the devices. The `rooms`, `zones`, `scenes` and `favourites` maps below become optional overrides that pin
-> or rename keys. Step 3 (Hue) and step 4 (Sonos) rewrite this section when they're planned.
+> or rename keys; an override pins a key by device id, so it survives a rename (3.1). There is no cross-service room
+> registry: services don't correlate rooms (3.1), so the old `home.rooms` map is gone. Step 3 (Hue) and step 4
+> (Sonos) rewrite this section, including the override format, when they're planned.
 
 ```yaml
 home:
-  rooms:                       # the cross-device registry: key -> display name
-    lounge: "Lounge"
-    kitchen: "Kitchen"
+  allowed-hosts: []            # Host names accepted besides IP literals and localhost, e.g. a MagicDNS name (3.5)
 
 sonos:
   server-port: 8781
@@ -337,7 +416,7 @@ sonos:
   max-volume: 60               # every volume command clamps to this
   max-volume-per-room: {}      # optional: room key -> cap
   default-coordinator: lounge
-  rooms:                       # room key (from home.rooms) -> Sonos room name
+  rooms:                       # optional override: room key -> Sonos room name
     lounge: "Living Room"
     kitchen: "Kitchen"
   favourites:                  # alias -> exact Sonos favourite name
@@ -350,7 +429,7 @@ hue:
   # app-key comes from the compose secret /run/secrets/hue.app-key, never from this file or the environment
   tls:
     pin-sha256: ""             # optional leaf-certificate pin, for a bridge no bundled CA covers
-  rooms:                       # room key (from home.rooms) -> Hue room name
+  rooms:                       # optional override: room key -> Hue room name
     lounge: "Living room"
   zones:                       # zone key (Hue-only areas) -> Hue zone name
     cinema: "Cinema"
@@ -373,7 +452,8 @@ deck:
 - Each module's `application.yaml` maps `server.port: ${sonos.server-port}` (and so on).
 - Only references inside the file stop start-up (an unknown room key, a scene whose group isn't configured).
   Names that must match a device (a Hue room, a Sonos favourite) are resolved lazily and retried; an unresolved
-  name gives 404 on use and shows in health, and the service still starts with the device offline.
+  name gives 404 on use and is listed in `unresolved` in the `bridge/home` or `household/home` state, and the
+  service still starts with the device offline.
 - **The Hue app key** is a compose `secrets:` file (`/opt/home-control/secrets/hue.app-key`, mode 0400, owned by
   uid 10001), given only to hue-service and read through `spring.config.import=configtree:/run/secrets/`. It is
   never an environment variable, so `docker inspect` and `/proc/<pid>/environ` don't show it. A log-capture test
@@ -385,11 +465,11 @@ deck:
 
 ## 5. sonos-service
 
-### 5.1 Endpoints (room keys from `home.rooms`)
+### 5.1 Endpoints (room keys are discovered, 3.1)
 
 | Method and path | Action |
 |---|---|
-| `POST /v1/rooms/{room}/play`, `/pause`, `/playpause` | Transport on the room's coordinator; `playpause` reads desired-else-reported at run time |
+| `POST /v1/rooms/{room}/play`, `/pause`, `/playpause` | Transport on the room's coordinator; `playpause` asks the coordinator (`GetTransportInfo`) under its lock (3.3) |
 | `POST /v1/rooms/{room}/next`, `/previous` | On radio and streams the outcome fails with `conflict` (Sonos returns UPnP 701/711) |
 | `POST /v1/rooms/{room}/volume/up`, `/volume/down` | That room's own volume (its visible player, never a bonded sub or surround), via `SetRelativeVolume`, capped at `max-volume` |
 | `PUT /v1/rooms/{room}/volume` `{"value":0-100}` | Set that room's volume, capped at `max-volume`; a fixed-volume player fails with `conflict` |
@@ -398,17 +478,23 @@ deck:
 | `POST /v1/rooms/{room}/group/toggle` | Join the default coordinator's group, or leave if already in it |
 | `POST /v1/rooms/{room}/favourites/{alias}` `{"members"?,"volume"?}` | Play a favourite (see 5.5); `members` and `volume` as for `stream` |
 | `POST /v1/rooms/{room}/stream` `{"url":"…","title":"…","members"?,"volume"?}` | Play an http(s) stream URL (for liminal; see 5.6); 400 otherwise. `members` and `volume`: see 5.4a |
-| `PUT /v1/rooms/{room}/group-volume` `{"value":0-100}` | Set the volume of the room's whole group (`GroupRenderingControl`), capped at `max-volume`; members scale proportionally, as in the Sonos app |
+| `PUT /v1/rooms/{room}/group-volume` `{"value":0-100}` | Set **every** room in the room's current group to the value with `SetVolume`, each capped at its own maximum; no proportional scaling. Queued on the room; every member's volume settling is cleared and their state refreshed |
 | `GET /v1/rooms/{room}` | One room's state |
-| `GET /v1/catalogue` | Every discovered room (key, name, model, coordinator) and favourite (key, name, type such as radio, playlist, Apple Music station or artist Essentials, and whether it is playable); for liminal's settings, the admin screens and the deck |
+| `GET /v1/catalogue` | Every discovered room (key, name, model, coordinator, effective volume cap) and favourite (key, name, type such as radio, playlist, Apple Music station or artist Essentials, and whether it is playable); for liminal's settings, the admin screens and the deck. Rooms come from the topology cache and favourites from a cached list refreshed on discovery and on a favourites change, so a read never causes speaker traffic; changes emit `catalogue-changed` (3.4) |
 
-Not in v1, noted for later: mute, seek. Group volume moved into v1 for liminal (2026-12-05, 5.4a).
+Not in v1, noted for later: mute, seek. Setting every room of a group to one volume moved into v1 for liminal
+(2026-12-05, 5.4a). There is no proportional group volume (11, question 10).
 
 Room `reported` state: `online`, `apiDisabled`, `coordinator` (room key), `members`, `playback`
 (`PLAYING`/`PAUSED`/`STOPPED`/`TRANSITIONING`/`NO_MEDIA`, mapped from Sonos's `PAUSED_PLAYBACK` and
-`NO_MEDIA_PRESENT`), `volume`, `groupVolume` (on the coordinator), `muted`, `track` (`title`, `artist`, `album`; for radio, parsed from
-`r:streamContent`), `source` (`queue`, `radio`, `stream`, `tv`, `linein`, `airplay`, `favourite:<alias>` when known).
-A member's playback and track come from its coordinator.
+`NO_MEDIA_PRESENT`), `volume` (that room's own, as the speaker reports it), `muted`, `track` (`title`, `artist`, `album`; for radio,
+parsed from `r:streamContent`), `source` (`queue`, `radio`, `stream`, `tv`, `linein`, `airplay`,
+`favourite:<alias>` when known), `id` (3.1). For a stream started by `stream`, `source` carries the caller's
+`title`, never the URI (5.6). A member's playback and track come from its coordinator.
+
+Service state (resource `household/home`, the Sonos counterpart of Hue's `bridge/home`): `online`, `playersFound`,
+`unresolved` (configured names or aliases not found), the discovery status (found by SSDP, by seed, or none) and
+`apiDisabled`. This is where "SSDP found 0 players" and an unresolved name show, not in health (3.6).
 
 ### 5.2 Discovery and addressing
 
@@ -420,7 +506,9 @@ A member's playback and track come from its coordinator.
 - Any one reachable speaker is enough: discovery (or a `seed-ips` entry) is followed by `GetZoneGroupState`,
   which lists every player and its address. This repeats on every topology event, so DHCP address changes are
   picked up.
-- The host firewall rules are in 3.5. Health reports "SSDP found 0 players".
+- An SSDP reply is accepted only if its `LOCATION` host equals the packet's source address, so one spoofed packet
+  can't point the service at an arbitrary address.
+- The host firewall rules are in 3.5. `household/home` reports `playersFound: 0` (5.1).
 
 ### 5.3 Topology
 
@@ -428,8 +516,9 @@ A member's playback and track come from its coordinator.
   and `<Satellite>` children are not rooms. Internally a room is keyed by player UUID.
 - Players are filtered by household (`household`, or the only one found). A configured room name that matches more
   than one visible player, or several households found with `household` blank, leaves the affected rooms
-  unresolved (logged, shown in health, 404 on use); the service still starts (4: only references inside the file
-  stop start-up).
+  unresolved (logged, listed in `household/home`'s `unresolved`, 404 on use); the service still starts (4: only
+  references inside the file stop start-up). **The household is fixed for the life of the process once chosen**: a
+  second household appearing later is logged and ignored until a restart.
 - A ZoneGroupTopology event is a trigger to call `GetZoneGroupState`, not a payload to trust: newer firmware is
   reported to send reduced state in events. ZoneGroupTopology is subscribed on one player only.
 
@@ -444,25 +533,38 @@ A member's playback and track come from its coordinator.
 
 liminal plays one stream on several bedrooms' speakers as one group, and must set the volume **before** audio
 starts (today it plays briefly at the previous volume, then drops). So `stream` and `favourites` take two optional
-fields, and the whole sequence is **one command**, queued on the room (the coordinator) and run under the household
-topology write lock (3.3):
+fields, and the whole sequence is **one command**, queued on the room (the coordinator):
 
 - `members` (room keys): the group becomes exactly this room plus `members`. Rooms not listed leave it, and listed
-  rooms leave their old groups. `[]` means "this room alone". Absent means "keep the current grouping", so the
-  stream plays into whatever group the room is already in (documented in `docs/API.md`; liminal always sends it).
-- `volume` (0–100, capped at `max-volume`): applied with `SetGroupVolume` after the topology change and before
-  `SetAVTransportURI` and `Play`.
-- Order: leave or join (5.4), re-read topology, set volume, set URI, play. A failure at any step fails the command
-  with the step named; nothing is rolled back, and the outcome's problem says how far it got. A self-join or an
-  unknown member is rejected at enqueue.
-- The outcome and the room's reported state carry the resulting `coordinator` and `members`, so the client needs
-  no extra read.
+  rooms leave their old groups. `[]` means "this room alone". Absent or `null` means "keep the current grouping",
+  so the stream plays into whatever group the room is already in (documented in `docs/API.md`; liminal always
+  sends it).
+- `volume` (0–100): **every** room of the resulting group (this room and `members`) is set to it with `SetVolume`,
+  each capped at its own maximum (3.3). There is no proportional group volume.
+- **Order.** Validate; set each target room's own volume while it is still where it is, so a speaker that joins a
+  group that is already playing never plays at its old volume; then regroup under the topology write lock (5.4),
+  re-read topology, downgrade to the read lock and take the coordinator lock (3.3); set the URI; play. A failure at
+  any step fails the command with `failedStep` naming the step; nothing is rolled back, and the problem says how
+  far it got.
+- **Command spec.** No family, so nothing supersedes it and it supersedes nothing; it depends on `grouping`, and on
+  `volume` when `volume` is given; it goes stale after 5 s like other relative commands.
+- **Validation, at enqueue.** The room itself or a duplicate in `members` is 400 `invalid-request`; an unknown room
+  is 400 with `invalidMembers` (not 404, since the path's room exists); an offline member is 503 `device-offline`;
+  `members` has at most 32 entries.
+- **Result.** Before it returns success the executor calls `updateReported` for every affected room from its
+  synchronous re-read, and `clearSettling` on each room's volume, so the state shows the new `coordinator` and
+  `members` and a client needs no extra read. The resolved coordinator is the `Succeeded(applied)` value, so
+  `group(to=X)` reports the coordinator it actually joined, which may differ from `X`'s room.
+- A listed room that was itself a coordinator leaves its old group as in 5.4: Sonos hands that group's playback to
+  another member, so the old group keeps playing and the leaver goes quiet.
 
+### 5.5 Favourites
 
 - Each favourite play browses `ContentDirectory FV:2` on the coordinator and matches by name. Commands are
-  asynchronous, so the extra 100–300 ms is invisible, and there is no cache or ContentDirectory subscription to
-  keep fresh. An alias whose name isn't found fails with `unknown-resource`. (The alias itself is checked against
-  config at enqueue.)
+  asynchronous, so the extra 100–300 ms is invisible, and the play never trusts a cache. A cached list of
+  favourites exists only for the catalogue (5.1) and the enqueue check; it is refreshed on discovery and on a
+  favourites change. A favourite's alias is its discovered key (3.1), checked at enqueue against that cached list
+  (unknown is 404 `unknown-resource`); a name that has gone by play time fails with `unknown-resource` too.
 - Each favourite's `r:resMD` is passed through as `CurrentURIMetaData`, unescaped exactly once; Spotify, Apple
   Music and TuneIn favourites fail without it (UPnP 714/800).
 - Routing by URI scheme, always on the coordinator:
@@ -486,6 +588,18 @@ topology write lock (3.3):
 with `protocolInfo`). Live MP3 streams use the `x-rincon-mp3radio://` prefix so Sonos treats them as radio. HTTPS
 needs a certificate the speakers trust. Formats: MP3, AAC, FLAC, WAV, ALAC, Ogg Vorbis.
 
+- **The URL is validated** at enqueue: `http` or `https` only, a host, no userinfo, at most 2048 characters and no
+  control characters; otherwise 400. The service builds the device URI itself from the validated URL, and never
+  fetches the URL.
+- **An `https` URL is never rewritten to `http`.** The `x-rincon-mp3radio://` form is plain http, so a secure URL
+  must be played in a form Sonos fetches over TLS, or fail; it is never downgraded silently. Step 4 checks
+  mp3radio with https on hardware.
+- **DIDL is built with an XML writer**, text escaped once per layer (the DIDL, then the SOAP envelope), `title`
+  capped at 200 characters. Fixtures carry `&`, `<` and `]]>` in titles.
+- **`source`** for a stream carries the caller's `title`, never the URI (3.5). How a "drop" (the stream ended) differs
+  from a user pause and from a source switch in the Sonos app is recorded on hardware in step 4, and the drop check
+  is defined from those states; step 9's sleep ramp relies on it (10).
+
 ### 5.7 Events (GENA)
 
 - AVTransport and RenderingControl on every visible player (coordinators change); ZoneGroupTopology on one.
@@ -501,11 +615,13 @@ needs a certificate the speakers trust. Formats: MP3, AAC, FLAC, WAV, ALAC, Ogg 
   timeout or refusal marks the speaker offline. Topology showing a changed address or `BootSeq` also re-subscribes.
 - `SEQ` is tracked per SID: a lower SEQ is dropped; a gap or a new SID triggers a full read
   (`GetTransportInfo`, `GetPositionInfo`, `GetVolume`). The initial event after SUBSCRIBE is the starting state.
+  Full reads are **coalesced per (player, service)**: one in flight and at most one pending, so a burst of spoofed
+  or noisy NOTIFYs causes at most two reads, not one each.
 - On graceful shutdown, UNSUBSCRIBE every SID (best effort, 2 s).
 - A periodic liveness probe (`GetTransportInfo` on each coordinator every 60 s) catches a speaker that vanished
   between renewals.
 - A 401/403 from a speaker means the API is disabled or needs authentication: the room shows `apiDisabled` and
-  health says to check the Sonos app's Connection Security settings.
+  `household/home` says to check the Sonos app's Connection Security settings.
 
 ### 5.8 The NOTIFY listener
 
@@ -537,21 +653,24 @@ Sonos retires UPnP for the port-1443 API, a second implementation replaces it wi
 | `POST /v1/rooms/{room}/on`, `/off`, `/toggle`; the same under `/v1/zones/{zone}/…` | Optional body `{"transitionMs"}` |
 | `PUT /v1/rooms/{room}/light`, `/v1/zones/{zone}/light` `{"on","brightness","mirek","transitionMs"}` | Any of these together, in one bridge call |
 | `POST /v1/scenes/{scene}/recall` `{"transitionMs","brightness","mode":"active|static"}` | Recall, queued on the scene's group; body optional; `static` stops a dynamic scene animating |
-| `POST /v1/all-off` `{"transitionMs"}` | Everything off via the `bridge_home` group, queued on `bridge/home` |
-| `GET /v1/catalogue` | Every discovered room and zone (key, name), scene (key, name, its room or zone, and its intended level: the mean of its actions' brightness, an "off" action counting as 0) and light (key, name, room, capabilities); for CineLight's Lighting screen, liminal's settings and the admin screens. Served from the service's cache, so a client's read never causes bridge traffic |
+| `POST /v1/bridge/home/all-off` `{"transitionMs"}` | Everything off via the `bridge_home` group, queued on `bridge/home`; supersedes queued lighting commands on every group (3.3) |
+| `GET /v1/catalogue` | Every discovered room and zone (key, name), scene (key, name, its room or zone, and its intended level: the mean of its actions' brightness, an "off" action counting as 0) and light (key, name, room, capabilities); for CineLight's Lighting screen, liminal's settings and the admin screens. Served from the service's cache, so a client's read never causes bridge traffic; changes emit `catalogue-changed` (3.4) |
 
-- `brightness` is a percentage, 0 < b ≤ 100 (the bridge treats 0 as minimum, not off). CineLight converts from its
-  1–254 scale.
+- `brightness` is a **decimal percentage with two decimal places**, 0 < b ≤ 100 (the bridge treats 0 as minimum,
+  not off). CineLight converts from its 1–254 scale. Whole percentages are too coarse for a dusk fade's tail (step 9
+  samples at 0.39% steps and finer), so step 3 checks on the bridge that decimal values are accepted and records how
+  they are rounded.
 - `mirek` is 153–500. Lights without colour temperature ignore it.
 - Setting brightness or mirek on a room that is off turns it on.
 - `transitionMs` is 0 up to the bridge's own `dynamics.duration` maximum, which step 3 confirms on hardware
-  and records here; there is no lower cap of ours. liminal's sleep fade gives a step a transition of up to about
-  10 minutes (owner decision 2026-12-05: the curve's shape must survive exactly; see step 9).
+  and records here; there is no cap of ours below the bridge's maximum. liminal's sleep fade gives a step a transition
+  of up to about 10 minutes (owner decision 2026-12-05: the curve's shape must survive exactly; see step 9), and
+  step 9 splits any longer gap into chords.
 
 Group `reported` state: `online`, `on` (true if any light is on), `brightness`, `activeScene` (the configured scene
 in that group whose `status.active` isn't `inactive`, else null). Colour temperature isn't reported, because the
 bridge returns none for groups. Bridge state (resource `bridge/home`): `online`, `unresolved` (configured names not
-found).
+found), `tlsFailed` (the bridge's certificate didn't verify, 6.5).
 
 ### 6.2 Bridge calls
 
@@ -565,6 +684,10 @@ found).
   scene recall is a different bridge call and is never combined into a `grouped_light` PUT, so a light update
   queued after a recall runs after it. A command waiting at the limiter is already running and can't be merged;
   at 1/s, that wait is short.
+- **Overlapping groups.** A room and a zone can share lights, so a command on one changes what the other's state
+  shows. Step 3 must: keep an overlap map from the bridge's group membership; clear settling on every overlapping
+  group when a command on one succeeds; and document that commands on different groups reach the bridge in the
+  order they get through the limiter, which is the only cross-group order there is.
 - A 429 is retried with backoff until 5 s have passed since enqueue, then fails with `rate-limited`.
 - Results are typed: success, the bridge's `errors[]` (as a 4xx/5xx problem), 429, offline. No call is reduced to a
   boolean.
@@ -598,10 +721,14 @@ found).
 Rooms and zones resolve by name; scenes by (group, name). Two scenes with the same name in one group is an
 unresolved name (logged, 404 on use), not a guess.
 
+A scene's key is `<groupkey>_<scenekey>` (for example `cinema_relax`), because most rooms have a scene with the
+same name. If that is over 32 characters or collides with another, the scene is unresolved (logged) unless a config
+override pins its key by id (3.1). Step 3 must implement this.
+
 ### 6.5 TLS
 
-- Connect to `bridge-ip`. A custom `X509ExtendedTrustManager` checks the chain against the bundled legacy
-  "root-bridge" CA without hostname verification, then checks the leaf CN equals `bridge-id`, ignoring case. The
+- Connect to `bridge-ip`. A custom `X509ExtendedTrustManager` checks the chain against the bundled Signify
+  roots (6.5 below) without hostname verification, then checks the leaf CN equals `bridge-id`, ignoring case. The
   bridge sends only the leaf, so the CA must verify the leaf directly. The leaf has no SAN, so CN is the only
   identity (spike B2). It doesn't use the JDK-wide
   hostname-verification switch.
@@ -610,10 +737,13 @@ unresolved name (logged, 404 on use), not a guess.
   traffic.
 - A failure logs the leaf certificate's subject, issuer and SHA-256, so it can be pinned; `docs/SETUP.md` gives the
   `openssl s_client` command for diagnosis.
-- **Only the legacy "root-bridge" CA ships**, decided from the chain the spike recorded. The newer Hue root is
-  added only when a bridge that uses it (newer firmware, a Bridge Pro) appears. Step 3 commits the CA PEM with its
-  SHA-256 fingerprint in this section and a test that a leaf issued by it verifies. The spike didn't run
-  `openssl verify` against the CA file itself.
+- **Both Signify roots ship**: the legacy "root-bridge" CA this bridge's chain uses (spike), and the newer Hue
+  root. Signify's firmware may move bridges to the newer root, and a bridge that did would otherwise be locked out
+  with no override (there is none, by design). The trust manager accepts either, and still checks the leaf's CN
+  against `bridge-id`. Step 3 commits both PEMs with their SHA-256 fingerprints in this section, a test that a leaf
+  issued by each verifies, and a test that a leaf from neither fails. When verification fails, `bridge/home` reports
+  `tlsFailed: true` and the client backs off (1 s to 60 s) instead of retrying hot. The spike didn't run
+  `openssl verify` against the CA files themselves, so step 3 does.
 
 ## 7. deck-adapter (port 8783, localhost only)
 
@@ -621,8 +751,10 @@ unresolved name (logged, 404 on use), not a guess.
   with backoff.
 - Pushes only changed variables. Every `resync-seconds` it pushes everything again **from its cache**; after a
   reconnect, the snapshot (or the replay) refreshes the cache first.
-- On a failed command outcome it pushes `deck_last_error` (room and command, short), cleared after 10 s: the one
-  failure signal a deck user sees.
+- On a failed command outcome **for the deck's own commands** (`clientId` is `deck`, 3.2) it pushes `deck_last_error`
+  (room and command, short), cleared after 10 s: the one failure signal a deck user sees. Another client's failures
+  never show on the deck.
+- Every Companion push has an overall deadline covering its body (3.3).
 - A 404 from Companion is logged once per variable ("create it in Companion"). Companion down is logged once until
   it returns.
 - **Freshness is tracked per service, not per push.** Resending the cache proves only that the adapter is alive, not
@@ -669,7 +801,9 @@ unresolved name (logged, 404 on use), not a guess.
   `platform-core`'s test-fixtures jar (package `…platform.core.testing` only), and services depend on it in test
   scope. The Dockerfile therefore builds with `-DskipTests`, not `-Dmaven.test.skip=true`, so that jar exists.
 - **Sonos XML fixtures:** topology (a stereo pair, a sub, surrounds, two households), `LastChange` events,
-  favourites (radio, Spotify, playlist, container), SOAP faults, and an XXE payload that must be rejected.
+  favourites (radio, Spotify, playlist, container), SOAP faults, DIDL titles containing `&`, `<` and `]]>`, and an
+  XXE payload that must be rejected. **Fixtures, pacts and examples use placeholder names** (`lounge`, `bed1`,
+  `guest_room`), never real room, scene or favourite names (the repo is public).
 - **Fake devices, no WireMock:** WireMock 4 is still a beta and its Jetty clashes with Boot's. Instead:
   - Spring's `MockRestServiceServer` for `RestClient` calls (Companion);
   - okhttp `mockwebserver3` (with `okhttp-tls` for a test CA generated at test time, never a committed key) for the
@@ -692,8 +826,12 @@ unresolved name (logged, 404 on use), not a guess.
   command endpoints, the OpenAPI drift test and the Pact provider tests. All are tagged `spring`; Pact tests are also
   tagged `pact`. The starter's filters, controllers and SSE endpoint are covered here (JaCoCo counts them), not by
   PIT.
-- **Security tests:** a preflight gets no CORS headers; any `Origin` gets 403; the NOTIFY listener rejects other
-  methods, a wrong `Host`, oversized bodies and an XXE payload; the Hue app key never appears in captured logs.
+- **Security tests:** a preflight gets no CORS headers; any `Origin` gets 403; a `Host` that isn't an IP literal,
+  `localhost` or allowed gets 403, and one that is passes; a 16 KB body limit gives 413; the 9th `/v1/events`
+  subscriber from one address gets 503; the NOTIFY listener rejects other methods, a wrong `Host`, oversized bodies
+  and an XXE payload; the Hue app key never appears in captured logs, and neither does any URI, token or Companion
+  variable value; a stalling fake (a body that trickles) fails the call at its overall deadline, for a device call
+  and for a Companion push.
 - **Real devices:** `@Tag("real-device")` smoke tests, run by hand on `dockermacmini`, never in CI.
 - **Coverage:** every class 95% lines and 90% branches. Only `*Application` classes are excluded, with the reason in
   the pom. Prefer sealed types and exhaustive switches to unreachable `default` branches.
@@ -756,7 +894,9 @@ unresolved name (logged, 404 on use), not a guess.
   10-minute grace; its ping URL is a secret file on the host, like the Hue key), which alerts the owner privately
   when the pings stop. No health detail goes into public issues. `ci.yml` failures on `main` still open an issue
   through `ci-failure-issue.yml`, since those hold no house data.
-- **Logs:** JSON, with `room`, `command`, `device` and `client` fields; Docker's `local` log driver with rotation
+- **Companion's bind:** the owner binds Companion to `127.0.0.1` (3.5); the web UI is reached through an SSH tunnel
+  or `tailscale serve`. The alerting timer reads Companion's variables on `localhost`, so it is unaffected.
+- **Logs:** JSON, with `room`, `command`, `device`, `client` and remote address fields; Docker's `local` log driver with rotation
   (10 MB × 5).
 - **Backups:** Companion's config is exported to `companion/` after each change. A nightly copy of Companion's
   config directory and the host's `config.yaml` (location agreed in step 7) **excludes** `secrets/`. Re-creating
@@ -804,18 +944,45 @@ unresolved name (logged, 404 on use), not a guess.
 
    **Done 2026-12-05.** Results are in `docs/SPIKE-1C.md` and folded into 1, 3.4, 3.5, 5.5, 5.7, 6.2, 6.3, 6.5
    and 7.
-2. The platform modules, planned in `docs/STEP-2.md`, as three PRs:
+2. The platform modules, planned in `docs/STEP-2.md`, as four PRs:
    - **2a:** `platform-core` foundations: identity, problems, seams, liveness and the watchdog, the state store,
      the event log, the codec and schema, and the test-fixtures jar.
    - **2b:** `platform-core` commands: specs, the planner, queues and settling, outcomes, `Prefer: wait` parsing.
-   - **2c:** the starter: problem JSON, the filters, the `/v1` endpoints and SSE, health, lifecycle, defaults.
+   - **2b.1:** platform amendments from the API review, before 2c: runtime `register`, `supersedeQueued`, the new
+     problem types and `abandoned` outcome, and the optional client and time fields in `command` events.
+   - **2c:** the starter: problem JSON, the filters (including the Host check and the body limit), the `/v1`
+     endpoints and SSE (including a per-address cap), health, lifecycle, defaults.
 3. hue-service, with the OpenAPI drift test, `openapi-diff` in CI and the starter's springdoc metadata (moved from
    step 2: they need a service's `openapi.json`). Then `docs/SETUP.md` (app key as a secret, ufw, Companion password, compose) and the first real
-   deploy with `scripts/deploy.sh`.
+   deploy with `scripts/deploy.sh`. `docs/SETUP.md` also covers binding Companion to `127.0.0.1` (3.5), as an owner
+   follow-up.
+   - **Step 3 must** (from the API review): scene keys `<groupkey>_<scenekey>` (6.4); the overlap map and
+     settling clear (6.2); `bridge/home` with `tlsFailed`, both Signify roots, and `catalogue-changed` (6.5, 3.4);
+     all-off at `POST /v1/bridge/home/all-off` calling `supersedeQueued` per group (3.3); decimal brightness (6.1);
+     one overall deadline per bridge call (3.3).
+   - **Hardware checks (step 3, Hue):** the bridge's maximum `dynamics.duration`; decimal brightness accepted and how
+     it is rounded; whether the chain verifies against the legacy root, the newer root or both, per bridge;
+     lights shared by an overlapping room and zone, and what each group's state shows; a toggle pair on a partly
+     lit room; all-off with a transition.
 4. sonos-service: transport seam and parsing first, then events, then queues and endpoints.
+   - **Step 4 must** (from the API review): the `household/home` resource and `catalogue-changed` (5.1); the
+     lock discipline of 3.3 (write lock only for regroup and re-read; room-local volume takes no topology lock);
+     `playpause` via `GetTransportInfo` (3.3); the 5.4a sequence with per-member volume before regrouping and
+     the resolved coordinator as `applied`; `updateReported` and `clearSettling` on every affected room after a
+     topology change (5.4a); members validation (5.4a); stream URL validation, no https downgrade, DIDL writer
+     (5.6); coalesced full reads and household pinning (5.7, 5.3); the cached favourites list (5.5); one deadline
+     per speaker call (3.3).
+   - **Hardware checks (step 4, Sonos):** order of join-while-playing against setting volumes first; per-member
+     volume set before play; mp3radio with https; the coordinator after `group(to=X)`; the `GetTransportInfo`
+     states (`TRANSITIONING` included); what a stream drop, a user pause and a source switch in the Sonos app each
+     leave behind; a coordinator leaving a group; DIDL titles with special characters; how long the topology and
+     coordinator locks are held across a play; household pinning with a second household present.
 5. deck-adapter, with the first pacts, provider verification and the `pacts/` stale check (moved from step 2: until
    a consumer writes a pact there is nothing to verify, and "a missing pact fails" would break step 3).
-6. `companion/` layout and variables for the Mini, `docs/API.md`.
+   **Hardware check:** Companion's Generic HTTP module sends a bodyless `POST` with no `Content-Type` and no
+   `Origin`, and its `Host` passes the Host check (3.5).
+6. `companion/` layout and variables for the Mini, `docs/API.md` (including the statements of 3.7). The public repo
+   gets only a **placeholder Companion export template**; the real export stays in the private backup (9).
 7. Alerting timer and heartbeat, backups; real-device smoke tests on `dockermacmini` (needs you).
 
 **After v1** (out of v1 scope, planned now so v1 doesn't block them):
@@ -823,32 +990,88 @@ unresolved name (logged, 404 on use), not a guess.
 8. **Admin screens**, a separate client app, never part of a service. Mockups of four screens exist (devices,
    discovery and keys, commands and health, favourites and scenes). It needs its own auth and origin, because the
    services reject browser origins (3.5), and it uses `GET /v1/catalogue` and `GET /v1/commands`. Editing key
-   overrides from the UI would need a config write API; until then it shows YAML to copy.
-9. **Curved ramps, then liminal and CineLight move onto the services.** See 11, question 9.
+   overrides from the UI would need a config write API; until then it shows YAML to copy. The admin UI proxies
+   server-side, and any write API needs authentication first.
+9. **Curved ramps, then liminal and CineLight move onto the services.** See 11, questions 9 and 10.
    - **Ramps belong to the services** (owner, 2026-12-05). A fade is one resource's desired state over time, so
-     every client gets the same curve, and only the service can settle a ramp against other commands.
-   - `POST …/ramp` on a Hue room or zone and on a Sonos room or group:
-     `{"to","durationMs","curve":"linear|logarithmic|cubic","mirekTo"?,"thenOff"?}`. The curve is kept exactly:
-     the runner sends points on the curve as ordinary short commands through the normal queue, each Hue point
-     with a transition equal to the gap to the next, so the bridge interpolates between them (liminal's method
-     today, without its ~253 scheduled jobs).
-   - Any other command for the same family cancels the ramp, recorded as `superseded`. `DELETE` on the ramp's
-     command cancels it too. Progress is emitted as events, for liminal's progress display.
-   - A ramp outlives the 30 s `max-run` (3.3), so it has its own runner beside the queue. What a service restart
-     does to a running ramp (resume or drop, and say so) is decided when this step is planned.
-   - liminal fixes to make as it moves (found 2026-12-05): its sleep fade cancels the final "off" step, so the
-     lights stay at about 1% (owner: a bug, they should turn off); one speaker plays into its existing group
-     (fixed by `members`, 5.4a); pausing in the Sonos app during a sleep ramp is undone as if it were a drop.
+     every client gets the same curve, and only the service can settle a ramp against other commands. The service
+     keeps no durable ramp state (below).
+   - **API.** `POST …/ramp` on a Hue room or zone and on a Sonos room (a Sonos ramp sets every room of the room's
+     group, each at its own cap): `{"rampKey","curve","from"?,"to","mirekFrom"?,"mirekTo"?,"durationMs","startAt"?,
+     "thenOff"?}`. `from` and `mirekFrom` default to the current value. `DELETE …/ramp` cancels. There is **no
+     client-supplied point list**: only the named curves below, so each is specified exactly.
+   - **The curves** are liminal's, reproduced exactly, with golden tests against
+     `DuskLightFadeStepCalculator`, `SleepService.buildRampSchedule` and `AlarmJob.volumeAtStep`. A runner sends
+     points as ordinary short commands through the normal queue. Points are chosen **where the value crosses each
+     quantum**, by inverting the curve, not at equal time steps.
+     - `cubic` (Hue brightness falling, liminal's "advanced" dusk curve): `b(p) = from × (1 − p)³` for progress
+       `p` in [0, 1], so the point for each lower level `b` is at `p = 1 − (b / from)^(1/3)`. `linear` falling:
+       `p = 1 − b / from`. The quantum is one step of the bridge's 1–254 scale (100/254 %, about 0.39 %): one point
+       for each level from `from` minus one quantum down to one quantum, each at `offset = round(p × durationMs)`,
+       with a final off point at `durationMs`. Each point's transition is the gap to the next point, at least
+       500 ms, and the last (off) point's is 3 s.
+     - **Colour temperature** is linear in progress whatever the brightness curve: `mirek(p) = round(mirekFrom +
+       p × (mirekTo − mirekFrom))` (liminal's dusk fade runs 222 to 500).
+     - `logarithmic` (Sonos volume falling): `v(p) = from × e^(−4p)`; points are every whole level `from − 1` down
+       to 1 at `p = −ln(v / from) / 4`, then 0 at `p = 1`; the gap to a point is `round((p − pPrev) × durationMs)`,
+       at least 500 ms. `linear` falling volume: 2-point levels (`from − 2`, `from − 4`, … above 0, then 0), at
+       equal gaps of `durationMs / number of levels`.
+     - `wake` (Sonos volume rising, liminal's alarm): `steps = min(to − from, minutes)`, the gap is
+       `durationMs / steps`, and the value at step `i` (1 to `steps`) is `from + (range × i + steps / 2) / steps`
+       with integer division, so the last step lands exactly on `to`. **The lights glide** (owner O3): a Hue point
+       at each of those levels carries a transition equal to the gap, so brightness moves smoothly between the
+       same levels instead of stepping. The first point sends `on: true`; it is the only point that ever does.
+   - **Cancellation.** Any other command in the ramp's family on the same resource **cancels** the ramp, recorded as
+     `cancelled` with a `reason` (`replaced` by another ramp, `deleted`, `overridden` by a command, `all-off`,
+     `external-change`, `paused`). A ramp's **own** points never cancel it. An all-off, a command on an overlapping
+     group, an outside change that moves the value away from the last point, and a play with `volume` all cancel.
+     - **Sleep ramp and a volume nudge: rebase** (owner O2). A volume up or down during a falling volume ramp
+       doesn't cancel it: the ramp continues the same curve from the nudged level to its end, and still pauses at
+       the end.
+     - **Pause ends the volume ramp** (owner O4), whether pressed on the deck or in the Sonos app, as does a source
+       switch in the Sonos app; neither is a drop. The light fade continues and ends **off** (`thenOff`); liminal no
+       longer restarts the stream on that pause. (Which Sonos states count as a drop is the step 4 hardware
+       finding, 5.6.) liminal's dusk fade must also end with the lights off (owner O6), which its code doesn't do
+       today.
+     - A new ramp on the same resource replaces the old one (`replaced`).
+   - **Outcomes and state.** A ramp command returns 202; `Prefer: wait` returns 202 for a ramp, not the end of the
+     fade, and the status comes from the ramp runner. The ramp's points are **internal**: they enter neither the
+     outcome buffer nor the event ring, so a 30-minute fade doesn't flood them. Progress shows as a `ramp{…}` object in
+     the resource's state (`rampKey`, `curve`, `from`, `to`, `startAt`, `endAt`, `state`), an additive field (3.1),
+     so liminal's progress display follows `state` events.
+   - **Resume after a restart** (owner O10). The schedule is a pure function of the curve and `startAt`, and the
+     service keeps no durable ramp state. A client that sees the service's `epoch` change posts the same ramp again
+     with the same `rampKey` and the **original `startAt`**: the service jumps to the right point on the curve, or
+     applies the end state at once if the ramp should already be over (including `thenOff`). The same key twice
+     without a restart is a no-op.
+   - **Runner.** A ramp outlives the 30 s `max-run` (3.3), so it has its own runner beside the queue, with:
+     - an absolute schedule from `startAt` (not sleeps), and the transition computed at run time from the point's
+       real due time, so a late point doesn't drift;
+     - a **minimum spacing between points** per bridge (default 1 s, the limiter's rate), so several bedrooms
+       faded together send their points as chords at the same instant rather than queueing behind each other;
+     - **chords** when a gap exceeds the bridge's maximum `dynamics.duration`: a long gap is split into consecutive
+       transitions, each within the maximum, with intermediate values taken from the curve;
+     - ramp state held under the resource queue's lock, so cancelling and the next point can't race;
+     - a **liveness check** in the `LivenessRegistry` (the runner has ticked within its due time plus slack), and a
+       shutdown order that stops ramps before the queues drain;
+     - **bounds**: a configurable maximum `durationMs`, a maximum number of concurrent ramps, and a minimum interval,
+       with 400 outside them. `transitionMs` itself stays capped at the bridge's maximum.
+   - `thenOff` (Hue: lights off at the end; Sonos: **pause** at the end).
+   - **Hardware checks (step 9):** the curves against liminal's calculators on the real devices; the wake glide;
+     the point spacing with several bedrooms ramping together.
+   - liminal fixes to make as it moves: its sleep fade cancels the final "off" step, so the lights stay at about
+     1% (owner: a bug, they should turn off); one speaker plays into its existing group (fixed by `members`, 5.4a);
+     pausing in the Sonos app during a sleep ramp is undone as if it were a drop (fixed by O4 above).
 
-Each step is planned here, implemented by Sonnet, and lands as its own PR with every gate green.
+, and lands as its own PR with every gate green.
 
 ## 11. Open questions
 
 1. ~~Is `dockermacmini` the target?~~ Yes: Ubuntu 24.04, x86_64, Companion installed, the Mini connected.
    It's on the same LAN as the speakers and the bridge (owner, 2026-12-05); the spike confirms multicast reaches it.
 2. ~~Original square Hue bridge or Bridge Pro?~~ The square bridge, v2 (BSB002) (owner, 2026-12-05). The spike
-   found its leaf issued by the legacy "root-bridge" CA, which is the only CA that ships (plus `pin-sha256` as the
-   fallback).
+   found its leaf issued by the legacy "root-bridge" CA, which this bridge uses; both Signify roots ship (6.5), with `pin-sha256` as the
+   fallback.
 3. ~~Which Sonos rooms, Hue rooms, zones, scenes and favourites?~~ **All of them** (owner, 2026-12-05). The
    services expose the superset of what the devices have, and each client decides what it uses:
    - the deck (in the study/office) uses the Hue `Desk` zone and the Office Sonos room;
@@ -863,9 +1086,9 @@ Each step is planned here, implemented by Sonnet, and lands as its own PR with e
    - **Discovery, not configuration.** Rooms, zones, scenes and favourites are discovered from the devices. Their
      keys are derived from device names (lowercase, non-alphanumerics to `_`, for example `guest_room`), with
      optional config overrides that pin a key or rename one. §4's maps become those overrides.
-   - **Renames.** A key derived from a name changes if the room is renamed in the Sonos or Hue app, which breaks the
-     permanence §3.1 asks for. So the service logs the change, and a pinned override keeps a key stable. A future
-     HomeKit bridge should pin its keys.
+   - **Renames.** A key derived from a name changes if the room is renamed in the Sonos or Hue app. So the service
+     logs the change, and an override that pins a key by device id keeps it stable (3.1). A future HomeKit bridge
+     and any client that relies on a key should pin it.
    - **Listing.** Favourites and scenes are listed in `GET /v1/state` (or a list endpoint), so a client can offer
      new ones without a config change.
    - **Names.** The real names stay out of the repo. `config.example.yaml` keeps placeholders.
@@ -884,19 +1107,103 @@ Each step is planned here, implemented by Sonnet, and lands as its own PR with e
    - **CineLight** recalls one start scene or one stop scene per Plex event, with a 10 s transition. It sets no
      brightness or colour temperature, captures and restores nothing, and doesn't use Sonos. It also reads scenes
      (with their room or zone and intended level), rooms, zones and the bridge's status. Covered by scene recall
-     with `transitionMs`, `Prefer: wait` for its success or failure, and `GET /v1/catalogue`. Its current client
+     with `transitionMs`, `Prefer: wait` for its success or failure, `GET /v1/catalogue` for the rest, and the
+     `bridge/home` state for the bridge's status. Its current client
      has no timeout, so a hung bridge blocks the Plex webhook; the services fix that.
    - **liminal** uses the Sonos cloud API today: it plays a stream on several speakers as one group, sets and
      reads group volume, pauses, reads "is it playing?" in three states (playing, not playing, couldn't ask) and
      restarts on a drop. On Hue it sets rooms' brightness and colour temperature with transitions. It ramps both
      itself, with curves whose shape matters (owner).
-     - Covered in v1: `members` and `volume` on play (5.4a), group volume, outcomes with `Prefer: wait`, `online`
+     - Covered in v1: `members` and `volume` on play (5.4a), every room of a group set to one volume, outcomes with `Prefer: wait`, `online`
        and 503 for "couldn't ask", events with the 15 s heartbeat, and long Hue transitions (6.1).
      - After v1: curved ramps in the services (step 9).
      - Its cloud-only pieces (OAuth, household choice, sessions, signed webhooks) disappear. Its saved cloud
        player IDs map to RINCON UUIDs, to be checked on hardware when it moves.
 
+10. ~~What did the client-needs additions get wrong?~~ **API review** (2026-12-05): six lenses (diff review, client
+    contract, semantics and concurrency, ramps, security, evolvability) and a refuter, over the endpoints and rules
+    added for liminal, CineLight and the admin screens. The answers are folded into §3 to §10 and listed in §12.
+    **The owner chose** (O1 to O11):
+    - **O1** Ramps belong in the services, after v1 (step 9), with the curve shapes reproduced exactly.
+    - **O2** A volume nudge during a sleep ramp **rebases**: the ramp continues the curve from the new level to its end
+      and still pauses there.
+    - **O3** A wake ramp steps the volume as liminal does today, and the lights **glide** between the same levels.
+    - **O4** A pause (deck or Sonos app) during a sleep ramp ends the volume ramp; the light fade continues and ends
+      off; liminal no longer restarts the stream on that pause. A source switch in the Sonos app is not a drop.
+    - **O5** Named curves only, each exactly specified; liminal's calculators are golden tests.
+    - **O6** liminal's dusk fade must end with the lights off (its current behaviour is a bug).
+    - **O7** One Sonos play command carries `members` and `volume` (5.4a).
+    - **O8** Setting volume on several rooms sets **every** room with `SetVolume`, each capped at its own maximum.
+      No proportional group volume, so there is no group-volume reported field, no group rendering subscription and
+      no group-volume family. The endpoint is `PUT /v1/rooms/{room}/group-volume`, which sets every room in the
+      room's current group.
+    - **O9** Keys follow names by default; keys clients rely on are pinned by device id in config; a rename of an
+      unpinned key is logged; nothing is persisted at run time. State carries an opaque hashed `id`.
+    - **O10** After a restart a ramp is resumed by the client re-posting with the same `rampKey` and original
+      `startAt`; the service keeps no durable ramp state.
+    - **O11** Companion is bound to `127.0.0.1` and reached by SSH tunnel or `tailscale serve`. An owner change on the
+      box.
+
+    **Planner defaults the owner may override** (O12 to O19):
+    - **O12** Joining an already-playing group: set each target room's volume (capped) before regrouping, then
+      regroup, re-read, set the URI, play (5.4a).
+    - **O13** All-off supersedes lighting commands queued on every group before it (3.3).
+    - **O14** `deck_last_error` shows only the deck's own failures (7).
+    - **O15** `Prefer: wait` on a command superseded by another returns 200 with its own `superseded` status,
+      `intoCommandId` and the survivor's `finalStatus` (3.2).
+    - **O16** A toggle pair on a partly lit Hue room cancels out with no change. Accepted, deliberately (3.3).
+    - **O17** The public repo holds only a placeholder Companion export template; the real export stays private (10,
+      step 6).
+    - **O18** The Host check: any IP literal, `localhost` and names in `home.allowed-hosts` (3.5). This revisits the
+      earlier rejection of a Host allow-list, which was rejected over DHCP changes; IP literals remove that
+      objection.
+    - **O19** A Hue scene's key is `<groupkey>_<scenekey>`; over 32 characters or colliding, it is unresolved unless
+      pinned (6.4).
+
 ## 12. Review log
+
+### API review of the client-needs additions (2026-12-05: six lenses and a refuter)
+
+Lenses: diff review, client contract, semantics and concurrency, ramps, security, evolvability. A refuter checked
+every finding. Decisions O1 to O19 are in §11, question 10.
+
+Accepted, in the sections named: identity and keys (3.1); one household per instance (3.1); tolerant reader
+(3.1); conventions, units and the body limit (3.1); the new problem types (3.1); the real status in a 202, `abandoned`,
+the extra command-event fields and `Prefer: wait` on the command endpoint and for supersession (3.2); the lock
+discipline, `playpause` from the device, all-off across queues, the volume caps, deadlines and the shutdown
+outcomes (3.3); `catalogue-changed` and the per-address cap (3.4); the Host check, the no-replayable-output rule
+and Companion on loopback (3.5); the `household/home` resource (5.1); the 5.4a sequence and validation (5.4a);
+favourites caching (5.5); stream URL rules and DIDL (5.6); coalesced reads and household pinning (5.7); the Hue
+decimal brightness, overlap handling, scene keys and both CA roots (6); the ramp design (step 9); the hardware
+checks (10); and the editing errors in the plan (restored 5.5 heading, wording fixes, the all-off path, CLAUDE.md
+scope).
+
+Changed:
+- **Host allow-list (O18).** v3 removed it as proportionality advised. The review showed Origin rejection doesn't
+  stop a rebinding page's `GET`s (a same-origin `GET` has no `Origin`). It returns as an IP-literal, `localhost`
+  and configured-names check, which has none of the DHCP cost.
+- **Proportional group volume** (the first design) became per-room `SetVolume` with each room's cap (O8), because a
+  proportional change breaks per-room caps.
+- **Permanent keys** became pinned-by-id keys (O9), because a name-derived key can't be permanent.
+- **Only the legacy Hue CA** became both roots (6.5), because firmware may move a bridge to the newer one and there
+  is no override.
+- Downgraded to a note or later work: a configurable instance name, cross-service rooms, a readable mirek on groups
+  (step 9), availability states beyond online and offline, a command-less service, and a ramp transition cap
+  beyond the bridge's (step 9 limits).
+
+Rejected, with why:
+- **B8** (a snapshot flag for missed events): a snapshot after `Last-Event-ID` already means it; one line in
+  `docs/API.md` (3.7).
+- **C12** (idempotency keys): desired-state commands are idempotent; a line in `docs/API.md` says not to retry
+  relative ones blindly.
+- **C17**: the Hue toggle-pair behaviour on a part-lit room is accepted (O16).
+- **C20** (a distinct problem for an old-epoch command id): a 404 is right; a restart shows as an `epoch` change.
+- **E4** (the alert timer trusting Companion values): it reads deck-adapter's own health already.
+- **E7** (an allowed-hosts list for stream URLs, a deny list for private ranges): the service never fetches a client's
+  URL, and the LAN is the trust boundary.
+- **E11** (Hue limiter starvation by one client): there is already at most one queued command per group at the
+  limiter.
+- **F17** (a generalised ramp shape with per-service specs): not needed before a second ramping device exists.
 
 ### v2 → v3 (second review: consistency, proportionality, security and operations)
 
