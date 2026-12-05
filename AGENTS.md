@@ -90,6 +90,11 @@ Focus on:
 - All-off supersedes lighting commands queued on every Hue group before it (owner default O13), so a queued `on`
   can't relight a room afterwards, and it waits (at most 10 s) for an older one already running before it sends.
   "Before" is by the platform's acceptance sequence; commands accepted after it run normally.
+- A Hue snapshot (PLAN 6.6) lives in hue-service memory and is lost on restart (owner O20): no bridge scene, no
+  persistence. Restore is one light call per light in the limiter's 10/s light class, durations shortened so all
+  lights end together; no snapshot fails `conflict` with `reason: no-snapshot`. The snapshot depends on `lighting`
+  (nothing supersedes across it); restore covers nothing (it never supersedes a queued command), and a failed light
+  call doesn't stop the rest.
 - A ramp's points are internal: they never appear in the outcome buffer, the event ring or `GET /v1/commands`.
   Progress is a `ramp{…}` object in the resource's state (PLAN step 9).
 - Curved ramps belong in the services, after v1 (PLAN step 9). Until then clients may step ramps themselves; don't

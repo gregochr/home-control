@@ -109,8 +109,9 @@ not new conventions.
   `/v1/events` subscriber, or the 9th from one remote address), `payload-too-large` (413), `device-error` (502, the
   device answered with a fault we can't map to a better type), `device-timeout` (504, it didn't answer in time) and
   `internal` (500, never with a stack trace or exception message). A failed command's problem may carry the
-  extension `failedStep` (which step of a multi-step command failed, such as `set-volume`), and a 400 for bad
-  `members` carries `invalidMembers`. The `type` URI is
+  extension `failedStep` (which step of a multi-step command failed, such as `set-volume` or `light/<key>`) and
+  `reason` (a machine-readable cause within the type, such as `no-snapshot`), and a 400 for bad `members` carries
+  `invalidMembers`. The `type` URI is
   `urn:home-control:problem:<slug>`: it's stable and resolves nowhere, which RFC 9457 allows.
 - Which errors are **rejected at enqueue** (synchronously, instead of a 202): 400, 404, 429 (queue full), 503 when
   the device is already known offline or the API disabled, and 409 only where the request alone shows the conflict
@@ -200,7 +201,7 @@ not new conventions.
   | Class | Commands | Rule |
   |---|---|---|
   | Relative | transport (play, pause, next, previous), volume up/down, favourite, stream | `dropped_stale` if not started within 5 s, so a recovered speaker doesn't replay a burst |
-  | Desired state | on, off, light, scene recall, set volume, group, ungroup, all-off | never stale; `superseded` only by a later command of the **same family** for the same resource |
+  | Desired state | on, off, light, scene recall, snapshot restore, set volume, group, ungroup, all-off | never stale; `superseded` only by a later command of the **same family** for the same resource |
   | Read at run time | Hue toggle, `group/toggle` | reads `desired`, else `reported`, when it starts |
   | Read from the device | `playpause` | calls `GetTransportInfo` on the coordinator under the coordinator lock; `PLAYING` and `TRANSITIONING` count as playing, so a press mid-start pauses |
 
@@ -245,6 +246,7 @@ not new conventions.
   - `off` and all-off cover everything in their family, since nothing else matters once the lights are off;
   - a scene recall covers on, `light` and earlier recalls;
   - `on` covers only `on` and `off`;
+  - a snapshot restore (6.6) covers nothing; off, all-off and a scene recall cover a restore;
   - a partial `light` covers only earlier `light` commands whose fields it fully includes. It never covers a scene
     recall: brightness after a scene runs after the scene, so the scene's colours stay.
   - Sonos set volume, group and ungroup replace their family's state wholesale, so each covers its own family. These commands
@@ -254,7 +256,7 @@ not new conventions.
   |---|---|
   | Sonos `grouping` | every coordinator command: transport, `playpause`, favourite, stream, and `group/toggle` |
   | Sonos `volume` | volume up and down (relative to the current volume) |
-  | Hue `lighting` | toggle (reads the current on state) |
+  | Hue `lighting` | toggle (reads the current on state); snapshot (6.6) |
   | Hue `all-off` | nothing |
 
   So `group(to=kitchen)`, favourite, `ungroup` all run in that order, and the favourite plays on the kitchen
@@ -675,6 +677,8 @@ Sonos retires UPnP for the port-1443 API, a second implementation replaces it wi
 | `POST /v1/rooms/{room}/on`, `/off`, `/toggle`; the same under `/v1/zones/{zone}/…` | Optional body `{"transitionMs"}` |
 | `PUT /v1/rooms/{room}/light`, `/v1/zones/{zone}/light` `{"on","brightness","mirek","transitionMs"}` | Any of these together, in one bridge call |
 | `POST /v1/scenes/{scene}/recall` `{"transitionMs","brightness","mode":"active|static"}` | Recall, queued on the scene's group; body optional; `static` stops a dynamic scene animating |
+| `POST /v1/rooms/{room}/snapshot`, `/v1/zones/{zone}/snapshot` | Remember every light of the group as it is now (6.6); queued on the group, after the commands before it; replaces the group's previous snapshot |
+| `POST /v1/rooms/{room}/snapshot/restore`, `/v1/zones/{zone}/snapshot/restore` `{"transitionMs"}` or `{"positionMs","durationMs"}` | Fade every light of the group back to its snapshot over `transitionMs`, each light to its own level, colour and on/off (6.6); `lighting` family; fails 409 `conflict` (`reason: no-snapshot`) if there is none |
 | `POST /v1/bridge/home/all-off` `{"transitionMs"}` | Everything off via the `bridge_home` group, queued on `bridge/home`; supersedes queued lighting commands on every group (3.3) |
 | `GET /v1/catalogue` | Every discovered room and zone (key, name), scene (key, name, its room or zone, and its intended level: the mean of its actions' brightness, an "off" action counting as 0) and light (key, name, room, capabilities); for CineLight's Lighting screen, liminal's settings and the admin screens. Served from the service's cache, so a client's read never causes bridge traffic; changes emit `catalogue-changed` (3.4) |
 
@@ -692,20 +696,24 @@ Sonos retires UPnP for the port-1443 API, a second implementation replaces it wi
 Group `reported` state: `online`, `on` (true if any light is on), `brightness`, `activeScene` (the configured scene
 in that group whose `status.active` isn't `inactive`, else null). Colour temperature isn't reported, because the
 bridge returns none for groups. Bridge state (resource `bridge/home`): `online`, `unresolved` (configured names not
-found), `tlsFailed` (the bridge's certificate didn't verify, 6.5).
+found), `tlsFailed` (the bridge's certificate didn't verify, 6.5). A group's `reported` state also carries
+`snapshotAt`, the time of its snapshot or null (6.6), so a client can tell that a restart lost it.
 
 ### 6.2 Bridge calls
 
-- **One FIFO limiter for the whole bridge**, behind the per-resource queues. Every v1 command addresses a group
-  (`grouped_light` or a scene), so v1 has one class: at most 1/s. The spike saw no 429 up to 2/s, but the bridge
+- **One FIFO limiter for the whole bridge**, behind the per-resource queues. Group calls (`grouped_light`, a
+  scene, the light listing) are at most 1/s; light calls, which only snapshot restore makes in v1, at most 10/s. The spike saw no 429 up to 2/s, but the bridge
   merges events to about one per second per group, and 1/s keeps headroom for CineLight on the same bridge. The
-  10/s per-light class comes with the first per-light endpoint. **The limiter is a plain FIFO and merges
+  10/s per-light class comes with the first per-light endpoint, which is snapshot restore (6.6): the limiter
+  then works in tokens, **capacity 10**, refilled at 10 a second, where a group call costs 10 and a light call 1,
+  so groups stay at 1/s, lights at 10/s, the total never exceeds either, and an idle bridge allows no burst. A
+  command that makes several calls acquires per call, so other groups' commands interleave between its calls. **The limiter is a plain FIFO and merges
   nothing.** Each group's queue hands the executor one command at a time, so the limiter never holds two commands
   for one group. All merging is the queue's combining and supersession on the group's queue (3.3): toggles cancel
   in pairs, and `on`, brightness, mirek and transition are combined into one `light` command before it runs. A
   scene recall is a different bridge call and is never combined into a `grouped_light` PUT, so a light update
   queued after a recall runs after it. A command waiting at the limiter is already running and can't be merged;
-  at 1/s, that wait is short.
+  that wait is about a second at most, also behind a restore, since it acquires one call at a time.
 - **Overlapping groups.** A room and a zone can share lights, so a command on one changes what the other's state
   shows. Step 3 must: keep an overlap map from the bridge's group membership; clear settling on every overlapping
   group when a command on one succeeds; and document that commands on different groups reach the bridge in the
@@ -766,6 +774,55 @@ override pins its key by id (3.1). Step 3 must implement this.
   issued by each verifies, and a test that a leaf from neither fails. When verification fails, `bridge/home` reports
   `tlsFailed: true` and the client backs off (1 s to 60 s) instead of retrying hot. The spike didn't run
   `openssl verify` against the CA files themselves, so step 3 does.
+
+### 6.6 Snapshot and restore (CineLight's credits)
+
+CineLight's intent (owner, 2026-12-05): when a film starts the room goes to "movie night", and over the closing
+credits it fades back to **how the room was before the film**, each light to its own level and colour, not to a
+fixed stop scene.
+- **Snapshot.** `POST …/snapshot` is a command with no family (it changes nothing) that **depends on `lighting`**
+  (3.3), so a later lighting command can't supersede an earlier one across it: with `on`, snapshot, recall queued,
+  the snapshot sees the room on. It reads the group's lights with one `GET /resource/light` call (a group-class
+  call at the limiter) and keeps, for each light of the group: `on`; brightness; its colour as mirek when
+  `color_temperature.mirek_valid` is true, else as xy (CLIP v2 has no colour mode field); `gradient.points` when
+  the light has a gradient; and `effects.effect` when it has effects. Lights without dimming keep only `on`.
+- **Kept in hue-service memory** (owner O20). One snapshot per group, replaced by the next, kept after a restore
+  (a second restore works), and **lost on restart**. The group's `reported` state carries `snapshotAt`, the
+  snapshot's time or null, so a client can tell; the committed schema gains the field. Nothing is written to the
+  bridge, so nothing appears in the Hue app.
+- **How long.** The body gives the fade's length in one of two forms, exactly one of them (both or neither is
+  400 `invalid-request`): `{"transitionMs"}`, the length itself (CineLight knows the credits' length), or
+  `{"positionMs","durationMs"}`, a playback position and the length of what is playing, so the fade runs to the
+  end: `durationMs − positionMs`, with `0 ≤ positionMs ≤ durationMs` (else 400). Either way the service turns it
+  into an **end time when it accepts the command** (`enqueuedAt` + the length), so time spent queued or at the
+  limiter shortens the fade instead of pushing its end past the film's end. Each light's duration is the time
+  left to the end time when its call is sent, clamped at 0 and capped at the bridge's maximum (6.1); a fade longer
+  than the maximum ends early rather than being split (unlike step 9's ramps). A restore whose end time has
+  passed when it runs applies the snapshot at once.
+- **Restore.** `POST …/snapshot/restore` is in the `lighting` family but **covers nothing**, so it never
+  supersedes a queued command: earlier commands simply run first. Off, all-off and a scene recall queued after a
+  restore cover it (the user's later choice wins). Its `desired.lighting` is `{"on": true}` if any light of the
+  snapshot held when it is computed is on, else `{"on": false}`; with no snapshot yet it carries the current value
+  unchanged. Settling compares `on` only. It sends one `PUT /resource/light/{id}` per light of the snapshot that
+  is still in the group, taking the limiter's light class **one call at a time**, so other groups' commands
+  interleave between its calls. A light that was off fades down and ends `on:false`; one that was on gets
+  `on:true`, its brightness, its colour or gradient, and `effects: no_effect` unless the snapshot had an effect.
+  Lights without dimming can't fade: they switch at the start of the restore, not at the end.
+- **Failures.** A restore with no snapshot when it runs (it isn't checked at enqueue: a snapshot may be queued
+  ahead of it) ends as a `failed` outcome with type `conflict` and `reason: no-snapshot` (3.1), a 409 only under
+  `Prefer: wait`; CineLight then recalls its stop scene. A light call's 429 is retried until 5 s after **that
+  call's** first attempt, not after enqueue. If a light call fails, the restore still sends the rest (the earlier
+  lights are already fading); the outcome is `failed` with the first problem and `failedStep: light/<key>`, and
+  settling on the group is cleared. On success it clears settling on overlapping groups (6.2).
+- Tests: snapshot then restore sends each light its own values with durations that end together; `on`,
+  snapshot, recall queued → the snapshot sees on; a restore queued behind other commands supersedes none of them,
+  and a recall after it covers it; both body forms give the same end time; both or neither is 400, and so is a
+  position past the duration; a restore delayed in the queue ends at the same time, and one run after its end
+  time applies at once; a light that was off ends off; xy, mirek, gradient and effect are restored as captured; a
+  light no longer in the group is skipped; a mid-list light failure still sends the rest and fails with
+  `failedStep`; restore without a snapshot fails `no-snapshot`; the snapshot survives a restore; the limiter keeps
+  light calls at 10/s and group calls at 1/s in one mix, and a group command waits at most about 1 s behind a
+  restore.
 
 ## 7. deck-adapter (port 8783, localhost only)
 
@@ -981,11 +1038,14 @@ override pins its key by id (3.1). Step 3 must implement this.
    - **Step 3 must** (from the API review): scene keys `<groupkey>_<scenekey>` (6.4); the overlap map and
      settling clear (6.2); `bridge/home` with `tlsFailed`, both Signify roots, and `catalogue-changed` (6.5, 3.4);
      all-off at `POST /v1/bridge/home/all-off` calling `supersedeQueued` per group (3.3); decimal brightness (6.1);
-     one overall deadline per bridge call (3.3).
+     one overall deadline per bridge call (3.3); snapshot and restore with the token limiter (6.6, 6.2).
    - **Hardware checks (step 3, Hue):** the bridge's maximum `dynamics.duration`; decimal brightness accepted and how
      it is rounded; whether the chain verifies against the legacy root, the newer root or both, per bridge;
      lights shared by an overlapping room and zone, and what each group's state shows; a toggle pair on a partly
-     lit room; all-off with a transition.
+     lit room; all-off with a transition; whether `GET /resource/light` mid-transition returns the current or the
+     target value (a snapshot taken during a fade); a restore over several minutes on the front room's lights; a
+     per-light PUT during a dynamic scene and during an effect (does it stop them); the level a light comes back at
+     when switched on after an off-with-transition.
 4. sonos-service: transport seam and parsing first, then events, then queues and endpoints.
    - **Step 4 must** (from the API review): the `household/home` resource and `catalogue-changed` (5.1); the
      lock discipline of 3.3 (write lock only for a play's volume step, the regroup and the re-read; every volume
@@ -1080,7 +1140,7 @@ override pins its key by id (3.1). Step 3 must implement this.
        real due time, so a late point doesn't drift;
      - **one bridge-wide budget for all Hue ramps.** The bridge takes one group call a second (6.2) and each room is
        its own call, so rooms can't step at the same instant and a point per room per second would overrun the
-       limiter. So the Hue ramp scheduler owns the ramp share of the limiter: at most one ramp call per limiter slot,
+       limiter. So the Hue ramp scheduler owns the ramp share of the limiter: at most one ramp call per limiter slot (a slot is one group-class acquisition, 10 tokens),
        taken only when no command is waiting in the FIFO, so a user command waits at most one slot behind a ramp.
        It serves the active ramps round-robin, and a ramp's call is **resampled** when its slot comes: the target is
        the curve's value at the ramp's next expected slot, and the transition runs until then. Points that never get a
@@ -1145,7 +1205,15 @@ override pins its key by id (3.1). Step 3 must implement this.
 9. ~~What do liminal and CineLight really need?~~ Read from their code on 2026-12-05 (CineLight from GitHub
    `master`, since the local copy was stale).
    - **CineLight** recalls one start scene or one stop scene per Plex event, with a 10 s transition. It sets no
-     brightness or colour temperature, captures and restores nothing, and doesn't use Sonos. It also reads scenes
+     brightness or colour temperature and doesn't use Sonos. **Its intent goes further** (owner, 2026-12-05): over
+     the closing credits the room should fade back to how it was before the film, not to a stop scene. That needs
+     the snapshot and restore of 6.6. When it moves (step 9) it snapshots on a film's first `media.play` (never on
+     resume, or it would capture "movie night"), and only if the group's `activeScene` isn't its start scene and its
+     own previous restore isn't still fading, so an autoplayed episode, a film restarted another day or a second
+     film doesn't replace a good snapshot with movie night. Plex sends no webhook when the credits start, so
+     CineLight times the restore itself from the credits marker and the playback position, re-armed on pause,
+     resume and seek. It sends either the credits' length as `transitionMs`, or the current playback position and
+     the film's length, and the service does the arithmetic (6.6). On `no-snapshot` it recalls its stop scene. It also reads scenes
      (with their room or zone and intended level), rooms, zones and the bridge's status. Covered by scene recall
      with `transitionMs`, `Prefer: wait` for its success or failure, `GET /v1/catalogue` for the rest, and the
      `bridge/home` state for the bridge's status. Its current client
@@ -1184,6 +1252,10 @@ override pins its key by id (3.1). Step 3 must implement this.
     - **O11** Companion is bound to `127.0.0.1` and reached by SSH tunnel or `tailscale serve`. An owner change on the
       box.
 
+    - **O20** CineLight's "before the film" snapshot is kept in hue-service memory, not as a scene on the bridge:
+      nothing shows in the Hue app, a restart loses it (CineLight falls back to its stop scene), and the restore is
+      one call per light (6.6).
+
     **Planner defaults the owner may override** (O12 to O19):
     - **O12** Joining an already-playing group: set each target room's volume (capped) before regrouping, then
       regroup, re-read, set the URI, play (5.4a).
@@ -1205,7 +1277,7 @@ override pins its key by id (3.1). Step 3 must implement this.
 ### API review of the client-needs additions (2026-12-05: six lenses and a refuter)
 
 Lenses: diff review, client contract, semantics and concurrency, ramps, security, evolvability. A refuter checked
-every finding. Decisions O1 to O19 are in §11, question 10.
+every finding. Decisions O1 to O19 are in §11, question 10; O20 (CineLight's snapshot) followed it.
 
 Accepted, in the sections named: identity and keys (3.1); one household per instance (3.1); tolerant reader
 (3.1); conventions, units and the body limit (3.1); the new problem types (3.1); the real status in a 202, `abandoned`,
