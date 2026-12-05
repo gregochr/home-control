@@ -21,9 +21,10 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
   multicast, and speakers must reach the event callback).
 - **The services own the devices.** Each holds the only connection to its devices: discovery, event subscriptions,
   reconnects, TLS checks. Callers never talk to a speaker or the bridge directly.
-- **Commands respond fast:** validate, enqueue, return 202. Device calls happen asynchronously, in order per resource,
-  with a Sonos household topology read/write lock and one FIFO rate limiter per Hue bridge. Unknown names return 404. A device already known to be offline returns 503, so callers
-  such as CineLight can give up at once.
+- **Commands respond fast:** validate, enqueue, return 202. Device calls happen asynchronously, in order per
+  resource, with a Sonos household topology read/write lock, a per-coordinator lock around each whole transport
+  sequence, and one FIFO rate limiter per Hue bridge. Unknown names return 404. A device already known to be
+  offline returns 503, so callers such as CineLight can give up at once.
 - **State out:** each service keeps an in-memory state store fed by device events, serves `GET /v1/state`, and
   streams changes as server-sent events on `GET /v1/events` (a full snapshot first, then changes, resumable).
 - **Companion** runs on the host as a systemd service, installed with the official companion-pi `install.sh`. It
@@ -56,8 +57,8 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
   a named scene, all-off.
 - `GET /v1/state`, `GET /v1/events`, `GET /v1/commands/{id}` and `/actuator/health` on both services;
   `/actuator/health` on the adapter.
-- Config via a mounted YAML file plus a compose secrets file for the Hue app key (room names, scene names, favourites, Companion URL, Hue
-  bridge IP, ID and key).
+- Config via a mounted YAML file (room names, scene names, favourites, Companion URL, Hue bridge IP and ID), plus
+  a compose secrets file for the Hue app key.
 - Structured (JSON) logging, and graceful handling when a speaker or the bridge is offline.
 - Tests: unit tests with the device clients mocked, Sonos XML parsing against saved responses, Pact consumer tests
   in deck-adapter verified by both services (REST and event messages), MockMvc tests for the command endpoints, and
