@@ -445,16 +445,28 @@ Discovery adds rooms, zones and scenes after start, so queues can't be fixed at 
 The queues are per resource, so Hue's all-off on `bridge/home` can't reach a lighting command queued on a room
 (PLAN §3.3).
 - `CommandQueues.supersedeQueued(ResourceId resource, CommandFamily family, CommandId into)` takes **that queue's
-  lock only**, removes every **queued** command of the family (never the running one), records `Superseded(into)`
-  for each, recomputes `desired`, and emits the `state` and `command` events. It returns the number removed. The
-  caller invokes it for one resource after another, so no two queue locks are ever held together and the lock order
-  of "Concurrency rules" holds.
-- Classes: `CommandQueues`, `ResourceQueue` (a method under the lock), `OutcomeStore` (the survivor `into` is a
-  command in another queue, so path compression and `await` must resolve it from the store, not the queue).
-- Tests: queued commands of the family are superseded and others kept; the running command is untouched; an empty
-  queue returns 0; an unknown resource is `IllegalArgumentException`, as in `enqueue`; `await` on a superseded
-  command resolves; the lock-order stress test gains calls to `supersedeQueued` across queues, under its
-  deadlock timeout.
+  lock only**, removes the **queued** commands of the family that were **accepted before `into`** (never the running
+  one, never one accepted after `into`), records `Superseded(into)` for each, recomputes `desired`, and emits the
+  `state` and `command` events. It returns the number removed. The caller invokes it for one resource after
+  another, so no two queue locks are ever held together and the lock order of "Concurrency rules" holds.
+- **Acceptance order.** A sweep runs after `into` is accepted, so without a cutoff it would also remove a room's
+  `on` accepted in between, and a command accepted after all-off must run normally (PLAN §3.3). `CommandQueues`
+  gives every accepted command a household-wide **acceptance sequence**, a `long` from one `AtomicLong`, taken
+  inside the accepting queue's lock in the same critical section that inserts the command (merged and cancelled
+  commands take one too). `QueuedCommand` carries it. `supersedeQueued` removes only commands whose sequence is
+  below `into`'s. It finds `into`'s sequence the way status lookups find a command: queued or running in its own
+  queue, else its `OutcomeStore` entry (which keeps the sequence) if it has already finished. An `into` found
+  nowhere is `IllegalArgumentException`. A command with a lower sequence is already in its queue when the sweep takes that
+  lock, because sequence and insertion happen under the same lock.
+- Classes: `CommandQueues`, `ResourceQueue` (a method under the lock), `QueuedCommand` (the sequence),
+  `OutcomeStore` (the survivor `into` is a command in another queue, so path compression and `await` must resolve
+  it from the store, not the queue).
+- Tests: queued commands of the family accepted before `into` are superseded and others kept; a command of the
+  family accepted **after** `into` and before the sweep reaches its queue is kept and runs (deterministic, with the
+  `ThreadFactory` seam holding the sweep); a concurrent test enqueues on rooms while sweeping and checks that
+  exactly the lower sequences are superseded; the running command is untouched; an empty queue returns 0; an
+  unknown resource or `into` is `IllegalArgumentException`, as in `enqueue`; `await` on a superseded command
+  resolves; the lock-order stress test gains calls to `supersedeQueued` across queues, under its deadlock timeout.
 
 ### Problem types and `Problem` extensions
 

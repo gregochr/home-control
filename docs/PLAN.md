@@ -221,7 +221,8 @@ not new conventions.
   **All-off supersedes across queues.** The queues are per group, so all-off on `bridge/home` can't reach a
   `lighting` command queued on a room, and the room would relight after it. So when all-off is accepted, hue-service
   calls the platform's `supersedeQueued(resource, family, intoCommandId)` for every room and zone, taking one
-  queue's lock at a time, never two. Each queued `lighting` command is recorded `superseded` into the all-off. When
+  queue's lock at a time, never two. Each `lighting` command queued and **accepted before** the all-off (by the
+  platform's household-wide acceptance sequence) is recorded `superseded` into the all-off. When
   all-off succeeds it calls `clearSettling` on those groups. Lighting commands queued **after** the all-off run
   normally.
 
@@ -1013,8 +1014,11 @@ override pins its key by id (3.1). Step 3 must implement this.
      - **Colour temperature** is linear in progress whatever the brightness curve: `mirek(p) = round(mirekFrom +
        p × (mirekTo − mirekFrom))` (liminal's dusk fade runs 222 to 500).
      - `logarithmic` (Sonos volume falling): `v(p) = from × e^(−4p)`; points are every whole level `from − 1` down
-       to 1 at `p = −ln(v / from) / 4`, then 0 at `p = 1`; the gap to a point is `round((p − pPrev) × durationMs)`,
-       at least 500 ms. `linear` falling volume: 2-point levels (`from − 2`, `from − 4`, … above 0, then 0), at
+       to 1 at `p = −ln(v / from) / 4`, keeping only levels with `p < 1`, then 0 at `p = 1`; the gap to a point is
+       `round((p − pPrev) × durationMs)`, at least 500 ms. Above `from` ≈ 54.6 the lowest levels fall past `p = 1`
+       (from 60, level 1 is at `p` ≈ 1.024), so they are dropped and the ramp steps from the last kept level straight
+       to 0 at the deadline; nothing is ever scheduled after it. Tests cover `from` 60 and 100, and the golden test
+       compares those cases with liminal's calculator (a difference goes to the owner). `linear` falling volume: 2-point levels (`from − 2`, `from − 4`, … above 0, then 0), at
        equal gaps of `durationMs / number of levels`.
      - `wake` (Sonos volume rising, liminal's alarm): `steps = min(to − from, minutes)`, the gap is
        `durationMs / steps`, and the value at step `i` (1 to `steps`) is `from + (range × i + steps / 2) / steps`
