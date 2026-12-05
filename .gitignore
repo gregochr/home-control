@@ -1,0 +1,18 @@
+# OS / IDE
+.DS_Store
+.idea/
+*.iml
+.vscode/
+
+# Build
+target/
+
+# Local config and secrets
+config.yaml
+.env
+.env.*
+!.env.example
+
+# Claude
+.claude/worktrees/
+.claude/settings.local.json

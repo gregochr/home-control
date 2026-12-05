@@ -1,0 +1,98 @@
+# Project: home control (smart home device services)
+
+## Goal
+The foundation of a long-lived smart home platform: one local service per kind of device, each with the same shape
+of REST and event API, so every home app talks to devices through these services instead of carrying its own
+client. Sonos and Philips Hue come first. Heating, a doorbell and other devices follow as new services built the
+same way, and Apple Home is a likely future client.
+
+The Stream Deck (through `deck-adapter`), CineLight (`~/IdeaProjects/plex-webhooks`) and liminal
+(`~/IdeaProjects/liminal`) are just the first clients. Design every API for any client, never for one of them.
+
+The deck is driven by Bitfocus Companion on a headless Ubuntu 24.04 box (likely `dockermacmini`, reachable over
+Tailscale SSH). Everything runs on that box, on the same LAN as the speakers and the bridge.
+
+The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep it in step with this file.
+
+## Architecture (decided 2026-12-05)
+- **Three Spring Boot apps in one Maven multi-module repo:** `sonos-service`, `hue-service` and `deck-adapter`,
+  plus the shared `platform-common` library module.
+  Java 25, Spring Boot 4.1. One `compose.yaml` runs all three with `network_mode: host` (Sonos discovery uses SSDP
+  multicast, and speakers must reach the event callback).
+- **The services own the devices.** Each holds the only connection to its devices: discovery, event subscriptions,
+  reconnects, TLS checks. Callers never talk to a speaker or the bridge directly.
+- **Commands respond fast:** validate, enqueue, return 202. Device calls happen asynchronously, in order per Sonos
+  group and per bridge. Unknown names return 404. A device already known to be offline returns 503, so callers
+  such as CineLight can give up at once.
+- **State out:** each service keeps an in-memory state store fed by device events, serves `GET /state`, and
+  streams changes as server-sent events on `GET /events` (a full snapshot first, then changes).
+- **Companion** runs on the host as a systemd service, installed with the official companion-pi `install.sh`. It
+  owns the USB Stream Deck and is configured through its web UI on :8000. Companion is NOT containerised.
+- **Button presses:** Companion's Generic HTTP module calls the two services directly.
+- **deck-adapter** follows both event streams and pushes changes into Companion custom variables with
+  `POST /api/custom-variable/<name>/value` (text/plain body). Variables must exist in Companion first (it returns
+  404 otherwise), so the exported Companion config defines them all. Button feedbacks key off those variables. No
+  polling from Companion.
+- **Hue:** the bridge's local CLIP v2 HTTPS API. Bridge IP, bridge ID and app key come from config; no discovery.
+  Verify the bridge certificate against Signify's root CA and the bridge ID. The client code starts from
+  `~/IdeaProjects/hue-java-client` and lives inside `hue-service`.
+- **Sonos:** the speakers' local UPnP/SOAP API, not the Sonos cloud API. Discover speakers by SSDP, with static IPs
+  in config as a fallback. Subscribe to UPnP events, received on a small JDK HTTP listener (Spring MVC does not
+  route the `NOTIFY` method). The client is written here, Spring-free, inside `sonos-service`.
+- **Every device service has the same shape**, provided by a shared `platform-common` module: versioned paths
+  under `/v1`, commands that return 202, `GET /state`, `GET /events`, `GET /health`, RFC 9457 problem JSON, an
+  OpenAPI document, JSON logging and per-device command queues. A new device type is a new module that reuses it.
+- **Services never call each other.** Anything that combines devices (a "movie mode", the deck, Apple Home) is a
+  client of the services, not part of them.
+- **Leave the old libraries alone:** `hue-java-client` (used by CineLight) and `sonos-java-client` (cloud API, used
+  by liminal) are not changed by this project.
+
+## Scope for v1
+- Sonos: play/pause, next/previous, volume up/down and set, group/ungroup, play a named favourite, play a stream
+  URL (for liminal later).
+- Hue: on/off/toggle a room, set brightness and colour temperature with a transition (for CineLight later), recall
+  a named scene, all-off.
+- `GET /health`, `GET /state` and `GET /events` on both services; `GET /health` on the adapter.
+- Config via a mounted YAML file plus env vars for secrets (room names, scene names, favourites, Companion URL, Hue
+  bridge IP, ID and key).
+- Structured (JSON) logging, and graceful handling when a speaker or the bridge is offline.
+- Tests: unit tests with the device clients mocked, Sonos XML parsing against saved responses, Pact consumer tests
+  in deck-adapter verified by both services (REST and event messages), MockMvc tests for the command endpoints, and
+  a WireMock contract test for the Companion variable push (Companion isn't ours, so no pact there).
+- `docs/API.md` describing both services' REST and event API for other callers.
+- A `companion/` folder for exported Companion config, with a README explaining import/export.
+- A `docs/SETUP.md` covering the Companion install, the udev check, `docker compose up`, and creating the Hue app
+  key.
+
+## Engineering standards (the goldenhour bar, from day one)
+Build it properly: the codebase starts clean, so every gate is a hard failure from the first commit, with no
+budgets or allowlists to pay down. `./mvnw verify` runs the same gates locally as CI. The detail is in
+`docs/PLAN.md` ("Engineering standards").
+- Checkstyle (goldenhour's style rules plus its metrics limits), SpotBugs with FindSecBugs, ArchUnit layering rules.
+- JaCoCo per class: 95% lines, 90% branches. Changed lines in a PR: 90%.
+- PIT mutation testing on every PR, with a threshold.
+- SonarCloud with its quality gate on new code. The GitHub repo is public (owner, 2026-12-05), as goldenhour is.
+- Pact for service APIs, OWASP Dependency-Check, CodeQL, Dependabot, and linting for workflows, Dockerfiles and
+  shell scripts.
+- Never lower a threshold or add a suppression to make a build pass without asking.
+
+## ⚠️ Opus plans, Sonnet implements (owner rule, 2026-12-05)
+An Opus (or Fable) session plans and reviews; it never edits source, tests, build files or workflows itself, not
+even a one-line fix. Docs-only edits such as plans and this file may be written by the planning session.
+1. **Plan**, then **review the plan adversarially** with subagents sized to the risk (one or two lenses for a
+   small fix; several lenses plus refuters for a cross-cutting change). Fold the findings into the plan.
+2. **Delegate the build to Sonnet:** the Agent tool with `model: "sonnet"` and `isolation: "worktree"` (never
+   `subagent_type: "fork"`, which ignores the model). The brief carries the plan, the files, the tests to write,
+   the gates to run (`./mvnw clean verify` and the linters) and the `changelog.d/` entry. Sonnet runs the gates
+   until green.
+3. **Review the diff** read-only and send any fixes back to Sonnet, then follow the PR workflow below.
+
+## How every change is made
+Follow `docs/DEVELOPMENT.md` ("How a change is made"): a feature branch, `./mvnw clean verify` green, a
+`changelog.d/` entry, a ready PR, then fix what CI and Codex find. Squash-merge only when CI is green and Codex has
+given 👍 on the exact head commit. Review rules for Codex and everyone else are in `AGENTS.md`; keep its
+"deliberate decisions" list current when a decision is taken.
+
+## Out of scope for v1
+Moving CineLight and liminal onto the services, an Apple Home bridge, heating and doorbell services, auth beyond
+the LAN/Tailscale boundary, a UI, and multi-deck support. Keep the design open to all of them.
