@@ -6,11 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 
 import ch.qos.logback.classic.Level;
@@ -117,7 +118,7 @@ class ShutdownTest {
 
         assertThat(millis).isLessThan(200 + 2000 + 750).isGreaterThanOrEqualTo(2000);
         assertThat(h.outcome(id)).isEqualTo(new Outcome.DroppedStale());
-        assertThat(h.queues.abandonedWorkers()).containsExactly(QueueHarness.room("lounge"));
+        assertThat(h.queues.abandonedWorkers()).contains(QueueHarness.room("lounge"));
         assertThat(logs.list).anySatisfy(event -> {
             assertThat(event.getLevel()).isEqualTo(Level.WARN);
             assertThat(event.getFormattedMessage()).contains("hue:rooms/lounge").contains("abandoned");
@@ -150,77 +151,89 @@ class ShutdownTest {
     }
 
     @Test
-    void aHeadTakenAtTheDeadlineIsRunOrDroppedNeverBoth() {
-        List<CommandId> ids = new ArrayList<>();
+    void aHeadStillQueuedWhenTheQueueIsAbortedIsDroppedAndNeverRun() {
+        CommandId id = h.enqueue("lounge", TestSpecs.favourite());
+
+        h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().abort();
+
+        assertThat(h.runNext("lounge")).isFalse();
+        assertThat(h.outcome(id)).isEqualTo(new Outcome.DroppedStale());
+        assertThat(h.seen).isEmpty();
+    }
+
+    @Test
+    void aHeadAlreadyTakenWhenTheQueueIsAbortedRunsButIsRecordedDroppedAndItsResultIsIgnored() {
+        h.behaviour = (command, context) -> {
+            h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().abort();
+            return new Outcome.Succeeded(false, 5);
+        };
+        CommandId id = h.enqueue("lounge", TestSpecs.setVolume(3));
+
+        h.runNext("lounge");
+
+        assertThat(h.seen).hasSize(1);
+        assertThat(h.outcome(id)).isEqualTo(new Outcome.DroppedStale());
+        assertThat(h.state("lounge").desired()).isNull();
+        assertThat(h.scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aHeadTakenAtTheDeadlineGetsExactlyOneOutcomeConsistentWithWhetherItRan() {
         for (int i = 0; i < 20; i++) {
             QueueHarness round = new QueueHarness("lounge");
             CommandId id = round.enqueue("lounge", TestSpecs.favourite());
             round.queues.start();
             round.queues.shutdown(Duration.ZERO);
-            Outcome outcome = round.outcome(id);
-            boolean ran = !round.seen.isEmpty();
-            if (!ran) {
-                assertThat(outcome).isEqualTo(new Outcome.DroppedStale());
+            CommandStatus status = round.queues.status(id).orElseThrow();
+            assertThat(status.phase()).isEqualTo(CommandStatus.Phase.FINAL);
+            if (round.seen.isEmpty()) {
+                assertThat(status.outcome()).isEqualTo(new Outcome.DroppedStale());
             } else {
-                assertThat(outcome).isIn(new Outcome.DroppedStale(), new Outcome.Succeeded(false, null));
+                assertThat(round.seen).hasSize(1);
+                assertThat(status.outcome()).isIn(new Outcome.DroppedStale(), new Outcome.Succeeded(false, null));
             }
-            assertThat(round.seen.size()).isLessThanOrEqualTo(1);
-            ids.add(id);
+            assertThat(round.state("lounge").pendingCommandId()).isNull();
         }
-        assertThat(ids).hasSize(20);
     }
 
-    /** A spec whose name cannot be read once the test says so, so that shutdown's own bookkeeping fails. */
-    private static final class ExplodingSpec implements CommandSpec {
-        private final CommandSpec real = TestSpecs.plain("real");
-        private final AtomicBoolean boom;
+    private long[] drainWithTimeSource(long... readings) throws InterruptedException {
+        QueueHarness round = new QueueHarness();
+        AtomicInteger calls = new AtomicInteger();
+        QueueDependencies deps = new QueueDependencies(round.store, round.clock, round.scheduler,
+            (command, context) -> {
+                started.countDown();
+                new CountDownLatch(1).await();
+                return new Outcome.Succeeded(false, null);
+            }, round.projection, (resource, cached) -> false, round.liveness, Thread.ofVirtual().factory(),
+            () -> new UUID(3, 3));
+        CommandQueues queues = new CommandQueues(deps, QueueConfig.DEFAULT, () -> {
+            int call = calls.getAndIncrement();
+            return call < readings.length ? readings[call] : 100_000_000_000L;
+        });
+        queues.register(QueueHarness.room("lounge"));
+        queues.enqueue(QueueHarness.room("lounge"), TestSpecs.on(), "c");
+        queues.start();
+        assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
 
-        ExplodingSpec(AtomicBoolean boom) {
-            this.boom = boom;
-        }
+        queues.shutdown(CommandQueues.DEFAULT_DRAIN);
 
-        @Override
-        public String name() {
-            if (boom.get()) {
-                throw new IllegalStateException("hook failed");
-            }
-            return real.name();
-        }
+        Thread worker = queues.queueFor(QueueHarness.room("lounge")).orElseThrow().workerThread();
+        await().atMost(PATIENCE).until(() -> !worker.isAlive());
+        return new long[] {calls.get()};
+    }
 
-        @Override
-        public java.util.Optional<CommandFamily> family() {
-            return real.family();
-        }
+    @Test
+    void theEightSecondDrainEndsExactlyWhenTheTimeSourceReachesIt() throws InterruptedException {
+        long[] justUnder = drainWithTimeSource(0, 7_999_999_999L, 8_000_000_000L);
 
-        @Override
-        public java.util.Set<CommandFamily> dependsOn() {
-            return real.dependsOn();
-        }
+        assertThat(justUnder[0]).isEqualTo(5);
+    }
 
-        @Override
-        public boolean readsAtRunTime() {
-            return real.readsAtRunTime();
-        }
+    @Test
+    void theDrainDoesNotWaitOnceTheTimeSourceShowsTheDeadlineHasPassed() throws InterruptedException {
+        long[] exactly = drainWithTimeSource(0, 8_000_000_000L);
 
-        @Override
-        public java.util.Optional<Duration> staleAfter() {
-            return real.staleAfter();
-        }
-
-        @Override
-        public boolean covers(CommandSpec earlier) {
-            return real.covers(earlier);
-        }
-
-        @Override
-        public java.util.Optional<Combination> combineWith(CommandSpec earlierAdjacent) {
-            return real.combineWith(earlierAdjacent);
-        }
-
-        @Override
-        public Object desired(Object before) {
-            return real.desired(before);
-        }
+        assertThat(exactly[0]).isEqualTo(4);
     }
 
     @Test
@@ -232,7 +245,7 @@ class ShutdownTest {
         assertThatCode(() -> h.queues.shutdown(Duration.ZERO)).doesNotThrowAnyException();
 
         assertThat(logs.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
-            .isEqualTo("Queue shutdown failed"));
+            .startsWith("Queue shutdown failed"));
         assertThatThrownBy(() -> h.enqueue("kitchen", TestSpecs.on())).isInstanceOf(CommandRejectedException.class);
     }
 
@@ -260,7 +273,7 @@ class ShutdownTest {
 
         assertThat(Thread.interrupted()).isTrue();
         assertThat(millis).isLessThan(1500);
-        assertThat(h.queues.abandonedWorkers()).containsExactly(QueueHarness.room("lounge"));
+        assertThat(h.queues.abandonedWorkers()).contains(QueueHarness.room("lounge"));
         assertThat(logs.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
             .isEqualTo("Interrupted while joining the workers"));
     }

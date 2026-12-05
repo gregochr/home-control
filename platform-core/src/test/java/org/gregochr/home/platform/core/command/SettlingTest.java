@@ -265,4 +265,59 @@ class SettlingTest {
         assertThat(h.store.seq()).isEqualTo(seq);
         assertThat(h.ids.get()).isEqualTo(17);
     }
+
+    @Test
+    void aSuccessWithNoTargetReplacesAnEarlierSettlingValueWithNothing() {
+        h.enqueue("lounge", TestSpecs.off());
+        h.runNext("lounge");
+        assertThat(h.desired("lounge", "lighting")).isEqualTo("off");
+        FakeCommandSpec unknownTarget = FakeCommandSpec.named("unknown").family(TestSpecs.LIGHTING)
+            .desired(before -> null).build();
+        h.enqueue("lounge", unknownTarget);
+
+        h.runNext("lounge");
+
+        assertThat(h.state("lounge").desired()).isNull();
+        assertThat(h.scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aMatchingEventBeforeTheOutcomeMeansThereIsNothingLeftToSettle() {
+        h.behaviour = (command, context) -> {
+            h.report("lounge", Map.of("lighting", "on"));
+            return ok();
+        };
+        h.enqueue("lounge", TestSpecs.on());
+
+        h.runNext("lounge");
+
+        assertThat(h.state("lounge").desired()).isNull();
+        assertThat(h.scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aMatchingEventBeforeTheOutcomeAlsoEndsAnEarlierSettlingValueOfTheFamily() {
+        h.enqueue("lounge", TestSpecs.off());
+        h.runNext("lounge");
+        h.behaviour = (command, context) -> {
+            h.report("lounge", Map.of("lighting", "on"));
+            return ok();
+        };
+        h.enqueue("lounge", TestSpecs.on());
+
+        h.runNext("lounge");
+
+        assertThat(h.state("lounge").desired()).isNull();
+    }
+
+    @Test
+    void aReportThatLacksTheFamilyNeverSettlesIt() {
+        h.projection.settledBy((settling, reported) -> true);
+        h.enqueue("lounge", TestSpecs.on());
+        h.runNext("lounge");
+
+        h.report("lounge", Map.of("other", "x"));
+
+        assertThat(h.desired("lounge", "lighting")).isEqualTo("on");
+    }
 }

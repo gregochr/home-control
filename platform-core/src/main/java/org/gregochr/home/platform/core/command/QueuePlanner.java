@@ -8,7 +8,9 @@ import java.util.Optional;
  * Decides what happens to a resource's queue when a command arrives. It is pure: it changes nothing and records
  * nothing, so the queue commits a plan, or a 429, with nothing to undo (docs/STEP-2.md "The enqueue planner").
  *
- * <p>The planner runs under the queue lock and calls only the spec's pure hooks.
+ * <p>The planner runs under the queue lock and calls only the spec's pure hooks. A merged spec must keep the
+ * invariants of {@link CommandInvariants}; if it does not, planning fails with {@link IllegalStateException} before
+ * anything has changed.
  */
 final class QueuePlanner {
 
@@ -39,6 +41,7 @@ final class QueuePlanner {
                 settled.add(new Settled(incoming, new Outcome.Succeeded(true, null)));
                 return new PlanResult.Plan(list, settled);
             }
+            CommandInvariants.check(merged.spec());
             settled.add(new Settled(last, new Outcome.Merged(incoming.id())));
             arriving = new QueuedCommand(merged.spec(), incoming.id(), incoming.resource(), last.enqueuedAt(),
                 incoming.clientId());

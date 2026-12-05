@@ -318,14 +318,17 @@ class OutcomeStoreTest {
     }
 
     @Test
-    void aSurvivorThatHasExpiredLeavesTheWaiterWithTheMergedStatusAtTheDeadline() {
+    void aSurvivorThatHasExpiredLeavesTheWaiterWithANonFinalStatusAtTheDeadline() {
         record(1, new Outcome.Merged(id(2)));
         CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
         assertThat(future).isNotDone();
 
         scheduler.advance(WAIT);
 
-        assertThat(future.join().outcome()).isEqualTo(new Outcome.Merged(id(2)));
+        CommandStatus status = future.join();
+        assertThat(status.commandId()).isEqualTo(id(1));
+        assertThat(status.phase()).isEqualTo(CommandStatus.Phase.QUEUED);
+        assertThat(status.outcome()).isNull();
     }
 
     @Test
@@ -356,5 +359,49 @@ class OutcomeStoreTest {
         store.wake();
 
         assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aWakeUpThatArrivesWhileTheFirstCheckIsInProgressIsNotLost() {
+        boolean[] first = {true};
+        lookup = id -> {
+            if (first[0]) {
+                first[0] = false;
+                record(1, new Outcome.Succeeded(false, null));
+                store.wake();
+                return Optional.of(new CommandStatus(id(1), "cmd1", CommandStatus.Phase.QUEUED, null));
+            }
+            return Optional.empty();
+        };
+
+        CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
+
+        assertThat(future).isCompleted();
+        assertThat(future.join().outcome()).isEqualTo(new Outcome.Succeeded(false, null));
+    }
+
+    @Test
+    void aWaiterWhoseFutureIsAlreadyDoneIsDroppedAtTheNextWake() {
+        queued(1);
+        CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
+        assertThat(scheduler.pendingTasks()).isEqualTo(1);
+        future.cancel(true);
+
+        store.wake();
+
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aWaiterIsCompletedByWakeAloneWhenTheOutcomeIsRecordedLater() {
+        queued(1);
+        CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
+        live.remove(id(1));
+        record(1, new Outcome.DroppedStale());
+        assertThat(future).isNotDone();
+
+        store.wake();
+
+        assertThat(future).isCompleted();
     }
 }

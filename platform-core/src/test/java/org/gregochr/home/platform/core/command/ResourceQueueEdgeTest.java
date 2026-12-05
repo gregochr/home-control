@@ -47,6 +47,8 @@ class ResourceQueueEdgeTest {
     @Test
     void anIdleWorkerThatIsInterruptedWithoutShutdownKeepsServing() {
         h.queues.start();
+        Thread worker = queue().workerThread();
+        await().atMost(PATIENCE).until(() -> worker.getState() == Thread.State.WAITING);
         queue().interruptWorker();
 
         CommandId id = h.enqueue("lounge", TestSpecs.on());

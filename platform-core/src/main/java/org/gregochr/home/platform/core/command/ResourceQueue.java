@@ -3,13 +3,11 @@ package org.gregochr.home.platform.core.command;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.gregochr.home.platform.core.ResourceId;
-import org.gregochr.home.platform.core.state.ResourceState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -52,24 +50,37 @@ final class ResourceQueue {
         return id;
     }
 
-    /** Plans and commits a command; throws a rejection for a full or closed queue, with nothing recorded. */
+    /**
+     * Plans and commits a command. Everything that can fail (the planner, the spec hooks, the invariants of a
+     * merged spec, the outcome events) runs before anything is changed, so a rejection or a failing hook leaves
+     * the queue exactly as it was.
+     */
     void enqueue(QueuedCommand command) {
         lock.lock();
         try {
             if (closed) {
                 throw Problems.shuttingDown();
             }
-            if (!(QueuePlanner.plan(queued, command) instanceof PlanResult.Plan plan)) {
-                throw Problems.queueFull(id);
-            }
+            PlanResult.Plan plan = planned(command);
             queued = new ArrayList<>(plan.queue());
             plan.settled().forEach(this::settle);
             publish(reported());
             work.signal();
+            signalIdle();
         } finally {
             lock.unlock();
+            outcomes.wake();
         }
-        outcomes.wake();
+    }
+
+    private PlanResult.Plan planned(QueuedCommand command) {
+        if (!(QueuePlanner.plan(queued, command) instanceof PlanResult.Plan plan)) {
+            throw Problems.queueFull(id);
+        }
+        for (Settled settled : plan.settled()) {
+            settled.outcome().event(settled.command().id(), settled.command().spec().name());
+        }
+        return plan;
     }
 
     /**
@@ -88,7 +99,12 @@ final class ResourceQueue {
         }
         ExecutionContext context = new ExecutionContext(started.before(), started.target(), id,
             deps.clock(), started.startedAt().plus(config.maxRun()));
-        finish(started, GuardedExecution.run(deps.executor(), started.command(), context));
+        Outcome.Executed result = GuardedExecution.run(deps.executor(), started.command(), context);
+        if (!closed) {
+            // An executor that left its interrupt flag set must not fail the next command; only shutdown interrupts.
+            Thread.interrupted();
+        }
+        finish(started, result);
         return true;
     }
 
@@ -117,8 +133,8 @@ final class ResourceQueue {
     /** Stops taking heads and drops everything queued or running; the running command's late result is ignored. */
     void abort() {
         lock.lock();
+        closed = true;
         try {
-            closed = true;
             queued.forEach(this::dropped);
             queued = new ArrayList<>();
             if (running != null) {
@@ -126,12 +142,12 @@ final class ResourceQueue {
                 running = null;
             }
             publish(reported());
+        } finally {
             work.signalAll();
             idle.signalAll();
-        } finally {
             lock.unlock();
+            outcomes.wake();
         }
-        outcomes.wake();
     }
 
     /** Waits for the queue to be empty with nothing running. */
@@ -239,20 +255,30 @@ final class ResourceQueue {
                 return Taken.NONE;
             }
             QueuedCommand head = queued.removeFirst();
-            Instant now = deps.clock().instant();
             Object reported = reported();
-            Taken take = Taken.DROPPED;
-            if (head.staleAt(now)) {
-                settle(head, new Outcome.DroppedStale());
-            } else {
-                running = RunningCommand.freeze(head, now, reported, tracker);
-                take = new Taken(true, running);
-            }
+            Taken taken = begin(head, deps.clock().instant(), reported);
             publish(reported);
             signalIdle();
-            return take;
+            return taken;
         } finally {
             lock.unlock();
+        }
+    }
+
+    /** Starts the head, or ends it: a hook that throws fails that one command and never loses it. */
+    private Taken begin(QueuedCommand head, Instant now, Object reported) {
+        try {
+            if (head.staleAt(now)) {
+                settle(head, new Outcome.DroppedStale());
+                return Taken.DROPPED;
+            }
+            running = RunningCommand.freeze(head, now, reported, tracker);
+            return new Taken(true, running);
+        } catch (RuntimeException e) {
+            LOG.error("Command {} could not be started", head.id(), e);
+            running = null;
+            settle(head, new Outcome.Failed(Problems.internal()));
+            return Taken.DROPPED;
         }
     }
 
@@ -265,16 +291,28 @@ final class ResourceQueue {
                 return;
             }
             running = null;
-            if (result instanceof Outcome.Succeeded succeeded) {
-                tracker.succeeded(finished, succeeded);
+            try {
+                settle(finished.command(), result);
+                settleResult(finished, result);
+            } finally {
+                publish(reported());
+                signalIdle();
             }
-            settle(finished.command(), result);
-            publish(reported());
-            signalIdle();
         } finally {
             lock.unlock();
         }
         outcomes.wake();
+    }
+
+    /** The outcome is already recorded: a failure to settle (a hook, the scheduler) is logged and settling skipped. */
+    private void settleResult(RunningCommand finished, Outcome.Executed result) {
+        if (result instanceof Outcome.Succeeded succeeded) {
+            try {
+                tracker.succeeded(finished, succeeded, reported());
+            } catch (RuntimeException e) {
+                LOG.error("Settling failed for command {}; its outcome is recorded", finished.command().id(), e);
+            }
+        }
     }
 
     private void settleExpired(CommandFamily family, DesiredTracker.Entry entry) {
@@ -306,10 +344,10 @@ final class ResourceQueue {
         return deps.store().get(id).reported();
     }
 
+    /** Stores the report with the recomputed desired (a failing hook is logged and desired left out). */
     private void publish(Object reported) {
-        Map<String, Object> desired = tracker.fold(reported, running, queued);
-        String pending = pendingCommandId();
-        deps.store().update(id, state -> new ResourceState(reported, desired, pending));
+        var next = tracker.state(reported, pendingCommandId(), running, queued);
+        deps.store().update(id, state -> next);
     }
 
     private String pendingCommandId() {

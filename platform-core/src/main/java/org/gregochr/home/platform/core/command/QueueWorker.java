@@ -1,9 +1,17 @@
 package org.gregochr.home.platform.core.command;
 
+import java.util.concurrent.locks.LockSupport;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 /**
  * The worker loop of one resource queue: run the next command, or wait for one, until the queue is closed.
  */
 final class QueueWorker implements Runnable {
+
+    private static final Logger LOG = LoggerFactory.getLogger(QueueWorker.class);
+    private static final long BACKOFF_NANOS = 50_000_000L;
 
     private final ResourceQueue queue;
 
@@ -14,8 +22,13 @@ final class QueueWorker implements Runnable {
     @Override
     public void run() {
         while (!queue.isClosed()) {
-            if (!queue.runNext()) {
-                waitForWork();
+            try {
+                if (!queue.runNext()) {
+                    waitForWork();
+                }
+            } catch (RuntimeException | Error e) {
+                LOG.error("The worker for {} hit an unexpected failure and carries on", queue.id().identity(), e);
+                LockSupport.parkNanos(BACKOFF_NANOS);
             }
         }
     }

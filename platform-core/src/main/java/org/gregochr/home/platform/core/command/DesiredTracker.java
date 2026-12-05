@@ -5,13 +5,17 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
 
+import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * A resource's settling values, and the fold that turns them, the running command and the queued commands into
@@ -31,6 +35,8 @@ final class DesiredTracker {
             this.value = value;
         }
     }
+
+    private static final Logger LOG = LoggerFactory.getLogger(DesiredTracker.class);
 
     private final FamilyProjection projection;
     private final Scheduler scheduler;
@@ -61,16 +67,31 @@ final class DesiredTracker {
         return entry != null ? entry.value : projection.reported(reported, family);
     }
 
-    /** Records what a succeeded command leaves behind: dependents' settling clears, its own family settles. */
-    void succeeded(RunningCommand running, Outcome.Succeeded result) {
+    /**
+     * Records what a succeeded command leaves behind: dependents' settling clears, and its own family's settling
+     * value is replaced by the applied value or the frozen target, or cleared if there is none, or if a report that
+     * arrived while the command ran already shows it.
+     */
+    void succeeded(RunningCommand running, Outcome.Succeeded result, Object reported) {
         running.command().spec().dependsOn().forEach(this::clear);
         Optional<CommandFamily> family = running.family();
         if (family.isPresent()) {
             Object value = result.applied() != null ? result.applied() : running.target();
-            if (value != null) {
+            clear(family.get());
+            if (value != null && !reportedWhileRunning(running, family.get(), value, reported)) {
                 set(family.get(), value);
             }
         }
+    }
+
+    private boolean reportedWhileRunning(RunningCommand running, CommandFamily family, Object value,
+            Object reported) {
+        return !Objects.equals(running.reported(), reported) && matches(family, value, reported);
+    }
+
+    private boolean matches(CommandFamily family, Object value, Object reported) {
+        Object current = projection.reported(reported, family);
+        return current != null && projection.settledBy(family, value, current);
     }
 
     /** Drops a family's settling value if it is still the one whose time is up; returns whether it was. */
@@ -83,7 +104,7 @@ final class DesiredTracker {
         settling.entrySet().removeIf(mapping -> {
             CommandFamily family = mapping.getKey();
             Entry entry = mapping.getValue();
-            boolean settled = projection.settledBy(family, entry.value, projection.reported(reported, family));
+            boolean settled = matches(family, entry.value, reported);
             if (settled) {
                 entry.timer.cancel();
             }
@@ -117,6 +138,16 @@ final class DesiredTracker {
             }
         }
         return desired;
+    }
+
+    /** The resource's new state: the report, the folded desired and the pending command. */
+    ResourceState state(Object reported, String pending, RunningCommand running, List<QueuedCommand> queued) {
+        try {
+            return new ResourceState(reported, fold(reported, running, queued), pending);
+        } catch (RuntimeException e) {
+            LOG.error("Could not recompute desired, so it is left out", e);
+            return new ResourceState(reported, null, pending);
+        }
     }
 
     private Object foldFamily(CommandFamily family, Object reported, RunningCommand running,

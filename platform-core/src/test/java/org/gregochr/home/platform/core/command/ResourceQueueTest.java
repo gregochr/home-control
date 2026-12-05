@@ -7,6 +7,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.problem.ProblemType;
@@ -80,18 +82,47 @@ class ResourceQueueTest {
     }
 
     @Test
-    void theFrozenBeforeIsNotChangedByAnEventWhileTheCommandRuns() {
-        h.report("lounge", Map.of("lighting", "off"));
+    void theFrozenBeforeIsNotChangedByAnEventWhileTheCommandRuns() throws InterruptedException {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch proceed = new CountDownLatch(1);
+        AtomicReference<Object> readAfterTheEvent = new AtomicReference<>();
         h.behaviour = (command, context) -> {
-            h.report("lounge", Map.of("lighting", "on"));
+            started.countDown();
+            proceed.await();
+            readAfterTheEvent.set(context.before());
             return ok();
         };
-        h.enqueue("lounge", TestSpecs.toggle());
+        h.report("lounge", Map.of("lighting", "off"));
+        h.queues.start();
+        CommandId id = h.enqueue("lounge", TestSpecs.toggle());
+        assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
 
-        h.runNext("lounge");
+        h.report("lounge", Map.of("lighting", "on"));
+        assertThat(h.state("lounge").reported()).isEqualTo(Map.of("lighting", "on"));
+        proceed.countDown();
 
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(h.queues.status(id).orElseThrow().phase())
+            .isEqualTo(CommandStatus.Phase.FINAL));
+        assertThat(readAfterTheEvent.get()).isEqualTo("off");
         assertThat(h.seen.getFirst().before()).isEqualTo("off");
         assertThat(h.seen.getFirst().target()).isEqualTo("on");
+        h.queues.shutdown(Duration.ofSeconds(1));
+    }
+
+    @Test
+    void aGroupToggleQueuedAfterAGroupReadsTheGroupsTargetAndBothRun() {
+        h.report("lounge", Map.of("grouping", "alone"));
+        CommandId group = h.enqueue("lounge", TestSpecs.group());
+        CommandId toggle = h.enqueue("lounge", TestSpecs.groupToggle());
+
+        h.runNext("lounge");
+        h.runNext("lounge");
+
+        assertThat(h.seen).extracting(QueueHarness.Seen::command).containsExactly("group", "group-toggle");
+        assertThat(h.seen.get(1).before()).isEqualTo("grouped");
+        assertThat(h.seen.get(1).target()).isEqualTo("alone");
+        assertThat(h.outcome(group)).isEqualTo(new Outcome.Succeeded(false, null));
+        assertThat(h.outcome(toggle)).isEqualTo(new Outcome.Succeeded(false, null));
     }
 
     @Test

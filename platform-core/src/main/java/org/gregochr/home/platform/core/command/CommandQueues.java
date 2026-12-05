@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
@@ -29,12 +31,14 @@ public final class CommandQueues {
     public static final Duration JOIN_BUDGET = Duration.ofSeconds(2);
 
     private static final Logger LOG = LoggerFactory.getLogger(CommandQueues.class);
+    private static final long DRAIN_SLICE_NANOS = 50_000_000L;
     private static final String UNKNOWN_CLIENT = "unknown";
 
     private final QueueDependencies deps;
     private final QueueConfig config;
     private final Map<ResourceId, ResourceQueue> queues = new LinkedHashMap<>();
     private final OutcomeStore outcomes;
+    private final LongSupplier nanoTime;
     private volatile boolean accepting = true;
     private volatile boolean started;
     private final List<ResourceId> abandoned = new ArrayList<>();
@@ -55,6 +59,12 @@ public final class CommandQueues {
      * @param config the timings
      */
     public CommandQueues(QueueDependencies deps, QueueConfig config) {
+        this(deps, config, System::nanoTime);
+    }
+
+    /** Tests control the drain and join deadlines through the time source. */
+    CommandQueues(QueueDependencies deps, QueueConfig config, LongSupplier nanoTime) {
+        this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
         this.deps = Objects.requireNonNull(deps, "deps");
         this.config = Objects.requireNonNull(config, "config");
         this.outcomes = new OutcomeStore(deps.clock(), deps.scheduler(), this::live);
@@ -178,20 +188,31 @@ public final class CommandQueues {
     public void shutdown(Duration drain) {
         try {
             accepting = false;
-            drain(System.nanoTime() + drain.toNanos());
+            drain(nanoTime.getAsLong() + drain.toNanos());
             List<ResourceQueue> all = allQueues();
-            all.forEach(ResourceQueue::abort);
-            all.forEach(ResourceQueue::interruptWorker);
-            join(all, System.nanoTime() + JOIN_BUDGET.toNanos());
+            eachQueue(all, ResourceQueue::abort, "abort");
+            eachQueue(all, ResourceQueue::interruptWorker, "interrupt the worker of");
+            join(all, nanoTime.getAsLong() + JOIN_BUDGET.toNanos());
         } catch (RuntimeException e) {
             LOG.error("Queue shutdown failed", e);
+        }
+    }
+
+    /** One queue failing must not stop the others from being shut down. */
+    private static void eachQueue(List<ResourceQueue> all, Consumer<ResourceQueue> action, String what) {
+        for (ResourceQueue queue : all) {
+            try {
+                action.accept(queue);
+            } catch (RuntimeException e) {
+                LOG.error("Queue shutdown failed: could not {} {}", what, queue.id().identity(), e);
+            }
         }
     }
 
     private void drain(long deadline) {
         try {
             for (ResourceQueue queue : allQueues()) {
-                if (!queue.awaitIdle(deadline - System.nanoTime())) {
+                if (!drained(queue, deadline)) {
                     return;
                 }
             }
@@ -201,11 +222,24 @@ public final class CommandQueues {
         }
     }
 
+    /** Waits in short slices, so the deadline is re-read from the time source each time. */
+    private boolean drained(ResourceQueue queue, long deadline) throws InterruptedException {
+        while (true) {
+            long remaining = deadline - nanoTime.getAsLong();
+            if (remaining <= 0) {
+                return false;
+            }
+            if (queue.awaitIdle(Math.min(remaining, DRAIN_SLICE_NANOS))) {
+                return true;
+            }
+        }
+    }
+
     private void join(List<ResourceQueue> all, long deadline) {
         try {
             for (ResourceQueue queue : all) {
                 Thread worker = queue.workerThread();
-                long remaining = deadline - System.nanoTime();
+                long remaining = deadline - nanoTime.getAsLong();
                 if (worker != null && remaining > 0) {
                     worker.join(Duration.ofNanos(remaining));
                 }

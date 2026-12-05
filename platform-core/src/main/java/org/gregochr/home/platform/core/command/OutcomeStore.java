@@ -45,7 +45,15 @@ public final class OutcomeStore {
 
     private record Followed(CommandStatus first, CommandStatus last) {
 
+        /**
+         * The status a waiter reports: the survivor's, under the original's ID. If the chain ends at a merged or
+         * superseded command (its survivor has expired), the waiter sees the original as still queued: such
+         * outcomes never reach a wait response.
+         */
         CommandStatus asSeenBy(CommandId original) {
+            if (last.phase() == CommandStatus.Phase.FINAL && !last.terminal()) {
+                return new CommandStatus(original, first.command(), CommandStatus.Phase.QUEUED, null);
+            }
             return new CommandStatus(original, first.command(), last.phase(), last.outcome());
         }
     }
@@ -60,6 +68,10 @@ public final class OutcomeStore {
         }
 
         void evaluate() {
+            if (future.isDone()) {
+                finish(() -> { });
+                return;
+            }
             Optional<Followed> followed = follow(original);
             if (followed.isEmpty()) {
                 finish(() -> future.completeExceptionally(Problems.unknownCommand()));
@@ -158,8 +170,8 @@ public final class OutcomeStore {
      */
     public CompletableFuture<CommandStatus> await(CommandId id, Duration wait) {
         Waiter waiter = new Waiter(id);
-        waiter.deadline = scheduler.schedule(waiter::expire, wait);
         waiters.add(waiter);
+        waiter.deadline = scheduler.schedule(waiter::expire, wait);
         waiter.evaluate();
         return waiter.future;
     }
