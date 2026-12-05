@@ -7,6 +7,8 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -26,17 +28,22 @@ class LockOrderStressTest {
     private static final int ROUNDS = 3000;
 
     private final QueueHarness h = new QueueHarness("lounge", "kitchen", "home");
+    private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
 
-    /** The all-off stand-in holds its own latch, so it stays live (running or queued) until its sweeps are done. */
-    private static FakeCommandSpec allOff(CountDownLatch sweepsDone) {
-        return FakeCommandSpec.named("all-off").payload(sweepsDone).build();
+    /** The all-off stand-in: it says when it is running, then stays running until the test releases it. */
+    private record AllOff(CountDownLatch started, CountDownLatch release) {
+    }
+
+    private static FakeCommandSpec allOff(AllOff allOff) {
+        return FakeCommandSpec.named("all-off").payload(allOff).build();
     }
 
     @Test
     void enqueueReportAndSettleTimeoutsTogetherNeitherDeadlockNorLoseCommands() {
         h.behaviour = (command, context) -> {
-            if (command.spec() instanceof FakeCommandSpec spec && spec.payload() instanceof CountDownLatch latch) {
-                latch.await();
+            if (command.spec() instanceof FakeCommandSpec spec && spec.payload() instanceof AllOff allOff) {
+                allOff.started().countDown();
+                allOff.release().await();
             }
             return new Outcome.Succeeded(false, null);
         };
@@ -52,22 +59,21 @@ class LockOrderStressTest {
                     assertThat(full.problem().status()).isEqualTo(429);
                 }
             }
-        });
+        }, threads);
         CompletableFuture<Void> reporter = CompletableFuture.runAsync(() -> {
             for (int i = 0; i < ROUNDS; i++) {
                 h.report("lounge", Map.of("lighting", i % 2 == 0 ? "on" : "off"));
             }
-        });
+        }, threads);
         CompletableFuture<Void> timeouts = CompletableFuture.runAsync(() -> {
             for (int i = 0; i < ROUNDS; i++) {
                 h.scheduler.advance(Duration.ofSeconds(1));
                 h.queues.clearSettling(QueueHarness.room("lounge"));
             }
-        });
+        }, threads);
 
         AtomicInteger sweeps = new AtomicInteger();
-        AtomicInteger rejected = new AtomicInteger();
-        CompletableFuture<Void> sweeper = CompletableFuture.runAsync(() -> sweepAcrossQueues(sweeps, rejected));
+        CompletableFuture<Void> sweeper = CompletableFuture.runAsync(() -> sweepAcrossQueues(sweeps), threads);
 
         CompletableFuture.allOf(enqueuer, reporter, timeouts, sweeper).orTimeout(LIMIT.toSeconds(),
             TimeUnit.SECONDS).join();
@@ -78,32 +84,48 @@ class LockOrderStressTest {
             assertThat(h.state("kitchen").pendingCommandId()).isNull();
             assertThat(h.queues.status(last.get()).orElseThrow().phase()).isEqualTo(CommandStatus.Phase.FINAL);
         });
-        assertThat(sweeps.get() + rejected.get()).isEqualTo(ROUNDS / 3);
-        assertThat(sweeps.get()).isPositive();
+        assertThat(sweeps.get()).isEqualTo(ROUNDS / 3);
         assertThat(h.scheduler.failures()).isEmpty();
+        threads.shutdown();
         h.queues.shutdown(Duration.ofSeconds(2));
     }
 
     /**
-     * Sweeps two rooms on behalf of a command on a third queue that stays queued or running until its sweeps are
-     * done, as all-off does (so the harness clock racing past the outcome store's TTL cannot expire it), while the
-     * rooms are being enqueued to, reported to and run: one queue lock at a time, so no lock order to get wrong.
+     * Sweeps two rooms on behalf of a command on a third queue, one round at a time: the stand-in is enqueued, the
+     * sweeper waits until it is running (as the real all-off sweeps from inside its executor, so it is live and the
+     * harness clock racing past the outcome store's TTL cannot expire it), sweeps both rooms, releases it and waits
+     * for it to finish. At most one is in flight, so {@code home}'s queue never fills and every round sweeps. The
+     * rooms are enqueued to, reported to and run meanwhile: one queue lock at a time, so no lock order to get wrong.
      */
-    private void sweepAcrossQueues(AtomicInteger sweeps, AtomicInteger rejected) {
+    private void sweepAcrossQueues(AtomicInteger sweeps) {
         CommandFamily lighting = CommandFamily.of(TestSpecs.LIGHTING);
         for (int i = 0; i < ROUNDS / 3; i++) {
-            CountDownLatch sweepsDone = new CountDownLatch(1);
+            AllOff allOff = new AllOff(new CountDownLatch(1), new CountDownLatch(1));
+            CommandId into = h.enqueue("home", allOff(allOff));
             try {
-                CommandId into = h.enqueue("home", allOff(sweepsDone));
+                assertThat(awaitStarted(allOff)).as("the stand-in started running").isTrue();
                 h.queues.supersedeQueued(QueueHarness.room("lounge"), lighting, into);
                 h.queues.supersedeQueued(QueueHarness.room("kitchen"), lighting, into);
                 sweeps.incrementAndGet();
-            } catch (CommandRejectedException full) {
-                assertThat(full.problem().status()).isEqualTo(429);
-                rejected.incrementAndGet();
             } finally {
-                sweepsDone.countDown();
+                allOff.release().countDown();
             }
+            await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(1)).atMost(LIMIT)
+                .until(() -> finished(into));
+        }
+    }
+
+    /** Final, or already expired from the outcome store (the racing clock can age it out at once): never live. */
+    private boolean finished(CommandId id) {
+        return h.queues.status(id).map(status -> status.phase() == CommandStatus.Phase.FINAL).orElse(true);
+    }
+
+    private static boolean awaitStarted(AllOff allOff) {
+        try {
+            return allOff.started().await(LIMIT.toSeconds(), TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for the stand-in to start", e);
         }
     }
 }
