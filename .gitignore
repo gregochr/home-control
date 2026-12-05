@@ -12,6 +12,7 @@ config.yaml
 .env
 .env.*
 !.env.example
+secrets/
 
 # Claude
 .claude/worktrees/

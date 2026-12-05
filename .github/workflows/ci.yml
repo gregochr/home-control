@@ -1,0 +1,243 @@
+name: CI
+
+# Every gate in one place. `./mvnw clean verify` runs the same Maven gates locally (Checkstyle, tests, ArchUnit,
+# JaCoCo per class, SpotBugs + FindSecBugs); PIT mutation testing runs as its own parallel job (`-Ppit`, also
+# runnable locally); this workflow adds changed-lines coverage, SonarCloud, linting and the shell tests.
+# A failure on main opens an issue (notify-failure). Docs: docs/DEVELOPMENT.md.
+
+on:
+  push:
+    branches: [main]
+  # No `branches:` or `paths:` filter, deliberately (CineFilm's reasoning): a stacked PR must still run CI, and a
+  # path-filtered workflow never reports, which leaves a required check blocked forever.
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+
+  # A docs-only diff cannot break a build, so the expensive steps are skipped, but every job still runs and
+  # reports success, so required checks are satisfied. Any doubt means the full suite runs
+  # (scripts/ci-docs-only.sh, tested by scripts/test/ci-docs-only.test.sh).
+  changes:
+    name: Detect docs-only change
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.detect.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: detect
+        name: Classify the diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "Event is $EVENT_NAME, not pull_request: running the full suite."
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bash scripts/ci-docs-only.sh "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+  # Required job name: a stable string, read by branch protection and dependabot-auto-merge.yml.
+  build:
+    needs: changes
+    name: Build — verify, coverage & Sonar
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.DOCS_ONLY != 'true'
+        with:
+          # diff-cover needs the base branch's history; SonarCloud needs it for blame and new-code detection.
+          fetch-depth: 0
+
+      - name: Set up JDK 25
+        if: env.DOCS_ONLY != 'true'
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Prepare Maven wrapper
+        if: env.DOCS_ONLY != 'true'
+        uses: ./.github/actions/maven-wrapper
+
+      - name: Verify (Checkstyle, tests, ArchUnit, JaCoCo, SpotBugs)
+        if: env.DOCS_ONLY != 'true'
+        run: ./mvnw clean verify --batch-mode --no-transfer-progress
+
+      # At least 90% of the lines a PR adds or changes in src/main must be covered; the per-class floor cannot
+      # see untested code added to an already well-covered class. JaCoCo's paths are package-relative, so each
+      # module's src/main/java is given as a source root. A wrong mapping reports "No lines with coverage
+      # information" and passes, so docs/DEVELOPMENT.md shows how to check the mapping locally.
+      - name: Set up Python (diff-cover)
+        if: env.DOCS_ONLY != 'true' && github.event_name == 'pull_request'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Changed-lines coverage (diff-cover, 90%)
+        if: env.DOCS_ONLY != 'true' && github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          pip install --only-binary :all: diff-cover==12.0.0
+          git fetch --no-tags origin "$BASE_REF"
+          mapfile -t reports < <(ls ./*/target/site/jacoco/jacoco.xml)
+          mapfile -t roots < <(ls -d ./*/src/main/java)
+          set +e
+          diff-cover "${reports[@]}" \
+            --src-roots "${roots[@]}" \
+            --compare-branch="origin/$BASE_REF" \
+            --fail-under=90 \
+            --format markdown:"$RUNNER_TEMP/diff-cover.md"
+          status=$?
+          set -e
+          {
+            echo "### Changed-lines coverage (minimum 90%)"
+            cat "$RUNNER_TEMP/diff-cover.md" 2>/dev/null || true
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      # CI-based analysis (not SonarCloud's automatic analysis) so JaCoCo coverage is imported. The quality gate
+      # result is waited for and fails the job. Dependabot and fork PRs have no SONAR_TOKEN: the step says so and
+      # passes, and the next push to main is analysed.
+      - name: SonarCloud scan and quality gate
+        if: env.DOCS_ONLY != 'true'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SONAR_TOKEN:-}" ]; then
+            echo "::notice title=SonarCloud skipped::No SONAR_TOKEN for this run (Dependabot or fork PR)."
+            exit 0
+          fi
+          ./mvnw --batch-mode --no-transfer-progress sonar:sonar -Dsonar.qualitygate.wait=true
+
+      - name: Upload reports
+        if: always() && env.DOCS_ONLY != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-reports
+          path: |
+            */target/site/jacoco/
+            */target/spotbugsXml.xml
+            */target/checkstyle-result.xml
+          if-no-files-found: ignore
+
+      - name: Documentation-only change — suite skipped
+        if: env.DOCS_ONLY == 'true'
+        run: echo "Every changed path is documentation; the suite was skipped and this check reports success."
+
+  # Mutation testing in parallel with the build: a docs-only change skips it, like the build job. The pitest goal
+  # runs the mutationThreshold check configured in the `pit` profile of the root pom.
+  mutation:
+    needs: changes
+    name: Mutation testing (PIT)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.DOCS_ONLY != 'true'
+
+      - name: Set up JDK 25
+        if: env.DOCS_ONLY != 'true'
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Prepare Maven wrapper
+        if: env.DOCS_ONLY != 'true'
+        uses: ./.github/actions/maven-wrapper
+
+      - name: PIT (STRONGER mutators, 85% mutation score)
+        if: env.DOCS_ONLY != 'true'
+        run: ./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage
+
+      - name: Upload PIT report
+        if: always() && env.DOCS_ONLY != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pit-report
+          path: '*/target/pit-reports/'
+          if-no-files-found: ignore
+
+      - name: Documentation-only change — suite skipped
+        if: env.DOCS_ONLY == 'true'
+        run: echo "Every changed path is documentation; the suite was skipped and this check reports success."
+
+  # Required job name: a stable string.
+  lint:
+    needs: changes
+    name: Lint — workflows, Dockerfile, YAML & shell
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.DOCS_ONLY != 'true'
+
+      # Every linter is pinned, so "green locally" says something about CI.
+      - name: actionlint
+        if: env.DOCS_ONLY != 'true'
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+
+      - name: hadolint
+        if: env.DOCS_ONLY != 'true'
+        run: docker run --rm -i hadolint/hadolint:v2.15.1 < Dockerfile
+
+      - name: yamllint
+        if: env.DOCS_ONLY != 'true'
+        run: |
+          pip install --only-binary :all: yamllint==1.38.0
+          yamllint --strict .
+
+      - name: ShellCheck
+        if: env.DOCS_ONLY != 'true'
+        run: |
+          docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.12.0 \
+            -x -o check-unassigned-uppercase scripts/*.sh scripts/test/*.sh
+
+      - name: Shell script tests
+        if: env.DOCS_ONLY != 'true'
+        run: bash scripts/test/run-all.sh
+
+      - name: Documentation-only change — suite skipped
+        if: env.DOCS_ONLY == 'true'
+        run: echo "Every changed path is documentation; the suite was skipped and this check reports success."
+
+  # A failure on main opens (or updates) an issue; ci-failure-issue.yml holds no house data. PR failures are
+  # already visible on the PR, so this fires only for pushes to main.
+  notify-failure:
+    needs: [build, mutation, lint]
+    if: >-
+      always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && contains(needs.*.result, 'failure')
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-failure-issue.yml
+    with:
+      workflow-name: CI
