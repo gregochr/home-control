@@ -582,7 +582,8 @@ unresolved name (logged, 404 on use), not a guess.
   - that each RestartCount rose by fewer than 3 in the last hour;
   - that `deck_sync_ts` is under 5 minutes old.
 
-  Only if all pass does it ping an external heartbeat service (open question 8), which alerts the owner privately
+  Only if all pass does it ping a [healthchecks.io](https://healthchecks.io) check (one check, 5-minute period,
+  10-minute grace; its ping URL is a secret file on the host, like the Hue key), which alerts the owner privately
   when the pings stop. No health detail goes into public issues. `ci.yml` failures on `main` still open an issue
   through `ci-failure-issue.yml`, since those hold no house data.
 - **Logs:** JSON, with `room`, `command`, `device` and `client` fields; Docker's `local` log driver with rotation
@@ -654,7 +655,7 @@ Each step is planned here, implemented by Sonnet, and lands as its own PR with e
    needs both.
 7. Is `ufw` installed and active on `dockermacmini`? It is required (3.5), so it is installed if absent; the
    question is whether it already has rules for goldenhour and Postgres to keep.
-8. Which external heartbeat service for alerting (healthchecks.io, ntfy, or another)?
+8. ~~Which external heartbeat service for alerting?~~ healthchecks.io (owner, 2026-12-05).
 
 ## 12. Review log
 
