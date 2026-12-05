@@ -313,6 +313,10 @@ binds and validates `home` and its own section, and validates every map key thro
 can't check `deck.variables` against the other sections; an unknown key there simply never receives events, and
 `--print-variables` shows it.
 
+> **Superseded in part by the answer to Q3 (§11):** the services discover every room, zone, scene and favourite
+> from the devices. The `rooms`, `zones`, `scenes` and `favourites` maps below become optional overrides that pin
+> or rename keys. Step 3 (Hue) and step 4 (Sonos) rewrite this section when they're planned.
+
 ```yaml
 home:
   rooms:                       # the cross-device registry: key -> display name
@@ -798,8 +802,29 @@ Each step is planned here, implemented by Sonnet, and lands as its own PR with e
 2. ~~Original square Hue bridge or Bridge Pro?~~ The square bridge, v2 (BSB002) (owner, 2026-12-05). The spike
    found its leaf issued by the legacy "root-bridge" CA, which is the only CA that ships (plus `pin-sha256` as the
    fallback).
-3. Which Sonos rooms, Hue rooms, zones, scenes and favourites? Placeholders work to start.
-4. Rename the folder from `streamdeck` to `home-control`? (The GitHub repo already uses the new name.)
+3. ~~Which Sonos rooms, Hue rooms, zones, scenes and favourites?~~ **All of them** (owner, 2026-12-05). The
+   services expose the superset of what the devices have, and each client decides what it uses:
+   - the deck (in the study/office) uses the Hue `Desk` zone and the Office Sonos room;
+   - CineLight uses the front room's lights;
+   - liminal uses the bedroom ones.
+
+   **Favourites:** any Sonos favourite must be playable, and the owner adds more over time. That includes Apple
+   Music stations and artist "Essentials" playlists. These are container or shortcut favourites without a plain URI
+   (spike C3), so step 4 must play them, not just the radio streams.
+
+   **What this changes, for the step 3 and step 4 plans:**
+   - **Discovery, not configuration.** Rooms, zones, scenes and favourites are discovered from the devices. Their
+     keys are derived from device names (lowercase, non-alphanumerics to `_`, for example `guest_room`), with
+     optional config overrides that pin a key or rename one. §4's maps become those overrides.
+   - **Renames.** A key derived from a name changes if the room is renamed in the Sonos or Hue app, which breaks the
+     permanence §3.1 asks for. So the service logs the change, and a pinned override keeps a key stable. A future
+     HomeKit bridge should pin its keys.
+   - **Listing.** Favourites and scenes are listed in `GET /v1/state` (or a list endpoint), so a client can offer
+     new ones without a config change.
+   - **Names.** The real names stay out of the repo. `config.example.yaml` keeps placeholders.
+4. ~~Rename the folder from `streamdeck` to `home-control`?~~ Yes (owner, 2026-12-05). It's done at a phase
+   boundary, because it moves the working folder, the agent worktrees and Claude's per-project memory. The owner
+   reopens the session in the new folder.
 5. ~~Public repo?~~ Yes.
 6. ~~Sonos Connection Security?~~ UPnP on, Authentication off (owner, 2026-12-05), as the local API needs. If a
    Sonos update or the owner changes either, the rooms show `apiDisabled` (5.7).
