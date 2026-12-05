@@ -1,8 +1,9 @@
 name: Security scan
 
 # OWASP Dependency-Check over every module: fails at CVSS 7 or higher. Runs weekly and on any PR that changes a
-# pom.xml. Needs the NVD_API_KEY secret (free from nvd.nist.gov); without it the NVD download takes about half an
-# hour. A scheduled failure opens an issue through ci-failure-issue.yml.
+# pom.xml. Needs the NVD_API_KEY secret (free from nvd.nist.gov). Without it, PRs skip the scan with a notice (fork and
+# Dependabot PRs have no secrets); schedule and manual runs fail, and a scheduled failure opens an issue through
+# ci-failure-issue.yml.
 
 on:
   schedule:
@@ -34,7 +35,28 @@ jobs:
       - name: Prepare Maven wrapper
         uses: ./.github/actions/maven-wrapper
 
+      - name: Check for the NVD API key
+        id: key
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ -n "${NVD_API_KEY}" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          elif [ "${EVENT_NAME}" = "pull_request" ]; then
+            msg="No NVD_API_KEY for this run (not set yet, a fork PR, or a Dependabot PR without the Dependabot"
+            msg="${msg} secret). The weekly scheduled run still scans."
+            echo "::notice title=Dependency-Check skipped::${msg}"
+            echo "${msg}" >> "$GITHUB_STEP_SUMMARY"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::The NVD_API_KEY secret is missing. Add it as an Actions secret (and as a Dependabot secret)."
+            exit 1
+          fi
+
       - name: Cache the NVD database
+        if: steps.key.outputs.present == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.m2/repository/org/owasp/dependency-check-data
@@ -42,12 +64,13 @@ jobs:
           restore-keys: nvd-
 
       - name: Dependency-Check (fail at CVSS 7)
+        if: steps.key.outputs.present == 'true'
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: ./mvnw --batch-mode --no-transfer-progress org.owasp:dependency-check-maven:aggregate
 
       - name: Upload report
-        if: always()
+        if: always() && steps.key.outputs.present == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: dependency-check-report

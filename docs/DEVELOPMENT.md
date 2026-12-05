@@ -68,5 +68,5 @@ These are done once, by the owner, on GitHub and SonarCloud:
 - **Allow auto-merge** in the repository settings (for `dependabot-auto-merge.yml`).
 - **SonarCloud:** import the repository in the `gregochr` organisation, turn off *automatic analysis* (CI does the
   scan), and add the `SONAR_TOKEN` secret.
-- **NVD:** add the `NVD_API_KEY` secret for Dependency-Check.
+- **NVD:** add `NVD_API_KEY` both as an Actions secret and as a Dependabot secret for Dependency-Check. Until it exists, PRs skip the scan with a notice (the weekly run fails instead).
 - **Codex:** turn on code review for this repository in Codex's settings, as for goldenhour.
