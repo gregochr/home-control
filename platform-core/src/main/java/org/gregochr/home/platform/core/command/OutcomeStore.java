@@ -3,17 +3,21 @@ package org.gregochr.home.platform.core.command;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.SequencedMap;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
+import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
 
@@ -38,7 +42,7 @@ public final class OutcomeStore {
 
     /** A final outcome with what the 2c listing needs: the acceptance sequence, the caller and the times. */
     private record Entry(CommandId id, String command, Outcome outcome, Instant recordedAt, long sequence,
-            Caller caller) {
+            ResourceId resource, Caller caller) {
 
         CommandStatus status() {
             return new CommandStatus(id, command, CommandStatus.Phase.FINAL, outcome, caller.clientId(),
@@ -46,8 +50,17 @@ public final class OutcomeStore {
         }
 
         Entry redirected(CommandId survivor) {
-            return new Entry(id, command, outcome.redirected(survivor), recordedAt, sequence, caller);
+            return new Entry(id, command, outcome.redirected(survivor), recordedAt, sequence, resource, caller);
         }
+    }
+
+    /**
+     * One line of {@code GET /v1/commands}: a final outcome and the resource the command acted on.
+     *
+     * @param status the command's final status
+     * @param resource the resource it acted on
+     */
+    public record Listed(CommandStatus status, ResourceId resource) {
     }
 
     private record Caller(String clientId, Instant enqueuedAt, Instant startedAt, Instant finishedAt) {
@@ -114,7 +127,7 @@ public final class OutcomeStore {
     private final Clock clock;
     private final Scheduler scheduler;
     private final Function<CommandId, Optional<CommandStatus>> live;
-    private final Map<CommandId, Entry> entries = new LinkedHashMap<>();
+    private final SequencedMap<CommandId, Entry> entries = new LinkedHashMap<>();
     private final Map<CommandId, Set<CommandId>> pointers = new HashMap<>();
     private final Set<Waiter> waiters = ConcurrentHashMap.newKeySet();
 
@@ -144,7 +157,7 @@ public final class OutcomeStore {
         Instant now = clock.instant();
         purge(now);
         entries.put(command.id(), new Entry(command.id(), command.spec().name(), outcome, now, command.sequence(),
-            new Caller(command.clientId(), command.enqueuedAt(), startedAt, finishedAt)));
+            command.resource(), new Caller(command.clientId(), command.enqueuedAt(), startedAt, finishedAt)));
         outcome.survivor().ifPresent(survivor -> {
             redirectPointers(command.id(), survivor);
             pointers.computeIfAbsent(survivor, key -> new LinkedHashSet<>()).add(command.id());
@@ -162,6 +175,30 @@ public final class OutcomeStore {
      */
     public Optional<CommandStatus> find(CommandId id) {
         return entry(id).map(Entry::status);
+    }
+
+    /**
+     * Lists final outcomes, newest recorded first, for the admin and debugging view {@code GET /v1/commands}. It
+     * is read-only and lists only what the store holds: commands that are still queued or running are not in it.
+     *
+     * @param resourcePath only commands on this resource ({@code rooms/lounge}), or null for every resource
+     * @param clientId only commands from this caller, or null for every caller
+     * @param limit the most entries to return; zero or negative returns none
+     * @return the matching entries
+     */
+    public synchronized List<Listed> recent(String resourcePath, String clientId, int limit) {
+        purge(clock.instant());
+        List<Listed> listed = new ArrayList<>();
+        for (Entry entry : entries.sequencedValues().reversed()) {
+            if (listed.size() >= limit) {
+                break;
+            }
+            if ((resourcePath == null || resourcePath.equals(entry.resource().path()))
+                    && (clientId == null || clientId.equals(entry.caller().clientId()))) {
+                listed.add(new Listed(entry.status(), entry.resource()));
+            }
+        }
+        return listed;
     }
 
     /**
