@@ -18,6 +18,7 @@ import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.FamilyProjection;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.web.ServiceDescriptor;
+import org.gregochr.home.platform.web.openapi.ApiSummaries;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -99,6 +100,16 @@ public class HueBeans {
     @Bean
     AvailabilityCheck availabilityCheck(CatalogueService service) {
         return new HueAvailability(service);
+    }
+
+    /**
+     * The operations' summaries for the OpenAPI document, which the platform adds where springdoc is present.
+     *
+     * @return the summaries
+     */
+    @Bean
+    ApiSummaries apiSummaries() {
+        return HueApiSummaries.all();
     }
 
     /**

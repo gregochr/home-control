@@ -29,6 +29,8 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
     static final String PROBLEM = "Problem";
     static final String ACCEPTED = "Accepted";
     static final String PROBLEM_JSON = "application/problem+json";
+    static final String JSON_NODE = "JsonNode";
+    static final String COMMAND = "CommandWire";
 
     private static final Map<String, String> SUMMARIES = Map.of(
         "/v1/state", "The state of every resource",
@@ -37,14 +39,17 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
         "/v1/commands/{id}", "Where a command is, or its final outcome; Prefer: wait waits for it");
 
     private final ServiceDescriptor descriptor;
+    private final ApiSummaries summaries;
 
     /**
      * Creates the customizer.
      *
      * @param descriptor the service, for the document's title
+     * @param summaries the service's own operation summaries
      */
-    public PlatformOpenApi(ServiceDescriptor descriptor) {
+    public PlatformOpenApi(ServiceDescriptor descriptor, ApiSummaries summaries) {
         this.descriptor = descriptor;
+        this.summaries = summaries;
     }
 
     @Override
@@ -54,21 +59,26 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
                 + "RFC 9457 problem JSON."));
         openApi.getComponents().addSchemas(PROBLEM, problem());
         openApi.getComponents().addSchemas(ACCEPTED, accepted());
+        openApi.getComponents().addSchemas(JSON_NODE, new ObjectSchema().additionalProperties(true)
+            .description("A JSON object"));
         if (openApi.getPaths() != null) {
             openApi.getPaths().forEach(this::describe);
         }
     }
 
     private void describe(String path, PathItem item) {
-        String summary = SUMMARIES.get(path);
         item.readOperationsMap().forEach((method, operation) -> {
+            String summary = summaries.of(method.name(), path).orElse(SUMMARIES.get(path));
             if (summary != null && operation.getSummary() == null) {
                 operation.setSummary(summary);
             }
             if (method == PathItem.HttpMethod.POST || method == PathItem.HttpMethod.PUT) {
                 responses(operation).addApiResponse("202", new ApiResponse().description(
-                    "The command was accepted; its outcome is at the Location header, or in the body under "
-                        + "Prefer: wait").content(json("application/json", ACCEPTED)));
+                    "The command was accepted; its outcome is at the Location header").content(json(
+                        "application/json", ACCEPTED)));
+                responses(operation).addApiResponse("200", new ApiResponse().description(
+                    "With Prefer: wait, the command's final outcome, if it finished in time").content(json(
+                        "application/json", COMMAND)));
             }
             responses(operation).addApiResponse("default", new ApiResponse().description("A problem (RFC 9457)")
                 .content(json(PROBLEM_JSON, PROBLEM)));

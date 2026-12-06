@@ -20,10 +20,12 @@ import org.gregochr.home.platform.web.endpoint.EventsController;
 import org.gregochr.home.platform.web.endpoint.StateController;
 import org.gregochr.home.platform.web.lifecycle.ServiceLifecycle;
 import org.gregochr.home.platform.web.lifecycle.WatchdogLifecycle;
+import org.gregochr.home.platform.web.openapi.ApiSummaries;
 import org.gregochr.home.platform.web.openapi.PlatformOpenApi;
 import org.gregochr.home.platform.web.sse.SseSessions;
 import org.gregochr.home.platform.web.sse.SubscriberSlots;
 import org.springdoc.core.customizers.OpenApiCustomizer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -149,8 +151,8 @@ public class HomePlatformServiceAutoConfiguration {
     static class OpenApiConfiguration {
 
         @Bean
-        PlatformOpenApi platformOpenApi(ServiceDescriptor descriptor) {
-            return new PlatformOpenApi(descriptor);
+        PlatformOpenApi platformOpenApi(ServiceDescriptor descriptor, ObjectProvider<ApiSummaries> summaries) {
+            return new PlatformOpenApi(descriptor, summaries.getIfAvailable(() -> ApiSummaries.NONE));
         }
     }
 

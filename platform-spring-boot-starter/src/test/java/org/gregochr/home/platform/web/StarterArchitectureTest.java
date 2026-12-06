@@ -21,13 +21,29 @@ import org.junit.jupiter.api.Tag;
 @AnalyzeClasses(packages = "org.gregochr.home.platform.web", importOptions = ImportOption.DoNotIncludeTests.class)
 class StarterArchitectureTest {
 
+    private static final String OPEN_API_CONFIGURATION =
+        "org.gregochr.home.platform.web.HomePlatformServiceAutoConfiguration$OpenApiConfiguration";
+
     @ArchTest
     static final ArchRule DEPENDS_ONLY_ON_ALLOWED_PACKAGES = classes()
         .that().resideInAPackage("org.gregochr.home.platform.web..")
+        .and().resideOutsideOfPackage("org.gregochr.home.platform.web.openapi..")
+        .and().doNotHaveFullyQualifiedName(OPEN_API_CONFIGURATION)
         .should().onlyDependOnClassesThat()
         .resideInAnyPackage("org.gregochr.home.platform.core..", "org.gregochr.home.platform.web..", "java..",
             "org.slf4j..", "tools.jackson..", "com.fasterxml.jackson.annotation..", "org.springframework..",
             "jakarta.servlet..")
+        .allowEmptyShould(true);
+
+    /** Only the OpenAPI customiser (an optional dependency, present in tests and not at run time) may use springdoc. */
+    @ArchTest
+    static final ArchRule ONLY_THE_OPEN_API_CUSTOMISER_DEPENDS_ON_SPRINGDOC = classes()
+        .that().resideInAPackage("org.gregochr.home.platform.web.openapi..")
+        .or().haveFullyQualifiedName(OPEN_API_CONFIGURATION)
+        .should().onlyDependOnClassesThat()
+        .resideInAnyPackage("org.gregochr.home.platform.core..", "org.gregochr.home.platform.web..", "java..",
+            "org.slf4j..", "tools.jackson..", "com.fasterxml.jackson.annotation..", "org.springframework..",
+            "jakarta.servlet..", "io.swagger.v3.oas.models..", "org.springdoc.core.customizers..")
         .allowEmptyShould(true);
 
     @ArchTest

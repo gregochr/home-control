@@ -183,7 +183,8 @@ class ProjectionTest {
         assertThat(home.online()).isTrue();
         assertThat(home.tlsFailed()).isTrue();
         assertThat(home.on()).isNotNull();
-        assertThat(home.unresolved()).hasSize(3).isSorted().allMatch(label -> label.matches("(lights|scenes)/[0-9a-f]{16}"));
+        assertThat(home.unresolved()).hasSize(3).isSorted()
+            .allMatch(label -> label.matches("(lights|scenes)/[0-9a-f]{16}"));
     }
 
     @Test

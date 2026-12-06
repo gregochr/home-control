@@ -16,6 +16,7 @@ import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.gregochr.home.platform.core.liveness.Halter;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 
 /**
@@ -23,6 +24,7 @@ import org.springframework.context.annotation.Primary;
  * halter that records instead of halting the test JVM.
  */
 @TestConfiguration(proxyBeanMethods = false)
+@Import(StubBeans.Halting.class)
 public class StubBeans {
 
     /** The application key that the key file of every Spring test holds. */
@@ -59,8 +61,13 @@ public class StubBeans {
         };
     }
 
-    @Bean
-    Halter recordingHalter() {
-        return HALTS::add;
+    /** A halter that records instead of halting the test JVM. */
+    @TestConfiguration(proxyBeanMethods = false)
+    public static class Halting {
+
+        @Bean
+        Halter recordingHalter() {
+            return HALTS::add;
+        }
     }
 }
