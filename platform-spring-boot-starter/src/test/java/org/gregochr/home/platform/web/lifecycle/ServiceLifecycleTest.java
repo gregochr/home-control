@@ -2,6 +2,7 @@ package org.gregochr.home.platform.web.lifecycle;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -88,7 +89,8 @@ class ServiceLifecycleTest {
         doThrow(new IllegalStateException("watchdog")).when(watchdog).stop();
         lifecycle.start();
         assertThatThrownBy(lifecycle::stop).isInstanceOf(IllegalStateException.class);
-        verify(queues, never()).shutdown(DRAIN);
+        // any() is deliberate: a negative check must fail on a call with any duration, not only the configured one.
+        verify(queues, never()).shutdown(any());
         verify(responses).completeAll();
     }
 
