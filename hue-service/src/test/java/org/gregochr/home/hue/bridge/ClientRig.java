@@ -1,5 +1,6 @@
 package org.gregochr.home.hue.bridge;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -71,6 +72,14 @@ final class ClientRig implements AutoCloseable {
     BridgeClient clientOn(BridgeHttpClients shared, BridgeTimings timings) {
         BridgeClient client = new BridgeClient(shared, new BridgeEndpoint(fake.base(), new AppKey(APP_KEY)), timings,
             clock, new FixedRandom(0.5), freeLimiter(), waiter);
+        clients.add(client);
+        return client;
+    }
+
+    /** A client that reads the given clock, which may differ from the rig's. */
+    BridgeClient clientReading(Clock readsFrom, BridgeTimings timings, BridgeLimiter limiter) {
+        BridgeClient client = new BridgeClient(httpClients(timings), new BridgeEndpoint(fake.base(),
+            new AppKey(APP_KEY)), timings, readsFrom, new FixedRandom(0.5), limiter, waiter);
         clients.add(client);
         return client;
     }

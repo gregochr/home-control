@@ -143,13 +143,20 @@ public final class BridgeClient implements AutoCloseable {
 
     private BridgeResult<JsonNode> call(BridgeRequest request, Instant deadline) throws InterruptedException {
         Instant budgetEnd = null;
+        BridgeResult<JsonNode> limited = null;
         for (int attempt = 0;; attempt++) {
-            if (!limiter.acquire(request.callClass(), deadline)) {
-                return new TimedOut<>(Stage.LIMITER, false);
+            // A retry must not wait at the limiter past the rate-limit budget: the budget is what makes a call
+            // that keeps hitting 429 fail as rate-limited, and not late. The limiter's deadline is exclusive and a
+            // retry exactly at the end of the budget is still made, hence the nanosecond.
+            boolean budgetBinds = attempt > 0 && budgetEnd.isBefore(deadline);
+            if (!limiter.acquire(request.callClass(), budgetBinds ? budgetEnd.plusNanos(1) : deadline)) {
+                return budgetBinds ? limited : new TimedOut<>(Stage.LIMITER, false);
             }
             Instant now = clock.instant();
             if (budgetEnd == null) {
                 budgetEnd = now.plus(timings.retryBudget());
+            } else if (now.isAfter(budgetEnd)) {
+                return limited;
             }
             Instant own = now.plus(timings.request());
             boolean ownDeadlineBinds = !own.isAfter(deadline);
@@ -158,6 +165,7 @@ public final class BridgeClient implements AutoCloseable {
             if (!(result instanceof RateLimited)) {
                 return result;
             }
+            limited = result;
             Instant retryAt = clock.instant().plus(backoff.delay(attempt));
             if (retryAt.isAfter(budgetEnd) || !retryAt.isBefore(deadline)) {
                 return result;

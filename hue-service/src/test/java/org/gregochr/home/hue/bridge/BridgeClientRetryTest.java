@@ -10,6 +10,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.hue.bridge.BridgeResult.Ok;
+import org.gregochr.home.hue.bridge.BridgeResult.Stage;
+import org.gregochr.home.hue.bridge.BridgeResult.TimedOut;
 import org.gregochr.home.hue.bridge.BridgeResult.RateLimited;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +43,16 @@ class BridgeClientRetryTest {
 
     private static BridgeResult<JsonNode> result(Future<BridgeResult<JsonNode>> call) throws Exception {
         return call.get(ClientRig.PATIENCE.toSeconds(), TimeUnit.SECONDS);
+    }
+
+    /**
+     * Makes one call first, so that the call under test finds the TLS connection already open: its short deadline
+     * is real time, and must not be spent on the handshake of a loaded machine. The scripted replies follow it.
+     */
+    private void warm(BridgeClient client, FakeBridge.Reply... then) throws Exception {
+        rig.fake.enqueue(FakeBridge.json(200, OK));
+        assertThat(client.getAll(rig.farDeadline())).isInstanceOf(Ok.class);
+        rig.fake.enqueue(then);
     }
 
     @Test
@@ -113,7 +125,7 @@ class BridgeClientRetryTest {
     @Test
     void theBudgetCountsFromTheFirstAttemptNotFromTheCall() throws Exception {
         BridgeLimiter limiter = new BridgeLimiter(rig.clock, rig.waiter, SECOND, SECOND);
-        BridgeClient client = rig.client(timings(Duration.ofMillis(300)), limiter);
+        BridgeClient client = rig.client(timings(Duration.ofMillis(1300)), limiter);
         rig.fake.enqueue(FakeBridge.json(200, OK), FakeBridge.json(429, ""), FakeBridge.json(200, OK));
         assertThat(client.getAll(rig.farDeadline())).isInstanceOf(Ok.class);
         Instant firstCallAt = rig.clock.instant();
@@ -131,21 +143,75 @@ class BridgeClientRetryTest {
     }
 
     @Test
+    void aRetryHeldAtTheLimiterPastTheBudgetIsRateLimitedAndSendsNothingMore() throws Exception {
+        BridgeLimiter limiter = new BridgeLimiter(rig.clock, rig.waiter, Duration.ofSeconds(3), Duration.ofSeconds(3));
+        BridgeClient client = rig.client(timings(Duration.ofSeconds(2)), limiter);
+        rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
+        Instant start = rig.clock.instant();
+
+        Future<BridgeResult<JsonNode>> call = rig.async(() -> client.getAll(rig.farDeadline()));
+        rig.waiter.awaitEntries(1);
+        rig.clock.advance(Duration.ofMillis(250));
+        rig.waiter.awaitEntries(2);
+        assertThat(rig.waiter.untils().get(1)).as("the limiter wait ends with the budget, not at the spacing")
+            .isEqualTo(start.plusSeconds(2).plusNanos(1));
+        rig.clock.advance(Duration.ofMillis(1750).plusNanos(1));
+
+        assertThat(result(call)).isEqualTo(new RateLimited<>());
+        assertThat(rig.fake.requests()).hasSize(1);
+    }
+
+    @Test
+    void aCommandDeadlineThatComesBeforeTheBudgetIsStillADeviceTimeoutAtTheLimiter() throws Exception {
+        BridgeLimiter limiter = new BridgeLimiter(rig.clock, rig.waiter, Duration.ofSeconds(3), Duration.ofSeconds(3));
+        BridgeClient client = rig.client(timings(Duration.ofSeconds(5)), limiter);
+        rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
+        Instant deadline = rig.clock.instant().plusMillis(1500);
+
+        Future<BridgeResult<JsonNode>> call = rig.async(() -> client.getAll(deadline));
+        rig.waiter.awaitEntries(1);
+        rig.clock.advance(Duration.ofMillis(250));
+        rig.waiter.awaitEntries(2);
+        rig.clock.advance(Duration.ofMillis(1250));
+
+        assertThat(result(call)).isEqualTo(new TimedOut<>(Stage.LIMITER, false));
+        assertThat(rig.fake.requests()).hasSize(1);
+    }
+
+    @Test
+    void aTurnGrantedJustAsTheBudgetRunsOutIsNotUsed() throws Exception {
+        Instant start = rig.clock.instant();
+        ArmedClock armed = new ArmedClock(rig.clock, start.plusSeconds(1), Duration.ofSeconds(1));
+        BridgeLimiter limiter = new BridgeLimiter(armed, rig.waiter, SECOND, SECOND);
+        BridgeClient client = rig.clientReading(armed, timings(Duration.ofMillis(1500)), limiter);
+        rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
+
+        Future<BridgeResult<JsonNode>> call = rig.async(() -> client.getAll(rig.farDeadline()));
+        rig.waiter.awaitEntries(1);
+        rig.clock.advance(Duration.ofMillis(250));
+        rig.waiter.awaitEntries(2);
+        rig.clock.advance(Duration.ofMillis(750));
+
+        assertThat(result(call)).isEqualTo(new RateLimited<>());
+        assertThat(rig.fake.requests()).hasSize(1);
+    }
+
+    @Test
     void aCommandDeadlineBeforeTheNextRetryEndsItAtOnce() throws Exception {
         BridgeClient client = rig.client(timings(Duration.ofSeconds(5)));
-        rig.fake.enqueue(FakeBridge.json(429, ""));
+        warm(client, FakeBridge.json(429, ""));
 
         BridgeResult<JsonNode> result = client.getAll(rig.clock.instant().plusMillis(200));
 
         assertThat(result).isEqualTo(new RateLimited<>());
-        assertThat(rig.fake.requests()).hasSize(1);
+        assertThat(rig.fake.requests()).hasSize(2);
         assertThat(rig.waiter.entries()).isZero();
     }
 
     @Test
     void aCommandDeadlineExactlyAtTheNextRetryEndsItAtOnce() throws Exception {
         BridgeClient client = rig.client(timings(Duration.ofSeconds(5)));
-        rig.fake.enqueue(FakeBridge.json(429, ""));
+        warm(client, FakeBridge.json(429, ""));
 
         assertThat(client.getAll(rig.clock.instant().plusMillis(250))).isEqualTo(new RateLimited<>());
         assertThat(rig.waiter.entries()).isZero();
@@ -154,7 +220,7 @@ class BridgeClientRetryTest {
     @Test
     void aCommandDeadlineJustAfterTheNextRetryLetsItGoOn() throws Exception {
         BridgeClient client = rig.client(timings(Duration.ofSeconds(5)));
-        rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
+        warm(client, FakeBridge.json(429, ""), FakeBridge.json(200, OK));
         Instant start = rig.clock.instant();
         Instant deadline = start.plusMillis(251);
 
