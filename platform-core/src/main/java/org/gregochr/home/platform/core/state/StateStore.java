@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.UnaryOperator;
@@ -100,6 +101,22 @@ public final class StateStore {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Returns the state of every resource, keyed by path and in path order, for {@code GET /v1/state}.
+     *
+     * @return a copy of the states
+     */
+    public Map<String, ResourceState> snapshot() {
+        Map<String, ResourceState> copy = new TreeMap<>();
+        lock.lock();
+        try {
+            states.forEach((id, state) -> copy.put(id.path(), state));
+        } finally {
+            lock.unlock();
+        }
+        return copy;
     }
 
     /**

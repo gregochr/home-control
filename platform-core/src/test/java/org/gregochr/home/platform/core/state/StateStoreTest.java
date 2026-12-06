@@ -159,6 +159,21 @@ class StateStoreTest {
     }
 
     @Test
+    void theSnapshotMethodReturnsACopyKeyedByPathInPathOrder() {
+        assertThat(store.snapshot()).isEmpty();
+        store.update(lounge, state -> state.withReported("on"));
+        store.update(TestData.room("kitchen"), state -> state.withReported("off"));
+
+        Map<String, ResourceState> copy = store.snapshot();
+
+        assertThat(copy).containsExactly(
+            Map.entry("rooms/kitchen", new ResourceState("off", null, null)),
+            Map.entry("rooms/lounge", new ResourceState("on", null, null)));
+        store.update(lounge, state -> state.withReported("changed"));
+        assertThat(copy.get("rooms/lounge").reported()).isEqualTo("on");
+    }
+
+    @Test
     void resumingFromTheLatestIdReplaysNothingAndThenFollowsTheStream() {
         store.update(lounge, state -> state.withReported("on"));
         RecordingSubscriber sink = new RecordingSubscriber();
