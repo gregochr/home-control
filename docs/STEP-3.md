@@ -531,11 +531,13 @@ The family is `lighting` on rooms and zones, and `all-off` on `bridge/home`.
 | `POST scenes/{scene}/recall` `{transitionMs?, brightness?, mode?}` | on the scene's group; covers `on`, `light` and earlier recalls | `PUT scene/{id}` `{recall:{action, duration?, dimming?}}` | `{on:true, activeScene}` |
 | `POST bridge/home/all-off` `{transitionMs?}` | family `all-off`; covers earlier all-offs | sweep, then `PUT grouped_light/{bridge_home}` `{on:{on:false}, dynamics?}` | `{on:false}` |
 
-- **Combining.** It applies only to adjacent queued commands on one group:
+- **A `light` with `on:false` is an `off`.** Validation already forbids brightness or mirek beside `on:false`, so
+  the controller enqueues the `off` spec, with its `transitionMs`. It never combines with anything before it; like
+  `off`, it covers everything in `lighting`. So `light {brightness:20}` then `light {on:false}` leaves only the off.
+- **Combining.** It applies only to adjacent queued commands on one group, and never when the later one is an `off`:
   - `light` followed by `light` combines: the later command's fields win;
   - `on` followed by `light`, and `light` followed by `on`, combine into one `light`. The **later** command's
-    explicit fields always win: `on` then `light {"on":false}` is `light {"on":false}` (the earlier `on` is
-    dropped), `on` then `light {brightness}` is `light {on:true, brightness}`, and `light {…}` then `on` is that
+    explicit fields always win: `on` then `light {"on":false}` is an `off` that supersedes the `on` (above), `on` then `light {brightness}` is `light {on:true, brightness}`, and `light {…}` then `on` is that
     `light` with `on:true`. A test covers each direction, including `on:false` surviving;
   - the merged `transitionMs` is the **later** command's, or absent if the later one gave none. A fade the later
     caller didn't ask for is never inherited;
@@ -825,7 +827,8 @@ As PLAN §6.6, with these build details and two corrections.
   - 3a.1's gaps are filled: the backoff waits through `Waiter`, HTTP deadlines run on real time, an exception
     mapping table, the public surface, and what the fixtures' structure handover contains.
 - **Nits:** the app-key wording, and all-off clears settling on every room and zone.
-- **Codex (PR #22):** combining keeps the later command's explicit `on:false`; it never turns it into `on:true`.
+- **Codex (PR #22):** a later `on:false` is never lost in a merge. A `light {"on":false}` is enqueued as `off`, which
+  never combines and covers the earlier commands, so neither an earlier `on` nor an earlier brightness survives it.
 
 ### v1 → v2 (three lenses, 2026-12-06)
 
