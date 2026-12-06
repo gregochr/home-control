@@ -533,7 +533,10 @@ The family is `lighting` on rooms and zones, and `all-off` on `bridge/home`.
 
 - **Combining.** It applies only to adjacent queued commands on one group:
   - `light` followed by `light` combines: the later command's fields win;
-  - `on` followed by `light`, and `light` followed by `on`, combine into one `light` with `on:true`;
+  - `on` followed by `light`, and `light` followed by `on`, combine into one `light`. The **later** command's
+    explicit fields always win: `on` then `light {"on":false}` is `light {"on":false}` (the earlier `on` is
+    dropped), `on` then `light {brightness}` is `light {on:true, brightness}`, and `light {…}` then `on` is that
+    `light` with `on:true`. A test covers each direction, including `on:false` surviving;
   - the merged `transitionMs` is the **later** command's, or absent if the later one gave none. A fade the later
     caller didn't ask for is never inherited;
   - `combineWith` and `covers` are pure functions of their arguments, as `CommandSpec` requires.
@@ -822,6 +825,7 @@ As PLAN §6.6, with these build details and two corrections.
   - 3a.1's gaps are filled: the backoff waits through `Waiter`, HTTP deadlines run on real time, an exception
     mapping table, the public surface, and what the fixtures' structure handover contains.
 - **Nits:** the app-key wording, and all-off clears settling on every room and zone.
+- **Codex (PR #22):** combining keeps the later command's explicit `on:false`; it never turns it into `on:true`.
 
 ### v1 → v2 (three lenses, 2026-12-06)
 
