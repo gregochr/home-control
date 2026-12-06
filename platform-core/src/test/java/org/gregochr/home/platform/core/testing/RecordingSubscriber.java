@@ -90,6 +90,15 @@ public final class RecordingSubscriber implements SubscriberSink {
     }
 
     /**
+     * Returns how many heartbeats have been delivered so far.
+     *
+     * @return the count
+     */
+    public long heartbeats() {
+        return delivered.stream().filter(HEARTBEAT::equals).count();
+    }
+
+    /**
      * Returns how many times {@link #close()} ran.
      *
      * @return the count
