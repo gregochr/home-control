@@ -6,12 +6,12 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.security.KeyStore;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -21,9 +21,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
-
-import javax.net.ssl.KeyManagerFactory;
-import javax.net.ssl.SSLContext;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsConfigurator;
@@ -39,7 +36,6 @@ import com.sun.net.httpserver.HttpsServer;
 final class FakeBridge implements AutoCloseable {
 
     private static final Duration PATIENCE = Duration.ofSeconds(20);
-    private static final char[] PASSWORD = "fake-bridge".toCharArray();
 
     /** What the fake saw of one request. */
     record Recorded(String method, String path, Map<String, String> headers, String body) {
@@ -54,6 +50,8 @@ final class FakeBridge implements AutoCloseable {
     private final HttpsServer server;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final ConcurrentLinkedDeque<Reply> script = new ConcurrentLinkedDeque<>();
+    private final Map<String, ConcurrentLinkedDeque<Reply>> pathScripts = new ConcurrentHashMap<>();
+    private final Map<String, Reply> always = new ConcurrentHashMap<>();
     private final List<Recorded> requests = new ArrayList<>();
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition arrived = lock.newCondition();
@@ -65,18 +63,9 @@ final class FakeBridge implements AutoCloseable {
     }
 
     static FakeBridge start(TestPki.Issued leaf) throws Exception {
-        KeyStore store = KeyStore.getInstance("PKCS12");
-        store.load(null, null);
-        store.setKeyEntry("bridge", leaf.keys().getPrivate(), PASSWORD,
-            new java.security.cert.Certificate[] {leaf.certificate()});
-        KeyManagerFactory keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-        keys.init(store, PASSWORD);
-        SSLContext context = SSLContext.getInstance("TLS");
-        context.init(keys.getKeyManagers(), null, null);
-
         HttpsServer https = HttpsServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         FakeBridge fake = new FakeBridge(https);
-        https.setHttpsConfigurator(new HttpsConfigurator(context) {
+        https.setHttpsConfigurator(new HttpsConfigurator(FakeTls.serverContext(leaf)) {
             @Override
             public void configure(HttpsParameters parameters) {
                 fake.connections.incrementAndGet();
@@ -100,6 +89,19 @@ final class FakeBridge implements AutoCloseable {
         }
     }
 
+    /** Queues replies for the next requests to one path; they are used before the general script. */
+    void enqueueAt(String path, Reply... replies) {
+        ConcurrentLinkedDeque<Reply> queue = pathScripts.computeIfAbsent(path, key -> new ConcurrentLinkedDeque<>());
+        for (Reply reply : replies) {
+            queue.addLast(reply);
+        }
+    }
+
+    /** Answers every request to a path that no queued reply claims. */
+    void serveAlways(String path, Reply reply) {
+        always.put(path, reply);
+    }
+
     int connections() {
         return connections.get();
     }
@@ -108,6 +110,27 @@ final class FakeBridge implements AutoCloseable {
         lock.lock();
         try {
             return List.copyOf(requests);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** The requests to one path, in arrival order. */
+    List<Recorded> requestsTo(String path) {
+        return requests().stream().filter(request -> request.path().equals(path)).toList();
+    }
+
+    /** Blocks until the fake has received {@code count} requests to one path. */
+    void awaitRequestsTo(String path, int count) throws InterruptedException {
+        long nanos = PATIENCE.toNanos();
+        lock.lock();
+        try {
+            while (requests.stream().filter(request -> request.path().equals(path)).count() < count) {
+                if (nanos <= 0) {
+                    throw new AssertionError("Fewer than " + count + " requests arrived at " + path);
+                }
+                nanos = arrived.awaitNanos(nanos);
+            }
         } finally {
             lock.unlock();
         }
@@ -135,7 +158,7 @@ final class FakeBridge implements AutoCloseable {
             .collect(Collectors.toMap(entry -> entry.getKey().toLowerCase(Locale.ROOT),
                 entry -> String.join(",", entry.getValue())));
         record(new Recorded(exchange.getRequestMethod(), exchange.getRequestURI().getPath(), headers, body));
-        Reply reply = script.pollFirst();
+        Reply reply = nextReply(exchange.getRequestURI().getPath());
         try {
             if (reply == null) {
                 json(404, "{\"errors\":[{\"description\":\"nothing scripted\"}],\"data\":[]}").send(exchange);
@@ -152,6 +175,16 @@ final class FakeBridge implements AutoCloseable {
         } finally {
             exchange.close();
         }
+    }
+
+    private Reply nextReply(String path) {
+        ConcurrentLinkedDeque<Reply> queue = pathScripts.get(path);
+        Reply queued = queue == null ? null : queue.pollFirst();
+        if (queued != null) {
+            return queued;
+        }
+        Reply fallback = always.get(path);
+        return fallback != null ? fallback : script.pollFirst();
     }
 
     private void record(Recorded recorded) {

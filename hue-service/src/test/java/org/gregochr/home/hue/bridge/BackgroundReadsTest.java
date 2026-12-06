@@ -1,0 +1,219 @@
+package org.gregochr.home.hue.bridge;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** The probe and reconciliation on their own, without the loop: what they feed, skip, drop and preserve. */
+class BackgroundReadsTest {
+
+    private static final Duration LONG = Duration.ofSeconds(20);
+
+    private final CountDownLatch release = new CountDownLatch(1);
+    private final RecordingListener listener = new RecordingListener();
+    private final BridgeHealth health = new BridgeHealth(listener);
+    private final BridgeCache cache = new BridgeCache(ClientRig.BRIDGE_ID);
+    private final AtomicInteger reconnects = new AtomicInteger();
+    private ClientRig rig;
+    private BridgeClient client;
+
+    @BeforeEach
+    void start() throws Exception {
+        rig = ClientRig.start();
+        client = rig.client(ClientRig.timings(LONG));
+        health.onForcedReconnect(reconnects::incrementAndGet);
+    }
+
+    @AfterEach
+    void stop() {
+        release.countDown();
+        rig.close();
+    }
+
+    private FakeBridge.Reply held(String body) {
+        return FakeBridge.holdUntil(release, FakeBridge.json(200, body));
+    }
+
+    /** Runs a task on a platform thread, so the test can interrupt it and read its interrupt status afterwards. */
+    private Thread runOnAThread(Runnable task, AtomicBoolean interruptedAtEnd) {
+        Thread thread = new Thread(() -> {
+            task.run();
+            interruptedAtEnd.set(Thread.currentThread().isInterrupted());
+        });
+        thread.start();
+        return thread;
+    }
+
+    // ---- the probe ----
+
+    @Test
+    void theProbeAsksTheBridgeResourceAndFeedsItsResultToTheRules() throws Exception {
+        health.caughtUp();
+        for (int resets = 0; resets < 20; resets++) {
+            rig.fake.enqueueAt(MonitorRig.BRIDGE, FakeBridge.closeWithoutAnswer());
+        }
+        BridgeProbe probe = new BridgeProbe(client, health);
+
+        probe.run();
+        assertThat(listener.log()).as("one reset is not a hard failure").containsExactly("online:true");
+        probe.run();
+
+        assertThat(listener.log()).as("a second reset is").containsExactly("online:true", "online:false");
+        assertThat(reconnects).hasValue(1);
+        assertThat(rig.fake.requestsTo(MonitorRig.BRIDGE).get(0).method()).isEqualTo("GET");
+    }
+
+    @Test
+    void aProbeThatBeginsWhileTheLastIsStillGoingIsSkipped() throws Exception {
+        BridgeProbe probe = new BridgeProbe(client, health);
+        rig.fake.enqueueAt(MonitorRig.BRIDGE, held(MonitorRig.OK));
+        Future<?> first = rig.async(() -> {
+            probe.run();
+            return null;
+        });
+        rig.fake.awaitRequestsTo(MonitorRig.BRIDGE, 1);
+
+        probe.run();
+        assertThat(rig.fake.requestsTo(MonitorRig.BRIDGE)).as("the second run did nothing").hasSize(1);
+        release.countDown();
+        first.get(20, TimeUnit.SECONDS);
+
+        rig.fake.enqueueAt(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
+        probe.run();
+        assertThat(rig.fake.requestsTo(MonitorRig.BRIDGE)).as("a probe can run again once the last is over")
+            .hasSize(2);
+    }
+
+    @Test
+    void aProbeThatIsInterruptedKeepsTheInterruptAndLetsTheNextOneRun() throws Exception {
+        BridgeProbe probe = new BridgeProbe(client, health);
+        rig.fake.enqueueAt(MonitorRig.BRIDGE, held(MonitorRig.OK));
+        AtomicBoolean interrupted = new AtomicBoolean();
+        Thread thread = runOnAThread(probe, interrupted);
+        rig.fake.awaitRequestsTo(MonitorRig.BRIDGE, 1);
+
+        thread.interrupt();
+        thread.join(LONG);
+
+        assertThat(thread.isAlive()).isFalse();
+        assertThat(interrupted).isTrue();
+        rig.fake.enqueueAt(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
+        probe.run();
+        assertThat(rig.fake.requestsTo(MonitorRig.BRIDGE)).hasSize(2);
+    }
+
+    // ---- reconciliation ----
+
+    private Reconciler reconciler() {
+        return new Reconciler(client, cache, health);
+    }
+
+    private void serveReads() {
+        rig.fake.serveAlways(MonitorRig.GROUPED_LIGHT, FakeBridge.json(200, MonitorRig.read("grouped_light")));
+        rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
+    }
+
+    @Test
+    void reconciliationDoesNothingBeforeTheFirstFullRead() {
+        serveReads();
+
+        reconciler().run();
+
+        assertThat(rig.fake.requests()).isEmpty();
+    }
+
+    @Test
+    void reconciliationReadsGroupedLightsThenScenes() {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        serveReads();
+
+        reconciler().run();
+
+        assertThat(rig.fake.requests()).extracting(FakeBridge.Recorded::path)
+            .containsExactly(MonitorRig.GROUPED_LIGHT, MonitorRig.SCENE);
+    }
+
+    @Test
+    void aReadOvertakenByABatchIsDroppedAndNothingIsReported() throws Exception {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT,
+            held(MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)));
+        rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
+        Future<?> running = rig.async(() -> {
+            reconciler().run();
+            return null;
+        });
+        rig.fake.awaitRequestsTo(MonitorRig.GROUPED_LIGHT, 1);
+        cache.apply(java.util.List.of());
+
+        try (LogCapture log = LogCapture.of(Reconciler.class)) {
+            release.countDown();
+            running.get(20, TimeUnit.SECONDS);
+
+            assertThat(log.everything()).hasSize(1).first().asString().contains("dropped");
+        }
+
+        assertThat(cache.current().groupedLight(FakeIds.ROOM_1).orElseThrow().dimming().brightness())
+            .isEqualTo(60.0);
+        assertThat(listener.log()).isEmpty();
+    }
+
+    @Test
+    void aReadThatFailedIsNotMergedAndTheOtherTypeStillIs() {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        rig.fake.serveAlways(MonitorRig.GROUPED_LIGHT, FakeBridge.json(500, ""));
+        rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.OK));
+
+        reconciler().run();
+
+        assertThat(cache.current().groupedLight(FakeIds.ROOM_1)).isPresent();
+        assertThat(cache.current().scenes()).isEmpty();
+        assertThat(listener.log()).containsExactly("cache");
+    }
+
+    @Test
+    void aReconciliationThatBeginsWhileTheLastIsStillGoingIsSkipped() throws Exception {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT, held(MonitorRig.read("grouped_light")));
+        rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
+        Reconciler reconciler = reconciler();
+        Future<?> first = rig.async(() -> {
+            reconciler.run();
+            return null;
+        });
+        rig.fake.awaitRequestsTo(MonitorRig.GROUPED_LIGHT, 1);
+
+        reconciler.run();
+        assertThat(rig.fake.requests()).as("the second run did nothing").hasSize(1);
+        release.countDown();
+        first.get(20, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void aReconciliationThatIsInterruptedKeepsTheInterruptAndCanRunAgain() throws Exception {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT, held(MonitorRig.read("grouped_light")));
+        Reconciler reconciler = reconciler();
+        AtomicBoolean interrupted = new AtomicBoolean();
+        Thread thread = runOnAThread(reconciler, interrupted);
+        rig.fake.awaitRequestsTo(MonitorRig.GROUPED_LIGHT, 1);
+
+        thread.interrupt();
+        thread.join(LONG);
+
+        assertThat(thread.isAlive()).isFalse();
+        assertThat(interrupted).isTrue();
+        serveReads();
+        reconciler.run();
+        assertThat(rig.fake.requestsTo(MonitorRig.SCENE)).hasSize(1);
+    }
+}

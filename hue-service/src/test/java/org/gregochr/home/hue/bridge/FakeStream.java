@@ -1,0 +1,90 @@
+package org.gregochr.home.hue.bridge;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * One open event stream on the {@link FakeBridge}: the reply that starts it, and the handle a test uses to push
+ * bytes down it, drop it, and learn that it connected and that the client closed it. Use one per connection the
+ * test expects. While it is idle at an event boundary it sends a comment line every 20 ms of real time, which is
+ * how the fake notices that the client has gone, as a bridge that wrote to a closed socket would.
+ */
+final class FakeStream {
+
+    static final String PATH = "/eventstream/clip/v2";
+
+    private static final Duration PATIENCE = Duration.ofSeconds(20);
+    private static final String DROP = "\0drop";
+    private static final long KEEP_ALIVE_MILLIS = 20;
+
+    private final BlockingQueue<String> chunks = new LinkedBlockingQueue<>();
+    private final CountDownLatch connected = new CountDownLatch(1);
+    private final CountDownLatch clientGone = new CountDownLatch(1);
+
+    /** The reply that opens the stream: the headers, then a {@code : hi} comment as the bridge sends. */
+    FakeBridge.Reply reply() {
+        return exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            OutputStream out = exchange.getResponseBody();
+            write(out, ": hi\n\n");
+            connected.countDown();
+            boolean boundary = true;
+            try {
+                while (true) {
+                    String chunk = chunks.poll(KEEP_ALIVE_MILLIS, TimeUnit.MILLISECONDS);
+                    if (DROP.equals(chunk)) {
+                        return;
+                    }
+                    if (chunk != null) {
+                        write(out, chunk);
+                        boundary = chunk.endsWith("\n\n") || chunk.endsWith("\r\n\r\n");
+                    } else if (boundary) {
+                        write(out, ": keep-alive\n\n");
+                    }
+                }
+            } catch (IOException e) {
+                clientGone.countDown();
+            }
+        };
+    }
+
+    private static void write(OutputStream out, String text) throws IOException {
+        out.write(text.getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    /** Sends raw text, exactly as given. */
+    void push(String raw) {
+        chunks.add(raw);
+    }
+
+    /** Sends one event whose data is the given JSON array text. */
+    void pushEvent(String json) {
+        push("id: 1:0\ndata: " + json + "\n\n");
+    }
+
+    /** Ends the stream from the bridge's side. */
+    void drop() {
+        chunks.add(DROP);
+    }
+
+    void awaitConnected() throws InterruptedException {
+        if (!connected.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)) {
+            throw new AssertionError("The stream was never opened");
+        }
+    }
+
+    /** Blocks until a write to the client failed, which is when the client has closed its end. */
+    void awaitClientGone() throws InterruptedException {
+        if (!clientGone.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)) {
+            throw new AssertionError("The client never closed the stream");
+        }
+    }
+}

@@ -28,6 +28,7 @@ public final class BridgeClient implements AutoCloseable {
 
     private final BridgeHttpClients clients;
     private final BridgeTransport transport;
+    private final StreamOpener streamOpener;
     private final BridgeLimiter limiter;
     private final Waiter waiter;
     private final Clock clock;
@@ -57,6 +58,7 @@ public final class BridgeClient implements AutoCloseable {
             RandomGenerator random, BridgeLimiter limiter, Waiter waiter) {
         this.clients = Objects.requireNonNull(clients, "clients");
         this.transport = new BridgeTransport(clients.command(), endpoint, clock, timings.maxBodyBytes());
+        this.streamOpener = new StreamOpener(clients.stream(), endpoint, timings.request());
         this.limiter = Objects.requireNonNull(limiter, "limiter");
         this.waiter = Objects.requireNonNull(waiter, "waiter");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -126,6 +128,36 @@ public final class BridgeClient implements AutoCloseable {
      */
     public BridgeResult<JsonNode> getType(String type, Instant deadline) throws InterruptedException {
         return call(new BridgeRequest("GET", RESOURCE + "/" + safe(type), null, CallClass.GROUP), deadline);
+    }
+
+    /**
+     * Returns the opener of the event stream ({@code GET /eventstream/clip/v2}), which uses the stream client and
+     * not the limiter.
+     *
+     * @return the opener
+     */
+    StreamOpener streamOpener() {
+        return streamOpener;
+    }
+
+    /**
+     * Returns the deadline for a background read (the resync, the probe, reconciliation): twice the request
+     * deadline from now, so the call may wait up to one request time at the limiter and still has its own full
+     * request time for the bridge.
+     *
+     * @return the deadline
+     */
+    Instant backgroundDeadline() {
+        return clock.instant().plus(timings.request().multipliedBy(2));
+    }
+
+    /**
+     * Returns the cap on one response, which the event stream also uses as the cap on one event.
+     *
+     * @return the most bytes a response may have
+     */
+    long maxEventBytes() {
+        return timings.maxBodyBytes();
     }
 
     /** Stops both HTTP clients and cancels what they are doing. */

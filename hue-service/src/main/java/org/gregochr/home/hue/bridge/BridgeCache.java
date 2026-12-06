@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
 
 import tools.jackson.databind.JsonNode;
 
@@ -18,10 +19,10 @@ public final class BridgeCache {
     private final String expectedBridgeId;
     private final CacheViews views = new CacheViews(BridgeJson.mapper());
     private final Object writers = new Object();
-    private volatile State state = new State(emptyTrees(), CacheView.empty());
+    private volatile State state = new State(emptyTrees(), CacheView.empty(), 0);
 
-    /** The trees the current view was built from. */
-    private record State(Map<String, Map<String, JsonNode>> trees, CacheView view) {
+    /** The trees the current view was built from, and how many batches have been published. */
+    private record State(Map<String, Map<String, JsonNode>> trees, CacheView view, long version) {
     }
 
     /**
@@ -81,7 +82,7 @@ public final class BridgeCache {
         }
         synchronized (writers) {
             buffered.forEach(event -> applyOne(trees, event));
-            state = new State(trees, views.build(trees));
+            state = new State(trees, views.build(trees), state.version() + 1);
         }
         return CacheUpdate.REPLACED;
     }
@@ -97,9 +98,71 @@ public final class BridgeCache {
         synchronized (writers) {
             Map<String, Map<String, JsonNode>> trees = copyOf(state.trees());
             events.forEach(event -> applyOne(trees, event));
-            state = new State(trees, views.build(trees));
+            state = new State(trees, views.build(trees), state.version() + 1);
             return state.view();
         }
+    }
+
+    /**
+     * Returns how many batches (full reads and event batches) have been published. A caller that reads from the
+     * bridge in the background notes it before the read and passes it to {@link #reconcile}.
+     *
+     * @return the number of batches so far
+     */
+    public long version() {
+        return state.version();
+    }
+
+    /**
+     * Merges a read of one resource type into the cache: the type's resources become what the bridge listed. If a
+     * batch was published since {@code sinceVersion} the read may be older than the cache, so nothing is merged.
+     *
+     * @param type the resource type that was read, such as {@code grouped_light}
+     * @param response the whole response, with its {@code data} array
+     * @param sinceVersion {@link #version()} as it was before the read began
+     * @return how many resources of that type were added, removed or changed; empty if the read was not merged
+     *     (a stale read, an untracked type or a response without a {@code data} array)
+     */
+    public OptionalInt reconcile(String type, JsonNode response, long sinceVersion) {
+        if (!response.path("data").isArray()) {
+            return OptionalInt.empty();
+        }
+        Map<String, JsonNode> fresh = new LinkedHashMap<>();
+        for (JsonNode resource : response.path("data")) {
+            String id = resource.path("id").asString("");
+            if (type.equals(resource.path("type").asString("")) && !id.isEmpty()) {
+                fresh.put(id, resource.deepCopy());
+            }
+        }
+        synchronized (writers) {
+            State now = state;
+            Map<String, JsonNode> current = now.trees().get(type);
+            if (now.version() != sinceVersion || current == null) {
+                return OptionalInt.empty();
+            }
+            int differences = differences(current, fresh);
+            if (differences > 0) {
+                Map<String, Map<String, JsonNode>> trees = copyOf(now.trees());
+                trees.put(type, fresh);
+                state = new State(trees, views.build(trees), now.version() + 1);
+            }
+            return OptionalInt.of(differences);
+        }
+    }
+
+    private static int differences(Map<String, JsonNode> current, Map<String, JsonNode> fresh) {
+        int differences = 0;
+        for (Map.Entry<String, JsonNode> entry : fresh.entrySet()) {
+            if (!entry.getValue().equals(current.get(entry.getKey()))) {
+                differences++;
+            }
+        }
+        for (String id : current.keySet()) {
+            if (!fresh.containsKey(id)) {
+                differences++;
+            }
+        }
+        return differences;
     }
 
     private static void applyOne(Map<String, Map<String, JsonNode>> trees, CacheEvent event) {

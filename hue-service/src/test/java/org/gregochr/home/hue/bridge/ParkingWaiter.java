@@ -87,6 +87,11 @@ final class ParkingWaiter implements Waiter {
         await(() -> untils.size() >= count, "waits to begin: " + count);
     }
 
+    /** Blocks until some caller has begun to wait until exactly {@code moment}. */
+    void awaitUntilRecorded(Instant moment) throws InterruptedException {
+        await(() -> untils.contains(moment), "a wait until " + moment);
+    }
+
     /** Blocks until exactly {@code count} callers are parked: have waited and have not yet finished. */
     void awaitParked(int count) throws InterruptedException {
         await(() -> waiters.stream().filter(Thread::isAlive).count() == count, "parked callers: " + count);
