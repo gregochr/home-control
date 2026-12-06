@@ -3,8 +3,8 @@ package org.gregochr.home.hue.bridge;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -29,13 +29,16 @@ class BridgeMonitorTest {
         }
     }
 
-    /** A scheduler that only remembers what it was given, so a test runs a tick when and where it likes. */
+    /**
+     * A scheduler that only remembers the periodic ticks it was given (the probe, then the reconciliation), so a
+     * test runs a tick when and where it likes. One-shot tasks, such as the stale-stream timer that the loop thread
+     * may arm at any moment, are not kept.
+     */
     private static final class CapturingScheduler implements Scheduler {
-        private final List<Runnable> tasks = new ArrayList<>();
+        private final List<Runnable> tasks = new CopyOnWriteArrayList<>();
 
         @Override
         public ScheduledHandle schedule(Runnable task, Duration delay) {
-            tasks.add(task);
             return () -> { };
         }
 
@@ -162,6 +165,47 @@ class BridgeMonitorTest {
     }
 
     @Test
+    void aBackgroundWorkerThatIgnoresTheInterruptIsLoggedAsNotStoppedAndLeftToFinish() throws Exception {
+        CapturingScheduler capturing = new CapturingScheduler();
+        CountDownLatch inTask = new CountDownLatch(1);
+        CountDownLatch finish = new CountDownLatch(1);
+        Runnable stuck = () -> {
+            inTask.countDown();
+            boolean waiting = true;
+            while (waiting) {
+                try {
+                    finish.await();
+                    waiting = false;
+                } catch (InterruptedException e) {
+                    waiting = true;
+                }
+            }
+        };
+        StreamSettings quick = new StreamSettings(1_000, Duration.ofSeconds(1), Duration.ofSeconds(60),
+            Duration.ofSeconds(60), MonitorRig.SLICE, Duration.ofSeconds(60), Duration.ofMillis(50));
+        ClientRig rig = ClientRig.start();
+        try (rig) {
+            BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)));
+            BridgeMonitor monitor = new BridgeMonitor(client, new BridgeCache(ClientRig.BRIDGE_ID),
+                new BridgeHealth(new RecordingListener()), new MonitorSettings(quick, THIRTY, Duration.ofMinutes(5)),
+                new MonitorEnvironment(rig.clock, new ParkingWaiter(rig.clock), new FixedRandom(0.5), capturing,
+                    new org.gregochr.home.platform.core.liveness.LivenessRegistry()), stuck, stuck);
+            rig.fake.enqueueAt(FakeStream.PATH, new FakeStream().reply());
+            monitor.start();
+            capturing.tasks.get(0).run();
+            assertThat(inTask.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
+
+            try (LogCapture log = LogCapture.of(BridgeMonitor.class)) {
+                monitor.close();
+
+                assertThat(log.everything()).anyMatch(line -> line.contains("did not stop within"));
+            }
+            finish.countDown();
+            assertThat(monitor.awaitBackground(TestPatience.PATIENCE)).isTrue();
+        }
+    }
+
+    @Test
     void startingAfterCloseDoesNothing() throws Exception {
         m = MonitorRig.create(1_000);
         m.monitor.close();
@@ -204,6 +248,9 @@ class BridgeMonitorTest {
         stuck.start();
 
         assertThat(BridgeMonitor.join(stuck, Duration.ofMillis(20))).isFalse();
+        Thread.currentThread().interrupt();
+        assertThat(BridgeMonitor.join(stuck, Duration.ofMinutes(1))).as("an interrupt ends the wait").isTrue();
+        assertThat(Thread.interrupted()).as("and the flag is restored").isTrue();
         finish.countDown();
         assertThat(BridgeMonitor.join(stuck, TestPatience.PATIENCE)).isTrue();
     }

@@ -115,13 +115,21 @@ class EventStreamLoopEdgesTest {
 
     @Test
     void aCallerInterruptedWhileClosingKeepsItsInterruptFlag() throws Exception {
-        m = MonitorRig.create(1_000);
-        m.startOnline(MonitorRig.snapshot());
+        StreamSettings quick = new StreamSettings(1_000, SECOND, Duration.ofSeconds(60), Duration.ofSeconds(60),
+            MonitorRig.SLICE, Duration.ofSeconds(60), Duration.ofSeconds(30));
+        m = MonitorRig.create(new MonitorSettings(quick, Duration.ofSeconds(30), Duration.ofMinutes(5)));
+        CountDownLatch inListener = new CountDownLatch(1);
+        m.listener.blockNextCacheChange(inListener, release);
+        m.rig.fake.enqueueAt(FakeStream.PATH, new FakeStream().reply());
+        m.rig.fake.serveAlways(MonitorRig.RESOURCE, FakeBridge.json(200, MonitorRig.snapshot()));
+        m.monitor.start();
+        assertThat(inListener.await(TestPatience.SECONDS, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
 
         Thread.currentThread().interrupt();
         m.monitor.close();
 
         assertThat(Thread.interrupted()).as("the flag was restored").isTrue();
+        release.countDown();
     }
 
     @Test
