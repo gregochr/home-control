@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** The state endpoint, as served by the fixture service. */
@@ -21,6 +22,8 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest(classes = LampTestApplication.class)
 @AutoConfigureMockMvc
 @Import(ManualTime.class)
+// Asserts the exact state of the shared lamps: take a clean context, not one another class has commanded.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 class StateEndpointTest {
 
     @Autowired
