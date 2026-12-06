@@ -4,7 +4,7 @@ spring:
     name: hue-service
 
 server:
-  port: ${hue.server-port}
+  port: ${hue.server-port:8782}
 
 management:
   endpoints:

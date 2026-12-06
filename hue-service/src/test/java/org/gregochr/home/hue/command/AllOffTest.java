@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 
+import org.gregochr.home.hue.bridge.Await;
 import org.gregochr.home.hue.bridge.FakeBridge;
 import org.gregochr.home.hue.bridge.LogCapture;
 import org.gregochr.home.hue.catalogue.Fx;
