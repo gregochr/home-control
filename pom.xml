@@ -21,6 +21,7 @@
 
     <modules>
         <module>platform-core</module>
+        <module>platform-spring-boot-starter</module>
     </modules>
 
     <properties>
@@ -63,6 +64,11 @@
             <dependency>
                 <groupId>org.gregochr.home</groupId>
                 <artifactId>platform-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.gregochr.home</groupId>
+                <artifactId>platform-spring-boot-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

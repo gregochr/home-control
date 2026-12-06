@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.gregochr.home</groupId>
+        <artifactId>home-control</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>platform-spring-boot-starter</artifactId>
+    <name>platform-spring-boot-starter</name>
+    <description>The shared device-service shape as Spring Boot auto-configuration: problem JSON, filters, the /v1
+        endpoints, health and the shutdown lifecycle.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.gregochr.home</groupId>
+            <artifactId>platform-core</artifactId>
+        </dependency>
+        <!-- spring-boot-starter-web is deprecated in Boot 4. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jackson</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- ManualClock, ManualScheduler, RecordingSubscriber and FakeCommandSpec. -->
+        <dependency>
+            <groupId>org.gregochr.home</groupId>
+            <artifactId>platform-core</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <classifier>tests</classifier>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <profiles>
+        <!-- Every class here sits in the PIT-excluded org.gregochr.home.platform.web package and is covered by
+             JaCoCo through tests tagged "spring", so PIT finds nothing to mutate. That is not a lower threshold:
+             the 85% score still applies to every module that has mutable classes. -->
+        <profile>
+            <id>pit</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-maven</artifactId>
+                        <configuration>
+                            <failWhenNoMutations>false</failWhenNoMutations>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>
