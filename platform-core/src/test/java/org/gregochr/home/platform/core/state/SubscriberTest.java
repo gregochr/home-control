@@ -188,7 +188,13 @@ class SubscriberTest {
     void anIdleSubscriberIsNeverClosedByTheStallCheck() {
         Subscriber subscriber = subscriber();
         subscriber.start();
-        scheduler.advance(Duration.ofMinutes(10));
+        // One heartbeat interval at a time, each delivered before time moves on, so the real sender thread never
+        // lags the manual clock far enough for the stall check to see a stall.
+        for (int heartbeat = 1; heartbeat <= 40; heartbeat++) {
+            scheduler.advance(Duration.ofSeconds(15));
+            long expected = heartbeat;
+            await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.heartbeats()).isEqualTo(expected));
+        }
         assertThat(subscriber.isClosed()).isFalse();
     }
 
