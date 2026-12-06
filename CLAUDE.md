@@ -94,6 +94,10 @@ even a one-line fix. Docs-only edits such as plans and this file may be written 
    `subagent_type: "fork"`, which ignores the model). The brief carries the plan, the files, the tests to write,
    the gates to run (`./mvnw clean verify` and the linters) and the `changelog.d/` entry. Sonnet runs the gates
    until green.
+   For stability loops on threaded or HTTP tests (owner, 2026-12-06): repeat in one JVM with a throwaway
+   `@RepeatedTest` or suite wrapper (never committed), use `-Dtest=` for only the changed classes, add
+   `-o -q -Djacoco.skip -Dcheckstyle.skip -Dspotbugs.skip`, run the load check as 4 loops in parallel with
+   separate build dirs, stop at the first failure, keep the default test patience, then one full gated `verify`.
 3. **Review the diff** read-only and send any fixes back to Sonnet, then follow the PR workflow below.
 
 ## How every change is made
