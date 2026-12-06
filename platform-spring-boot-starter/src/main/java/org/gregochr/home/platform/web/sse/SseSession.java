@@ -105,7 +105,8 @@ public final class SseSession implements SubscriberSink {
         closed.countDown();
     }
 
-    private void clientEnded() {
+    /** The client went away: completion, timeout or a failed write. */
+    void clientEnded() {
         ended = true;
         Subscriber current = subscriber.get();
         if (current != null) {

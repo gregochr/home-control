@@ -86,9 +86,7 @@ public class HomeProblemAdvice extends ResponseEntityExceptionHandler {
         String detail = body instanceof ProblemDetail springProblem ? springProblem.getDetail() : null;
         Problem problem = ProblemResponses.framework(status.value(), detail);
         HttpHeaders merged = new HttpHeaders();
-        if (headers != null) {
-            merged.putAll(headers);
-        }
+        merged.putAll(headers);
         merged.putAll(ProblemResponses.headers(problem.type()));
         return ResponseEntity.status(problem.status()).headers(merged).body(EventCodec.ProblemWire.of(problem));
     }

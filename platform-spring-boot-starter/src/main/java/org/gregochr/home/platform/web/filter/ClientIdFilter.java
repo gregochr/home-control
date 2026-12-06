@@ -90,13 +90,13 @@ public final class ClientIdFilter extends OncePerRequestFilter {
         return ResourceKey.isValid(header) ? header : INVALID;
     }
 
+    /** {@code client} and {@code remote} are MDC fields already; repeating them as key-values breaks ECS output. */
     private static void logRequest(HttpServletRequest request, HttpServletResponse response, String client) {
         long started = (Long) request.getAttribute(STARTED_ATTRIBUTE);
         long millis = Duration.ofNanos(System.nanoTime() - started).toMillis();
         String path = DeviceText.sanitize(request.getRequestURI(), MAX_LOGGED_PATH);
         LOG.atInfo().addKeyValue("method", request.getMethod()).addKeyValue("path", path)
-            .addKeyValue("status", response.getStatus()).addKeyValue("client", client)
-            .addKeyValue("remote", request.getRemoteAddr()).addKeyValue("durationMs", millis)
+            .addKeyValue("status", response.getStatus()).addKeyValue("durationMs", millis)
             .log("{} {} {} client={} remote={} {} ms", request.getMethod(), path, response.getStatus(), client,
                 request.getRemoteAddr(), millis);
     }
