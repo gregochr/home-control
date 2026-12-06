@@ -22,6 +22,8 @@ import java.util.function.BooleanSupplier;
  *
  * <p>A wait that begins again for the same moment on the same thread is the same wait and is recorded once.
  * A caller counts as parked from its first wait until its thread ends.
+ *
+ * <p>Because it polls, it cannot show a missing {@code signalAll}; {@link BlockingWaiter} does that.
  */
 final class ParkingWaiter implements Waiter {
 

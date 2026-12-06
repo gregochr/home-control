@@ -48,6 +48,7 @@ public final class SpkiPin {
         return digestHex("SHA-256", certificate.getPublicKey().getEncoded());
     }
 
+    // The algorithm is a parameter only so a test can reach the catch below, which a JDK with SHA-256 never takes.
     static String digestHex(String algorithm, byte[] data) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(data));

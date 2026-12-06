@@ -8,6 +8,7 @@ import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.UnresolvedAddressException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -34,18 +35,32 @@ final class FailureMapper {
     }
 
     static BridgeResult<JsonNode> map(Throwable failure, boolean ownDeadline) {
-        Throwable current = failure;
         Throwable innermost = failure;
-        for (int depth = 0; current != null && depth < MAX_DEPTH; depth++) {
+        for (Throwable current : chain(failure)) {
+            innermost = current;
+            if (current instanceof SSLException) {
+                return new Unreachable<>(Reason.TLS);
+            }
+        }
+        for (Throwable current : chain(failure)) {
             BridgeResult<JsonNode> result = classify(current, ownDeadline);
             if (result != null) {
                 return result;
             }
-            innermost = current;
-            current = current.getCause();
         }
         return new BridgeErrors<>(0, List.of("Unexpected failure talking to the bridge: "
             + innermost.getClass().getSimpleName()));
+    }
+
+    /** The failure and its causes, outermost first, to a fixed depth. */
+    private static List<Throwable> chain(Throwable failure) {
+        List<Throwable> chain = new ArrayList<>();
+        Throwable current = failure;
+        for (int depth = 0; current != null && depth < MAX_DEPTH; depth++) {
+            chain.add(current);
+            current = current.getCause();
+        }
+        return chain;
     }
 
     private static BridgeResult<JsonNode> classify(Throwable t, boolean ownDeadline) {
@@ -62,9 +77,6 @@ final class FailureMapper {
         }
         if (t instanceof ConnectException) {
             return new Unreachable<>(Reason.CONNECT_REFUSED);
-        }
-        if (t instanceof SSLException) {
-            return new Unreachable<>(Reason.TLS);
         }
         if (t instanceof IOException io && looksLikeReset(io)) {
             return new Unreachable<>(Reason.RESET);

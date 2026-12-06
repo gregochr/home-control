@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 
 class BridgeTrustTest {
 
-    private static final String BRIDGE_ID = "001788fffe123456";
+    private static final String BRIDGE_ID = "0000000000000000";
 
     private final ManualClock clock = new ManualClock();
     private TestPki.Issued root;
@@ -56,7 +56,7 @@ class BridgeTrustTest {
 
     @Test
     void theRightCaWithTheWrongCommonNameFails() throws Exception {
-        X509Certificate[] chain = chain(leaf(root, "001788fffe654321"));
+        X509Certificate[] chain = chain(leaf(root, "00000000000000aa"));
 
         assertThatExceptionOfType(CertificateException.class)
             .isThrownBy(() -> trust(null, root).checkServerTrusted(chain, "ECDSA"))

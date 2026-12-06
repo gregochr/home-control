@@ -18,7 +18,7 @@ import org.gregochr.home.platform.core.testing.ManualClock;
 final class ClientRig implements AutoCloseable {
 
     static final String APP_KEY = "test-app-key-0000";
-    static final String BRIDGE_ID = "001788fffe123456";
+    static final String BRIDGE_ID = "0000000000000000";
     static final Duration PATIENCE = Duration.ofSeconds(20);
 
     final ManualClock clock = new ManualClock();
@@ -65,6 +65,18 @@ final class ClientRig implements AutoCloseable {
             waiter);
         clients.add(client);
         return client;
+    }
+
+    /** A client on HTTP clients that already exist, so that a second client can reuse a warm connection. */
+    BridgeClient clientOn(BridgeHttpClients shared, BridgeTimings timings) {
+        BridgeClient client = new BridgeClient(shared, new BridgeEndpoint(fake.base(), new AppKey(APP_KEY)), timings,
+            clock, new FixedRandom(0.5), freeLimiter(), waiter);
+        clients.add(client);
+        return client;
+    }
+
+    BridgeHttpClients httpClients(BridgeTimings timings) {
+        return BridgeHttpClients.create(trust(null), timings.connect());
     }
 
     BridgeTrust trust(String pin) {

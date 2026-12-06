@@ -37,6 +37,7 @@ public record BridgeHttpClients(HttpClient command, HttpClient stream) implement
             .build();
     }
 
+    // The protocol is a parameter only so a test can reach the catch below, which the "TLS" protocol never takes.
     static SSLContext sslContext(BridgeTrust trust, String protocol) {
         try {
             SSLContext context = SSLContext.getInstance(protocol);

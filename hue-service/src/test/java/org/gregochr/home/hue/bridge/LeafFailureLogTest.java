@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 class LeafFailureLogTest {
 
-    private static final String BRIDGE_ID = "001788fffe123456";
+    private static final String BRIDGE_ID = "0000000000000000";
     private static final String OTHER_ID = "feedfacefeedface";
 
     private final ManualClock clock = new ManualClock();
@@ -49,6 +49,27 @@ class LeafFailureLogTest {
             assertThat(logs.everything().get(0)).contains(SpkiPin.hashOf(first.certificate()))
                 .contains("CN=Stranger");
             assertThat(logs.everything().get(1)).contains(SpkiPin.hashOf(second.certificate()));
+        }
+    }
+
+    @Test
+    void onlyTheMostRecentKeysAreRememberedSoALongRunningLogDoesNotGrow() throws Exception {
+        TestPki.Issued root = TestPki.root("Stand-in Root");
+        TestPki.Issued stranger = TestPki.root("Stranger");
+        TestPki.Issued first = TestPki.leaf(stranger, BRIDGE_ID, TestPki.LEAF_FROM, TestPki.LEAF_TO);
+        BridgeTrust trust = trust(root);
+
+        try (LogCapture logs = LogCapture.of(LeafFailureLog.class)) {
+            reject(trust, first.certificate());
+            for (int other = 0; other < 16; other++) {
+                reject(trust, TestPki.leaf(stranger, BRIDGE_ID, TestPki.LEAF_FROM, TestPki.LEAF_TO).certificate());
+            }
+            assertThat(logs.events()).hasSize(17);
+
+            reject(trust, first.certificate());
+
+            assertThat(logs.events()).hasSize(18);
+            assertThat(logs.everything().get(17)).contains(SpkiPin.hashOf(first.certificate()));
         }
     }
 

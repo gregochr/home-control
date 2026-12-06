@@ -71,6 +71,7 @@ final class ChainPolicy implements LeafPolicy {
                 }
             }
         } catch (InvalidNameException e) {
+            // The platform renders an RFC 2253 name that LdapName parses, so only a test can reach this branch.
             throw new CertificateException("The bridge's certificate has an unreadable subject");
         }
         throw new CertificateException("The bridge's certificate has no common name");

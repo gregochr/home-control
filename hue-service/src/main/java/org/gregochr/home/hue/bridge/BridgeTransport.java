@@ -6,11 +6,14 @@ import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.gregochr.home.hue.bridge.BridgeResult.BridgeErrors;
 import org.gregochr.home.hue.bridge.BridgeResult.Reason;
 import org.gregochr.home.hue.bridge.BridgeResult.Stage;
 import org.gregochr.home.hue.bridge.BridgeResult.TimedOut;
@@ -48,7 +51,9 @@ final class BridgeTransport {
 
     /**
      * Sends a request and reads the answer. A connection reset before any response bytes is retried once, at
-     * once, on a new connection: the bridge closes idle connections that the HTTP client's pool still holds.
+     * once, on a new connection: the bridge closes idle connections that the HTTP client's pool still holds. A
+     * connection that fails after the response headers have arrived is not retried, because the bridge has
+     * already answered and a repeated command could act twice.
      *
      * @param request what to send
      * @param limit the moment the call must be over
@@ -71,8 +76,11 @@ final class BridgeTransport {
         if (remaining.isZero() || remaining.isNegative()) {
             return new TimedOut<>(Stage.REQUEST, ownDeadline);
         }
-        CompletableFuture<HttpResponse<byte[]>> future = client.sendAsync(build(request, remaining),
-            info -> new CappedBodySubscriber(maxBodyBytes, info.statusCode()));
+        AtomicBoolean headersSeen = new AtomicBoolean();
+        CompletableFuture<HttpResponse<byte[]>> future = client.sendAsync(build(request, remaining), info -> {
+            headersSeen.set(true);
+            return new CappedBodySubscriber(maxBodyBytes, info.statusCode());
+        });
         try {
             HttpResponse<byte[]> response = future.get(remaining.toNanos(), TimeUnit.NANOSECONDS);
             return reader.read(response.statusCode(), response.body());
@@ -80,11 +88,19 @@ final class BridgeTransport {
             future.cancel(true);
             return new TimedOut<>(Stage.REQUEST, ownDeadline);
         } catch (ExecutionException e) {
-            return FailureMapper.map(e, ownDeadline);
+            return afterFailure(FailureMapper.map(e, ownDeadline), headersSeen.get());
         } catch (InterruptedException e) {
             future.cancel(true);
             throw e;
         }
+    }
+
+    private static BridgeResult<JsonNode> afterFailure(BridgeResult<JsonNode> mapped, boolean headersSeen) {
+        if (headersSeen && mapped instanceof Unreachable<JsonNode> unreachable
+                && unreachable.reason() == Reason.RESET) {
+            return new BridgeErrors<>(0, List.of("The connection closed after the bridge began to answer"));
+        }
+        return mapped;
     }
 
     private HttpRequest build(BridgeRequest request, Duration remaining) {

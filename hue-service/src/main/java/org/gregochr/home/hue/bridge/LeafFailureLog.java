@@ -1,8 +1,10 @@
 package org.gregochr.home.hue.bridge;
 
 import java.security.cert.X509Certificate;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,7 +18,16 @@ final class LeafFailureLog {
 
     private static final Logger LOG = LoggerFactory.getLogger(LeafFailureLog.class);
 
-    private final Set<String> reported = ConcurrentHashMap.newKeySet();
+    private static final int REMEMBERED = 16;
+
+    /** The keys already logged, bounded so that a bridge that keeps changing its key cannot grow it. */
+    private final Set<String> reported = Collections.newSetFromMap(Collections.synchronizedMap(
+        new LinkedHashMap<String, Boolean>(REMEMBERED, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+                return size() > REMEMBERED;
+            }
+        }));
 
     void rejected(X509Certificate leaf) {
         String spki = SpkiPin.hashOf(leaf);

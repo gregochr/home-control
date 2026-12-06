@@ -11,6 +11,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import org.gregochr.home.hue.bridge.BridgeResult.BridgeErrors;
 import org.gregochr.home.hue.bridge.BridgeResult.Ok;
 import org.gregochr.home.hue.bridge.BridgeResult.Reason;
 import org.gregochr.home.hue.bridge.BridgeResult.Stage;
@@ -100,23 +101,53 @@ class BridgeClientFailuresTest {
         BridgeResult<JsonNode> result = client.getAll(rig.farDeadline());
 
         assertThat(result).isInstanceOf(Ok.class);
-        assertThat(rig.fake.requests()).hasSizeGreaterThanOrEqualTo(2);
+        assertThat(rig.fake.requests()).hasSize(2);
     }
 
     @Test
-    void aSecondResetIsAFailure() throws Exception {
+    void aPutThatIsResetBeforeAnyAnswerIsSentOnceMoreAndNoMore() throws Exception {
         BridgeClient client = client(Duration.ofSeconds(20));
+        JsonNode body = BridgeJson.mapper().readTree("{\"on\":{\"on\":true}}");
+        rig.fake.enqueue(FakeBridge.closeWithoutAnswer(), FakeBridge.json(200, OK));
+
+        BridgeResult<JsonNode> result = client.putGroupedLight(FakeIds.GROUPED_ROOM_1, body, rig.farDeadline());
+
+        assertThat(result).isInstanceOf(Ok.class);
+        assertThat(rig.fake.requests()).extracting(FakeBridge.Recorded::method).containsExactly("PUT", "PUT");
+    }
+
+    @Test
+    void aBodyCutOffAfterTheHeadersIsNotRetriedBecauseTheBridgeHasAlreadyAnswered() throws Exception {
+        BridgeClient client = client(Duration.ofSeconds(20));
+        JsonNode body = BridgeJson.mapper().readTree("{\"on\":{\"on\":true}}");
+        rig.fake.enqueue(FakeBridge.cutOffMidBody(), FakeBridge.json(200, OK));
+
+        BridgeResult<JsonNode> result = client.putGroupedLight(FakeIds.GROUPED_ROOM_1, body, rig.farDeadline());
+
+        assertThat(result).isInstanceOf(BridgeErrors.class).isNotEqualTo(new Unreachable<>(Reason.RESET));
+        assertThat(rig.fake.requests()).hasSize(1);
+    }
+
+    @Test
+    void aSecondResetIsAFailureAndAPutIsSentExactlyTwice() throws Exception {
+        BridgeClient client = client(Duration.ofSeconds(20));
+        JsonNode body = BridgeJson.mapper().readTree("{\"on\":{\"on\":true}}");
         for (int resets = 0; resets < 10; resets++) {
             rig.fake.enqueue(FakeBridge.closeWithoutAnswer());
         }
 
-        assertThat(client.getAll(rig.farDeadline())).isEqualTo(new Unreachable<>(Reason.RESET));
-        assertThat(rig.fake.requests()).hasSizeGreaterThanOrEqualTo(2);
+        assertThat(client.putGroupedLight(FakeIds.GROUPED_ROOM_1, body, rig.farDeadline()))
+            .isEqualTo(new Unreachable<>(Reason.RESET));
+        assertThat(rig.fake.requests()).hasSize(2);
     }
 
     @Test
     void aBodyThatNeverFinishesFailsAtTheDeadlineAndTheNextCallUsesANewConnection() throws Exception {
-        BridgeClient client = client(SHORT);
+        BridgeHttpClients shared = rig.httpClients(ClientRig.timings(SHORT));
+        BridgeClient warm = rig.clientOn(shared, ClientRig.timings(Duration.ofSeconds(20)));
+        BridgeClient client = rig.clientOn(shared, ClientRig.timings(SHORT));
+        rig.fake.enqueue(FakeBridge.json(200, OK));
+        assertThat(warm.getAll(rig.farDeadline())).isInstanceOf(Ok.class);
         CountDownLatch clientGone = new CountDownLatch(1);
         rig.fake.enqueue(FakeBridge.stall(clientGone));
 

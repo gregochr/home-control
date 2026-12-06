@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 /** The little classes that have little to say each: results, the endpoint, the HTTP clients and the waiter. */
 class SmallPartsTest {
 
-    private static final String BRIDGE_ID = "001788fffe123456";
+    private static final String BRIDGE_ID = "0000000000000000";
 
     @Test
     void bridgeErrorsCopyTheirDescriptions() {

@@ -33,6 +33,60 @@ class BridgeCacheTest {
     }
 
     @Test
+    void theResponseCanBeChangedAfterTheReadWithoutChangingTheCache() {
+        JsonNode response = Fixtures.json(Fixtures.RESOURCES);
+        BridgeCache own = new BridgeCache(FakeIds.BRIDGE_ID);
+        own.replace(response);
+        for (JsonNode resource : response.path("data")) {
+            if ("light".equals(resource.path("type").asString())) {
+                ((ObjectNode) resource).set("metadata", json("{\"name\":\"Hacked\"}"));
+            }
+        }
+
+        own.apply(List.of(update("{\"type\":\"room\",\"id\":\"" + FakeIds.ROOM_1
+            + "\",\"metadata\":{\"name\":\"Renamed\"}}")));
+
+        assertThat(own.current().lights()).extracting(light -> light.metadata().name()).doesNotContain("Hacked");
+    }
+
+    @Test
+    void anAddedEventCanBeChangedAfterwardsWithoutChangingTheCache() {
+        ObjectNode data = (ObjectNode) json("{\"type\":\"room\",\"id\":\"" + FakeIds.scene(1)
+            + "\",\"metadata\":{\"name\":\"Added\"}}");
+        cache.apply(List.of(new CacheEvent(CacheEvent.Kind.ADD, data)));
+        data.set("metadata", json("{\"name\":\"Changed\"}"));
+
+        cache.apply(List.of());
+
+        assertThat(cache.current().rooms()).extracting(room -> room.metadata().name()).contains("Added")
+            .doesNotContain("Changed");
+    }
+
+    @Test
+    void eventsBufferedDuringAResyncAreAppliedAfterTheReplacement() {
+        BridgeCache own = new BridgeCache(FakeIds.BRIDGE_ID);
+        CacheEvent rename = update("{\"type\":\"room\",\"id\":\"" + FakeIds.ROOM_1
+            + "\",\"metadata\":{\"name\":\"Buffered\"}}");
+
+        CacheUpdate result = own.replace(Fixtures.json(Fixtures.RESOURCES), List.of(rename));
+
+        assertThat(result).isEqualTo(CacheUpdate.REPLACED);
+        assertThat(own.current().rooms()).extracting(room -> room.metadata().name()).containsExactly("Buffered");
+    }
+
+    @Test
+    void bufferedEventsAreNotAppliedWhenTheReadIsFromAnotherBridge() {
+        BridgeCache other = new BridgeCache("00000000000000aa");
+        CacheEvent rename = update("{\"type\":\"room\",\"id\":\"" + FakeIds.ROOM_1
+            + "\",\"metadata\":{\"name\":\"Buffered\"}}");
+
+        CacheUpdate result = other.replace(Fixtures.json(Fixtures.RESOURCES), List.of(rename));
+
+        assertThat(result).isEqualTo(CacheUpdate.IDENTITY_MISMATCH);
+        assertThat(other.current()).isSameAs(CacheView.empty());
+    }
+
+    @Test
     void anEmptyCacheHasNothingAndNoBridge() {
         CacheView empty = new BridgeCache(FakeIds.BRIDGE_ID).current();
 
@@ -205,7 +259,7 @@ class BridgeCacheTest {
 
     @Test
     void aReadFromAnotherBridgeIsRefusedAndNothingIsReplaced() {
-        BridgeCache fresh = new BridgeCache("001788fffe123456");
+        BridgeCache fresh = new BridgeCache("00000000000000aa");
         CacheView before = cache.current();
 
         assertThat(fresh.replace(Fixtures.json(Fixtures.RESOURCES))).isEqualTo(CacheUpdate.IDENTITY_MISMATCH);

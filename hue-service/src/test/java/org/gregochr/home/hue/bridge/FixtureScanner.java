@@ -9,7 +9,8 @@ import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Finds what must never be in a saved fixture: a real id, a hardware address, a bridge ID, an {@code id_v1} path,
+ * Finds what must never be in a saved fixture: a real id, a hardware address (with or without separators), a
+ * bridge ID, an {@code id_v1} path,
  * an address that is not in an RFC 5737 documentation range, or a resource type outside the ones v1 uses.
  */
 final class FixtureScanner {
@@ -25,6 +26,7 @@ final class FixtureScanner {
         Pattern.compile("(?<![0-9a-fA-F])([0-9a-fA-F]{2}[:.-]){5}[0-9a-fA-F]{2}(?![0-9a-fA-F])");
     private static final Pattern EUI_64 =
         Pattern.compile("(?<![0-9a-fA-F])([0-9a-fA-F]{2}[:.-]){7}[0-9a-fA-F]{2}(?![0-9a-fA-F])");
+    private static final Pattern BARE_MAC = Pattern.compile("(?<![0-9a-fA-F-])[0-9a-fA-F]{12}(?![0-9a-fA-F-])");
     private static final Pattern SIXTEEN_HEX = Pattern.compile("(?<![0-9a-fA-F-])[0-9a-fA-F]{16}(?![0-9a-fA-F-])");
     private static final Pattern IPV4 = Pattern.compile("(?<![0-9.])(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})"
         + "(?![0-9.])");
@@ -39,6 +41,8 @@ final class FixtureScanner {
             .filter(id -> !FakeIds.ALL.contains(id))
             .forEach(id -> problems.add("a UUID that is not a fake id: " + id));
         MAC.matcher(text).results().forEach(match -> problems.add("a 6-octet hardware address: " + match.group()));
+        BARE_MAC.matcher(text).results()
+            .forEach(match -> problems.add("a 12-character hex hardware address: " + match.group()));
         EUI_64.matcher(text).results().forEach(match -> problems.add("an 8-octet hardware address: " + match.group()));
         SIXTEEN_HEX.matcher(text).results().map(match -> match.group())
             .filter(hex -> !FakeIds.BRIDGE_ID.equals(hex))

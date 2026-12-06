@@ -109,10 +109,10 @@ class FailureMapperTest {
     }
 
     @Test
-    void theOutermostMeaningfulCauseWins() {
+    void aTlsFailureAnywhereInTheChainIsTlsEvenWhenAnOuterMessageSaysReset() {
         IOException outer = new IOException("Connection reset", new SSLException("inner"));
 
-        assertThat(map(outer)).isEqualTo(new Unreachable<>(Reason.RESET));
+        assertThat(map(outer)).isEqualTo(new Unreachable<>(Reason.TLS));
     }
 
     @Test

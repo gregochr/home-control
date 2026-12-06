@@ -46,26 +46,42 @@ public final class BridgeCache {
      * Replaces the cache with a full read ({@code GET /clip/v2/resource}). The read's {@code bridge} resource
      * must carry the configured bridge ID, ignoring case; if it doesn't, nothing is replaced.
      *
+     * <p>The replacement discards whatever {@link #apply} did since the read began, so no {@code apply} may run
+     * while a resync is in flight: the caller buffers the events that arrive during the read and passes them to
+     * {@link #replace(JsonNode, List)}, which applies them under the same writer lock (STEP-3, 3a.2).
+     *
      * @param response the whole response, with its {@code data} array
      * @return whether the cache was replaced
      */
     public CacheUpdate replace(JsonNode response) {
+        return replace(response, List.of());
+    }
+
+    /**
+     * Replaces the cache with a full read and then applies the events that arrived while it was being read, in
+     * arrival order, so none of them is lost. The bridge-ID check is made on the read itself.
+     *
+     * @param response the whole response, with its {@code data} array
+     * @param buffered the events received since the read began
+     * @return whether the cache was replaced
+     */
+    public CacheUpdate replace(JsonNode response, List<CacheEvent> buffered) {
         Map<String, Map<String, JsonNode>> trees = emptyTrees();
         for (JsonNode resource : response.path("data")) {
             String type = resource.path("type").asString("");
             String id = resource.path("id").asString("");
             if (trees.containsKey(type) && !id.isEmpty()) {
-                trees.get(type).put(id, resource);
+                trees.get(type).put(id, resource.deepCopy());
             }
         }
-        CacheView view = views.build(trees);
-        boolean sameBridge = view.bridge().map(BridgeResource::bridgeId)
+        boolean sameBridge = views.build(trees).bridge().map(BridgeResource::bridgeId)
             .filter(expectedBridgeId::equalsIgnoreCase).isPresent();
         if (!sameBridge) {
             return CacheUpdate.IDENTITY_MISMATCH;
         }
         synchronized (writers) {
-            state = new State(trees, view);
+            buffered.forEach(event -> applyOne(trees, event));
+            state = new State(trees, views.build(trees));
         }
         return CacheUpdate.REPLACED;
     }
@@ -93,7 +109,7 @@ public final class BridgeCache {
             return;
         }
         switch (event.kind()) {
-            case ADD -> ofType.put(id, event.data());
+            case ADD -> ofType.put(id, event.data().deepCopy());
             case UPDATE -> ofType.computeIfPresent(id, (key, existing) -> DeepMerge.merge(existing, event.data()));
             case DELETE -> ofType.remove(id);
         }

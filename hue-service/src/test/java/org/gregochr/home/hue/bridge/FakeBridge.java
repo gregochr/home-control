@@ -58,6 +58,7 @@ final class FakeBridge implements AutoCloseable {
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition arrived = lock.newCondition();
     private final AtomicInteger connections = new AtomicInteger();
+    private final ConcurrentLinkedDeque<Throwable> serverFailures = new ConcurrentLinkedDeque<>();
 
     private FakeBridge(HttpsServer server) {
         this.server = server;
@@ -143,6 +144,9 @@ final class FakeBridge implements AutoCloseable {
             }
         } catch (IOException e) {
             throw e;
+        } catch (AssertionError e) {
+            serverFailures.add(e);
+            throw e;
         } catch (Exception e) {
             throw new IOException(e);
         } finally {
@@ -164,6 +168,10 @@ final class FakeBridge implements AutoCloseable {
     public void close() {
         server.stop(0);
         executor.shutdownNow();
+        Throwable failure = serverFailures.peekFirst();
+        if (failure != null) {
+            throw new AssertionError("The fake bridge's server thread failed: " + failure.getMessage(), failure);
+        }
     }
 
     // ---- replies ----
@@ -188,6 +196,19 @@ final class FakeBridge implements AutoCloseable {
         return HttpExchange::close;
     }
 
+    /**
+     * Sends the headers and the start of a body, then ends the connection with the body unfinished, as a bridge
+     * that drops the link mid-answer does.
+     */
+    static Reply cutOffMidBody() {
+        return exchange -> {
+            exchange.sendResponseHeaders(200, 100_000);
+            OutputStream out = exchange.getResponseBody();
+            out.write("{\"data\":[".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        };
+    }
+
     /** Waits for the latch, then sends the next reply. */
     static Reply holdUntil(CountDownLatch release, Reply then) {
         return exchange -> {
@@ -210,6 +231,7 @@ final class FakeBridge implements AutoCloseable {
             out.flush();
             try {
                 while (true) {
+                    // This 20 ms pause is the stalled peer dribbling its body, not the test waiting for anything.
                     new CountDownLatch(1).await(20, TimeUnit.MILLISECONDS);
                     out.write(' ');
                     out.flush();

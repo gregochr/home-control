@@ -17,7 +17,7 @@ import org.mockito.Mockito;
 
 /** Rules for the tests themselves, which AGENTS.md asks reviewers to look for. */
 @AnalyzeClasses(packages = "org.gregochr.home.hue", importOptions = ImportOption.OnlyIncludeTests.class)
-class HueTestRulesTest {
+class HueTestRulesArchitectureTest {
 
 
     @ArchTest

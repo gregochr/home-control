@@ -52,7 +52,7 @@ class CornerCasesTest {
 
     @Test
     void anUnknownTlsProtocolIsAnIllegalStateNotACheckedException() {
-        BridgeTrust trust = new BridgeTrust(BridgeSettings.of("192.0.2.10", "001788fffe123456", null),
+        BridgeTrust trust = new BridgeTrust(BridgeSettings.of("192.0.2.10", "0000000000000000", null),
             new ManualClock());
 
         assertThatThrownBy(() -> BridgeHttpClients.sslContext(trust, "NoSuchProtocol"))

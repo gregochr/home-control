@@ -9,7 +9,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class BridgeSettingsTest {
 
-    private static final String ID = "001788FFFE123456";
+    private static final String ID = "00000000000000AA";
     private static final String PIN = "ab".repeat(32);
 
     @ParameterizedTest
@@ -35,11 +35,11 @@ class BridgeSettingsTest {
 
     @Test
     void theBridgeIdIsSixteenHexCharactersAndIsKeptInLowerCase() {
-        assertThat(BridgeSettings.of("192.0.2.1", ID, null).bridgeId()).isEqualTo("001788fffe123456");
+        assertThat(BridgeSettings.of("192.0.2.1", ID, null).bridgeId()).isEqualTo("00000000000000aa");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "001788fffe12345", "001788fffe1234567", "001788fffe12345g", "001788fffe 23456"})
+    @ValueSource(strings = {"", "0000000000000aa", "000000000000000aa", "00000000000000ag", "00000000000000 a"})
     void aBadBridgeIdFailsStartup(String id) {
         assertThatIllegalArgumentException().isThrownBy(() -> BridgeSettings.of("192.0.2.1", id, null))
             .withMessageContaining("hue.bridge-id");

@@ -73,13 +73,23 @@ class FixtureScanTest {
     }
 
     @Test
+    void scannerFindsABareTwelveCharacterHardwareAddress() {
+        assertThat(problems("{\"mac\":\"001788abcdef\"}")).anyMatch(problem -> problem.contains("12-character"));
+    }
+
+    @Test
+    void scannerDoesNotMistakeTheLastGroupOfAFakeIdForAHardwareAddress() {
+        assertThat(problems("{\"id\":\"" + FakeIds.ALL.iterator().next() + "\"}")).isEmpty();
+    }
+
+    @Test
     void scannerFindsAnEightOctetHardwareAddress() {
         assertThat(problems("{\"x\":\"00:17:88:ff:fe:ab:cd:ef\"}")).anyMatch(problem -> problem.contains("8-octet"));
     }
 
     @Test
     void scannerFindsASixteenCharacterHexStringOtherThanTheFakeBridgeId() {
-        assertThat(problems("{\"bridge_id\":\"001788fffeabcdef\"}")).anyMatch(problem -> problem.contains("16"));
+        assertThat(problems("{\"bridge_id\":\"0123456789abcdef\"}")).anyMatch(problem -> problem.contains("16"));
         assertThat(problems("{\"bridge_id\":\"" + FakeIds.BRIDGE_ID + "\"}")).isEmpty();
     }
 

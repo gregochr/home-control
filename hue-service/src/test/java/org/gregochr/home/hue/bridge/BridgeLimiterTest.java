@@ -29,6 +29,7 @@ class BridgeLimiterTest {
     private final ManualClock clock = new ManualClock();
     private final ParkingWaiter waiter = new ParkingWaiter(clock);
     private final BridgeLimiter limiter = BridgeLimiter.standard(clock, waiter);
+    private final List<Instant> grants = Collections.synchronizedList(new ArrayList<>());
     private ExecutorService executor;
 
     @BeforeEach
@@ -42,7 +43,13 @@ class BridgeLimiterTest {
     }
 
     private Future<Boolean> acquire(CallClass callClass, Instant deadline) {
-        return executor.submit(() -> limiter.acquire(callClass, deadline));
+        return executor.submit(() -> {
+            boolean granted = limiter.acquire(callClass, deadline);
+            if (granted) {
+                grants.add(clock.instant());
+            }
+            return granted;
+        });
     }
 
     private static boolean done(Future<Boolean> future) throws Exception {
@@ -64,7 +71,6 @@ class BridgeLimiterTest {
         Future<Boolean> second = acquire(CallClass.GROUP, FAR);
         waiter.awaitEntries(1);
 
-        assertThat(second.isDone()).isFalse();
         assertThat(waiter.untils()).containsExactly(granted.plus(SECOND));
     }
 
@@ -78,9 +84,9 @@ class BridgeLimiterTest {
         assertThat(waiter.untils()).containsExactly(first.plus(SECOND));
 
         clock.advance(SECOND.minusMillis(1));
-        assertThat(second.isDone()).isFalse();
         clock.advance(Duration.ofMillis(1));
         assertThat(done(second)).isTrue();
+        assertThat(grants).containsExactly(first.plus(SECOND));
     }
 
     @Test
@@ -245,7 +251,24 @@ class BridgeLimiterTest {
     }
 
     @Test
+    void aCallerThatLeavesTheLineWakesTheOnesBehindIt() throws Exception {
+        BlockingWaiter blocking = new BlockingWaiter();
+        BridgeLimiter own = BridgeLimiter.standard(clock, blocking);
+        assertThat(own.acquire(CallClass.GROUP, FAR)).isTrue();
+        Future<Boolean> leaver = executor.submit(() -> own.acquire(CallClass.LIGHT, FAR));
+        blocking.awaitWaits(1);
+        Future<Boolean> behind = executor.submit(() -> own.acquire(CallClass.LIGHT, FAR));
+        blocking.awaitWaits(2);
+        clock.advance(SECOND);
+
+        leaver.cancel(true);
+
+        assertThat(done(behind)).isTrue();
+    }
+
+    @Test
     void aWaiterIsNotGrantedBeforeItsTurnEvenIfTheTimeHasCome() throws Exception {
+        Instant start = clock.instant();
         assertThat(limiter.acquire(CallClass.LIGHT, FAR)).isTrue();
         Future<Boolean> first = acquire(CallClass.GROUP, FAR);
         waiter.awaitParked(1);
@@ -254,10 +277,10 @@ class BridgeLimiterTest {
 
         clock.advance(Duration.ofMillis(100));
         assertThat(done(first)).isTrue();
-        assertThat(second.isDone()).isFalse();
 
         clock.advance(SECOND);
         assertThat(done(second)).isTrue();
+        assertThat(grants).containsExactly(start.plus(TENTH), start.plus(TENTH).plus(SECOND));
     }
 
     @Test
