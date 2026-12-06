@@ -29,7 +29,9 @@ public final class BridgeMonitor implements AutoCloseable {
     private final MonitorSettings settings;
     private final List<ScheduledHandle> handles = new ArrayList<>();
     private final Set<Thread> inFlight = ConcurrentHashMap.newKeySet();
-    private volatile boolean closed;
+    private final Object admission = new Object();
+    private volatile Runnable beforeAdmission = () -> { };
+    private boolean closed;
 
     /**
      * Creates the monitor, and registers the loop's liveness check. Nothing runs until {@link #start()}.
@@ -56,6 +58,11 @@ public final class BridgeMonitor implements AutoCloseable {
         this.settings = settings;
     }
 
+    /** Sets what a tick does before it asks to be admitted, so a test can park it there. */
+    void beforeAdmission(Runnable hook) {
+        this.beforeAdmission = hook;
+    }
+
     EventStreamLoop loop() {
         return loop;
     }
@@ -65,8 +72,10 @@ public final class BridgeMonitor implements AutoCloseable {
      * does nothing once the monitor has been closed.
      */
     public synchronized void start() {
-        if (closed) {
-            return;
+        synchronized (admission) {
+            if (closed) {
+                return;
+            }
         }
         loop.start();
         handles.add(environment.scheduler().scheduleAtFixedRate(tick("hue-probe", probe), settings.probePeriod(),
@@ -82,12 +91,16 @@ public final class BridgeMonitor implements AutoCloseable {
      */
     @Override
     public synchronized void close() {
-        closed = true;
         health.close();
+        List<Thread> admitted;
+        synchronized (admission) {
+            closed = true;
+            admitted = List.copyOf(inFlight);
+        }
         handles.forEach(ScheduledHandle::cancel);
         handles.clear();
         Duration bound = settings.stream().joinTimeout();
-        for (Thread running : List.copyOf(inFlight)) {
+        for (Thread running : admitted) {
             running.interrupt();
             if (!join(running, bound)) {
                 LOG.warn("A Hue background read did not stop within {}", bound);
@@ -108,18 +121,21 @@ public final class BridgeMonitor implements AutoCloseable {
 
     private Runnable tick(String name, Runnable task) {
         return () -> {
-            if (closed) {
-                return;
-            }
-            Thread worker = Thread.ofVirtual().name(name).unstarted(() -> {
-                try {
-                    task.run();
-                } finally {
-                    inFlight.remove(Thread.currentThread());
+            beforeAdmission.run();
+            synchronized (admission) {
+                if (closed) {
+                    return;
                 }
-            });
-            inFlight.add(worker);
-            worker.start();
+                Thread worker = Thread.ofVirtual().name(name).unstarted(() -> {
+                    try {
+                        task.run();
+                    } finally {
+                        inFlight.remove(Thread.currentThread());
+                    }
+                });
+                inFlight.add(worker);
+                worker.start();
+            }
         };
     }
 

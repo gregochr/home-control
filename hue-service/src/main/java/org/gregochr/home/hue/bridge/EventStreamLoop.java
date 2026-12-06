@@ -129,6 +129,7 @@ public final class EventStreamLoop implements AutoCloseable {
                 }
             }
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             if (control.stopped()) {
                 LOG.debug("The Hue event stream loop was stopped");
             } else {

@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
@@ -114,6 +115,49 @@ class BridgeMonitorTest {
             assertThat(monitor.awaitBackground(TestPatience.PATIENCE)).isTrue();
             assertThat(rig.fake.requestsTo(MonitorRig.BRIDGE)).isEmpty();
             assertThat(rig.fake.requestsTo(MonitorRig.GROUPED_LIGHT)).isEmpty();
+        }
+    }
+
+    @Test
+    void aTickParkedJustBeforeBeingAdmittedWhenCloseRunsStartsNothing() throws Exception {
+        CapturingScheduler capturing = new CapturingScheduler();
+        RecordingListener listener = new RecordingListener();
+        ClientRig rig = ClientRig.start();
+        try (rig) {
+            BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)));
+            BridgeMonitor monitor = new BridgeMonitor(client, new BridgeCache(ClientRig.BRIDGE_ID),
+                new BridgeHealth(listener), MonitorRig.settings(1_000), new MonitorEnvironment(rig.clock,
+                    new ParkingWaiter(rig.clock), new FixedRandom(0.5), capturing,
+                    new org.gregochr.home.platform.core.liveness.LivenessRegistry()));
+            rig.fake.enqueueAt(FakeStream.PATH, new FakeStream().reply());
+            rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
+            monitor.start();
+            CountDownLatch parked = new CountDownLatch(1);
+            CountDownLatch go = new CountDownLatch(1);
+            monitor.beforeAdmission(() -> {
+                parked.countDown();
+                awaitQuietly(go);
+            });
+            Thread tick = new Thread(capturing.tasks.get(0));
+            tick.start();
+            assertThat(parked.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
+
+            monitor.close();
+            go.countDown();
+            tick.join(TestPatience.PATIENCE);
+
+            assertThat(tick.isAlive()).isFalse();
+            assertThat(monitor.awaitBackground(TestPatience.PATIENCE)).isTrue();
+            assertThat(rig.fake.requestsTo(MonitorRig.BRIDGE)).as("no worker ran").isEmpty();
+            assertThat(listener.log()).isEmpty();
+        }
+    }
+
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            latch.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
