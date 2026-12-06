@@ -420,6 +420,7 @@ can't check `deck.variables` against the other sections; an unknown key there si
 ```yaml
 home:
   allowed-hosts: []            # Host names accepted besides IP literals and localhost, e.g. a MagicDNS name (3.5)
+  shutdown-drain: 8s           # how long shutdown lets the command queues drain (plus at most 2 s joining workers)
 
 sonos:
   server-port: 8781

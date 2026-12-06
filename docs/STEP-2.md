@@ -537,7 +537,7 @@ Health types now live in `org.springframework.boot.health.contributor`.
 ### Two auto-configurations
 
 Both are registered in `AutoConfiguration.imports`.
-- **`HomePlatformWebAutoConfiguration`**, always on, with `@AutoConfiguration(before = WebMvcAutoConfiguration.class)`:
+- **`HomePlatformWebAutoConfiguration`**, always on, with `@AutoConfiguration(before = {WebMvcAutoConfiguration.class, ErrorMvcAutoConfiguration.class})`:
   - problem JSON, the error controller and the filters;
   - the `LivenessRegistry` and its availability bridge;
   - the watchdog, with the `Halter` as `Runtime.getRuntime()::halt`;
@@ -549,7 +549,8 @@ Both are registered in `AutoConfiguration.imports`.
 - **`HomePlatformServiceAutoConfiguration`**, `@ConditionalOnBean(ServiceDescriptor.class)`:
   - the queues, outcome store, state store, event log and `/v1` controllers;
   - the lifecycle;
-  - the ID `Supplier<UUID>`, `@ConditionalOnMissingBean`.
+  - the ID `Supplier<UUID>`, a bean named `homeCommandIdSupplier` (`@ConditionalOnMissingBean(name = ...)`, so
+    an unrelated `Supplier<UUID>` in a service can't switch it off).
 
   It injects `CommandExecutor` **without** a condition, so a service that forgets one fails at startup.
 
@@ -559,7 +560,9 @@ Both are registered in `AutoConfiguration.imports`.
   - Its presence makes Boot's own `ProblemDetailsExceptionHandler` back off. That handler is
     `@ConditionalOnMissingBean(ResponseEntityExceptionHandler.class)`.
   - `spring.mvc.problemdetails.enabled` is left unset.
-  - It overrides `createProblemDetail`/`handleExceptionInternal` to set the `urn:` types.
+  - It overrides `handleExceptionInternal` (the funnel for every framework error) and
+    `handleHttpMessageNotReadable` (to turn a body-limit overflow buried in the cause chain into 413). Bodies are
+    `EventCodec.ProblemWire`, not Spring's `ProblemDetail`, so core's one wire shape serves REST and events.
   - It adds handlers for `CommandRejectedException`, and for `Exception` as 500 `internal`, with no message or
     trace.
 - **Mapping:**
@@ -567,9 +570,10 @@ Both are registered in `AutoConfiguration.imports`.
   - a type mismatch on `/v1/commands/{id}` (a malformed UUID) → `not-found`;
   - 405, 406 and 415 → their types.
 - **An `ErrorController` for `/error`** renders problem JSON, so errors outside the DispatcherServlet aren't Boot's
-  default `{timestamp,…}` body.
-- **Filters write problem JSON themselves,** through the Boot-built `JsonMapper` bean, which carries
-  `ProblemDetailJacksonMixin`, with `Content-Type: application/problem+json`.
+  default `{timestamp,…}` body. It has one mapping per HTTP method (the container keeps the original method), because
+  FindSecBugs flags a multi-method or unrestricted `@RequestMapping` as a CSRF risk.
+- **Filters write problem JSON themselves** (`ProblemWriter`), through the Boot-built `JsonMapper` bean and the same
+  `ProblemWire`, with `Content-Type: application/problem+json`.
 
 ### Filters
 
@@ -577,7 +581,8 @@ Both are registered in `AutoConfiguration.imports`.
   - registered on `/*` at `HIGHEST_PRECEDENCE`, for every dispatch type;
   - exempts exactly `/actuator/health` and `/actuator/health/*`, so everything else is denied by default (PLAN
     §3.5);
-  - any `Origin` header, including `null`, gets 403 `forbidden-origin`.
+  - any `Origin` header, including `null`, gets 403 `forbidden-origin`;
+  - a rejection is logged at WARN with the remote address and the reason, never the header's value.
 
   The preflight test targets a real `/v1` handler path. It proves the filter, because Boot configures no CORS by
   default.
@@ -585,7 +590,9 @@ Both are registered in `AutoConfiguration.imports`.
   - MDC `client` is `unknown` when absent, `invalid` when the value isn't `ResourceKey`-shaped, and cleared in
     `finally`;
   - it logs one line per request: method, path, status, client, **remote address** and duration (PLAN §3.5,
-    "logged on every request"). The client id is a label, never an input to authorization.
+    "logged on every request"). A request that goes async (`Prefer: wait`, an event stream) is logged when its async
+    dispatch finishes, so the status is the real one. `client` and `remote` are MDC fields, not repeated as
+    key-values (ECS output rejects duplicate keys). The client id is a label, never an input to authorization.
 - **The Host check** (in `OriginRejectingFilter`, same exemptions):
   - `Host` must be an IP literal, `localhost`, or a name in `home.allowed-hosts` (a starter property, default
     empty); anything else is 403 `forbidden-origin`. The port is ignored;
@@ -602,7 +609,8 @@ Both are registered in `AutoConfiguration.imports`.
   rules as a command response (table below), so a client can wait on a command it started earlier.
 - `GET /v1/commands?resource=&client=&limit=`: the outcome buffer newest first, for the admin screens and debugging
   (PLAN §3.2), never a source of state. `limit` defaults to 50 and is capped at 200. It needs a read-only list
-  method on `OutcomeStore`, built on the client and time fields added in 2b.1.
+  method on `OutcomeStore` (`recent`, added in this PR along with `StateStore.snapshot()` and the public
+  `EventCodec` wire records), built on the client and time fields added in 2b.1.
 - `GET /v1/events`:
   - the subscriber limit is checked **before** an emitter is created, so the 503 is problem JSON even with
     `Accept: text/event-stream`;
@@ -613,8 +621,8 @@ Both are registered in `AutoConfiguration.imports`.
   - a heartbeat comment every 15 s goes through the subscriber's queue;
   - a send failure, completion or timeout releases the subscriber.
 - **`CommandResponses`**, for service controllers:
-  - `accepted(commandId, status)` returns 202 with `{"commandId","status":"…"}` and `Location`. `status` is the
-    command's **real** status at that moment (`queued`, or `succeeded` with `noop` when a toggle pair cancelled out
+  - `accepted(commandId)` (and `accepted(CommandStatus)`) returns 202 with `{"commandId","status":"…"}` and
+    `Location`. `status` is the command's **real** status at that moment (`queued`, or `succeeded` with `noop` when a toggle pair cancelled out
     at enqueue), not always `queued`.
   - `respond(request, commandId)` applies `PreferWait`, using `DeferredResult`. A `merged` command follows to the
     survivor; a command **superseded by another** doesn't (PLAN §3.2):
@@ -658,11 +666,13 @@ service can still override each value:
 | `spring.web.resources.add-mappings` | `false` | no static files; unknown paths become `NoHandlerFoundException` |
 | `server.tomcat.connection-timeout` | `10s` | |
 | `logging.structured.format.console` | `ecs` | JSON logs with the MDC keys (PLAN §9) |
+| `management.endpoint.health.probes.enabled` | `true` | liveness and readiness are needed outside Kubernetes too (the Docker `HEALTHCHECK` uses them) |
 
 ### Lifecycle
 
-A `SmartLifecycle` at phase `Integer.MAX_VALUE` starts the workers and the watchdog. It stops **before** the web
-server's graceful-shutdown phase, in this order:
+Two `SmartLifecycle`s at phase `Integer.MAX_VALUE`: `WatchdogLifecycle` (the web auto-configuration, so deck-adapter
+gets it too) and `ServiceLifecycle` (the service one, which starts the workers). They stop **before** the web
+server's graceful-shutdown phase, in this order (`ServiceLifecycle` stops the watchdog itself):
 1. stop the watchdog;
 2. run the queue shutdown (8 s drain, plus at most 2 s of worker joins);
 3. complete every `DeferredResult` with its latest status;
@@ -675,9 +685,13 @@ Tomcat's graceful shutdown then has no open async requests to wait for. Boot 4.1
 
 ### Test application
 
-`src/test/.../fixture/LampTestApplication`:
+`src/test/.../fixture/LampTestApplication` (a thin `@SpringBootApplication`), with its beans in `LampBeans`:
 - a `lamps` kind with three commands: `on`, `toggle` and `brighten`;
-- a fake executor;
+- a scripted fake executor (`FakeLampExecutor`: hold at a gate, fail, or ignore interruption);
+- `ManualTime` (manual clock and scheduler, recording halter) and `SpareLamps` (`s01` to `s16`, one queue per
+  test) as `@TestConfiguration`s;
+- `src/test/resources/spring.properties` sets `spring.test.context.cache.pause=never`: Spring 7 otherwise pauses
+  (stops, then restarts) a cached context when tests switch contexts, and a service's lifecycle is one-way;
 - it isn't shipped.
 
 ### 2c tests (tagged `spring`)
