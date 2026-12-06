@@ -134,6 +134,15 @@ public final class CommandResponses {
         }
     }
 
+    /**
+     * Counts the requests now waiting for a command's outcome.
+     *
+     * @return the number of waits in flight
+     */
+    public int pendingWaits() {
+        return pending.size();
+    }
+
     private Object waitFor(CommandId id, Duration wait) {
         CompletableFuture<CommandStatus> future = queues.outcomes().await(id, wait);
         if (future.isDone()) {

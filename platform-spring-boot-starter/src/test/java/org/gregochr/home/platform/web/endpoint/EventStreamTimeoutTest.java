@@ -1,0 +1,45 @@
+package org.gregochr.home.platform.web.endpoint;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import java.time.Duration;
+import java.util.Map;
+
+import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.web.fixture.LampController;
+import org.gregochr.home.platform.web.fixture.LampTestApplication;
+import org.gregochr.home.platform.web.fixture.ManualTime;
+import org.gregochr.home.platform.web.fixture.SseClient;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+
+/** An event stream has no timeout of its own: the container's async timeout must not end it. */
+@Tag("spring")
+@SpringBootTest(classes = LampTestApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = "spring.mvc.async.request-timeout=1s")
+@Import(ManualTime.class)
+class EventStreamTimeoutTest {
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private CommandQueues queues;
+
+    @Test
+    void theStreamOutlivesTheAsyncRequestTimeout() throws Exception {
+        try (SseClient client = SseClient.open(port, null)) {
+            assertThat(client.status()).isEqualTo(200);
+            client.nextEvent();
+            await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(6)).until(() -> !client.ended());
+            queues.updateReported(LampController.lamp("hall"), Map.of("power", "on"));
+            SseClient.Frame frame = client.nextEvent();
+            assertThat(frame.data()).contains("\"type\":\"state\"").contains("lamps/hall");
+        }
+    }
+}
