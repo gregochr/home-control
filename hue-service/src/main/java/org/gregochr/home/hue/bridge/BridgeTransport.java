@@ -1,0 +1,103 @@
+package org.gregochr.home.hue.bridge;
+
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+import org.gregochr.home.hue.bridge.BridgeResult.Reason;
+import org.gregochr.home.hue.bridge.BridgeResult.Stage;
+import org.gregochr.home.hue.bridge.BridgeResult.TimedOut;
+import org.gregochr.home.hue.bridge.BridgeResult.Unreachable;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * One HTTP exchange with the bridge, bounded by an overall deadline that covers the body too.
+ *
+ * <p>On Java 25, {@code HttpRequest.timeout} covers only the response headers (the fix, JDK-8208693, is in JDK 26),
+ * and the JDK restarts its timer on its own internal retries. So the real bound is the wait on the future that
+ * {@code sendAsync} returned, and on a timeout that same future is cancelled: cancelling a dependent stage would
+ * leave the exchange running. The body is read by a subscriber that stops at the cap.
+ *
+ * <p>HTTP deadlines run on real time, because {@link CompletableFuture#get(long, TimeUnit)} does; the clock only
+ * says how much of the deadline is left.
+ */
+final class BridgeTransport {
+
+    private static final String APP_KEY_HEADER = "hue-application-key";
+
+    private final HttpClient client;
+    private final BridgeEndpoint endpoint;
+    private final Clock clock;
+    private final long maxBodyBytes;
+    private final ResponseReader reader;
+
+    BridgeTransport(HttpClient client, BridgeEndpoint endpoint, Clock clock, long maxBodyBytes) {
+        this.client = client;
+        this.endpoint = endpoint;
+        this.clock = clock;
+        this.maxBodyBytes = maxBodyBytes;
+        this.reader = new ResponseReader(BridgeJson.mapper());
+    }
+
+    /**
+     * Sends a request and reads the answer. A connection reset before any response bytes is retried once, at
+     * once, on a new connection: the bridge closes idle connections that the HTTP client's pool still holds.
+     *
+     * @param request what to send
+     * @param limit the moment the call must be over
+     * @param ownDeadline whether {@code limit} is the call's own request deadline (and not a command deadline)
+     * @return the typed result
+     * @throws InterruptedException if the thread is interrupted; the exchange is cancelled
+     */
+    BridgeResult<JsonNode> send(BridgeRequest request, Instant limit, boolean ownDeadline)
+            throws InterruptedException {
+        BridgeResult<JsonNode> result = attempt(request, limit, ownDeadline);
+        if (result instanceof Unreachable<JsonNode> unreachable && unreachable.reason() == Reason.RESET) {
+            return attempt(request, limit, ownDeadline);
+        }
+        return result;
+    }
+
+    private BridgeResult<JsonNode> attempt(BridgeRequest request, Instant limit, boolean ownDeadline)
+            throws InterruptedException {
+        Duration remaining = Duration.between(clock.instant(), limit);
+        if (remaining.isZero() || remaining.isNegative()) {
+            return new TimedOut<>(Stage.REQUEST, ownDeadline);
+        }
+        CompletableFuture<HttpResponse<byte[]>> future = client.sendAsync(build(request, remaining),
+            info -> new CappedBodySubscriber(maxBodyBytes, info.statusCode()));
+        try {
+            HttpResponse<byte[]> response = future.get(remaining.toNanos(), TimeUnit.NANOSECONDS);
+            return reader.read(response.statusCode(), response.body());
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            return new TimedOut<>(Stage.REQUEST, ownDeadline);
+        } catch (ExecutionException e) {
+            return FailureMapper.map(e, ownDeadline);
+        } catch (InterruptedException e) {
+            future.cancel(true);
+            throw e;
+        }
+    }
+
+    private HttpRequest build(BridgeRequest request, Duration remaining) {
+        HttpRequest.BodyPublisher publisher = request.body() == null
+            ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(request.body());
+        HttpRequest.Builder builder = HttpRequest.newBuilder(endpoint.resolve(request.path()))
+            .timeout(remaining)
+            .header(APP_KEY_HEADER, endpoint.appKey().value())
+            .header("Accept", "application/json")
+            .method(request.method(), publisher);
+        if (request.body() != null) {
+            builder.header("Content-Type", "application/json");
+        }
+        return builder.build();
+    }
+}

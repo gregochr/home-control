@@ -1,0 +1,107 @@
+package org.gregochr.home.hue.bridge;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
+
+/**
+ * A {@link Waiter} for tests that run on a manual clock. It parks the caller, records what the caller wanted to
+ * wait for, and lets the caller go round again every millisecond of real time, so it notices both a signal and a
+ * moved clock, and a signal that races with a wake-up can never be lost. A test waits until the callers it expects
+ * are parked, reads what they are waiting for, and only then moves the clock, so nothing races.
+ *
+ * <p>A wait that begins again for the same moment on the same thread is the same wait and is recorded once.
+ * A caller counts as parked from its first wait until its thread ends.
+ */
+final class ParkingWaiter implements Waiter {
+
+    private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
+    private static final Duration PATIENCE = Duration.ofSeconds(20);
+
+    private final Clock clock;
+    private final ReentrantLock monitor = new ReentrantLock();
+    private final Condition changed = monitor.newCondition();
+    private final List<Instant> untils = new ArrayList<>();
+    private final Map<Thread, Instant> lastUntil = new HashMap<>();
+    private final Set<Thread> waiters = new HashSet<>();
+
+    ParkingWaiter(Clock clock) {
+        this.clock = clock;
+    }
+
+    @Override
+    public boolean awaitUntil(Condition condition, Instant until) throws InterruptedException {
+        record(until);
+        boolean signalled = condition.await(POLL_NANOS, TimeUnit.NANOSECONDS);
+        return signalled || clock.instant().isBefore(until);
+    }
+
+    private void record(Instant until) {
+        monitor.lock();
+        try {
+            Thread caller = Thread.currentThread();
+            waiters.add(caller);
+            if (!until.equals(lastUntil.put(caller, until))) {
+                untils.add(until);
+            }
+            changed.signalAll();
+        } finally {
+            monitor.unlock();
+        }
+    }
+
+    /** How many distinct waits have begun. */
+    int entries() {
+        monitor.lock();
+        try {
+            return untils.size();
+        } finally {
+            monitor.unlock();
+        }
+    }
+
+    /** What each wait asked to wait until, in the order the waits began. */
+    List<Instant> untils() {
+        monitor.lock();
+        try {
+            return List.copyOf(untils);
+        } finally {
+            monitor.unlock();
+        }
+    }
+
+    /** Blocks until at least {@code count} distinct waits have begun in all. */
+    void awaitEntries(int count) throws InterruptedException {
+        await(() -> untils.size() >= count, "waits to begin: " + count);
+    }
+
+    /** Blocks until exactly {@code count} callers are parked: have waited and have not yet finished. */
+    void awaitParked(int count) throws InterruptedException {
+        await(() -> waiters.stream().filter(Thread::isAlive).count() == count, "parked callers: " + count);
+    }
+
+    private void await(BooleanSupplier ready, String what) throws InterruptedException {
+        long end = System.nanoTime() + PATIENCE.toNanos();
+        monitor.lock();
+        try {
+            while (!ready.getAsBoolean()) {
+                if (System.nanoTime() - end > 0) {
+                    throw new AssertionError("Timed out waiting for " + what);
+                }
+                changed.await(POLL_NANOS, TimeUnit.NANOSECONDS);
+            }
+        } finally {
+            monitor.unlock();
+        }
+    }
+}

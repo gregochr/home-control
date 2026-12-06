@@ -1,0 +1,5 @@
+### Added — hue-service bridge client (step 3a.1)
+
+A new `hue-service` module with the Spring-free Hue bridge client in `org.gregochr.home.hue.bridge`. It trusts the bridge by public-key pin or by PKIX against the bundled legacy Signify root plus a bridge-ID check on the leaf, calls CLIP v2 through two HTTP/1.1 clients with an overall per-call deadline, a capped body reader and typed results, retries once on a connection reset, backs off on 429, and spaces calls through a FIFO per-bridge limiter. A resource cache deep-merges event deltas and refuses a response from a different bridge. The app key is read from a file and never logged. Tests run against an in-process HTTPS fake bridge with generated certificates and fake fixtures.
+
+The module's `pit` profile also scopes PIT's `targetTests` to `org.gregochr.home.hue.*`. In a reactor build without `package`, platform-core's test classes arrive on the classpath through the test-jar dependency, and PIT would otherwise run them against hue-service's mutants. This is test scoping only: the threshold, mutators and class exclusions are unchanged.

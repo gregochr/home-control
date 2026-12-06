@@ -1,0 +1,193 @@
+package org.gregochr.home.hue.bridge;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import org.gregochr.home.hue.bridge.BridgeResult.Ok;
+import org.gregochr.home.hue.bridge.BridgeResult.RateLimited;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+
+/** The 429 backoff: it waits through the waiter on manual time, re-takes the limiter, and stops at its budget. */
+class BridgeClientRetryTest {
+
+    private static final String OK = "{\"errors\":[],\"data\":[]}";
+    private static final Duration SECOND = Duration.ofSeconds(1);
+
+    private ClientRig rig;
+
+    @BeforeEach
+    void start() throws Exception {
+        rig = ClientRig.start();
+    }
+
+    @AfterEach
+    void stop() {
+        rig.close();
+    }
+
+    private BridgeTimings timings(Duration retryBudget) {
+        return new BridgeTimings(Duration.ofSeconds(2), Duration.ofSeconds(20), retryBudget, Duration.ofMillis(250),
+            Duration.ofSeconds(2), 4L * 1024 * 1024);
+    }
+
+    private static BridgeResult<JsonNode> result(Future<BridgeResult<JsonNode>> call) throws Exception {
+        return call.get(ClientRig.PATIENCE.toSeconds(), TimeUnit.SECONDS);
+    }
+
+    @Test
+    void a429IsRetriedAfterTheBackoffAndTheLimiterIsTakenAgain() throws Exception {
+        BridgeLimiter limiter = new BridgeLimiter(rig.clock, rig.waiter, SECOND, Duration.ofMillis(100));
+        BridgeClient client = rig.client(timings(Duration.ofSeconds(5)), limiter);
+        rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
+        Instant start = rig.clock.instant();
+
+        Future<BridgeResult<JsonNode>> call = rig.async(() -> client.getAll(rig.farDeadline()));
+        rig.waiter.awaitEntries(1);
+        assertThat(rig.waiter.untils()).containsExactly(start.plusMillis(250));
+        assertThat(rig.fake.requests()).hasSize(1);
+
+        rig.clock.advance(Duration.ofMillis(250));
+        rig.waiter.awaitEntries(2);
+        assertThat(rig.waiter.untils().get(1)).as("the limiter still holds the second call back")
+            .isEqualTo(start.plus(SECOND));
+        assertThat(rig.fake.requests()).hasSize(1);
+
+        rig.clock.advance(Duration.ofMillis(750));
+
+        assertThat(result(call)).isInstanceOf(Ok.class);
+        assertThat(rig.fake.requests()).hasSize(2);
+    }
+
+    @Test
+    void theBackoffDoublesAndStopsRetryingWhenTheNextWaitWouldPassTheBudget() throws Exception {
+        BridgeClient client = rig.client(timings(SECOND));
+        for (int answers = 0; answers < 4; answers++) {
+            rig.fake.enqueue(FakeBridge.json(429, ""));
+        }
+        Instant start = rig.clock.instant();
+
+        Future<BridgeResult<JsonNode>> call = rig.async(() -> client.getAll(rig.farDeadline()));
+        rig.waiter.awaitEntries(1);
+        assertThat(rig.waiter.untils()).containsExactly(start.plusMillis(250));
+        rig.clock.advance(Duration.ofMillis(250));
+        rig.waiter.awaitEntries(2);
+        assertThat(rig.waiter.untils().get(1)).isEqualTo(start.plusMillis(750));
+        rig.clock.advance(Duration.ofMillis(500));
+
+        assertThat(result(call)).isEqualTo(new RateLimited<>());
+        assertThat(rig.fake.requests()).hasSize(3);
+        assertThat(rig.waiter.entries()).isEqualTo(2);
+    }
+
+    @Test
+    void aRetryExactlyAtTheEndOfTheBudgetIsStillMade() throws Exception {
+        BridgeClient client = rig.client(timings(Duration.ofMillis(250)));
+        rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
+
+        Future<BridgeResult<JsonNode>> call = rig.async(() -> client.getAll(rig.farDeadline()));
+        rig.waiter.awaitEntries(1);
+        rig.clock.advance(Duration.ofMillis(250));
+
+        assertThat(result(call)).isInstanceOf(Ok.class);
+    }
+
+    @Test
+    void aRetryOneNanosecondPastTheBudgetIsNotMade() throws Exception {
+        BridgeClient client = rig.client(timings(Duration.ofMillis(249)));
+        rig.fake.enqueue(FakeBridge.json(429, ""));
+
+        assertThat(client.getAll(rig.farDeadline())).isEqualTo(new RateLimited<>());
+        assertThat(rig.fake.requests()).hasSize(1);
+        assertThat(rig.waiter.entries()).isZero();
+    }
+
+    @Test
+    void theBudgetCountsFromTheFirstAttemptNotFromTheCall() throws Exception {
+        BridgeLimiter limiter = new BridgeLimiter(rig.clock, rig.waiter, SECOND, SECOND);
+        BridgeClient client = rig.client(timings(Duration.ofMillis(300)), limiter);
+        rig.fake.enqueue(FakeBridge.json(200, OK), FakeBridge.json(429, ""), FakeBridge.json(200, OK));
+        assertThat(client.getAll(rig.farDeadline())).isInstanceOf(Ok.class);
+        Instant firstCallAt = rig.clock.instant();
+
+        Future<BridgeResult<JsonNode>> second = rig.async(() -> client.getAll(rig.farDeadline()));
+        rig.waiter.awaitEntries(1);
+        assertThat(rig.waiter.untils().get(0)).isEqualTo(firstCallAt.plus(SECOND));
+        rig.clock.advance(SECOND);
+        rig.waiter.awaitEntries(2);
+        rig.clock.advance(Duration.ofMillis(250));
+        rig.waiter.awaitEntries(3);
+        rig.clock.advance(Duration.ofMillis(750));
+
+        assertThat(result(second)).isInstanceOf(Ok.class);
+    }
+
+    @Test
+    void aCommandDeadlineBeforeTheNextRetryEndsItAtOnce() throws Exception {
+        BridgeClient client = rig.client(timings(Duration.ofSeconds(5)));
+        rig.fake.enqueue(FakeBridge.json(429, ""));
+
+        BridgeResult<JsonNode> result = client.getAll(rig.clock.instant().plusMillis(200));
+
+        assertThat(result).isEqualTo(new RateLimited<>());
+        assertThat(rig.fake.requests()).hasSize(1);
+        assertThat(rig.waiter.entries()).isZero();
+    }
+
+    @Test
+    void aCommandDeadlineExactlyAtTheNextRetryEndsItAtOnce() throws Exception {
+        BridgeClient client = rig.client(timings(Duration.ofSeconds(5)));
+        rig.fake.enqueue(FakeBridge.json(429, ""));
+
+        assertThat(client.getAll(rig.clock.instant().plusMillis(250))).isEqualTo(new RateLimited<>());
+        assertThat(rig.waiter.entries()).isZero();
+    }
+
+    @Test
+    void aCommandDeadlineJustAfterTheNextRetryLetsItGoOn() throws Exception {
+        BridgeClient client = rig.client(timings(Duration.ofSeconds(5)));
+        rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
+        Instant start = rig.clock.instant();
+        Instant deadline = start.plusMillis(251);
+
+        Future<BridgeResult<JsonNode>> call = rig.async(() -> client.getAll(deadline));
+        rig.waiter.awaitEntries(1);
+        rig.clock.advance(Duration.ofMillis(250));
+
+        assertThat(rig.waiter.untils()).containsExactly(start.plusMillis(250));
+        // One millisecond is left for the second attempt, so it may well run out of time; it is not "rate limited".
+        assertThat(result(call)).isNotEqualTo(new RateLimited<>());
+    }
+
+    @Test
+    void anInterruptDuringTheBackoffEndsTheCall() throws Exception {
+        BridgeClient client = rig.client(timings(Duration.ofSeconds(5)));
+        rig.fake.enqueue(FakeBridge.json(429, ""));
+        CompletableFuture<BridgeResult<JsonNode>> outcome = new CompletableFuture<>();
+        Thread caller = Thread.ofVirtual().start(() -> {
+            try {
+                outcome.complete(client.getAll(rig.farDeadline()));
+            } catch (InterruptedException e) {
+                outcome.completeExceptionally(e);
+            }
+        });
+        rig.waiter.awaitParked(1);
+
+        caller.interrupt();
+
+        try {
+            outcome.get(ClientRig.PATIENCE.toSeconds(), TimeUnit.SECONDS);
+            throw new AssertionError("The interrupted call returned a result");
+        } catch (ExecutionException e) {
+            assertThat(e.getCause()).isInstanceOf(InterruptedException.class);
+        }
+    }
+}

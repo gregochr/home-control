@@ -22,6 +22,7 @@
     <modules>
         <module>platform-core</module>
         <module>platform-spring-boot-starter</module>
+        <module>hue-service</module>
     </modules>
 
     <properties>
@@ -36,6 +37,8 @@
         <pact.version>4.7.7</pact.version>
         <springdoc.version>3.2.1</springdoc.version>
         <json-schema-validator.version>3.0.6</json-schema-validator.version>
+        <!-- Test scope only: generates the stand-in certificates for the Hue bridge fake. Boot doesn't manage it. -->
+        <bcpkix.version>1.85</bcpkix.version>
 
         <!-- Plugin versions (goldenhour's, unless noted) -->
         <checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>
@@ -75,6 +78,11 @@
                 <groupId>com.tngtech.archunit</groupId>
                 <artifactId>archunit-junit5</artifactId>
                 <version>${archunit.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.bouncycastle</groupId>
+                <artifactId>bcpkix-jdk18on</artifactId>
+                <version>${bcpkix.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.networknt</groupId>

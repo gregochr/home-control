@@ -1,0 +1,222 @@
+package org.gregochr.home.hue.bridge;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Collectors;
+
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsParameters;
+import com.sun.net.httpserver.HttpsServer;
+
+/**
+ * A stand-in for the bridge: a JDK {@code HttpsServer} on {@code 127.0.0.1} with a generated leaf certificate. It
+ * records every request, counts TLS connections, and answers from a script of replies, one per request in arrival
+ * order. Replies can be held on a latch, never finish, or close the connection without a word. Tests wait on its
+ * latches, never on the clock.
+ */
+final class FakeBridge implements AutoCloseable {
+
+    private static final Duration PATIENCE = Duration.ofSeconds(20);
+    private static final char[] PASSWORD = "fake-bridge".toCharArray();
+
+    /** What the fake saw of one request. */
+    record Recorded(String method, String path, Map<String, String> headers, String body) {
+    }
+
+    /** One scripted answer. */
+    @FunctionalInterface
+    interface Reply {
+        void send(HttpExchange exchange) throws Exception;
+    }
+
+    private final HttpsServer server;
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    private final ConcurrentLinkedDeque<Reply> script = new ConcurrentLinkedDeque<>();
+    private final List<Recorded> requests = new ArrayList<>();
+    private final ReentrantLock lock = new ReentrantLock();
+    private final Condition arrived = lock.newCondition();
+    private final AtomicInteger connections = new AtomicInteger();
+
+    private FakeBridge(HttpsServer server) {
+        this.server = server;
+    }
+
+    static FakeBridge start(TestPki.Issued leaf) throws Exception {
+        KeyStore store = KeyStore.getInstance("PKCS12");
+        store.load(null, null);
+        store.setKeyEntry("bridge", leaf.keys().getPrivate(), PASSWORD,
+            new java.security.cert.Certificate[] {leaf.certificate()});
+        KeyManagerFactory keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keys.init(store, PASSWORD);
+        SSLContext context = SSLContext.getInstance("TLS");
+        context.init(keys.getKeyManagers(), null, null);
+
+        HttpsServer https = HttpsServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        FakeBridge fake = new FakeBridge(https);
+        https.setHttpsConfigurator(new HttpsConfigurator(context) {
+            @Override
+            public void configure(HttpsParameters parameters) {
+                fake.connections.incrementAndGet();
+                super.configure(parameters);
+            }
+        });
+        https.createContext("/", fake::handle);
+        https.setExecutor(fake.executor);
+        https.start();
+        return fake;
+    }
+
+    URI base() {
+        return URI.create("https://127.0.0.1:" + server.getAddress().getPort());
+    }
+
+    /** Queues replies for the next requests, whatever their paths. */
+    void enqueue(Reply... replies) {
+        for (Reply reply : replies) {
+            script.addLast(reply);
+        }
+    }
+
+    int connections() {
+        return connections.get();
+    }
+
+    List<Recorded> requests() {
+        lock.lock();
+        try {
+            return List.copyOf(requests);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Blocks until the fake has received {@code count} requests. */
+    void awaitRequests(int count) throws InterruptedException {
+        long nanos = PATIENCE.toNanos();
+        lock.lock();
+        try {
+            while (requests.size() < count) {
+                if (nanos <= 0) {
+                    throw new AssertionError("Only " + requests.size() + " requests arrived, wanted " + count);
+                }
+                nanos = arrived.awaitNanos(nanos);
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void handle(HttpExchange exchange) throws IOException {
+        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        Map<String, String> headers = exchange.getRequestHeaders().entrySet().stream()
+            .collect(Collectors.toMap(entry -> entry.getKey().toLowerCase(Locale.ROOT),
+                entry -> String.join(",", entry.getValue())));
+        record(new Recorded(exchange.getRequestMethod(), exchange.getRequestURI().getPath(), headers, body));
+        Reply reply = script.pollFirst();
+        try {
+            if (reply == null) {
+                json(404, "{\"errors\":[{\"description\":\"nothing scripted\"}],\"data\":[]}").send(exchange);
+            } else {
+                reply.send(exchange);
+            }
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException(e);
+        } finally {
+            exchange.close();
+        }
+    }
+
+    private void record(Recorded recorded) {
+        lock.lock();
+        try {
+            requests.add(recorded);
+            arrived.signalAll();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public void close() {
+        server.stop(0);
+        executor.shutdownNow();
+    }
+
+    // ---- replies ----
+
+    static Reply json(int status, String body) {
+        return exchange -> {
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            if (bytes.length == 0) {
+                exchange.sendResponseHeaders(status, -1);
+            } else {
+                exchange.sendResponseHeaders(status, bytes.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(bytes);
+                }
+            }
+        };
+    }
+
+    /** Closes the connection without sending a byte, as the bridge does to an idle connection. */
+    static Reply closeWithoutAnswer() {
+        return HttpExchange::close;
+    }
+
+    /** Waits for the latch, then sends the next reply. */
+    static Reply holdUntil(CountDownLatch release, Reply then) {
+        return exchange -> {
+            if (!release.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)) {
+                throw new AssertionError("The held reply was never released");
+            }
+            then.send(exchange);
+        };
+    }
+
+    /**
+     * Sends the headers and part of a body that never finishes. It keeps writing until the client has gone, then
+     * counts {@code clientGone} down, so a test can see the socket was closed.
+     */
+    static Reply stall(CountDownLatch clientGone) {
+        return exchange -> {
+            exchange.sendResponseHeaders(200, 100_000);
+            OutputStream out = exchange.getResponseBody();
+            out.write("{\"data\":[".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            try {
+                while (true) {
+                    new CountDownLatch(1).await(20, TimeUnit.MILLISECONDS);
+                    out.write(' ');
+                    out.flush();
+                }
+            } catch (IOException e) {
+                clientGone.countDown();
+            }
+        };
+    }
+}

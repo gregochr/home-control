@@ -1,0 +1,24 @@
+package org.gregochr.home.hue.bridge;
+
+import java.time.Instant;
+import java.util.concurrent.locks.Condition;
+
+/**
+ * The wait seam. Everything in the bridge client that waits for a time or a signal does it through a
+ * {@code Waiter}, so tests can park the waiting threads and move a manual clock instead of really waiting.
+ */
+@FunctionalInterface
+public interface Waiter {
+
+    /**
+     * Waits on {@code condition} until it is signalled or {@code until} passes. The caller holds the condition's
+     * lock, as for {@link Condition#await()}, and must re-check its own state afterwards: a wake-up can be
+     * spurious.
+     *
+     * @param condition the condition to wait on
+     * @param until the latest moment to wake
+     * @return false if the time ran out, true if the wait ended before that
+     * @throws InterruptedException if the thread is interrupted
+     */
+    boolean awaitUntil(Condition condition, Instant until) throws InterruptedException;
+}
