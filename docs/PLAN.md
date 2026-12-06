@@ -82,10 +82,11 @@ not new conventions.
 
 ### 3.1 Resources and versioning
 
-- Resources are `/v1/{kind}/{key}`: `rooms/lounge`, `zones/cinema`, `scenes/movie`, later `thermostats/hall`.
+- Resources are `/v1/{kind}/{key}`: `rooms/lounge`, `zones/cinema`, `bridge/home`, later `thermostats/hall`. (Hue
+  scenes are catalogue entries addressed as `/v1/scenes/{key}/recall`, not resources with state: STEP-3.)
   Keys are `ResourceKey`s. A key follows the device's name by default, so a rename in the Sonos or Hue app changes
   it, and the service logs that. A key that clients rely on (a HomeKit accessory, a deck button, CineLight) is
-  **pinned by device id** in a config override, and a pinned key survives any rename. Nothing is persisted at run
+  **pinned** in a config override to the resource's hashed `id` (below; Hue: STEP-3), and a pinned key survives any rename. Nothing is persisted at run
   time. Each resource's `reported` carries an opaque `id` (a truncated SHA-256 of the device's own id, never the raw
   RINCON or Hue UUID, 3.5), so a client can tell a rename from a different device.
 - **A resource's identity includes its service.** `rooms/lounge` exists in both Sonos and Hue, so the identity is
@@ -414,8 +415,11 @@ can't check `deck.variables` against the other sections; an unknown key there si
 > **Superseded in part by the answer to Q3 (§11):** the services discover every room, zone, scene and favourite
 > from the devices. The `rooms`, `zones`, `scenes` and `favourites` maps below become optional overrides that pin
 > or rename keys; an override pins a key by device id, so it survives a rename (3.1). There is no cross-service room
-> registry: services don't correlate rooms (3.1), so the old `home.rooms` map is gone. Step 3 (Hue) and step 4
-> (Sonos) rewrite this section, including the override format, when they're planned.
+> registry: services don't correlate rooms (3.1), so the old `home.rooms` map is gone. Step 4 (Sonos) rewrites its
+> part when it is planned. **Hue (STEP-3):** `hue.rooms`, `hue.zones` and `hue.scenes` below are replaced by
+> `hue.pins` (`rooms`, `zones`, `scenes`, `lights`: key → the resource's hashed `id` from `GET /v1/catalogue`), and
+> the app key is read from `hue.app-key-file` (default `/run/secrets/hue.app-key`), not through `configtree`, so no
+> property or environment variable can supply it.
 
 ```yaml
 home:
@@ -443,15 +447,14 @@ hue:
   server-port: 8782
   bridge-ip: 192.168.1.10
   bridge-id: "001788fffeXXXXXX"
-  # app-key comes from the compose secret /run/secrets/hue.app-key, never from this file or the environment
   tls:
-    pin-sha256: ""             # optional leaf-certificate pin, for a bridge no bundled CA covers
-  rooms:                       # optional override: room key -> Hue room name
-    lounge: "Living room"
-  zones:                       # zone key (Hue-only areas) -> Hue zone name
-    cinema: "Cinema"
-  scenes:                      # scene key -> its group (rooms/<key> or zones/<key>, configured above) and Hue name
-    movie: {group: zones/cinema, name: "Relax"}
+    pin-sha256: ""             # optional SPKI SHA-256 pin, for a bridge the bundled CA can't verify
+  app-key-file: /run/secrets/hue.app-key   # the compose secret; never in this file or the environment
+  pins:                        # optional: pin (or rename) a key to a resource's hashed id from GET /v1/catalogue
+    rooms: {}                  # e.g. front_room: "0123456789abcdef"
+    zones: {}
+    scenes: {}
+    lights: {}
 
 deck:
   server-port: 8783            # bound to 127.0.0.1
@@ -463,16 +466,16 @@ deck:
     sonos-rooms: [lounge]
     hue-rooms: [lounge]
     hue-zones: []
-    hue-scenes: [movie]
+    hue-scenes: []             # scene keys are <group key>_<scene key>, e.g. desk_relax
 ```
 
 - Each module's `application.yaml` maps `server.port: ${sonos.server-port}` (and so on).
-- Only references inside the file stop start-up (an unknown room key, a scene whose group isn't configured).
+- Only references inside the file stop start-up (an unknown room key; for Hue, a malformed or duplicate pin).
   Names that must match a device (a Hue room, a Sonos favourite) are resolved lazily and retried; an unresolved
   name gives 404 on use and is listed in `unresolved` in the `bridge/home` or `household/home` state, and the
   service still starts with the device offline.
 - **The Hue app key** is a compose `secrets:` file (`/opt/home-control/secrets/hue.app-key`, mode 0400, owned by
-  uid 10001), given only to hue-service and read through `spring.config.import=configtree:/run/secrets/`. It is
+  uid 10001), given only to hue-service and read directly from `hue.app-key-file` (STEP-3), never as a Spring property. It is
   never an environment variable, so `docker inspect` and `/proc/<pid>/environ` don't show it. A log-capture test
   asserts it never appears, even at DEBUG.
 - A release may only add **optional** config keys, so the previous image can still start on the new `config.yaml`
@@ -677,7 +680,7 @@ Sonos retires UPnP for the port-1443 API, a second implementation replaces it wi
 |---|---|
 | `POST /v1/rooms/{room}/on`, `/off`, `/toggle`; the same under `/v1/zones/{zone}/…` | Optional body `{"transitionMs"}` |
 | `PUT /v1/rooms/{room}/light`, `/v1/zones/{zone}/light` `{"on","brightness","mirek","transitionMs"}` | Any of these together, in one bridge call |
-| `POST /v1/scenes/{scene}/recall` `{"transitionMs","brightness","mode":"active|static"}` | Recall, queued on the scene's group; body optional; `static` stops a dynamic scene animating |
+| `POST /v1/scenes/{scene}/recall` `{"transitionMs","brightness","mode":"active|static|dynamic"}` | Recall, queued on the scene's group; body optional; `static` stops a dynamic scene animating, `dynamic` starts its dynamics (`dynamic_palette`) |
 | `POST /v1/rooms/{room}/snapshot`, `/v1/zones/{zone}/snapshot` | Remember every light of the group as it is now (6.6); queued on the group, after the commands before it; replaces the group's previous snapshot |
 | `POST /v1/rooms/{room}/snapshot/restore`, `/v1/zones/{zone}/snapshot/restore` `{"transitionMs"}` or `{"positionMs","durationMs"}` | Fade every light of the group back to its snapshot over `transitionMs`, each light to its own level, colour and on/off (6.6); `lighting` family; fails 409 `conflict` (`reason: no-snapshot`) if there is none |
 | `POST /v1/bridge/home/all-off` `{"transitionMs"}` | Everything off via the `bridge_home` group, queued on `bridge/home`; supersedes queued lighting commands on every group (3.3) |
@@ -694,10 +697,13 @@ Sonos retires UPnP for the port-1443 API, a second implementation replaces it wi
   of up to about 10 minutes (owner decision 2026-12-05: the curve's shape must survive exactly; see step 9), and
   step 9 splits any longer gap into chords.
 
-Group `reported` state: `online`, `on` (true if any light is on), `brightness`, `activeScene` (the configured scene
-in that group whose `status.active` isn't `inactive`, else null). Colour temperature isn't reported, because the
-bridge returns none for groups. Bridge state (resource `bridge/home`): `online`, `unresolved` (configured names not
-found), `tlsFailed` (the bridge's certificate didn't verify, 6.5). A group's `reported` state also carries
+Group `reported` state: `id`, `online`, `on` (true if any light is on), `brightness`, `activeScene` (the scene
+in that group whose `status.active` isn't `inactive`, else null), and `gone: true` once the group has left the
+bridge (the platform never unregisters a resource, so it stays until restart and its commands get 404). Colour
+temperature isn't reported, because the bridge returns none for groups. Bridge state (resource `bridge/home`): `id`,
+`online`, `on` (the `bridge_home` group), `unresolved` (pins and resources with no usable key), `tlsFailed` (the
+bridge's certificate didn't verify, 6.5). **Scenes are catalogue entries, not resources:** they have no state of
+their own; a recall is queued, and its outcome recorded, on the scene's group (STEP-3). A group's `reported` state also carries
 `snapshotAt`, the time of its snapshot or null (6.6), so a client can tell that a restart lost it.
 
 ### 6.2 Bridge calls
@@ -721,7 +727,10 @@ found), `tlsFailed` (the bridge's certificate didn't verify, 6.5). A group's `re
   shows. Step 3 must: keep an overlap map from the bridge's group membership; clear settling on every overlapping
   group when a command on one succeeds; and document that commands on different groups reach the bridge in the
   order they get through the limiter, which is the only cross-group order there is.
-- A 429 is retried with backoff until 5 s have passed since enqueue, then fails with `rate-limited`.
+- A 429 is retried with backoff until 5 s after the call's **first attempt** (not since enqueue, so time queued
+  doesn't eat the budget), then fails with `rate-limited`. A connection reset before any response is retried once
+  on a new connection. The bridge counts as offline only after a refused connection, no route, a TLS failure, a
+  second reset or two consecutive timeouts, and a command that causes that triggers an immediate probe.
 - Results are typed: success, the bridge's `errors[]` (as a 4xx/5xx problem), 429, offline. No call is reduced to a
   boolean.
 - HTTP/1.1, a command client with 2 s connect and 5 s request timeouts, and a separate client with no request
@@ -747,16 +756,17 @@ found), `tlsFailed` (the bridge's certificate didn't verify, 6.5). A group's `re
   second per group (spike B6), so a command needn't get an event of its own. A command's outcome comes from the
   PUT's response, not from waiting for an event.
 - grouped_light events map to rooms and zones through `owner.rtype`. Add and delete events, and name changes on
-  rooms, zones and scenes, rebuild the name→ID maps. `error` events are logged.
+  rooms, zones and scenes, rebuild the catalogue (keys, pins and the overlap map; STEP-3). `error` events are logged.
 
 ### 6.4 Names
 
-Rooms and zones resolve by name; scenes by (group, name). Two scenes with the same name in one group is an
-unresolved name (logged, 404 on use), not a guess.
+Keys are derived from names and may be pinned to a hashed `id` (STEP-3, 3b "Keys and pins"). Two rooms, zones or
+scenes that derive the same key are unresolved (logged, listed in `bridge/home.unresolved`, 404 on use), not a
+guess.
 
 A scene's key is `<groupkey>_<scenekey>` (for example `cinema_relax`), because most rooms have a scene with the
 same name. If that is over 32 characters or collides with another, the scene is unresolved (logged) unless a config
-override pins its key by id (3.1). Step 3 must implement this.
+pin maps its key to the scene's hashed id (3.1). Step 3 must implement this.
 
 ### 6.5 TLS
 
@@ -765,18 +775,22 @@ override pins its key by id (3.1). Step 3 must implement this.
   bridge sends only the leaf, so the CA must verify the leaf directly. The leaf has no SAN, so CN is the only
   identity (spike B2). It doesn't use the JDK-wide
   hostname-verification switch.
-- `tls.pin-sha256` pins the leaf for a bridge no bundled CA covers. There is no way to turn verification off and
+- `tls.pin-sha256` pins the leaf's public key (SHA-256 of its SubjectPublicKeyInfo, which survives a re-issued
+  certificate with the same key) for a bridge no bundled CA covers. There is no way to turn verification off and
   no CA-bundle override: an unverified connection would hand the app key to anyone on the LAN who can intercept
   traffic.
 - A failure logs the leaf certificate's subject, issuer and SHA-256, so it can be pinned; `docs/SETUP.md` gives the
   `openssl s_client` command for diagnosis.
-- **Both Signify roots ship**: the legacy "root-bridge" CA this bridge's chain uses (spike), and the newer Hue
-  root. Signify's firmware may move bridges to the newer root, and a bridge that did would otherwise be locked out
-  with no override (there is none, by design). The trust manager accepts either, and still checks the leaf's CN
-  against `bridge-id`. Step 3 commits both PEMs with their SHA-256 fingerprints in this section, a test that a leaf
-  issued by each verifies, and a test that a leaf from neither fails. When verification fails, `bridge/home` reports
-  `tlsFailed: true` and the client backs off (1 s to 60 s) instead of retrying hot. The spike didn't run
-  `openssl verify` against the CA files themselves, so step 3 does.
+- **Only the legacy root ships** (revised 2026-12-06, STEP-3): `C=NL, O=Philips Hue, CN=root-bridge`, ECDSA P-256,
+  valid to 2038-01-19, SHA-256
+  `F0:BD:8E:65:09:E8:2F:77:4D:63:BC:00:9D:53:88:C9:69:FE:3D:CF:7D:6D:54:1D:63:51:B7:2B:89:8D:8A:CF`. On 2026-12-06
+  `openssl verify` against it passed for this bridge's own leaf, so it is the CA that signed it. The newer
+  "Hue Root CA 01" (SHA-256 `D8:B8:94:48:B2:AF:8E:16:76:18:5A:C0:72:19:EE:9D:CB:C8:F0:1C:12:2A:02:6A:2A:4B:7B:5C:FE:03:28:B8`,
+  recorded for reference) does **not** ship: bridges on it chain through an intermediate that Signify doesn't
+  publish and the bridge doesn't send, so the root alone verifies nothing real. If firmware moves this bridge to
+  that chain, `bridge/home` shows `tlsFailed`, the log gives the leaf's SPKI hash, and the owner sets
+  `tls.pin-sha256` (SETUP.md). When verification fails, the client backs off (1 s to 60 s) instead of retrying
+  hot. After each full read the service also checks `bridge.bridge_id` against `bridge-id`.
 
 ### 6.6 Snapshot and restore (CineLight's credits)
 
@@ -787,9 +801,10 @@ fixed stop scene.
   (3.3), so a later lighting command can't supersede an earlier one across it: with `on`, snapshot, recall queued,
   the snapshot sees the room on. It reads the group's lights with one `GET /resource/light` call (a group-class
   call at the limiter) and keeps, for each light of the group: `on`; brightness; its colour as mirek when
-  `color_temperature.mirek_valid` is true, else as xy (CLIP v2 has no colour mode field); `gradient.points` when
-  the light has a gradient; and `effects.effect` when it has effects. Lights without dimming keep only `on`.
-- **Kept in hue-service memory** (owner O20). One snapshot per group, replaced by the next, kept after a restore
+  `color_temperature.mirek_valid` is true, else as xy (CLIP v2 has no colour mode field); `gradient.points` and
+  `mode` when the light has a gradient; and `effects.status` when it has effects (a GET returns `status`; a restore
+  writes it back as `effects.effect`). Lights without dimming keep only `on`.
+- **Kept in hue-service memory** (owner O20). One snapshot per group, keyed by the group's Hue id (so a rename keeps it), replaced by the next, kept after a restore
   (a second restore works), and **lost on restart**. The group's `reported` state carries `snapshotAt`, the
   snapshot's time or null, so a client can tell; the committed schema gains the field. Nothing is written to the
   bridge, so nothing appears in the Hue app.
@@ -804,9 +819,8 @@ fixed stop scene.
   passed when it runs applies the snapshot at once.
 - **Restore.** `POST …/snapshot/restore` is in the `lighting` family but **covers nothing**, so it never
   supersedes a queued command: earlier commands simply run first. Off, all-off and a scene recall queued after a
-  restore cover it (the user's later choice wins). Its `desired.lighting` is `{"on": true}` if any light of the
-  snapshot held when it is computed is on, else `{"on": false}`; with no snapshot yet it carries the current value
-  unchanged. Settling compares `on` only. It sends one `PUT /resource/light/{id}` per light of the snapshot that
+  restore cover it (the user's later choice wins). Its `desired.lighting` is the value before it, unchanged
+  (revised in STEP-3: a spec's hooks must be pure, and a value read from the replaceable snapshot would go stale). It sends one `PUT /resource/light/{id}` per light of the snapshot that
   is still in the group, taking the limiter's light class **one call at a time**, so other groups' commands
   interleave between its calls. A light that was off fades down and ends `on:false`; one that was on gets
   `on:true`, its brightness, its colour or gradient, and `effects: no_effect` unless the snapshot had an effect.
@@ -861,7 +875,7 @@ fixed stop scene.
 | `sonos_<room>_track` | `Artist – Title`, cut to 40 characters (already sanitised by the service) |
 | `sonos_<room>_volume` | `0`–`100` |
 | `hue_room_<room>_on`, `hue_zone_<zone>_on` | `1` / `0` |
-| `hue_scene_<scene>_active` | `1` / `0` |
+| `hue_scene_<scene>_active` | `1` / `0`: the adapter maps each scene to its group from `GET /v1/catalogue` (re-read on `catalogue-changed`) and compares that group's `activeScene` (scenes have no state of their own; a key can't be split into group and scene, because keys contain `_`) |
 | `hue_online` | `1` / `0`, from `bridge/home` |
 | `sonos_sync_ts`, `hue_sync_ts` | Unix seconds, advanced only while that service's stream is fresh |
 | `deck_sync_ts`, `deck_last_error` | Unix seconds (adapter heartbeat); short text or empty |
@@ -1034,7 +1048,9 @@ fixed stop scene.
      problem types and `abandoned` outcome, and the optional client and time fields in `command` events.
    - **2c:** the starter: problem JSON, the filters (including the Host check and the body limit), the `/v1`
      endpoints and SSE (including a per-address cap), health, lifecycle, defaults.
-3. hue-service, with the OpenAPI drift test, `openapi-diff` in CI and the starter's springdoc metadata (moved from
+3. hue-service, planned in `docs/STEP-3.md` as five PRs (3a.1 bridge client: TLS, HTTP, limiter, model, cache;
+   3a.2 event stream, probe, reconciliation; 3b the service; 3c snapshot and restore; 3d operations and the first
+   deploy), with the OpenAPI drift test, `openapi-diff` in CI and the starter's springdoc metadata (moved from
    step 2: they need a service's `openapi.json`). Then `docs/SETUP.md` (app key as a secret, ufw, Companion password, compose) and the first real
    deploy with `scripts/deploy.sh`. `docs/SETUP.md` also covers binding Companion to `127.0.0.1` (3.5), as an owner
    follow-up.
@@ -1173,8 +1189,8 @@ fixed stop scene.
 1. ~~Is `dockermacmini` the target?~~ Yes: Ubuntu 24.04, x86_64, Companion installed, the Mini connected.
    It's on the same LAN as the speakers and the bridge (owner, 2026-12-05); the spike confirms multicast reaches it.
 2. ~~Original square Hue bridge or Bridge Pro?~~ The square bridge, v2 (BSB002) (owner, 2026-12-05). The spike
-   found its leaf issued by the legacy "root-bridge" CA, which this bridge uses; both Signify roots ship (6.5), with `pin-sha256` as the
-   fallback.
+   found its leaf issued by the legacy "root-bridge" CA; only that root ships, verified against this bridge's leaf on
+   2026-12-06 (6.5), with an SPKI `pin-sha256` as the fallback.
 3. ~~Which Sonos rooms, Hue rooms, zones, scenes and favourites?~~ **All of them** (owner, 2026-12-05). The
    services expose the superset of what the devices have, and each client decides what it uses:
    - the deck (in the study/office) uses the Hue `Desk` zone and the Office Sonos room;
