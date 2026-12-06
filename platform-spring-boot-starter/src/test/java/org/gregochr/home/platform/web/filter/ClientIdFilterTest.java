@@ -2,11 +2,14 @@ package org.gregochr.home.platform.web.filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Duration;
 
 import jakarta.servlet.DispatcherType;
 
@@ -142,10 +145,12 @@ class ClientIdFilterTest {
             .andExpect(status().isAccepted());
         mvc.perform(post("/v1/lamps/hall/on").header(ClientIdFilter.HEADER, "desk_panel"))
             .andExpect(status().isAccepted());
-        mvc.perform(get("/v1/commands").param("client", "hall_panel")).andExpect(status().isOk())
-            .andExpect(jsonPath("$.commands.length()").value(1))
-            .andExpect(jsonPath("$.commands[0].clientId").value("hall_panel"))
-            .andExpect(jsonPath("$.commands[0].resource").value("lamps/desk"));
+        // The listing is fed as the workers record outcomes, so wait for the command to show up.
+        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(10))
+            .untilAsserted(() -> mvc.perform(get("/v1/commands").param("client", "hall_panel"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.commands.length()").value(1))
+                .andExpect(jsonPath("$.commands[0].clientId").value("hall_panel"))
+                .andExpect(jsonPath("$.commands[0].resource").value("lamps/desk")));
     }
 
     @Test

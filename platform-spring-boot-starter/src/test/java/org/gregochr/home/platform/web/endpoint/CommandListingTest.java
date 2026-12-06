@@ -23,6 +23,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** {@code GET /v1/commands}: newest first, filtered by resource and client, with a capped limit. */
 @Tag("spring")
@@ -41,32 +42,39 @@ class CommandListingTest {
         return JsonPath.read(body, "$.commandId");
     }
 
+    /** The listing is fed as the workers record outcomes, so wait until it holds the expected number. */
+    private String listing(int expected, MockHttpServletRequestBuilder request) {
+        String[] body = new String[1];
+        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(10))
+            .untilAsserted(() -> {
+                body[0] = mvc.perform(request).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.commands.length()").value(expected)).andReturn().getResponse()
+                    .getContentAsString();
+            });
+        return body[0];
+    }
+
     @Test
     void commandsAreListedNewestFirstWithTheirResourceAndClient() throws Exception {
         String first = enqueue("desk", "listing_a");
         String second = enqueue("hall", "listing_a");
         String third = enqueue("desk", "listing_b");
-        String body = mvc.perform(get("/v1/commands").param("client", "listing_a")).andExpect(status().isOk())
-            .andExpect(jsonPath("$.commands.length()").value(2)).andReturn().getResponse().getContentAsString();
+        String body = listing(2, get("/v1/commands").param("client", "listing_a"));
         List<String> ids = JsonPath.read(body, "$.commands[*].commandId");
         assertThat(ids).containsExactly(second, first);
         assertThat(JsonPath.<List<String>>read(body, "$.commands[*].resource")).containsExactly("lamps/hall",
             "lamps/desk");
         assertThat(JsonPath.<List<String>>read(body, "$.commands[*].clientId")).containsOnly("listing_a");
-        mvc.perform(get("/v1/commands").param("resource", "lamps/desk").param("client", "listing_b"))
-            .andExpect(jsonPath("$.commands.length()").value(1))
-            .andExpect(jsonPath("$.commands[0].commandId").value(third));
+        String narrowed = listing(1, get("/v1/commands").param("resource", "lamps/desk").param("client", "listing_b"));
+        assertThat(JsonPath.<String>read(narrowed, "$.commands[0].commandId")).isEqualTo(third);
     }
 
     @Test
     void theResourceFilterNarrowsToOneResource() throws Exception {
         enqueue("desk", "listing_c");
         enqueue("hall", "listing_c");
-        // The listing is fed as the workers record outcomes, so wait for the one command to show up.
-        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(10))
-            .untilAsserted(() -> mvc.perform(get("/v1/commands").param("resource", "lamps/hall")
-                .param("client", "listing_c")).andExpect(jsonPath("$.commands.length()").value(1))
-                .andExpect(jsonPath("$.commands[0].resource").value("lamps/hall")));
+        String body = listing(1, get("/v1/commands").param("resource", "lamps/hall").param("client", "listing_c"));
+        assertThat(JsonPath.<String>read(body, "$.commands[0].resource")).isEqualTo("lamps/hall");
     }
 
     @Test
@@ -74,12 +82,9 @@ class CommandListingTest {
         for (int i = 0; i < 60; i++) {
             enqueue("desk", "listing_d");
         }
-        mvc.perform(get("/v1/commands").param("client", "listing_d"))
-            .andExpect(jsonPath("$.commands.length()").value(50));
-        mvc.perform(get("/v1/commands").param("client", "listing_d").param("limit", "7"))
-            .andExpect(jsonPath("$.commands.length()").value(7));
-        mvc.perform(get("/v1/commands").param("client", "listing_d").param("limit", "100000"))
-            .andExpect(jsonPath("$.commands.length()").value(60));
+        listing(60, get("/v1/commands").param("client", "listing_d").param("limit", "100000"));
+        listing(50, get("/v1/commands").param("client", "listing_d"));
+        listing(7, get("/v1/commands").param("client", "listing_d").param("limit", "7"));
     }
 
     @ParameterizedTest
