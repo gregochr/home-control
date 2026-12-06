@@ -100,5 +100,16 @@ Focus on:
 - Curved ramps belong in the services, after v1 (PLAN step 9). Until then clients may step ramps themselves; don't
   add a ramp to a client of ours as a "fix".
 - `GET /v1/commands` is a debugging and admin view of the outcome buffer, never a source of state.
+- hue-service (STEP-3): a key is pinned to a resource's **hashed** `id` (from `GET /v1/catalogue`), never a raw Hue
+  UUID. A resource that leaves the bridge is **never unregistered** (the platform can't): it reports `gone: true`
+  and its commands get 404 until restart. Scenes are catalogue entries with no state of their own; a recall is
+  recorded on its group. Lights are catalogue entries only in v1.
+- A restore's `desired` is the value before it (spec hooks are pure), not a guess from the snapshot.
+- A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
+  accepted, since the later `light` turns the room on anyway.
+- Only the legacy `root-bridge` Hue CA ships; the newer Hue root needs an unpublished intermediate. Recovery is an
+  SPKI pin. Don't add a CA-bundle override or a way to turn verification off.
+- The Hue app key's value is read from a file (`hue.app-key-file`); it never comes from a Spring property or an
+  environment variable (the file's path may).
 - No container gets the Docker socket. A wedged process is halted by the in-process watchdog and restarted by
   `restart: unless-stopped`; there is no autoheal container.

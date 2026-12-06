@@ -32,15 +32,14 @@ hue:
   server-port: 8782
   bridge-ip: 192.168.1.10
   bridge-id: "001788fffeXXXXXX"
-  # app-key comes from the compose secret /run/secrets/hue.app-key, never from this file or the environment
   tls:
-    pin-sha256: ""             # optional leaf-certificate pin, for a bridge no bundled CA covers
-  rooms:                       # room key (from home.rooms) -> Hue room name
-    lounge: "Living room"
-  zones:                       # zone key (Hue-only areas) -> Hue zone name
-    cinema: "Cinema"
-  scenes:                      # scene key -> its group (rooms/<key> or zones/<key>, configured above) and Hue name
-    movie: {group: zones/cinema, name: "Relax"}
+    pin-sha256: ""             # optional SPKI SHA-256 pin, for a bridge the bundled CA can't verify
+  app-key-file: /run/secrets/hue.app-key   # the compose secret; never in this file or the environment
+  pins:                        # optional: pin (or rename) a key to a resource's hashed id from GET /v1/catalogue
+    rooms: {}                  # e.g. front_room: "0123456789abcdef"
+    zones: {}
+    scenes: {}
+    lights: {}
 
 deck:
   server-port: 8783            # bound to 127.0.0.1
@@ -52,4 +51,4 @@ deck:
     sonos-rooms: [lounge]
     hue-rooms: [lounge]
     hue-zones: []
-    hue-scenes: [movie]
+    hue-scenes: []             # scene keys are <group key>_<scene key>, e.g. desk_relax
