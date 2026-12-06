@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
  */
 class EventStreamLoopTest {
 
-    private static final Duration PATIENCE = TestPatience.PATIENCE;
+    private static final Duration PATIENCE = TestPatience.NETWORK;
     private static final Duration SECOND = Duration.ofSeconds(1);
 
     private final CountDownLatch release = new CountDownLatch(1);

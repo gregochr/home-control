@@ -85,7 +85,7 @@ class BackgroundReadsTest {
         probe.run();
         assertThat(rig.fake.requestsTo(MonitorRig.BRIDGE)).as("the second run did nothing").hasSize(1);
         release.countDown();
-        first.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+        first.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
 
         rig.fake.enqueueAt(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
         probe.run();
@@ -158,7 +158,7 @@ class BackgroundReadsTest {
 
         try (LogCapture log = LogCapture.of(Reconciler.class)) {
             release.countDown();
-            running.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+            running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
 
             assertThat(log.everything()).hasSize(1).first().asString().contains("dropped");
         }
@@ -196,7 +196,7 @@ class BackgroundReadsTest {
         reconciler.run();
         assertThat(rig.fake.requests()).as("the second run did nothing").hasSize(1);
         release.countDown();
-        first.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+        first.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
     }
 
     @Test

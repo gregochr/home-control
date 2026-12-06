@@ -11,7 +11,7 @@ final class Ticks {
     /** Moves the scheduler on, and waits for the probe and reconciliation that the ticks started to finish. */
     static void advanceAndAwait(MonitorRig m, Duration by) throws InterruptedException {
         m.scheduler.advance(by);
-        if (!m.monitor.awaitBackground(TestPatience.PATIENCE)) {
+        if (!m.monitor.awaitBackground(TestPatience.NETWORK)) {
             throw new AssertionError("The background reads did not finish");
         }
     }

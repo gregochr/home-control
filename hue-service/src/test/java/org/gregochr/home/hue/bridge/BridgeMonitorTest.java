@@ -64,7 +64,7 @@ class BridgeMonitorTest {
         m.rig.fake.awaitRequestsTo(MonitorRig.BRIDGE, 1);
         assertThat(m.scheduler.failures()).isEmpty();
         release.countDown();
-        assertThat(m.monitor.awaitBackground(TestPatience.PATIENCE)).isTrue();
+        assertThat(m.monitor.awaitBackground(TestPatience.NETWORK)).isTrue();
     }
 
     @Test
@@ -79,7 +79,7 @@ class BridgeMonitorTest {
         m.scheduler.advance(THIRTY);
         assertThat(m.monitor.awaitBackground(Duration.ofMillis(100))).as("the held probe is still going").isFalse();
         release.countDown();
-        assertThat(m.monitor.awaitBackground(TestPatience.PATIENCE)).isTrue();
+        assertThat(m.monitor.awaitBackground(TestPatience.NETWORK)).isTrue();
 
         assertThat(m.rig.fake.requestsTo(MonitorRig.BRIDGE)).hasSize(1);
     }
@@ -115,7 +115,7 @@ class BridgeMonitorTest {
 
             capturing.tasks.forEach(Runnable::run);
 
-            assertThat(monitor.awaitBackground(TestPatience.PATIENCE)).isTrue();
+            assertThat(monitor.awaitBackground(TestPatience.NETWORK)).isTrue();
             assertThat(rig.fake.requestsTo(MonitorRig.BRIDGE)).isEmpty();
             assertThat(rig.fake.requestsTo(MonitorRig.GROUPED_LIGHT)).isEmpty();
         }
@@ -143,14 +143,14 @@ class BridgeMonitorTest {
             });
             Thread tick = new Thread(capturing.tasks.get(0));
             tick.start();
-            assertThat(parked.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
+            assertThat(parked.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
 
             monitor.close();
             go.countDown();
-            tick.join(TestPatience.PATIENCE);
+            tick.join(TestPatience.NETWORK);
 
             assertThat(tick.isAlive()).isFalse();
-            assertThat(monitor.awaitBackground(TestPatience.PATIENCE)).isTrue();
+            assertThat(monitor.awaitBackground(TestPatience.NETWORK)).isTrue();
             assertThat(rig.fake.requestsTo(MonitorRig.BRIDGE)).as("no worker ran").isEmpty();
             assertThat(listener.log()).isEmpty();
         }
@@ -158,7 +158,7 @@ class BridgeMonitorTest {
 
     private static void awaitQuietly(CountDownLatch latch) {
         try {
-            latch.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+            latch.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -193,7 +193,7 @@ class BridgeMonitorTest {
             rig.fake.enqueueAt(FakeStream.PATH, new FakeStream().reply());
             monitor.start();
             capturing.tasks.get(0).run();
-            assertThat(inTask.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
+            assertThat(inTask.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
 
             try (LogCapture log = LogCapture.of(BridgeMonitor.class)) {
                 monitor.close();
@@ -201,7 +201,7 @@ class BridgeMonitorTest {
                 assertThat(log.everything()).anyMatch(line -> line.contains("did not stop within"));
             }
             finish.countDown();
-            assertThat(monitor.awaitBackground(TestPatience.PATIENCE)).isTrue();
+            assertThat(monitor.awaitBackground(TestPatience.NETWORK)).isTrue();
         }
     }
 
@@ -252,6 +252,6 @@ class BridgeMonitorTest {
         assertThat(BridgeMonitor.join(stuck, Duration.ofMinutes(1))).as("an interrupt ends the wait").isTrue();
         assertThat(Thread.interrupted()).as("and the flag is restored").isTrue();
         finish.countDown();
-        assertThat(BridgeMonitor.join(stuck, TestPatience.PATIENCE)).isTrue();
+        assertThat(BridgeMonitor.join(stuck, TestPatience.NETWORK)).isTrue();
     }
 }

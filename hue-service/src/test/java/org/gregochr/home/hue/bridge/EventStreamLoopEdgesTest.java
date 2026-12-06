@@ -102,7 +102,7 @@ class EventStreamLoopEdgesTest {
         m.rig.fake.enqueueAt(FakeStream.PATH, stream.reply());
         m.rig.fake.serveAlways(MonitorRig.RESOURCE, FakeBridge.json(200, MonitorRig.snapshot()));
         m.monitor.start();
-        assertThat(inListener.await(TestPatience.SECONDS, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(inListener.await(TestPatience.NETWORK_SECONDS, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
 
         try (LogCapture log = LogCapture.of(EventStreamLoop.class)) {
             m.monitor.close();
@@ -123,7 +123,7 @@ class EventStreamLoopEdgesTest {
         m.rig.fake.enqueueAt(FakeStream.PATH, new FakeStream().reply());
         m.rig.fake.serveAlways(MonitorRig.RESOURCE, FakeBridge.json(200, MonitorRig.snapshot()));
         m.monitor.start();
-        assertThat(inListener.await(TestPatience.SECONDS, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(inListener.await(TestPatience.NETWORK_SECONDS, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
 
         Thread.currentThread().interrupt();
         m.monitor.close();

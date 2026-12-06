@@ -78,7 +78,7 @@ final class FakeStream {
     }
 
     void awaitConnected() throws InterruptedException {
-        if (!connected.await(TestPatience.SECONDS, TimeUnit.SECONDS)) {
+        if (!connected.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)) {
             throw new AssertionError("The stream was never opened");
         }
     }
@@ -86,7 +86,7 @@ final class FakeStream {
     /** Blocks until a write to the client failed, which is when the client has closed its end. */
     void awaitClientGone() throws InterruptedException {
         watching.set(true);
-        if (!clientGone.await(TestPatience.SECONDS, TimeUnit.SECONDS)) {
+        if (!clientGone.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)) {
             throw new AssertionError("The client never closed the stream");
         }
     }

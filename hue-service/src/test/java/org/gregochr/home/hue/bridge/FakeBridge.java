@@ -35,7 +35,7 @@ import com.sun.net.httpserver.HttpsServer;
  */
 final class FakeBridge implements AutoCloseable {
 
-    private static final Duration PATIENCE = TestPatience.PATIENCE;
+    private static final Duration PATIENCE = TestPatience.NETWORK;
 
     /** What the fake saw of one request. */
     record Recorded(String method, String path, Map<String, String> headers, String body) {
@@ -264,8 +264,8 @@ final class FakeBridge implements AutoCloseable {
             out.flush();
             try {
                 while (true) {
-                    // This 20 ms pause is the stalled peer dribbling its body, not the test waiting for anything.
-                    new CountDownLatch(1).await(20, TimeUnit.MILLISECONDS);
+                    // This 5 ms pause is the stalled peer dribbling its body, not the test waiting for anything.
+                    new CountDownLatch(1).await(5, TimeUnit.MILLISECONDS);
                     out.write(' ');
                     out.flush();
                 }
