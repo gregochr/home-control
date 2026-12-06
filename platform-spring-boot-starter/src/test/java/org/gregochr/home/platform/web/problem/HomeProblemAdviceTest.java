@@ -12,6 +12,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 
 /** The advice's handling of a body that was cut off by the limit while Jackson read it. */
 @Tag("spring")
@@ -47,6 +48,25 @@ class HomeProblemAdviceTest {
     @Test
     void aBodyWithNoCauseAtAllIsInvalidRequest() {
         assertThat(notReadable(null).getStatusCode().value()).isEqualTo(400);
+    }
+
+    @Test
+    void anOverflowReportedByTheContainerIs413WhereverItIsInTheChain() {
+        ResponseEntity<Object> response = advice.unexpected(new IllegalStateException("wrapper",
+            new org.apache.tomcat.util.http.InvalidParameterException("too many bytes")));
+        assertThat(response.getStatusCode().value()).isEqualTo(413);
+        assertThat(((EventCodec.ProblemWire) response.getBody()).type())
+            .isEqualTo("urn:home-control:problem:payload-too-large");
+    }
+
+    @Test
+    void anAsyncTimeoutStaysA503WithARetryAfter() throws Exception {
+        ResponseEntity<Object> response = advice.handleException(new AsyncRequestTimeoutException(),
+            new ServletWebRequest(servletRequest));
+        assertThat(response.getStatusCode().value()).isEqualTo(503);
+        assertThat(((EventCodec.ProblemWire) response.getBody()).type())
+            .isEqualTo("urn:home-control:problem:shutting-down");
+        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("5");
     }
 
     @Test

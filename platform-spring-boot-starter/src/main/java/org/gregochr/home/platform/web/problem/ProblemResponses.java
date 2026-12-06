@@ -68,7 +68,8 @@ public final class ProblemResponses {
 
     /**
      * Describes a failure the framework found, such as an unknown path or a wrong method, as one of our problem
-     * types. Statuses we have no type for become {@code invalid-request} (4xx) or {@code internal} (5xx).
+     * types. Statuses we have no type for become {@code invalid-request} (4xx) or {@code internal} (5xx). A 429 and
+     * a 503 keep their status.
      *
      * @param status the HTTP status the framework chose
      * @param detail what the framework said, which carries no stack trace; ignored for a 5xx
@@ -81,6 +82,8 @@ public final class ProblemResponses {
             case 406 -> problem(ProblemType.NOT_ACCEPTABLE, "Not acceptable", detail);
             case 413 -> problem(ProblemType.PAYLOAD_TOO_LARGE, "Payload too large", detail);
             case 415 -> problem(ProblemType.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type", detail);
+            case 429 -> problem(ProblemType.QUEUE_FULL, "Too many requests", detail);
+            case 503 -> problem(ProblemType.SHUTTING_DOWN, "Service unavailable", detail);
             default -> status >= HttpStatus.INTERNAL_SERVER_ERROR.value()
                 ? internal()
                 : problem(ProblemType.INVALID_REQUEST, "Invalid request", detail);

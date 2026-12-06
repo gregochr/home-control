@@ -5,12 +5,12 @@ import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 
-/** Registers {@code s01} to {@code s16}, so each test can use a lamp (and so a command queue) of its own. */
+/** Registers {@code s01} to {@code s20}, so each test can use a lamp (and so a command queue) of its own. */
 @TestConfiguration(proxyBeanMethods = false)
 public class SpareLamps {
 
     /** How many spare lamps there are. */
-    public static final int COUNT = 16;
+    public static final int COUNT = 20;
 
     /**
      * Names a spare lamp.

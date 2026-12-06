@@ -25,6 +25,8 @@ class HomeDefaultsPostProcessorTest {
         assertThat(environment.getProperty("server.tomcat.connection-timeout")).isEqualTo("10s");
         assertThat(environment.getProperty("logging.structured.format.console")).isEqualTo("ecs");
         assertThat(environment.getProperty("management.endpoint.health.probes.enabled")).isEqualTo("true");
+        assertThat(environment.getProperty("spring.servlet.multipart.enabled")).isEqualTo("false");
+        assertThat(environment.getProperty("server.tomcat.max-http-form-post-size")).isEqualTo("16KB");
     }
 
     @Test

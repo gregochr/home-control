@@ -19,7 +19,7 @@ class ProblemResponsesTest {
     @ParameterizedTest
     @CsvSource({"404,NOT_FOUND", "405,METHOD_NOT_ALLOWED", "406,NOT_ACCEPTABLE", "413,PAYLOAD_TOO_LARGE",
         "415,UNSUPPORTED_MEDIA_TYPE", "400,INVALID_REQUEST", "409,INVALID_REQUEST", "422,INVALID_REQUEST",
-        "500,INTERNAL", "502,INTERNAL", "503,INTERNAL"})
+        "429,QUEUE_FULL", "500,INTERNAL", "502,INTERNAL", "503,SHUTTING_DOWN"})
     void aFrameworkStatusBecomesOurProblemType(int status, ProblemType expected) {
         Problem problem = ProblemResponses.framework(status, "what Spring said");
         assertThat(problem.type()).isEqualTo(expected);

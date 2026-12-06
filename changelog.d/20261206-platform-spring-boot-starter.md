@@ -15,3 +15,9 @@ Build configuration to note: the starter's `pit` profile sets `failWhenNoMutatio
 `org.gregochr.home.platform.web` package (its behaviour is proved by the Spring tests, which are tagged `spring`),
 so the starter has no mutants, and PIT would otherwise fail on that. platform-core's 85% threshold is unchanged.
 The starter's tests also set `spring.test.context.cache.pause=never`, because a service's lifecycle is one-way.
+
+Review fixes: multipart parsing is off and the container's form cap is 16 KB, so neither bypasses the body limit
+(an overflow is 413 even when it escapes a filter); a new event stream after shutdown starts is 503
+`shutting-down`; the health exemption is an exact match on the raw URI; the framework's 503 stays 503 and 429 stays
+429; the Host check ignores one trailing dot, judges the server name as well as the header, and a
+`home.allowed-hosts` entry with a port fails startup; a request that fails in the chain is logged as 500.

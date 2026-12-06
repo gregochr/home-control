@@ -150,6 +150,27 @@ class ProblemJsonTest {
             .andExpect(status().isBadRequest()).andExpect(content().contentTypeCompatibleWith(PROBLEM_JSON))
             .andExpect(jsonPath("$.type").value(type("invalid-request")));
         mvc.perform(get("/error").requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 503))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.type").value(type("shutting-down")));
+        mvc.perform(get("/error").requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 500))
+            .andExpect(status().isInternalServerError())
+            .andExpect(jsonPath("$.type").value(type("internal")));
+    }
+
+    @Test
+    void anOverflowThatEscapedAFilterIs413EvenThoughTheContainerSaid500() throws Exception {
+        Exception escaped = new IllegalStateException("wrapped", new BodyLimitExceededException(16384));
+        mvc.perform(get("/error").requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 500)
+            .requestAttr(RequestDispatcher.ERROR_EXCEPTION, escaped))
+            .andExpect(status().isPayloadTooLarge()).andExpect(content().contentTypeCompatibleWith(PROBLEM_JSON))
+            .andExpect(jsonPath("$.type").value(type("payload-too-large")))
+            .andExpect(jsonPath("$.status").value(413));
+    }
+
+    @Test
+    void anOrdinaryExceptionOnTheErrorPathKeepsTheContainersStatus() throws Exception {
+        mvc.perform(get("/error").requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 500)
+            .requestAttr(RequestDispatcher.ERROR_EXCEPTION, new IllegalStateException("secret")))
             .andExpect(status().isInternalServerError())
             .andExpect(jsonPath("$.type").value(type("internal")));
     }

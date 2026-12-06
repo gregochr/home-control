@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.web.filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -105,6 +106,21 @@ class ClientIdFilterTest {
         new ClientIdFilter().doFilter(request, new MockHttpServletResponse(), (req, res) -> { });
         assertThat(appender.list).hasSize(1);
         assertThat(appender.list.getFirst().getFormattedMessage()).doesNotContain("\n");
+    }
+
+    @Test
+    void aChainThatThrowsIsLoggedAs500AndTheFailureStillPropagates() {
+        MockHttpServletRequest request = new MockHttpServletRequest("PUT", "/v1/state");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        assertThatThrownBy(() -> new ClientIdFilter().doFilter(request, response, (req, res) -> {
+            throw new IllegalStateException("boom");
+        })).isInstanceOf(IllegalStateException.class).hasMessage("boom");
+        assertThat(appender.list).hasSize(1);
+        ILoggingEvent event = appender.list.getFirst();
+        assertThat(event.getFormattedMessage()).startsWith("PUT /v1/state 500 client=unknown");
+        assertThat(event.getKeyValuePairs()).extracting(pair -> pair.key, pair -> pair.value)
+            .contains(tuple("status", 500));
+        assertThat(MDC.get("client")).isNull();
     }
 
     @Test

@@ -215,6 +215,31 @@ class CommandResponsesTest {
     }
 
     @Test
+    void aPostWaitingOnACommandThatIsSupersededIs200WithTheSurvivorsFinalStatus() throws Exception {
+        holdHead(lamp(16));
+        MvcResult pending = startWaiting(post("/v1/lamps/" + lamp(16) + "/on").header("Prefer", "wait=5"));
+        MvcResult survivor = mvc.perform(post("/v1/lamps/" + lamp(16) + "/on")).andReturn();
+        hold.release();
+        finish(pending).andExpect(status().isOk()).andExpect(header().string("Preference-Applied", "wait"))
+            .andExpect(jsonPath("$.status").value("superseded"))
+            .andExpect(jsonPath("$.intoCommandId").value(commandId(survivor)))
+            .andExpect(jsonPath("$.finalStatus").value("succeeded"));
+    }
+
+    @Test
+    void aGetThatWaitsLongerThanItsWaitIs202WithNoPreferenceApplied() throws Exception {
+        holdHead(lamp(17));
+        MvcResult queued = mvc.perform(post("/v1/lamps/" + lamp(17) + "/brighten")).andExpect(status().isAccepted())
+            .andReturn();
+        MvcResult pending = startWaiting(get("/v1/commands/" + commandId(queued)).header("Prefer", "wait=2"));
+        scheduler.advance(Duration.ofSeconds(2));
+        MvcResult result = finish(pending).andExpect(status().isAccepted())
+            .andExpect(jsonPath("$.status").value("queued")).andReturn();
+        assertThat(result.getResponse().getHeader("Preference-Applied")).isNull();
+        assertThat(result.getResponse().getHeader("Location")).isEqualTo("/v1/commands/" + commandId(queued));
+    }
+
+    @Test
     void aMergedCommandFollowsItsSurvivor() throws Exception {
         holdHead(lamp(11));
         MvcResult first = mvc.perform(post("/v1/lamps/" + lamp(11) + "/brighten")).andReturn();

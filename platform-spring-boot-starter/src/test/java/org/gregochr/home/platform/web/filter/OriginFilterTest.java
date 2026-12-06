@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.net.URI;
 import java.util.Locale;
 
 import org.gregochr.home.platform.web.fixture.LampTestApplication;
@@ -83,6 +84,15 @@ class OriginFilterTest {
     @Test
     void deeperHealthPathsAreNotExempt() throws Exception {
         assertForbidden(get("/actuator/health/liveness/extra").header("Origin", "x"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/actuator/%68ealth", "/actuator/health/", "/v1/../actuator/health",
+        "/actuator/./health", "/actuator//health", "/actuator/health/%6Civeness", "/actuator/health;x=1",
+        "/ACTUATOR/health"})
+    void anEncodedOrDotSegmentSpellingOfHealthIsNotExempt(String path) throws Exception {
+        assertForbidden(get(URI.create(path)).header("Origin", "https://evil.example"));
+        assertForbidden(get(URI.create(path)).header("Host", "evil.example"));
     }
 
     @Test

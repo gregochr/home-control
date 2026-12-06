@@ -1,11 +1,8 @@
 package org.gregochr.home.platform.web.problem;
 
-import java.util.Map;
-
 import org.gregochr.home.platform.core.codec.EventCodec;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.Problem;
-import org.gregochr.home.platform.core.problem.ProblemType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -50,7 +47,7 @@ public class HomeProblemAdvice extends ResponseEntityExceptionHandler {
      */
     @ExceptionHandler(BodyLimitExceededException.class)
     public ResponseEntity<Object> bodyTooLarge(BodyLimitExceededException ex) {
-        return ProblemResponses.entity(tooLarge(ex));
+        return ProblemResponses.entity(BodyOverflow.problem());
     }
 
     /**
@@ -61,6 +58,9 @@ public class HomeProblemAdvice extends ResponseEntityExceptionHandler {
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Object> unexpected(Exception ex) {
+        if (BodyOverflow.in(ex)) {
+            return ProblemResponses.entity(BodyOverflow.problem());
+        }
         LOG.error("Unhandled exception in a request", ex);
         return ProblemResponses.entity(ProblemResponses.internal());
     }
@@ -68,10 +68,8 @@ public class HomeProblemAdvice extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        for (Throwable cause = ex.getCause(); cause != null; cause = cause.getCause()) {
-            if (cause instanceof BodyLimitExceededException tooLarge) {
-                return ProblemResponses.entity(tooLarge(tooLarge));
-            }
+        if (BodyOverflow.in(ex)) {
+            return ProblemResponses.entity(BodyOverflow.problem());
         }
         return super.handleHttpMessageNotReadable(ex, headers, status, request);
     }
@@ -89,9 +87,5 @@ public class HomeProblemAdvice extends ResponseEntityExceptionHandler {
         merged.putAll(headers);
         merged.putAll(ProblemResponses.headers(problem.type()));
         return ResponseEntity.status(problem.status()).headers(merged).body(EventCodec.ProblemWire.of(problem));
-    }
-
-    private static Problem tooLarge(BodyLimitExceededException ex) {
-        return new Problem(ProblemType.PAYLOAD_TOO_LARGE, "Payload too large", ex.getMessage(), Map.of());
     }
 }

@@ -72,11 +72,15 @@ public final class ClientIdFilter extends OncePerRequestFilter {
         }
         MDC.put(MDC_CLIENT, client);
         MDC.put(MDC_REMOTE, request.getRemoteAddr());
+        boolean failed = true;
         try {
             chain.doFilter(request, response);
+            failed = false;
         } finally {
             if (!request.isAsyncStarted()) {
-                logRequest(request, response, client);
+                // an exception leaving the chain becomes a 500 in the error dispatch, which has not happened yet
+                logRequest(request, failed ? HttpServletResponse.SC_INTERNAL_SERVER_ERROR : response.getStatus(),
+                    client);
             }
             MDC.remove(MDC_CLIENT);
             MDC.remove(MDC_REMOTE);
@@ -91,13 +95,13 @@ public final class ClientIdFilter extends OncePerRequestFilter {
     }
 
     /** {@code client} and {@code remote} are MDC fields already; repeating them as key-values breaks ECS output. */
-    private static void logRequest(HttpServletRequest request, HttpServletResponse response, String client) {
+    private static void logRequest(HttpServletRequest request, int status, String client) {
         long started = (Long) request.getAttribute(STARTED_ATTRIBUTE);
         long millis = Duration.ofNanos(System.nanoTime() - started).toMillis();
         String path = DeviceText.sanitize(request.getRequestURI(), MAX_LOGGED_PATH);
         LOG.atInfo().addKeyValue("method", request.getMethod()).addKeyValue("path", path)
-            .addKeyValue("status", response.getStatus()).addKeyValue("durationMs", millis)
-            .log("{} {} {} client={} remote={} {} ms", request.getMethod(), path, response.getStatus(), client,
+            .addKeyValue("status", status).addKeyValue("durationMs", millis)
+            .log("{} {} {} client={} remote={} {} ms", request.getMethod(), path, status, client,
                 request.getRemoteAddr(), millis);
     }
 }

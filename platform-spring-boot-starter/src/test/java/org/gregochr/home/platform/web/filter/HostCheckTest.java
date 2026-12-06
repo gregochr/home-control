@@ -28,7 +28,8 @@ class HostCheckTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"192.168.1.5", "192.168.1.5:8782", "10.0.0.1:1", "localhost", "LOCALHOST:8781",
-        "[::1]", "[::1]:8781", "[fe80::1]:8782", "lounge.example.ts.net", "lounge.example.ts.net:8782"})
+        "[::1]", "[::1]:8781", "[fe80::1]:8782", "lounge.example.ts.net", "lounge.example.ts.net:8782",
+        "localhost.", "LOCALHOST.:8781", "lounge.example.ts.net.", "Lounge.Example.ts.net.:8782"})
     void acceptableHostsAreServed(String host) throws Exception {
         mvc.perform(get("/v1/state").header("Host", host)).andExpect(status().isOk());
     }
@@ -37,7 +38,8 @@ class HostCheckTest {
     @ValueSource(strings = {"evil.example", "evil.example:8782", "192.168.1.5.evil.example", "256.1.1.1",
         "1.2.3", "1.2.3.4.5", "1.2.3.a", "::1", "[::1", "[]", "[not-ipv6]", "[::1]x", "[::1]:", "[::1]:abc",
         "192.168.1.5:", "192.168.1.5:80a", "192.168.1.5:123456", "[1:2]", "[1:2:3]", "[1:2:3:4:5:6:7:8:9]",
-        "[evil.example:80]", "[a:b:c:d:e:f:g:h]", "localhost.evil.example", "a:b:c"})
+        "[evil.example:80]", "[a:b:c:d:e:f:g:h]", "localhost.evil.example", "a:b:c",
+        "localhost..", ".", "lounge.example.ts.net..", "[::1].", "evil.example."})
     void otherHostsAreForbidden(String host) throws Exception {
         mvc.perform(get("/v1/state").header("Host", host)).andExpect(status().isForbidden())
             .andExpect(jsonPath("$.type").value("urn:home-control:problem:forbidden-origin"));

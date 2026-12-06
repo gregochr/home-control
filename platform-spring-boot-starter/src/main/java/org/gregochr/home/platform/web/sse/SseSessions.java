@@ -18,6 +18,7 @@ public final class SseSessions {
     private static final Logger LOG = LoggerFactory.getLogger(SseSessions.class);
 
     private final Set<SseSession> open = ConcurrentHashMap.newKeySet();
+    private volatile boolean closing;
 
     /**
      * Opens a session for a client.
@@ -30,6 +31,23 @@ public final class SseSessions {
         SseSession session = new SseSession(codec, releaseSlot, this::closed);
         open.add(session);
         return session;
+    }
+
+    /**
+     * Stops accepting new streams. Shutdown calls it first: the web server still serves requests until its own,
+     * later, shutdown phase, and a client that reconnects at once would otherwise open a stream nothing closes.
+     */
+    public void beginClosing() {
+        closing = true;
+    }
+
+    /**
+     * Tells whether new streams are refused.
+     *
+     * @return true once {@link #beginClosing} has been called
+     */
+    public boolean closing() {
+        return closing;
     }
 
     /**

@@ -16,4 +16,18 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties("home")
 public record HomePlatformProperties(@DefaultValue List<String> allowedHosts,
         @DefaultValue("8s") Duration shutdownDrain) {
+
+    /**
+     * Checks that every allowed host is a bare name.
+     *
+     * @throws IllegalArgumentException if an entry carries a port (or is an IPv6 literal, which needs none)
+     */
+    public HomePlatformProperties {
+        for (String host : allowedHosts) {
+            if (host.indexOf(':') >= 0) {
+                throw new IllegalArgumentException("home.allowed-hosts entry '" + host
+                    + "' has a port or a colon; list the host name alone, the port is ignored");
+            }
+        }
+    }
 }

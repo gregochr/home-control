@@ -28,7 +28,11 @@ public final class HomeDefaultsPostProcessor implements EnvironmentPostProcessor
         // JSON logs, with the MDC keys (client, remote) as fields.
         "logging.structured.format.console", "ecs",
         // Liveness and readiness probes are needed outside Kubernetes too (the Docker HEALTHCHECK uses them).
-        "management.endpoint.health.probes.enabled", "true");
+        "management.endpoint.health.probes.enabled", "true",
+        // Multipart is never used, and Tomcat would parse it from its own stream, past the body limit's counter.
+        "spring.servlet.multipart.enabled", "false",
+        // Tomcat's own cap on a urlencoded form body, matching the 16 KB body limit.
+        "server.tomcat.max-http-form-post-size", "16KB");
 
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {

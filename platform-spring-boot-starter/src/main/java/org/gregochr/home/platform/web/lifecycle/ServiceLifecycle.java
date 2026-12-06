@@ -21,9 +21,9 @@ import org.springframework.context.SmartLifecycle;
  * shutdown waits for every open async request, and a stream never ends by itself, so without them the web server
  * would sit out the whole shutdown timeout.
  *
- * <p>It sits in the same, last phase as the web server's graceful shutdown. Its {@code stop} runs to the end on the
- * closing thread, and it completes the requests the web server is waiting for, so the order between the two does
- * not matter.
+ * <p>It runs in phase {@code Integer.MAX_VALUE}, so it stops 1024 phases before the web server's graceful shutdown
+ * ({@code Integer.MAX_VALUE - 1024}), which Tomcat serves requests until. It therefore first stops accepting new
+ * event streams, and then completes the requests the web server will wait for.
  */
 public final class ServiceLifecycle implements SmartLifecycle {
 
@@ -67,6 +67,7 @@ public final class ServiceLifecycle implements SmartLifecycle {
         if (!running.compareAndSet(true, false)) {
             return;
         }
+        sessions.beginClosing();
         try {
             watchdog.stop();
             queues.shutdown(drain);

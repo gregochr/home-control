@@ -31,7 +31,7 @@ final class HostPolicy {
      * @param allowedNames host names allowed besides IP literals and {@code localhost}; case is ignored
      */
     HostPolicy(List<String> allowedNames) {
-        this.allowedNames = allowedNames.stream().map(name -> name.toLowerCase(Locale.ROOT))
+        this.allowedNames = allowedNames.stream().map(name -> withoutTrailingDot(name.toLowerCase(Locale.ROOT)))
             .collect(Collectors.toUnmodifiableSet());
     }
 
@@ -52,7 +52,12 @@ final class HostPolicy {
         }
         String name = colon < 0 ? host : host.substring(0, colon);
         String port = colon < 0 ? "" : host.substring(colon);
-        return validPort(port) && isAllowedName(name.toLowerCase(Locale.ROOT));
+        return validPort(port) && isAllowedName(withoutTrailingDot(name.toLowerCase(Locale.ROOT)));
+    }
+
+    /** A fully qualified name may end in one dot ({@code localhost.}); it is the same host. */
+    private static String withoutTrailingDot(String name) {
+        return name.endsWith(".") ? name.substring(0, name.length() - 1) : name;
     }
 
     private boolean isAllowedName(String name) {

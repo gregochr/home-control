@@ -19,6 +19,9 @@ import org.springframework.web.bind.annotation.RequestMethod;
  * isn't Boot's default {@code {timestamp, status, error, path}} body. The container forwards here with the status
  * in a request attribute; a direct request has none, so it is a 404.
  *
+ * <p>A {@link BodyOverflow body overflow} that escaped a filter (a chunked form body read by Spring's form filter)
+ * arrives as the {@code ERROR_EXCEPTION} attribute, and is 413 {@code payload-too-large}.
+ *
  * <p>The container keeps the original method when it forwards, so every method is mapped. Each has a mapping of its
  * own, so none of them is an unrestricted {@code @RequestMapping}.
  */
@@ -94,6 +97,10 @@ public class HomeErrorController implements ErrorController {
     }
 
     private static ResponseEntity<Object> render(HttpServletRequest request) {
+        if (request.getAttribute(RequestDispatcher.ERROR_EXCEPTION) instanceof Throwable failure
+                && BodyOverflow.in(failure)) {
+            return ProblemResponses.entity(BodyOverflow.problem());
+        }
         Object status = request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE);
         int code = status instanceof Integer number ? number : 404;
         return ProblemResponses.entity(ProblemResponses.framework(code, null));

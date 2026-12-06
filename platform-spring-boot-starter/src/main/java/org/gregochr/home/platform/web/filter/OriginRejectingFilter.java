@@ -24,8 +24,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *   <li>a {@code Host} that is not an IP literal, {@code localhost} or in {@code home.allowed-hosts} is the same
  *       403: that stops a rebinding page's GETs.
  * </ul>
- * It never sends CORS headers, and the registration covers every dispatch type. This is where a token check would
- * slot in later. A rejection is logged with the remote address and the reason, never the header's value.
+ * The health exemption compares the raw request URI with three exact paths, so an encoded or dot-segment spelling
+ * fails closed. It never sends CORS headers, and the registration covers every dispatch type. This is where a
+ * token check would slot in later. A rejection is logged with the remote address and the reason, never the
+ * header's value.
  */
 public final class OriginRejectingFilter extends OncePerRequestFilter {
 
@@ -59,9 +61,8 @@ public final class OriginRejectingFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = nullToEmpty(request.getServletPath()) + nullToEmpty(request.getPathInfo());
-        return path.equals(HEALTH)
-            || path.startsWith(HEALTH_PROBES) && path.indexOf('/', HEALTH_PROBES.length()) < 0;
+        String uri = nullToEmpty(request.getRequestURI());
+        return uri.equals(HEALTH) || uri.equals(HEALTH_PROBES + "liveness") || uri.equals(HEALTH_PROBES + "readiness");
     }
 
     @Override
@@ -69,17 +70,21 @@ public final class OriginRejectingFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         if (request.getHeader("Origin") != null) {
             reject(request, response, "an Origin header", "Requests with an Origin header are not accepted");
-        } else if (!hosts.allows(hostOf(request))) {
+        } else if (!hostsAllowed(request)) {
             reject(request, response, "a Host that is not allowed", "This Host is not accepted");
         } else {
             chain.doFilter(request, response);
         }
     }
 
-    /** The Host header, or the server name for an HTTP/1.0 request without one. */
-    private static String hostOf(HttpServletRequest request) {
+    /**
+     * Judges the Host header and the server name the container derived from it and the request line. They differ for
+     * an absolute-form request line, where the container prefers the line's host; both must be allowed. An HTTP/1.0
+     * request without a Host has only the server name.
+     */
+    private boolean hostsAllowed(HttpServletRequest request) {
         String header = request.getHeader("Host");
-        return header != null ? header.trim() : nullToEmpty(request.getServerName());
+        return (header == null || hosts.allows(header.trim())) && hosts.allows(nullToEmpty(request.getServerName()));
     }
 
     private void reject(HttpServletRequest request, HttpServletResponse response, String why, String detail)

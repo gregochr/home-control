@@ -134,6 +134,19 @@ class AutoConfigurationTest {
     }
 
     @Test
+    void anAllowedHostWithAPortFailsAtStartupWithAClearMessage() {
+        service().withPropertyValues("home.allowed-hosts=lounge.ts.net:8782").run(context ->
+            assertThat(context.getStartupFailure())
+                .hasStackTraceContaining("home.allowed-hosts entry 'lounge.ts.net:8782' has a port or a colon"));
+    }
+
+    @Test
+    void anAllowedHostWithATrailingDotIsAccepted() {
+        service().withPropertyValues("home.allowed-hosts=lounge.ts.net.").run(context ->
+            assertThat(context.getBean(HomePlatformProperties.class).allowedHosts()).containsExactly("lounge.ts.net."));
+    }
+
+    @Test
     void theDefaultsAreEightSecondsAndNoExtraHosts() {
         service().run(context -> {
             HomePlatformProperties properties = context.getBean(HomePlatformProperties.class);

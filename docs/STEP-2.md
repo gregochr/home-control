@@ -336,7 +336,9 @@ succeeds (spike B6), and a second toggle in that window would otherwise read the
 ### Shutdown
 
 `CommandQueues.shutdown(Duration drain)`:
-1. Enqueue answers 503 `shutting-down`.
+1. Enqueue answers 503 `shutting-down`. `ServiceLifecycle.stop()` first stops new event streams (503
+   `shutting-down` before a subscriber slot is taken), then everything below; it runs in the last phase, 1024
+   phases before the web server's graceful shutdown.
 2. Workers keep running until the queues are empty or the drain deadline (8 s) passes.
 3. At the deadline, workers stop taking heads (checked under each queue's lock). Everything still queued becomes
    `DroppedStale`.
@@ -596,9 +598,19 @@ Both are registered in `AutoConfiguration.imports`.
 - **The Host check** (in `OriginRejectingFilter`, same exemptions):
   - `Host` must be an IP literal, `localhost`, or a name in `home.allowed-hosts` (a starter property, default
     empty); anything else is 403 `forbidden-origin`. The port is ignored;
+  - a single trailing dot is ignored on both the `Host` and the configured names (`localhost.` is `localhost`);
+  - the check judges both the `Host` header and the server name the container derived from the request line, so an
+    absolute-form request line naming another host is refused; an HTTP/1.0 request with no `Host` is judged on the
+    server name alone;
+  - a `home.allowed-hosts` entry with a port (or any colon) fails startup with a clear message: list the host name
+    alone, the port is ignored;
+  - the health exemption compares the raw request URI with three exact paths, so an encoded or dot-segment spelling
+    (`/actuator/%68ealth`, `/v1/../actuator/health`) is not exempt;
   - it doesn't track addresses, so a DHCP change breaks nothing (PLAN §3.5).
 - **`BodyLimitFilter`:** a request body over 16 KB, by `Content-Length` or counted while read, is 413
-  `payload-too-large`. `members` (at most 32) and `limit` (capped at 200) are checked in controllers and the
+  `payload-too-large`. Multipart is off and the container's form cap is the same 16 KB, so a form body is bounded
+  too; an overflow that escapes a filter (a chunked form `PUT` read by `FormContentFilter`) is mapped to 413 by the
+  error controller. `members` (at most 32) and `limit` (capped at 200) are checked in controllers and the
   listing.
 
 ### Endpoints
@@ -665,6 +677,8 @@ service can still override each value:
 | `spring.lifecycle.timeout-per-shutdown-phase` | `5s` | the whole stop fits in compose's 20 s |
 | `spring.web.resources.add-mappings` | `false` | no static files; unknown paths become `NoHandlerFoundException` |
 | `server.tomcat.connection-timeout` | `10s` | |
+| `spring.servlet.multipart.enabled` | `false` | Tomcat's multipart parser reads the request itself and would bypass the body limit's counting stream |
+| `server.tomcat.max-http-form-post-size` | `16KB` | the same cap, for form bodies the container parses itself; an overflow is answered 413 `payload-too-large` |
 | `logging.structured.format.console` | `ecs` | JSON logs with the MDC keys (PLAN §9) |
 | `management.endpoint.health.probes.enabled` | `true` | liveness and readiness are needed outside Kubernetes too (the Docker `HEALTHCHECK` uses them) |
 

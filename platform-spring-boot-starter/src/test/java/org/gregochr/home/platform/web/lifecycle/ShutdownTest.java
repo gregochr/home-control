@@ -111,6 +111,26 @@ class ShutdownTest {
     }
 
     @Test
+    void aPostWaitingForTheCommandItStartedIsAnswered503WhenShutdownAbandonsIt() throws Exception {
+        int port = start();
+        gate = context.getBean(FakeLampExecutor.class).hold();
+        CompletableFuture<HttpResponse<String>> waiting = http.sendAsync(
+            HttpRequest.newBuilder(uri(port, "/v1/lamps/desk/on")).header("Prefer", "wait=10")
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(gate.awaitStarted()).isTrue();
+        CommandResponses responses = context.getBean(CommandResponses.class);
+        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(10))
+            .until(() -> responses.pendingWaits() == 1);
+
+        context.close();
+
+        HttpResponse<String> answer = waiting.get(10, TimeUnit.SECONDS);
+        assertThat(answer.statusCode()).isEqualTo(503);
+        assertThat(JsonPath.<String>read(answer.body(), "$.type")).isEqualTo(PROBLEM + "shutting-down");
+        assertThat(answer.headers().firstValue("Retry-After")).hasValue("5");
+    }
+
+    @Test
     void aDeviceCallThatIgnoresInterruptionIsAbandonedAndShutdownStillFinishes() throws Exception {
         int port = start();
         CommandQueues queues = context.getBean(CommandQueues.class);

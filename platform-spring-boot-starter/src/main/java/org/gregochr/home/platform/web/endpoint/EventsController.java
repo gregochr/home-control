@@ -1,9 +1,13 @@
 package org.gregochr.home.platform.web.endpoint;
 
+import java.util.Map;
+
 import jakarta.servlet.http.HttpServletRequest;
 
 import org.gregochr.home.platform.core.codec.EventCodec;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
+import org.gregochr.home.platform.core.problem.Problem;
+import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.web.sse.SseSession;
 import org.gregochr.home.platform.web.sse.SseSessions;
@@ -51,11 +55,16 @@ public class EventsController {
      * @param lastEventId the client's {@code Last-Event-ID} ({@code <epoch>-<seq>}), if it is resuming
      * @param request the request, for the remote address
      * @return the stream
-     * @throws CommandRejectedException {@code subscriber-limit} (503)
+     * @throws CommandRejectedException {@code shutting-down} (503) once shutdown has begun, or
+     *     {@code subscriber-limit} (503)
      */
     @GetMapping(path = "/v1/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter events(@RequestHeader(name = "Last-Event-ID", required = false) String lastEventId,
             HttpServletRequest request) {
+        if (sessions.closing()) {
+            throw new CommandRejectedException(new Problem(ProblemType.SHUTTING_DOWN, "Shutting down",
+                "The service is stopping and takes no new event streams", Map.of()));
+        }
         String address = request.getRemoteAddr();
         slots.acquire(address);
         SseSession session = sessions.open(codec, () -> slots.release(address));

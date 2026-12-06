@@ -41,10 +41,11 @@ class ServiceLifecycleTest {
     }
 
     @Test
-    void stoppingStopsTheWatchdogThenDrainsThenAnswersWaitsThenClosesStreams() {
+    void stoppingRefusesNewStreamsThenStopsTheWatchdogThenDrainsThenAnswersWaitsThenClosesStreams() {
         lifecycle.start();
         lifecycle.stop();
         InOrder order = inOrder(watchdog, queues, responses, sessions);
+        order.verify(sessions).beginClosing();
         order.verify(watchdog).stop();
         order.verify(queues).shutdown(DRAIN);
         order.verify(responses).completeAll();
