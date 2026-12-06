@@ -1,11 +1,13 @@
 package org.gregochr.home.platform.web.endpoint;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Duration;
 import java.util.List;
 
 import com.jayway.jsonpath.JsonPath;
@@ -60,9 +62,11 @@ class CommandListingTest {
     void theResourceFilterNarrowsToOneResource() throws Exception {
         enqueue("desk", "listing_c");
         enqueue("hall", "listing_c");
-        mvc.perform(get("/v1/commands").param("resource", "lamps/hall").param("client", "listing_c"))
-            .andExpect(jsonPath("$.commands.length()").value(1))
-            .andExpect(jsonPath("$.commands[0].resource").value("lamps/hall"));
+        // The listing is fed as the workers record outcomes, so wait for the one command to show up.
+        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(10))
+            .untilAsserted(() -> mvc.perform(get("/v1/commands").param("resource", "lamps/hall")
+                .param("client", "listing_c")).andExpect(jsonPath("$.commands.length()").value(1))
+                .andExpect(jsonPath("$.commands[0].resource").value("lamps/hall")));
     }
 
     @Test

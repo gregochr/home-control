@@ -2,10 +2,14 @@ package org.gregochr.home.platform.web.sse;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.gregochr.home.platform.core.codec.EventCodec;
+import org.gregochr.home.platform.core.problem.CommandRejectedException;
+import org.gregochr.home.platform.core.problem.Problem;
+import org.gregochr.home.platform.core.problem.ProblemType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,6 +22,7 @@ public final class SseSessions {
     private static final Logger LOG = LoggerFactory.getLogger(SseSessions.class);
 
     private final Set<SseSession> open = ConcurrentHashMap.newKeySet();
+    private final Object lock = new Object();
     private volatile boolean closing;
 
     /**
@@ -26,11 +31,22 @@ public final class SseSessions {
      * @param codec writes events as JSON
      * @param releaseSlot gives back the client's address slot; it is called once
      * @return the session, registered until it closes
+     * @throws CommandRejectedException {@code shutting-down} (503) if shutdown has begun; the slot is released and
+     *     nothing is registered. The check and the registration are atomic with {@link #beginClosing} and the
+     *     snapshot {@link #closeAll} takes, so a request that passed an earlier check and was suspended cannot add
+     *     a stream nothing will close.
      */
     public SseSession open(EventCodec codec, Runnable releaseSlot) {
-        SseSession session = new SseSession(codec, releaseSlot, this::closed);
-        open.add(session);
-        return session;
+        synchronized (lock) {
+            if (!closing) {
+                SseSession session = new SseSession(codec, releaseSlot, this::closed);
+                open.add(session);
+                return session;
+            }
+        }
+        releaseSlot.run();
+        throw new CommandRejectedException(new Problem(ProblemType.SHUTTING_DOWN, "Shutting down",
+            "The service is stopping and takes no new event streams", Map.of()));
     }
 
     /**
@@ -38,7 +54,9 @@ public final class SseSessions {
      * later, shutdown phase, and a client that reconnects at once would otherwise open a stream nothing closes.
      */
     public void beginClosing() {
-        closing = true;
+        synchronized (lock) {
+            closing = true;
+        }
     }
 
     /**
@@ -66,7 +84,10 @@ public final class SseSessions {
      */
     public void closeAll(Duration budget) {
         long deadline = System.nanoTime() + budget.toNanos();
-        List<SseSession> sessions = List.copyOf(open);
+        List<SseSession> sessions;
+        synchronized (lock) {
+            sessions = List.copyOf(open);
+        }
         try {
             for (SseSession session : sessions) {
                 long remaining = Math.max(0, deadline - System.nanoTime());
