@@ -8,7 +8,7 @@
 | `./mvnw validate` | Checkstyle (style and size/complexity) | seconds |
 | `./mvnw test` | Unit and ArchUnit tests | fast |
 | `./mvnw clean verify` | Everything CI's Maven step runs: Checkstyle, tests, ArchUnit, JaCoCo per class, SpotBugs + FindSecBugs. It does not run PIT | about a minute today |
-| `./mvnw -Ppit test-compile pitest:mutationCoverage` | PIT mutation testing, as CI's "Mutation testing (PIT)" job runs it (`-Ppit verify` runs it after every other gate too) | slower; grows with the code |
+| `./mvnw -Ppit test-compile pitest:mutationCoverage` | PIT mutation testing, the whole reactor in one run; CI runs it as parallel shards (below), and `-Ppit verify` runs it after every other gate too | slower; grows with the code |
 | `./mvnw -pl <module> -am verify` | The same for one module and what it depends on | |
 | `./mvnw org.owasp:dependency-check-maven:aggregate` | OWASP Dependency-Check (set `NVD_API_KEY` first) | slow the first time |
 | `bash scripts/test/run-all.sh` | Shell script tests | seconds |
@@ -25,7 +25,7 @@ Gate on Maven's exit code, never on grepping its output. Reports land in each mo
 | ArchUnit | per module: layering, no service-to-service dependency, no standard streams, no field injection | each module's `*ArchitectureTest` |
 | JaCoCo | every class 95% lines, 90% branches | root `pom.xml` properties |
 | Changed-lines coverage | 90% of changed `src/main` lines (PRs only) | `.github/workflows/ci.yml` |
-| PIT (`-Ppit`) | `STRONGER` mutators, 85% mutation score, 4 threads, no separate coverage threshold (JaCoCo owns that); excludes `*Application`, `config`, `api` and `org.gregochr.home.platform.web` classes, tests tagged `spring`, `pact` and `real-device`, and ArchUnit tests | `pit` profile in the root `pom.xml`; own parallel CI job |
+| PIT (`-Ppit`) | `STRONGER` mutators, 85% mutation score, 4 threads, no separate coverage threshold (JaCoCo owns that); excludes `*Application`, `config`, `api` and `org.gregochr.home.platform.web` classes, tests tagged `spring`, `pact` and `real-device`, and ArchUnit tests | `pit` profile in the root `pom.xml`; parallel CI shards, gathered by the required `Mutation testing (PIT)` job |
 | SpotBugs | effort Max, threshold High, FindSecBugs; every exclusion needs a written reason | `build-config/spotbugs-exclude.xml` |
 | SonarCloud | "Sonar way" quality gate on new code; the job waits for the result | `.github/workflows/ci.yml` |
 | Dependency-Check | fails at CVSS 7 | root `pom.xml`, `security-scan.yml` |
@@ -33,6 +33,25 @@ Gate on Maven's exit code, never on grepping its output. Reports land in each mo
 | Lint | actionlint, hadolint, yamllint (strict), ShellCheck | `ci.yml` "Lint" job |
 
 **Never lower a threshold, or add an exclusion or suppression, to make a build pass without the owner's say-so.**
+
+### PIT shards
+
+One job cannot hold the whole PIT run, so CI runs it as parallel shards (`PIT — <shard>`), each with the same
+`pit` profile (mutators, 85% threshold, exclusions, threads) and its own threshold check. A final job named exactly
+`Mutation testing (PIT)` (the required check) fails unless every shard succeeded, or the change was docs-only.
+
+| Shard | Command (after `./mvnw install -DskipTests -pl <module> -am`) |
+|---|---|
+| platform-core | `./mvnw -Ppit test-compile pitest:mutationCoverage -pl platform-core` |
+| platform-spring-boot-starter | the same with `-pl platform-spring-boot-starter` |
+| hue-service bridge | `-pl hue-service -Dpit.targetClasses='org.gregochr.home.hue.bridge.*'` |
+| hue-service rest | `-pl hue-service -Dpit.excludedClasses.extra='org.gregochr.home.hue.bridge.*' -DfailWhenNoMutations=false` |
+
+`pit.targetClasses` and `pit.excludedClasses.extra` (comma-separated globs) are root-pom properties; their defaults
+mutate everything and exclude nothing extra, so a plain `./mvnw -Ppit ...` is unchanged. A new hue-service package
+falls into the "rest" shard by itself. `failWhenNoMutations=false` is there because "rest" selects no class until
+the catalogue and command packages arrive (step 3b); drop it then. A new module needs a new matrix entry in `ci.yml`.
+
 Fix the code or the test instead. If a gate is genuinely wrong for a case, raise it in the PR.
 
 ### Checking the diff-cover mapping locally

@@ -1,8 +1,10 @@
 name: CI
 
 # Every gate in one place. `./mvnw clean verify` runs the same Maven gates locally (Checkstyle, tests, ArchUnit,
-# JaCoCo per class, SpotBugs + FindSecBugs); PIT mutation testing runs as its own parallel job (`-Ppit`, also
-# runnable locally); this workflow adds changed-lines coverage, SonarCloud, linting and the shell tests.
+# JaCoCo per class, SpotBugs + FindSecBugs); PIT mutation testing runs as parallel shards (one per module, and
+# hue-service in two, bridge and the rest; `-Ppit`, also runnable locally as one run), each checking the same
+# threshold, gathered by the required `Mutation testing (PIT)` gate job; this workflow adds
+# changed-lines coverage, SonarCloud, linting and the shell tests.
 # A failure on main opens an issue (notify-failure). Docs: docs/DEVELOPMENT.md.
 
 on:
@@ -146,15 +148,40 @@ jobs:
         if: env.DOCS_ONLY == 'true'
         run: echo "Every changed path is documentation; the suite was skipped and this check reports success."
 
-  # Mutation testing in parallel with the build: a docs-only change skips it, like the build job. The pitest goal
-  # runs the mutationThreshold check configured in the `pit` profile of the root pom.
-  mutation:
+  # Mutation testing in parallel with the build, as shards: one job each, so no single job holds the whole run. Every
+  # shard uses the `pit` profile (same STRONGER mutators, threshold, exclusions and threads) and checks the
+  # mutationThreshold on its own, which is at least as strict as one check over everything. The shards together
+  # cover exactly what one run over the reactor covers: one per module, and hue-service split by package into
+  # `bridge` and everything else (the "rest" shard excludes bridge instead of listing packages, so a new package
+  # lands in it automatically). Upstream modules are only built (`install -DskipTests`, no PIT). The `pit.*`
+  # properties are defined in the root pom. A docs-only change skips the work, like the build job.
+  mutation-shard:
     needs: changes
-    name: Mutation testing (PIT)
+    name: PIT — ${{ matrix.shard }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: platform-core
+            module: platform-core
+            extra: ''
+          - shard: platform-spring-boot-starter
+            module: platform-spring-boot-starter
+            extra: ''
+          - shard: hue-service bridge
+            module: hue-service
+            extra: '-Dpit.targetClasses=org.gregochr.home.hue.bridge.*'
+          # Until the catalogue and command packages arrive (step 3b) this selects nothing, and PIT would fail
+          # with "No mutations found"; failWhenNoMutations=false covers exactly that case, for this shard only.
+          - shard: hue-service rest
+            module: hue-service
+            extra: '-Dpit.excludedClasses.extra=org.gregochr.home.hue.bridge.* -DfailWhenNoMutations=false'
     env:
       DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+      MODULE: ${{ matrix.module }}
+      EXTRA: ${{ matrix.extra }}
     steps:
       - uses: actions/checkout@v4
         if: env.DOCS_ONLY != 'true'
@@ -171,21 +198,50 @@ jobs:
         if: env.DOCS_ONLY != 'true'
         uses: ./.github/actions/maven-wrapper
 
+      # The module and the modules it depends on, built and installed without tests and without PIT.
+      - name: Build upstream modules
+        if: env.DOCS_ONLY != 'true'
+        run: ./mvnw -B -ntp install -DskipTests -pl "$MODULE" -am
+
       - name: PIT (STRONGER mutators, 85% mutation score)
         if: env.DOCS_ONLY != 'true'
-        run: ./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage
+        run: |
+          # EXTRA is deliberately unquoted: it holds zero or more -D options.
+          # shellcheck disable=SC2086
+          ./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage -pl "$MODULE" $EXTRA
 
       - name: Upload PIT report
         if: always() && env.DOCS_ONLY != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: pit-report
+          name: pit-report-${{ matrix.module }}-${{ strategy.job-index }}
           path: '*/target/pit-reports/'
           if-no-files-found: ignore
 
       - name: Documentation-only change — suite skipped
         if: env.DOCS_ONLY == 'true'
         run: echo "Every changed path is documentation; the suite was skipped and this check reports success."
+
+  # Required job name: a stable string, read by branch protection. It fails unless every shard succeeded; a
+  # docs-only change skips the shards' work, so they still succeed and it passes.
+  mutation:
+    needs: [changes, mutation-shard]
+    if: always()
+    name: Mutation testing (PIT)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every PIT shard
+        env:
+          SHARDS_RESULT: ${{ needs.mutation-shard.result }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+        run: |
+          set -euo pipefail
+          if [ "$CHANGES_RESULT" != "success" ] || [ "$SHARDS_RESULT" != "success" ]; then
+            echo "::error title=PIT::Docs-only detection was $CHANGES_RESULT and the PIT shards were $SHARDS_RESULT."
+            exit 1
+          fi
+          echo "Every PIT shard succeeded."
 
   # Required job name: a stable string.
   lint:
