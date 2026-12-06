@@ -6,7 +6,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 
-import org.gregochr.home.hue.bridge.Await;
 import org.gregochr.home.hue.bridge.FakeBridge;
 import org.gregochr.home.hue.bridge.LogCapture;
 import org.gregochr.home.hue.catalogue.Fx;
@@ -124,9 +123,11 @@ class AllOffTest {
         rig.kit.fake().awaitRequestsTo(HueRig.groupedPath(20), 1);
         CommandId queued = rig.enqueue(Fx.ROOM_1, new LightSpec(null, 30.0, null, null));
 
+        int before = rig.scheduler.pendingTasks();
         CommandId allOff = rig.enqueue(HueKinds.HOME, new AllOffSpec(null));
-        Await.until(() -> rig.phase(queued) == CommandStatus.Phase.FINAL, "the queued light to be swept");
-        assertThat(rig.status(queued)).isEqualTo(new Outcome.Superseded(allOff));
+        rig.scheduler.awaitPendingAbove(before);
+        assertThat(rig.status(queued)).as("swept before all-off waits for the running one")
+            .isEqualTo(new Outcome.Superseded(allOff));
         assertThat(puts()).as("all-off has not sent its own PUT while the older command runs").hasSize(1);
 
         release.countDown();
@@ -146,7 +147,7 @@ class AllOffTest {
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
             CommandId allOff = rig.enqueue(HueKinds.HOME, new AllOffSpec(null));
-            Await.until(() -> rig.scheduler.pendingTasks() > before, "all-off to start waiting");
+            rig.scheduler.awaitPendingAbove(before);
             rig.scheduler.advance(AllOffRunner.RUNNING_WAIT);
 
             assertThat(rig.outcome(allOff)).isEqualTo(new Outcome.Succeeded(false, null));
@@ -173,7 +174,7 @@ class AllOffTest {
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
             CommandId allOff = rig.enqueue(HueKinds.HOME, new AllOffSpec(null));
-            Await.until(() -> rig.scheduler.pendingTasks() > before, "all-off to start waiting");
+            rig.scheduler.awaitPendingAbove(before);
             rig.scheduler.advance(AllOffRunner.RUNNING_WAIT);
 
             assertThat(rig.outcome(allOff)).isEqualTo(new Outcome.Succeeded(false, null));

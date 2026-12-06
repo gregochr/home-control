@@ -7,7 +7,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
+import org.gregochr.home.hue.bridge.BridgeKit;
 import org.gregochr.home.hue.command.HueSpec;
 import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.ExecutionContext;
@@ -33,6 +36,22 @@ public class StubBeans {
     /** Every command the stub executor ran, in order. */
     public static final List<HueSpec> RUN = new CopyOnWriteArrayList<>();
 
+    private static final Semaphore RAN = new Semaphore(0);
+
+    /**
+     * Waits, on the executor's own signal, until the stub executor has run the command.
+     *
+     * @param spec the command
+     * @throws InterruptedException if interrupted
+     */
+    public static void awaitRun(HueSpec spec) throws InterruptedException {
+        while (!RUN.contains(spec)) {
+            if (!RAN.tryAcquire(BridgeKit.patience().toMillis(), TimeUnit.MILLISECONDS)) {
+                throw new AssertionError("The stub executor did not run " + spec);
+            }
+        }
+    }
+
     /** Every status the watchdog asked the halter to halt with. */
     public static final List<Integer> HALTS = new CopyOnWriteArrayList<>();
 
@@ -57,6 +76,7 @@ public class StubBeans {
     CommandExecutor stubExecutor() {
         return (QueuedCommand command, ExecutionContext context) -> {
             RUN.add((HueSpec) command.spec());
+            RAN.release();
             return new Outcome.Succeeded(false, null);
         };
     }

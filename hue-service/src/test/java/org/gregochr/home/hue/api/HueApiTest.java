@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.stream.Stream;
 
 import com.jayway.jsonpath.JsonPath;
-import org.gregochr.home.hue.bridge.Await;
 import org.gregochr.home.hue.command.AllOffSpec;
 import org.gregochr.home.hue.command.HueSpec;
 import org.gregochr.home.hue.command.LightSpec;
@@ -82,7 +81,7 @@ class HueApiTest extends HueApiTestBase {
     }
 
     private void awaitRun(HueSpec expected) throws InterruptedException {
-        Await.until(() -> StubBeans.RUN.contains(expected), "the stub executor to run " + expected);
+        StubBeans.awaitRun(expected);
         assertThat(lastRun()).isEqualTo(expected);
     }
 

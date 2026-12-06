@@ -110,27 +110,28 @@ class CatalogueServiceTest {
     }
 
     @Test
-    void theFirstCatalogueEmitsNoCatalogueChanged() {
+    void theFirstCatalogueEmitsOneCatalogueChanged() {
         service.start();
         service.cacheChanged(Fx.view());
-        assertThat(sink.of("occurrence")).isEmpty();
+        assertThat(sink.of("occurrence")).hasSize(1);
+        assertThat(sink.of("occurrence").get(0).resource()).isEqualTo(HueKinds.HOME);
     }
 
     @Test
-    void anUnchangedCatalogueEmitsNoCatalogueChanged() {
+    void anUnchangedCatalogueEmitsNoFurtherCatalogueChanged() {
         service.start();
         service.cacheChanged(Fx.view());
         service.cacheChanged(Fx.view());
-        assertThat(sink.of("occurrence")).isEmpty();
+        assertThat(sink.of("occurrence")).hasSize(1);
     }
 
     @Test
-    void anyChangeToTheCatalogueEmitsOneCatalogueChangedOnTheHome() {
+    void anyChangeToTheCatalogueEmitsOneMoreCatalogueChangedOnTheHome() {
         service.start();
         service.cacheChanged(Fx.view());
         service.cacheChanged(Fx.changed(Fx.rename(301, "Another name")));
-        assertThat(sink.of("occurrence")).hasSize(1);
-        RecordingSink.Call call = sink.of("occurrence").get(0);
+        assertThat(sink.of("occurrence")).hasSize(2);
+        RecordingSink.Call call = sink.of("occurrence").get(1);
         assertThat(call.resource()).isEqualTo(HueKinds.HOME);
         assertThat(call.data()).isEqualTo(Map.of("name", "catalogue-changed"));
     }
@@ -155,7 +156,7 @@ class CatalogueServiceTest {
             service.cacheChanged(Fx.changed(Fx.rename(10, "ROOM 1")));
             assertThat(log.everything()).noneMatch(line -> line.contains("key changed"));
         }
-        assertThat(sink.of("occurrence")).hasSize(1);
+        assertThat(sink.of("occurrence")).as("the first catalogue's and the change's").hasSize(2);
     }
 
     @Test

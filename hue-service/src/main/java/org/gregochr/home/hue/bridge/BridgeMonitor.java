@@ -88,7 +88,8 @@ public final class BridgeMonitor implements AutoCloseable {
 
     /**
      * Starts a reconciliation now, on its own virtual thread, because a command found that the cache holds a
-     * resource the bridge no longer has. It does nothing once the monitor has been closed.
+     * resource the bridge no longer has. It does nothing once the monitor has been closed, and nothing while a
+     * reconciliation is already running, so a burst of 404s starts one read.
      */
     public void reconcileNow() {
         reconcileTick.run();
@@ -133,14 +134,16 @@ public final class BridgeMonitor implements AutoCloseable {
         return () -> {
             beforeAdmission.run();
             synchronized (admission) {
-                if (closed) {
+                if (closed || inFlight.stream().anyMatch(running -> running.getName().equals(name))) {
                     return;
                 }
                 Thread worker = Thread.ofVirtual().name(name).unstarted(() -> {
                     try {
                         task.run();
                     } finally {
-                        inFlight.remove(Thread.currentThread());
+                        synchronized (admission) {
+                            inFlight.remove(Thread.currentThread());
+                        }
                     }
                 });
                 inFlight.add(worker);

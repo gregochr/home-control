@@ -231,6 +231,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags --depth=1 origin "$BASE_REF"
           mkdir -p "$RUNNER_TEMP/openapi"
+          # A published contract is not deleted: a spec on the base must still exist here.
+          while IFS= read -r spec; do
+            if [ ! -f "$spec" ]; then
+              echo "::error::$spec exists on $BASE_REF but this change deletes it."
+              exit 1
+            fi
+          done < <(git ls-tree -r --name-only FETCH_HEAD -- '*/openapi.json')
           for spec in */openapi.json; do
             module="$(dirname "$spec")"
             if git cat-file -e "FETCH_HEAD:$spec" 2>/dev/null; then

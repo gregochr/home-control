@@ -48,7 +48,8 @@ class ValidationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"-1", "6553501", "1.5", "\"400\"", "true", "[]", "{}", "99999999999"})
+    @ValueSource(strings = {"-1", "6553501", "1.5", "\"400\"", "true", "[]", "{}", "99999999999",
+        "1e400", "-1e400", "99999999999999999999999"})
     void anyOtherTransitionIs400(String value) {
         rejected(() -> Validation.transition(json("{\"transitionMs\":" + value + "}")), "transitionMs");
     }
@@ -100,7 +101,8 @@ class ValidationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0", "0.0", "-5", "100.01", "101", "\"50\"", "true", "[]", "33.333", "0.001"})
+    @ValueSource(strings = {"0", "0.0", "-5", "100.01", "101", "\"50\"", "true", "[]", "33.333", "0.001",
+        "1e400", "-1e400"})
     void aBrightnessOutOfRangeOrTooPreciseOrNotANumberIs400(String value) {
         rejected(() -> Validation.light(json("{\"brightness\":" + value + "}")), "brightness");
     }
@@ -113,7 +115,8 @@ class ValidationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"152", "501", "0", "-1", "300.5", "\"300\"", "true"})
+    @ValueSource(strings = {"152", "501", "0", "-1", "300.5", "\"300\"", "true",
+        "1e400", "-1e400", "99999999999999999999"})
     void aMirekOutOfRangeOrNotAnIntegerIs400(String value) {
         rejected(() -> Validation.light(json("{\"mirek\":" + value + "}")), "mirek must be an integer from 153");
     }

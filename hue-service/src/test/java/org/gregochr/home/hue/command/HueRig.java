@@ -23,7 +23,6 @@ import org.gregochr.home.platform.core.command.CommandSpec;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.state.StateStore;
-import org.gregochr.home.platform.core.testing.ManualScheduler;
 
 /**
  * The hue-service command side without Spring: the executor, the catalogue service, the platform's queues and state
@@ -38,7 +37,7 @@ final class HueRig implements AutoCloseable {
     static final String CLIENT = "test-client";
 
     final BridgeKit kit;
-    final ManualScheduler scheduler;
+    final SignallingScheduler scheduler;
     final StateStore store;
     final CatalogueService service;
     final BridgeHealth health;
@@ -50,7 +49,7 @@ final class HueRig implements AutoCloseable {
     private HueRig(BridgeKit kit, Duration request, boolean startQueues) {
         this.kit = kit;
         this.client = kit.client(request);
-        this.scheduler = new ManualScheduler(kit.clock());
+        this.scheduler = new SignallingScheduler(kit.clock());
         this.store = new StateStore(HueKinds.SERVICE, kit.clock(), scheduler, UUID.randomUUID());
         AtomicReference<CommandQueues> holder = new AtomicReference<>();
         DeviceSink sink = new RigSink(holder, store);

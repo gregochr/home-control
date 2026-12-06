@@ -115,7 +115,8 @@ Focus on:
   `restart: unless-stopped`; there is no autoheal container.
 - hue-service (STEP-3, 3b): a catalogue entry's `lights` are light keys, and a light's `rooms` and `zones` are paths.
   A pin that matches nothing is listed as unresolved (`pin-unmatched`) and in `bridge/home.unresolved`; it is never
-  silently dropped. The first catalogue emits no `catalogue-changed`; later changes emit one each.
+  silently dropped. The first catalogue emits `catalogue-changed` too, so a client after a restart learns it is available; later
+  changes emit one each.
 - A scene's `level` is the mean brightness of its actions (off counts as 0; actions with no brightness are skipped;
   two decimals, half up; null when none has one). `activeScene` is the single non-inactive scene that has a key.
 - The all-off settling value on `bridge/home` is `lighting: {on: false}`; it settles when the bridge's home group

@@ -13,7 +13,7 @@ import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.QueueDependencies;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.state.StateStore;
-import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.time.Scheduler;
 
 /** Where the rig's catalogue service sends registrations, reports and occurrences: the queues and the store. */
 final class RigSink implements DeviceSink {
@@ -27,7 +27,7 @@ final class RigSink implements DeviceSink {
     }
 
     /** The platform's queues for the rig, on its manual clock and scheduler, with the executor and availability. */
-    static CommandQueues queues(BridgeKit kit, StateStore store, ManualScheduler scheduler, HueExecutor executor,
+    static CommandQueues queues(BridgeKit kit, StateStore store, Scheduler scheduler, HueExecutor executor,
             CatalogueService service) {
         return new CommandQueues(new QueueDependencies(store, kit.clock(), scheduler, executor,
             new HueFamilyProjection(), new HueAvailability(service), new LivenessRegistry(),

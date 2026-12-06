@@ -133,7 +133,7 @@ class HueExecutorAnswersTest extends ExecutorTestBase {
     @Test
     void aTimeoutKeepsTheBridgeOnlineAndTwoInARowTakeItOfflineAndTheNextCommandIs503() throws Exception {
         rig.close();
-        rig = HueRig.running(Duration.ofMillis(400));
+        rig = HueRig.running(Duration.ofSeconds(2));
         CountDownLatch release = new CountDownLatch(1);
         try {
             rig.kit.fake().enqueue(FakeBridge.json(200, HueRig.OK));

@@ -59,8 +59,8 @@ public final class CatalogueService implements BridgeStatusListener {
      * and {@code online: false} show even when the bridge was never reachable.
      */
     public synchronized void start() {
-        registered.add(HueKinds.HOME);
         sink.register(HueKinds.HOME);
+        registered.add(HueKinds.HOME);
         publish();
     }
 
@@ -81,17 +81,20 @@ public final class CatalogueService implements BridgeStatusListener {
         Catalogue next = CatalogueBuilder.build(newView, pins);
         Catalogue previous = catalogue;
         next.groups().forEach(group -> {
-            if (registered.add(group.resource())) {
+            if (!registered.contains(group.resource())) {
                 sink.register(group.resource());
+                registered.add(group.resource());
             }
             lastIds.put(group.resource(), group.id());
         });
         this.view = newView;
         this.catalogue = next;
         warnAboutUnresolved(next);
-        if (previous != null && !previous.equals(next)) {
-            CatalogueDiff.renames(previous, next).forEach(rename -> LOG.info("key changed kind={} from={} to={}",
-                rename.kind(), rename.from(), rename.to()));
+        if (!next.equals(previous)) {
+            if (previous != null) {
+                CatalogueDiff.renames(previous, next).forEach(rename -> LOG.info(
+                    "key changed kind={} from={} to={}", rename.kind(), rename.from(), rename.to()));
+            }
             sink.occurrence(HueKinds.HOME, CATALOGUE_CHANGED);
         }
         publish();
