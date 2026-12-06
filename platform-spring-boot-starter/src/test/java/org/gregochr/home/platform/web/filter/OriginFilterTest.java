@@ -51,8 +51,10 @@ class OriginFilterTest {
 
     @Test
     void anOriginOnAPostIsForbiddenAndNothingIsEnqueued() throws Exception {
-        assertForbidden(post("/v1/lamps/desk/on").header("Origin", "https://evil.example"));
-        mvc.perform(get("/v1/commands")).andExpect(status().isOk()).andExpect(jsonPath("$.commands").isEmpty());
+        assertForbidden(post("/v1/lamps/desk/on").header("Origin", "https://evil.example")
+            .header("X-Client-Id", "origin_probe"));
+        mvc.perform(get("/v1/commands").param("client", "origin_probe")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.commands").isEmpty());
     }
 
     @Test
