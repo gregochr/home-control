@@ -57,6 +57,8 @@ class CommandListingTest {
     @Test
     void commandsAreListedNewestFirstWithTheirResourceAndClient() throws Exception {
         String first = enqueue("desk", "listing_a");
+        // Newest means newest recorded, and separate resources have separate workers: let the first finish first.
+        listing(1, get("/v1/commands").param("client", "listing_a"));
         String second = enqueue("hall", "listing_a");
         String third = enqueue("desk", "listing_b");
         String body = listing(2, get("/v1/commands").param("client", "listing_a"));
