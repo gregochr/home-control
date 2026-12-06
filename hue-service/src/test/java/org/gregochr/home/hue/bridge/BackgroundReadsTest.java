@@ -85,7 +85,7 @@ class BackgroundReadsTest {
         probe.run();
         assertThat(rig.fake.requestsTo(MonitorRig.BRIDGE)).as("the second run did nothing").hasSize(1);
         release.countDown();
-        first.get(20, TimeUnit.SECONDS);
+        first.get(TestPatience.SECONDS, TimeUnit.SECONDS);
 
         rig.fake.enqueueAt(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
         probe.run();
@@ -153,11 +153,12 @@ class BackgroundReadsTest {
             return null;
         });
         rig.fake.awaitRequestsTo(MonitorRig.GROUPED_LIGHT, 1);
-        cache.apply(java.util.List.of());
+        cache.apply(java.util.List.of(new CacheEvent(CacheEvent.Kind.UPDATE, BridgeJson.mapper().readTree(
+            "{\"id\":\"" + FakeIds.LIGHT_1 + "\",\"type\":\"light\",\"dimming\":{\"brightness\":5.0}}"))));
 
         try (LogCapture log = LogCapture.of(Reconciler.class)) {
             release.countDown();
-            running.get(20, TimeUnit.SECONDS);
+            running.get(TestPatience.SECONDS, TimeUnit.SECONDS);
 
             assertThat(log.everything()).hasSize(1).first().asString().contains("dropped");
         }
@@ -195,7 +196,7 @@ class BackgroundReadsTest {
         reconciler.run();
         assertThat(rig.fake.requests()).as("the second run did nothing").hasSize(1);
         release.countDown();
-        first.get(20, TimeUnit.SECONDS);
+        first.get(TestPatience.SECONDS, TimeUnit.SECONDS);
     }
 
     @Test

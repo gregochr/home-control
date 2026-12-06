@@ -35,7 +35,7 @@ import com.sun.net.httpserver.HttpsServer;
  */
 final class FakeBridge implements AutoCloseable {
 
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
+    private static final Duration PATIENCE = TestPatience.PATIENCE;
 
     /** What the fake saw of one request. */
     record Recorded(String method, String path, Map<String, String> headers, String body) {

@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
  */
 class EventStreamLoopTest {
 
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
+    private static final Duration PATIENCE = TestPatience.PATIENCE;
     private static final Duration SECOND = Duration.ofSeconds(1);
 
     private final CountDownLatch release = new CountDownLatch(1);
@@ -68,7 +68,7 @@ class EventStreamLoopTest {
         stream.awaitConnected();
         m.rig.fake.awaitRequestsTo(MonitorRig.RESOURCE, 1);
         stream.pushEvent(MonitorRig.brightnessEvent(FakeIds.LIGHT_1, 25.0));
-        m.monitor.loop().awaitBuffered(1, PATIENCE);
+        assertThat(m.monitor.loop().awaitBuffered(1, PATIENCE)).as("the events reached the buffer").isTrue();
 
         release.countDown();
         m.listener.awaitCount("online:true", 1);
@@ -89,7 +89,7 @@ class EventStreamLoopTest {
         stream.awaitConnected();
         m.rig.fake.awaitRequestsTo(MonitorRig.RESOURCE, 1);
         stream.pushEvent(MonitorRig.brightnessEvent(FakeIds.LIGHT_1, 25.0));
-        m.monitor.loop().awaitBuffered(1, PATIENCE);
+        assertThat(m.monitor.loop().awaitBuffered(1, PATIENCE)).as("the events reached the buffer").isTrue();
 
         release.countDown();
         m.listener.awaitCount("online:true", 1);
@@ -112,7 +112,7 @@ class EventStreamLoopTest {
         stream.pushEvent(MonitorRig.brightnessEvent(FakeIds.LIGHT_1, 10.0));
         stream.pushEvent(MonitorRig.brightnessEvent(FakeIds.LIGHT_1, 20.0));
         stream.pushEvent(MonitorRig.brightnessEvent(FakeIds.LIGHT_1, 30.0));
-        m.monitor.loop().awaitBuffered(3, PATIENCE);
+        assertThat(m.monitor.loop().awaitBuffered(3, PATIENCE)).as("the events reached the buffer").isTrue();
         release.countDown();
         m.listener.awaitCount("online:true", 1);
 
@@ -178,7 +178,7 @@ class EventStreamLoopTest {
         for (int event = 0; event < 3; event++) {
             stream.pushEvent(MonitorRig.brightnessEvent(FakeIds.LIGHT_1, 10.0 + event));
         }
-        m.monitor.loop().awaitBuffered(3, PATIENCE);
+        assertThat(m.monitor.loop().awaitBuffered(3, PATIENCE)).as("the events reached the buffer").isTrue();
         release.countDown();
         m.listener.awaitCount("online:true", 1);
 
@@ -352,16 +352,89 @@ class EventStreamLoopTest {
             FakeStream second = new FakeStream();
             m.rig.fake.enqueueAt(FakeStream.PATH, new FakeStream().reply(), second.reply());
             m.rig.fake.serveAlways(MonitorRig.RESOURCE, FakeBridge.json(200, MonitorRig.snapshot()));
-            m.listener.failNextCacheChange(new IllegalStateException("secret detail"));
+            m.loopWaiter.failNextWait(new IllegalStateException("secret detail"));
             Instant start = m.rig.clock.instant();
 
             m.monitor.start();
             m.loopWaiter.awaitUntilRecorded(start.plus(SECOND));
             m.rig.clock.advance(SECOND);
-            m.listener.awaitCount("online:true", 1);
+            m.listener.awaitCount("cache", 2);
 
             assertThat(log.everything()).anyMatch(line -> line.contains("IllegalStateException"))
                 .noneMatch(line -> line.contains("secret detail"));
+        }
+    }
+
+    @Test
+    void aStreamThatIsNotCaughtUpAgainWithinTheMaximumBackoffReportsOfflineAndTheCatchUpReportsOnline()
+            throws Exception {
+        rig(1_000);
+        FakeStream second = new FakeStream();
+        FakeStream first = m.startOnline(MonitorRig.snapshot());
+        m.rig.fake.enqueueAt(FakeStream.PATH, FakeBridge.holdUntil(release, second.reply()));
+        m.rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
+        Instant dropped = m.rig.clock.instant();
+
+        first.drop();
+        m.loopWaiter.awaitUntilRecorded(dropped.plus(SECOND));
+        assertThat(m.scheduler.pendingTasks()).as("probe, reconciliation and the stale-stream timer").isEqualTo(3);
+        Ticks.advanceAndAwait(m, Duration.ofSeconds(59));
+        assertThat(m.listener.log()).as("not yet").containsExactly("cache", "online:true");
+        Ticks.advanceAndAwait(m, SECOND);
+
+        assertThat(m.listener.log()).containsExactly("cache", "online:true", "online:false");
+        release.countDown();
+        second.awaitConnected();
+        m.listener.awaitCount("online:true", 2);
+        assertThat(m.listener.log()).containsExactly("cache", "online:true", "online:false", "cache", "online:true");
+        assertThat(m.scheduler.pendingTasks()).as("the catch-up disarmed the timer").isEqualTo(2);
+    }
+
+    @Test
+    void aCatchUpWithinTheMaximumBackoffDisarmsTheStaleStreamTimer() throws Exception {
+        rig(1_000);
+        FakeStream second = new FakeStream();
+        FakeStream first = m.startOnline(MonitorRig.snapshot(), second);
+        Instant dropped = m.rig.clock.instant();
+
+        first.drop();
+        m.loopWaiter.awaitUntilRecorded(dropped.plus(SECOND));
+        assertThat(m.scheduler.pendingTasks()).isEqualTo(3);
+        m.rig.clock.advance(SECOND);
+        second.awaitConnected();
+        m.listener.awaitCount("cache", 2);
+
+        assertThat(m.scheduler.pendingTasks()).isEqualTo(2);
+        assertThat(m.listener.log()).containsExactly("cache", "online:true", "cache");
+    }
+
+    @Test
+    void aFailedReconnectDoesNotArmASecondStaleTimer() throws Exception {
+        rig(1_000);
+        FakeStream first = m.startOnline(MonitorRig.snapshot());
+        Instant dropped = m.rig.clock.instant();
+        first.drop();
+        m.loopWaiter.awaitUntilRecorded(dropped.plus(SECOND));
+
+        m.rig.clock.advance(SECOND);
+        m.rig.fake.awaitRequestsTo(FakeStream.PATH, 2);
+        m.loopWaiter.awaitUntilRecorded(dropped.plus(SECOND).plus(SECOND.multipliedBy(2)));
+
+        assertThat(m.scheduler.pendingTasks()).as("still one stale timer").isEqualTo(3);
+    }
+
+    @Test
+    void anInterruptThatIsNotACloseIsLoggedAsAWarningAndEndsTheLoop() throws Exception {
+        rig(1_000);
+        m.startOnline(MonitorRig.snapshot());
+        Thread loop = Thread.getAllStackTraces().keySet().stream()
+            .filter(thread -> "hue-events".equals(thread.getName())).findFirst().orElseThrow();
+        try (LogCapture log = LogCapture.of(EventStreamLoop.class)) {
+            loop.interrupt();
+            loop.join(PATIENCE);
+
+            assertThat(loop.isAlive()).isFalse();
+            assertThat(log.everything()).anyMatch(line -> line.contains("interrupted by something other"));
         }
     }
 

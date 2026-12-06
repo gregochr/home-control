@@ -3,6 +3,7 @@ package org.gregochr.home.hue.bridge;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 
 import org.gregochr.home.hue.bridge.BridgeResult.Ok;
 import org.slf4j.Logger;
@@ -110,13 +111,8 @@ final class StreamSession {
             return End.RETRY;
         }
         EventBuffer.Drained drained = buffer.drain();
-        if (drained.overflowed()) {
-            LOG.warn("The event buffer overflowed while the bridge was being read; starting over");
-            return End.RETRY;
-        }
-        if (drained.ended()) {
-            recordEnd(drained);
-            return End.RETRY;
+        if (drained.overflowed() || drained.ended()) {
+            return lost(drained);
         }
         if (cache.replace(ok.body(), drained.events()) == CacheUpdate.IDENTITY_MISMATCH) {
             LOG.warn("The bridge that answered is not the configured bridge; the cache was kept");
@@ -124,7 +120,8 @@ final class StreamSession {
             return End.RETRY;
         }
         caughtUpAt = clock.instant();
-        health.cacheChanged(cache.current());
+        control.disarmStale();
+        health.cacheChanged(cache::current);
         health.caughtUp();
         LOG.info("The Hue event stream has caught up");
         return null;
@@ -140,11 +137,19 @@ final class StreamSession {
             buffer.awaitChange(clock.instant().plus(progressSlice));
             EventBuffer.Drained drained = buffer.drain();
             if (!drained.events().isEmpty()) {
-                health.cacheChanged(cache.apply(drained.events()));
+                applyBatch(drained.events());
             }
             if (drained.overflowed() || drained.ended()) {
                 return lost(drained);
             }
+        }
+    }
+
+    private void applyBatch(List<CacheEvent> events) {
+        long before = cache.version();
+        cache.apply(events);
+        if (cache.version() != before) {
+            health.cacheChanged(cache::current);
         }
     }
 

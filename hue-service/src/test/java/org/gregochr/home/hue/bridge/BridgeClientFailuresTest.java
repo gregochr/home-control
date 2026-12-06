@@ -154,7 +154,8 @@ class BridgeClientFailuresTest {
         BridgeResult<JsonNode> result = client.getAll(rig.farDeadline());
 
         assertThat(result).isEqualTo(new TimedOut<>(Stage.REQUEST, true));
-        assertThat(clientGone.await(20, TimeUnit.SECONDS)).as("the fake saw its socket closed").isTrue();
+        assertThat(clientGone.await(TestPatience.SECONDS, TimeUnit.SECONDS)).as("the fake saw its socket closed")
+            .isTrue();
         rig.fake.enqueue(FakeBridge.json(200, OK));
         assertThat(client.getAll(rig.farDeadline())).isInstanceOf(Ok.class);
         assertThat(rig.fake.connections()).isEqualTo(2);
@@ -202,7 +203,7 @@ class BridgeClientFailuresTest {
         rig.waiter.awaitEntries(1);
         rig.clock.advance(Duration.ofMillis(500));
 
-        assertThat(second.get(ClientRig.PATIENCE.toSeconds(), TimeUnit.SECONDS))
+        assertThat(second.get(TestPatience.SECONDS, TimeUnit.SECONDS))
             .isEqualTo(new TimedOut<>(Stage.LIMITER, false));
         assertThat(rig.fake.requests()).hasSize(1);
     }
@@ -221,7 +222,7 @@ class BridgeClientFailuresTest {
 
         assertThat(rig.waiter.untils()).containsExactly(start.plusMillis(100));
         rig.clock.advance(Duration.ofMillis(100));
-        assertThat(second.get(ClientRig.PATIENCE.toSeconds(), TimeUnit.SECONDS)).isInstanceOf(Ok.class);
+        assertThat(second.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isInstanceOf(Ok.class);
     }
 
     @Test
@@ -242,11 +243,11 @@ class BridgeClientFailuresTest {
         caller.interrupt();
 
         try {
-            outcome.get(ClientRig.PATIENCE.toSeconds(), TimeUnit.SECONDS);
+            outcome.get(TestPatience.SECONDS, TimeUnit.SECONDS);
             throw new AssertionError("The interrupted call returned a result");
         } catch (ExecutionException e) {
             assertThat(e.getCause()).isInstanceOf(InterruptedException.class);
         }
-        assertThat(clientGone.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(clientGone.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
     }
 }

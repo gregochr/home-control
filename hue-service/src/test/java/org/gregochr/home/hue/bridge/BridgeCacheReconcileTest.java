@@ -95,7 +95,8 @@ class BridgeCacheReconcileTest {
     @Test
     void aReadOverTakenByABatchIsNotMerged() {
         long version = cache.version();
-        cache.apply(List.of());
+        cache.apply(List.of(new CacheEvent(CacheEvent.Kind.UPDATE, BridgeJson.mapper().readTree(
+            "{\"id\":\"" + FakeIds.LIGHT_1 + "\",\"type\":\"light\",\"dimming\":{\"brightness\":5.0}}"))));
 
         OptionalInt differences = cache.reconcile("grouped_light", groupedLights(FakeIds.GROUPED_ROOM_1, 10.0),
             version);
@@ -140,7 +141,11 @@ class BridgeCacheReconcileTest {
         own.replace(Fixtures.json(Fixtures.RESOURCES));
         assertThat(own.version()).isEqualTo(1);
 
-        own.apply(List.of());
+        own.apply(List.of(new CacheEvent(CacheEvent.Kind.UPDATE, BridgeJson.mapper().readTree(
+            "{\"id\":\"" + FakeIds.LIGHT_1 + "\",\"type\":\"light\",\"dimming\":{\"brightness\":5.0}}"))));
         assertThat(own.version()).isEqualTo(2);
+
+        own.apply(List.of());
+        assertThat(own.version()).as("a batch that changes nothing").isEqualTo(2);
     }
 }

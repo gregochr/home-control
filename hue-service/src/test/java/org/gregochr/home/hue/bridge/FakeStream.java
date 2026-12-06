@@ -3,29 +3,31 @@ package org.gregochr.home.hue.bridge;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * One open event stream on the {@link FakeBridge}: the reply that starts it, and the handle a test uses to push
  * bytes down it, drop it, and learn that it connected and that the client closed it. Use one per connection the
- * test expects. While it is idle at an event boundary it sends a comment line every 20 ms of real time, which is
- * how the fake notices that the client has gone, as a bridge that wrote to a closed socket would.
+ * test expects. The real bridge sends no keep-alive, so neither does this, until a test calls
+ * {@link #awaitClientGone()}: from then on, while it is idle at an event boundary, it sends a comment line every
+ * 20 ms of real time, which is how the fake notices that the client has gone, as a bridge that wrote to a closed
+ * socket would.
  */
 final class FakeStream {
 
     static final String PATH = "/eventstream/clip/v2";
 
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
     private static final String DROP = "\0drop";
     private static final long KEEP_ALIVE_MILLIS = 20;
 
     private final BlockingQueue<String> chunks = new LinkedBlockingQueue<>();
     private final CountDownLatch connected = new CountDownLatch(1);
     private final CountDownLatch clientGone = new CountDownLatch(1);
+    private final AtomicBoolean watching = new AtomicBoolean();
 
     /** The reply that opens the stream: the headers, then a {@code : hi} comment as the bridge sends. */
     FakeBridge.Reply reply() {
@@ -45,7 +47,7 @@ final class FakeStream {
                     if (chunk != null) {
                         write(out, chunk);
                         boundary = chunk.endsWith("\n\n") || chunk.endsWith("\r\n\r\n");
-                    } else if (boundary) {
+                    } else if (boundary && watching.get()) {
                         write(out, ": keep-alive\n\n");
                     }
                 }
@@ -76,14 +78,15 @@ final class FakeStream {
     }
 
     void awaitConnected() throws InterruptedException {
-        if (!connected.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)) {
+        if (!connected.await(TestPatience.SECONDS, TimeUnit.SECONDS)) {
             throw new AssertionError("The stream was never opened");
         }
     }
 
     /** Blocks until a write to the client failed, which is when the client has closed its end. */
     void awaitClientGone() throws InterruptedException {
-        if (!clientGone.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)) {
+        watching.set(true);
+        if (!clientGone.await(TestPatience.SECONDS, TimeUnit.SECONDS)) {
             throw new AssertionError("The client never closed the stream");
         }
     }

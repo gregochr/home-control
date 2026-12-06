@@ -4,8 +4,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+
+import org.gregochr.home.platform.core.time.ScheduledHandle;
 
 /**
  * The state the event-stream loop shares with whoever stops it or forces it to reconnect, and with the liveness
@@ -22,6 +25,7 @@ final class StreamControl {
     private volatile boolean stopped;
     private volatile Instant progress;
     private volatile Runnable abort = () -> { };
+    private ScheduledHandle stale;
 
     StreamControl(Clock clock, Waiter waiter) {
         this.clock = clock;
@@ -43,9 +47,10 @@ final class StreamControl {
         return stopped;
     }
 
-    /** Stops the loop: it ends the connection and its waits at once. */
+    /** Stops the loop: it ends the connection and its waits at once, and cancels the stale-stream timer. */
     void stop() {
         stopped = true;
+        disarmStale();
         wakeAll();
         abort.run();
     }
@@ -60,6 +65,26 @@ final class StreamControl {
     /** Returns whether a reconnect was forced, and clears the request. */
     boolean takeForced() {
         return forced.getAndSet(false);
+    }
+
+    /**
+     * Arms the stale-stream timer unless one is already armed, so the first stream to end since the last catch-up
+     * sets the deadline and later retries do not push it back.
+     *
+     * @param schedule starts the timer and gives its handle
+     */
+    synchronized void armStale(Supplier<ScheduledHandle> schedule) {
+        if (!stopped && stale == null) {
+            stale = schedule.get();
+        }
+    }
+
+    /** Cancels the stale-stream timer, if armed: the stream has caught up, or the loop has stopped. */
+    synchronized void disarmStale() {
+        if (stale != null) {
+            stale.cancel();
+            stale = null;
+        }
     }
 
     /**

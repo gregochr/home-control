@@ -32,20 +32,22 @@ final class MonitorRig implements AutoCloseable {
     final ManualScheduler scheduler;
     final LivenessRegistry liveness = new LivenessRegistry();
     final BridgeClient client;
+    final BridgeClient probeClient;
     final BridgeMonitor monitor;
 
-    private MonitorRig(ClientRig rig, BridgeTimings timings, MonitorSettings settings) {
+    private MonitorRig(ClientRig rig, BridgeTimings timings, BridgeTimings probeTimings, MonitorSettings settings) {
         this.rig = rig;
         this.loopWaiter = new ParkingWaiter(rig.clock);
         this.scheduler = new ManualScheduler(rig.clock);
         this.client = rig.client(timings);
-        this.monitor = new BridgeMonitor(client, cache, health, settings, new MonitorEnvironment(rig.clock,
-            loopWaiter, new FixedRandom(0.5), scheduler, liveness));
+        this.probeClient = rig.client(probeTimings);
+        this.monitor = new BridgeMonitor(client, probeClient, cache, health, settings, new MonitorEnvironment(
+            rig.clock, loopWaiter, new FixedRandom(0.5), scheduler, liveness));
     }
 
     static StreamSettings stream(int bufferSize) {
         return new StreamSettings(bufferSize, Duration.ofSeconds(1), Duration.ofSeconds(60), Duration.ofSeconds(60),
-            SLICE, Duration.ofSeconds(60), Duration.ofSeconds(20));
+            SLICE, Duration.ofSeconds(60), Duration.ofSeconds(1));
     }
 
     static MonitorSettings settings(int bufferSize) {
@@ -54,15 +56,22 @@ final class MonitorRig implements AutoCloseable {
 
     /** A rig with a generous request deadline, so no test of the loop depends on real time. */
     static MonitorRig create(int bufferSize) throws Exception {
-        return create(bufferSize, ClientRig.timings(Duration.ofSeconds(20)));
+        BridgeTimings generous = ClientRig.timings(Duration.ofSeconds(20));
+        return new MonitorRig(ClientRig.start(), generous, generous, settings(bufferSize));
     }
 
-    static MonitorRig create(int bufferSize, BridgeTimings timings) throws Exception {
-        return new MonitorRig(ClientRig.start(), timings, settings(bufferSize));
+    /**
+     * A rig whose probe has its own client with a short real-time request deadline, while the loop and the
+     * reconciliation keep a generous one, so only the probe's calls can time out.
+     */
+    static MonitorRig createWithShortProbe(int bufferSize, BridgeTimings probeTimings) throws Exception {
+        return new MonitorRig(ClientRig.start(), ClientRig.timings(Duration.ofSeconds(20)), probeTimings,
+            settings(bufferSize));
     }
 
     static MonitorRig create(MonitorSettings settings) throws Exception {
-        return new MonitorRig(ClientRig.start(), ClientRig.timings(Duration.ofSeconds(20)), settings);
+        BridgeTimings generous = ClientRig.timings(Duration.ofSeconds(20));
+        return new MonitorRig(ClientRig.start(), generous, generous, settings);
     }
 
     /** The full read, as the fixture has it. */
@@ -161,6 +170,7 @@ final class MonitorRig implements AutoCloseable {
         stream.awaitConnected();
         subscriber.cancel();
         client.getAll(rig.farDeadline());
+        probeClient.getAll(rig.farDeadline());
     }
 
     /** Frees every held reply, so the fake never fails a test for a reply that was never released. */

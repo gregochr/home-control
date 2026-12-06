@@ -185,7 +185,7 @@ class EventBufferTest {
 
         buffer.offer(List.of(event("a")));
 
-        waiting.get(20, TimeUnit.SECONDS);
+        waiting.get(TestPatience.SECONDS, TimeUnit.SECONDS);
         assertThat(ids(buffer.drain())).containsExactly("a");
     }
 
@@ -200,18 +200,18 @@ class EventBufferTest {
 
         buffer.wake();
 
-        waiting.get(20, TimeUnit.SECONDS);
+        waiting.get(TestPatience.SECONDS, TimeUnit.SECONDS);
     }
 
     @Test
     void awaitSizeSeesEventsThatArriveFromAnotherThread() throws Exception {
         EventBuffer buffer = buffer(3);
-        Future<Boolean> sizeSeen = executor.submit(() -> buffer.awaitSize(2, Duration.ofSeconds(20)));
+        Future<Boolean> sizeSeen = executor.submit(() -> buffer.awaitSize(2, TestPatience.PATIENCE));
 
         buffer.offer(List.of(event("a")));
         buffer.offer(List.of(event("b")));
 
-        assertThat(sizeSeen.get(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(sizeSeen.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
     }
 
     @Test

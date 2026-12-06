@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -90,7 +91,7 @@ class StreamControlTest {
 
         clock.advance(Duration.ofSeconds(3));
 
-        paused.get(20, TimeUnit.SECONDS);
+        paused.get(TestPatience.SECONDS, TimeUnit.SECONDS);
     }
 
     @Test
@@ -112,7 +113,7 @@ class StreamControlTest {
         parking.awaitUntilRecorded(start.plusSeconds(25));
         clock.advance(Duration.ofSeconds(5));
 
-        paused.get(20, TimeUnit.SECONDS);
+        paused.get(TestPatience.SECONDS, TimeUnit.SECONDS);
     }
 
     @Test
@@ -127,7 +128,7 @@ class StreamControlTest {
 
         control.force();
 
-        paused.get(20, TimeUnit.SECONDS);
+        paused.get(TestPatience.SECONDS, TimeUnit.SECONDS);
         assertThat(clock.instant()).isBefore(until);
     }
 
@@ -143,7 +144,7 @@ class StreamControlTest {
 
         control.stop();
 
-        paused.get(20, TimeUnit.SECONDS);
+        paused.get(TestPatience.SECONDS, TimeUnit.SECONDS);
     }
 
     @Test
@@ -157,5 +158,54 @@ class StreamControlTest {
         forced.pause(clock.instant().plusSeconds(3), SLICE);
 
         assertThat(parking.entries()).isZero();
+    }
+
+    // ---- the stale-stream timer ----
+
+    private static ScheduledHandle counting(AtomicInteger starts, AtomicInteger cancels) {
+        starts.incrementAndGet();
+        return cancels::incrementAndGet;
+    }
+
+    @Test
+    void theStaleTimerIsArmedOnceAndALaterArmKeepsTheFirst() {
+        StreamControl control = new StreamControl(clock, parking);
+        AtomicInteger starts = new AtomicInteger();
+        AtomicInteger cancels = new AtomicInteger();
+
+        control.armStale(() -> counting(starts, cancels));
+        control.armStale(() -> counting(starts, cancels));
+
+        assertThat(starts).hasValue(1);
+        assertThat(cancels).hasValue(0);
+    }
+
+    @Test
+    void disarmingCancelsTheTimerOnceAndAllowsAnotherToBeArmed() {
+        StreamControl control = new StreamControl(clock, parking);
+        AtomicInteger starts = new AtomicInteger();
+        AtomicInteger cancels = new AtomicInteger();
+        control.armStale(() -> counting(starts, cancels));
+
+        control.disarmStale();
+        control.disarmStale();
+        control.armStale(() -> counting(starts, cancels));
+
+        assertThat(cancels).hasValue(1);
+        assertThat(starts).hasValue(2);
+    }
+
+    @Test
+    void aStopCancelsTheStaleTimerAndNoneIsArmedAfterIt() {
+        StreamControl control = new StreamControl(clock, parking);
+        AtomicInteger starts = new AtomicInteger();
+        AtomicInteger cancels = new AtomicInteger();
+        control.armStale(() -> counting(starts, cancels));
+
+        control.stop();
+        control.armStale(() -> counting(starts, cancels));
+
+        assertThat(cancels).hasValue(1);
+        assertThat(starts).hasValue(1);
     }
 }

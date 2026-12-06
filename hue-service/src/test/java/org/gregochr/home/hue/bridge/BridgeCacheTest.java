@@ -427,11 +427,31 @@ class BridgeCacheTest {
     }
 
     @Test
-    void anEmptyBatchStillPublishesAViewWithTheSameContents() {
-        CacheView after = cache.apply(List.of());
+    void aBatchThatChangesNothingKeepsTheSameViewAndTheSameVersion() {
+        CacheView before = cache.current();
+        long version = cache.version();
 
-        assertThat(after.lights()).hasSameSizeAs(cache.current().lights());
-        assertThat(after.scenes()).hasSize(19);
+        assertThat(cache.apply(List.of())).isSameAs(before);
+        assertThat(cache.apply(List.of(
+            update("{\"id\":\"ghost\",\"type\":\"light\",\"on\":{\"on\":true}}"),
+            update("{\"id\":\"x\",\"type\":\"geolocation\"}"),
+            new CacheEvent(CacheEvent.Kind.DELETE, json("{\"id\":\"ghost\",\"type\":\"light\"}")))))
+            .isSameAs(before);
+
+        assertThat(cache.version()).isEqualTo(version);
+        assertThat(before.scenes()).hasSize(19);
+    }
+
+    @Test
+    void aBatchWithOneRealChangeAmongIgnoredEventsPublishesAndBumpsTheVersion() {
+        long version = cache.version();
+
+        CacheView after = cache.apply(List.of(
+            update("{\"id\":\"ghost\",\"type\":\"light\",\"on\":{\"on\":true}}"),
+            update("{\"id\":\"%s\",\"type\":\"light\",\"on\":{\"on\":false}}".formatted(FakeIds.LIGHT_1))));
+
+        assertThat(cache.version()).isEqualTo(version + 1);
+        assertThat(after).isSameAs(cache.current());
     }
 
     @Test

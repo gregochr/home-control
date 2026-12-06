@@ -1,6 +1,11 @@
 package org.gregochr.home.hue.bridge;
 
 import java.util.Objects;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import org.gregochr.home.hue.bridge.BridgeResult.BridgeErrors;
 import org.gregochr.home.hue.bridge.BridgeResult.Reason;
@@ -18,9 +23,14 @@ import org.slf4j.LoggerFactory;
  * a row that each ran the call's own full deadline. A timeout cut short by a command's deadline, and any
  * limiter-deadline failure, say nothing about the bridge and count for nothing. Any hard failure reports
  * {@code online(false)} and, if the bridge had been online, forces the event stream to reconnect at once. Online
- * comes back only from the next catch-up, which needs no command to succeed.
+ * comes back only from the next catch-up, which needs no command to succeed. If a stream that ended is not caught
+ * up again within a set time, the bridge is reported offline too (see {@link #streamStale(long)}).
  *
- * <p>The listener is told while this object's lock is held, so its calls arrive in the order the states changed.
+ * <p>Changes of state are decided under this object's lock but delivered to the listener after it is released,
+ * in the order they were decided, by one thread at a time. So a listener may take its own locks, and may even call
+ * {@link #record} from inside a callback (the nested call is queued and delivered after the current callback
+ * returns), but it must not block for long: whoever is delivering is held up by it. A listener that throws is
+ * logged by class and the delivery goes on.
  */
 public final class BridgeHealth {
 
@@ -28,6 +38,9 @@ public final class BridgeHealth {
     private static final int HARD_AFTER = 2;
 
     private final BridgeStatusListener listener;
+    private final Queue<Consumer<BridgeStatusListener>> pending = new ConcurrentLinkedQueue<>();
+    private final AtomicBoolean delivering = new AtomicBoolean();
+    private volatile boolean closed;
     private volatile Runnable reconnect = () -> { };
     private boolean online;
     private boolean tlsRejected;
@@ -35,6 +48,7 @@ public final class BridgeHealth {
     private boolean tlsReported;
     private int resets;
     private int timeouts;
+    private long generation;
 
     /**
      * Creates the status component. The bridge starts offline and nothing is reported until something changes.
@@ -55,11 +69,23 @@ public final class BridgeHealth {
     }
 
     /**
+     * Stops all later calls to the listener and all later forced reconnects. Calls already queued are dropped. The
+     * monitor closes this first on shutdown, so work still in flight cannot reach the listener.
+     */
+    public void close() {
+        closed = true;
+        pending.clear();
+    }
+
+    /**
      * Feeds the rules with the result of a bridge call. Step 3b's executor calls this for every command it makes.
      *
      * @param result what the call came to
      */
     public void record(BridgeResult<?> result) {
+        if (closed) {
+            return;
+        }
         boolean force;
         synchronized (this) {
             force = switch (result) {
@@ -70,19 +96,21 @@ public final class BridgeHealth {
                 case TimedOut<?> timedOut -> timedOut(timedOut);
             };
         }
-        if (force) {
-            reconnect.run();
-        }
+        finish(force);
     }
 
     /** The event stream has caught up: the bridge is online, and its identity and certificate are good. */
-    synchronized void caughtUp() {
-        resets = 0;
-        timeouts = 0;
-        tlsRejected = false;
-        identityMismatch = false;
-        reportTls();
-        setOnline(true);
+    void caughtUp() {
+        synchronized (this) {
+            generation++;
+            resets = 0;
+            timeouts = 0;
+            tlsRejected = false;
+            identityMismatch = false;
+            reportTls();
+            setOnline(true);
+        }
+        finish(false);
     }
 
     /** A full read named a different bridge from the configured one: a TLS identity failure. */
@@ -92,18 +120,82 @@ public final class BridgeHealth {
             identityMismatch = true;
             force = hardFailure();
         }
-        if (force) {
+        finish(force);
+    }
+
+    /**
+     * Returns how many catch-ups there have been. The loop notes it when a stream ends and passes it to
+     * {@link #streamStale(long)}.
+     *
+     * @return the number of catch-ups so far
+     */
+    synchronized long generation() {
+        return generation;
+    }
+
+    /**
+     * A stream ended and was not caught up again in time: online means caught up, so the bridge is reported
+     * offline. It does nothing if a catch-up has happened since {@code sinceGeneration}.
+     *
+     * @param sinceGeneration {@link #generation()} as it was when the stream ended
+     */
+    void streamStale(long sinceGeneration) {
+        synchronized (this) {
+            if (generation != sinceGeneration) {
+                return;
+            }
+            if (online) {
+                LOG.warn("The Hue event stream has not caught up again in time; the bridge is reported offline");
+            }
+            setOnline(false);
+        }
+        finish(false);
+    }
+
+    /**
+     * Passes a cache change to the listener, in order with the other changes of state. The view delivered is
+     * whatever {@code current} returns when the delivery happens, so a slow delivery can never hand over a view
+     * older than one already delivered.
+     *
+     * @param current gives the cache's current view
+     */
+    void cacheChanged(Supplier<CacheView> current) {
+        if (closed) {
+            return;
+        }
+        pending.add(l -> l.cacheChanged(current.get()));
+        deliver();
+    }
+
+    private void finish(boolean force) {
+        deliver();
+        if (force && !closed) {
             reconnect.run();
         }
     }
 
-    /**
-     * Passes a cache change to the listener.
-     *
-     * @param view the new view
-     */
-    void cacheChanged(CacheView view) {
-        listener.cacheChanged(view);
+    /** Delivers everything queued, in order, on one thread at a time. */
+    private void deliver() {
+        while (!pending.isEmpty() && delivering.compareAndSet(false, true)) {
+            try {
+                for (Consumer<BridgeStatusListener> next = pending.poll(); next != null; next = pending.poll()) {
+                    deliverOne(next);
+                }
+            } finally {
+                delivering.set(false);
+            }
+        }
+    }
+
+    private void deliverOne(Consumer<BridgeStatusListener> call) {
+        if (closed) {
+            return;
+        }
+        try {
+            call.accept(listener);
+        } catch (RuntimeException e) {
+            LOG.warn("The bridge status listener threw {}", e.getClass().getSimpleName());
+        }
     }
 
     /** The bridge answered, so the handshake worked and both streaks are over. Never a hard failure. */
@@ -150,7 +242,7 @@ public final class BridgeHealth {
     private void setOnline(boolean now) {
         if (online != now) {
             online = now;
-            listener.online(now);
+            pending.add(l -> l.online(now));
         }
     }
 
@@ -158,7 +250,7 @@ public final class BridgeHealth {
         boolean now = tlsRejected || identityMismatch;
         if (tlsReported != now) {
             tlsReported = now;
-            listener.tlsFailed(now);
+            pending.add(l -> l.tlsFailed(now));
         }
     }
 }

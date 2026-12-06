@@ -1,0 +1,166 @@
+package org.gregochr.home.hue.bridge;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+
+import org.gregochr.home.platform.core.time.ScheduledHandle;
+import org.gregochr.home.platform.core.time.Scheduler;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+/** The monitor's ticks, which only start work, and its shutdown, which drops, interrupts and waits. */
+class BridgeMonitorTest {
+
+    private static final Duration THIRTY = Duration.ofSeconds(30);
+
+    private final CountDownLatch release = new CountDownLatch(1);
+    private MonitorRig m;
+
+    @AfterEach
+    void stop() {
+        release.countDown();
+        if (m != null) {
+            m.close();
+        }
+    }
+
+    /** A scheduler that only remembers what it was given, so a test runs a tick when and where it likes. */
+    private static final class CapturingScheduler implements Scheduler {
+        private final List<Runnable> tasks = new ArrayList<>();
+
+        @Override
+        public ScheduledHandle schedule(Runnable task, Duration delay) {
+            tasks.add(task);
+            return () -> { };
+        }
+
+        @Override
+        public ScheduledHandle scheduleAtFixedRate(Runnable task, Duration initialDelay, Duration period) {
+            tasks.add(task);
+            return () -> { };
+        }
+    }
+
+    private void holdTheProbe() {
+        m.rig.fake.enqueueAt(MonitorRig.BRIDGE, FakeBridge.holdUntil(release, FakeBridge.json(200, MonitorRig.OK)));
+    }
+
+    @Test
+    void aTickThatStartsAProbeReturnsAtOnceWhileTheProbeIsStillOnTheBridge() throws Exception {
+        m = MonitorRig.create(1_000);
+        m.startOnline(MonitorRig.snapshot());
+        holdTheProbe();
+
+        m.scheduler.advance(THIRTY);
+
+        m.rig.fake.awaitRequestsTo(MonitorRig.BRIDGE, 1);
+        assertThat(m.scheduler.failures()).isEmpty();
+        release.countDown();
+        assertThat(m.monitor.awaitBackground(TestPatience.PATIENCE)).isTrue();
+    }
+
+    @Test
+    void aTickThatFindsTheLastProbeStillGoingStartsNothingMore() throws Exception {
+        m = MonitorRig.create(1_000);
+        m.startOnline(MonitorRig.snapshot());
+        holdTheProbe();
+        m.rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
+
+        m.scheduler.advance(THIRTY);
+        m.rig.fake.awaitRequestsTo(MonitorRig.BRIDGE, 1);
+        m.scheduler.advance(THIRTY);
+        assertThat(m.monitor.awaitBackground(Duration.ofMillis(100))).as("the held probe is still going").isFalse();
+        release.countDown();
+        assertThat(m.monitor.awaitBackground(TestPatience.PATIENCE)).isTrue();
+
+        assertThat(m.rig.fake.requestsTo(MonitorRig.BRIDGE)).hasSize(1);
+    }
+
+    @Test
+    void closingTellsTheListenerNothingMoreInterruptsTheProbeInFlightAndWaitsForIt() throws Exception {
+        m = MonitorRig.create(1_000);
+        m.startOnline(MonitorRig.snapshot());
+        holdTheProbe();
+        m.scheduler.advance(THIRTY);
+        m.rig.fake.awaitRequestsTo(MonitorRig.BRIDGE, 1);
+
+        m.monitor.close();
+
+        assertThat(m.monitor.awaitBackground(Duration.ZERO)).as("the probe has been joined").isTrue();
+        m.health.record(new BridgeResult.Unreachable<>(BridgeResult.Reason.CONNECT_REFUSED));
+        assertThat(m.listener.log()).containsExactly("cache", "online:true");
+    }
+
+    @Test
+    void aTickThatRunsAfterCloseStartsNothing() throws Exception {
+        CapturingScheduler capturing = new CapturingScheduler();
+        ClientRig rig = ClientRig.start();
+        try (rig) {
+            BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)));
+            BridgeMonitor monitor = new BridgeMonitor(client, new BridgeCache(ClientRig.BRIDGE_ID),
+                new BridgeHealth(new RecordingListener()), MonitorRig.settings(1_000), new MonitorEnvironment(
+                    rig.clock, new ParkingWaiter(rig.clock), new FixedRandom(0.5), capturing,
+                    new org.gregochr.home.platform.core.liveness.LivenessRegistry()));
+            rig.fake.enqueueAt(FakeStream.PATH, new FakeStream().reply());
+            monitor.start();
+            monitor.close();
+
+            capturing.tasks.forEach(Runnable::run);
+
+            assertThat(monitor.awaitBackground(TestPatience.PATIENCE)).isTrue();
+            assertThat(rig.fake.requestsTo(MonitorRig.BRIDGE)).isEmpty();
+            assertThat(rig.fake.requestsTo(MonitorRig.GROUPED_LIGHT)).isEmpty();
+        }
+    }
+
+    @Test
+    void startingAfterCloseDoesNothing() throws Exception {
+        m = MonitorRig.create(1_000);
+        m.monitor.close();
+
+        m.monitor.start();
+
+        assertThat(m.monitor.loop().isAlive()).isFalse();
+        assertThat(m.scheduler.pendingTasks()).isZero();
+        assertThat(m.rig.fake.requests()).isEmpty();
+    }
+
+    @Test
+    void aCallerInterruptedWhileWaitingForABackgroundReadKeepsItsInterruptFlag() throws Exception {
+        m = MonitorRig.create(1_000);
+        m.startOnline(MonitorRig.snapshot());
+        holdTheProbe();
+        m.scheduler.advance(THIRTY);
+        m.rig.fake.awaitRequestsTo(MonitorRig.BRIDGE, 1);
+
+        Thread.currentThread().interrupt();
+        m.monitor.close();
+
+        assertThat(Thread.interrupted()).as("the flag was restored").isTrue();
+    }
+
+    @Test
+    void joinSaysWhetherTheThreadFinishedWithinTheBound() throws Exception {
+        CountDownLatch finish = new CountDownLatch(1);
+        Thread stuck = new Thread(() -> {
+            boolean waiting = true;
+            while (waiting) {
+                try {
+                    finish.await();
+                    waiting = false;
+                } catch (InterruptedException e) {
+                    waiting = true;
+                }
+            }
+        });
+        stuck.start();
+
+        assertThat(BridgeMonitor.join(stuck, Duration.ofMillis(20))).isFalse();
+        finish.countDown();
+        assertThat(BridgeMonitor.join(stuck, TestPatience.PATIENCE)).isTrue();
+    }
+}

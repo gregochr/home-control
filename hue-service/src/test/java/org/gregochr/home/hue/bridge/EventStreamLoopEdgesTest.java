@@ -65,7 +65,7 @@ class EventStreamLoopEdgesTest {
         m.health.record(new Unreachable<>(Reason.CONNECT_REFUSED));
         release.countDown();
         second.awaitConnected();
-        m.listener.awaitCount("cache", 1);
+        m.listener.awaitCount("online:true", 2);
 
         assertThat(m.listener.log()).as("the first read was never applied")
             .containsExactly("online:true", "online:false", "cache", "online:true");
@@ -102,7 +102,7 @@ class EventStreamLoopEdgesTest {
         m.rig.fake.enqueueAt(FakeStream.PATH, stream.reply());
         m.rig.fake.serveAlways(MonitorRig.RESOURCE, FakeBridge.json(200, MonitorRig.snapshot()));
         m.monitor.start();
-        assertThat(inListener.await(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(inListener.await(TestPatience.SECONDS, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
 
         try (LogCapture log = LogCapture.of(EventStreamLoop.class)) {
             m.monitor.close();

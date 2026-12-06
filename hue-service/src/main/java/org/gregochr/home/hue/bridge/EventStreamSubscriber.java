@@ -77,7 +77,15 @@ final class EventStreamSubscriber implements HttpResponse.BodySubscriber<Void> {
 
     @Override
     public void onNext(List<ByteBuffer> chunks) {
-        chunks.forEach(parser::feed);
+        try {
+            chunks.forEach(parser::feed);
+        } catch (RuntimeException | Error e) {
+            // The HTTP client would swallow whatever escapes this callback and leave the stream dead but "open":
+            // end the buffer with it, so the loop sees the failure and reconnects.
+            cancel();
+            buffer.end(e);
+            return;
+        }
         if (buffer.overflowed()) {
             cancel();
         } else if (!cancelled) {

@@ -42,7 +42,7 @@ class BridgeClientRetryTest {
     }
 
     private static BridgeResult<JsonNode> result(Future<BridgeResult<JsonNode>> call) throws Exception {
-        return call.get(ClientRig.PATIENCE.toSeconds(), TimeUnit.SECONDS);
+        return call.get(TestPatience.SECONDS, TimeUnit.SECONDS);
     }
 
     /**
@@ -250,7 +250,7 @@ class BridgeClientRetryTest {
         caller.interrupt();
 
         try {
-            outcome.get(ClientRig.PATIENCE.toSeconds(), TimeUnit.SECONDS);
+            outcome.get(TestPatience.SECONDS, TimeUnit.SECONDS);
             throw new AssertionError("The interrupted call returned a result");
         } catch (ExecutionException e) {
             assertThat(e.getCause()).isInstanceOf(InterruptedException.class);

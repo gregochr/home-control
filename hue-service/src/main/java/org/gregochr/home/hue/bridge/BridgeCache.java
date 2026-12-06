@@ -89,16 +89,22 @@ public final class BridgeCache {
 
     /**
      * Applies a batch of events and publishes one new view for the whole batch. An update to a resource the cache
-     * has never seen, and any event about a type the client does not keep, is ignored.
+     * has never seen, and any event about a type the client does not keep, is ignored; a batch that changes nothing
+     * leaves the view and the version as they were.
      *
      * @param events the events, in arrival order
-     * @return the new view
+     * @return the current view
      */
     public CacheView apply(List<CacheEvent> events) {
         synchronized (writers) {
             Map<String, Map<String, JsonNode>> trees = copyOf(state.trees());
-            events.forEach(event -> applyOne(trees, event));
-            state = new State(trees, views.build(trees), state.version() + 1);
+            boolean changed = false;
+            for (CacheEvent event : events) {
+                changed |= applyOne(trees, event);
+            }
+            if (changed) {
+                state = new State(trees, views.build(trees), state.version() + 1);
+            }
             return state.view();
         }
     }
@@ -165,17 +171,22 @@ public final class BridgeCache {
         return differences;
     }
 
-    private static void applyOne(Map<String, Map<String, JsonNode>> trees, CacheEvent event) {
+    /** Applies one event, and returns whether it touched a resource the cache keeps. */
+    private static boolean applyOne(Map<String, Map<String, JsonNode>> trees, CacheEvent event) {
         Map<String, JsonNode> ofType = trees.get(event.data().path("type").asString(""));
         String id = event.data().path("id").asString("");
         if (ofType == null || id.isEmpty()) {
-            return;
+            return false;
         }
-        switch (event.kind()) {
-            case ADD -> ofType.put(id, event.data().deepCopy());
-            case UPDATE -> ofType.computeIfPresent(id, (key, existing) -> DeepMerge.merge(existing, event.data()));
-            case DELETE -> ofType.remove(id);
-        }
+        return switch (event.kind()) {
+            case ADD -> {
+                ofType.put(id, event.data().deepCopy());
+                yield true;
+            }
+            case UPDATE -> ofType.computeIfPresent(id, (key, existing) -> DeepMerge.merge(existing, event.data()))
+                != null;
+            case DELETE -> ofType.remove(id) != null;
+        };
     }
 
     private static Map<String, Map<String, JsonNode>> emptyTrees() {

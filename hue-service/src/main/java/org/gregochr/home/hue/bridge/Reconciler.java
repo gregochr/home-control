@@ -62,7 +62,7 @@ final class Reconciler implements Runnable {
             }
         }
         if (changed) {
-            health.cacheChanged(cache.current());
+            health.cacheChanged(cache::current);
         }
     }
 

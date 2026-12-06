@@ -194,6 +194,39 @@ class EventStreamSubscriberTest {
     }
 
     @Test
+    void aFailureInsideOnNextCancelsTheSubscriptionAndEndsTheBufferWithTheCause() {
+        EventStreamSubscriber subscriber = subscriber(10_000);
+        subscriber.onSubscribe(subscription);
+
+        subscriber.onNext(java.util.Collections.singletonList(null));
+
+        EventBuffer.Drained drained = buffer.drain();
+        assertThat(drained.ended()).isTrue();
+        assertThat(drained.cause()).isInstanceOf(NullPointerException.class);
+        assertThat(subscription.cancels).isEqualTo(1);
+        assertThat(subscription.requests).as("it asks for nothing more").containsExactly(1L);
+    }
+
+    @Test
+    void anErrorInsideOnNextIsHandledTheSameWay() {
+        EventStreamSubscriber subscriber = subscriber(10_000);
+        subscriber.onSubscribe(subscription);
+        List<ByteBuffer> broken = new ArrayList<>() {
+            @Override
+            public void forEach(java.util.function.Consumer<? super ByteBuffer> action) {
+                throw new StackOverflowError();
+            }
+        };
+
+        subscriber.onNext(broken);
+
+        EventBuffer.Drained drained = buffer.drain();
+        assertThat(drained.ended()).isTrue();
+        assertThat(drained.cause()).isInstanceOf(StackOverflowError.class);
+        assertThat(subscription.cancels).isEqualTo(1);
+    }
+
+    @Test
     void aPayloadWithNoResourcesBuffersNothing() {
         EventStreamSubscriber subscriber = subscriber(10_000);
         subscriber.onSubscribe(subscription);

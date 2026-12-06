@@ -148,6 +148,6 @@ class SmallPartsTest {
             lock.unlock();
         }
 
-        assertThat(result.get(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(result.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
     }
 }

@@ -349,7 +349,7 @@ class BridgeHealthTest {
 
     @Test
     void cacheChangesArePassedToTheListener() {
-        health.cacheChanged(CacheView.empty());
+        health.cacheChanged(CacheView::empty);
 
         assertThat(listener.log()).containsExactly("cache");
         assertThat(listener.lastView()).isSameAs(CacheView.empty());

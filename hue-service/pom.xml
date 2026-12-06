@@ -63,6 +63,12 @@
                             <targetTests combine.self="override">
                                 <param>org.gregochr.home.hue.*</param>
                             </targetTests>
+                            <!-- Under mutation a hung thread must fail fast, not time out: the tests wait at most
+                                 this many seconds for another thread (TestPatience). Appended to the parent's
+                                 jvmArgs, which it does not replace. -->
+                            <jvmArgs combine.children="append">
+                                <jvmArg>-Dhome.test.patience=3</jvmArg>
+                            </jvmArgs>
                         </configuration>
                     </plugin>
                 </plugins>

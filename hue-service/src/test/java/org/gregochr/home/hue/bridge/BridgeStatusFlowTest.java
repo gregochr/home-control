@@ -51,12 +51,12 @@ class BridgeStatusFlowTest {
 
     @Test
     void oneProbeFailureDoesNotTakeTheBridgeOffline() throws Exception {
-        m = MonitorRig.create(1_000, ClientRig.timings(SECOND));
+        m = MonitorRig.createWithShortProbe(1_000, ClientRig.timings(SECOND));
         m.warm();
         m.startOnline(MonitorRig.snapshot());
         m.rig.fake.enqueueAt(MonitorRig.BRIDGE, FakeBridge.holdUntil(release, FakeBridge.json(200, MonitorRig.OK)));
 
-        m.scheduler.advance(Duration.ofSeconds(30));
+        Ticks.advanceAndAwait(m, Duration.ofSeconds(30));
 
         assertThat(m.rig.fake.requestsTo(MonitorRig.BRIDGE)).hasSize(1);
         assertThat(m.listener.log()).containsExactly("cache", "online:true");
@@ -64,7 +64,7 @@ class BridgeStatusFlowTest {
 
     @Test
     void twoConsecutiveProbeFailuresTakeTheBridgeOfflineAndForceAReconnectWithNoBackoff() throws Exception {
-        m = MonitorRig.create(1_000, ClientRig.timings(SECOND));
+        m = MonitorRig.createWithShortProbe(1_000, ClientRig.timings(SECOND));
         m.warm();
         FakeStream second = new FakeStream();
         m.startOnline(MonitorRig.snapshot(), second);
@@ -72,9 +72,9 @@ class BridgeStatusFlowTest {
         m.rig.fake.enqueueAt(MonitorRig.BRIDGE, FakeBridge.holdUntil(release, FakeBridge.json(200, MonitorRig.OK)),
             FakeBridge.holdUntil(release, FakeBridge.json(200, MonitorRig.OK)));
 
-        m.scheduler.advance(Duration.ofSeconds(30));
+        Ticks.advanceAndAwait(m, Duration.ofSeconds(30));
         assertThat(m.listener.log()).as("one timeout is not enough").doesNotContain("online:false");
-        m.scheduler.advance(Duration.ofSeconds(30));
+        Ticks.advanceAndAwait(m, Duration.ofSeconds(30));
 
         second.awaitConnected();
         m.listener.awaitCount("online:true", 2);
@@ -88,7 +88,9 @@ class BridgeStatusFlowTest {
         m.startOnline(MonitorRig.snapshot());
         m.rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
 
-        m.scheduler.advance(Duration.ofSeconds(90));
+        for (int tick = 0; tick < 3; tick++) {
+            Ticks.advanceAndAwait(m, Duration.ofSeconds(30));
+        }
 
         assertThat(m.rig.fake.requestsTo(MonitorRig.BRIDGE)).hasSize(3);
         assertThat(m.listener.log()).containsExactly("cache", "online:true");
@@ -126,7 +128,7 @@ class BridgeStatusFlowTest {
             () -> starved.getAll(m.rig.clock.instant().plusMillis(500)));
         m.rig.waiter.awaitEntries(1);
         m.rig.clock.advance(Duration.ofMillis(500));
-        BridgeResult<JsonNode> limited = queued.get(20, TimeUnit.SECONDS);
+        BridgeResult<JsonNode> limited = queued.get(TestPatience.SECONDS, TimeUnit.SECONDS);
 
         assertThat(cutShort).isEqualTo(new TimedOut<JsonNode>(Stage.REQUEST, false));
         assertThat(limited).isEqualTo(new TimedOut<JsonNode>(Stage.LIMITER, false));
@@ -243,7 +245,7 @@ class BridgeStatusFlowTest {
             FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)));
         m.rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
         try (LogCapture log = LogCapture.of(Reconciler.class)) {
-            m.scheduler.advance(Duration.ofMinutes(5));
+            Ticks.advanceAndAwait(m, Duration.ofMinutes(5));
 
             assertThat(log.everything()).hasSize(1).first().asString().contains("1 difference(s) in grouped_light")
                 .doesNotContain("Room").doesNotContain("000000");
@@ -263,7 +265,7 @@ class BridgeStatusFlowTest {
         m.rig.fake.serveAlways(MonitorRig.GROUPED_LIGHT, FakeBridge.json(200, MonitorRig.read("grouped_light")));
         m.rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.OK));
         try (LogCapture log = LogCapture.of(Reconciler.class)) {
-            m.scheduler.advance(Duration.ofMinutes(5));
+            Ticks.advanceAndAwait(m, Duration.ofMinutes(5));
 
             assertThat(log.everything()).hasSize(1).first().asString().contains("19 difference(s) in scene");
         }
@@ -279,7 +281,7 @@ class BridgeStatusFlowTest {
         m.rig.fake.serveAlways(MonitorRig.GROUPED_LIGHT, FakeBridge.json(200, MonitorRig.read("grouped_light")));
         m.rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
         try (LogCapture log = LogCapture.of(Reconciler.class)) {
-            m.scheduler.advance(Duration.ofMinutes(5));
+            Ticks.advanceAndAwait(m, Duration.ofMinutes(5));
 
             assertThat(log.everything()).isEmpty();
         }
@@ -374,6 +376,7 @@ class BridgeStatusFlowTest {
         m.monitor.close();
 
         assertThat(m.monitor.loop().isAlive()).isFalse();
+        assertThat(m.scheduler.pendingTasks()).as("the stale-stream timer is cancelled too").isZero();
     }
 
     @Test

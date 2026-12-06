@@ -20,7 +20,7 @@ final class ClientRig implements AutoCloseable {
 
     static final String APP_KEY = "test-app-key-0000";
     static final String BRIDGE_ID = "0000000000000000";
-    static final Duration PATIENCE = Duration.ofSeconds(20);
+    static final Duration PATIENCE = TestPatience.PATIENCE;
 
     final ManualClock clock = new ManualClock();
     final ParkingWaiter waiter = new ParkingWaiter(clock);

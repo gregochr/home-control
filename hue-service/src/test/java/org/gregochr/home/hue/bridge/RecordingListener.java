@@ -15,13 +15,12 @@ import java.util.function.Predicate;
  */
 final class RecordingListener implements BridgeStatusListener {
 
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
+    private static final Duration PATIENCE = TestPatience.PATIENCE;
 
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition changed = lock.newCondition();
     private final List<String> log = new ArrayList<>();
     private final List<CacheView> views = new ArrayList<>();
-    private final AtomicReference<RuntimeException> failNext = new AtomicReference<>();
     private final AtomicReference<CountDownLatch[]> blockNext = new AtomicReference<>();
 
     @Override
@@ -36,10 +35,6 @@ final class RecordingListener implements BridgeStatusListener {
 
     @Override
     public void cacheChanged(CacheView view) {
-        RuntimeException failure = failNext.getAndSet(null);
-        if (failure != null) {
-            throw failure;
-        }
         CountDownLatch[] block = blockNext.getAndSet(null);
         if (block != null) {
             block[0].countDown();
@@ -52,11 +47,6 @@ final class RecordingListener implements BridgeStatusListener {
             lock.unlock();
         }
         add("cache");
-    }
-
-    /** Makes the next {@code cacheChanged} throw, as a listener with a bug would, and record nothing. */
-    void failNextCacheChange(RuntimeException failure) {
-        failNext.set(failure);
     }
 
     /**

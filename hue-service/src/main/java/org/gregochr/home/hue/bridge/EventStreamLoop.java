@@ -129,7 +129,11 @@ public final class EventStreamLoop implements AutoCloseable {
                 }
             }
         } catch (InterruptedException e) {
-            LOG.debug("The Hue event stream loop was interrupted");
+            if (control.stopped()) {
+                LOG.debug("The Hue event stream loop was stopped");
+            } else {
+                LOG.warn("The Hue event stream loop was interrupted by something other than a close; it ends");
+            }
         }
     }
 
@@ -142,6 +146,11 @@ public final class EventStreamLoop implements AutoCloseable {
         } catch (RuntimeException e) {
             LOG.warn("The Hue event stream connection failed unexpectedly: {}", e.getClass().getSimpleName());
             end = StreamSession.End.RETRY;
+        }
+        if (end != StreamSession.End.STOPPED) {
+            long generation = health.generation();
+            control.armStale(() -> environment.scheduler().schedule(() -> health.streamStale(generation),
+                settings.backoffMax()));
         }
         Instant caughtUpAt = next.caughtUpAt();
         if (caughtUpAt != null && !clock.instant().isBefore(caughtUpAt.plus(settings.backoffResetAfter()))) {
