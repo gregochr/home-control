@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
@@ -12,15 +14,21 @@ import java.util.concurrent.TimeUnit;
 import org.gregochr.home.hue.bridge.BridgeKit;
 import org.gregochr.home.hue.bridge.FakeBridge;
 import org.gregochr.home.hue.bridge.LogCapture;
+import org.gregochr.home.hue.catalogue.CatalogueService;
+import org.gregochr.home.hue.catalogue.DeviceSink;
 import org.gregochr.home.hue.catalogue.Fx;
 import org.gregochr.home.hue.catalogue.HueKinds;
 import org.gregochr.home.hue.catalogue.Lighting;
+import org.gregochr.home.hue.catalogue.Pins;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -303,6 +311,34 @@ class HueExecutorTest {
         Problem problem = problem(run(Fx.ROOM_1, new OnSpec(null), ON));
         assertThat(problem.type()).isEqualTo(ProblemType.DEVICE_OFFLINE);
         assertThat(problem.extensions()).containsKey("reason");
+    }
+
+    @Test
+    void beforeAnyCatalogueExistsACommandFailsAsUnknownWithNoCall() throws Exception {
+        CatalogueService bare = new CatalogueService(Pins.NONE, new NoSink());
+        HueExecutor executor = new HueExecutor(rig.client, rig.health, bare, () -> rig.queues, () -> { });
+        Instant now = rig.kit.clock().instant();
+        QueuedCommand command = new QueuedCommand(new OnSpec(null), new CommandId(UUID.randomUUID()), Fx.ROOM_1, now,
+            "c");
+        Outcome outcome = executor.execute(command, new ExecutionContext(null, ON, Fx.ROOM_1, rig.kit.clock(),
+            now.plusSeconds(30)));
+        assertThat(problem(outcome).type()).isEqualTo(ProblemType.UNKNOWN_RESOURCE);
+        assertThat(rig.kit.fake().requests()).isEmpty();
+    }
+
+    /** A sink that ignores everything. */
+    private static final class NoSink implements DeviceSink {
+        @Override
+        public void register(ResourceId resource) {
+        }
+
+        @Override
+        public void report(ResourceId resource, Object reported) {
+        }
+
+        @Override
+        public void occurrence(ResourceId resource, Object data) {
+        }
     }
 
     @Test
