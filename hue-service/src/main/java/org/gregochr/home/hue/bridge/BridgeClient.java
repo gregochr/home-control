@@ -54,7 +54,19 @@ public final class BridgeClient implements AutoCloseable {
             BridgeEndpoint.of(settings, appKey), timings, clock, random, limiter, waiter);
     }
 
-    BridgeClient(BridgeHttpClients clients, BridgeEndpoint endpoint, BridgeTimings timings, Clock clock,
+    /**
+     * Creates the client on HTTP clients and an endpoint the caller built, so the endpoint may carry a port (the
+     * service's tests point it at a stand-in bridge).
+     *
+     * @param clients the command and stream HTTP clients
+     * @param endpoint where the bridge is and the key that opens it
+     * @param timings every duration and size
+     * @param clock the clock
+     * @param random the jitter source for 429 backoff
+     * @param limiter the bridge's one limiter
+     * @param waiter how the client waits between 429 retries
+     */
+    public BridgeClient(BridgeHttpClients clients, BridgeEndpoint endpoint, BridgeTimings timings, Clock clock,
             RandomGenerator random, BridgeLimiter limiter, Waiter waiter) {
         this.clients = Objects.requireNonNull(clients, "clients");
         this.transport = new BridgeTransport(clients.command(), endpoint, clock, timings.maxBodyBytes());

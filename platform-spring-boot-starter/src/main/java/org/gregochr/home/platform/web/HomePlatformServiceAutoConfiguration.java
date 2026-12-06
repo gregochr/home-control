@@ -20,11 +20,14 @@ import org.gregochr.home.platform.web.endpoint.EventsController;
 import org.gregochr.home.platform.web.endpoint.StateController;
 import org.gregochr.home.platform.web.lifecycle.ServiceLifecycle;
 import org.gregochr.home.platform.web.lifecycle.WatchdogLifecycle;
+import org.gregochr.home.platform.web.openapi.PlatformOpenApi;
 import org.gregochr.home.platform.web.sse.SseSessions;
 import org.gregochr.home.platform.web.sse.SubscriberSlots;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
@@ -137,6 +140,17 @@ public class HomePlatformServiceAutoConfiguration {
         EventsController eventsController(StateStore store, EventCodec codec, SubscriberSlots slots,
                 SseSessions sessions) {
             return new EventsController(store, codec, slots, sessions);
+        }
+    }
+
+    /** The platform's OpenAPI metadata, only where springdoc is on the classpath (a service's tests, not the jar). */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(OpenApiCustomizer.class)
+    static class OpenApiConfiguration {
+
+        @Bean
+        PlatformOpenApi platformOpenApi(ServiceDescriptor descriptor) {
+            return new PlatformOpenApi(descriptor);
         }
     }
 

@@ -27,6 +27,7 @@ public final class BridgeMonitor implements AutoCloseable {
     private final BridgeHealth health;
     private final MonitorEnvironment environment;
     private final MonitorSettings settings;
+    private final Runnable reconcileTick;
     private final List<ScheduledHandle> handles = new ArrayList<>();
     private final Set<Thread> inFlight = ConcurrentHashMap.newKeySet();
     private final Object admission = new Object();
@@ -56,6 +57,7 @@ public final class BridgeMonitor implements AutoCloseable {
         this.health = health;
         this.environment = environment;
         this.settings = settings;
+        this.reconcileTick = tick("hue-reconcile", reconciler);
     }
 
     /** Sets what a tick does before it asks to be admitted, so a test can park it there. */
@@ -80,8 +82,16 @@ public final class BridgeMonitor implements AutoCloseable {
         loop.start();
         handles.add(environment.scheduler().scheduleAtFixedRate(tick("hue-probe", probe), settings.probePeriod(),
             settings.probePeriod()));
-        handles.add(environment.scheduler().scheduleAtFixedRate(tick("hue-reconcile", reconciler),
-            settings.reconcilePeriod(), settings.reconcilePeriod()));
+        handles.add(environment.scheduler().scheduleAtFixedRate(reconcileTick, settings.reconcilePeriod(),
+            settings.reconcilePeriod()));
+    }
+
+    /**
+     * Starts a reconciliation now, on its own virtual thread, because a command found that the cache holds a
+     * resource the bridge no longer has. It does nothing once the monitor has been closed.
+     */
+    public void reconcileNow() {
+        reconcileTick.run();
     }
 
     /**

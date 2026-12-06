@@ -14,6 +14,8 @@ public final class CacheView {
     private static final CacheView EMPTY = new CacheView(new Contents(List.of(), List.of(), List.of(), List.of(),
         Map.of(), Map.of(), null));
 
+    private static final String BRIDGE_HOME = "bridge_home";
+
     private final Contents contents;
 
     /**
@@ -89,6 +91,17 @@ public final class CacheView {
      */
     public Optional<GroupedLight> groupedLight(String ownerId) {
         return Optional.ofNullable(contents.groupedByOwner().get(ownerId));
+    }
+
+    /**
+     * Finds the grouped light of the whole home: the one whose owner is the bridge's {@code bridge_home}.
+     *
+     * @return the home's grouped light, or empty before the first full read or if the bridge reports none
+     */
+    public Optional<GroupedLight> homeGroupedLight() {
+        return contents.groupedByOwner().values().stream()
+            .filter(grouped -> grouped.owner() != null && BRIDGE_HOME.equals(grouped.owner().rtype()))
+            .findFirst();
     }
 
     /**

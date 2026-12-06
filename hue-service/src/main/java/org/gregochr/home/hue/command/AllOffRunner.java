@@ -1,0 +1,120 @@
+package org.gregochr.home.hue.command;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
+
+import org.gregochr.home.hue.bridge.BridgeClient;
+import org.gregochr.home.hue.bridge.BridgeResult;
+import org.gregochr.home.hue.catalogue.Catalogue;
+import org.gregochr.home.hue.catalogue.HueFamilyProjection;
+import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.CommandStatus;
+import org.gregochr.home.platform.core.command.ExecutionContext;
+import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.command.Sweep;
+import org.gregochr.home.platform.core.problem.Problem;
+import org.gregochr.home.platform.core.problem.ProblemType;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Runs {@code all-off} (PLAN 3.3, owner default O13). The queues are per group, so all-off on {@code bridge/home}
+ * cannot reach a lighting command queued on a room, and the room would relight after it. So when it starts, before
+ * it takes the bridge limiter, it
+ * <ol>
+ *   <li>supersedes the lighting commands queued on every room and zone that were accepted before it, one queue lock
+ *       at a time;
+ *   <li>waits for each older lighting command that was already running, all within <strong>one shared</strong> 10 s
+ *       deadline; a command still running at the deadline is logged with its group, and all-off goes on;
+ *   <li>sends one {@code grouped_light} PUT on the home group;
+ *   <li>on success clears the settling values of every room and zone, since all were swept.
+ * </ol>
+ */
+final class AllOffRunner {
+
+    /** The longest all-off waits for older commands that are already running, in total. */
+    static final Duration RUNNING_WAIT = Duration.ofSeconds(10);
+
+    private static final Logger LOG = LoggerFactory.getLogger(AllOffRunner.class);
+    private static final Duration FUTURE_SLACK = Duration.ofSeconds(2);
+
+    private final BridgeClient client;
+    private final BridgeOutcomes outcomes;
+    private final Supplier<CommandQueues> queues;
+
+    AllOffRunner(BridgeClient client, BridgeOutcomes outcomes, Supplier<CommandQueues> queues) {
+        this.client = client;
+        this.outcomes = outcomes;
+        this.queues = queues;
+    }
+
+    Outcome.Executed run(CommandId id, AllOffSpec spec, ExecutionContext context, Catalogue catalogue)
+            throws InterruptedException {
+        CommandQueues commandQueues = queues.get();
+        Instant waitUntil = context.clock().instant().plus(RUNNING_WAIT);
+        awaitOlder(commandQueues, sweep(commandQueues, catalogue, id), waitUntil, context);
+        if (catalogue.homeGroupedLightId() == null) {
+            return new Outcome.Failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
+                "The bridge has no group for the whole home", Map.of()));
+        }
+        BridgeResult<JsonNode> result = client.putGroupedLight(catalogue.homeGroupedLightId(),
+            PutBodies.groupedLight(spec, null), context.deadline());
+        Outcome.Executed outcome = outcomes.settle(result);
+        if (outcome instanceof Outcome.Succeeded) {
+            catalogue.groups().forEach(group -> commandQueues.clearSettling(group.resource()));
+        }
+        return outcome;
+    }
+
+    /** One queue lock at a time: every room and zone, and the older command still running on it, if any. */
+    private static List<Older> sweep(CommandQueues commandQueues, Catalogue catalogue, CommandId id) {
+        List<Older> running = new ArrayList<>();
+        for (Catalogue.Group group : catalogue.groups()) {
+            Sweep swept = commandQueues.supersedeQueued(group.resource(), HueFamilyProjection.LIGHTING, id);
+            swept.runningBefore().ifPresent(older -> running.add(new Older(group.resource(), older)));
+        }
+        return running;
+    }
+
+    private static void awaitOlder(CommandQueues commandQueues, List<Older> running, Instant waitUntil,
+            ExecutionContext context) throws InterruptedException {
+        for (Older older : running) {
+            Duration left = Duration.between(context.clock().instant(), waitUntil);
+            if (!left.isPositive()) {
+                stillRunning(older);
+                continue;
+            }
+            CompletableFuture<CommandStatus> done = commandQueues.outcomes().await(older.command(), left);
+            try {
+                CommandStatus status = done.get(left.plus(FUTURE_SLACK).toMillis(), TimeUnit.MILLISECONDS);
+                if (status.phase() != CommandStatus.Phase.FINAL) {
+                    stillRunning(older);
+                }
+            } catch (ExecutionException e) {
+                LOG.debug("An older lighting command on {} had already expired", older.group().path());
+            } catch (TimeoutException e) {
+                stillRunning(older);
+            }
+        }
+    }
+
+    private static void stillRunning(Older older) {
+        LOG.warn("An older lighting command on {} was still running at the all-off deadline", older.group().path());
+    }
+
+    /** An older lighting command that was running on a group when the sweep reached it. */
+    private record Older(ResourceId group, CommandId command) {
+    }
+}
