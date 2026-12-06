@@ -1,0 +1,36 @@
+name: Image
+
+# Builds each service's image on every PR to prove the Dockerfile still packages it. Build only: nothing is pushed and
+# the token can read the repository and nothing else. Publishing, attestation and deploy come in step 3d.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Image — ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - module: hue-service
+            port: "8782"
+    steps:
+      - uses: actions/checkout@v4
+
+      # Plain `docker build`, so there is no third-party action to pin. Nothing is tagged or pushed.
+      - name: Build ${{ matrix.module }} (no push)
+        env:
+          MODULE: ${{ matrix.module }}
+          PORT: ${{ matrix.port }}
+        run: docker build --build-arg "MODULE=$MODULE" --build-arg "PORT=$PORT" .

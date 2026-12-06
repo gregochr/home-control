@@ -1,6 +1,7 @@
 package org.gregochr.home.hue.catalogue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 
@@ -19,6 +20,12 @@ class SmallRulesTest {
         assertThat(HueIds.of("00000000-0000-4000-8000-000000000010")).isEqualTo(id);
         assertThat(HueIds.of("00000000-0000-4000-8000-000000000011")).isNotEqualTo(id);
         assertThat(HueIds.isValid(id)).isTrue();
+    }
+
+    @Test
+    void anUnavailableDigestIsAnIllegalState() {
+        assertThatThrownBy(() -> HueIds.hash("NO-SUCH-DIGEST", "x")).isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("NO-SUCH-DIGEST");
     }
 
     @Test

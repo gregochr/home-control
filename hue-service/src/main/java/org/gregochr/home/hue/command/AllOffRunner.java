@@ -53,11 +53,19 @@ final class AllOffRunner {
     private final BridgeClient client;
     private final BridgeOutcomes outcomes;
     private final Supplier<CommandQueues> queues;
+    private final Duration futureSlack;
 
     AllOffRunner(BridgeClient client, BridgeOutcomes outcomes, Supplier<CommandQueues> queues) {
+        this(client, outcomes, queues, FUTURE_SLACK);
+    }
+
+    /** As above, with the real time allowed past a wait's deadline for the scheduler to complete it. */
+    AllOffRunner(BridgeClient client, BridgeOutcomes outcomes, Supplier<CommandQueues> queues,
+            Duration futureSlack) {
         this.client = client;
         this.outcomes = outcomes;
         this.queues = queues;
+        this.futureSlack = futureSlack;
     }
 
     Outcome.Executed run(CommandId id, AllOffSpec spec, ExecutionContext context, Catalogue catalogue)
@@ -88,7 +96,7 @@ final class AllOffRunner {
         return running;
     }
 
-    private static void awaitOlder(CommandQueues commandQueues, List<Older> running, Instant waitUntil,
+    private void awaitOlder(CommandQueues commandQueues, List<Older> running, Instant waitUntil,
             ExecutionContext context) throws InterruptedException {
         for (Older older : running) {
             Duration left = Duration.between(context.clock().instant(), waitUntil);
@@ -98,7 +106,7 @@ final class AllOffRunner {
             }
             CompletableFuture<CommandStatus> done = commandQueues.outcomes().await(older.command(), left);
             try {
-                CommandStatus status = done.get(left.plus(FUTURE_SLACK).toMillis(), TimeUnit.MILLISECONDS);
+                CommandStatus status = done.get(left.plus(futureSlack).toMillis(), TimeUnit.MILLISECONDS);
                 if (status.phase() != CommandStatus.Phase.FINAL) {
                     stillRunning(older);
                 }

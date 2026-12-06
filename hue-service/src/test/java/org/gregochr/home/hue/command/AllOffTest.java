@@ -70,6 +70,24 @@ class AllOffTest {
     }
 
     @Test
+    void theHomesOwnDesiredStateSettlesOnceTheCacheShowsTheHomeOff() throws Exception {
+        rig.service.cacheChanged(Fx.changed(homeIs(true)));
+        rig.kit.fake().enqueue(FakeBridge.json(200, HueRig.OK));
+        assertThat(rig.outcome(rig.enqueue(HueKinds.HOME, new AllOffSpec(null)))).isInstanceOf(
+            Outcome.Succeeded.class);
+        assertThat(rig.store.get(HueKinds.HOME).desired()).as("the bridge still says on")
+            .containsEntry("all-off", Lighting.ofOn(false));
+
+        rig.service.cacheChanged(Fx.changed(homeIs(false)));
+
+        assertThat(rig.store.get(HueKinds.HOME).desired()).isNull();
+    }
+
+    private static java.util.function.Consumer<tools.jackson.databind.node.ArrayNode> homeIs(boolean on) {
+        return data -> ((tools.jackson.databind.node.ObjectNode) Fx.find(data, 24).path("on")).put("on", on);
+    }
+
+    @Test
     void aFailureClearsNothing() throws Exception {
         rig.kit.fake().enqueue(FakeBridge.json(200, HueRig.OK), FakeBridge.json(400, HueRig.OK));
         rig.outcome(rig.enqueue(Fx.ZONE_C, new OffSpec(null)));

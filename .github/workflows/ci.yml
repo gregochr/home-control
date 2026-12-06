@@ -220,6 +220,29 @@ jobs:
           docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.12.0 \
             -x -o check-unassigned-uppercase scripts/*.sh scripts/test/*.sh
 
+      # Each service's committed openapi.json against the one on the PR's base branch (so stacked PRs compare with
+      # their own base); a breaking /v1 change fails. A base with no such file has nothing to compare. The tool is
+      # pinned by version and digest.
+      - name: openapi-diff
+        if: env.DOCS_ONLY != 'true' && github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          mkdir -p "$RUNNER_TEMP/openapi"
+          for spec in */openapi.json; do
+            module="$(dirname "$spec")"
+            if git cat-file -e "FETCH_HEAD:$spec" 2>/dev/null; then
+              git show "FETCH_HEAD:$spec" > "$RUNNER_TEMP/openapi/$module.json"
+              docker run --rm -v "$RUNNER_TEMP/openapi:/base:ro" -v "$PWD/$module:/head:ro" \
+                openapitools/openapi-diff:2.1.7@sha256:82291446e5554742d9c0725d7b315d18e93958c5526f9a663e8885227bdd6cb6 \
+                "/base/$module.json" /head/openapi.json --fail-on-incompatible
+            else
+              echo "$BASE_REF has no $spec: nothing to compare, so this passes."
+            fi
+          done
+
       - name: Shell script tests
         if: env.DOCS_ONLY != 'true'
         run: bash scripts/test/run-all.sh

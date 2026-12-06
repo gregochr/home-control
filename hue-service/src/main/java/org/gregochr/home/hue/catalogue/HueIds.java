@@ -28,12 +28,16 @@ public final class HueIds {
      * @return 16 lower-case hex characters
      */
     public static String of(String hueId) {
+        return hash("SHA-256", hueId);
+    }
+
+    static String hash(String algorithm, String hueId) {
         try {
             byte[] input = (PREFIX + hueId).getBytes(StandardCharsets.UTF_8);
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(input);
+            byte[] digest = MessageDigest.getInstance(algorithm).digest(input);
             return HexFormat.of().formatHex(digest, 0, LENGTH / 2);
         } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is not available", e);
+            throw new IllegalStateException(algorithm + " is not available", e);
         }
     }
 

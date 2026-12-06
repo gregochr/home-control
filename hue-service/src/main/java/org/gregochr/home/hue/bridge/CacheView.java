@@ -100,7 +100,7 @@ public final class CacheView {
      */
     public Optional<GroupedLight> homeGroupedLight() {
         return contents.groupedByOwner().values().stream()
-            .filter(grouped -> grouped.owner() != null && BRIDGE_HOME.equals(grouped.owner().rtype()))
+            .filter(grouped -> BRIDGE_HOME.equals(grouped.owner().rtype()))
             .findFirst();
     }
 

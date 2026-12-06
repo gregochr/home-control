@@ -49,8 +49,6 @@ services:
     image: ${HUE_SERVICE_IMAGE:?set by scripts/deploy.sh}
     secrets:
       - hue.app-key
-    environment:
-      SPRING_CONFIG_IMPORT: file:/config/config.yaml,configtree:/run/secrets/
 
   sonos-service:
     <<: *service

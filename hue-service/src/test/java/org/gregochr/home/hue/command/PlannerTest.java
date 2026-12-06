@@ -103,6 +103,15 @@ class PlannerTest {
     }
 
     @Test
+    void anOnAfterARecallLeavesTheRecallQueued() {
+        CommandId recall = rig.enqueue(Fx.ROOM_1, new RecallSpec(org.gregochr.home.platform.core.ResourceKey.of(
+            "room_1_scene_1"), RecallMode.ACTIVE, null, null));
+        CommandId on = rig.enqueue(Fx.ROOM_1, new OnSpec(null));
+        assertThat(rig.phase(recall)).isEqualTo(CommandStatus.Phase.QUEUED);
+        assertThat(rig.phase(on)).isEqualTo(CommandStatus.Phase.QUEUED);
+    }
+
+    @Test
     void aGroupsQueueAndTheHomesAreSeparate() {
         CommandId light = rig.enqueue(Fx.ROOM_1, new LightSpec(null, 30.0, null, null));
         CommandId allOff = rig.enqueue(HueKinds.HOME, new AllOffSpec(null));
