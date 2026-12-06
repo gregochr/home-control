@@ -1,0 +1,1542 @@
+{
+  "errors": [],
+  "data": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "type": "bridge",
+      "owner": {
+        "rid": "00000000-0000-4000-8000-000000000002",
+        "rtype": "device"
+      },
+      "bridge_id": "0000000000000000",
+      "time_zone": {
+        "time_zone": "Europe/London"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "type": "device",
+      "metadata": {
+        "name": "Bridge"
+      },
+      "services": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000001",
+          "rtype": "bridge"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000200",
+      "type": "device",
+      "metadata": {
+        "name": "Device 1"
+      },
+      "services": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000100",
+          "rtype": "light"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000201",
+      "type": "device",
+      "metadata": {
+        "name": "Device 2"
+      },
+      "services": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000101",
+          "rtype": "light"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000202",
+      "type": "device",
+      "metadata": {
+        "name": "Device 3"
+      },
+      "services": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000102",
+          "rtype": "light"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000203",
+      "type": "device",
+      "metadata": {
+        "name": "Device 4"
+      },
+      "services": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000103",
+          "rtype": "light"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000204",
+      "type": "device",
+      "metadata": {
+        "name": "Device 5"
+      },
+      "services": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000104",
+          "rtype": "light"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000205",
+      "type": "device",
+      "metadata": {
+        "name": "Device 6"
+      },
+      "services": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000105",
+          "rtype": "light"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000010",
+      "type": "room",
+      "metadata": {
+        "name": "Room 1",
+        "archetype": "living_room"
+      },
+      "children": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000200",
+          "rtype": "device"
+        },
+        {
+          "rid": "00000000-0000-4000-8000-000000000201",
+          "rtype": "device"
+        },
+        {
+          "rid": "00000000-0000-4000-8000-000000000202",
+          "rtype": "device"
+        },
+        {
+          "rid": "00000000-0000-4000-8000-000000000203",
+          "rtype": "device"
+        }
+      ],
+      "services": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000020",
+          "rtype": "grouped_light"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000011",
+      "type": "zone",
+      "metadata": {
+        "name": "Zone A",
+        "archetype": "downstairs"
+      },
+      "children": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000100",
+          "rtype": "light"
+        },
+        {
+          "rid": "00000000-0000-4000-8000-000000000104",
+          "rtype": "light"
+        }
+      ],
+      "services": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000021",
+          "rtype": "grouped_light"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000012",
+      "type": "zone",
+      "metadata": {
+        "name": "Zone B",
+        "archetype": "upstairs"
+      },
+      "children": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000103",
+          "rtype": "light"
+        },
+        {
+          "rid": "00000000-0000-4000-8000-000000000105",
+          "rtype": "light"
+        }
+      ],
+      "services": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000022",
+          "rtype": "grouped_light"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000013",
+      "type": "zone",
+      "metadata": {
+        "name": "Zone C",
+        "archetype": "garden"
+      },
+      "children": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000104",
+          "rtype": "light"
+        },
+        {
+          "rid": "00000000-0000-4000-8000-000000000105",
+          "rtype": "light"
+        }
+      ],
+      "services": [
+        {
+          "rid": "00000000-0000-4000-8000-000000000023",
+          "rtype": "grouped_light"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000020",
+      "type": "grouped_light",
+      "owner": {
+        "rid": "00000000-0000-4000-8000-000000000010",
+        "rtype": "room"
+      },
+      "on": {
+        "on": true
+      },
+      "dimming": {
+        "brightness": 60.0
+      },
+      "dimming_delta": {}
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000021",
+      "type": "grouped_light",
+      "owner": {
+        "rid": "00000000-0000-4000-8000-000000000011",
+        "rtype": "zone"
+      },
+      "on": {
+        "on": true
+      },
+      "dimming": {
+        "brightness": 70.0
+      },
+      "dimming_delta": {}
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000022",
+      "type": "grouped_light",
+      "owner": {
+        "rid": "00000000-0000-4000-8000-000000000012",
+        "rtype": "zone"
+      },
+      "on": {
+        "on": false
+      },
+      "dimming": {
+        "brightness": 0.0
+      },
+      "dimming_delta": {}
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000023",
+      "type": "grouped_light",
+      "owner": {
+        "rid": "00000000-0000-4000-8000-000000000013",
+        "rtype": "zone"
+      },
+      "on": {
+        "on": true
+      },
+      "dimming": {
+        "brightness": 55.5
+      },
+      "dimming_delta": {}
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000024",
+      "type": "grouped_light",
+      "owner": {
+        "rid": "00000000-0000-4000-8000-000000000003",
+        "rtype": "bridge_home"
+      },
+      "on": {
+        "on": true
+      },
+      "dimming": {
+        "brightness": 40.0
+      },
+      "dimming_delta": {}
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000100",
+      "type": "light",
+      "owner": {
+        "rid": "00000000-0000-4000-8000-000000000200",
+        "rtype": "device"
+      },
+      "metadata": {
+        "name": "Light 1",
+        "archetype": "sultan_bulb"
+      },
+      "on": {
+        "on": true
+      },
+      "dimming": {
+        "brightness": 80.0,
+        "min_dim_level": 2.0
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000101",
+      "type": "light",
+      "owner": {
+        "rid": "00000000-0000-4000-8000-000000000201",
+        "rtype": "device"
+      },
+      "metadata": {
+        "name": "Light 2",
+        "archetype": "sultan_bulb"
+      },
+      "on": {
+        "on": false
+      },
+      "dimming": {
+        "brightness": 79.0,
+        "min_dim_level": 2.0
+      },
+      "color_temperature": {
+        "mirek": 366,
+        "mirek_valid": true,
+        "mirek_schema": {
+          "mirek_minimum": 153,
+          "mirek_maximum": 454
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000102",
+      "type": "light",
+      "owner": {
+        "rid": "00000000-0000-4000-8000-000000000202",
+        "rtype": "device"
+      },
+      "metadata": {
+        "name": "Light 3",
+        "archetype": "sultan_bulb"
+      },
+      "on": {
+        "on": true
+      },
+      "dimming": {
+        "brightness": 78.0,
+        "min_dim_level": 2.0
+      },
+      "color_temperature": {
+        "mirek": null,
+        "mirek_valid": false,
+        "mirek_schema": {
+          "mirek_minimum": 153,
+          "mirek_maximum": 454
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000103",
+      "type": "light",
+      "owner": {
+        "rid": "00000000-0000-4000-8000-000000000203",
+        "rtype": "device"
+      },
+      "metadata": {
+        "name": "Light 4",
+        "archetype": "sultan_bulb"
+      },
+      "on": {
+        "on": false
+      },
+      "dimming": {
+        "brightness": 77.0,
+        "min_dim_level": 2.0
+      },
+      "color_temperature": {
+        "mirek": 250,
+        "mirek_valid": true,
+        "mirek_schema": {
+          "mirek_minimum": 153,
+          "mirek_maximum": 454
+        }
+      },
+      "color": {
+        "xy": {
+          "x": 0.4573,
+          "y": 0.41
+        },
+        "gamut": {
+          "red": {
+            "x": 0.6915,
+            "y": 0.3083
+          },
+          "green": {
+            "x": 0.17,
+            "y": 0.7
+          },
+          "blue": {
+            "x": 0.1532,
+            "y": 0.0475
+          }
+        },
+        "gamut_type": "C"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000104",
+      "type": "light",
+      "owner": {
+        "rid": "00000000-0000-4000-8000-000000000204",
+        "rtype": "device"
+      },
+      "metadata": {
+        "name": "Light 5",
+        "archetype": "sultan_bulb"
+      },
+      "on": {
+        "on": true
+      },
+      "dimming": {
+        "brightness": 76.0,
+        "min_dim_level": 2.0
+      },
+      "color_temperature": {
+        "mirek": 300,
+        "mirek_valid": true,
+        "mirek_schema": {
+          "mirek_minimum": 153,
+          "mirek_maximum": 454
+        }
+      },
+      "color": {
+        "xy": {
+          "x": 0.3,
+          "y": 0.32
+        }
+      },
+      "gradient": {
+        "points": [
+          {
+            "color": {
+              "xy": {
+                "x": 0.3,
+                "y": 0.3
+              }
+            }
+          },
+          {
+            "color": {
+              "xy": {
+                "x": 0.4,
+                "y": 0.35
+              }
+            }
+          },
+          {
+            "color": {
+              "xy": {
+                "x": 0.5,
+                "y": 0.4
+              }
+            }
+          }
+        ],
+        "mode": "interpolated_palette",
+        "points_capable": 5,
+        "pixel_count": 24
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000105",
+      "type": "light",
+      "owner": {
+        "rid": "00000000-0000-4000-8000-000000000205",
+        "rtype": "device"
+      },
+      "metadata": {
+        "name": "Light 6",
+        "archetype": "sultan_bulb"
+      },
+      "on": {
+        "on": false
+      },
+      "dimming": {
+        "brightness": 75.0,
+        "min_dim_level": 2.0
+      },
+      "color": {
+        "xy": {
+          "x": 0.35,
+          "y": 0.36
+        }
+      },
+      "effects": {
+        "status": "no_effect",
+        "status_values": [
+          "no_effect",
+          "candle",
+          "fireplace"
+        ],
+        "effect_values": [
+          "no_effect",
+          "candle",
+          "fireplace"
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000301",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 1"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000010",
+        "rtype": "room"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000100",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 51.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000101",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 51.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000102",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 51.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000103",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 51.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "static"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000302",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 2"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000010",
+        "rtype": "room"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000100",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 52.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000101",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 52.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000102",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 52.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000103",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 52.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "dynamic_palette"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000303",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 3"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000010",
+        "rtype": "room"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000100",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 53.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000101",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 53.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000102",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 53.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000103",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 53.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000304",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 4"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000010",
+        "rtype": "room"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000100",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 54.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000101",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 54.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000102",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 54.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000103",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 54.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000305",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 5"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000010",
+        "rtype": "room"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000100",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 55.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000101",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 55.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000102",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 55.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000103",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 55.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000306",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 6"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000010",
+        "rtype": "room"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000100",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 56.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000101",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 56.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000102",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 56.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000103",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 56.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000307",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 7"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000010",
+        "rtype": "room"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000100",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 57.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000101",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 57.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000102",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 57.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000103",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 57.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000308",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 8"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000011",
+        "rtype": "zone"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000100",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 58.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000104",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 58.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000309",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 9"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000011",
+        "rtype": "zone"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000100",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 59.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000104",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 59.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000310",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 10"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000011",
+        "rtype": "zone"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000100",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 60.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000104",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 60.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000311",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 11"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000011",
+        "rtype": "zone"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000100",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 61.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000104",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 61.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000312",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 12"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000011",
+        "rtype": "zone"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000100",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 62.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000104",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 62.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000313",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 13"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000012",
+        "rtype": "zone"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000103",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 63.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000105",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 63.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000314",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 14"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000012",
+        "rtype": "zone"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000103",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 64.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000105",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 64.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000315",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 15"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000012",
+        "rtype": "zone"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000103",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 65.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000105",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 65.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000316",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 16"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000012",
+        "rtype": "zone"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000103",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 66.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000105",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 66.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000317",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 17"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000013",
+        "rtype": "zone"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000104",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 67.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000105",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 67.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000318",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 18"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000013",
+        "rtype": "zone"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000104",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 68.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000105",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 68.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000319",
+      "type": "scene",
+      "metadata": {
+        "name": "Scene 19"
+      },
+      "group": {
+        "rid": "00000000-0000-4000-8000-000000000013",
+        "rtype": "zone"
+      },
+      "actions": [
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000104",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 69.0
+            }
+          }
+        },
+        {
+          "target": {
+            "rid": "00000000-0000-4000-8000-000000000105",
+            "rtype": "light"
+          },
+          "action": {
+            "on": {
+              "on": true
+            },
+            "dimming": {
+              "brightness": 69.0
+            }
+          }
+        }
+      ],
+      "status": {
+        "active": "inactive"
+      }
+    }
+  ]
+}
