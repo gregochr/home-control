@@ -33,17 +33,17 @@ import com.sun.net.httpserver.HttpsServer;
  * order. Replies can be held on a latch, never finish, or close the connection without a word. Tests wait on its
  * latches, never on the clock.
  */
-final class FakeBridge implements AutoCloseable {
+public final class FakeBridge implements AutoCloseable {
 
     private static final Duration PATIENCE = TestPatience.PATIENCE;
 
     /** What the fake saw of one request. */
-    record Recorded(String method, String path, Map<String, String> headers, String body) {
+    public record Recorded(String method, String path, Map<String, String> headers, String body) {
     }
 
     /** One scripted answer. */
     @FunctionalInterface
-    interface Reply {
+    public interface Reply {
         void send(HttpExchange exchange) throws Exception;
     }
 
@@ -78,19 +78,19 @@ final class FakeBridge implements AutoCloseable {
         return fake;
     }
 
-    URI base() {
+    public URI base() {
         return URI.create("https://127.0.0.1:" + server.getAddress().getPort());
     }
 
     /** Queues replies for the next requests, whatever their paths. */
-    void enqueue(Reply... replies) {
+    public void enqueue(Reply... replies) {
         for (Reply reply : replies) {
             script.addLast(reply);
         }
     }
 
     /** Queues replies for the next requests to one path; they are used before the general script. */
-    void enqueueAt(String path, Reply... replies) {
+    public void enqueueAt(String path, Reply... replies) {
         ConcurrentLinkedDeque<Reply> queue = pathScripts.computeIfAbsent(path, key -> new ConcurrentLinkedDeque<>());
         for (Reply reply : replies) {
             queue.addLast(reply);
@@ -98,15 +98,15 @@ final class FakeBridge implements AutoCloseable {
     }
 
     /** Answers every request to a path that no queued reply claims. */
-    void serveAlways(String path, Reply reply) {
+    public void serveAlways(String path, Reply reply) {
         always.put(path, reply);
     }
 
-    int connections() {
+    public int connections() {
         return connections.get();
     }
 
-    List<Recorded> requests() {
+    public List<Recorded> requests() {
         lock.lock();
         try {
             return List.copyOf(requests);
@@ -116,12 +116,12 @@ final class FakeBridge implements AutoCloseable {
     }
 
     /** The requests to one path, in arrival order. */
-    List<Recorded> requestsTo(String path) {
+    public List<Recorded> requestsTo(String path) {
         return requests().stream().filter(request -> request.path().equals(path)).toList();
     }
 
     /** Blocks until the fake has received {@code count} requests to one path. */
-    void awaitRequestsTo(String path, int count) throws InterruptedException {
+    public void awaitRequestsTo(String path, int count) throws InterruptedException {
         long nanos = PATIENCE.toNanos();
         lock.lock();
         try {
@@ -137,7 +137,7 @@ final class FakeBridge implements AutoCloseable {
     }
 
     /** Blocks until the fake has received {@code count} requests. */
-    void awaitRequests(int count) throws InterruptedException {
+    public void awaitRequests(int count) throws InterruptedException {
         long nanos = PATIENCE.toNanos();
         lock.lock();
         try {
@@ -209,7 +209,7 @@ final class FakeBridge implements AutoCloseable {
 
     // ---- replies ----
 
-    static Reply json(int status, String body) {
+    public static Reply json(int status, String body) {
         return exchange -> {
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
@@ -225,7 +225,7 @@ final class FakeBridge implements AutoCloseable {
     }
 
     /** Closes the connection without sending a byte, as the bridge does to an idle connection. */
-    static Reply closeWithoutAnswer() {
+    public static Reply closeWithoutAnswer() {
         return HttpExchange::close;
     }
 
@@ -233,7 +233,7 @@ final class FakeBridge implements AutoCloseable {
      * Sends the headers and the start of a body, then ends the connection with the body unfinished, as a bridge
      * that drops the link mid-answer does.
      */
-    static Reply cutOffMidBody() {
+    public static Reply cutOffMidBody() {
         return exchange -> {
             exchange.sendResponseHeaders(200, 100_000);
             OutputStream out = exchange.getResponseBody();
@@ -243,7 +243,7 @@ final class FakeBridge implements AutoCloseable {
     }
 
     /** Waits for the latch, then sends the next reply. */
-    static Reply holdUntil(CountDownLatch release, Reply then) {
+    public static Reply holdUntil(CountDownLatch release, Reply then) {
         return exchange -> {
             if (!release.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)) {
                 throw new AssertionError("The held reply was never released");
@@ -256,7 +256,7 @@ final class FakeBridge implements AutoCloseable {
      * Sends the headers and part of a body that never finishes. It keeps writing until the client has gone, then
      * counts {@code clientGone} down, so a test can see the socket was closed.
      */
-    static Reply stall(CountDownLatch clientGone) {
+    public static Reply stall(CountDownLatch clientGone) {
         return exchange -> {
             exchange.sendResponseHeaders(200, 100_000);
             OutputStream out = exchange.getResponseBody();

@@ -10,7 +10,7 @@ import ch.qos.logback.core.read.ListAppender;
 import org.slf4j.LoggerFactory;
 
 /** Captures every log event of a logger (the root logger by default) at TRACE, and everything an event carries. */
-final class LogCapture implements AutoCloseable {
+public final class LogCapture implements AutoCloseable {
 
     private final Logger logger;
     private final Level previousLevel;
@@ -24,20 +24,20 @@ final class LogCapture implements AutoCloseable {
         logger.setLevel(Level.TRACE);
     }
 
-    static LogCapture ofRoot() {
+    public static LogCapture ofRoot() {
         return new LogCapture((Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME));
     }
 
-    static LogCapture of(Class<?> type) {
+    public static LogCapture of(Class<?> type) {
         return new LogCapture((Logger) LoggerFactory.getLogger(type));
     }
 
-    List<ILoggingEvent> events() {
+    public List<ILoggingEvent> events() {
         return List.copyOf(appender.list);
     }
 
     /** Everything each event holds: its formatted message, its arguments and its throwable chain. */
-    List<String> everything() {
+    public List<String> everything() {
         return appender.list.stream().map(LogCapture::describe).toList();
     }
 
