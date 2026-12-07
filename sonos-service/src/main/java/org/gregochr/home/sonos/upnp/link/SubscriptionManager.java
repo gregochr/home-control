@@ -218,6 +218,15 @@ final class SubscriptionManager {
     }
 
     /**
+     * How many SUBSCRIBEs and renewals are still in flight.
+     *
+     * @return the number of calls that have not come back
+     */
+    int inFlight() {
+        return inFlight.size();
+    }
+
+    /**
      * Whether the manager has been closed.
      *
      * @return true after {@link #closeAndUnsubscribe()}
