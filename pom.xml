@@ -36,7 +36,7 @@
         <archunit.version>1.5.1</archunit.version>
         <pact.version>4.7.7</pact.version>
         <springdoc.version>3.2.1</springdoc.version>
-        <json-schema-validator.version>3.0.6</json-schema-validator.version>
+        <json-schema-validator.version>3.0.9</json-schema-validator.version>
         <!-- Test scope only: generates the stand-in certificates for the Hue bridge fake. Boot doesn't manage it. -->
         <bcpkix.version>1.85</bcpkix.version>
 
