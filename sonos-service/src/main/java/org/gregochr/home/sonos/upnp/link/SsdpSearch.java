@@ -77,6 +77,16 @@ public final class SsdpSearch {
         this.window = window;
     }
 
+    /** One datagram can never end the round: whatever it does to the parser, it is dropped and counted. */
+    private Optional<SsdpReplies.Found> parseOrDrop(SsdpChannel.Packet packet) {
+        try {
+            return SsdpReplies.parse(packet.text(), packet.source(), policy);
+        } catch (RuntimeException e) {
+            LOG.warn("An SSDP reply could not be read and was dropped: {}", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
     /**
      * Runs one round. A socket failure ends the round with what it has, logged by class only.
      *
@@ -97,8 +107,7 @@ public final class SsdpSearch {
                 Optional<SsdpChannel.Packet> packet = channel.receive(sendDue ? nextSend : end);
                 if (packet.isPresent()) {
                     read++;
-                    Optional<SsdpReplies.Found> reply = SsdpReplies.parse(packet.get().text(),
-                        packet.get().source(), policy);
+                    Optional<SsdpReplies.Found> reply = parseOrDrop(packet.get());
                     reply.filter(r -> found.size() < MAX_CLAIMS).ifPresent(found::add);
                     dropped += reply.isPresent() ? 0 : 1;
                 }

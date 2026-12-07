@@ -11,6 +11,7 @@ import java.util.concurrent.Executors;
 
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.sonos.device.BadReason;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
@@ -71,7 +72,8 @@ class LinkedTransportTest {
         assertThat(value(rig.transport.outputFixed(rig.player(1), rig.later()))).isFalse();
         PlayerReport media = value(rig.transport.mediaInfo(rig.player(1), rig.later()));
         assertThat(media.avTransportUri()).startsWith("x-rincon-queue");
-        assertThat(value(rig.transport.positionInfo(rig.player(1), rig.later())).currentTrackUri()).isNotNull();
+        assertThat(value(rig.transport.positionInfo(rig.player(1), rig.later())).currentTrackUri())
+            .isEqualTo("x-sonos-http:track%3a0000000000000000.mp3?sid=204&flags=8224&sn=1");
         value(rig.transport.play(rig.player(1), rig.later()));
         value(rig.transport.pause(rig.player(1), rig.later()));
         value(rig.transport.next(rig.player(1), rig.later()));
@@ -98,7 +100,8 @@ class LinkedTransportTest {
     void aTopologyReadThatFailsPublishesNothing() {
         rig.speaker(1).fail("GetZoneGroupState", 500, "");
         Topology held = rig.cache.current().orElseThrow();
-        assertThat(rig.transport.readTopology(rig.player(1), rig.later())).isNotInstanceOf(CallResult.Ok.class);
+        assertThat(rig.transport.readTopology(rig.player(1), rig.later()))
+            .isEqualTo(new CallResult.BadAnswer<Topology>(Step.READ_TOPOLOGY, BadReason.UNPARSEABLE));
         assertThat(rig.cache.current()).contains(held);
         assertThat(rig.heard.topologies).hasSize(1);
     }
@@ -117,6 +120,7 @@ class LinkedTransportTest {
         rig.speaker(1).close();
         CallResult<TransportState> result = rig.transport.transportInfo(rig.player(1), rig.later());
         assertThat(result).isInstanceOf(CallResult.Unreachable.class);
+        assertThat(((CallResult.Unreachable<TransportState>) result).step()).isEqualTo(Step.TRANSPORT_INFO);
         assertThat(rig.topologyTriggers.get()).isEqualTo(1);
         assertThat(rig.transport.status(rig.player(1)).online()).isFalse();
     }
@@ -211,7 +215,7 @@ class LinkedTransportTest {
             Eventually.await("a subscribe held at the speaker", () -> manager.inFlight() > 0
                 && rig.speaker(2).requests().stream().anyMatch(r -> "SUBSCRIBE".equals(r.method())));
             Topology read = value(rig.transport.readTopology(rig.player(1), rig.later()));
-            assertThat(read).isNotNull();
+            assertThat(read.players()).hasSize(2);
             assertThat(manager.inFlight()).isPositive();
             gate.countDown();
             Eventually.await("the subscribes to finish", () -> manager.inFlight() == 0);

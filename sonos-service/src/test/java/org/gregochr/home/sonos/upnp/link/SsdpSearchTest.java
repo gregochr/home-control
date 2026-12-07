@@ -191,4 +191,37 @@ class SsdpSearchTest {
             Thread.interrupted();
         }
     }
+
+    @Test
+    void garbageBeforeAGoodReplyDoesNotEndTheRoundAndTheGoodReplyIsFound() {
+        for (String garbage : new String[] {"", "\r\n", "\n\n", "  "}) {
+            channel.reply(Duration.ofMillis(50), Ip.doc(11), garbage);
+        }
+        channel.reply(Duration.ofMillis(100), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        SsdpSearch.Round round = search(1).search();
+        assertThat(round.found()).extracting(SsdpReplies.Found::id).containsExactly(FakeIds.player(1));
+        assertThat(round.dropped()).isEqualTo(4);
+    }
+
+    @Test
+    void aDatagramThatMakesTheParserThrowIsDroppedAndTheRoundGoesOn() {
+        SpeakerEndpointPolicy refusing = address -> {
+            if (address.getAddress().equals(Ip.doc(11))) {
+                throw new IllegalStateException("policy failed");
+            }
+            return true;
+        };
+        channel.reply(Duration.ofMillis(50), Ip.doc(11), reply(Ip.doc(11), 1400, FakeIds.PLAYER_2,
+            FakeIds.HOUSEHOLD_1));
+        channel.reply(Duration.ofMillis(100), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        try (LogCapture log = new LogCapture()) {
+            SsdpSearch.Round round = new SsdpSearch(channel, clock, refusing, 1, INTERVAL, WINDOW).search();
+            assertThat(round.found()).extracting(SsdpReplies.Found::id).containsExactly(FakeIds.player(1));
+            assertThat(round.dropped()).isEqualTo(1);
+            assertThat(log.messages()).containsExactly(
+                "An SSDP reply could not be read and was dropped: IllegalStateException");
+        }
+    }
 }

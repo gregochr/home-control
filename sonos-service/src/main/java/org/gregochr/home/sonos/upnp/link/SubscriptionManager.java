@@ -4,6 +4,7 @@ import java.net.InetSocketAddress;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -134,6 +135,36 @@ final class SubscriptionManager {
     }
 
     /**
+     * Subscribes again an entry that is {@code Absent} under this generation, and only that: the entry's address and
+     * boot sequence are read, and the new SUBSCRIBE claimed, in one step under the lock. If the entry has been
+     * removed, replaced (a newer generation) or restarted since the caller decided to restart it, nothing happens,
+     * so a late timer or result can neither recreate an unwanted subscription nor drop a replacement.
+     */
+    private void restart(LinkKey key, long generation) {
+        Optional<String> base = owner.callbackBase();
+        if (base.isEmpty()) {
+            return;
+        }
+        String token = Tokens.next();
+        CompletableFuture<Void> done;
+        long next;
+        InetSocketAddress address;
+        synchronized (book) {
+            Entry entry = book.get(key);
+            if (book.closed() || entry == null || entry.generation != generation || !entry.absent()) {
+                return;
+            }
+            address = entry.address;
+            next = book.begin(key, address, entry.bootSeq, token,
+                new Lane(timings.laneCapacity(), executor, owner.sinkFor(key), true),
+                timings.subscribeBackoffMin()).generation;
+            done = calls.begin();
+        }
+        String callback = base.get() + "/notify/" + token;
+        calls.submit(done, () -> subscribe(key, next, token, address, callback));
+    }
+
+    /**
      * Brings the subscriptions in line with the topology: an entry for a key that is no longer wanted, or whose
      * address or boot sequence changed, is dropped locally (no UNSUBSCRIBE: the old SID died with the reboot, or
      * lives at an address that may now be another device); then each wanted key whose player is online is ensured.
@@ -184,13 +215,21 @@ final class SubscriptionManager {
     /** Re-subscribes what the clock says has expired, and forgets lapsing SIDs whose lease has ended. */
     void sweep() {
         List<Runnable> after = new ArrayList<>();
-        List<Entry> expired;
+        Map<LinkKey, Long> restarts = new LinkedHashMap<>();
         synchronized (book) {
-            expired = book.expired(clock.instant());
-            expired.forEach(entry -> drop(entry, after));
+            for (Entry entry : book.expired(clock.instant())) {
+                boolean wasSilent = book.removeSilent(entry.key);
+                Lane lane = book.absent(entry);
+                after.add(lane::discard);
+                after.add(lane::close);
+                if (wasSilent) {
+                    after.add(owner::silenceChanged);
+                }
+                restarts.put(entry.key, entry.generation);
+            }
         }
         after.forEach(Runnable::run);
-        expired.forEach(entry -> ensure(entry.key, entry.address, entry.bootSeq));
+        restarts.forEach(this::restart);
     }
 
     /** How many subscriptions are active or renewing. */
@@ -323,17 +362,7 @@ final class SubscriptionManager {
 
     /** The retry timer's entry point (package-private so a test can fire a timer whose entry has moved on). */
     void retry(LinkKey key, long generation) {
-        InetSocketAddress address;
-        long bootSeq;
-        synchronized (book) {
-            Entry entry = book.get(key);
-            if (book.closed() || entry == null || entry.generation != generation) {
-                return;
-            }
-            address = entry.address;
-            bootSeq = entry.bootSeq;
-        }
-        ensure(key, address, bootSeq);
+        restart(key, generation);
     }
 
     /** The initial-event timer's entry point (package-private for tests, as {@link #retry}). */
@@ -416,10 +445,9 @@ final class SubscriptionManager {
                 }
             }
             case PRECONDITION_FAILED -> {
-                InetSocketAddress address = entry.address;
-                long bootSeq = entry.bootSeq;
+                long generation = entry.generation;
                 fail(entry, false, after);
-                after.add(() -> ensure(key, address, bootSeq));
+                after.add(() -> restart(key, generation));
             }
             case UNREACHABLE -> {
                 lapse(entry, renewing, false, after);

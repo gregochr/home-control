@@ -208,4 +208,19 @@ class BootstrapTest {
         scheduler.advance(Duration.ofMinutes(30));
         assertThat(attempts()).isEqualTo(1);
     }
+
+    @Test
+    void aSpeakerRediscoveredAtANewAddressIsReadFromThereAndThePublishedTopologyThenCarriesIt() {
+        FakeSpeaker oldHome = rig.speaker(1);
+        assertThat(rig.cache.addressOf(FakeIds.player(1))).contains(oldHome.address());
+        answer(second, FakeIds.HOUSEHOLD_1, 1);
+        claim(second, FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
+        bootstrap("", TestTimings.normal(), Runnable::run).kick();
+        assertThat(second.requests()).anyMatch(request -> request.soapAction() != null
+            && request.soapAction().contains("#GetZoneGroupState"));
+        assertThat(oldHome.requests()).isEmpty();
+        assertThat(rig.cache.addressOf(FakeIds.player(1))).contains(second.address());
+        assertThat(rig.cache.current().orElseThrow().player(FakeIds.player(1)).orElseThrow().address())
+            .isEqualTo(second.address());
+    }
 }

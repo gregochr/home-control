@@ -80,11 +80,18 @@ final class TopologyCache implements PlayerLocator {
         bootstrap.put(id, address);
     }
 
+    /**
+     * Where a player is: the address discovery just confirmed if there is one (it is newer than any topology, which
+     * may name an address the speaker has since left), else the published topology's. A publication clears the
+     * confirmed addresses, so the topology it carries is used from then on.
+     */
     @Override
     public Optional<InetSocketAddress> addressOf(PlayerId player) {
+        InetSocketAddress confirmed = bootstrap.get(player);
+        if (confirmed != null) {
+            return Optional.of(confirmed);
+        }
         Topology topology = current;
-        Optional<InetSocketAddress> published = topology == null ? Optional.empty()
-            : topology.player(player).map(Player::address);
-        return published.isPresent() ? published : Optional.ofNullable(bootstrap.get(player));
+        return topology == null ? Optional.empty() : topology.player(player).map(Player::address);
     }
 }

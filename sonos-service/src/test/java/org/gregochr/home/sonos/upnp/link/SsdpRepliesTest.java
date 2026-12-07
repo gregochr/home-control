@@ -135,4 +135,20 @@ class SsdpRepliesTest {
         assertThat(found.toString()).contains(HouseholdIds.hashed(FakeIds.HOUSEHOLD_1))
             .doesNotContain(FakeIds.HOUSEHOLD_1);
     }
+
+    @Test
+    void aDatagramWithNoStatusLineIsDroppedNotAnError() {
+        InetAddress source = Ip.doc(10);
+        for (String text : new String[] {"", "\r\n", "\n\n", "\n", "\r\n\r\n", "   ", " \t\r\n  ", ":", "::\n:"}) {
+            assertThat(SsdpReplies.parse(text, source, ANY_1400)).as("[" + text.strip() + "]").isEmpty();
+        }
+    }
+
+    @Test
+    void aHeaderWithNoColonOrNoNameIsIgnoredAndTheRestStillRead() {
+        InetAddress source = Ip.doc(10);
+        String good = reply(location(source, 1400));
+        String noisy = good.replaceFirst("\r?\n", "\r\nno colon here\r\n: no name\r\n");
+        assertThat(SsdpReplies.parse(noisy, source, ANY_1400)).isPresent();
+    }
 }
