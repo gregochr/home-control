@@ -106,8 +106,9 @@ final class HouseholdFinder {
             return List.of();
         }
         Map<InetSocketAddress, String> answers = new HashMap<>();
-        ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
-        try {
+        // invokeAll cancels (interrupts) whatever is still running at the timeout, so close() has nothing to wait for
+        // beyond a task that ignores the interrupt; the household lookups are bounded by the client's own deadline.
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Callable<Optional<String>>> asks = addresses.stream()
                 .<Callable<Optional<String>>>map(address -> () -> householdOf.apply(address)).toList();
             List<Future<Optional<String>>> done = pool.invokeAll(asks, confirmTimeout.toMillis(),
@@ -121,8 +122,6 @@ final class HouseholdFinder {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return List.of();
-        } finally {
-            pool.shutdownNow();
         }
         return firstConfirmedPerHousehold(claims, answers);
     }

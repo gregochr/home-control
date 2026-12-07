@@ -99,15 +99,31 @@ final class Recovery {
         }
     }
 
-    /** Asks for the transport state and the volume in parallel, each call with its own deadline. */
+    /**
+     * Asks for the transport state and the volume in parallel, each call with its own deadline. The probe's deadline
+     * is taken before the client's own, so a probe that gets no answer never looks to the client like it ran its
+     * full own deadline; it is the probe's budget that ran out, and that is the probe's to count: when nothing came
+     * back at all and a call timed out, the player is told a timeout once (the second in a row marks it offline).
+     */
     private Probed probeOne(PlayerId player) {
-        CompletableFuture<TransportState> state = CompletableFuture.supplyAsync(
-            () -> transport.transportInfo(player, deadline()) instanceof CallResult.Ok<TransportState> ok
-                ? ok.value() : null, executor);
-        CompletableFuture<Integer> volume = CompletableFuture.supplyAsync(
-            () -> transport.volume(player, deadline()) instanceof CallResult.Ok<Integer> ok ? ok.value() : null,
-            executor);
-        return new Probed(player, state.join(), volume.join());
+        CompletableFuture<CallResult<TransportState>> state = CompletableFuture.supplyAsync(
+            () -> transport.transportInfo(player, deadline()), executor);
+        CompletableFuture<CallResult<Integer>> volume = CompletableFuture.supplyAsync(
+            () -> transport.volume(player, deadline()), executor);
+        CallResult<TransportState> stateResult = state.join();
+        CallResult<Integer> volumeResult = volume.join();
+        boolean timedOut = budgetRanOut(stateResult) || budgetRanOut(volumeResult);
+        boolean answered = stateResult instanceof CallResult.Ok || volumeResult instanceof CallResult.Ok;
+        if (timedOut && !answered) {
+            health.timedOut(player);
+        }
+        return new Probed(player, stateResult instanceof CallResult.Ok<TransportState> ok ? ok.value() : null,
+            volumeResult instanceof CallResult.Ok<Integer> ok ? ok.value() : null);
+    }
+
+    /** A timeout the client took for the probe's deadline, which health did not count; its own deadline it did. */
+    private static boolean budgetRanOut(CallResult<?> result) {
+        return result instanceof CallResult.TimedOut<?> timedOut && !timedOut.ownDeadline();
     }
 
     private Instant deadline() {

@@ -188,6 +188,7 @@ class SubscriptionManagerRaceTest {
         Eventually.await("both grants", () -> h.manager.activeCount() == 2);
         h.manager.closeAndUnsubscribe();
         Eventually.await("the other SID to be unsubscribed", () -> h.unsubscribedSids().contains(SID_2));
+        assertThat(h.unsubscribedSids()).contains(SID_2);
     }
 
     @Test

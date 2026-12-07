@@ -30,4 +30,12 @@ final class TestTimings {
             Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ofSeconds(1), Duration.ofMinutes(5), 0.8,
             Duration.ofSeconds(2), 16, 32, 256 * 1024, Duration.ofMinutes(3));
     }
+
+    /** Production values except for a short probe deadline, and a call limit as short. */
+    static LinkTimings probing(Duration probeTimeout) {
+        return new LinkTimings(3, Duration.ofMillis(500), Duration.ofMillis(3500), Duration.ofSeconds(5),
+            Duration.ofSeconds(5), Duration.ofMinutes(5), probeTimeout, probeTimeout, Duration.ofSeconds(60),
+            Duration.ofMinutes(5), Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ofSeconds(1),
+            Duration.ofMinutes(5), 0.8, Duration.ofSeconds(2), 16, 32, 256 * 1024, Duration.ofMinutes(3));
+    }
 }

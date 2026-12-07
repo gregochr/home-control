@@ -72,11 +72,13 @@ class TopologyCacheTest {
     }
 
     @Test
-    void aPublishedTopologyWinsOverABootstrapAddress() {
-        cache.bootstrap(FakeIds.player(1), new InetSocketAddress(Ip.doc(7), 1400));
+    void aFreshBootstrapAddressWinsOverTheTopologysUntilTheNextPublicationClearsIt() {
         Topology topology = Topologies.of(cache.startRead(), 1);
         cache.offer(topology);
-        cache.bootstrap(FakeIds.player(1), new InetSocketAddress(Ip.doc(8), 1400));
+        InetSocketAddress moved = new InetSocketAddress(Ip.doc(8), 1400);
+        cache.bootstrap(FakeIds.player(1), moved);
+        assertThat(cache.addressOf(FakeIds.player(1))).contains(moved);
+        cache.offer(Topologies.of(cache.startRead(), 1));
         assertThat(cache.addressOf(FakeIds.player(1))).contains(topology.players().get(0).address());
     }
 }

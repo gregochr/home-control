@@ -71,7 +71,10 @@ class SmallLinkTypesTest {
 
     @Test
     void shutdownWaitReturnsWhenEverythingIsDone() {
-        ShutdownWait.await(java.util.List.of(CompletableFuture.completedFuture(null)), 1000);
+        try (LogCapture log = new LogCapture()) {
+            ShutdownWait.await(java.util.List.of(CompletableFuture.completedFuture(null)), 1000);
+            assertThat(log.messages()).isEmpty();
+        }
     }
 
     @Test

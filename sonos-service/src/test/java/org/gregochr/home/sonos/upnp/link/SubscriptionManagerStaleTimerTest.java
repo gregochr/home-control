@@ -154,6 +154,8 @@ class SubscriptionManagerStaleTimerTest {
         drop();
         gate.countDown();
         Eventually.await("the new SID to be unsubscribed", () -> h.unsubscribedSids().contains(SID_2));
+        assertThat(h.unsubscribedSids()).containsExactly(SID_2);
+        assertThat(h.manager.lookup(h.token(0))).isEmpty();
     }
 
     @Test
