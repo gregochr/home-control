@@ -1,0 +1,176 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.DeviceListener;
+import org.gregochr.home.sonos.device.DeviceStatus;
+import org.gregochr.home.sonos.device.DeviceStatusProvider;
+import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.HouseholdStatus;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.PlayerStatus;
+import org.gregochr.home.sonos.device.Reason;
+import org.gregochr.home.sonos.device.SonosTransport;
+import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.upnp.SonosCalls;
+
+/**
+ * The {@link SonosTransport} the service uses: the single calls of {@link SonosCalls}, each result fed to
+ * {@link PlayerHealth}, plus the cache, status and listeners. A command's {@link #readTopology} is always a new,
+ * direct request that publishes through the cache's monotonic {@code offer}; it never joins a coalesced read, and it
+ * never runs a listener's work. A call that finds a player's address no longer answering triggers a background
+ * topology read.
+ */
+public final class LinkedTransport implements SonosTransport, DeviceStatusProvider {
+
+    private final SonosCalls calls;
+    private final PlayerHealth health;
+    private final TopologyCache cache;
+    private final ListenerHub hub;
+    private final Consumer<LinkKey> refresh;
+    private final Runnable topologyTrigger;
+    private final Supplier<Optional<PlayerId>> anchor;
+    private final Supplier<HouseholdStatus> household;
+    private final Supplier<DeviceStatus> status;
+
+    LinkedTransport(SonosCalls calls, PlayerHealth health, TopologyCache cache, ListenerHub hub,
+                    Consumer<LinkKey> refresh, Runnable topologyTrigger, Supplier<Optional<PlayerId>> anchor,
+                    Supplier<HouseholdStatus> household, Supplier<DeviceStatus> status) {
+        this.calls = calls;
+        this.health = health;
+        this.cache = cache;
+        this.hub = hub;
+        this.refresh = refresh;
+        this.topologyTrigger = topologyTrigger;
+        this.anchor = anchor;
+        this.household = household;
+        this.status = status;
+    }
+
+    @Override
+    public Optional<Topology> topology() {
+        return cache.current();
+    }
+
+    @Override
+    public CallResult<Topology> readTopology(PlayerId from, Instant deadline) {
+        long seq = cache.startRead();
+        CallResult<Topology> result = tracked(from, calls.readTopology(from, deadline));
+        if (result instanceof CallResult.Ok<Topology> ok) {
+            Topology numbered = ok.value().withReadSeq(seq);
+            cache.offer(numbered);
+            return new CallResult.Ok<>(numbered);
+        }
+        return result;
+    }
+
+    @Override
+    public CallResult<TransportState> transportInfo(PlayerId player, Instant deadline) {
+        return tracked(player, calls.transportInfo(player, deadline));
+    }
+
+    @Override
+    public CallResult<Void> play(PlayerId coordinator, Instant deadline) {
+        return tracked(coordinator, calls.play(coordinator, deadline));
+    }
+
+    @Override
+    public CallResult<Void> pause(PlayerId coordinator, Instant deadline) {
+        return tracked(coordinator, calls.pause(coordinator, deadline));
+    }
+
+    @Override
+    public CallResult<Void> next(PlayerId coordinator, Instant deadline) {
+        return tracked(coordinator, calls.next(coordinator, deadline));
+    }
+
+    @Override
+    public CallResult<Void> previous(PlayerId coordinator, Instant deadline) {
+        return tracked(coordinator, calls.previous(coordinator, deadline));
+    }
+
+    @Override
+    public CallResult<Integer> volume(PlayerId player, Instant deadline) {
+        return tracked(player, calls.volume(player, deadline));
+    }
+
+    @Override
+    public CallResult<Void> setVolume(PlayerId player, int volume, Instant deadline) {
+        return tracked(player, calls.setVolume(player, volume, deadline));
+    }
+
+    @Override
+    public CallResult<List<Favourite>> favourites(PlayerId from, Instant deadline) {
+        return tracked(from, calls.favourites(from, deadline));
+    }
+
+    @Override
+    public CallResult<List<Favourite>> favourites(Instant deadline) {
+        return anchor.get().map(player -> favourites(player, deadline))
+            .orElseGet(() -> new CallResult.Unreachable<>(Reason.NO_ROUTE, Step.BROWSE));
+    }
+
+    /**
+     * Reads what a player is loaded with.
+     *
+     * @param player the player
+     * @param deadline when the call must be over
+     * @return a partial report
+     */
+    CallResult<PlayerReport> mediaInfo(PlayerId player, Instant deadline) {
+        return tracked(player, calls.mediaInfo(player, deadline));
+    }
+
+    CallResult<PlayerReport> positionInfo(PlayerId player, Instant deadline) {
+        return tracked(player, calls.positionInfo(player, deadline));
+    }
+
+    CallResult<Boolean> mute(PlayerId player, Instant deadline) {
+        return tracked(player, calls.mute(player, deadline));
+    }
+
+    CallResult<Boolean> outputFixed(PlayerId player, Instant deadline) {
+        return tracked(player, calls.outputFixed(player, deadline));
+    }
+
+    @Override
+    public void refresh(PlayerId player, EventService service) {
+        refresh.accept(new LinkKey(player, service));
+    }
+
+    @Override
+    public PlayerStatus status(PlayerId player) {
+        return health.status(player);
+    }
+
+    @Override
+    public HouseholdStatus household() {
+        return household.get();
+    }
+
+    @Override
+    public DeviceStatus status() {
+        return status.get();
+    }
+
+    @Override
+    public void addListener(DeviceListener listener) {
+        hub.add(listener);
+    }
+
+    private <T> CallResult<T> tracked(PlayerId player, CallResult<T> result) {
+        health.record(player, result);
+        if (result instanceof CallResult.Unreachable<T> unreachable && unreachable.step() != Step.READ_TOPOLOGY) {
+            topologyTrigger.run();
+        }
+        return result;
+    }
+}

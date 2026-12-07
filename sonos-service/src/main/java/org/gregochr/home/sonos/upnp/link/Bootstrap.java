@@ -1,0 +1,109 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import java.net.InetSocketAddress;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.gregochr.home.platform.core.time.Scheduler;
+import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.HouseholdIds;
+import org.gregochr.home.sonos.device.Player;
+import org.gregochr.home.sonos.device.Topology;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Finds the household and its first topology, and again whenever no player of it is reachable (STEP-4,
+ * "Discovery"): SSDP, then seeds, then the last known addresses, with a wait that starts at {@code rediscoveryMin},
+ * doubles to {@code rediscoveryMax} and resets on success. Once a household is chosen it is fixed for the life of
+ * the process; another that appears later is logged once and ignored. One attempt runs at a time.
+ */
+final class Bootstrap {
+
+    private static final Logger LOG = LoggerFactory.getLogger(Bootstrap.class);
+
+    private final HouseholdFinder finder;
+    private final HouseholdState state;
+    private final String pin;
+    private final TopologyCache cache;
+    private final LinkedTransport transport;
+    private final Scheduler scheduler;
+    private final Executor executor;
+    private final Clock clock;
+    private final LinkTimings timings;
+    private final Runnable changed;
+    private final AtomicBoolean active = new AtomicBoolean();
+    private Duration backoff;
+
+    Bootstrap(HouseholdFinder finder, HouseholdState state, String pin, TopologyCache cache,
+              LinkedTransport transport, Scheduler scheduler, Executor executor, Clock clock, LinkTimings timings,
+              Runnable changed) {
+        this.finder = finder;
+        this.state = state;
+        this.pin = pin;
+        this.cache = cache;
+        this.transport = transport;
+        this.scheduler = scheduler;
+        this.executor = executor;
+        this.clock = clock;
+        this.timings = timings;
+        this.changed = changed;
+        this.backoff = timings.rediscoveryMin();
+    }
+
+    /** Starts looking, unless an attempt is already under way. */
+    void kick() {
+        if (active.compareAndSet(false, true)) {
+            executor.execute(this::attempt);
+        }
+    }
+
+    private void attempt() {
+        boolean found = false;
+        try {
+            found = search();
+        } finally {
+            if (found) {
+                backoff = timings.rediscoveryMin();
+                active.set(false);
+            } else {
+                Duration wait = backoff;
+                backoff = wait.multipliedBy(2).compareTo(timings.rediscoveryMax()) > 0 ? timings.rediscoveryMax()
+                    : wait.multipliedBy(2);
+                scheduler.schedule(() -> executor.execute(this::attempt), wait);
+            }
+        }
+        changed.run();
+    }
+
+    private boolean search() {
+        List<InetSocketAddress> known = cache.current().map(Topology::players)
+            .map(players -> players.stream().map(Player::address).toList()).orElse(List.of());
+        HouseholdFinder.Result result = finder.find(known);
+        if (result.confirmed().isEmpty()) {
+            state.none();
+            return false;
+        }
+        state.confirm(Set.copyOf(result.confirmed().stream().map(SsdpReplies.Found::household).toList()));
+        HouseholdSelection.Selection selection = HouseholdSelection.select(pin, state.confirmed(), state.chosen());
+        state.apply(selection, result.method());
+        selection.ignored().stream().filter(state::firstIgnored).forEach(id -> LOG.warn(
+            "Another household was found and is ignored; the one followed is fixed until a restart id={}",
+            HouseholdIds.hashed(id)));
+        if (selection.chosen() == null) {
+            LOG.warn("No household could be chosen choice={}", selection.choice());
+            return false;
+        }
+        return result.confirmed().stream().filter(found -> found.household().equals(selection.chosen()))
+            .anyMatch(this::readFrom);
+    }
+
+    private boolean readFrom(SsdpReplies.Found found) {
+        cache.bootstrap(found.id(), found.address());
+        return transport.readTopology(found.id(), clock.instant().plus(timings.confirmTimeout()))
+            instanceof CallResult.Ok<Topology>;
+    }
+}

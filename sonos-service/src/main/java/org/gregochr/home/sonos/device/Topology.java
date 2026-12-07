@@ -10,9 +10,34 @@ import java.util.Optional;
  * @param groups the groups, each with the rooms it holds
  * @param nonRooms invisible, satellite and bridge players
  * @param vanished the players the household lists as vanished, with their reasons
+ * @param readSeq which read of the household this is: the link numbers each read when its request starts, and a
+ *     cache publishes only a read newer than the one it holds (0 for a topology no read numbered)
  */
 public record Topology(List<Player> players, List<Group> groups, List<NonRoom> nonRooms,
-                       List<VanishedDevice> vanished) {
+                       List<VanishedDevice> vanished, long readSeq) {
+
+    /**
+     * Creates a topology no read has numbered.
+     *
+     * @param players the visible players
+     * @param groups the groups
+     * @param nonRooms invisible, satellite and bridge players
+     * @param vanished the vanished players
+     */
+    public Topology(List<Player> players, List<Group> groups, List<NonRoom> nonRooms,
+                    List<VanishedDevice> vanished) {
+        this(players, groups, nonRooms, vanished, 0L);
+    }
+
+    /**
+     * The same household, as read number {@code seq}.
+     *
+     * @param seq the read's number
+     * @return a copy that carries it
+     */
+    public Topology withReadSeq(long seq) {
+        return new Topology(players, groups, nonRooms, vanished, seq);
+    }
 
     /**
      * Copies the lists.
