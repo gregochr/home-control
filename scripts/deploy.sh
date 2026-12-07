@@ -208,8 +208,9 @@ fi
 
 log "deploying $version"
 write_override "$new_images"
-compose up -d
-if wait_healthy "$modules"; then
+if ! compose up -d; then
+    log "docker compose up -d failed"
+elif wait_healthy "$modules"; then
     images_json=$(printf '%s' "$new_images" | jq -R -s 'split("\n") | map(select(length > 0) | split("=") | {(.[0]): .[1]}) | add')
     tmp="$release_file.tmp.$$"
     jq -n --arg v "$version" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson images "$images_json" \
@@ -226,12 +227,11 @@ log "$version FAILED"
 if [ -n "$previous_images" ]; then
     log "rolling back to ${previous_version:-the previous release} from $release_file"
     write_override "$previous_images"
-    compose up -d
-    if wait_healthy "$modules"; then
-        fail "$version failed its health checks; rolled back to ${previous_version:-the previous release}, which is healthy"
+    if compose up -d && wait_healthy "$modules"; then
+        fail "$version failed to start healthy; rolled back to ${previous_version:-the previous release}, which is healthy"
     fi
     fail "$version failed and the rollback to ${previous_version:-the previous release} is not healthy either: fix this by hand"
 fi
 log "no previous release in $release_file: stopping the new containers"
 compose stop || true
-fail "$version failed its health checks and there was nothing to roll back to; the containers are stopped"
+fail "$version failed to start healthy and there was nothing to roll back to; the containers are stopped"

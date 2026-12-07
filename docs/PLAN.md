@@ -955,16 +955,23 @@ fixed stop scene.
 - **Compose hardening:** per service `mem_limit: 384m`, `pids_limit: 256`, `cpus: 1`, `read_only: true` with a
   tmpfs `/tmp`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, and `stop_grace_period: 20s`. The
   JVM's `MaxRAMPercentage` then applies to the container limit, not to host RAM shared with goldenhour and Postgres.
-  `depends_on` for deck-adapter uses `condition: service_healthy`. Image references are `${SONOS_IMAGE:?}` style
-  digests, with no `latest` fallback.
+  `depends_on` for deck-adapter uses `condition: service_healthy`. Image references are digests, never tags, from
+  the compose override `compose.images.yaml` that `deploy.sh` writes next to `compose.yaml`
+  (`docker compose -f compose.yaml -f compose.images.yaml up -d`). `compose.yaml` itself names a fallback tag that
+  does not exist (`…:set-by-deploy-sh`), so `docker compose config` stays valid without the override and a start
+  without it fails to pull; there is no `latest` and no `.env`. Only services that exist have an entry.
+- **Host layout** (`/opt/home-control`): `compose.yaml` and `deploy.sh` (copied from the tag being deployed),
+  `config.yaml`, `compose.images.yaml` and `release.json` (both written by `deploy.sh`), `secrets/hue.app-key`
+  (0400, uid 10001), `secrets/gh-token` (0400, the deploy user), and `deploy.lock` while a deploy runs.
 - **Deploy** (owner, 2026-12-05): **no self-hosted runner is registered to this repo.** It is public, and a fork PR
   can bring its own workflow targeting any runner the repo has, which here would mean Docker (root) on a box shared
   with production services. v1 deploys with `scripts/deploy.sh vX.Y.Z`, run by the owner over Tailscale SSH:
   - it looks up the tag's image digests, runs `gh attestation verify oci://…@sha256:… --repo
     gregochr/home-control` for each, and writes the digests (never tags) into a compose override;
   - it keeps release state in `/opt/home-control/release.json` (current and previous digests), never in `.env`;
-  - it records each container's RestartCount, runs `docker compose up -d`, then polls for up to 180 s and fails on
-    `unhealthy`, `exited`, `restarting` or a higher RestartCount;
+  - it runs `docker compose up -d`, records each container's RestartCount, then polls for up to 180 s and fails on
+    `unhealthy`, `exited`, `restarting` or a higher RestartCount (the count is taken after `up`, because a recreated
+    container starts again at 0); a failing `up -d` is a failed deploy too;
   - on failure it redeploys the previous digests from `release.json`; with no previous release it stops the new
     containers and fails loudly;
   - it holds a lock file, so two deploys can't overlap.
@@ -1019,7 +1026,7 @@ fixed stop scene.
      `create_host_path: false`, `SPRING_CONFIG_IMPORT` non-optional, the Hue key as a compose secret for hue-service
      only (no shared `env_file`), the 9 hardening, `stop_grace_period: 20s`, deck-adapter on 127.0.0.1.
    - **`config.example.yaml`** rewritten to the 4 schema (`home:` section, `seed-ips`, `ssdp-port`, `max-volume`,
-     `tls.pin-sha256` only, `zones`, `scenes.*.group`); `.env.example` removed or reduced to image digests;
+     `tls.pin-sha256` only, `zones`, `scenes.*.group`); `.env.example` removed (images come from the compose override, §9);
      `.dockerignore` and `.gitignore` cover `secrets/`.
    - **Docs:** `docs/DEVELOPMENT.md` (the build ladder no longer says `clean verify` runs PIT; a `-Ppit` row in the
      gates table; NVD as an Actions secret only); `AGENTS.md` rule 4 also requires updating the committed

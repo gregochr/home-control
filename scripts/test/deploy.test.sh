@@ -48,7 +48,13 @@ case "$1" in
     compose)
         case "$*" in
             *" ps -q "*) echo "cid-${*##* }" ;;
-            *" up -d"*) cp "$HC_ROOT/compose.images.yaml" "$STUB_LOG.override.$(wc -l < "$STUB_LOG" | tr -d ' ')" ;;
+            *" up -d"*)
+                # STUB_UP_FAIL_ON: `up -d` fails while the override contains this text.
+                if [ -n "${STUB_UP_FAIL_ON:-}" ] && grep -q "$STUB_UP_FAIL_ON" "$HC_ROOT/compose.images.yaml"; then
+                    echo "pull access denied" >&2
+                    exit 1
+                fi
+                ;;
             *) ;;
         esac
         ;;
@@ -90,7 +96,7 @@ new_case() {
     export STUB_DIGEST_HEX="$NEW_HEX"
     export HC_POLL_INTERVAL=0.1
     export HC_HEALTH_TIMEOUT=1
-    unset STUB_GH_FAIL STUB_CURL_FAIL STUB_BAD_HEX STUB_BAD_STATE STUB_BAD_AFTER_FIRST
+    unset STUB_GH_FAIL STUB_CURL_FAIL STUB_BAD_HEX STUB_BAD_STATE STUB_BAD_AFTER_FIRST STUB_UP_FAIL_ON
 }
 
 # run_deploy ARGS...: OUT is stdout and stderr together, RC the exit code.
@@ -202,6 +208,38 @@ assert_contains "it says there is nothing to roll back to" "$OUT" "nothing to ro
 assert_file_has "it stops the containers" "$STUB_LOG" "compose --project-directory"
 assert_file_has "the stop is a compose stop" "$STUB_LOG" " stop"
 assert_file_missing "no release.json is written" "$HC_ROOT/release.json"
+
+# --- compose up fails ---------------------------------------------------------
+
+echo "compose up fails, with a previous release"
+new_case
+release_with_current v0.9.0 "$OLD_HEX"
+export STUB_UP_FAIL_ON="sha256:$NEW_HEX"
+run_deploy v1.0.0
+assert_eq "a failed up exits non-zero" "1" "$RC"
+assert_contains "it reports the failed up" "$OUT" "docker compose up -d failed"
+assert_contains "it rolls back" "$OUT" "rolling back to v0.9.0"
+assert_contains "the rollback is healthy" "$OUT" "rolled back to v0.9.0, which is healthy"
+assert_file_has "the override is restored to the previous digest" "$HC_ROOT/compose.images.yaml" "sha256:$OLD_HEX"
+assert_file_lacks "the new digest is gone from the override" "$HC_ROOT/compose.images.yaml" "sha256:$NEW_HEX"
+assert_eq "release.json still names the old release" "v0.9.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
+
+echo "compose up fails, with no previous release"
+new_case
+export STUB_UP_FAIL_ON="sha256:$NEW_HEX"
+run_deploy v1.0.0
+assert_eq "a failed first up exits non-zero" "1" "$RC"
+assert_contains "it says there was nothing to roll back to" "$OUT" "nothing to roll back to"
+assert_file_has "it stops the containers" "$STUB_LOG" " stop"
+assert_file_missing "no release.json is written" "$HC_ROOT/release.json"
+
+echo "compose up fails during the rollback too"
+new_case
+release_with_current v0.9.0 "$OLD_HEX"
+export STUB_UP_FAIL_ON="sha256:"
+run_deploy v1.0.0
+assert_eq "both ups failing exits non-zero" "1" "$RC"
+assert_contains "it says to fix it by hand" "$OUT" "fix this by hand"
 
 # --- lock -------------------------------------------------------------------
 
