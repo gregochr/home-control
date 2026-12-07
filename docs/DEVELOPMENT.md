@@ -8,7 +8,7 @@
 | `./mvnw validate` | Checkstyle (style and size/complexity) | seconds |
 | `./mvnw test` | Unit and ArchUnit tests | fast |
 | `./mvnw clean verify` | Everything CI's Maven step runs: Checkstyle, tests, ArchUnit, JaCoCo per class, SpotBugs + FindSecBugs. It does not run PIT | about a minute today |
-| `./mvnw -Ppit test-compile pitest:mutationCoverage` | PIT mutation testing, as CI's "Mutation testing (PIT)" job runs it (`-Ppit verify` runs it after every other gate too) | slower; grows with the code |
+| `./mvnw -Ppit test-compile pitest:mutationCoverage` | PIT mutation testing, the whole reactor in one run; CI runs it as parallel shards (below), and `-Ppit verify` runs it after every other gate too | slower; grows with the code |
 | `./mvnw -pl <module> -am verify` | The same for one module and what it depends on | |
 | `./mvnw org.owasp:dependency-check-maven:aggregate` | OWASP Dependency-Check (set `NVD_API_KEY` first) | slow the first time |
 | `bash scripts/test/run-all.sh` | Shell script tests | seconds |
@@ -25,7 +25,7 @@ Gate on Maven's exit code, never on grepping its output. Reports land in each mo
 | ArchUnit | per module: layering, no service-to-service dependency, no standard streams, no field injection | each module's `*ArchitectureTest` |
 | JaCoCo | every class 95% lines, 90% branches | root `pom.xml` properties |
 | Changed-lines coverage | 90% of changed `src/main` lines (PRs only) | `.github/workflows/ci.yml` |
-| PIT (`-Ppit`) | `STRONGER` mutators, 85% mutation score, 4 threads, no separate coverage threshold (JaCoCo owns that); excludes `*Application`, `config`, `api` and `org.gregochr.home.platform.web` classes, tests tagged `spring`, `pact` and `real-device`, and ArchUnit tests | `pit` profile in the root `pom.xml`; own parallel CI job |
+| PIT (`-Ppit`) | `STRONGER` mutators, 85% mutation score, 4 threads, no separate coverage threshold (JaCoCo owns that); excludes `*Application`, `config`, `api` and `org.gregochr.home.platform.web` classes, tests tagged `spring`, `pact` and `real-device`, and ArchUnit tests | `pit` profile in the root `pom.xml`; parallel CI shards, gathered by the required `Mutation testing (PIT)` job |
 | SpotBugs | effort Max, threshold High, FindSecBugs; every exclusion needs a written reason | `build-config/spotbugs-exclude.xml` |
 | SonarCloud | "Sonar way" quality gate on new code; the job waits for the result | `.github/workflows/ci.yml` |
 | Dependency-Check | fails at CVSS 7 | root `pom.xml`, `security-scan.yml` |
@@ -33,18 +33,30 @@ Gate on Maven's exit code, never on grepping its output. Reports land in each mo
 | Lint | actionlint, hadolint, yamllint (strict), ShellCheck | `ci.yml` "Lint" job |
 
 **Never lower a threshold, or add an exclusion or suppression, to make a build pass without the owner's say-so.**
-Fix the code or the test instead. If a gate is genuinely wrong for a case, raise it in the PR.
 
-### Checking the diff-cover mapping locally
+### PIT shards
 
-diff-cover passes silently when it cannot map JaCoCo's paths to the diff. After `./mvnw verify` on a branch:
+One job cannot hold the whole PIT run, so CI runs it as parallel shards (`PIT — <shard>`), each with the same
+`pit` profile (mutators, 85% threshold, exclusions, threads) and its own threshold check. A final job named exactly
+`Mutation testing (PIT)` (the required check) fails unless every shard succeeded, or the change was docs-only.
+Today there is one shard per module: `platform-core`, `platform-spring-boot-starter` and `hue-service`. Each runs
+`./mvnw -B -ntp install -DskipTests -pl <module> -am` (upstream modules built, no PIT), then
+`./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage -pl <module>`.
 
-```bash
-pip install diff-cover==12.0.0
-diff-cover */target/site/jacoco/jacoco.xml --src-roots */src/main/java --compare-branch=origin/main
-```
+`pit.targetClasses` and `pit.excludedClasses.extra` (comma-separated globs) are root-pom properties; their defaults
+mutate everything and exclude nothing extra, so a plain `./mvnw -Ppit ...` is unchanged. A new module needs a new
+matrix entry in `ci.yml`.
 
-It must print real percentages for the changed files, not "No lines with coverage information".
+**The hue-service split comes with step 3b**, when packages other than `bridge` exist (`bridge` alone is about 21
+minutes, the rest about 34). Replace the one `hue-service` matrix entry with two, same `module: hue-service`:
+
+| Shard | `extra` (appended to the PIT command above) |
+|---|---|
+| hue-service bridge | `-Dpit.targetClasses=org.gregochr.home.hue.bridge.*` |
+| hue-service rest | `-Dpit.excludedClasses.extra=org.gregochr.home.hue.bridge.*` |
+
+Excluding `bridge` (rather than listing the other packages) means a later package lands in "rest" by itself. Do not
+split before 3b: with no class outside `bridge`, "rest" selects nothing and PIT fails with "No mutations found".
 
 ## How a change is made
 
