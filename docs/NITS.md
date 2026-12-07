@@ -30,6 +30,21 @@ before the PR that raised them merges.
 - [ ] `HueIds` is kept as a thin wrapper over `DeviceIds.of("hue:", …)` (4.0, #37). Decide whether to inline it at
   its call sites.
 
+### Step 4 (sonos-service)
+
+- [ ] `KeyResolver` and `CatalogueDiff` (sonos `room`) near-duplicate hue's key and diff logic. Promote the shared
+  part to `platform-core` once a third service needs it. (4c)
+- [ ] `HouseholdLocks` carries test-only queue hooks (`hasQueuedThread`, `getQueueLength`) so lock tests wait without
+  sleeping. Consider a narrower test seam. (4c)
+
+### Step 4 (4c review round 1)
+
+- [ ] `SonosSettings` line 154: a null per-room cap gives an NPE that does not name the key.
+- [ ] `SonosApiErrorsTest` (no-body and not-JSON 400 tests): they check only the status, not the problem+json type.
+- [ ] `RoomStates.refresh`: the catalogue is published before the new room's `RoomState`, so there is a
+  microsecond 503 window.
+- [ ] Shutdown step 1 (the link stops scheduling) before step 2 (the queues drain) is untested.
+
 ### Step 3d (operations)
 
 - [ ] `image.yml`: the skipped `publish` and `build` jobs show their names unexpanded (`Publish — ${{ matrix.module

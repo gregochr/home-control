@@ -83,6 +83,20 @@ class MulticastSsdpChannelTest {
         MulticastSsdpChannel channel = new MulticastSsdpChannel(loopback, 0, group, clock);
         try {
             assertThat(channel.localPort()).isPositive();
+            assertThat(channel.outgoingInterface()).isEqualTo(loopback);
+            assertThat(channel.timeToLive()).isZero();
+        } finally {
+            channel.close();
+        }
+    }
+
+    @Test
+    void anInterfaceThatIsNotLoopbackKeepsTheNormalTimeToLive() throws IOException {
+        InetSocketAddress target = new InetSocketAddress(loopback, 9);
+        MulticastSsdpChannel channel = new MulticastSsdpChannel(new InetSocketAddress(0).getAddress(), 0, target,
+            clock);
+        try {
+            assertThat(channel.timeToLive()).isEqualTo(2);
         } finally {
             channel.close();
         }

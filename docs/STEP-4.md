@@ -217,7 +217,8 @@ public interface SonosTransport {
 - **`Refusal`** is the neutral meaning of a fault, so the command layer never sees UPnP codes:
   `NOT_AVAILABLE_NOW` (701, 711, 712, 715), `UNPLAYABLE` (714, 716, 737–739), `NOT_COORDINATOR_OR_UNPLAYABLE`
   (800, resolved by the command layer, below), `FIXED_VOLUME` (whatever the speaker returns for `SetVolume` on
-  fixed output, provisionally none: it is pre-checked from state), `INVALID_ARGS` (402), `OTHER` (anything else,
+  fixed output: none is known, so a fault is indistinguishable from any other and the row is pre-check only,
+  from the room's reported `fixedVolume`, for set, up and down), `INVALID_ARGS` (402), `OTHER` (anything else,
   with the code).
 - **`PlayerId`** wraps the RINCON UUID. It never leaves the service: `toString()` is `"PlayerId[redacted]"`, and
   the `room` package turns it into a hashed id for output.
@@ -747,12 +748,44 @@ On `ManualClock`/`ManualScheduler` with fakes, except where a socket is the poin
 
 ## 4c: the service
 
+### Decided in the build (4c)
+
+- **Household id** keeps 4b's `sonos-household:` prefix (the text above said `sonos:hh:`).
+- **Model** is read by `DeviceCalls.model()` (the device description) and cached in the catalogue by `ModelReader`.
+- **`HouseholdStatus.chosen`** was added. A household's `players` is known only for the chosen household, and
+  `household` is listed unresolved for `PIN_UNMATCHED` and `AMBIGUOUS`.
+- **"Household API disabled"** at enqueue means every known player is api-disabled; the `household/home`
+  `apiDisabled` flag means any player is.
+- **Favourites**: `playable` is `Favourite.playable()`; `streamTitle` is always null in 4c.
+- **Refusals**: the `Step` enum has no set-uri yet, so 800 and every non-load refusal map to `not-available`.
+- **`StateLock`** is an interface in `room`, implemented by `HouseholdLocks.stateLock()`, so `room` does not depend
+  on `command`. The link thread marker is `device.LinkThreads`.
+- **The relative 5 s lock budget** is measured from the start of execution. Lock waits park on real time, so the
+  "relative command parked for V" scenario uses a 20 ms command deadline.
+- **The lock API is callback-shaped** (SonarCloud S2222: a lock handed out and released elsewhere cannot be seen to be
+  released on every path). There is no `Hold`: `HouseholdLocks` takes a lock, runs a `Body<R>` and releases it in a
+  `finally`, in one method (`locked`), with the same rules, per-thread record and checks as before:
+  `underTopologyRead(deadline, body)`, `underTopologyWrite(deadline, body)`, `underCoordinator(player, deadline, body)`
+  and `underVolume(player, deadline, body)`. A `Body<R>` returns `R` and may throw `LockWaitException` and
+  `InterruptedException`; holding two locks is nesting the calls, in the lock order
+  (`underTopologyRead(d, () -> underVolume(p, d, body))`). The one exception, the downgrade, is one call:
+  `writeThenRead(deadline, writePart, readPart)`. `writePart` runs under T write and **returns the coordinator**;
+  that C is taken under the write (`tryLock(0)`), then T is downgraded (read acquired before write is released,
+  so no writer gets in), then `readPart` runs under T read and C, and everything is released when the call ends.
+  **4d** builds its play-with-members and `group` commands on `writeThenRead` (the write part does the regroup and
+  re-read, applies the topology, and returns R's coordinator) and on `underTopologyWrite` for a plain write; a
+  command that takes a C after a refusal re-read uses `underCoordinator` with `Run.commandDeadline()`. A command
+  that waits for older commands (`OlderCommands`) does it before any of these, holding nothing.
+- **Production network beans** (`linkSettings`, `speakerEndpointPolicy`, `ssdpChannel`) are `@Profile("!test")`,
+  so tests supply their own. `startAssembler` injects `SonosTransport`, so tests can substitute `FakeSonos`.
+
 ### Packaging and the image
 
 - `spring-boot-maven-plugin`, `SonosServiceApplication`, and the `ServiceDescriptor` bean (`sonos`).
 - `image.yml`'s build-only matrix gains `sonos-service` with `port: "8781"`. The Dockerfile's pom-only prefetch
-  already compiles the pom tree, so nothing else changes there. `compose.yaml` already has the `sonos-service`
-  entry with `network_mode: host`, which SSDP and NOTIFY need.
+  already compiles the pom tree, so nothing else changes there. `compose.yaml` and `scripts/deploy.sh` gain
+  `sonos-service` in 4e, together (a compose entry with no deploy support would break hue's deploy and rollback),
+  and so does the publish matrix.
 
 ### Keys, ids and pins (PLAN §3.1, §11 Q3)
 
@@ -950,7 +983,21 @@ as below. Check 12 records which codes each action really returns.
 **Group volume supersedes members' queued volume.** `group-volume` (and 5.4a's volume step) writes other rooms'
 volume, so a `set-volume` already queued on a member would land later and win with older intent. Before taking V,
 the command calls `supersedeQueued(member, volume, thisCommandId)` for each member, as hue's all-off does for its
-rooms (a deliberate decision in `AGENTS.md`).
+rooms (a deliberate decision in `AGENTS.md`). `supersedeQueued` also names the member's **running** `set-volume`
+(`runningBefore`), which a worker took from its queue but which may not yet hold V; it could take V after the group's
+writes and overwrite a member with older intent. So the command waits for each such command to be final (a bounded
+wait of 10 s in total, never past the command's lock deadline, then a warning and on it goes, as all-off does) before
+it takes V. **That wait holds no lock.** The older command needs T for reading, and T is fair: with a writer queued,
+it would wait behind the writer, while a read hold kept by the waiting group would keep the writer waiting for us
+(a stall of the full 10 s, and the older write landing after ours anyway). So the order is: resolve the group from the
+topology cache with no lock (a missing room or a group with no coordinator ends the command here), sweep and wait,
+then take T for reading and re-validate. If the room's coordinator or members changed while it waited (someone
+regrouped in the Sonos app), nothing is written and the command fails 409 `conflict` with `reason: group-changed`,
+which the caller may retry; a room that left the topology is `unknown-resource`. T, C and V order only our own
+writers, so the command does not chase a group someone else changes. The members written are the topology's: a visible member with no catalogue key is written too, under the
+global cap, and logged by its hashed id. A group whose coordinator's address was rejected ends the command before
+anything is swept, as 503 `device-offline` with `reason: no-coordinator` (nothing can be sent to the group); every 4c
+runner answers it that way. Same row as "no topology yet".
 
 ### Command specs (PLAN §3.3, §5.1)
 
@@ -991,7 +1038,8 @@ clamped value) is fixed at enqueue.
 - **Set volume**: if the room's reported `fixedVolume` is true, `conflict` with `reason: fixed-volume` and no call.
   Else T read → V(coordinator) → `SetVolume(min(value, cap))` on the room's own player. A clamp is logged at INFO
   (room key, requested, cap). `Succeeded(applied = {"volume": clamped})`.
-- **Volume up and down use `GetVolume` then `SetVolume`, not `SetRelativeVolume`** (interpretation 3), under V:
+- **Volume up and down**, like set, first answer `conflict` (`fixed-volume`) for a room whose reported
+  `fixedVolume` is true. They use `GetVolume` then `SetVolume`, not `SetRelativeVolume`** (interpretation 3), under V:
   `new = clamp(current ± steps × volume-step, 0, cap)`. A relative call can't be capped without first going above
   the cap, and a speaker already above its cap (set from the Sonos app) must not be raised. If `new` equals
   `current`, or `up` finds `current ≥ cap`, nothing is sent and the outcome is `Succeeded(noop)`. `up` never lowers a
@@ -1317,8 +1365,8 @@ Until then:
 Not before the owner is back (Thursday 2026-12-10, evening). Everything that needs `sudo` is the owner's; Claude
 runs read-only checks over Tailscale SSH. 4e follows hue's 3d (publish job, `deploy.sh`), which must have merged.
 
-- **Publish and deploy**: the publish job and `scripts/deploy.sh` gain `sonos-service`; compose already has its
-  entry (`network_mode: host`, no secret).
+- **Publish and deploy**: the publish job, `compose.yaml` (`network_mode: host`, no secret) and
+  `scripts/deploy.sh` (`HC_MODULES`, `port_for`) gain `sonos-service`, all in the same change.
 - **`docs/SETUP.md`** additions:
   - ufw: 8781/tcp from the LAN and `tailscale0`; **3400/tcp from the speaker subnet only**; **1905/udp from the
     LAN** (destination port only: SSDP replies come from random source ports, spike C1);

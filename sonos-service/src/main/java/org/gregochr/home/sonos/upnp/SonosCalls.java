@@ -234,6 +234,13 @@ public final class SonosCalls implements DeviceCalls {
         return result;
     }
 
+    @Override
+    public CallResult<String> model(PlayerId player, Instant deadline) {
+        return locator.addressOf(player)
+            .map(target -> deviceDescription(target, deadline).map(DeviceDescription::modelName))
+            .orElseGet(() -> new CallResult.Unreachable<>(Reason.NO_ROUTE, Step.DEVICE_DESCRIPTION));
+    }
+
     private <T> CallResult<T> call(PlayerId player, Action action, List<SoapArg> args, Instant deadline,
                                    Reading<T> reading) {
         Optional<InetSocketAddress> address = locator.addressOf(player);

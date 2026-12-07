@@ -21,6 +21,8 @@ public final class MulticastSsdpChannel implements SsdpChannel {
 
     private static final int BUFFER = 2048;
     private static final int TTL = 2;
+    /** A search from a loopback interface can only be for this host, so it is given no hops at all. */
+    private static final int LOCAL_TTL = 0;
     private static final long MAX_WAIT_MILLIS = 10_000;
 
     private final MulticastSocket socket;
@@ -44,7 +46,7 @@ public final class MulticastSsdpChannel implements SsdpChannel {
         try {
             socket.setReuseAddress(true);
             socket.bind(new InetSocketAddress(bindAddress, port));
-            socket.setTimeToLive(TTL);
+            socket.setTimeToLive(bindAddress.isLoopbackAddress() ? LOCAL_TTL : TTL);
             if (target.getAddress().isMulticastAddress()) {
                 socket.setInterface(bindAddress);
             }
@@ -61,6 +63,26 @@ public final class MulticastSsdpChannel implements SsdpChannel {
      */
     public int localPort() {
         return socket.getLocalPort();
+    }
+
+    /**
+     * The multicast time to live of the searches: 0 on a loopback interface, so they stay on this host.
+     *
+     * @return the time to live
+     * @throws IOException if the socket is closed
+     */
+    public int timeToLive() throws IOException {
+        return socket.getTimeToLive();
+    }
+
+    /**
+     * The address of the interface searches to a multicast group leave by.
+     *
+     * @return the interface address
+     * @throws IOException if the socket is closed
+     */
+    public InetAddress outgoingInterface() throws IOException {
+        return socket.getInterface();
     }
 
     @Override

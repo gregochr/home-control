@@ -1,0 +1,164 @@
+package org.gregochr.home.sonos.room;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+import org.gregochr.home.platform.core.time.ScheduledHandle;
+import org.gregochr.home.platform.core.time.Scheduler;
+import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.DeviceListener;
+import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.Topology;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Keeps the favourites list fresh for the catalogue (docs/PLAN.md section 5.5). It reads the list on the first
+ * topology, when a ContentDirectory event says it changed, on a slow poll, and when something asks (an alias that
+ * was not found). Reads are coalesced: at most one is in flight and at most one is waiting, however many requests
+ * arrive. The cache only serves the catalogue and the enqueue check; a play never trusts it.
+ */
+public final class FavouritesCache implements DeviceListener {
+
+    private static final Logger LOG = LoggerFactory.getLogger(FavouritesCache.class);
+
+    private final Executor executor;
+    private final Function<Instant, CallResult<List<Favourite>>> source;
+    private final Clock clock;
+    private final Duration timeout;
+    private final Consumer<List<Favourite>> sink;
+    private final AtomicReference<ScheduledHandle> poll = new AtomicReference<>();
+    private boolean running;
+    private boolean pending;
+    private boolean topologySeen;
+
+    /**
+     * Creates the cache.
+     *
+     * @param executor runs the reads, off the caller's thread
+     * @param source reads the list from the speakers, by deadline
+     * @param clock the clock the deadlines are read from
+     * @param timeout how long one read may take
+     * @param sink takes each list that was read
+     */
+    public FavouritesCache(Executor executor, Function<Instant, CallResult<List<Favourite>>> source, Clock clock,
+                           Duration timeout, Consumer<List<Favourite>> sink) {
+        this.executor = executor;
+        this.source = source;
+        this.clock = clock;
+        this.timeout = timeout;
+        this.sink = sink;
+    }
+
+    /**
+     * Starts the slow poll.
+     *
+     * @param scheduler runs the poll
+     * @param period how often
+     */
+    public void start(Scheduler scheduler, Duration period) {
+        poll.set(scheduler.scheduleAtFixedRate(this::request, period, period));
+    }
+
+    /** Stops the poll. A read already under way finishes. */
+    public void stop() {
+        ScheduledHandle handle = poll.getAndSet(null);
+        if (handle != null) {
+            handle.cancel();
+        }
+    }
+
+    /** Asks for a read: it starts at once, or follows the one in flight. */
+    public void request() {
+        synchronized (this) {
+            if (running) {
+                pending = true;
+                return;
+            }
+            running = true;
+        }
+        try {
+            executor.execute(this::drain);
+        } catch (RejectedExecutionException e) {
+            synchronized (this) {
+                running = false;
+                pending = false;
+            }
+            LOG.warn("The favourites read was not started: the executor refused it");
+        }
+    }
+
+    private void drain() {
+        boolean again = true;
+        try {
+            do {
+                try {
+                    read();
+                } catch (RuntimeException e) {
+                    LOG.warn("The favourites read failed unexpectedly type={}", e.getClass().getSimpleName());
+                }
+                synchronized (this) {
+                    again = pending;
+                    pending = false;
+                    running = again;
+                }
+            } while (again);
+        } finally {
+            if (again) {
+                synchronized (this) {
+                    running = false;
+                }
+            }
+        }
+    }
+
+    private void read() {
+        CallResult<List<Favourite>> result = source.apply(clock.instant().plus(timeout));
+        if (result instanceof CallResult.Ok<List<Favourite>> ok) {
+            sink.accept(ok.value());
+        } else {
+            LOG.debug("The favourites could not be read result={}", result.kind());
+        }
+    }
+
+    @Override
+    public void topologyChanged(Topology topology) {
+        boolean first;
+        synchronized (this) {
+            first = !topologySeen;
+            topologySeen = true;
+        }
+        if (first) {
+            request();
+        }
+    }
+
+    @Override
+    public void favouritesChanged() {
+        request();
+    }
+
+    @Override
+    public void playerReport(PlayerId player, PlayerReport report) {
+        // Not about favourites.
+    }
+
+    @Override
+    public void statusChanged(PlayerId player) {
+        // Not about favourites.
+    }
+
+    @Override
+    public void householdChanged() {
+        // Not about favourites.
+    }
+}

@@ -192,6 +192,15 @@ class SonosCallsTest {
     }
 
     @Test
+    void theModelIsTheDescriptionsModelNameAndAPlayerWithNoAddressIsUnreachable() throws Exception {
+        speaker.answer(FakeSpeaker.get("/xml/device_description.xml"), Fixtures.text("device-description.xml"));
+
+        assertThat(value(calls.model(PLAYER, later()))).isEqualTo("Fake Player One");
+        assertThat(calls.model(FakeIds.player(2), later()))
+            .isEqualTo(new CallResult.Unreachable<String>(Reason.NO_ROUTE, Step.DEVICE_DESCRIPTION));
+    }
+
+    @Test
     void theTopologyIsReadAndParsed() throws Exception {
         speaker.answer("GetZoneGroupState", Fixtures.text("soap/zone-group-state.xml"));
 

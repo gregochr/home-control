@@ -1,0 +1,123 @@
+package org.gregochr.home.sonos.command;
+
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+
+import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.problem.Problem;
+import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.sonos.device.BadReason;
+import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Group;
+import org.gregochr.home.sonos.room.SonosProblems;
+
+/**
+ * Turns what a speaker answered into the outcome the caller sees (docs/STEP-4.md, "Failure mapping"). A problem names
+ * the step it failed at and never carries a URI, a device id or an exception message.
+ */
+final class DeviceOutcomes {
+
+    static final String FAILED_STEP = "failedStep";
+    static final String REASON = "reason";
+
+    private DeviceOutcomes() {
+    }
+
+    static Outcome.Failed failed(CallResult.Failure<?> failure) {
+        return failed(failure, failure.step().label());
+    }
+
+    static Outcome.Failed failed(CallResult.Failure<?> failure, String failedStep) {
+        return new Outcome.Failed(withStep(problem(failure), failedStep));
+    }
+
+    static Outcome.Failed lockWait() {
+        return new Outcome.Failed(new Problem(ProblemType.DEVICE_TIMEOUT, "Device timeout",
+            "The command waited too long for the speakers to be free",
+            Map.of(FAILED_STEP, "lock", REASON, "lock-wait")));
+    }
+
+    static Outcome.Failed gone() {
+        return new Outcome.Failed(SonosProblems.unknown("The room is no longer in the household"));
+    }
+
+    /** The room is in a group whose coordinator's address could not be accepted, so nothing can be sent to it. */
+    static Outcome.Failed noCoordinator() {
+        return new Outcome.Failed(new Problem(ProblemType.DEVICE_OFFLINE, "Device offline",
+            "The room's group has no coordinator that can be reached", Map.of(REASON, "no-coordinator")));
+    }
+
+    /**
+     * Why a room's group cannot be commanded, as the topology reads now.
+     *
+     * @param group the room's group, empty if the room is in none
+     * @return the outcome that ends the command, or empty if the group has a coordinator to send to
+     */
+    static Optional<Outcome.Failed> unusable(Optional<Group> group) {
+        if (group.isEmpty()) {
+            return Optional.of(gone());
+        }
+        return group.get().coordinator() == null ? Optional.of(noCoordinator()) : Optional.empty();
+    }
+
+    /** The group was regrouped (in the Sonos app, say) while the command waited; nothing was written. */
+    static Outcome.Failed groupChanged() {
+        return new Outcome.Failed(SonosProblems.conflict("The room's group changed while the command waited",
+            "group-changed"));
+    }
+
+    static Outcome.Failed asleep() {
+        return new Outcome.Failed(SonosProblems.offline("The room's speaker is asleep"));
+    }
+
+    static Outcome.Failed fixedVolume() {
+        return new Outcome.Failed(SonosProblems.conflict("The room's volume is fixed and cannot be changed",
+            "fixed-volume"));
+    }
+
+    private static Problem problem(CallResult.Failure<?> failure) {
+        return switch (failure) {
+            case CallResult.Refused<?> refused -> refusal(refused);
+            case CallResult.Unreachable<?> unreachable -> withReason(
+                SonosProblems.offline("The speaker could not be reached"),
+                unreachable.reason().name().toLowerCase(Locale.ROOT).replace('_', '-'));
+            case CallResult.TimedOut<?> _ -> new Problem(ProblemType.DEVICE_TIMEOUT, "Device timeout",
+                "The speaker did not answer in time", Map.of());
+            case CallResult.ApiDisabled<?> _ -> SonosProblems.apiDisabled(
+                "The speaker refuses the service; see docs/SETUP.md");
+            case CallResult.BadAnswer<?> bad -> bad.reason() == BadReason.CONNECTION_RESET
+                ? withReason(deviceError("The speaker's answer was lost"), "connection-reset")
+                : deviceError("The speaker's answer could not be used");
+        };
+    }
+
+    private static Problem refusal(CallResult.Refused<?> refused) {
+        return switch (refused.refusal()) {
+            case NOT_AVAILABLE_NOW, NOT_COORDINATOR_OR_UNPLAYABLE -> SonosProblems.conflict(
+                "The speaker cannot do that now, for example next on radio or pause with nothing playing",
+                "not-available");
+            case UNPLAYABLE -> SonosProblems.conflict("The speaker cannot play this: a music service may need "
+                + "signing in again, or the stream's format is not supported", "unplayable");
+            case INVALID_ARGS -> deviceError("The speaker rejected the request");
+            case OTHER -> deviceError("UPnP fault " + refused.code());
+        };
+    }
+
+    private static Problem deviceError(String detail) {
+        return new Problem(ProblemType.DEVICE_ERROR, "Device error", detail, Map.of());
+    }
+
+    private static Problem withReason(Problem problem, String reason) {
+        Map<String, String> extensions = new LinkedHashMap<>(problem.extensions());
+        extensions.put(REASON, reason);
+        return new Problem(problem.type(), problem.title(), problem.detail(), extensions);
+    }
+
+    private static Problem withStep(Problem problem, String failedStep) {
+        Map<String, String> extensions = new LinkedHashMap<>(problem.extensions());
+        extensions.put(FAILED_STEP, failedStep);
+        return new Problem(problem.type(), problem.title(), problem.detail(), extensions);
+    }
+}

@@ -1,0 +1,226 @@
+package org.gregochr.home.sonos.room;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.sonos.device.DeviceListener;
+import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.HouseholdStatus;
+import org.gregochr.home.sonos.device.Player;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.PlayerStatus;
+import org.gregochr.home.sonos.device.SonosTransport;
+import org.gregochr.home.sonos.device.Topology;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * The state assembler: keeps what each player last reported, the topology, the favourites and the models, builds the
+ * catalogue and each room's record from them, and hands every change to the {@link DeviceSink}. Every change goes
+ * through one {@link StateLock}, so two threads cannot publish a room's states out of order, and nothing is read
+ * from a device while it is held. A state event follows only when a record changes, because the platform compares
+ * what it is given with what it has.
+ */
+public final class RoomStates implements DeviceListener {
+
+    static final Map<String, String> CATALOGUE_CHANGED = Map.of("name", "catalogue-changed");
+    private static final Logger LOG = LoggerFactory.getLogger(RoomStates.class);
+
+    private final SonosTransport transport;
+    private final DeviceSink sink;
+    private final SonosSettings settings;
+    private final StateLock lock;
+    private final Set<ResourceId> registered = new HashSet<>();
+    private final Map<ResourceId, String> lastIds = new HashMap<>();
+    private final Set<String> warned = new HashSet<>();
+    private final Map<PlayerId, PlayerParts> parts = new ConcurrentHashMap<>();
+    private final Map<PlayerId, String> models = new HashMap<>();
+    private List<Favourite> favourites = List.of();
+    private Topology topology;
+    private long lastReadSeq = Long.MIN_VALUE;
+    private Catalogue published;
+    private volatile Catalogue catalogue = Catalogue.EMPTY;
+
+    /**
+     * Creates the assembler. Nothing is registered until {@link #start()}.
+     *
+     * @param transport the speakers, for health and household status
+     * @param sink where states and occurrences go
+     * @param settings the owner's configuration
+     * @param lock the lock every change is made under
+     */
+    public RoomStates(SonosTransport transport, DeviceSink sink, SonosSettings settings, StateLock lock) {
+        this.transport = transport;
+        this.sink = sink;
+        this.settings = settings;
+        this.lock = lock;
+    }
+
+    /**
+     * The volume a room with no cap of its own, or with no key at all, is capped at.
+     *
+     * @return the global maximum volume
+     */
+    public int maxVolume() {
+        return settings.maxVolume();
+    }
+
+    /** Registers {@code household/home} and publishes what is known, which is nothing yet. */
+    public void start() {
+        lock.run(() -> {
+            sink.register(SonosKinds.HOME);
+            registered.add(SonosKinds.HOME);
+            publish();
+        });
+    }
+
+    /**
+     * The catalogue as last built.
+     *
+     * @return the catalogue; never null
+     */
+    public Catalogue catalogue() {
+        return catalogue;
+    }
+
+    /**
+     * The body of {@code GET /v1/catalogue}, served from memory: it never causes speaker traffic.
+     *
+     * @return the body
+     */
+    public CatalogueBody catalogueBody() {
+        return CatalogueBody.of(catalogue, transport.topology().orElse(null));
+    }
+
+    /**
+     * Tells whether a player's output is fixed, as last reported.
+     *
+     * @param player the player
+     * @return true only if it is known to be fixed
+     */
+    public boolean fixedVolume(PlayerId player) {
+        return Boolean.TRUE.equals(parts.getOrDefault(player, PlayerParts.EMPTY).fixedVolume());
+    }
+
+    @Override
+    public void topologyChanged(Topology newTopology) {
+        lock.run(() -> {
+            if (newTopology.readSeq() < lastReadSeq) {
+                return;
+            }
+            lastReadSeq = newTopology.readSeq();
+            topology = newTopology;
+            refresh();
+        });
+    }
+
+    @Override
+    public void playerReport(PlayerId player, PlayerReport report) {
+        lock.run(() -> {
+            parts.compute(player, (key, old) -> (old == null ? PlayerParts.EMPTY : old).merge(report));
+            publish();
+        });
+    }
+
+    @Override
+    public void favouritesChanged() {
+        // The favourites cache reads the list and tells favouritesLoaded; the assembler has nothing to do.
+    }
+
+    @Override
+    public void statusChanged(PlayerId player) {
+        lock.run(this::publish);
+    }
+
+    @Override
+    public void householdChanged() {
+        lock.run(this::refresh);
+    }
+
+    /**
+     * Takes a newly read list of favourites.
+     *
+     * @param loaded the favourites
+     */
+    public void favouritesLoaded(List<Favourite> loaded) {
+        lock.run(() -> {
+            favourites = List.copyOf(loaded);
+            refresh();
+        });
+    }
+
+    /**
+     * Takes a player's model, read once from its device description.
+     *
+     * @param player the player
+     * @param model the model name
+     */
+    public void modelRead(PlayerId player, String model) {
+        lock.run(() -> {
+            models.put(player, model);
+            refresh();
+        });
+    }
+
+    private void refresh() {
+        Catalogue previous = catalogue;
+        Catalogue next = CatalogueBuilder.build(new CatalogueBuilder.Inputs(topology, favourites, Map.copyOf(models),
+            transport.household(), previous), settings);
+        if (published != null) {
+            CatalogueDiff.renames(published, next).forEach(rename -> LOG.info(
+                "key changed kind={} from={} to={}", rename.kind(), rename.from(), rename.to()));
+        }
+        next.rooms().forEach(room -> {
+            if (!registered.contains(room.resource())) {
+                sink.register(room.resource());
+                registered.add(room.resource());
+            }
+            lastIds.put(room.resource(), room.id());
+        });
+        catalogue = next;
+        warnAboutUnresolved(next);
+        if (!next.equals(published)) {
+            published = next;
+            sink.occurrence(SonosKinds.HOME, CATALOGUE_CHANGED);
+        }
+        publish();
+    }
+
+    private void publish() {
+        Catalogue current = catalogue;
+        boolean online = false;
+        boolean apiDisabled = false;
+        for (Player player : topology == null ? List.<Player>of() : topology.players()) {
+            PlayerStatus status = transport.status(player.id());
+            online |= status.online();
+            apiDisabled |= status.apiDisabled();
+        }
+        Set<ResourceId> live = new HashSet<>();
+        for (Catalogue.RoomEntry room : current.rooms()) {
+            PlayerStatus status = transport.status(room.player());
+            live.add(room.resource());
+            sink.report(room.resource(), StateProjector.room(room, current, topology, parts, status));
+        }
+        for (ResourceId resource : registered) {
+            if (!SonosKinds.HOME.equals(resource) && !live.contains(resource)) {
+                sink.report(resource, GoneState.of(lastIds.get(resource)));
+            }
+        }
+        HouseholdStatus household = transport.household();
+        sink.report(SonosKinds.HOME, StateProjector.home(current, household, online, apiDisabled));
+    }
+
+    private void warnAboutUnresolved(Catalogue next) {
+        for (Catalogue.Unresolved entry : next.unresolved()) {
+            if (warned.add(entry.label() + " " + entry.reason())) {
+                LOG.warn("No usable key kind={} id={} reason={}", entry.kind(), entry.id(), entry.reason());
+            }
+        }
+    }
+}

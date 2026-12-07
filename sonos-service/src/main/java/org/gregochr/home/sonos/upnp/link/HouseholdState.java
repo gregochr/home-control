@@ -52,6 +52,7 @@ final class HouseholdState {
 
     synchronized HouseholdStatus status(int playersFound, boolean eventsSilent, boolean eventingOff) {
         List<String> hashed = confirmed.stream().map(HouseholdIds::hashed).sorted().toList();
-        return new HouseholdStatus(discovery, choice, hashed, playersFound, eventsSilent, eventingOff);
+        String chosenId = chosen == null ? null : HouseholdIds.hashed(chosen);
+        return new HouseholdStatus(discovery, choice, hashed, chosenId, playersFound, eventsSilent, eventingOff);
     }
 }

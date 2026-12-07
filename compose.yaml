@@ -1,6 +1,7 @@
 # All services run on the host network: Sonos discovery uses SSDP multicast, and speakers call the event
 # listener back on the host's own address. Each service reads its section of the shared config.yaml.
-# Only hue-service exists so far; sonos-service and deck-adapter get an entry here in build steps 4 and 5.
+# Only hue-service is here so far; sonos-service gets an entry (with deploy.sh support) in build step 4e and
+# deck-adapter in step 5.
 #
 # Images are digests, never tags. scripts/deploy.sh verifies each image's attestation, then writes the digests into a
 # compose override file (compose.images.yaml, next to this file on the host) and runs

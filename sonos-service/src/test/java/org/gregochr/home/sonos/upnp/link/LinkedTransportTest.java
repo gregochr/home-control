@@ -23,6 +23,7 @@ import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
+import org.gregochr.home.sonos.testing.Fixtures;
 import org.gregochr.home.sonos.testing.SoapAnswers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +52,15 @@ class LinkedTransportTest {
     void theTopologyIsWhatTheCacheHolds() {
         assertThat(rig.transport.topology()).contains(rig.cache.current().orElseThrow());
         assertThat(rig.transport.topology().orElseThrow().players()).hasSize(2);
+    }
+
+    @Test
+    void theModelIsReadFromThePlayersDescriptionAndFeedsItsHealth() {
+        rig.speaker(1).answer(FakeSpeaker.get("/xml/device_description.xml"),
+            Fixtures.text("device-description.xml"));
+
+        assertThat(value(rig.transport.model(rig.player(1), rig.later()))).isEqualTo("Fake Player One");
+        assertThat(rig.transport.status(rig.player(1)).online()).isTrue();
     }
 
     @Test

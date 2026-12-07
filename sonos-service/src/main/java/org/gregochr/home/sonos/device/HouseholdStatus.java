@@ -9,12 +9,13 @@ import java.util.Objects;
  * @param discovery how the household was found
  * @param choice which household is followed, if any
  * @param households the hashed ids of every confirmed household, so an owner can pin one
+ * @param chosen the hashed id of the household that is followed, or null while none is
  * @param playersFound the number of visible players in the last topology
  * @param eventsSilent true while eventing is off or any subscription has not delivered its first event
  * @param eventingOff true when no local address could be chosen, so no SUBSCRIBE is sent
  */
 public record HouseholdStatus(Discovery discovery, HouseholdChoice choice, List<String> households,
-                              int playersFound, boolean eventsSilent, boolean eventingOff) {
+                              String chosen, int playersFound, boolean eventsSilent, boolean eventingOff) {
 
     /**
      * Copies the households.

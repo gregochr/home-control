@@ -88,6 +88,13 @@ class SonosArchitectureTest {
         .allowEmptyShould(true);
 
     @ArchTest
+    static final ArchRule ONLY_THE_COMMAND_PACKAGE_AND_CONFIG_USE_THE_HOUSEHOLD_LOCKS = noClasses()
+        .that().resideOutsideOfPackages("org.gregochr.home.sonos.command..", "org.gregochr.home.sonos.config..")
+        .should().dependOnClassesThat().haveSimpleName("HouseholdLocks")
+        .because("the lock order is kept in one place, and only the executor and its wiring take locks")
+        .allowEmptyShould(true);
+
+    @ArchTest
     static final ArchRule NO_SERVICE_DEPENDS_ON_ANOTHER = noClasses()
         .should().dependOnClassesThat().resideInAnyPackage("org.gregochr.home.hue..", "org.gregochr.home.deck..")
         .allowEmptyShould(true);

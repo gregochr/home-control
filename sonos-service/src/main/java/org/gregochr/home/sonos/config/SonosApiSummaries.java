@@ -1,0 +1,32 @@
+package org.gregochr.home.sonos.config;
+
+import java.util.Map;
+
+import org.gregochr.home.platform.web.openapi.ApiSummaries;
+
+/** The one-line summaries of sonos-service's operations, for the OpenAPI document. */
+final class SonosApiSummaries {
+
+    private static final String ROOM = "/v1/rooms/{room}";
+
+    private SonosApiSummaries() {
+    }
+
+    static ApiSummaries all() {
+        return new ApiSummaries(Map.ofEntries(
+            Map.entry("POST " + ROOM + "/play", "Start playing, on the group's coordinator"),
+            Map.entry("POST " + ROOM + "/pause", "Pause, on the group's coordinator"),
+            Map.entry("POST " + ROOM + "/playpause", "Pause if the group is playing, else play, judged when the "
+                + "command runs"),
+            Map.entry("POST " + ROOM + "/next", "Skip to the next track"),
+            Map.entry("POST " + ROOM + "/previous", "Go back to the previous track"),
+            Map.entry("POST " + ROOM + "/volume/up", "Raise the room's volume by one step, never above its cap"),
+            Map.entry("POST " + ROOM + "/volume/down", "Lower the room's volume by one step, never below zero"),
+            Map.entry("PUT " + ROOM + "/volume", "Set the room's volume (0 to 100), clamped to its cap"),
+            Map.entry("PUT " + ROOM + "/group-volume", "Set every room of the room's group to one volume, each "
+                + "capped at its own maximum; rooms with a fixed output are skipped"),
+            Map.entry("GET " + ROOM, "One room's reported and desired state"),
+            Map.entry("GET /v1/catalogue", "The rooms, favourites and households, with their keys, ids and "
+                + "names")));
+    }
+}

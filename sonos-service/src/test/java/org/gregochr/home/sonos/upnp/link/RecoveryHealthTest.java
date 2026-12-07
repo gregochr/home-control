@@ -47,7 +47,7 @@ class RecoveryHealthTest {
             new TransportStates());
         transport = new LinkedTransport(calls, rig.health, rig.cache, rig.hub, key -> { }, () -> { },
             Optional::empty,
-            () -> new HouseholdStatus(Discovery.NONE, HouseholdChoice.NONE_FOUND, List.of(), 0, false, false),
+            () -> new HouseholdStatus(Discovery.NONE, HouseholdChoice.NONE_FOUND, List.of(), null, 0, false, false),
             () -> new DeviceStatus(0, 0, 0, 0, false));
         pool = Executors.newVirtualThreadPerTaskExecutor();
         recovery = new Recovery(transport, rig.cache, rig.health, rig.told, key -> { }, pool,

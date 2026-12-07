@@ -1,0 +1,46 @@
+package org.gregochr.home.sonos.room;
+
+import java.util.List;
+
+import org.gregochr.home.sonos.device.Track;
+
+/**
+ * A room's reported state (docs/PLAN.md section 5.1). Nothing here is a URI or a device id: {@code id} is a hash.
+ *
+ * @param id the room's hashed id
+ * @param online true while the room's speaker answers
+ * @param apiDisabled true while the speaker refuses the service
+ * @param coordinator the key of the room's group coordinator, or null if it has no key
+ * @param members every room of the group including this one, sorted by key
+ * @param playback {@code PLAYING}, {@code PAUSED}, {@code STOPPED}, {@code TRANSITIONING} or {@code NO_MEDIA}
+ * @param volume this room's own volume, as the speaker reports it
+ * @param muted true if this room is muted
+ * @param fixedVolume true if this room's output is fixed, so volume commands cannot change it
+ * @param track the track playing, or null
+ * @param source what the coordinator plays from: a kind such as {@code queue} or {@code radio}
+ * @param favourite the key of the favourite the coordinator plays, or null
+ * @param streamTitle the title of a stream started through the service, or null
+ */
+public record RoomState(String id, boolean online, boolean apiDisabled, String coordinator, List<String> members,
+                        String playback, Integer volume, Boolean muted, Boolean fixedVolume, Track track,
+                        String source, String favourite, String streamTitle) {
+
+    /**
+     * Copies the members.
+     *
+     * @throws NullPointerException if the members are null
+     */
+    public RoomState {
+        members = List.copyOf(members);
+    }
+
+    /**
+     * The state of a portable speaker that has gone to sleep: still a room, but offline.
+     *
+     * @param id the room's hashed id
+     * @return the state
+     */
+    public static RoomState asleep(String id) {
+        return new RoomState(id, false, false, null, List.of(), null, null, null, null, null, null, null, null);
+    }
+}
