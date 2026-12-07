@@ -21,9 +21,10 @@ Focus on:
    lock, a volume write outside the volume lock or holding it together with the coordinator lock, a Hue call
    that bypasses the limiter, state updated from two threads without a guard, and blocking device
    calls on a request thread (endpoints must enqueue and return 202). For Sonos also (STEP-4, "The lock layer"): a
-   lock wait that isn't timed against the command's deadline, a read-to-write upgrade of the topology lock, two
-   coordinator or volume locks held at once, a device lock taken from a NOTIFY, renewal or probe thread, and I/O
-   under the state assembler's lock.
+   lock wait that isn't timed against the command's deadline, a plain (barging) `tryLock()`, a read-to-write
+   upgrade of the topology lock, two coordinator or volume locks held at once, a device lock taken from a NOTIFY,
+   renewal or probe thread, a topology listener or player-health callback that does work on the calling thread
+   instead of handing it to a link thread, and I/O under the state assembler's lock.
 2. **Device failure.** A speaker or the bridge can vanish at any moment. Every device call needs a timeout; a
    failure must mark the device offline, never crash a queue or leak a subscription. Offline-at-enqueue is 503.
 3. **Event subscriptions.** Sonos UPnP subscriptions must be renewed before they expire and cancelled on shutdown;
@@ -80,8 +81,10 @@ Focus on:
   must happen in that order, before audio starts. Partial failure is reported, not rolled back. Absent `members`
   plays into the room's current group on purpose.
 - Hue `transitionMs` has no cap of ours below the bridge's maximum: liminal's curved fades need steps of minutes.
-- A command's `before` is frozen when the head is taken, before it waits for device locks or the Hue limiter. The
-  window (about 1 s) between taking it and the call is accepted; don't add a re-read after the locks.
+- A Hue command's `before` is frozen when the head is taken, before it waits for the Hue limiter. The window
+  (about 1 s) between taking it and the call is accepted; don't add a re-read after the limiter. This doesn't hold
+  for Sonos, whose topology write lock can wait up to the command deadline: there `group/toggle` decides from its
+  own fresh `GetZoneGroupState` under the write lock, on purpose (STEP-4, 4d).
 - Topology commands for different Sonos rooms run in the order they reach the topology lock, so the last to run
   wins. Documented in `docs/API.md`, not serialised further.
 - A Hue toggle pair on a partly lit room cancels out, though the room isn't fully on or off. Accepted on purpose
@@ -129,13 +132,18 @@ Focus on:
   base branch and passes when the base has no file. The starter's ArchUnit rule lets only its OpenAPI customiser
   depend on springdoc and swagger types.
 - sonos-service (STEP-4): the topology lock is a fair `ReentrantReadWriteLock`, so a reader that arrives after a
-  queued writer waits for it (bounded by call deadlines; a relative command waits for any device lock at most 5 s,
-  then fails `lock-wait`). That is the price of keeping every volume write and transport sequence under the read
-  lock; don't let a nudge skip the topology lock to avoid it.
+  queued writer waits for it (bounded by call deadlines; a relative command waits at most 5 s for the locks it
+  takes before its first device call, then fails `lock-wait`). That is the price of keeping every volume write and
+  transport sequence under the read lock; don't let a nudge skip the topology lock to avoid it.
 - Sonos volume up and down are `GetVolume` then `SetVolume`, not `SetRelativeVolume`, so the cap is never exceeded
   even briefly; up never lowers a room already above its cap. Up and down never combine with each other.
-- A Sonos transport call refused with UPnP 800 is retried once, after a topology re-read under the read lock, if
-  the coordinator changed (someone regrouped in the Sonos app). Only once.
+- A Sonos transport or play call refused with any fault (800, or 701 from a member) is retried once, after a
+  direct topology re-read under the read lock, if the coordinator changed (someone regrouped in the Sonos app). Only
+  once. In a 5.4a play the coordinator lock is taken under the write lock, then the write lock is downgraded.
+- `group-volume` and a play's `volume` step supersede any `set-volume` still queued on each member room
+  (`supersedeQueued`, as Hue's all-off), so an older queued intent can't land after the group's.
+- Grouping commands (`group`, `ungroup`, `group-toggle`) return `settlesOnApply() == true`: they publish their
+  re-read before success, so they set no settling window (STEP-4, 4d). Hue's specs keep the default.
 - The Sonos NOTIFY callback carries a random token per SUBSCRIBE, and NOTIFYs are matched by token and SID. A
   NOTIFY to a token whose SUBSCRIBE is still in flight is held, not refused: refusing it would make the speaker drop
   the new subscription. NOTIFY content never marks a player online and never drives a command.
@@ -149,3 +157,10 @@ Focus on:
 - An `https` stream URL is never rewritten to plain http or to the plain-http `x-rincon-mp3radio://` form.
 - What hue-service and sonos-service share (the HTTP deadline exchange, key derivation, hashed ids, pin checks,
   `TestPatience`) lives in `platform-core` (STEP-4, 4.0): Sonar's duplication gate fails copies.
+- `DeadlineExchange` makes **one attempt** and returns `Answered`, `TooLarge(status, limit)`,
+  `Failed(kind, cause, responseStarted)` or `TimedOut`; retry loops (Hue's send retry, Sonos's reset retry) stay
+  with each caller, and Hue classifies TLS failures from the cause.
+- The Sonos NOTIFY listener's time and connection limits are the JDK `HttpServer`'s own system properties
+  (`sun.net.httpserver.maxReqTime`, `maxRspTime`, `jdk.httpserver.maxConnections`), set in the listener's factory
+  before the first `HttpServer` exists, each only if unset; there is no handler-armed timeout. It stops as a
+  `SmartLifecycle` phase, not a JVM shutdown hook.
