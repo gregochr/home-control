@@ -171,7 +171,8 @@ class SubscriptionManagerFailureTest {
         assertThat(h.health.status(PLAYER).online()).isFalse();
         assertThat(h.manager.activeCount()).isZero();
         h.scheduler.advance(Duration.ofHours(1));
-        assertThat(h.seen("SUBSCRIBE")).hasSize(2);
+        assertThat(h.seen("SUBSCRIBE")).hasSize(1);
+        assertThat(h.health.status(PLAYER).online()).isFalse();
     }
 
     @Test
