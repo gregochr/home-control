@@ -169,7 +169,7 @@ public final class Validation {
         if (!value.isNumber()) {
             throw HueProblems.invalid("brightness must be a number");
         }
-        if (value.isFloatingPointNumber() && !Double.isFinite(value.doubleValue())) {
+        if (!Double.isFinite(value.doubleValue())) {
             throw HueProblems.invalid("brightness must be a finite number");
         }
         BigDecimal percent = value.decimalValue();

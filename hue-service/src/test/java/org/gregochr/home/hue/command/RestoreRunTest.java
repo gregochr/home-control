@@ -64,22 +64,22 @@ class RestoreRunTest extends RestoreTestBase {
     }
 
     @Test
-    void aLightWhoseMirekIsValidIsRestoredByMirekWithItsGradient() throws Exception {
+    void aLightWhoseMirekIsValidIsRestoredByMirekAloneAndNotByItsGradient() throws Exception {
         acceptEveryLight();
         snapshotOf(Fx.ZONE_C, AS_IS);
         restore(Fx.ZONE_C, LENGTH);
         assertThat(lightPuts().get(0).path()).isEqualTo(HueRig.lightPath(104));
         assertThat(lightPuts().get(0).body()).isEqualTo("{\"on\":{\"on\":true},\"dimming\":{\"brightness\":76.0},"
-            + "\"color_temperature\":{\"mirek\":300}," + GRADIENT + duration(LENGTH) + "}");
+            + "\"color_temperature\":{\"mirek\":300}," + duration(LENGTH) + "}");
     }
 
     @Test
-    void aLightWhoseMirekIsNotValidIsRestoredByItsXyColour() throws Exception {
+    void aLightWhoseMirekIsNotValidIsRestoredByItsGradientAndNotItsXyColour() throws Exception {
         acceptEveryLight();
         snapshotOf(Fx.ZONE_C, light(104, "color_temperature", "mirek_valid", false));
         restore(Fx.ZONE_C, LENGTH);
         assertThat(lightPuts().get(0).body()).isEqualTo("{\"on\":{\"on\":true},\"dimming\":{\"brightness\":76.0},"
-            + "\"color\":{\"xy\":{\"x\":0.3,\"y\":0.32}}," + GRADIENT + duration(LENGTH) + "}");
+            + GRADIENT + duration(LENGTH) + "}");
     }
 
     @Test
@@ -275,16 +275,30 @@ class RestoreRunTest extends RestoreTestBase {
     }
 
     @Test
-    void aSuccessfulRestoreClearsTheSettlingOfGroupsThatShareALightButNotOfOthers() throws Exception {
+    void aSuccessfulRestoreClearsTheSettlingOfAGroupThatSharesALightWithIt() throws Exception {
         acceptEveryLight();
-        rig.kit.fake().enqueue(FakeBridge.json(200, HueRig.OK), FakeBridge.json(200, HueRig.OK));
+        rig.kit.fake().enqueue(FakeBridge.json(200, HueRig.OK));
         rig.outcome(rig.enqueue(Fx.ZONE_C, new OffSpec(null)));
-        rig.outcome(rig.enqueue(Fx.ZONE_B, new OnSpec(null)));
+        assertThat(rig.store.get(Fx.ZONE_C).desired()).as("before: zone C is settling on off")
+            .containsEntry("lighting", Lighting.ofOn(false));
         snapshotOf(Fx.ZONE_A, AS_IS);
 
         assertThat(restore(Fx.ZONE_A, LENGTH)).isEqualTo(new Outcome.Succeeded(false, null));
 
         assertThat(rig.store.get(Fx.ZONE_C).desired()).as("zone C shares light 5 with zone A").isNull();
+    }
+
+    @Test
+    void aSuccessfulRestoreKeepsTheSettlingOfAGroupThatSharesNoLightWithIt() throws Exception {
+        acceptEveryLight();
+        rig.kit.fake().enqueue(FakeBridge.json(200, HueRig.OK));
+        rig.outcome(rig.enqueue(Fx.ZONE_B, new OnSpec(null)));
+        assertThat(rig.store.get(Fx.ZONE_B).desired()).as("before: zone B is settling on on")
+            .containsEntry("lighting", Lighting.ofOn(true));
+        snapshotOf(Fx.ZONE_A, AS_IS);
+
+        assertThat(restore(Fx.ZONE_A, LENGTH)).isEqualTo(new Outcome.Succeeded(false, null));
+
         assertThat(rig.store.get(Fx.ZONE_B).desired()).as("zone B shares no light with zone A")
             .containsEntry("lighting", Lighting.ofOn(true));
     }

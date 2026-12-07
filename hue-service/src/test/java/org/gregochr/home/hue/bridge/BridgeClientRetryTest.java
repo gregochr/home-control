@@ -197,6 +197,25 @@ class BridgeClientRetryTest {
     }
 
     @Test
+    void eachCallGetsItsOwnFullRetryBudgetAfterAnEarlierCallSpentMostOfItsOwn() throws Exception {
+        BridgeClient client = rig.client(timings(Duration.ofSeconds(5)), rig.freeLimiter());
+        rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
+        Future<BridgeResult<JsonNode>> first = rig.async(() -> client.getAll(rig.farDeadline()));
+        rig.waiter.awaitEntries(1);
+        rig.clock.advance(Duration.ofSeconds(4));
+        assertThat(result(first)).as("the first call used about 4 s of its 5 s").isInstanceOf(Ok.class);
+
+        rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
+        Future<BridgeResult<JsonNode>> second = rig.async(() -> client.getAll(rig.farDeadline()));
+        rig.waiter.awaitEntries(2);
+        rig.clock.advance(Duration.ofSeconds(4));
+
+        assertThat(result(second)).as("8 s in all, but 4 s of the second call's own budget")
+            .isInstanceOf(Ok.class);
+        assertThat(rig.fake.requests()).hasSize(4);
+    }
+
+    @Test
     void aCommandDeadlineBeforeTheNextRetryEndsItAtOnce() throws Exception {
         BridgeClient client = rig.client(timings(Duration.ofSeconds(5)));
         warm(client, FakeBridge.json(429, ""));

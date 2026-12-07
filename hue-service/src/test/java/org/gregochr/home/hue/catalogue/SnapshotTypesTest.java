@@ -104,8 +104,27 @@ class SnapshotTypesTest {
         Light gradient = light("a", new OnState(true), new Dimming(50.0), null, null, new Gradient(points(),
             "interpolated_palette"), null);
         LightSnapshot kept = LightSnapshot.of(gradient);
-        assertThat(kept.gradientPoints()).isEqualTo(points());
+        assertThat(kept.gradientPoints()).containsExactly(new LightSnapshot.Xy(0.1, 0.2));
         assertThat(kept.gradientMode()).isEqualTo("interpolated_palette");
+    }
+
+    @Test
+    void aGradientPointKeepsItsXyAndNothingElseTheBridgeSentForIt() {
+        List<JsonNode> read = List.of(
+            MAPPER.readTree("{\"color\":{\"xy\":{\"x\":0.1,\"y\":0.2},\"gamut\":\"C\"},\"extra\":1}"),
+            MAPPER.readTree("{\"color\":{}}"),
+            MAPPER.readTree("{\"color\":{\"xy\":{\"x\":0.3}}}"));
+        LightSnapshot kept = LightSnapshot.of(light("a", new OnState(true), new Dimming(50.0), null, null,
+            new Gradient(read, "interpolated_palette"), null));
+        assertThat(kept.gradientPoints()).containsExactly(new LightSnapshot.Xy(0.1, 0.2));
+    }
+
+    @Test
+    void aGradientWhosePointsAllLackAnXyIsNotKept() {
+        LightSnapshot kept = LightSnapshot.of(light("a", new OnState(true), new Dimming(50.0), null, null,
+            new Gradient(List.of(MAPPER.readTree("{}")), "interpolated_palette"), null));
+        assertThat(kept.gradientPoints()).isNull();
+        assertThat(kept.gradientMode()).isNull();
     }
 
     @Test
@@ -126,7 +145,7 @@ class SnapshotTypesTest {
 
     @Test
     void theGradientPointsAreCopiedSoTheSnapshotCannotChangeUnderneath() {
-        ArrayList<JsonNode> original = new ArrayList<>(points());
+        ArrayList<LightSnapshot.Xy> original = new ArrayList<>(List.of(new LightSnapshot.Xy(0.1, 0.2)));
         LightSnapshot kept = new LightSnapshot(true, 50.0, null, original, "x", null);
         original.clear();
         assertThat(kept.gradientPoints()).hasSize(1);

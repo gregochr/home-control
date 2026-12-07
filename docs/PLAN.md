@@ -698,7 +698,7 @@ Sonos retires UPnP for the port-1443 API, a second implementation replaces it wi
   step 9 splits any longer gap into chords.
 
 Group `reported` state: `id`, `online`, `on` (true if any light is on), `brightness`, `activeScene` (the scene
-in that group whose `status.active` isn't `inactive`, else null), and `gone: true` once the group has left the
+in that group whose `status.active` isn't `inactive`, else null), `snapshotAt` (ISO-8601 time of its snapshot, or null, 6.6), and `gone: true` once the group has left the
 bridge (the platform never unregisters a resource, so it stays until restart and its commands get 404). Colour
 temperature isn't reported, because the bridge returns none for groups. Bridge state (resource `bridge/home`): `id`,
 `online`, `on` (the `bridge_home` group), `unresolved` (pins and resources with no usable key), `tlsFailed` (the
@@ -805,8 +805,7 @@ fixed stop scene.
   `mode` when the light has a gradient; and `effects.status` when it has effects (a GET returns `status`; a restore
   writes it back as `effects.effect`). Lights without dimming keep only `on`.
 - **Kept in hue-service memory** (owner O20). One snapshot per group, keyed by the group's Hue id (so a rename keeps it), replaced by the next, kept after a restore
-  (a second restore works), and **lost on restart**. The group's `reported` state carries `snapshotAt`, the
-  snapshot's time or null, so a client can tell; the committed schema gains the field. Nothing is written to the
+  (a second restore works), and **lost on restart**. The group's `reported` state carries `snapshotAt` (ISO-8601, or null), so a client can tell; it is documented in 6.1 and, in step 6, `docs/API.md`, because `reported` is untyped in `openapi.json`. Nothing is written to the
   bridge, so nothing appears in the Hue app.
 - **How long.** The body gives the fade's length in one of two forms, exactly one of them (both or neither is
   400 `invalid-request`): `{"transitionMs"}`, the length itself (CineLight knows the credits' length), or
@@ -823,7 +822,7 @@ fixed stop scene.
   (revised in STEP-3: a spec's hooks must be pure, and a value read from the replaceable snapshot would go stale). It sends one `PUT /resource/light/{id}` per light of the snapshot that
   is still in the group, taking the limiter's light class **one call at a time**, so other groups' commands
   interleave between its calls. A light that was off fades down and ends `on:false`; one that was on gets
-  `on:true`, its brightness, its colour or gradient, and `effects: no_effect` unless the snapshot had an effect.
+  `on:true`, its brightness, exactly one of its colour temperature, its gradient or its xy colour (CLIP v2 treats them as rival modes), and `effects: no_effect` unless the snapshot had an effect.
   Lights without dimming can't fade: they switch at the start of the restore, not at the end.
 - **Failures.** A restore with no snapshot when it runs (it isn't checked at enqueue: a snapshot may be queued
   ahead of it) ends as a `failed` outcome with type `conflict` and `reason: no-snapshot` (3.1), a 409 only under

@@ -14,11 +14,11 @@ import tools.jackson.databind.JsonNode;
  * @param on whether the light was on
  * @param brightness the brightness in percent, or null if the light has no dimming
  * @param colour its colour, or null if it had none
- * @param gradientPoints the gradient's colour points as the bridge sent them, or null if it had no gradient
+ * @param gradientPoints the gradient's colour points as xy colours, or null if it had no gradient
  * @param gradientMode the gradient's mode, or null
  * @param effect the effect that was running ({@code no_effect} for none), or null if the light has no effects
  */
-public record LightSnapshot(boolean on, Double brightness, Colour colour, List<JsonNode> gradientPoints,
+public record LightSnapshot(boolean on, Double brightness, Colour colour, List<Xy> gradientPoints,
         String gradientMode, String effect) {
 
     /** The effect that means none. */
@@ -68,10 +68,17 @@ public record LightSnapshot(boolean on, Double brightness, Colour colour, List<J
     public static LightSnapshot of(Light light) {
         boolean on = light.on() != null && Boolean.TRUE.equals(light.on().on());
         Double brightness = light.dimming() == null ? null : light.dimming().brightness();
-        boolean gradient = light.gradient() != null && light.gradient().points() != null
-            && !light.gradient().points().isEmpty();
-        return new LightSnapshot(on, brightness, colour(light), gradient ? light.gradient().points() : null,
+        List<Xy> points = light.gradient() == null ? List.of() : points(light.gradient().points());
+        boolean gradient = !points.isEmpty();
+        return new LightSnapshot(on, brightness, colour(light), gradient ? points : null,
             gradient ? light.gradient().mode() : null, effect(light));
+    }
+
+    /** Only the xy of each point is kept, so nothing else the bridge sent for a point can be written back. */
+    private static List<Xy> points(List<JsonNode> read) {
+        return read.stream().map(point -> point.path("color").path("xy"))
+            .filter(xy -> xy.path("x").isNumber() && xy.path("y").isNumber())
+            .map(xy -> new Xy(xy.path("x").doubleValue(), xy.path("y").doubleValue())).toList();
     }
 
     /**
