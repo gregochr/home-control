@@ -1,0 +1,9 @@
+HTTP/1.1 200 OK
+CACHE-CONTROL: max-age = 1800
+EXT:
+LOCATION: @LOCATION@
+SERVER: Linux UPnP/1.0 Sonos/00.0-00000 (ZPS0)
+ST: urn:schemas-upnp-org:device:ZonePlayer:1
+USN: uuid:@PLAYER@::urn:schemas-upnp-org:device:ZonePlayer:1
+X-RINCON-BOOTID: 1
+X-RINCON-HOUSEHOLD: @HOUSEHOLD@

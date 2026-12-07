@@ -1,0 +1,166 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.time.Duration;
+import java.util.List;
+
+import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.testing.FakeSsdpChannel;
+import org.gregochr.home.sonos.testing.Fixtures;
+import org.gregochr.home.sonos.testing.Ip;
+import org.gregochr.home.sonos.testing.LogCapture;
+import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
+import org.junit.jupiter.api.Test;
+
+class SsdpSearchTest {
+
+    private static final SpeakerEndpointPolicy ANY_1400 = address -> address.getPort() == 1400;
+    private static final Duration INTERVAL = Duration.ofMillis(500);
+    private static final Duration WINDOW = Duration.ofMillis(3500);
+
+    private final ManualClock clock = new ManualClock();
+    private final FakeSsdpChannel channel = new FakeSsdpChannel(clock);
+
+    private static String reply(InetAddress host, int port, String player, String household) {
+        return Fixtures.text("ssdp/reply.txt")
+            .replace("@LOCATION@", "http://" + host.getHostAddress() + ":" + port + "/xml/device_description.xml")
+            .replace("@PLAYER@", player).replace("@HOUSEHOLD@", household);
+    }
+
+    private SsdpSearch search(int sends) {
+        return new SsdpSearch(channel, clock, ANY_1400, sends, INTERVAL, WINDOW);
+    }
+
+    @Test
+    void sendsThreeTimesHalfASecondApartAndCollectsForThreeAndAHalfSeconds() {
+        SsdpSearch.Round round = search(3).search();
+        assertThat(channel.sendOffsets()).containsExactly(Duration.ZERO, INTERVAL, Duration.ofSeconds(1));
+        assertThat(round.found()).isEmpty();
+        assertThat(round.dropped()).isZero();
+        assertThat(clock.instant()).isEqualTo(ManualClock.DEFAULT_START.plus(WINDOW));
+    }
+
+    @Test
+    void neverSendsAtOrAfterTheEndOfTheWindow() {
+        search(20).search();
+        assertThat(channel.sendOffsets()).hasSize(7).last().isEqualTo(Duration.ofSeconds(3));
+    }
+
+    @Test
+    void aSingleSendIsSentOnce() {
+        search(1).search();
+        assertThat(channel.sendOffsets()).containsExactly(Duration.ZERO);
+    }
+
+    @Test
+    void collectsRepliesInsideTheWindowAndIgnoresThoseAfterIt() {
+        channel.reply(Duration.ofMillis(100), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        channel.reply(Duration.ofMillis(3400), Ip.doc(11), reply(Ip.doc(11), 1400, FakeIds.PLAYER_2,
+            FakeIds.HOUSEHOLD_1));
+        channel.reply(Duration.ofMillis(3600), Ip.doc(12), reply(Ip.doc(12), 1400, FakeIds.PLAYER_3,
+            FakeIds.HOUSEHOLD_1));
+        SsdpSearch.Round round = search(3).search();
+        assertThat(round.found()).extracting(SsdpReplies.Found::id)
+            .containsExactly(FakeIds.player(1), FakeIds.player(2));
+        assertThat(round.dropped()).isZero();
+    }
+
+    @Test
+    void aReplyArrivingExactlyAtTheEndOfTheWindowIsStillCollected() {
+        channel.reply(WINDOW, Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1));
+        assertThat(search(3).search().found()).hasSize(1);
+    }
+
+    @Test
+    void twoHouseholdsAreBothReported() {
+        channel.reply(Duration.ofMillis(100), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        channel.reply(Duration.ofMillis(200), Ip.doc(11), reply(Ip.doc(11), 1400, FakeIds.PLAYER_2,
+            FakeIds.HOUSEHOLD_2));
+        assertThat(search(3).search().found()).extracting(SsdpReplies.Found::household)
+            .containsExactly(FakeIds.HOUSEHOLD_1, FakeIds.HOUSEHOLD_2);
+    }
+
+    @Test
+    void aPlayerAnsweringTwiceIsReportedOnceAndTheLaterReplyWins() {
+        channel.reply(Duration.ofMillis(100), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        channel.reply(Duration.ofMillis(200), Ip.doc(11), reply(Ip.doc(11), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        List<SsdpReplies.Found> found = search(3).search().found();
+        assertThat(found).hasSize(1);
+        assertThat(found.get(0).address().getAddress()).isEqualTo(Ip.doc(11));
+    }
+
+    @Test
+    void repliesThatFailTheChecksAreCountedAndNeverLogged() {
+        channel.reply(Duration.ofMillis(100), Ip.doc(10), "garbage");
+        channel.reply(Duration.ofMillis(200), Ip.doc(10), reply(Ip.doc(11), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        channel.reply(Duration.ofMillis(300), Ip.doc(10), reply(Ip.doc(10), 1401, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        try (LogCapture log = new LogCapture()) {
+            SsdpSearch.Round round = search(3).search();
+            assertThat(round.found()).isEmpty();
+            assertThat(round.dropped()).isEqualTo(3);
+            assertThat(log.everything()).isEmpty();
+        }
+    }
+
+    @Test
+    void noMoreThanSixtyFourPlayersAreKept() {
+        for (int i = 0; i < 70; i++) {
+            String id = String.format("RINCON_%017d", i);
+            channel.reply(Duration.ofMillis(10 + i), Ip.doc(10), reply(Ip.doc(10), 1400, id, FakeIds.HOUSEHOLD_1));
+        }
+        assertThat(search(3).search().found()).hasSize(64);
+    }
+
+    @Test
+    void aKnownPlayerIsStillUpdatedWhenTheLimitIsReached() {
+        for (int i = 0; i < 64; i++) {
+            String id = String.format("RINCON_%017d", i);
+            channel.reply(Duration.ofMillis(10 + i), Ip.doc(10), reply(Ip.doc(10), 1400, id, FakeIds.HOUSEHOLD_1));
+        }
+        channel.reply(Duration.ofMillis(200), Ip.doc(10), reply(Ip.doc(10), 1400,
+            String.format("RINCON_%017d", 0), FakeIds.HOUSEHOLD_2));
+        List<SsdpReplies.Found> found = search(3).search().found();
+        assertThat(found).hasSize(64);
+        assertThat(found).anyMatch(reply -> reply.household().equals(FakeIds.HOUSEHOLD_2));
+    }
+
+    @Test
+    void aSendFailureEndsTheRoundLoggedByClassOnly() {
+        channel.failSend(new IOException("secret detail"));
+        try (LogCapture log = new LogCapture()) {
+            SsdpSearch.Round round = search(3).search();
+            assertThat(round.found()).isEmpty();
+            assertThat(log.messages()).containsExactly("An SSDP search failed: IOException");
+            assertThat(log.everything()).noneMatch(line -> line.contains("secret detail"));
+        }
+    }
+
+    @Test
+    void aReceiveFailureKeepsWhatWasFound() {
+        channel.reply(Duration.ofMillis(100), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        channel.failReceive(new IOException("gone"));
+        assertThat(search(3).search().found()).isEmpty();
+    }
+
+    @Test
+    void anInterruptionEndsTheRoundAndKeepsTheFlag() {
+        channel.interruptOnReceive();
+        try {
+            assertThat(search(3).search().found()).isEmpty();
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+}

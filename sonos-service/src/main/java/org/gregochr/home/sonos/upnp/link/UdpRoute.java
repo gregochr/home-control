@@ -14,9 +14,27 @@ public final class UdpRoute implements LocalAddress.Route {
 
     private static final int PORT = 1900;
 
+    /** Opens the socket whose route is read; a test passes one that fails. */
+    @FunctionalInterface
+    interface Opener {
+
+        DatagramSocket open() throws IOException;
+    }
+
+    private final Opener opener;
+
+    /** Creates the production route. */
+    public UdpRoute() {
+        this(DatagramSocket::new);
+    }
+
+    UdpRoute(Opener opener) {
+        this.opener = opener;
+    }
+
     @Override
     public Optional<InetAddress> sourceFor(InetAddress target) {
-        try (DatagramSocket socket = new DatagramSocket()) {
+        try (DatagramSocket socket = opener.open()) {
             socket.connect(new InetSocketAddress(target, PORT));
             return Optional.of(socket.getLocalAddress());
         } catch (IOException e) {
