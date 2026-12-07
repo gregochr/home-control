@@ -41,7 +41,12 @@ public final class Topologies {
 
     /** The same players in one group coordinated by the first. */
     public static Topology grouped(long readSeq, int... numbers) {
-        Topology flat = of(readSeq, numbers);
+        return grouped(readSeq, Map.of(), numbers);
+    }
+
+    /** The same, at the given loopback ports. */
+    public static Topology grouped(long readSeq, Map<Integer, Integer> ports, int... numbers) {
+        Topology flat = of(readSeq, ports, numbers);
         List<PlayerId> ids = flat.players().stream().map(Player::id).toList();
         return new Topology(flat.players(), List.of(new Group(ids.get(0), ids)), List.of(), List.of(), readSeq);
     }
