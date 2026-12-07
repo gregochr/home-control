@@ -72,6 +72,9 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
 - A `companion/` folder for exported Companion config, with a README explaining import/export.
 - A `docs/SETUP.md` covering the Companion install, the udev check, `docker compose up`, and creating the Hue app
   key.
+- **Rolled into v1 (owner, 2026-12-07):** the admin screens with the artwork proxy (`docs/PLAN.md` step 8;
+  read-only, inside the LAN/Tailscale boundary), and curved ramps in the services followed by moving liminal and
+  CineLight onto them (step 9). Build order: 4, 5, 6, 8, 9, then 7 and the nit sweep 7a last.
 
 ## Engineering standards (the goldenhour bar, from day one)
 Build it properly: the codebase starts clean, so every gate is a hard failure from the first commit, with no
@@ -111,7 +114,6 @@ in the same PR, and is fixed in the nit sweep before v1 is tagged (PLAN §10, 7a
 are fixed before the PR merges. Anything that can lose state, leak an identifier or flake a build is never a nit.
 
 ## Out of scope for v1
-Moving CineLight and liminal onto the services, curved ramps in the services (decided 2026-12-05: they belong
-there; `docs/PLAN.md` step 9), an Apple Home bridge, heating and doorbell services, auth beyond the LAN/Tailscale
-boundary, a UI (admin screens are mocked up; step 8), multi-deck support, a second bridge or household per
-instance, and correlating rooms across services (a combining client does that). Keep the design open to all of them.
+An Apple Home bridge, heating and doorbell services, auth beyond the LAN/Tailscale boundary (and so any config
+write API in the admin app), multi-deck support, a second bridge or household per instance, and correlating rooms
+across services (a combining client does that). Keep the design open to all of them.
