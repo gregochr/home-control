@@ -1,0 +1,270 @@
+package org.gregochr.home.sonos.testing;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+/**
+ * Finds what must never be committed under {@code sonos-service/src/test}: a real player, household or hardware
+ * identifier, an address outside the documentation ranges, an account name or token, an email, or a room, device or
+ * track name that is not on the placeholder list (names are allow-listed, because no pattern finds a real room
+ * name). Some literals below are written in two pieces so that this file does not match its own patterns.
+ */
+public final class SonosFixtureScanner {
+
+    private static final Set<String> PLACEHOLDER_ROOMS = Set.of("Lounge", "Kitchen", "Office", "Bed 1", "Bed 2",
+        "Guest Room", "Den");
+    private static final Pattern PLACEHOLDER_ITEM = Pattern.compile(
+        "(?:Favourite|Track|Artist|Album) \\d+(?: (?:[&<>\\]\"' ]|&amp;|&lt;|&gt;|&quot;|&apos;)*)?");
+    private static final Pattern PLACEHOLDER_SYSTEM_TEXT = Pattern.compile("ZPSTR_[A-Z_]+");
+
+    private static final Pattern PLAYER = Pattern.compile("(?i)RINCON_[0-9a-z]+");
+    private static final Pattern HOUSEHOLD = Pattern.compile("Sonos_[A-Za-z0-9_-]+");
+    private static final Pattern SERVICE_DESCRIPTOR = Pattern.compile("SA_RINCON\\d+_([^<\\s\"&]*)");
+    private static final Pattern FAKE_SERVICE_ACCOUNT = Pattern.compile("X_#Svc\\d+-0-Token");
+    private static final Pattern FAKE_SERIAL = Pattern.compile("00-00-00-00-00-0[1-9]:[A-Z]");
+    private static final Pattern MAC = Pattern.compile(
+        "(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}[:.-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])");
+    private static final Pattern EUI_64 = Pattern.compile(
+        "(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}[:.-]){7}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])");
+    private static final Pattern BARE_MAC = Pattern.compile("(?<![0-9A-Za-z%])[0-9A-Fa-f]{12}(?![0-9A-Za-z])");
+    private static final Pattern IPV4 = Pattern.compile(
+        "(?<![0-9.])(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})(?![0-9.])");
+    private static final Pattern IPV6 = Pattern.compile(
+        "(?<![0-9A-Za-z:.])(?:[0-9A-Fa-f]{0,4}:){2,}[0-9A-Fa-f]{0,4}(?![0-9A-Za-z:.])");
+    private static final Pattern URL = Pattern.compile(
+        "(?:[A-Za-z][A-Za-z0-9+.-]*)" + ":" + "//([^\\s\"'<>\\\\]*)");
+    private static final Pattern EMAIL = Pattern.compile(
+        "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+)");
+    private static final Pattern SERIAL = Pattern.compile("(?<!/)serialNum(?:>|=\\\\?[\"'])([^<\"'\\\\]*)");
+    private static final Pattern SN = Pattern.compile("\\bsn=([0-9A-Za-z]+)");
+    private static final Pattern SERVICE_TOKEN = Pattern.compile("#Svc\\d+-([^-\\s\"<]*)-Token");
+    private static final Pattern ACCOUNT_ID = Pattern.compile(
+        "(?i)(?:spoti" + "fy:|\\bra\\.|\\bpl\\.|x-sonos-" + "http:)" + "([^&?\\s\"'<,#)]*)");
+    private static final Pattern ZERO_ID = Pattern.compile("(?:[A-Za-z]+(?:%3a|:))*0+(?:\\.[A-Za-z0-9]+)?");
+    private static final Pattern ELEMENT_NAME = Pattern.compile(
+        "<(dc:title|dc:creator|upnp:album|r:streamContent|roomName|friendlyName|displayName)(?:\\s[^>]*)?>([^<]*)</");
+    private static final Pattern ATTRIBUTE_NAME = Pattern.compile(
+        "(?<![A-Za-z])(ZoneName|roomName|friendlyName|displayName)=\\\\?[\"']([^\"'\\\\]*)");
+
+    private static final List<String> DOCUMENTATION_PREFIXES = List.of("192.0.2.", "198.51.100.", "203.0.113.");
+    private static final List<String> NAMESPACE_URLS = List.of("http://schemas.xmlsoap.org/soap/",
+        "http://purl.org/dc/elements/1.1/", "http://www.w3.org/2001/XInclude");
+    private static final String DOCUMENTATION_IPV6 = "2001:db8:";
+
+    private SonosFixtureScanner() {
+    }
+
+    /**
+     * Every regular file under a directory, whatever its name: the scan never trusts an extension to say what a
+     * file is.
+     *
+     * @param root the directory, such as {@code src/test}
+     * @return the files, sorted
+     * @throws IOException if the directory cannot be walked
+     */
+    public static List<Path> filesUnder(Path root) throws IOException {
+        try (Stream<Path> walk = Files.walk(root)) {
+            return walk.filter(Files::isRegularFile).sorted().toList();
+        }
+    }
+
+    /**
+     * Finds the problems in one file. A file that does not decode as strict UTF-8 is itself a problem, because it
+     * cannot be scanned.
+     *
+     * @param file the file
+     * @param fixture true for a file under {@code src/test/resources}
+     * @return one message per problem, empty if the file is clean
+     * @throws IOException if the file cannot be read
+     */
+    public static List<String> problemsIn(Path file, boolean fixture) throws IOException {
+        byte[] bytes = Files.readAllBytes(file);
+        try {
+            String text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
+            return problems(text, fixture);
+        } catch (CharacterCodingException e) {
+            return List.of("not valid UTF-8, so it cannot be scanned");
+        }
+    }
+
+    /**
+     * Finds the problems in one file's text.
+     *
+     * @param text the text of a file under {@code src/test}
+     * @param fixture true for a file under {@code src/test/resources}, where even a loopback address is not allowed
+     * @return one message per problem, empty if the text is clean
+     */
+    public static List<String> problems(String text, boolean fixture) {
+        List<String> problems = new ArrayList<>();
+        identifierProblems(text, problems);
+        hardwareProblems(text, problems);
+        addressProblems(text, fixture, problems);
+        accountProblems(text, problems);
+        nameProblems(text, problems);
+        return problems;
+    }
+
+    private static void identifierProblems(String text, List<String> problems) {
+        found(PLAYER, text, token -> !FakeIds.PLAYERS.contains(token), "a player id that is not a fake id: ",
+            problems);
+        found(HOUSEHOLD, text, token -> !FakeIds.HOUSEHOLDS.contains(token),
+            "a household id that is not a fake id: ", problems);
+        Matcher descriptor = SERVICE_DESCRIPTOR.matcher(text);
+        while (descriptor.find()) {
+            String account = descriptor.group(1);
+            if (!account.isEmpty() && !FAKE_SERVICE_ACCOUNT.matcher(account).matches()) {
+                problems.add("a music-service descriptor with an account part: " + descriptor.group());
+            }
+        }
+    }
+
+    private static void hardwareProblems(String text, List<String> problems) {
+        String withoutSerials = FAKE_SERIAL.matcher(text).replaceAll("");
+        found(MAC, withoutSerials, token -> true, "a 6-octet hardware address: ", problems);
+        found(EUI_64, withoutSerials, token -> true, "an 8-octet hardware address: ", problems);
+        found(BARE_MAC, withoutSerials, token -> true, "a 12-character hex run: ", problems);
+        Matcher serial = SERIAL.matcher(text);
+        while (serial.find()) {
+            if (!FAKE_SERIAL.matcher(serial.group(1)).matches()) {
+                problems.add("a serial number that is not the fake form: " + serial.group(1));
+            }
+        }
+    }
+
+    private static void addressProblems(String text, boolean fixture, List<String> problems) {
+        found(IPV4, text, address -> !isAllowedIpv4(address, fixture), "an IPv4 address outside RFC 5737: ",
+            problems);
+        found(IPV6, text, SonosFixtureScanner::isForbiddenIpv6, "an IPv6 address other than ::1 and 2001:db8::/32: ",
+            problems);
+        Matcher url = URL.matcher(text);
+        while (url.find()) {
+            String host = hostOf(url.group(1));
+            if (!host.isEmpty() && !isAllowedHost(host, fixture) && !isNamespace(url.group())) {
+                problems.add("a URL whose host is not a documentation host: " + url.group());
+            }
+        }
+        Matcher email = EMAIL.matcher(text);
+        while (email.find()) {
+            if (!isDocumentationName(email.group(1).toLowerCase(Locale.ROOT))) {
+                problems.add("an email address outside example.com, example.org and .invalid: " + email.group());
+            }
+        }
+    }
+
+    private static void accountProblems(String text, List<String> problems) {
+        Matcher sn = SN.matcher(text);
+        while (sn.find()) {
+            if (!"1".equals(sn.group(1))) {
+                problems.add("an sn= other than sn=1: " + sn.group());
+            }
+        }
+        Matcher token = SERVICE_TOKEN.matcher(text);
+        while (token.find()) {
+            if (!"0".equals(token.group(1))) {
+                problems.add("a service token whose account part is not 0: " + token.group());
+            }
+        }
+        Matcher id = ACCOUNT_ID.matcher(text);
+        while (id.find()) {
+            if (!id.group(1).isEmpty() && !id.group(1).startsWith("*") && !ZERO_ID.matcher(id.group(1)).matches()) {
+                problems.add("a music-service id that is not all zeros: " + id.group());
+            }
+        }
+    }
+
+    private static void nameProblems(String text, List<String> problems) {
+        Set<String> seen = new LinkedHashSet<>();
+        String once = unescape(text);
+        for (String variant : List.of(text, once, unescape(once))) {
+            names(ELEMENT_NAME, variant, seen);
+            names(ATTRIBUTE_NAME, variant, seen);
+        }
+        seen.stream().filter(name -> !isPlaceholderName(name)).forEach(name -> problems.add(
+            "a name that is not on the placeholder list: " + name));
+    }
+
+    private static void names(Pattern pattern, String text, Set<String> seen) {
+        Matcher matcher = pattern.matcher(text);
+        while (matcher.find()) {
+            String kind = matcher.group(1);
+            String value = matcher.group(2);
+            if ("r:streamContent".equals(kind)) {
+                for (String part : value.split(" - ", -1)) {
+                    seen.add(part);
+                }
+            } else if (!value.isEmpty()) {
+                seen.add(value);
+            }
+        }
+    }
+
+    private static boolean isPlaceholderName(String name) {
+        return PLACEHOLDER_ROOMS.contains(name) || PLACEHOLDER_ITEM.matcher(name).matches()
+            || PLACEHOLDER_SYSTEM_TEXT.matcher(name).matches();
+    }
+
+    private static void found(Pattern pattern, String text, Predicate<String> bad, String message,
+                              List<String> problems) {
+        Matcher matcher = pattern.matcher(text);
+        while (matcher.find()) {
+            if (bad.test(matcher.group())) {
+                problems.add(message + matcher.group());
+            }
+        }
+    }
+
+    private static boolean isAllowedIpv4(String address, boolean fixture) {
+        return DOCUMENTATION_PREFIXES.stream().anyMatch(address::startsWith) || !fixture && "127.0.0.1".equals(address);
+    }
+
+    private static boolean isForbiddenIpv6(String address) {
+        boolean hasHex = address.chars().anyMatch(c -> Character.digit(c, 16) >= 0);
+        return hasHex && !"::1".equals(address) && !address.toLowerCase(Locale.ROOT).startsWith(DOCUMENTATION_IPV6);
+    }
+
+    private static String hostOf(String rest) {
+        int end = rest.length();
+        for (char stop : new char[] {'/', '?', '#'}) {
+            int at = rest.indexOf(stop);
+            end = at >= 0 ? Math.min(end, at) : end;
+        }
+        String authority = rest.substring(0, end);
+        String host = authority.contains("@") ? authority.substring(authority.indexOf('@') + 1) : authority;
+        int colon = host.lastIndexOf(':');
+        return colon >= 0 && host.indexOf(':') == colon ? host.substring(0, colon) : host;
+    }
+
+    private static boolean isAllowedHost(String host, boolean fixture) {
+        return DOCUMENTATION_PREFIXES.stream().anyMatch(prefix -> host.startsWith(prefix))
+            || !fixture && "127.0.0.1".equals(host) || isDocumentationName(host.toLowerCase(Locale.ROOT));
+    }
+
+    private static boolean isDocumentationName(String host) {
+        return "example.com".equals(host) || host.endsWith(".example.com") || "example.org".equals(host)
+            || host.endsWith(".example.org") || host.endsWith(".invalid");
+    }
+
+    private static boolean isNamespace(String url) {
+        return NAMESPACE_URLS.stream().anyMatch(url::startsWith);
+    }
+
+    private static String unescape(String text) {
+        return text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'")
+            .replace("&amp;", "&");
+    }
+}

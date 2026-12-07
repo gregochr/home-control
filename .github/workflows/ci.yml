@@ -151,9 +151,9 @@ jobs:
   # shard uses the `pit` profile (same STRONGER mutators, threshold, exclusions and threads) and checks the
   # mutationThreshold on its own, which is at least as strict as one check over everything. One shard per module
   # covers exactly what one run over the reactor covers. Upstream modules are only built (`install -DskipTests`,
-  # no PIT). hue-service is two shards, `bridge` and rest, split with the root-pom
-  # properties `pit.targetClasses` and `pit.excludedClasses.extra` (docs/DEVELOPMENT.md, "PIT shards"). A docs-only
-  # change skips the work, like the build job.
+  # no PIT). hue-service is two shards, `bridge` and rest, and sonos-service is two, `upnp` and rest, split with the
+  # root-pom properties `pit.targetClasses` and `pit.excludedClasses.extra` (docs/DEVELOPMENT.md, "PIT shards"). A
+  # docs-only change skips the work, like the build job.
   mutation-shard:
     needs: changes
     name: PIT — ${{ matrix.shard }}
@@ -175,6 +175,13 @@ jobs:
           - shard: hue-service-rest
             module: hue-service
             extra: '-Dpit.excludedClasses.extra=org.gregochr.home.hue.bridge.*'
+          - shard: sonos-service-upnp
+            module: sonos-service
+            extra: '-Dpit.targetClasses=org.gregochr.home.sonos.upnp.*
+              -Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.link.*'
+          - shard: sonos-service-rest
+            module: sonos-service
+            extra: '-Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.*'
     env:
       DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
       MODULE: ${{ matrix.module }}

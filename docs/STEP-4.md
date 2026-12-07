@@ -168,6 +168,16 @@ hue ids in its fixtures are byte-for-byte the same.
 
 ## 4a: the device seam and the UPnP client, part 1
 
+### Decided in the build (4a)
+
+- `favourites(PlayerId from, Instant)` takes the player to ask until 4b's anchor (the household's current anchor
+  speaker) exists.
+- The SSDP reply fixtures and the 401/403 fixtures move to 4b, with the SSDP parser.
+- `Player.model` lands in 4c.
+- `PlayerReport` tells "track cleared" from "track not carried" with a `TrackState` (absent, cleared, present), and
+  its two metadata fields each hold one document on both paths: `avTransportMetadata` (an event's
+  `AVTransportURIMetaData`, a read's `CurrentURIMetaData`) and `enqueuedMetadata` (events only; null on a full read).
+
 ### The seam (`device`)
 
 `SonosTransport` is everything the service needs from the speakers. **It grows PR by PR**: each method, and each

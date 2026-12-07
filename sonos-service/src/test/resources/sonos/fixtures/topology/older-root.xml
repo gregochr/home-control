@@ -1,0 +1,1 @@
+<ZoneGroups><ZoneGroup Coordinator="RINCON_00000000000801400" ID="RINCON_00000000000801400:1"><ZoneGroupMember UUID="RINCON_00000000000801400" Location="http://192.0.2.18:1400/xml/device_description.xml" ZoneName="Bed 2" Icon="" Configuration="1" SoftwareVersion="0.0.0-0" SWGen="2" BootSeq="12"/></ZoneGroup></ZoneGroups>

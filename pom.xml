@@ -23,6 +23,7 @@
         <module>platform-core</module>
         <module>platform-spring-boot-starter</module>
         <module>hue-service</module>
+        <module>sonos-service</module>
     </modules>
 
     <properties>

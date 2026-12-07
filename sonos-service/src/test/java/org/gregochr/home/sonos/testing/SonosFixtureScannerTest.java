@@ -1,0 +1,200 @@
+package org.gregochr.home.sonos.testing;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Random;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The scanner finds what it should and passes what it should. Every positive sample is built at run time from
+ * random digits, so no real-looking identifier is committed anywhere.
+ */
+class SonosFixtureScannerTest {
+
+    private static final String HEX = "0123456789abcdef";
+
+    private final Random random = new Random(20_261_207L);
+
+    private String hex(int length) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < length; i++) {
+            out.append(HEX.charAt(random.nextInt(HEX.length())));
+        }
+        // A run of all zeros would be the fake form, so the first digit is never zero.
+        out.setCharAt(0, HEX.charAt(1 + random.nextInt(HEX.length() - 1)));
+        return out.toString();
+    }
+
+    @Test
+    void everyFileIsScannedWhateverItsExtensionAndABinaryOneFails(@TempDir Path directory) throws IOException {
+        Files.writeString(directory.resolve("notes.weird"), element("friendlyName", "Zzyzx Cabin"));
+        byte[] binary = {(byte) 0x89, 'P', 'N', 'G', (byte) 0xff, (byte) 0xfe};
+        Files.write(directory.resolve("picture.bin"), binary);
+        Files.writeString(directory.resolve("clean"), "nothing to see");
+
+        assertThat(SonosFixtureScanner.filesUnder(directory)).extracting(path -> path.getFileName().toString())
+            .containsExactly("clean", "notes.weird", "picture.bin");
+        assertThat(SonosFixtureScanner.problemsIn(directory.resolve("notes.weird"), true)).isNotEmpty();
+        assertThat(SonosFixtureScanner.problemsIn(directory.resolve("picture.bin"), true))
+            .containsExactly("not valid UTF-8, so it cannot be scanned");
+        assertThat(SonosFixtureScanner.problemsIn(directory.resolve("clean"), true)).isEmpty();
+    }
+
+    private static String element(String name, String value) {
+        return "<" + name + ">" + value + "</" + name + ">";
+    }
+
+    private static List<String> problems(String text) {
+        return SonosFixtureScanner.problems(text, true);
+    }
+
+    private static void assertFinds(String text, String fragment) {
+        assertThat(problems(text)).as(text).anyMatch(problem -> problem.contains(fragment));
+    }
+
+    @Test
+    void findsAPlayerIdThatIsNotFake() {
+        assertFinds("x-rincon:RINCON_" + hex(12) + "01400", "player id");
+        assertFinds("rincon_" + hex(12) + "01400", "player id");
+        assertFinds("uuid:RINCON_" + hex(12) + "01400_sub0000000001", "player id");
+    }
+
+    @Test
+    void acceptsTheFakePlayerIdsAndTheirSids() {
+        for (String id : FakeIds.PLAYERS) {
+            assertThat(problems("x-rincon:" + id + " uuid:" + id + "_sub0000000001")).as(id).isEmpty();
+        }
+    }
+
+    @Test
+    void findsAHouseholdThatIsNotFake() {
+        assertFinds("Sonos_" + hex(16), "household");
+        assertThat(problems(FakeIds.HOUSEHOLD_1 + " " + FakeIds.HOUSEHOLD_2)).isEmpty();
+    }
+
+    @Test
+    void findsAHardwareAddressWithAnySeparator() {
+        String octets = hex(2) + ":" + hex(2) + ":" + hex(2) + ":" + hex(2) + ":" + hex(2) + ":" + hex(2);
+        assertFinds(octets, "6-octet");
+        assertFinds(octets.replace(':', '-'), "6-octet");
+        assertFinds(octets.replace(':', '.'), "6-octet");
+        assertFinds(octets + ":" + hex(2) + ":" + hex(2), "8-octet");
+        assertFinds("mac " + hex(12) + " ", "12-character");
+    }
+
+    @Test
+    void findsARealSerialNumberAndAcceptsTheFakeForm() {
+        assertFinds(element("serialNum", hex(2) + "-" + hex(2) + "-00-00-00-01:A"), "serial");
+        assertThat(problems("<serialNum>00-00-00-00-00-01:A</serialNum>")).isEmpty();
+        assertThat(problems("00-00-00-00-00-09:B")).isEmpty();
+    }
+
+    @Test
+    void findsAnAddressOutsideTheDocumentationRanges() {
+        assertFinds("http://" + 10 + ".1.2.3:1400/", "IPv4");
+        assertFinds("host " + 192 + ".168.1.20 ", "IPv4");
+        assertThat(problems("192.0.2.15 198.51.100.7 203.0.113.250")).isEmpty();
+    }
+
+    @Test
+    void aLoopbackAddressIsAllowedInTestSourcesAndNeverInFixtures() {
+        assertThat(SonosFixtureScanner.problems("http://" + 127 + ".0.0.1:8080/x", false)).isEmpty();
+        assertThat(SonosFixtureScanner.problems("http://" + 127 + ".0.0.1:8080/x", true)).isNotEmpty();
+    }
+
+    @Test
+    void findsAnIpv6AddressOtherThanLoopbackAndTheDocumentationRange() {
+        assertFinds("addr " + "fe80" + "::" + hex(4) + " end", "IPv6");
+        assertThat(problems("addr ::1 end")).isEmpty();
+        assertThat(problems("addr 2001:db8::7 end")).isEmpty();
+        assertThat(problems("a ? b : c and Foo::bar")).isEmpty();
+    }
+
+    @Test
+    void findsAUrlWhoseHostIsNotADocumentationHost() {
+        assertFinds("http://" + hex(6) + ".example.net/stream", "URL");
+        assertFinds("x-rincon-mp3radio://" + hex(6) + ".test/live", "URL");
+        assertThat(problems("http://example.com/a https://stream.example.org:8443/x http://radio.invalid/")).isEmpty();
+        assertThat(problems("http://192.0.2.1:1400/xml/device_description.xml")).isEmpty();
+        assertThat(problems("file:///jffs/settings/queues#3 http:// ")).isEmpty();
+        assertThat(problems("http://user:pass@example.com/x")).isEmpty();
+    }
+
+    @Test
+    void acceptsTheXmlNamespaceIdentifiersTheProtocolsUse() {
+        assertThat(problems("xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
+            + "xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+            + "xmlns:xi=\"http://www.w3.org/2001/XInclude\" xmlns=\"urn:schemas-upnp-org:device-1-0\"")).isEmpty();
+    }
+
+    @Test
+    void findsAnEmailOutsideTheDocumentationDomains() {
+        assertFinds("owner@" + hex(6) + ".net", "email");
+        assertThat(problems("a@example.com b@example.org c@x.invalid")).isEmpty();
+    }
+
+    @Test
+    void findsAnSnOtherThanOne() {
+        assertFinds("?sid=204&flags=8300&sn=" + (2 + random.nextInt(7)), "sn=");
+        assertThat(problems("?sid=204&flags=8300&sn=1")).isEmpty();
+    }
+
+    @Test
+    void findsAServiceTokenWhoseAccountPartIsNotZero() {
+        assertFinds("SA_" + "RINCON52231_X_#Svc52231-" + hex(8) + "-Token", "token");
+        assertThat(problems("SA_RINCON52231_X_#Svc52231-0-Token")).isEmpty();
+        assertFinds("SA_" + "RINCON65031_" + hex(8), "descriptor");
+        assertThat(problems("<desc>SA_RINCON65031_</desc>")).isEmpty();
+    }
+
+    @Test
+    void findsAMusicServiceIdThatIsNotAllZeros() {
+        assertFinds("x-sonos-" + "http:track%3a" + hex(10) + ".mp3?sid=204", "music-service id");
+        assertFinds("spoti" + "fy:playlist:" + hex(10), "music-service id");
+        assertThat(problems("x-sonos-" + "http:track%3a0000000000.mp3?sid=204 spoti" + "fy:track:0000")).isEmpty();
+    }
+
+    @Test
+    void findsANameThatIsNotOnThePlaceholderList() {
+        assertFinds("ZoneName='" + hex(5) + "'", "name");
+        assertFinds(element("roomName", hex(5)), "name");
+        assertFinds(element("friendlyName", hex(5)), "name");
+        assertFinds(element("displayName", hex(5)), "name");
+        assertFinds(element("dc:title", hex(5)), "name");
+        assertFinds(element("dc:creator", hex(5)), "name");
+        assertFinds(element("upnp:album", hex(5)), "name");
+        assertFinds(element("r:streamContent", "Artist 1 - " + hex(5)), "name");
+    }
+
+    @Test
+    void findsANameInsideEscapedLayers() {
+        String inner = element("dc:title", hex(5));
+        String once = inner.replace("<", "&lt;").replace(">", "&gt;");
+        String twice = once.replace("&", "&amp;");
+
+        assertFinds(once, "name");
+        assertFinds(twice, "name");
+    }
+
+    @Test
+    void acceptsEveryPlaceholderName() {
+        String names = "ZoneName='Lounge' ZoneName='Kitchen' ZoneName='Office' ZoneName='Bed 1' ZoneName='Bed 2' "
+            + "ZoneName='Guest Room' ZoneName='Den' <dc:title>Favourite 19 &amp; &lt; ]]&gt;</dc:title> "
+            + "<dc:title>Track 3</dc:title><dc:creator>Artist 2</dc:creator><upnp:album>Album 9</upnp:album>"
+            + "<r:streamContent>Artist 1 - Track 1</r:streamContent><r:streamContent>ZPSTR_CONNECTING</r:streamContent>"
+            + "<roomName>Lounge</roomName><friendlyName>Den</friendlyName>";
+
+        assertThat(problems(names)).isEmpty();
+    }
+
+    @Test
+    void anEmptyNameIsNotAProblem() {
+        assertThat(problems("<dc:title></dc:title>")).isEmpty();
+    }
+}
