@@ -22,8 +22,8 @@ public final class BridgeMonitor implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(BridgeMonitor.class);
 
     private final EventStreamLoop loop;
-    private final BridgeProbe probe;
-    private final Reconciler reconciler;
+    private final Runnable probe;
+    private final Runnable reconciler;
     private final BridgeHealth health;
     private final MonitorEnvironment environment;
     private final MonitorSettings settings;
@@ -51,9 +51,16 @@ public final class BridgeMonitor implements AutoCloseable {
     /** As above, with the probe on its own client (a test gives it a short deadline). */
     BridgeMonitor(BridgeClient client, BridgeClient probeClient, BridgeCache cache, BridgeHealth health,
             MonitorSettings settings, MonitorEnvironment environment) {
+        this(client, cache, health, settings, environment, new BridgeProbe(probeClient, health),
+            new Reconciler(client, cache, health));
+    }
+
+    /** As above, with the two background tasks given, so a test can supply ones that cannot be interrupted. */
+    BridgeMonitor(BridgeClient client, BridgeCache cache, BridgeHealth health, MonitorSettings settings,
+            MonitorEnvironment environment, Runnable probe, Runnable reconciler) {
         this.loop = new EventStreamLoop(client, cache, health, settings.stream(), environment);
-        this.probe = new BridgeProbe(probeClient, health);
-        this.reconciler = new Reconciler(client, cache, health);
+        this.probe = probe;
+        this.reconciler = reconciler;
         this.health = health;
         this.environment = environment;
         this.settings = settings;

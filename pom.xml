@@ -55,6 +55,11 @@
         <coverage.line.minimum>0.95</coverage.line.minimum>
         <coverage.branch.minimum>0.90</coverage.branch.minimum>
         <pit.mutation.threshold>85</pit.mutation.threshold>
+        <!-- PIT shards (CI runs one per module, and hue-service in two): the classes to mutate, and extra exclusions
+             on top of the fixed list below. The defaults leave a plain local run exactly as it was: everything is
+             mutated, and the extra pattern matches no class. Both take comma-separated globs on the command line. -->
+        <pit.targetClasses>org.gregochr.home.*</pit.targetClasses>
+        <pit.excludedClasses.extra>org.gregochr.home.no-such-package.*</pit.excludedClasses.extra>
 
         <!-- SonarCloud (CI-based scan; the token comes from the SONAR_TOKEN secret, never from here) -->
         <sonar.host.url>https://sonarcloud.io</sonar.host.url>
@@ -319,9 +324,7 @@
                             </dependency>
                         </dependencies>
                         <configuration>
-                            <targetClasses>
-                                <param>org.gregochr.home.*</param>
-                            </targetClasses>
+                            <targetClasses>${pit.targetClasses}</targetClasses>
                             <targetTests>
                                 <param>org.gregochr.home.*</param>
                             </targetTests>
@@ -330,6 +333,7 @@
                                 <param>org.gregochr.home.*.config.*</param>
                                 <param>org.gregochr.home.*.api.*</param>
                                 <param>org.gregochr.home.platform.web.*</param>
+                                <param>${pit.excludedClasses.extra}</param>
                             </excludedClasses>
                             <excludedTestClasses>
                                 <param>*ArchitectureTest</param>

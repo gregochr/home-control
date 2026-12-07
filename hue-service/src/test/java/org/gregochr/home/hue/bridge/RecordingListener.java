@@ -15,7 +15,7 @@ import java.util.function.Predicate;
  */
 final class RecordingListener implements BridgeStatusListener {
 
-    private static final Duration PATIENCE = TestPatience.PATIENCE;
+    private static final Duration PATIENCE = TestPatience.NETWORK;
 
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition changed = lock.newCondition();

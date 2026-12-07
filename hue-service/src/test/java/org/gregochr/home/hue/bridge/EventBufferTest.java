@@ -228,4 +228,30 @@ class EventBufferTest {
 
         assertThat(buffer.awaitSize(1, Duration.ZERO)).isTrue();
     }
+
+    @Test
+    void awaitEndedGivesUpAfterItsPatience() throws Exception {
+        EventBuffer buffer = buffer(3);
+
+        assertThat(buffer.awaitEnded(Duration.ofMillis(20))).isFalse();
+        assertThat(buffer.awaitEnded(Duration.ZERO)).isFalse();
+    }
+
+    @Test
+    void awaitEndedIsTrueAtOnceWhenTheStreamHasEnded() throws Exception {
+        EventBuffer buffer = buffer(3);
+        buffer.end(null);
+
+        assertThat(buffer.awaitEnded(Duration.ZERO)).isTrue();
+    }
+
+    @Test
+    void awaitEndedSeesAnEndThatArrivesFromAnotherThread() throws Exception {
+        EventBuffer buffer = buffer(3);
+        Future<Boolean> ended = executor.submit(() -> buffer.awaitEnded(TestPatience.PATIENCE));
+
+        buffer.end(null);
+
+        assertThat(ended.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
+    }
 }

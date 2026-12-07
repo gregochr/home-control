@@ -20,7 +20,7 @@ final class ClientRig implements AutoCloseable {
 
     static final String APP_KEY = "test-app-key-0000";
     static final String BRIDGE_ID = "0000000000000000";
-    static final Duration PATIENCE = TestPatience.PATIENCE;
+    static final Duration PATIENCE = TestPatience.NETWORK;
 
     final ManualClock clock = new ManualClock();
     final ParkingWaiter waiter = new ParkingWaiter(clock);
@@ -37,6 +37,26 @@ final class ClientRig implements AutoCloseable {
         this.fake = fake;
     }
 
+    /*
+     * The first TLS exchange in a JVM loads and compiles a great deal, and under mutation testing on a busy runner
+     * that can take seconds. Doing one throwaway exchange when this class is first used keeps that cost out of the
+     * real-time waits of the tests.
+     */
+    static {
+        warmJvm();
+    }
+
+    private static void warmJvm() {
+        try (ClientRig rig = start()) {
+            rig.client(timings(Duration.ofSeconds(20))).getAll(rig.farDeadline());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            // Best effort: a failed warm-up only means the first test pays for the cold start itself.
+            System.getLogger(ClientRig.class.getName()).log(System.Logger.Level.WARNING, "JVM warm-up failed", e);
+        }
+    }
+
     static ClientRig start() throws Exception {
         TestPki.Issued root = TestPki.root("Stand-in Root");
         TestPki.Issued leaf = TestPki.leaf(root, BRIDGE_ID, TestPki.LEAF_FROM, TestPki.LEAF_TO);
@@ -49,7 +69,7 @@ final class ClientRig implements AutoCloseable {
     }
 
     static BridgeTimings patientTimings(Duration request) {
-        return new BridgeTimings(TestPatience.PATIENCE, request, Duration.ofSeconds(5), Duration.ofMillis(250),
+        return new BridgeTimings(TestPatience.NETWORK, request, Duration.ofSeconds(5), Duration.ofMillis(250),
             Duration.ofSeconds(2), 4L * 1024 * 1024);
     }
 

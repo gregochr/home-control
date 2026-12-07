@@ -51,7 +51,7 @@ class BridgeStatusFlowTest {
 
     @Test
     void oneProbeFailureDoesNotTakeTheBridgeOffline() throws Exception {
-        m = MonitorRig.createWithShortProbe(1_000, ClientRig.timings(SECOND));
+        m = MonitorRig.createWithShortProbe(1_000, ClientRig.timings(Duration.ofMillis(400)));
         m.warm();
         m.startOnline(MonitorRig.snapshot());
         m.rig.fake.enqueueAt(MonitorRig.BRIDGE, FakeBridge.holdUntil(release, FakeBridge.json(200, MonitorRig.OK)));
@@ -64,7 +64,7 @@ class BridgeStatusFlowTest {
 
     @Test
     void twoConsecutiveProbeFailuresTakeTheBridgeOfflineAndForceAReconnectWithNoBackoff() throws Exception {
-        m = MonitorRig.createWithShortProbe(1_000, ClientRig.timings(SECOND));
+        m = MonitorRig.createWithShortProbe(1_000, ClientRig.timings(Duration.ofMillis(400)));
         m.warm();
         FakeStream second = new FakeStream();
         m.startOnline(MonitorRig.snapshot(), second);
@@ -128,7 +128,7 @@ class BridgeStatusFlowTest {
             () -> starved.getAll(m.rig.clock.instant().plusMillis(500)));
         m.rig.waiter.awaitEntries(1);
         m.rig.clock.advance(Duration.ofMillis(500));
-        BridgeResult<JsonNode> limited = queued.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+        BridgeResult<JsonNode> limited = queued.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
 
         assertThat(cutShort).isEqualTo(new TimedOut<JsonNode>(Stage.REQUEST, false));
         assertThat(limited).isEqualTo(new TimedOut<JsonNode>(Stage.LIMITER, false));

@@ -29,7 +29,7 @@ import java.util.function.BooleanSupplier;
 final class ParkingWaiter implements Waiter {
 
     private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
-    private static final Duration PATIENCE = TestPatience.PATIENCE;
+    private static final Duration PATIENCE = TestPatience.NETWORK;
 
     private final Clock clock;
     private final ReentrantLock monitor = new ReentrantLock();
