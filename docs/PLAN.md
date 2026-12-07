@@ -704,8 +704,8 @@ tries AAC and FLAC) shows more (STEP-4 owner question 5).
   Full reads are **coalesced per (player, service)**: one in flight and at most one pending, so a burst of spoofed
   or noisy NOTIFYs causes at most two reads, not one each. A full read whose (player, service) received an applied
   NOTIFY while it ran discards its result, so it never overwrites a newer event.
-- On graceful shutdown, UNSUBSCRIBE every SID, including one whose renewal is in flight (best effort, 2 s); no
-  late SUBSCRIBE or renewal result reactivates a subscription after that.
+- On graceful shutdown, UNSUBSCRIBE every SID, including one whose renewal is in flight or failed while its lease
+  may still run (best effort, 2 s); no late SUBSCRIBE or renewal result reactivates a subscription after that.
 - A periodic liveness probe (`GetTransportInfo` and `GetVolume` on **every visible player** every 60 s; STEP-4)
   catches a speaker that vanished between renewals, and a result that differs from state requests a full read, so
   a lost NOTIFY is recovered within a minute. `GetZoneGroupState` also runs every 5 minutes, recovering a lost

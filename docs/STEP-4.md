@@ -531,18 +531,23 @@ included (as hue's `BridgeHealth`):
   | `Absent` | nothing held | SUBSCRIBE with a new token → `Subscribing` | |
   | `Subscribing(token)` | SUBSCRIBE in flight | nothing | 200 → `Active`; 401/403 → `Absent` + apiDisabled; connect failure → `Absent` + hard failure; other → `Absent`, retried with backoff 1 s doubling to 5 minutes |
   | `Active(sid, token, renewAt, expiresAt)` | live | nothing | at `renewAt` → `Renewing` |
-  | `Renewing(sid, token)` | renewal in flight | nothing | 200 → `Active` (same SID; a different SID is adopted with a full read); **412 → `Absent`, then SUBSCRIBE at once**; connect failure → `Absent` + hard failure; timeout → one retry after 10 s, then `Absent` |
+  | `Renewing(sid, token)` | renewal in flight | nothing | 200 → `Active` (same SID; a different SID is adopted with a full read); **412 → `Absent`, then SUBSCRIBE at once**; connect failure → `Absent` + hard failure; timeout → one retry after 10 s, then `Absent`. **Every `Renewing` → `Absent` move except 412 keeps the old SID as a *lapsing* SID** (below) |
 
   - Transitions happen under the manager's lock, which is never held during I/O. Each entry carries a generation;
     a result for an older generation is discarded (and its SID unsubscribed, best effort).
+  - **Lapsing SIDs.** A failed renewal doesn't end the speaker's lease, which still runs to `expiresAt`. So when a
+    renewal fails (connect failure, or the timeout retry exhausted) the old `(sid, expiresAt)` is kept in the
+    manager's lapsing set until `expiresAt` passes. When the entry's next SUBSCRIBE succeeds, the lapsing SID for
+    that key is unsubscribed, best effort, and removed; a 412 answer or `expiresAt` passing removes it silently. A
+    NOTIFY to a lapsing SID's token is answered 412, so the speaker drops it.
   - **Re-subscribe triggers** (PLAN §5.7): a renewal's 412; `expiresAt` passing without a successful renewal; a
     player's address or `BootSeq` changing in the topology (the entry is dropped locally and re-created: the old SID
     died with the reboot, or lives at an address that may now be another device); the anchor moving.
   - A player that leaves the topology has its entries dropped locally, with no UNSUBSCRIBE.
   - **Shutdown** (PLAN §3.3 step 5): under the lock the manager is marked closed and every entry's generation is
     bumped, so no `ensure`, renewal or re-subscribe starts and a late result from a SUBSCRIBE or renewal already in
-    flight can't reactivate an entry. Every SID held by an `Active` **or `Renewing`** entry is then unsubscribed in
-    parallel, best effort, within **2 s in total**. A SUBSCRIBE or renewal that answers inside that 2 s with a SID
+    flight can't reactivate an entry. Every SID held by an `Active` **or `Renewing`** entry, and every unexpired
+    **lapsing** SID, is then unsubscribed in parallel, best effort, within **2 s in total**. A SUBSCRIBE or renewal that answers inside that 2 s with a SID
     is a stale-generation result, so that SID is unsubscribed too; one that answers later is left to expire.
 - **The SUBSCRIBE/initial-NOTIFY race.** The speaker sends its first NOTIFY (SEQ 0, the full state) at once, on
   another connection, so it can arrive **before** the SUBSCRIBE response is parsed (spike C4: within 0.5 s). With
@@ -662,7 +667,9 @@ On `ManualClock`/`ManualScheduler` with fakes, except where a socket is the poin
   discarded and unsubscribed; address and `BootSeq` changes re-subscribe; the anchor moves; shutdown unsubscribes
   everything within 2 s (a fake that never answers one UNSUBSCRIBE doesn't hold the rest); shutdown during a held
   renewal unsubscribes that SID, and the renewal's late 200 doesn't reactivate the entry; shutdown during a held
-  SUBSCRIBE unsubscribes the SID it returns inside the 2 s, and no `ensure` starts after close.
+  SUBSCRIBE unsubscribes the SID it returns inside the 2 s, and no `ensure` starts after close; a renewal that fails
+  to connect, and one whose timeout retry is exhausted, leave a lapsing SID that shutdown unsubscribes, that the
+  next successful SUBSCRIBE unsubscribes, and that is forgotten once `expiresAt` passes.
 - **The race**: SUBSCRIBE response held; NOTIFY SEQ 0 sent; response released with the same SID → the event is
   applied; with a different SID → discarded and a full read; SUBSCRIBE failing → discarded.
 - **`NotifyChecks`**: every check and status in order, on synthetic addresses.
