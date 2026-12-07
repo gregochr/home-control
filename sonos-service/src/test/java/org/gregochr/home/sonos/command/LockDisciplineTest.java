@@ -159,9 +159,10 @@ class LockDisciplineTest {
             CommandId held = rig.commands.setVolume("room_2", Bodies.value(15), SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId behind = rig.commands.setVolume("room_2", Bodies.value(16), SonosRig.CLIENT);
+            int waiting = rig.scheduler.pendingTasks();
             CommandId group = rig.commands.groupVolume("room_1", Bodies.value(40), SonosRig.CLIENT);
-            Eventually.await("the group volume to wait for V", () -> rig.locks.volumeQueueLength(
-                FakeIds.player(1)) == 1);
+            Eventually.await("the group volume to wait for the running set",
+                () -> rig.scheduler.pendingTasks() > waiting);
 
             gate.release();
             rig.await(held);

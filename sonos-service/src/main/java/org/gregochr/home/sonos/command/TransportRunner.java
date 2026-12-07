@@ -28,17 +28,19 @@ final class TransportRunner {
     Outcome.Executed run(Run run, TransportSpec spec) throws InterruptedException,
         HouseholdLocks.LockWaitException {
         try (HouseholdLocks.Hold ignored = locks.readTopology(run.lockDeadline())) {
-            Optional<PlayerId> coordinator = transport.topology()
-                .flatMap(topology -> topology.groupOf(run.room().player())).map(Group::coordinator);
-            if (coordinator.isEmpty()) {
-                return DeviceOutcomes.gone();
+            Optional<Group> group = transport.topology()
+                .flatMap(topology -> topology.groupOf(run.room().player()));
+            Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
+            if (unusable.isPresent()) {
+                return unusable.get();
             }
+            PlayerId coordinator = group.get().coordinator();
             CallResult<Void> first;
-            try (HouseholdLocks.Hold held = locks.coordinator(coordinator.get(), run.lockDeadline())) {
-                first = sequence(spec.action(), coordinator.get(), run);
+            try (HouseholdLocks.Hold held = locks.coordinator(coordinator, run.lockDeadline())) {
+                first = sequence(spec.action(), coordinator, run);
             }
             if (first instanceof CallResult.Refused<Void>) {
-                return afterRefusal(run, spec, coordinator.get(), first);
+                return afterRefusal(run, spec, coordinator, first);
             }
             return outcome(first);
         }

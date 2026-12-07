@@ -9,12 +9,26 @@ import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import org.slf4j.LoggerFactory;
 
-/** Captures every log event of the root logger at TRACE, with everything an event carries. */
+/**
+ * Captures every log event of this project's own loggers ({@code org.gregochr}) with the root logger at TRACE, and
+ * everything an event carries. Only the project's loggers: with the root at TRACE the JDK's own loggers (its HTTP
+ * server logs each request line) would join in, and whether they do depends on what an earlier test left in the
+ * JVM, so a test could not tell what its own code logged.
+ */
 public final class LogCapture implements AutoCloseable {
+
+    private static final String OWN = "org.gregochr.";
 
     private final Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
     private final Level previous = root.getLevel();
-    private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    private final ListAppender<ILoggingEvent> appender = new ListAppender<>() {
+        @Override
+        protected void append(ILoggingEvent event) {
+            if (event.getLoggerName().startsWith(OWN)) {
+                super.append(event);
+            }
+        }
+    };
 
     public LogCapture() {
         appender.start();

@@ -43,8 +43,10 @@ before the PR that raised them merges.
 - [ ] `SonosApiErrorsTest` (no-body and not-JSON 400 tests): they check only the status, not the problem+json type.
 - [ ] `RoomStates.refresh`: the catalogue is published before the new room's `RoomState`, so there is a
   microsecond 503 window.
-- [ ] `GroupVolumeRunner.members`: silently skips a member that is not yet in the catalogue; it should log or fall
-  back to the topology.
+- [ ] `GroupVolumeRunner` waits for an older running set-volume (up to 10 s) while holding T for reading. If a
+  group change (4d) is queued for T meanwhile, the older command waits behind it and the writer waits for the read
+  hold, so all three stall until that bound. Rare, and bounded; resolve the group, sweep and wait before taking T if
+  it is ever seen.
 - [ ] Shutdown step 1 (the link stops scheduling) before step 2 (the queues drain) is untested.
 
 ### Step 3d (operations)

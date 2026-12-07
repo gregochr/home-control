@@ -38,8 +38,9 @@ final class VolumeRunner {
         }
         Outcome.Executed result;
         try (HouseholdLocks.Hold ignored = locks.readTopology(run.lockDeadline())) {
-            Optional<PlayerId> coordinator = coordinator(run);
-            result = coordinator.isEmpty() ? DeviceOutcomes.gone() : write(run, spec, coordinator.get());
+            Optional<Group> group = group(run);
+            Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
+            result = unusable.isPresent() ? unusable.get() : write(run, spec, group.get().coordinator());
         }
         return result;
     }
@@ -70,8 +71,9 @@ final class VolumeRunner {
         }
         Outcome.Executed result;
         try (HouseholdLocks.Hold ignored = locks.readTopology(run.lockDeadline())) {
-            Optional<PlayerId> coordinator = coordinator(run);
-            result = coordinator.isEmpty() ? DeviceOutcomes.gone() : read(run, spec, coordinator.get());
+            Optional<Group> group = group(run);
+            Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
+            result = unusable.isPresent() ? unusable.get() : read(run, spec, group.get().coordinator());
         }
         return result;
     }
@@ -99,8 +101,7 @@ final class VolumeRunner {
             : new Outcome.Succeeded(false, new VolumeValue(target));
     }
 
-    private Optional<PlayerId> coordinator(Run run) {
-        return transport.topology().flatMap(topology -> topology.groupOf(run.room().player()))
-            .map(Group::coordinator);
+    private Optional<Group> group(Run run) {
+        return transport.topology().flatMap(topology -> topology.groupOf(run.room().player()));
     }
 }

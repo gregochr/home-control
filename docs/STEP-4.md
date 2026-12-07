@@ -969,7 +969,14 @@ as below. Check 12 records which codes each action really returns.
 **Group volume supersedes members' queued volume.** `group-volume` (and 5.4a's volume step) writes other rooms'
 volume, so a `set-volume` already queued on a member would land later and win with older intent. Before taking V,
 the command calls `supersedeQueued(member, volume, thisCommandId)` for each member, as hue's all-off does for its
-rooms (a deliberate decision in `AGENTS.md`).
+rooms (a deliberate decision in `AGENTS.md`). `supersedeQueued` also names the member's **running** `set-volume`
+(`runningBefore`), which a worker took from its queue but which may not yet hold V; it could take V after the group's
+writes and overwrite a member with older intent. So the command waits for each such command to be final (a bounded
+wait of 10 s in total, never past the command's lock deadline, then a warning and on it goes, as all-off does) before
+it takes V. The members written are the topology's: a visible member with no catalogue key is written too, under the
+global cap, and logged by its hashed id. A group whose coordinator's address was rejected ends the command before
+anything is swept, as 503 `device-offline` with `reason: no-coordinator` (nothing can be sent to the group); every 4c
+runner answers it that way. Same row as "no topology yet".
 
 ### Command specs (PLAN §3.3, §5.1)
 

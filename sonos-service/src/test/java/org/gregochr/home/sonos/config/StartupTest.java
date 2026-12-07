@@ -12,6 +12,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.gregochr.home.sonos.upnp.link.LinkSettings;
@@ -20,6 +22,7 @@ import org.gregochr.home.sonos.upnp.link.SsdpChannel;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -88,6 +91,24 @@ class StartupTest {
             assertThat(environment.getProperty("springdoc.api-docs.enabled")).isEqualTo("false");
             assertThat(environment.getProperty("spring.application.name")).isEqualTo("sonos-service");
             assertThat(context.getBean(FakeSonos.class)).isNotNull();
+        }
+    }
+
+    @Test
+    void theJdkHttpServerNeverLogsRequestLinesEvenWithTheRootLoggerAtDebug() {
+        Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        Level before = root.getLevel();
+        try (ConfigurableApplicationContext context = builder("logging.level.root=DEBUG").run(PORT)) {
+            assertThat(context).isNotNull();
+            assertThat(root.getLevel()).as("the root really is at debug").isEqualTo(Level.DEBUG);
+            for (String name : List.of("com.sun.net.httpserver", "sun.net.httpserver")) {
+                Logger logger = (Logger) LoggerFactory.getLogger(name);
+                assertThat(logger.getEffectiveLevel().isGreaterOrEqual(Level.WARN)).as(name).isTrue();
+                assertThat(System.getLogger(name).isLoggable(System.Logger.Level.DEBUG)).as(name).isFalse();
+                assertThat(System.getLogger(name).isLoggable(System.Logger.Level.INFO)).as(name).isFalse();
+            }
+        } finally {
+            root.setLevel(before);
         }
     }
 
