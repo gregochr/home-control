@@ -149,7 +149,9 @@ Focus on:
   once. In a 5.4a play the coordinator lock is taken under the write lock, then the write lock is downgraded.
 - `group-volume` and a play's `volume` step supersede any `set-volume` still queued on each member room
   (`supersedeQueued`, as Hue's all-off), so an older queued intent can't land after the group's. They also wait
-  (bounded, 10 s) for the older `set-volume` a worker had already taken (`runningBefore`), write the topology's
+  (bounded, 10 s, holding no lock: the older command needs T, which is fair; the group is re-validated after T is
+  taken and a regrouped one is 409 `group-changed`) for the older `set-volume` a worker had already taken
+  (`runningBefore`), write the topology's
   members (a member with no key gets the global cap), and answer a group with no usable coordinator as 503
   `device-offline` before sweeping anything.
 - The JDK HTTP server's loggers (`com.sun.net.httpserver`, `sun.net.httpserver`) are pinned to WARN in

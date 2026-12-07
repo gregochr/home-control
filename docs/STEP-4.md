@@ -973,7 +973,14 @@ rooms (a deliberate decision in `AGENTS.md`). `supersedeQueued` also names the m
 (`runningBefore`), which a worker took from its queue but which may not yet hold V; it could take V after the group's
 writes and overwrite a member with older intent. So the command waits for each such command to be final (a bounded
 wait of 10 s in total, never past the command's lock deadline, then a warning and on it goes, as all-off does) before
-it takes V. The members written are the topology's: a visible member with no catalogue key is written too, under the
+it takes V. **That wait holds no lock.** The older command needs T for reading, and T is fair: with a writer queued,
+it would wait behind the writer, while a read hold kept by the waiting group would keep the writer waiting for us
+(a stall of the full 10 s, and the older write landing after ours anyway). So the order is: resolve the group from the
+topology cache with no lock (a missing room or a group with no coordinator ends the command here), sweep and wait,
+then take T for reading and re-validate. If the room's coordinator or members changed while it waited (someone
+regrouped in the Sonos app), nothing is written and the command fails 409 `conflict` with `reason: group-changed`,
+which the caller may retry; a room that left the topology is `unknown-resource`. T, C and V order only our own
+writers, so the command does not chase a group someone else changes. The members written are the topology's: a visible member with no catalogue key is written too, under the
 global cap, and logged by its hashed id. A group whose coordinator's address was rejected ends the command before
 anything is swept, as 503 `device-offline` with `reason: no-coordinator` (nothing can be sent to the group); every 4c
 runner answers it that way. Same row as "no topology yet".

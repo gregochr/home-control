@@ -62,6 +62,12 @@ final class DeviceOutcomes {
         return group.get().coordinator() == null ? Optional.of(noCoordinator()) : Optional.empty();
     }
 
+    /** The group was regrouped (in the Sonos app, say) while the command waited; nothing was written. */
+    static Outcome.Failed groupChanged() {
+        return new Outcome.Failed(SonosProblems.conflict("The room's group changed while the command waited",
+            "group-changed"));
+    }
+
     static Outcome.Failed asleep() {
         return new Outcome.Failed(SonosProblems.offline("The room's speaker is asleep"));
     }

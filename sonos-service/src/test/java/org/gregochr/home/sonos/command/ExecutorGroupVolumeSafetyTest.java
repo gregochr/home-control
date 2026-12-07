@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.sonos.testing.Outcomes.problem;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -68,6 +69,85 @@ class ExecutorGroupVolumeSafetyTest {
             assertThat(rig.sonos.calls()).containsSubsequence("setVolume(2,10)", "setVolume(2,40)");
             assertThat(rig.sonos.volumeNow(2)).isEqualTo(40);
             assertThat(rig.checks.violations()).isEmpty();
+        }
+    }
+
+    @Test
+    void aTopologyWriterQueuedBehindAReaderDoesNotStallTheGroupOrTheOlderCommand() throws Exception {
+        try (SonosRig rig = SonosRig.grouped(1, 2)) {
+            Instant start = rig.clock.instant();
+            CheckedExecutor.Parked parked = rig.checks.parkNextOn(rig.room(2).path());
+            CommandId older = rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT);
+            parked.awaitEntered();
+            Thread writer;
+            try (HouseholdLocks.Hold reader = rig.locks.readTopology(start.plusSeconds(60))) {
+                writer = Thread.ofVirtual().start(() -> {
+                    try (HouseholdLocks.Hold ignored = rig.locks.writeTopology(start.plusSeconds(60))) {
+                        assertThat(rig.locks.holdsNothing()).isFalse();
+                    } catch (HouseholdLocks.LockWaitException | InterruptedException e) {
+                        throw new AssertionError(e);
+                    }
+                });
+                Eventually.await("the writer to queue for T", () -> rig.locks.topologyQueueLength() == 1);
+                int waiting = rig.scheduler.pendingTasks();
+
+                CommandId group = rig.commands.groupVolume("room_1", Bodies.value(40), SonosRig.CLIENT);
+                Eventually.await("the group volume to wait for the older command, holding no lock",
+                    () -> rig.scheduler.pendingTasks() > waiting);
+                parked.release();
+                Eventually.await("the older command to queue behind the writer",
+                    () -> rig.locks.topologyQueueLength() == 2);
+                reader.close();
+
+                assertThat(rig.await(group).outcome()).isEqualTo(DONE);
+            }
+            writer.join();
+            assertThat(rig.await(older).outcome()).isInstanceOf(Outcome.Succeeded.class);
+            assertThat(rig.sonos.calls()).containsSubsequence("setVolume(2,10)", "setVolume(2,40)");
+            assertThat(rig.sonos.volumeNow(2)).isEqualTo(40);
+            assertThat(rig.clock.instant()).as("nothing waited out the running wait").isEqualTo(start);
+            assertThat(rig.checks.violations()).isEmpty();
+        }
+    }
+
+    @Test
+    void aGroupRegroupedWhileTheCommandWaitedIsAConflictAndNothingIsWritten() throws Exception {
+        try (SonosRig rig = SonosRig.grouped(1, 2)) {
+            CheckedExecutor.Parked parked = rig.checks.parkNextOn(rig.room(2).path());
+            CommandId older = rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT);
+            parked.awaitEntered();
+            int waiting = rig.scheduler.pendingTasks();
+            CommandId group = rig.commands.groupVolume("room_1", Bodies.value(40), SonosRig.CLIENT);
+            Eventually.await("the group volume to wait for the older command",
+                () -> rig.scheduler.pendingTasks() > waiting);
+
+            rig.publish(Topologies.of(2, 1, 2));
+            parked.release();
+
+            var problem = problem(rig.await(group).outcome());
+            assertThat(problem.type()).isEqualTo(ProblemType.CONFLICT);
+            assertThat(problem.extensions()).containsEntry("reason", "group-changed");
+            rig.await(older);
+            assertThat(rig.sonos.calls()).doesNotContain("setVolume(1,40)", "setVolume(2,40)");
+        }
+    }
+
+    @Test
+    void aRoomLeftOutOfTheTopologyWhileTheCommandWaitedIsGone() throws Exception {
+        try (SonosRig rig = SonosRig.grouped(1, 2)) {
+            CheckedExecutor.Parked parked = rig.checks.parkNextOn(rig.room(2).path());
+            CommandId older = rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT);
+            parked.awaitEntered();
+            int waiting = rig.scheduler.pendingTasks();
+            CommandId group = rig.commands.groupVolume("room_1", Bodies.value(40), SonosRig.CLIENT);
+            Eventually.await("the group volume to wait for the older command",
+                () -> rig.scheduler.pendingTasks() > waiting);
+
+            rig.publish(Topologies.of(2, 2));
+            parked.release();
+
+            assertThat(problem(rig.await(group).outcome()).type()).isEqualTo(ProblemType.UNKNOWN_RESOURCE);
+            rig.await(older);
         }
     }
 

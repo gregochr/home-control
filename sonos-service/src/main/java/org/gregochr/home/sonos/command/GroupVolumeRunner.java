@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.command.CommandId;
@@ -45,22 +46,47 @@ final class GroupVolumeRunner {
 
     Outcome.Executed run(Run run, GroupVolumeSpec spec) throws InterruptedException,
         HouseholdLocks.LockWaitException {
+        Optional<Group> seen = group(run);
+        Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(seen);
+        if (unusable.isPresent()) {
+            return unusable.get();
+        }
+        List<GroupTarget> targets = GroupTarget.of(seen.get(), states.catalogue(), states.maxVolume());
+        CommandQueues commandQueues = queues.get();
+        // No lock is held here. An older command that a worker already took needs T for reading, and T is fair: if
+        // a writer queued meanwhile, that command would wait behind it, and a read hold taken here would keep the
+        // writer waiting for us.
+        OlderCommands.await(commandQueues, sweep(commandQueues, targets, run.command().id()),
+            OlderCommands.limit(run.context().clock(), run.lockDeadline()), run.context().clock());
         Outcome.Executed outcome;
         try (HouseholdLocks.Hold ignored = locks.readTopology(run.lockDeadline())) {
-            Optional<Group> group = transport.topology().flatMap(topology -> topology.groupOf(run.room().player()));
-            Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
-            outcome = unusable.isPresent() ? unusable.get() : writeGroup(run, spec, group.get());
+            Optional<Group> current = group(run);
+            Optional<Outcome.Failed> nowUnusable = DeviceOutcomes.unusable(current);
+            if (nowUnusable.isPresent()) {
+                outcome = nowUnusable.get();
+            } else if (sameGroup(seen.get(), current.get())) {
+                outcome = write(run, spec, seen.get(), targets, commandQueues);
+            } else {
+                outcome = DeviceOutcomes.groupChanged();
+            }
         }
         return outcome;
     }
 
-    /** Sweeps the members' queues, waits for what was already running, then writes under the volume lock. */
-    private Outcome.Executed writeGroup(Run run, GroupVolumeSpec spec, Group group) throws InterruptedException,
+    private Optional<Group> group(Run run) {
+        return transport.topology().flatMap(topology -> topology.groupOf(run.room().player()));
+    }
+
+    /** The same coordinator and the same members, whatever their order. */
+    private static boolean sameGroup(Group before, Group now) {
+        return before.coordinator().equals(now.coordinator())
+            && Set.copyOf(before.members()).equals(Set.copyOf(now.members()));
+    }
+
+    /** Writes every member under the volume lock, then clears settling and re-reads each member's state. */
+    private Outcome.Executed write(Run run, GroupVolumeSpec spec, Group group, List<GroupTarget> targets,
+                                   CommandQueues commandQueues) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        List<GroupTarget> targets = GroupTarget.of(group, states.catalogue(), states.maxVolume());
-        CommandQueues commandQueues = queues.get();
-        OlderCommands.await(commandQueues, sweep(commandQueues, targets, run.command().id()),
-            OlderCommands.limit(run.context().clock(), run.lockDeadline()), run.context().clock());
         Outcome.Executed outcome;
         try (HouseholdLocks.Hold held = locks.volume(group.coordinator(), run.lockDeadline())) {
             outcome = setAll(run, spec, targets);
