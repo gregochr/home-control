@@ -123,7 +123,9 @@ class StartupTest {
             assertThat(context.getBean(LinkSettings.class).eventBind().getPort()).isEqualTo(eventPort);
             assertThat(context.getBean(SpeakerEndpointPolicy.class).accepts(new InetSocketAddress("192.0.2.9", 1400)))
                 .isTrue();
-            assertThat(context.getBean(SsdpChannel.class)).isInstanceOf(MulticastSsdpChannel.class);
+            MulticastSsdpChannel channel = (MulticastSsdpChannel) context.getBean(SsdpChannel.class);
+            assertThat(channel.outgoingInterface().isLoopbackAddress()).as("searches leave by loopback").isTrue();
+            assertThat(channel.timeToLive()).as("searches stay on this host").isZero();
         }
     }
 }
