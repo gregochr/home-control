@@ -6,9 +6,12 @@ import static org.gregochr.home.sonos.upnp.link.SubHarness.granted;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.testing.ManualClock;
@@ -16,6 +19,9 @@ import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
@@ -55,14 +61,23 @@ class SonosLinkTest {
             speaker.always(FakeSpeaker.unsubscribe(GenaClient.path(service)), new FakeSpeaker.Answer(200, ""));
         }
         InetAddress loopback = InetAddress.getLoopbackAddress();
-        LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
         int port = speaker.address().getPort();
         channel.reply(Duration.ofMillis(100), loopback, Fixtures.text("ssdp/reply.txt")
             .replace("@LOCATION@", "http://" + loopback.getHostAddress() + ":" + port + DESCRIPTION)
             .replace("@PLAYER@", FakeIds.PLAYER_1).replace("@HOUSEHOLD@", FakeIds.HOUSEHOLD_1));
+        linkAccepting(port);
+    }
+
+    /** A link that treats speakers on these ports as speakers; the one in use is replaced. */
+    private void linkAccepting(int... ports) {
+        if (link != null) {
+            link.close();
+        }
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
         link = SonosLink.create(settings, clock, scheduler, Runnable::run, channel, new SpeakerAddresses(),
-            address -> address.getPort() == port);
+            address -> Arrays.stream(ports).anyMatch(port -> port == address.getPort()));
         link.transport().addListener(heard);
     }
 
@@ -163,14 +178,60 @@ class SonosLinkTest {
         assertThat(link.transport().household().eventingOff()).isFalse();
         assertThat(link.transport().status().players()).isEqualTo(1);
         assertThat(link.transport().status().online()).isEqualTo(1);
-        assertThat(link.transport().favourites(clock.instant().plusSeconds(5))).isNotNull();
+    }
+
+    @Test
+    void favouritesAreBrowsedFromTheAnchorTheLinkChoosesAndFromNoOtherSpeaker() {
+        FakeSpeaker other = FakeSpeaker.start();
+        try {
+            prepare(other);
+            speaker.answer("GetZoneGroupState", ZoneXml.answer(
+                Map.of(1, speaker.address().getPort(), 2, other.address().getPort()), 1, 2));
+            String browse = SoapAnswers.browse("browse/favourites-page1.xml", 2, 2);
+            speaker.answer("Browse", browse);
+            other.answer("Browse", browse);
+            linkAccepting(speaker.address().getPort(), other.address().getPort());
+            link.start();
+            // The probe brings the second player online (a player is online only on our own successful call).
+            scheduler.advance(Duration.ofSeconds(60));
+            assertThat(link.transport().status().online()).isEqualTo(2);
+            PlayerId anchor = Stream.of(FakeIds.player(1), FakeIds.player(2))
+                .min(Comparator.comparing(PlayerId::hashed)).orElseThrow();
+            FakeSpeaker anchorSpeaker = anchor.equals(FakeIds.player(1)) ? speaker : other;
+            FakeSpeaker bystander = anchorSpeaker == speaker ? other : speaker;
+            CallResult<List<Favourite>> result = link.transport().favourites(clock.instant().plusSeconds(5));
+            assertThat(result).isInstanceOf(CallResult.Ok.class);
+            assertThat(((CallResult.Ok<List<Favourite>>) result).value()).extracting(Favourite::title)
+                .containsExactly("Favourite 1", "Favourite 2");
+            assertThat(browses(anchorSpeaker)).isEqualTo(1);
+            assertThat(browses(bystander)).isZero();
+        } finally {
+            other.close();
+        }
+    }
+
+    private static long browses(FakeSpeaker fake) {
+        return fake.requests().stream()
+            .filter(request -> request.soapAction() != null && request.soapAction().contains("#Browse")).count();
+    }
+
+    /** Answers what the link asks a speaker once it is a player of the household. */
+    private static void prepare(FakeSpeaker fake) {
+        fake.answer("GetTransportInfo", SoapAnswers.response("GetTransportInfo", "AVTransport",
+            "<CurrentTransportState>PLAYING</CurrentTransportState>"
+                + "<CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>"));
+        for (EventService service : EventService.values()) {
+            fake.always(FakeSpeaker.subscribe(GenaClient.path(service)), granted("uuid:FAKE-SID-1", 1800));
+            fake.always(FakeSpeaker.unsubscribe(GenaClient.path(service)), new FakeSpeaker.Answer(200, ""));
+        }
     }
 
     @Test
     void aCallThatCannotReachTheSpeakerAsksForTheTopologyToBeReadAgain() {
         link.start();
         speaker.close();
-        assertThat(link.transport().transportInfo(FakeIds.player(1), clock.instant().plusSeconds(5)))
-            .isInstanceOf(CallResult.Unreachable.class);
+        CallResult<?> result = link.transport().transportInfo(FakeIds.player(1), clock.instant().plusSeconds(5));
+        assertThat(result).isInstanceOf(CallResult.Unreachable.class);
+        assertThat(((CallResult.Unreachable<?>) result).step()).isEqualTo(Step.TRANSPORT_INFO);
     }
 }

@@ -53,7 +53,8 @@ class FullReadsTest {
         PlayerReport report = rig.heard.reports.get(0);
         assertThat(report.transport()).isEqualTo(TransportState.PLAYING);
         assertThat(report.avTransportUri()).startsWith("x-rincon-queue");
-        assertThat(report.currentTrackUri()).isNotNull();
+        assertThat(report.currentTrackUri())
+            .isEqualTo("x-sonos-http:track%3a0000000000000000.mp3?sid=204&flags=8224&sn=1");
         assertThat(report.track()).isNotEqualTo(TrackState.ABSENT);
         assertThat(report.volume()).isNull();
         assertThat(rig.told.transport(rig.player(1))).isEqualTo(TransportState.PLAYING);
