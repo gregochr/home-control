@@ -2,26 +2,21 @@ package org.gregochr.home.sonos.upnp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Map;
 
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.Track;
+import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.Fixtures;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class EventParsersTest {
 
     private final LastChangeParser parser = new LastChangeParser(new TransportStates());
-
-    @TempDir
-    Path directory;
 
     private PlayerReport report(String name) throws Exception {
         return parser.parse(Fixtures.text("lastchange/" + name + ".xml"));
@@ -29,6 +24,10 @@ class EventParsersTest {
 
     private static String event(String variables) {
         return "<Event><InstanceID val='0'>" + variables + "</InstanceID></Event>";
+    }
+
+    private static TrackState present(String title, String artist, String album) {
+        return new TrackState.Present(new Track(title, artist, album));
     }
 
     private static Rejection rejection(ThrowingCall call) {
@@ -48,7 +47,8 @@ class EventParsersTest {
         assertThat(report.avTransportUri()).isEqualTo("x-rincon-queue:" + "RINCON_00000000000101400#0");
         assertThat(report.source()).isEqualTo(SourceKind.QUEUE);
         assertThat(report.currentTrackUri()).startsWith("x-sonos-" + "http:track%3a").contains("&sn=1");
-        assertThat(report.track()).isEqualTo(new Track("Track 1", "Artist 1", "Album 1"));
+        assertThat(report.track()).isEqualTo(present("Track 1", "Artist 1", "Album 1"));
+        assertThat(report.avTransportMetadata()).startsWith("<DIDL-Lite").contains("Favourite 1");
         assertThat(report.enqueuedMetadata()).startsWith("<DIDL-Lite").contains("Favourite 1");
         assertThat(report.volume()).isNull();
     }
@@ -58,7 +58,7 @@ class EventParsersTest {
         PlayerReport report = report("avtransport-radio");
 
         assertThat(report.source()).isEqualTo(SourceKind.RADIO);
-        assertThat(report.track()).isEqualTo(new Track("Track 1", "Artist 1", null));
+        assertThat(report.track()).isEqualTo(present("Track 1", "Artist 1", null));
     }
 
     @Test
@@ -66,7 +66,7 @@ class EventParsersTest {
         PlayerReport report = report("avtransport-radio-connecting");
 
         assertThat(report.transport()).isEqualTo(TransportState.TRANSITIONING);
-        assertThat(report.track()).isEqualTo(new Track("Favourite 2", null, null));
+        assertThat(report.track()).isEqualTo(present("Favourite 2", null, null));
     }
 
     @Test
@@ -74,7 +74,7 @@ class EventParsersTest {
         PlayerReport report = report("avtransport-tv");
 
         assertThat(report.source()).isEqualTo(SourceKind.TV);
-        assertThat(report.track()).isNull();
+        assertThat(report.track()).isEqualTo(TrackState.CLEARED);
     }
 
     @Test
@@ -82,7 +82,7 @@ class EventParsersTest {
         PlayerReport report = report("avtransport-linein");
 
         assertThat(report.source()).isEqualTo(SourceKind.LINEIN);
-        assertThat(report.track()).isNull();
+        assertThat(report.track()).isEqualTo(TrackState.CLEARED);
     }
 
     @Test
@@ -148,19 +148,51 @@ class EventParsersTest {
     }
 
     @Test
-    void anEventWithNoInstanceIsRejectedAndSoIsAnAttackInsideTheTrackMetadata() {
+    void anEventWithNoInstanceIsRejected() {
         assertThat(rejection(() -> parser.parse("<Event/>"))).isEqualTo(Rejection.UNEXPECTED_STRUCTURE);
-
-        String attack = Fixtures.attack("attacks/xxe-external-entity.xml", directory.resolve("canary.txt"));
-        String escaped = attack.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;");
-        assertThat(rejection(() -> parser.parse(event("<CurrentTrackMetaData val='" + escaped + "'/>"))))
-            .isEqualTo(Rejection.DTD);
     }
 
     @Test
-    void trackMetadataThatIsNotDidlIsRejected() {
-        assertThat(rejection(() -> parser.parse(event("<CurrentTrackMetaData val='&lt;other/&gt;'/>"))))
-            .isEqualTo(Rejection.UNEXPECTED_STRUCTURE);
+    void trackMetadataThatCannotBeReadCostsOnlyTheTrack() throws Exception {
+        for (String bad : new String[] {"&lt;other/&gt;", "&lt;DIDL-Lite", "&lt;DIDL-Lite&gt;&lt;item&gt;"}) {
+            PlayerReport report = parser.parse(event("<TransportState val='PLAYING'/>"
+                + "<AVTransportURI val='x-rincon-queue:RINCON_00000000000101400#0'/>"
+                + "<CurrentTrackMetaData val='" + bad + "'/><Volume channel='Master' val='25'/>"));
+
+            assertThat(report.track()).isEqualTo(TrackState.ABSENT);
+            assertThat(report.transport()).isEqualTo(TransportState.PLAYING);
+            assertThat(report.source()).isEqualTo(SourceKind.QUEUE);
+            assertThat(report.volume()).isEqualTo(25);
+        }
+    }
+
+    @Test
+    void theTrackIsAbsentClearedOrPresentAndNeverConfused() throws Exception {
+        String didl = "&lt;DIDL-Lite xmlns:dc=&quot;http://purl.org/dc/elements/1.1/&quot; "
+            + "xmlns=&quot;urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/&quot;&gt;&lt;item id=&quot;-1&quot;&gt;"
+            + "&lt;dc:title&gt;Track 1&lt;/dc:title&gt;&lt;/item&gt;&lt;/DIDL-Lite&gt;";
+        String nothing = "&lt;DIDL-Lite xmlns=&quot;urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/&quot;&gt;"
+            + "&lt;/DIDL-Lite&gt;";
+
+        assertThat(parser.parse(event("<TransportState val='PLAYING'/>")).track()).isEqualTo(TrackState.ABSENT);
+        assertThat(parser.parse(event("<CurrentTrackMetaData val=''/>")).track()).isEqualTo(TrackState.CLEARED);
+        assertThat(parser.parse(event("<CurrentTrackMetaData val='NOT_IMPLEMENTED'/>")).track())
+            .isEqualTo(TrackState.CLEARED);
+        assertThat(parser.parse(event("<CurrentTrackMetaData val='" + nothing + "'/>")).track())
+            .isEqualTo(TrackState.CLEARED);
+        assertThat(parser.parse(event("<CurrentTrackMetaData val='" + didl + "'/>")).track())
+            .isEqualTo(present("Track 1", null, null));
+    }
+
+    @Test
+    void aBlankAVTransportMetadataIsNullAndAnEventKeepsTheTwoMetadataFieldsApart() throws Exception {
+        PlayerReport blank = parser.parse(event("<AVTransportURIMetaData val=' '/>"));
+        PlayerReport both = parser.parse(event("<AVTransportURIMetaData val='a'/>"
+            + "<EnqueuedTransportURIMetaData val='b'/>"));
+
+        assertThat(blank.avTransportMetadata()).isNull();
+        assertThat(both.avTransportMetadata()).isEqualTo("a");
+        assertThat(both.enqueuedMetadata()).isEqualTo("b");
     }
 
     @Test
@@ -170,7 +202,7 @@ class EventParsersTest {
 
         assertThat(properties.keySet()).containsExactly("LastChange");
         assertThat(parser.parse(properties.get("LastChange")).track())
-            .isEqualTo(new Track("Track 1", "Artist 1", null));
+            .isEqualTo(present("Track 1", "Artist 1", null));
     }
 
     @Test
@@ -206,10 +238,4 @@ class EventParsersTest {
         assertThat(rejection(() -> PropertySetParser.parse("<other/>"))).isEqualTo(Rejection.UNEXPECTED_STRUCTURE);
     }
 
-    @Test
-    void anAttackInsideAPropertySetIsRejectedAtTheOuterLayer() throws Exception {
-        Path canary = Files.writeString(directory.resolve("canary.txt"), "secret");
-        assertThat(rejection(() -> PropertySetParser.parse(Fixtures.attack("attacks/billion-laughs.xml", canary))))
-            .isEqualTo(Rejection.DTD);
-    }
 }

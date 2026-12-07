@@ -18,6 +18,11 @@ public sealed interface CallResult<T> permits CallResult.Ok, CallResult.Failure 
      * @param <T> the value's type
      */
     record Ok<T>(T value) implements CallResult<T> {
+
+        @Override
+        public String toString() {
+            return "Ok[type=" + (value == null ? "none" : value.getClass().getSimpleName()) + "]";
+        }
     }
 
     /**

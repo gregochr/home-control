@@ -31,8 +31,8 @@ class SonosTestRulesArchitectureTest {
     static final ArchRule TESTS_USE_NO_BROAD_MOCKITO_MATCHERS = noClasses()
         .should().callMethodWhere(and(
             target(nameMatching("any.*")),
-            target(owner(JavaClass.Predicates.equivalentTo(ArgumentMatchers.class)))))
-        .because("tests use exact arguments and verifyNoMoreInteractions")
+            target(owner(JavaClass.Predicates.assignableTo(ArgumentMatchers.class)))))
+        .because("tests use exact arguments and verifyNoMoreInteractions; Mockito.any() is ArgumentMatchers.any()")
         .allowEmptyShould(true);
 
     @ArchTest

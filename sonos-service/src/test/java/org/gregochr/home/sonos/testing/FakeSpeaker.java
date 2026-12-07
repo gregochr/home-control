@@ -44,8 +44,8 @@ public final class FakeSpeaker implements AutoCloseable {
     public record Stall() implements Reply {
     }
 
-    /** A request the speaker saw. */
-    public record Recorded(String method, String path, String soapAction, String body) {
+    /** A request the speaker saw, with the client port of the connection it arrived on. */
+    public record Recorded(String method, String path, String soapAction, String body, int remotePort) {
     }
 
     private final HttpServer server;
@@ -129,7 +129,8 @@ public final class FakeSpeaker implements AutoCloseable {
         String header = exchange.getRequestHeaders().getFirst("SOAPACTION");
         String path = exchange.getRequestURI().getPath();
         String key = header == null ? get(path) : header.substring(header.indexOf('#') + 1).replace("\"", "");
-        Recorded recorded = new Recorded(exchange.getRequestMethod(), path, header, body);
+        Recorded recorded = new Recorded(exchange.getRequestMethod(), path, header, body,
+            exchange.getRemoteAddress().getPort());
         requests.add(recorded);
         arrivals.add(recorded);
         Reply reply = next(key);

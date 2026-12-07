@@ -4,7 +4,7 @@ import java.util.Optional;
 
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SourceKind;
-import org.gregochr.home.sonos.device.Track;
+import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
 
 /**
@@ -53,7 +53,8 @@ public final class LastChangeParser {
         private TransportState transport;
         private String uri;
         private String trackUri;
-        private Track track;
+        private String avTransportMetadata;
+        private TrackState track = TrackState.ABSENT;
         private String enqueued;
         private Integer volume;
         private Boolean muted;
@@ -68,8 +69,9 @@ public final class LastChangeParser {
                 case "TransportState" -> transport = transportStates.map(value);
                 case "AVTransportURI" -> uri = value;
                 case "CurrentTrackURI" -> trackUri = value;
-                case "CurrentTrackMetaData" -> trackOf(value).ifPresent(parsed -> track = parsed);
-                case "EnqueuedTransportURIMetaData" -> enqueued = value.isBlank() ? null : value;
+                case "AVTransportURIMetaData" -> avTransportMetadata = blankToNull(value);
+                case "CurrentTrackMetaData" -> track = DidlParser.trackState(value);
+                case "EnqueuedTransportURIMetaData" -> enqueued = blankToNull(value);
                 case "Volume" -> masterOnly(variable, () -> percent(value).ifPresent(parsed -> volume = parsed));
                 case "Mute" -> masterOnly(variable, () -> flag(value).ifPresent(parsed -> muted = parsed));
                 case "OutputFixed" -> flag(value).ifPresent(parsed -> fixed = parsed);
@@ -81,7 +83,8 @@ public final class LastChangeParser {
 
         PlayerReport report() {
             SourceKind source = uri == null ? null : SourceKinds.of(uri);
-            return new PlayerReport(transport, uri, source, trackUri, track, enqueued, volume, muted, fixed);
+            return new PlayerReport(transport, uri, source, avTransportMetadata, enqueued, trackUri, track, volume,
+                muted, fixed);
         }
     }
 
@@ -91,9 +94,8 @@ public final class LastChangeParser {
         }
     }
 
-    private static Optional<Track> trackOf(String metadata) throws XmlRejectedException {
-        // The value is a DIDL-Lite document, or empty, or NOT_IMPLEMENTED.
-        return metadata.startsWith("<") ? DidlParser.track(metadata) : Optional.empty();
+    private static String blankToNull(String value) {
+        return value.isBlank() ? null : value;
     }
 
     private static Optional<Integer> percent(String value) {

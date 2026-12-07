@@ -68,7 +68,15 @@ public final class BrowseParser {
 
     private static Favourite favourite(DidlItem item) throws XmlRejectedException {
         FavouriteType type = SHORTCUT.equals(item.type()) ? FavouriteType.SHORTCUT : FavouriteType.INSTANT_PLAY;
-        String metadataClass = item.resMd() == null ? null : DidlParser.classOf(item.resMd()).orElse(null);
+        String metadataClass = null;
+        if (item.resMd() != null) {
+            try {
+                metadataClass = DidlParser.classOf(item.resMd()).orElse(null);
+            } catch (XmlRejectedException e) {
+                // A resMD that cannot be read costs only this favourite; an attack still rejects the page.
+                DidlParser.rethrowIfAttack(e);
+            }
+        }
         String title = item.title() == null ? "" : item.title();
         return new Favourite(item.id(), title, type, item.res(), item.resMd(), metadataClass);
     }

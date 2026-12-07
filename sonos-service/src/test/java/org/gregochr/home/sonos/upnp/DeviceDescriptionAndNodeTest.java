@@ -68,6 +68,14 @@ class DeviceDescriptionAndNodeTest {
     }
 
     @Test
+    void aNodePrintsOnlyItsName() {
+        XmlNode node = new XmlNode("leaf", Map.of("a", "secret-attribute"), "secret-text",
+            List.of(new XmlNode("child", Map.of(), "secret-child", List.of())));
+
+        assertThat(node.toString()).isEqualTo("XmlNode[leaf]");
+    }
+
+    @Test
     void aNodeCopiesItsCollectionsAndRejectsMissingParts() {
         assertThatThrownBy(() -> new XmlNode("n", null, "", List.of())).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new XmlNode("n", Map.of(), "", null)).isInstanceOf(NullPointerException.class);
@@ -105,6 +113,6 @@ class DeviceDescriptionAndNodeTest {
         }
         assertThat(favourite.toString()).contains("INSTANT_PLAY");
         assertThat(favourite.type()).isEqualTo(FavouriteType.INSTANT_PLAY);
-        assertThat(report.toString()).contains("PLAYING").contains("hasTrack=true");
+        assertThat(report.toString()).contains("PLAYING").contains("track=Present");
     }
 }

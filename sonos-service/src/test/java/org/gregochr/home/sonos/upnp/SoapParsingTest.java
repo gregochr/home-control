@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
@@ -12,18 +11,15 @@ import java.util.OptionalInt;
 import org.gregochr.home.sonos.testing.BrokenWriter;
 import org.gregochr.home.sonos.testing.Fixtures;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SoapParsingTest {
 
     private static final String ENVELOPE_START = "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
         + "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>";
     private static final String ENVELOPE_END = "</s:Body></s:Envelope>";
-
-    @TempDir
-    Path directory;
 
     private static Rejection rejection(String body, Action action) {
         return assertThrows(XmlRejectedException.class, () -> SoapResponseParser.parse(body, action)).rejection();
@@ -68,6 +64,30 @@ class SoapParsingTest {
     }
 
     @Test
+    void carriageReturnsTabsAndLineFeedsSurviveTheRoundTrip() throws Exception {
+        String value = "a\r\nb\rc\td\ne\ud83d\ude00";
+
+        String envelope = SoapEnvelopeWriter.write(Action.PLAY, List.of(new SoapArg("Speed", value)));
+
+        assertThat(envelope).contains("a&#13;\nb&#13;c\td\ne\ud83d\ude00");
+        assertThat(SecureXml.parse(envelope).descend("Body", "Play", "Speed").orElseThrow().text()).isEqualTo(value);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\u0000", "\u0001", "\u000b", "\u000c", "\u001f", "\ufffe", "\uffff", "\ud800", "\udc00",
+        "ok\ud83d"})
+    void aCharacterXmlCannotCarryIsRefused(String value) {
+        assertThatThrownBy(() -> new SoapArg("Speed", value)).isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("A SOAP argument holds a character XML 1.0 cannot carry");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\t", "\n", "\r", " ", "\ud7ff", "\ue000", "\ufffd", "\ud83d\ude00", ""})
+    void theEdgesOfTheLegalRangesAreAccepted(String value) {
+        assertThat(new SoapArg("Speed", value).value()).isEqualTo(value);
+    }
+
+    @Test
     void aResponseGivesItsArgumentsInOrderAndTheFirstOfARepeat() throws Exception {
         assertThat(SoapResponseParser.parse(Fixtures.text("soap/transport-info.xml"), Action.GET_TRANSPORT_INFO))
             .containsExactly(Map.entry("CurrentTransportState", "PLAYING"), Map.entry("CurrentTransportStatus", "OK"),
@@ -90,13 +110,6 @@ class SoapParsingTest {
         assertThat(rejection(Fixtures.text("soap/malformed.xml"), Action.PLAY)).isEqualTo(Rejection.MALFORMED);
     }
 
-    @Test
-    void anAttackInsideAResponseIsRejected() {
-        String attack = Fixtures.attack("attacks/xxe-external-entity.xml", directory.resolve("canary.txt"));
-
-        assertThat(rejection(attack, Action.PLAY)).isEqualTo(Rejection.DTD);
-    }
-
     @ParameterizedTest
     @CsvSource({"402", "501", "701", "711", "712", "714", "715", "716", "737", "738", "739", "800"})
     void aFaultFixtureGivesItsCode(int code) throws Exception {
@@ -113,13 +126,10 @@ class SoapParsingTest {
     }
 
     @Test
-    void aFaultThatIsNotWellFormedOrIsAnAttackIsRejected() {
+    void aFaultThatIsNotWellFormedIsRejected() {
         assertThat(assertThrows(XmlRejectedException.class,
             () -> FaultParser.errorCode(Fixtures.text("soap/malformed.xml"))).rejection())
             .isEqualTo(Rejection.MALFORMED);
-        String attack = Fixtures.attack("attacks/xxe-external-entity.xml", directory.resolve("canary.txt"));
-        assertThat(assertThrows(XmlRejectedException.class, () -> FaultParser.errorCode(attack)).rejection())
-            .isEqualTo(Rejection.DTD);
     }
 
     private static String codeEnvelope(String code) {

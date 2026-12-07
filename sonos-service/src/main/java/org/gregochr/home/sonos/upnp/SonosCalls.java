@@ -16,6 +16,7 @@ import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -133,7 +134,8 @@ public final class SonosCalls implements SonosTransport {
             BrowseParser.Page page = ok.value();
             all.addAll(page.favourites());
             start += page.numberReturned();
-            if (page.numberReturned() == 0 || start >= page.totalMatches() || all.size() >= MAX_FAVOURITES) {
+            if (page.numberReturned() == 0 || page.favourites().isEmpty() || start >= page.totalMatches()
+                || start >= MAX_FAVOURITES || all.size() >= MAX_FAVOURITES) {
                 break;
             }
         }
@@ -152,8 +154,9 @@ public final class SonosCalls implements SonosTransport {
         return call(player, Action.GET_MEDIA_INFO, instance(), deadline, out -> {
             String uri = required(out, "CurrentURI");
             String metadata = out.get("CurrentURIMetaData");
-            return new PlayerReport(null, uri, SourceKinds.of(uri), null, null,
-                metadata == null || metadata.isBlank() ? null : metadata, null, null, null);
+            return new PlayerReport(null, uri, SourceKinds.of(uri),
+                metadata == null || metadata.isBlank() ? null : metadata, null, null, TrackState.ABSENT, null, null,
+                null);
         });
     }
 
@@ -166,10 +169,8 @@ public final class SonosCalls implements SonosTransport {
      */
     public CallResult<PlayerReport> positionInfo(PlayerId player, Instant deadline) {
         return call(player, Action.GET_POSITION_INFO, instance(), deadline, out -> {
-            String metadata = out.get("TrackMetaData");
-            boolean didl = metadata != null && metadata.startsWith("<");
-            return new PlayerReport(null, null, null, required(out, "TrackURI"),
-                didl ? DidlParser.track(metadata).orElse(null) : null, null, null, null, null);
+            return new PlayerReport(null, null, null, null, null, required(out, "TrackURI"),
+                DidlParser.trackState(out.get("TrackMetaData")), null, null, null);
         });
     }
 

@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 
 /** Loads the synthetic fixtures under {@code sonos/fixtures}. */
 public final class Fixtures {
@@ -26,9 +25,8 @@ public final class Fixtures {
         }
     }
 
-    /** An attack fixture with its canary placeholder filled in with the path of a file that must never be read. */
-    public static String attack(String name, Path canary) {
-        String path = canary.toAbsolutePath().toString();
-        return text(name).replace("@CANARY_PATH@", path.startsWith("/") ? path.substring(1) : path);
+    /** An attack fixture with its trap placeholder filled in with the address of a {@link TrapServer}. */
+    public static String attack(String name, String trapUrl) {
+        return text(name).replace("@TRAP_URL@", trapUrl);
     }
 }

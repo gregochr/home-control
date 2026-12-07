@@ -3,30 +3,30 @@ package org.gregochr.home.sonos.upnp;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLOutputFactory;
 
 import org.gregochr.home.sonos.testing.Fixtures;
+import org.gregochr.home.sonos.testing.TrapServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class SecureXmlTest {
 
-    private static final String CANARY_TEXT = "canary-contents-that-must-never-appear";
+    private TrapServer trap;
 
-    @TempDir
-    Path directory;
+    @BeforeEach
+    void openTrap() throws Exception {
+        trap = new TrapServer();
+    }
 
-    private Path canary() throws Exception {
-        Path file = directory.resolve("canary.txt");
-        Files.writeString(file, CANARY_TEXT, StandardCharsets.UTF_8);
-        return file;
+    @AfterEach
+    void closeTrap() throws Exception {
+        trap.close();
     }
 
     private static Rejection rejection(String xml) {
@@ -125,10 +125,11 @@ class SecureXmlTest {
     }
 
     @Test
-    void anExternalEntityIsRejectedAndNothingIsRead() throws Exception {
-        String attack = Fixtures.attack("attacks/xxe-external-entity.xml", canary());
+    void anExternalEntityIsRejectedAndNothingIsFetched() throws Exception {
+        String attack = Fixtures.attack("attacks/xxe-external-entity.xml", trap.url());
 
         assertThat(rejection(attack)).isEqualTo(Rejection.DTD);
+        assertThat(trap.sawConnection()).isFalse();
     }
 
     @Test
@@ -148,34 +149,22 @@ class SecureXmlTest {
 
     @Test
     void anXIncludeIsOnlyAnElementAndIsNotFollowed() throws Exception {
-        XmlNode root = SecureXml.parse(Fixtures.attack("attacks/xinclude.xml", canary()));
+        XmlNode root = SecureXml.parse(Fixtures.attack("attacks/xinclude.xml", trap.url()));
 
         assertThat(root.children()).hasSize(1);
         assertThat(root.child("include").orElseThrow().text()).isEmpty();
-        assertThat(root.toString()).doesNotContain(CANARY_TEXT);
+        assertThat(trap.sawConnection()).isFalse();
     }
 
     @Test
     void theExceptionNeverQuotesTheDocument() throws Exception {
-        String attack = Fixtures.attack("attacks/xxe-external-entity.xml", canary());
+        String attack = Fixtures.attack("attacks/xxe-external-entity.xml", trap.url());
 
         XmlRejectedException thrown = org.junit.jupiter.api.Assertions.assertThrows(XmlRejectedException.class,
             () -> SecureXml.parse(attack));
 
         assertThat(thrown.getMessage()).isEqualTo("Document rejected: DTD");
         assertThat(thrown.getCause()).isNull();
-    }
-
-    @Test
-    void anAttackIsAlsoRejectedInsideAnEscapedLayer() throws Exception {
-        String attack = Fixtures.attack("attacks/xxe-external-entity.xml", canary());
-        String propertySet = "<e:propertyset xmlns:e=\"urn:schemas-upnp-org:event-1-0\"><e:property><LastChange>"
-            + org.gregochr.home.sonos.testing.SoapAnswers.escape(attack)
-            + "</LastChange></e:property></e:propertyset>";
-
-        String inner = PropertySetParser.parse(propertySet).get("LastChange");
-
-        assertThat(rejection(inner)).isEqualTo(Rejection.DTD);
     }
 
     @Test

@@ -20,6 +20,17 @@ public final class SoapEnvelopeWriter {
     private SoapEnvelopeWriter() {
     }
 
+    /** Writes text so that a carriage return survives: a raw one would be read back as a line feed. */
+    private static void writeText(XMLStreamWriter writer, String text) throws XMLStreamException {
+        int start = 0;
+        for (int at = text.indexOf('\r'); at >= 0; at = text.indexOf('\r', start)) {
+            writer.writeCharacters(text.substring(start, at));
+            writer.writeEntityRef("#13");
+            start = at + 1;
+        }
+        writer.writeCharacters(text.substring(start));
+    }
+
     /**
      * Writes the envelope for one action.
      *
@@ -51,7 +62,7 @@ public final class SoapEnvelopeWriter {
             writer.writeNamespace("u", action.service().urn());
             for (SoapArg arg : args) {
                 writer.writeStartElement(arg.name());
-                writer.writeCharacters(arg.value());
+                writeText(writer, arg.value());
                 writer.writeEndElement();
             }
             writer.writeEndElement();

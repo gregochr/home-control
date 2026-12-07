@@ -114,6 +114,31 @@ class DeviceRecordsTest {
     }
 
     @Test
+    void aFavouriteWithMetadataButNoClassIsUnplayableAndOneWithBothIsPlayable() {
+        Favourite unreadable = new Favourite("i", "t", FavouriteType.INSTANT_PLAY, "u", "m", null);
+        Favourite readable = new Favourite("i", "t", FavouriteType.INSTANT_PLAY, "u", "m", "c");
+        Favourite bare = new Favourite("i", "t", FavouriteType.INSTANT_PLAY, "u", null, null);
+
+        assertThat(unreadable.unplayableReason()).contains("unreadable-metadata");
+        assertThat(unreadable.playable()).isFalse();
+        assertThat(readable.playable()).isTrue();
+        assertThat(bare.playable()).isTrue();
+    }
+
+    @Test
+    void aTrackStateIsAbsentClearedOrPresent() {
+        Track track = new Track("t", null, null);
+
+        assertThat(TrackState.ABSENT).isEqualTo(new TrackState.Absent()).isNotEqualTo(TrackState.CLEARED);
+        assertThat(new TrackState.Present(track).track()).isEqualTo(track);
+        assertThatThrownBy(() -> new TrackState.Present(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new PlayerReport(null, null, null, null, null, null, null, null, null, null))
+            .isInstanceOf(NullPointerException.class);
+        assertThat(new PlayerReport(null, null, null, null, null, null, TrackState.CLEARED, null, null, null)
+            .toString()).endsWith("track=Cleared]");
+    }
+
+    @Test
     void aFavouriteRejectsMissingParts() {
         assertThatThrownBy(() -> new Favourite(null, "t", FavouriteType.INSTANT_PLAY, null, null, null))
             .isInstanceOf(NullPointerException.class);
@@ -138,7 +163,7 @@ class DeviceRecordsTest {
         assertThat(empty.transport()).isNull();
         assertThat(empty.volume()).isNull();
         assertThat(empty.toString()).isEqualTo(
-            "PlayerReport[transport=null, source=null, volume=null, muted=null, fixedVolume=null, hasTrack=false]");
+            "PlayerReport[transport=null, source=null, volume=null, muted=null, fixedVolume=null, track=Absent]");
     }
 
     @ParameterizedTest

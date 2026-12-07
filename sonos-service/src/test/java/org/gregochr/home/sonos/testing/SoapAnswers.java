@@ -11,6 +11,11 @@ public final class SoapAnswers {
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
+    /** Escapes text for a double-quoted XML attribute, once. */
+    public static String attribute(String text) {
+        return escape(text).replace("\"", "&quot;");
+    }
+
     /** A {@code Browse} response whose {@code Result} is a DIDL fixture. */
     public static String browse(String didlFixture, int numberReturned, int totalMatches) {
         return browseOf(Fixtures.text(didlFixture), numberReturned, totalMatches);

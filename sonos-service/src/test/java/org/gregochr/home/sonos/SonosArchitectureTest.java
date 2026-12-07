@@ -1,5 +1,11 @@
 package org.gregochr.home.sonos;
 
+import static com.tngtech.archunit.base.DescribedPredicate.and;
+import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
+import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nameMatching;
+import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
@@ -10,13 +16,21 @@ import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.SAXParserFactory;
 import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLEventReader;
 import javax.xml.stream.XMLOutputFactory;
+import javax.xml.stream.XMLStreamReader;
+import javax.xml.stream.XMLStreamWriter;
 import javax.xml.transform.TransformerFactory;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.gregochr.home.sonos.upnp.DidlWriter;
+import org.gregochr.home.sonos.upnp.SecureXml;
+import org.gregochr.home.sonos.upnp.SoapEnvelopeWriter;
 
 /**
  * Layering rules for sonos-service (STEP-4, "Module layout"). Rules about packages that do not exist yet (they
@@ -79,15 +93,42 @@ class SonosArchitectureTest {
         .allowEmptyShould(true);
 
     @ArchTest
-    static final ArchRule XML_IS_ONLY_PARSED_THROUGH_THE_DEFAULT_FACTORIES = noClasses()
-        .should().callMethod(XMLInputFactory.class, "newInstance")
-        .orShould().callMethod(XMLInputFactory.class, "newFactory")
-        .orShould().callMethod(XMLOutputFactory.class, "newInstance")
-        .orShould().callMethod(XMLOutputFactory.class, "newFactory")
-        .orShould().dependOnClassesThat().areAssignableTo(DocumentBuilderFactory.class)
+    static final ArchRule XML_FACTORIES_ARE_NEVER_LOOKED_UP = noClasses()
+        .should().callMethodWhere(and(
+            target(nameMatching("newInstance|newFactory")),
+            target(owner(assignableTo(XMLInputFactory.class).or(assignableTo(XMLOutputFactory.class))))))
+        .because("only the default factories may be used, so no lookup by property, service or class loader; "
+            + "this matches by name, so every overload is caught")
+        .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule NO_OTHER_XML_API_IS_USED = noClasses()
+        .should().dependOnClassesThat().areAssignableTo(DocumentBuilderFactory.class)
         .orShould().dependOnClassesThat().areAssignableTo(SAXParserFactory.class)
         .orShould().dependOnClassesThat().areAssignableTo(TransformerFactory.class)
-        .because("only the default StAX factories, configured in SecureXml, may read or write XML");
+        .because("DOM, SAX and XSLT factories are not used here")
+        .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule ONLY_SECURE_XML_READS_XML = noClasses()
+        .that(areNot(SecureXml.class))
+        .should().dependOnClassesThat(equivalentTo(XMLInputFactory.class).or(equivalentTo(XMLStreamReader.class))
+            .or(equivalentTo(XMLEventReader.class)))
+        .because("every document is read through SecureXml, which configures the factory in one place")
+        .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule ONLY_THE_TWO_WRITERS_WRITE_XML = noClasses()
+        .that(areNot(SoapEnvelopeWriter.class).and(areNot(DidlWriter.class)))
+        .should().dependOnClassesThat(equivalentTo(XMLOutputFactory.class).or(equivalentTo(XMLStreamWriter.class)))
+        .because("XML is written only by the envelope and DIDL writers, which escape every value once")
+        .allowEmptyShould(true);
+
+    private static DescribedPredicate<JavaClass> areNot(Class<?> type) {
+        return DescribedPredicate.describe("are not " + type.getSimpleName() + " or its nested classes",
+            javaClass -> !javaClass.getName().equals(type.getName())
+                && !javaClass.getName().startsWith(type.getName() + "$"));
+    }
 
     @ArchTest
     static final ArchRule NO_STANDARD_STREAMS = NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;

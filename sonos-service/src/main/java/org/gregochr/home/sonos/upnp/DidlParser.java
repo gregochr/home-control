@@ -4,7 +4,9 @@ import java.util.List;
 import java.util.Optional;
 
 import org.gregochr.home.platform.core.text.DeviceText;
+import org.gregochr.home.sonos.device.BadReason;
 import org.gregochr.home.sonos.device.Track;
+import org.gregochr.home.sonos.device.TrackState;
 
 /**
  * Reads DIDL-Lite: a track's metadata, or the items of a browse. Every text a person sees goes through
@@ -47,6 +49,43 @@ public final class DidlParser {
             return Optional.empty();
         }
         return Optional.of(new Track(title, artist, item.album()));
+    }
+
+    /**
+     * Reads what a speaker says about the current track, as a three-way state. A missing value is absent; an empty
+     * one, {@code NOT_IMPLEMENTED} or a document that names nothing is cleared; a document that is not readable
+     * leaves the track absent (it costs only the track). A document with a DTD or an entity is an attack and is
+     * rejected, not parsed.
+     *
+     * @param metadata the track metadata value, or null when the variable was not carried
+     * @return the state
+     * @throws XmlRejectedException if the document is an attack or breaks the parser's limits
+     */
+    static TrackState trackState(String metadata) throws XmlRejectedException {
+        if (metadata == null) {
+            return TrackState.ABSENT;
+        }
+        if (!metadata.startsWith("<")) {
+            return TrackState.CLEARED;
+        }
+        try {
+            return track(metadata).<TrackState>map(TrackState.Present::new).orElse(TrackState.CLEARED);
+        } catch (XmlRejectedException e) {
+            rethrowIfAttack(e);
+            return TrackState.ABSENT;
+        }
+    }
+
+    /**
+     * Passes an attack or a limit on; an ordinary parse failure returns, so the caller drops only the nested document.
+     *
+     * @param e what the nested parse threw
+     * @throws XmlRejectedException the same exception, if it was an attack or a limit
+     */
+    static void rethrowIfAttack(XmlRejectedException e) throws XmlRejectedException {
+        if (e.rejection().badReason() == BadReason.XML_REJECTED) {
+            throw e;
+        }
     }
 
     /**

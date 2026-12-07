@@ -26,6 +26,11 @@ public record XmlNode(String name, Map<String, String> attributes, String text, 
         children = List.copyOf(children);
     }
 
+    @Override
+    public String toString() {
+        return "XmlNode[" + name + "]";
+    }
+
     /**
      * Finds the first child with a name.
      *

@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -15,9 +14,7 @@ import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.device.Track;
 import org.gregochr.home.sonos.testing.BrokenWriter;
 import org.gregochr.home.sonos.testing.Fixtures;
-import org.gregochr.home.sonos.testing.SoapAnswers;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -28,9 +25,6 @@ class DidlTest {
         + "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" "
         + "xmlns:r=\"urn:schemas-rinconnetworks-com:metadata-1-0/\" "
         + "xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\">";
-
-    @TempDir
-    Path directory;
 
     private static Rejection rejection(ThrowingCall call) {
         return assertThrows(XmlRejectedException.class, call::run).rejection();
@@ -154,13 +148,24 @@ class DidlTest {
     }
 
     @Test
-    void anAttackInsideTheEmbeddedMetadataIsRejected() {
-        String attack = Fixtures.attack("attacks/xxe-external-entity.xml", directory.resolve("canary.txt"));
-        String didl = DIDL_START + "<item id=\"FV:2/1\"><dc:title>Track 1</dc:title><r:resMD>"
-            + SoapAnswers.escape(attack) + "</r:resMD></item></DIDL-Lite>";
+    void anUnreadableResMdCostsOnlyThatFavourite() throws Exception {
+        String didl = DIDL_START
+            + "<item id=\"FV:2/1\">" + titled("dc:title", "Track 1") + "<res>aac://stream.example.com/a</res>"
+            + titled("r:resMD", "&lt;other/&gt;") + "</item>"
+            + "<item id=\"FV:2/2\">" + titled("dc:title", "Track 2") + "<res>aac://stream.example.com/b</res>"
+            + titled("r:resMD", "&lt;DIDL-Lite") + "</item>"
+            + "<item id=\"FV:2/3\">" + titled("dc:title", "Track 3") + "<res>aac://stream.example.com/c</res>"
+            + "</item></DIDL-Lite>";
 
-        assertThat(rejection(() -> BrowseParser.parse(Map.of("Result", didl, "NumberReturned", "1",
-            "TotalMatches", "1")))).isEqualTo(Rejection.DTD);
+        List<Favourite> favourites = BrowseParser.parse(Map.of("Result", didl, "NumberReturned", "3",
+            "TotalMatches", "3")).favourites();
+
+        assertThat(favourites).extracting(Favourite::title).containsExactly("Track 1", "Track 2", "Track 3");
+        assertThat(favourites.get(0).metadataClass()).isNull();
+        assertThat(favourites.get(0).unplayableReason()).contains("unreadable-metadata");
+        assertThat(favourites.get(1).unplayableReason()).contains("unreadable-metadata");
+        assertThat(favourites.get(2).unplayableReason()).isEmpty();
+        assertThat(favourites.get(2).uri()).isEqualTo("aac://stream.example.com/c");
     }
 
     @Test

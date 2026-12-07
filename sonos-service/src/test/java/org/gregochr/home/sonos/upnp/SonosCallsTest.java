@@ -4,16 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.InetSocketAddress;
-import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
-import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.BadReason;
 import org.gregochr.home.sonos.device.CallResult;
-import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Reason;
@@ -21,12 +16,13 @@ import org.gregochr.home.sonos.device.Refusal;
 import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.Track;
+import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.testing.CallsHarness;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
-import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
 import org.gregochr.home.sonos.testing.Fixtures;
-import org.gregochr.home.sonos.testing.LogCapture;
 import org.gregochr.home.sonos.testing.SoapAnswers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,32 +30,28 @@ import org.junit.jupiter.api.Test;
 
 class SonosCallsTest {
 
-    private static final PlayerId PLAYER = FakeIds.player(1);
+    private static final PlayerId PLAYER = CallsHarness.PLAYER;
     private static final String SOAP_PLAY = "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
         + "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>";
 
-    private final Clock clock = Clock.systemUTC();
+    private CallsHarness harness;
     private FakeSpeaker speaker;
-    private SpeakerClient client;
     private SonosCalls calls;
 
     @BeforeEach
     void start() {
-        speaker = FakeSpeaker.start();
-        client = new SpeakerClient(clock, TestPatience.NETWORK, TestPatience.NETWORK, 1_000_000);
-        calls = new SonosCalls(client, player -> player.equals(PLAYER) ? Optional.of(speaker.address())
-            : Optional.empty(), new ZoneGroupStateParser(SpeakerEndpointPolicy.production()),
-            new TransportStates());
+        harness = new CallsHarness();
+        speaker = harness.speaker();
+        calls = harness.calls();
     }
 
     @AfterEach
     void stop() {
-        client.close();
-        speaker.close();
+        harness.close();
     }
 
     private Instant later() {
-        return clock.instant().plus(TestPatience.NETWORK);
+        return harness.later();
     }
 
     private static <T> T value(CallResult<T> result) {
@@ -221,17 +213,18 @@ class SonosCallsTest {
 
         assertThat(report.source()).isEqualTo(SourceKind.QUEUE);
         assertThat(report.avTransportUri()).startsWith("x-rincon-queue:");
-        assertThat(report.enqueuedMetadata()).startsWith("<DIDL-Lite");
+        assertThat(report.avTransportMetadata()).startsWith("<DIDL-Lite");
+        assertThat(report.enqueuedMetadata()).isNull();
 
         speaker.answer("GetMediaInfo", SoapAnswers.response("GetMediaInfo", "AVTransport",
             "<CurrentURI>x-rincon-stream:RINCON_00000000000201400</CurrentURI>"
             + "<CurrentURIMetaData> </CurrentURIMetaData>"));
         PlayerReport noMetadata = value(calls.mediaInfo(PLAYER, later()));
         assertThat(noMetadata.source()).isEqualTo(SourceKind.LINEIN);
-        assertThat(noMetadata.enqueuedMetadata()).isNull();
+        assertThat(noMetadata.avTransportMetadata()).isNull();
         speaker.answer("GetMediaInfo", SoapAnswers.response("GetMediaInfo", "AVTransport",
             "<CurrentURI>x-rincon-stream:RINCON_00000000000201400</CurrentURI>"));
-        assertThat(value(calls.mediaInfo(PLAYER, later())).enqueuedMetadata()).isNull();
+        assertThat(value(calls.mediaInfo(PLAYER, later())).avTransportMetadata()).isNull();
     }
 
     @Test
@@ -241,52 +234,50 @@ class SonosCallsTest {
         PlayerReport report = value(calls.positionInfo(PLAYER, later()));
 
         assertThat(report.currentTrackUri()).startsWith("x-sonos-" + "http:");
-        assertThat(report.track().title()).isEqualTo("Track 1");
+        assertThat(report.track()).isEqualTo(new TrackState.Present(new Track("Track 1", "Artist 1", "Album 1")));
 
         speaker.answer("GetPositionInfo", SoapAnswers.response("GetPositionInfo", "AVTransport",
             "<TrackURI>x-rincon-stream:RINCON_00000000000201400</TrackURI>"
             + "<TrackMetaData>NOT_IMPLEMENTED</TrackMetaData>"));
-        assertThat(value(calls.positionInfo(PLAYER, later())).track()).isNull();
+        assertThat(value(calls.positionInfo(PLAYER, later())).track()).isEqualTo(TrackState.CLEARED);
+        speaker.answer("GetPositionInfo", SoapAnswers.response("GetPositionInfo", "AVTransport",
+            "<TrackURI>x-rincon-stream:RINCON_00000000000201400</TrackURI><TrackMetaData></TrackMetaData>"));
+        assertThat(value(calls.positionInfo(PLAYER, later())).track()).isEqualTo(TrackState.CLEARED);
         speaker.answer("GetPositionInfo", SoapAnswers.response("GetPositionInfo", "AVTransport",
             "<TrackURI>x-rincon-stream:RINCON_00000000000201400</TrackURI>"));
-        assertThat(value(calls.positionInfo(PLAYER, later())).track()).isNull();
+        assertThat(value(calls.positionInfo(PLAYER, later())).track()).isEqualTo(TrackState.ABSENT);
     }
 
     @Test
-    void favouritesAreReadInPagesUntilTheTotalIsReached() throws Exception {
-        speaker.once("Browse", new Answer(200, SoapAnswers.browse("browse/favourites-page1.xml", 2, 3)));
-        speaker.once("Browse", new Answer(200, SoapAnswers.browse("browse/favourites-page2.xml", 1, 3)));
+    void anEventAndAFullReadOfTheSameAVTransportStateGiveEqualReports() throws Exception {
+        speaker.answer("GetMediaInfo", Fixtures.text("soap/media-info.xml"));
+        PlayerReport read = value(calls.mediaInfo(PLAYER, later()));
 
-        List<Favourite> favourites = value(calls.favourites(PLAYER, later()));
+        PlayerReport event = new LastChangeParser(new TransportStates()).parse("<Event><InstanceID val=\"0\">"
+            + "<AVTransportURI val=\"" + SoapAnswers.attribute(read.avTransportUri()) + "\"/>"
+            + "<AVTransportURIMetaData val=\"" + SoapAnswers.attribute(read.avTransportMetadata()) + "\"/>"
+            + "</InstanceID></Event>");
 
-        assertThat(favourites).extracting(Favourite::title).containsExactly("Favourite 1", "Favourite 2",
-            "Favourite 3");
-        assertThat(speaker.awaitRequest().body()).contains("<StartingIndex>0</StartingIndex>")
-            .contains("<RequestedCount>100</RequestedCount>").contains("<ObjectID>FV:2</ObjectID>")
-            .contains("<BrowseFlag>BrowseDirectChildren</BrowseFlag>");
-        assertThat(speaker.awaitRequest().body()).contains("<StartingIndex>2</StartingIndex>");
-        assertThat(speaker.requests()).hasSize(2);
+        assertThat(event).isEqualTo(read);
+        assertThat(event.avTransportMetadata()).startsWith("<DIDL-Lite");
     }
 
     @Test
-    void favouritesStopAtFiveHundredAndAtAnEmptyPage() {
-        speaker.always("Browse", new Answer(200, SoapAnswers.browseOf(didlOf(100), 100, 1000)));
+    void anEventAndAFullReadOfTheSameTrackGiveEqualReports() throws Exception {
+        speaker.answer("GetPositionInfo", Fixtures.text("soap/position-info.xml"));
+        PlayerReport read = value(calls.positionInfo(PLAYER, later()));
+        String metadata = Fixtures.text("soap/position-info.xml");
+        String escapedMetadata = metadata.substring(metadata.indexOf("<TrackMetaData>") + "<TrackMetaData>".length(),
+            metadata.indexOf("</TrackMetaData>"));
+        String didl = escapedMetadata.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+            .replace("&amp;", "&");
 
-        assertThat(value(calls.favourites(PLAYER, later()))).hasSize(500);
-        assertThat(speaker.requests()).hasSize(5);
+        PlayerReport event = new LastChangeParser(new TransportStates()).parse("<Event><InstanceID val=\"0\">"
+            + "<CurrentTrackURI val=\"" + SoapAnswers.attribute(read.currentTrackUri()) + "\"/>"
+            + "<CurrentTrackMetaData val=\"" + SoapAnswers.attribute(didl) + "\"/></InstanceID></Event>");
 
-        speaker.always("Browse", new Answer(200, SoapAnswers.browseOf(didlOf(0), 0, 1000)));
-        assertThat(value(calls.favourites(PLAYER, later()))).isEmpty();
-        assertThat(speaker.requests()).hasSize(6);
-    }
-
-    @Test
-    void aFailedPageGivesTheFailureAsItWas() {
-        speaker.once("Browse", new Answer(200, SoapAnswers.browse("browse/favourites-page1.xml", 2, 3)));
-        speaker.once("Browse", new Answer(500, Fixtures.text("soap/fault-501.xml")));
-
-        assertThat(calls.favourites(PLAYER, later()))
-            .isEqualTo(new CallResult.Refused<List<Favourite>>(Refusal.OTHER, 501, Step.BROWSE));
+        assertThat(event).isEqualTo(read);
+        assertThat(event.track()).isInstanceOf(TrackState.Present.class);
     }
 
     @Test
@@ -304,45 +295,5 @@ class SonosCallsTest {
 
         assertThat(calls.play(PLAYER, later()))
             .isEqualTo(new CallResult.Refused<Void>(Refusal.UNPLAYABLE, 714, Step.PLAY));
-    }
-
-    @Test
-    void theLogsNeverCarryUrisMetadataAddressesOrPlayerIds() {
-        speaker.answer("Browse", SoapAnswers.browse("browse/favourites-page1.xml", 2, 2));
-        speaker.answer("GetZoneGroupState", Fixtures.text("soap/zone-group-state.xml"));
-        speaker.answer("GetMediaInfo", Fixtures.text("soap/media-info.xml"));
-        speaker.fail("Play", 500, Fixtures.text("soap/fault-714.xml"));
-        speaker.answer(FakeSpeaker.get("/xml/device_description.xml"), Fixtures.text("device-description.xml"));
-        List<String> logged;
-        try (LogCapture log = new LogCapture()) {
-            calls.favourites(PLAYER, later());
-            calls.readTopology(PLAYER, later());
-            calls.mediaInfo(PLAYER, later());
-            calls.play(PLAYER, later());
-            calls.deviceDescription(speaker.address(), later());
-            calls.play(FakeIds.player(2), later());
-            logged = new ArrayList<>(log.everything());
-        }
-
-        String all = String.join("\n", logged);
-        assertThat(logged).anyMatch(line -> line.contains("action=Play") && line.contains(PLAYER.hashed()));
-        assertThat(all).doesNotContain("RINCON").doesNotContain("x-sonos").doesNotContain("x-rincon")
-            .doesNotContain("127.0.0.1").doesNotContain("DIDL").doesNotContain("192.0.2")
-            .doesNotContain(String.valueOf(speaker.address().getPort())).doesNotContain("Lounge")
-            .doesNotContain("Favourite");
-    }
-
-    private static String title(int number) {
-        String tag = "dc:title";
-        return "<" + tag + ">" + "Favourite " + number + "</" + tag + ">";
-    }
-
-    private static String didlOf(int count) {
-        StringBuilder didl = new StringBuilder("<DIDL-Lite xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
-            + "xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\">");
-        for (int i = 1; i <= count; i++) {
-            didl.append("<item id=\"FV:2/").append(i).append("\">").append(title(i)).append("</item>");
-        }
-        return didl.append("</DIDL-Lite>").toString();
     }
 }

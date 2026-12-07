@@ -20,6 +20,9 @@ public record Favourite(String id, String title, FavouriteType type, String uri,
     /** Why a favourite has no way to be played. The routing in step 4d may find further reasons. */
     public static final String NO_PLAYABLE_URI = "no-playable-uri";
 
+    /** The reason for a favourite whose {@code r:resMD} could not be read, so its class is unknown. */
+    public static final String UNREADABLE_METADATA = "unreadable-metadata";
+
     /**
      * Checks the parts.
      *
@@ -37,7 +40,10 @@ public record Favourite(String id, String title, FavouriteType type, String uri,
      * @return {@link #NO_PLAYABLE_URI}, or empty if routing may still find a way
      */
     public Optional<String> unplayableReason() {
-        return type == FavouriteType.SHORTCUT ? Optional.of(NO_PLAYABLE_URI) : Optional.empty();
+        if (type == FavouriteType.SHORTCUT) {
+            return Optional.of(NO_PLAYABLE_URI);
+        }
+        return metadata != null && metadataClass == null ? Optional.of(UNREADABLE_METADATA) : Optional.empty();
     }
 
     /**

@@ -130,6 +130,18 @@ class SpeakerClientTest {
     }
 
     @Test
+    void theCallAfterAStalledBodyUsesANewConnection() throws Exception {
+        speaker.once("Play", new Stall());
+        speaker.answer("Play", Fixtures.text("soap/play-response.xml"));
+        try (SpeakerClient client = client(SHORT, BIG)) {
+            assertThat(soap(client, Action.PLAY, later())).isEqualTo(
+                new CallResult.TimedOut<Map<String, String>>(Step.PLAY, true));
+            assertThat(soap(client, Action.PLAY, later())).isEqualTo(new CallResult.Ok<>(Map.of()));
+        }
+        assertThat(speaker.requests()).extracting(FakeSpeaker.Recorded::remotePort).hasSize(2).doesNotHaveDuplicates();
+    }
+
+    @Test
     void aStalledBodyTimesOutAtTheCommandDeadlineWhenThatComesFirst() throws Exception {
         speaker.always("Play", new Stall());
         try (SpeakerClient client = client(TestPatience.NETWORK, BIG)) {

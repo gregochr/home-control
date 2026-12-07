@@ -2,10 +2,14 @@ package org.gregochr.home.sonos.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Random;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The scanner finds what it should and passes what it should. Every positive sample is built at run time from
@@ -25,6 +29,21 @@ class SonosFixtureScannerTest {
         // A run of all zeros would be the fake form, so the first digit is never zero.
         out.setCharAt(0, HEX.charAt(1 + random.nextInt(HEX.length() - 1)));
         return out.toString();
+    }
+
+    @Test
+    void everyFileIsScannedWhateverItsExtensionAndABinaryOneFails(@TempDir Path directory) throws IOException {
+        Files.writeString(directory.resolve("notes.weird"), element("friendlyName", "Zzyzx Cabin"));
+        byte[] binary = {(byte) 0x89, 'P', 'N', 'G', (byte) 0xff, (byte) 0xfe};
+        Files.write(directory.resolve("picture.bin"), binary);
+        Files.writeString(directory.resolve("clean"), "nothing to see");
+
+        assertThat(SonosFixtureScanner.filesUnder(directory)).extracting(path -> path.getFileName().toString())
+            .containsExactly("clean", "notes.weird", "picture.bin");
+        assertThat(SonosFixtureScanner.problemsIn(directory.resolve("notes.weird"), true)).isNotEmpty();
+        assertThat(SonosFixtureScanner.problemsIn(directory.resolve("picture.bin"), true))
+            .containsExactly("not valid UTF-8, so it cannot be scanned");
+        assertThat(SonosFixtureScanner.problemsIn(directory.resolve("clean"), true)).isEmpty();
     }
 
     private static String element(String name, String value) {

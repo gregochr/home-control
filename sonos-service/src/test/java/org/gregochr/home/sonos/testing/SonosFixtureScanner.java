@@ -1,5 +1,12 @@
 package org.gregochr.home.sonos.testing;
 
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -8,6 +15,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Finds what must never be committed under {@code sonos-service/src/test}: a real player, household or hardware
@@ -58,6 +66,40 @@ public final class SonosFixtureScanner {
     private static final String DOCUMENTATION_IPV6 = "2001:db8:";
 
     private SonosFixtureScanner() {
+    }
+
+    /**
+     * Every regular file under a directory, whatever its name: the scan never trusts an extension to say what a
+     * file is.
+     *
+     * @param root the directory, such as {@code src/test}
+     * @return the files, sorted
+     * @throws IOException if the directory cannot be walked
+     */
+    public static List<Path> filesUnder(Path root) throws IOException {
+        try (Stream<Path> walk = Files.walk(root)) {
+            return walk.filter(Files::isRegularFile).sorted().toList();
+        }
+    }
+
+    /**
+     * Finds the problems in one file. A file that does not decode as strict UTF-8 is itself a problem, because it
+     * cannot be scanned.
+     *
+     * @param file the file
+     * @param fixture true for a file under {@code src/test/resources}
+     * @return one message per problem, empty if the file is clean
+     * @throws IOException if the file cannot be read
+     */
+    public static List<String> problemsIn(Path file, boolean fixture) throws IOException {
+        byte[] bytes = Files.readAllBytes(file);
+        try {
+            String text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
+            return problems(text, fixture);
+        } catch (CharacterCodingException e) {
+            return List.of("not valid UTF-8, so it cannot be scanned");
+        }
     }
 
     /**

@@ -43,6 +43,13 @@ class CallResultTest {
     }
 
     @Test
+    void aSuccessPrintsOnlyTheTypeOfItsValue() {
+        assertThat(new CallResult.Ok<>("secret-uri").toString()).isEqualTo("Ok[type=String]");
+        assertThat(new CallResult.Ok<>(List.of("x")).toString()).doesNotContain("x]");
+        assertThat(new CallResult.Ok<Void>(null).toString()).isEqualTo("Ok[type=none]");
+    }
+
+    @Test
     void everyKindHasItsName() {
         assertThat(new CallResult.Ok<>("x").kind()).isEqualTo("ok");
         assertThat(FAILURES.stream().map(CallResult::kind)).containsExactly("refused", "unreachable", "timed-out",
