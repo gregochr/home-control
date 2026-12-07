@@ -1183,6 +1183,9 @@ fixed stop scene.
 6. `companion/` layout and variables for the Mini, `docs/API.md` (including the statements of 3.7). The public repo
    gets only a **placeholder Companion export template**; the real export stays in the private backup (9).
 7. Alerting timer and heartbeat, backups; real-device smoke tests on `dockermacmini` (needs you).
+   7a. **Nit sweep**, the last step before v1 is tagged: every open item in `docs/NITS.md` is fixed, or closed with
+   a written reason (owner, 2026-12-07). Nits never block a merge before then; must-fix and should-fix findings
+   always do.
 
 **After v1** (out of v1 scope, planned now so v1 doesn't block them):
 

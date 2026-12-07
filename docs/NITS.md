@@ -1,0 +1,45 @@
+# Nit ledger
+
+Nits found in review that don't block a merge. Every one is fixed in the **nit sweep**, the last step before v1
+is tagged (`docs/PLAN.md` §10, step 7a). Must-fix and should-fix findings are never parked here: they are fixed
+before the PR that raised them merges.
+
+## The rule (owner, 2026-12-07)
+
+- **What counts as a nit:** a finding a reviewer (Opus, Codex, or a review subagent) rates "nit". Examples:
+  cosmetic naming, a log line, a test that is weaker than its name, an equivalent mutant, a comment that is out of
+  date. Anything that can lose state, leak an identifier, or flake a build is never a nit.
+- **When one is found:** add it here, in the same PR, under its step, with where it is and what to do. Don't fix
+  it in that PR unless it is already fixed by a should-fix in the same round.
+- **The sweep:** one PR (or a few small ones) after step 7. It is built and reviewed like any other change. Each
+  item is either fixed and ticked, or closed with a written reason (for example "equivalent mutant"). Nothing is
+  silently dropped.
+- Nits found after the sweep go into the next sweep, which runs before the next release tag.
+
+## Open
+
+### Step 3 (hue-service)
+
+- [ ] `PutBodies` line 29: three PIT survivors on the `case RecallSpec _, SnapshotSpec _, RestoreSpec _` arm.
+  They look like equivalent mutants in compiler-generated switch code. Confirm, then close with that reason or
+  kill them. (#36)
+- [ ] `AllOffRunner` lines 103 and 110: two PIT survivors on branches that only change a WARN log line. Kill them
+  with log capture. (#36)
+- [ ] `catalogue` package PIT survivors: `CatalogueBuilder` 8, `StateProjector` 5, `Catalogue` 1, `CatalogueBody` 6,
+  and 1 `CatalogueBody` mutant with no coverage. (#36)
+- [ ] `HueIds` is kept as a thin wrapper over `DeviceIds.of("hue:", …)` (4.0, #37). Decide whether to inline it at
+  its call sites.
+
+### Step 3d (operations)
+
+- [ ] `image.yml`: the skipped `publish` and `build` jobs show their names unexpanded (`Publish — ${{ matrix.module
+  }}`) in the checks list. Cosmetic: give each a static name when skipped, or accept it.
+
+### Docs
+
+- [ ] Older lines in `docs/PLAN.md` and `AGENTS.md` are longer than 120 columns (outside tables and code blocks).
+  Reflow them.
+
+## Done
+
+(Items move here with the sweep PR that fixed or closed them.)
