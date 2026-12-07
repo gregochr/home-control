@@ -39,7 +39,7 @@ final class GroupRunner {
 
     Outcome.Executed run(Run run, GroupingSpec spec) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        try (HouseholdLocks.Hold ignored = locks.writeTopology(run.lockDeadline())) {
+        return locks.underTopologyWrite(run.lockDeadline(), () -> {
             TopologyWork.Read before = work.fresh(run);
             if (before.failure() != null) {
                 return before.failure();
@@ -52,7 +52,7 @@ final class GroupRunner {
                 case UngroupSpec ungroup -> leave(run, before.topology());
                 case GroupToggleSpec toggle -> toggle(run, before.topology(), toggle.defaultCoordinator());
             };
-        }
+        });
     }
 
     private Outcome.Executed toggle(Run run, Topology before, String defaultKey) throws InterruptedException {

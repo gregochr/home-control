@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.command;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.sonos.device.CallResult;
@@ -45,47 +46,57 @@ final class PlayRunner {
 
     private Outcome.Executed readOnly(Run run, PlaySpec spec) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        try (HouseholdLocks.Hold ignored = locks.readTopology(run.lockDeadline())) {
+        return locks.underTopologyRead(run.lockDeadline(), () -> {
             Optional<PlayerId> coordinator = transport.topology()
                 .flatMap(topology -> topology.groupOf(run.room().player())).map(Group::coordinator);
             if (coordinator.isEmpty()) {
                 return DeviceOutcomes.gone();
             }
-            return play(run, spec, coordinator.get(), locks.coordinator(coordinator.get(), run.lockDeadline()));
-        }
+            CallResult<FavouritePlay> first = locks.underCoordinator(coordinator.get(), run.lockDeadline(),
+                () -> sequence(run, spec, coordinator.get()));
+            return afterFirst(run, spec, coordinator.get(), first);
+        });
     }
 
+    /**
+     * Writes under T for writing, then downgrades to T read and plays under the coordinator's lock, which is taken
+     * while T is still held for writing, so no reader can reach the coordinator between the regroup and the play. A
+     * refusal is followed by one more read and, if the coordinator changed, one more play, under T read again.
+     */
     private Outcome.Executed afterWrites(Run run, PlaySpec spec) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        try (HouseholdLocks.Hold write = locks.writeTopology(run.lockDeadline())) {
-            PlayWrites.Written written = writes.write(run, spec);
-            if (written.failure() != null) {
-                return written.failure();
-            }
-            try (HouseholdLocks.Hold held = locks.coordinator(written.coordinator(), run.commandDeadline());
-                 HouseholdLocks.Hold read = locks.downgrade(write)) {
-                return play(run, spec, written.coordinator(), held);
-            }
+        AtomicReference<PlayWrites.Written> written = new AtomicReference<>();
+        Optional<CallResult<FavouritePlay>> first = locks.writeThenRead(run.lockDeadline(), () -> {
+            PlayWrites.Written done = writes.write(run, spec);
+            written.set(done);
+            // A failed write plays nothing, but the lock API still wants a coordinator to lock: this room's own.
+            return done.failure() == null ? done.coordinator() : run.room().player();
+        }, () -> written.get().failure() == null
+            ? Optional.of(sequence(run, spec, written.get().coordinator())) : Optional.empty());
+        if (first.isEmpty()) {
+            return written.get().failure();
         }
+        PlayerId coordinator = written.get().coordinator();
+        if (!(first.get() instanceof CallResult.Refused<FavouritePlay>)) {
+            return outcome(spec, run, coordinator, first.get());
+        }
+        return locks.underTopologyRead(run.commandDeadline(), () -> afterFirst(run, spec, coordinator, first.get()));
     }
 
-    private Outcome.Executed play(Run run, PlaySpec spec, PlayerId coordinator, HouseholdLocks.Hold held)
-        throws InterruptedException, HouseholdLocks.LockWaitException {
-        CallResult<FavouritePlay> result;
-        try (held) {
-            result = sequence(run, spec, coordinator);
+    /** After the first play: a refusal is followed by a fresh read and, if the coordinator moved, one more play. */
+    private Outcome.Executed afterFirst(Run run, PlaySpec spec, PlayerId coordinator,
+                                        CallResult<FavouritePlay> first) throws InterruptedException,
+        HouseholdLocks.LockWaitException {
+        if (!(first instanceof CallResult.Refused<FavouritePlay>)) {
+            return outcome(spec, run, coordinator, first);
         }
-        PlayerId playedOn = coordinator;
-        if (result instanceof CallResult.Refused<FavouritePlay>) {
-            Optional<PlayerId> moved = movedCoordinator(run, coordinator);
-            if (moved.isPresent()) {
-                playedOn = moved.get();
-                try (HouseholdLocks.Hold retry = locks.coordinator(playedOn, run.commandDeadline())) {
-                    result = sequence(run, spec, playedOn);
-                }
-            }
+        Optional<PlayerId> moved = movedCoordinator(run, coordinator);
+        if (moved.isEmpty()) {
+            return outcome(spec, run, coordinator, first);
         }
-        return outcome(spec, run, playedOn, result);
+        CallResult<FavouritePlay> retry = locks.underCoordinator(moved.get(), run.commandDeadline(),
+            () -> sequence(run, spec, moved.get()));
+        return outcome(spec, run, moved.get(), retry);
     }
 
     /** After a refusal: the room's coordinator as a fresh read has it, if that is not the one that refused. */
