@@ -52,7 +52,7 @@ pom.xml                         parent: Java 25, Spring Boot 4.1, every gate
 build-config/                   Checkstyle, SpotBugs, Dependency-Check suppressions
 platform-core/                  Spring-free: identity, problems, command queue and outcomes, state store, event log, codec, Clock/Scheduler seams, liveness, watchdog
 platform-spring-boot-starter/   @AutoConfiguration: problem JSON, /v1 state, events and commands endpoints, client-id filter, health
-sonos-service/                  api/ config/ core/ + upnp/ (Spring-free client behind SonosTransport)
+sonos-service/                  device/ (the SonosTransport seam) upnp/ upnp.link/ (Spring-free UPnP client) room/ command/ api/ config/ (STEP-4)
 hue-service/                    api/ config/ core/ + client/ (Spring-free CLIP v2 client)
 deck-adapter/                   events/ companion/ config/
 pacts/                          committed Pact files (written by consumers, verified by providers)
@@ -74,6 +74,11 @@ per-service DTOs. The modules use separate packages: `org.gregochr.home.platform
 - the starter: all of those, plus `org.gregochr.home.platform..`, `org.springframework..` and `jakarta.servlet..`.
 
 Services never depend on each other; clients never share a service's DTO classes.
+
+Step 4 (STEP-4, PR 4.0) moves what hue-service and sonos-service share into `platform-core`: the deadline-bounded
+HTTP exchange and capped body subscriber (`…platform.core.http`), the `Waiter` seam, key derivation, hashed ids and
+pin checks (`…platform.core.naming`), and `TestPatience` into the test fixtures. Sonar's duplication gate would
+fail copies.
 
 ## 3. The shared API shape (platform modules)
 
@@ -112,7 +117,7 @@ not new conventions.
   `internal` (500, never with a stack trace or exception message). A failed command's problem may carry the
   extension `failedStep` (which step of a multi-step command failed, such as `set-volume` or `light/<key>`) and
   `reason` (a machine-readable cause within the type, such as `no-snapshot`), and a 400 for bad `members` carries
-  `invalidMembers`. The `type` URI is
+  `invalidMembers` (the unknown keys, sorted and comma-separated: problem extensions are strings; STEP-4). The `type` URI is
   `urn:home-control:problem:<slug>`: it's stable and resolves nowhere, which RFC 9457 allows.
 - Which errors are **rejected at enqueue** (synchronously, instead of a 202): 400, 404, 429 (queue full), 503 when
   the device is already known offline or the API disabled, and 409 only where the request alone shows the conflict
@@ -161,23 +166,30 @@ not new conventions.
 
 - One bounded queue per **resource key** (16 entries, after merging; full → 429), worked by one virtual thread, so
   commands for a resource run in order.
-- **Sonos topology lock.** Each household has a `ReentrantReadWriteLock`. Group and ungroup, and a play with
-  `members` (5.4a), take it in write mode **only for the regroup and the synchronous `GetZoneGroupState` re-read**
-  (and, for a play with `volume`, the per-room volume step just before the regroup),
+- **Sonos topology lock.** Each household has a fair `ReentrantReadWriteLock`. Group and ungroup, and a play with
+  `members` (5.4a), take it in write mode **only for a fresh `GetZoneGroupState`, the regroup and the synchronous
+  re-read** (and, for a play with `volume`, the per-room volume step just before the regroup),
   then downgrade to read mode before taking the coordinator lock for the rest of the sequence. Every other command
   that acts on a coordinator takes it in read mode while it resolves the room's coordinator (at run time, never at
   enqueue) and makes its call; that includes the volume commands below, which need the room's current group. A
   topology command re-reads topology with a synchronous `GetZoneGroupState` while it holds
   the lock and never waits for an event, so it can't deadlock. Two rooms in one group therefore can't send
-  conflicting transport commands to the coordinator mid-regroup, and a writer waiting behind a long play never
-  blocks readers for the length of that play. Topology commands queued on different rooms run in the order they
+  conflicting transport commands to the coordinator mid-regroup. **Corrected in STEP-4:** with any
+  `ReentrantReadWriteLock`, a reader that arrives *after* a writer has queued waits for that writer, which itself
+  waits for the readers already in. So a volume nudge arriving while a `group` waits behind a play waits for the rest
+  of the play and the regroup. That wait is bounded by the calls' deadlines, and a relative command (one that goes
+  stale) waits for any device lock at most 5 s, then fails `device-timeout` with `reason: lock-wait`. Every lock
+  wait is timed against the command's deadline. Topology commands queued on different rooms run in the order they
   reach the write lock, not the order they were enqueued: the last to run wins (3.7).
 - **Per-coordinator lock.** Rooms in one group share a coordinator, and several commands are multi-call sequences
   (a favourite is `AddURIToQueue`, `SetAVTransportURI`, `Seek`, `Play`). So every command that acts on the
   coordinator's transport (play, pause, `playpause`, next, previous, favourite, stream) also holds a lock keyed by
   the coordinator's UUID, resolved at run time, for its **whole** sequence. Two rooms' sequences on one coordinator
   then run one after the other, never interleaved, and the later one wins as on the Sonos app. Room-local commands
-  (volume up, down and set) don't take it, so a nudge never waits behind a play.
+  (volume up, down and set) don't take it, so a nudge never waits behind a play (unless a topology writer is
+  queued, above). Someone can regroup in the Sonos app at any time, so a transport call that the speaker refuses
+  with UPnP 800 is followed, still under the read lock, by a topology re-read and, if the coordinator changed, one
+  retry on the new coordinator (STEP-4).
 - **Per-group volume lock.** Volume writes on rooms of one group run on different workers, so two `group-volume`
   commands on rooms A and B of one group could interleave (A=10, A=20, B=20, B=10) and leave mixed volumes. So every
   volume write takes, under the topology read lock, a second lock keyed by the group's coordinator UUID, separate
@@ -185,7 +197,9 @@ not new conventions.
   over every member. A play with `volume` sets volumes under the topology **write** lock, which already excludes
   them all. So all volume writes in one group are serialised, the later command wins for every room, and a nudge
   still never waits behind a transport sequence. Lock order is always topology lock (read, or write then
-  downgraded), then the volume lock or the coordinator lock, never both at once, so nothing can deadlock. Tests: two
+  downgraded), then the volume lock or the coordinator lock, never both at once, so nothing can deadlock. STEP-4
+  ("The lock layer") gives the full levels (then the state assembler, a queue lock, the state store), enforces each
+  rule in code, and shows the order is acyclic. Tests: two
   `group-volume` commands on two rooms of one group, interleaved deterministically through the client fake, leave
   every room at the later value; a room-local set during a `group-volume` lands before or after the whole sequence,
   never inside it.
@@ -415,8 +429,10 @@ can't check `deck.variables` against the other sections; an unknown key there si
 > **Superseded in part by the answer to Q3 (§11):** the services discover every room, zone, scene and favourite
 > from the devices. The `rooms`, `zones`, `scenes` and `favourites` maps below become optional overrides that pin
 > or rename keys; an override pins a key by device id, so it survives a rename (3.1). There is no cross-service room
-> registry: services don't correlate rooms (3.1), so the old `home.rooms` map is gone. Step 4 (Sonos) rewrites its
-> part when it is planned. **Hue (STEP-3):** `hue.rooms`, `hue.zones` and `hue.scenes` below are replaced by
+> registry: services don't correlate rooms (3.1), so the old `home.rooms` map is gone. **Sonos (STEP-4):**
+> `sonos.rooms` and `sonos.favourites` are replaced by `sonos.pins` (`rooms`, `favourites`: key → hashed `id` from
+> `GET /v1/catalogue`), `sonos.household` is a hashed household id, a `max-volume-per-room` entry replaces
+> `max-volume` for its room, and the favourites poll is `sonos.favourites-refresh`. **Hue (STEP-3):** `hue.rooms`, `hue.zones` and `hue.scenes` below are replaced by
 > `hue.pins` (`rooms`, `zones`, `scenes`, `lights`: key → the resource's hashed `id` from `GET /v1/catalogue`), and
 > the app key is read from `hue.app-key-file` (default `/run/secrets/hue.app-key`), not through `configtree`, so no
 > property or environment variable can supply it.
@@ -431,17 +447,16 @@ sonos:
   event-port: 3400
   ssdp-port: 1905              # fixed M-SEARCH source port, so the firewall can allow the replies
   advertise-ip: ""             # blank: the source address used to reach a speaker (see 5.2)
-  seed-ips: []                 # optional: speakers to ask for the topology if SSDP finds nothing
-  household: ""                # blank: the only household found (see 5.3 if there are two)
+  seed-ips: []                 # optional: speakers (IP literals) to ask for the topology if SSDP finds nothing
+  household: ""                # blank: the only household found; else its hashed id from GET /v1/catalogue (5.3)
   volume-step: 3
   max-volume: 60               # every volume command clamps to this
-  max-volume-per-room: {}      # optional: room key -> cap
-  default-coordinator: lounge
-  rooms:                       # optional override: room key -> Sonos room name
-    lounge: "Living Room"
-    kitchen: "Kitchen"
-  favourites:                  # alias -> exact Sonos favourite name
-    radio6: "BBC Radio 6 Music"
+  max-volume-per-room: {}      # optional: room key -> cap (0-100), replacing max-volume for that room
+  default-coordinator: lounge  # a room key
+  favourites-refresh: 10m      # fallback poll of the favourites list (5.5)
+  pins:                        # optional: pin (or rename) a key to a resource's hashed id from GET /v1/catalogue
+    rooms: {}                  # e.g. lounge: "0123456789abcdef"
+    favourites: {}             # e.g. radio6: "fedcba9876543210"
 
 hue:
   server-port: 8782
@@ -491,30 +506,39 @@ deck:
 |---|---|
 | `POST /v1/rooms/{room}/play`, `/pause`, `/playpause` | Transport on the room's coordinator; `playpause` asks the coordinator (`GetTransportInfo`) under its lock (3.3) |
 | `POST /v1/rooms/{room}/next`, `/previous` | On radio and streams the outcome fails with `conflict` (Sonos returns UPnP 701/711) |
-| `POST /v1/rooms/{room}/volume/up`, `/volume/down` | That room's own volume (its visible player, never a bonded sub or surround), via `SetRelativeVolume`, capped at `max-volume` |
+| `POST /v1/rooms/{room}/volume/up`, `/volume/down` | That room's own volume (its visible player, never a bonded sub or surround), by `GetVolume` then `SetVolume` (not `SetRelativeVolume`, which can't be capped without overshooting), capped at the room's cap; up never lowers a room already above its cap (STEP-4) |
 | `PUT /v1/rooms/{room}/volume` `{"value":0-100}` | Set that room's volume, capped at `max-volume`; a fixed-volume player fails with `conflict` |
-| `POST /v1/rooms/{room}/group` `{"to":"<room>"}` | Join the *coordinator* of `to`'s group; `to` defaults to `default-coordinator`; synchronous 409 for self-join |
+| `POST /v1/rooms/{room}/group` `{"to":"<room>"}` | Join the *coordinator* of `to`'s group; `to` defaults to `default-coordinator`; synchronous 409 for self-join; an unknown `to` is 400 (`reason: unknown-target`), an unresolved default 400 (`no-default-coordinator`) |
 | `POST /v1/rooms/{room}/ungroup` | Leave the group (see 5.4) |
-| `POST /v1/rooms/{room}/group/toggle` | Join the default coordinator's group, or leave if already in it |
+| `POST /v1/rooms/{room}/group/toggle` | Join the default coordinator's group, or leave if already in it; 409 on the default coordinator's own room |
 | `POST /v1/rooms/{room}/favourites/{alias}` `{"members"?,"volume"?}` | Play a favourite (see 5.5); `members` and `volume` as for `stream` |
 | `POST /v1/rooms/{room}/stream` `{"url":"…","title":"…","members"?,"volume"?}` | Play an http(s) stream URL (for liminal; see 5.6); 400 otherwise. `members` and `volume`: see 5.4a |
-| `PUT /v1/rooms/{room}/group-volume` `{"value":0-100}` | Set **every** room in the room's current group to the value with `SetVolume`, each capped at its own maximum; no proportional scaling. Queued on the room; every member's volume settling is cleared and their state refreshed |
+| `PUT /v1/rooms/{room}/group-volume` `{"value":0-100}` | Set **every** room in the room's current group to the value with `SetVolume`, each capped at its own maximum; no proportional scaling. Queued on the room; every member's volume settling is cleared and their state refreshed. Fixed-volume members are skipped; a failed member doesn't stop the rest, and the first failure is the outcome (STEP-4) |
 | `GET /v1/rooms/{room}` | One room's state |
 | `GET /v1/catalogue` | Every discovered room (key, name, model, coordinator, effective volume cap) and favourite (key, name, type such as radio, playlist, Apple Music station or artist Essentials, and whether it is playable); for liminal's settings, the admin screens and the deck. Rooms come from the topology cache and favourites from a cached list refreshed on discovery and on a favourites change, so a read never causes speaker traffic; changes emit `catalogue-changed` (3.4) |
 
 Not in v1, noted for later: mute, seek. Setting every room of a group to one volume moved into v1 for liminal
 (2026-12-05, 5.4a). There is no proportional group volume (11, question 10).
 
-Room `reported` state: `online`, `apiDisabled`, `coordinator` (room key), `members`, `playback`
+Room `reported` state: `online`, `apiDisabled`, `gone` (only when true: the player left the household; STEP-4),
+`coordinator` (room key), `members` (every room of the group **including this one**, sorted), `playback`
 (`PLAYING`/`PAUSED`/`STOPPED`/`TRANSITIONING`/`NO_MEDIA`, mapped from Sonos's `PAUSED_PLAYBACK` and
-`NO_MEDIA_PRESENT`), `volume` (that room's own, as the speaker reports it), `muted`, `track` (`title`, `artist`, `album`; for radio,
-parsed from `r:streamContent`), `source` (`queue`, `radio`, `stream`, `tv`, `linein`, `airplay`,
-`favourite:<alias>` when known), `id` (3.1). For a stream started by `stream`, `source` carries the caller's
-`title`, never the URI (5.6). A member's playback and track come from its coordinator.
+`NO_MEDIA_PRESENT`), `volume` (that room's own, as the speaker reports it), `muted`, `fixedVolume`, `track`
+(`title`, `artist`, `album`; for radio, parsed from `r:streamContent`), `source` (a kind: `queue`, `radio`,
+`stream`, `tv`, `linein`, `airplay`, `connect`, `other` or `none`), `favourite` (the alias, when the coordinator
+plays a known favourite), `streamTitle` (the caller's `title`, for a stream started by `stream`; never the URI,
+5.6) and `id` (3.1). STEP-4 moved the alias and title out of `source` into their own fields. A member's playback,
+track, source, favourite and stream title come from its coordinator.
 
-Service state (resource `household/home`, the Sonos counterpart of Hue's `bridge/home`): `online`, `playersFound`,
-`unresolved` (configured names or aliases not found), the discovery status (found by SSDP, by seed, or none) and
-`apiDisabled`. This is where "SSDP found 0 players" and an unresolved name show, not in health (3.6).
+Service state (resource `household/home`, the Sonos counterpart of Hue's `bridge/home`): `id` (the hashed
+household id, null until chosen), `online`, `playersFound`, `unresolved` (pins, the default coordinator, per-room
+caps or the household that matched nothing), `discovery` (`ssdp`, `seed` or `none`), `apiDisabled` and
+`eventsSilent` (a subscription got no NOTIFY: check ufw and `advertise-ip`; 5.7). This is where "SSDP found 0
+players" and an unresolved name show, not in health (3.6).
+
+**Failures** map to problems as in STEP-4's failure table: UPnP 701 and 711 → `conflict` (`not-available`), 714 →
+`conflict` (`unplayable`), 800 → `conflict` after the coordinator check (3.3), 402 and other faults →
+`device-error`, HTTP 401/403 → `api-disabled`, unreachable → `device-offline`, a timeout → `device-timeout`.
 
 ### 5.2 Discovery and addressing
 
@@ -526,21 +550,25 @@ Service state (resource `household/home`, the Sonos counterpart of Hue's `bridge
 - Any one reachable speaker is enough: discovery (or a `seed-ips` entry) is followed by `GetZoneGroupState`,
   which lists every player and its address. This repeats on every topology event, so DHCP address changes are
   picked up.
-- An SSDP reply is accepted only if its `LOCATION` host equals the packet's source address, so one spoofed packet
-  can't point the service at an arbitrary address.
+- An SSDP reply is accepted only if its `LOCATION` is `http://<host>:1400/xml/device_description.xml` and `<host>`
+  equals the packet's source address, so one spoofed packet can't point the service at an arbitrary address. Every
+  `Location` in `ZoneGroupState` must be an IPv4 literal on port 1400 too: the service only ever connects to speaker
+  addresses (STEP-4).
 - The host firewall rules are in 3.5. `household/home` reports `playersFound: 0` (5.1).
 
 ### 5.3 Topology
 
 - Rooms are visible `ZoneGroupMember`s. Members with `Invisible="1"` (stereo-pair secondaries, subs, surrounds)
   and `<Satellite>` children are not rooms. Internally a room is keyed by player UUID.
-- Players are filtered by household (`household`, or the only one found). A configured room name that matches more
-  than one visible player, or several households found with `household` blank, leaves the affected rooms
+- Players are filtered by household (`household`, a hashed household id from `GET /v1/catalogue`, or the only one
+  found). Two rooms whose names derive the same key, or several households found with `household` blank, leave the affected rooms
   unresolved (logged, listed in `household/home`'s `unresolved`, 404 on use); the service still starts (4: only
   references inside the file stop start-up). **The household is fixed for the life of the process once chosen**: a
   second household appearing later is logged and ignored until a restart.
 - A ZoneGroupTopology event is a trigger to call `GetZoneGroupState`, not a payload to trust: newer firmware is
   reported to send reduced state in events. ZoneGroupTopology is subscribed on one player only.
+- A room whose player leaves the topology (or is listed in `VanishedDevices`) is never unregistered: it reports
+  `gone: true`, its commands get 404, and it returns if the player does (as Hue, STEP-3).
 
 ### 5.4 Grouping
 
@@ -561,11 +589,13 @@ fields, and the whole sequence is **one command**, queued on the room (the coord
   sends it).
 - `volume` (0–100): **every** room of the resulting group (this room and `members`) is set to it with `SetVolume`,
   each capped at its own maximum (3.3). There is no proportional group volume.
-- **Order.** Validate; take the topology write lock; set each target room's own volume while it is still where it
-  is, so a speaker that joins a group that is already playing never plays at its old volume; then regroup (5.4),
-  re-read topology, downgrade to the read lock and take the coordinator lock (3.3); set the URI; play. A failure at
-  any step fails the command with `failedStep` naming the step; nothing is rolled back, and the problem says how
-  far it got.
+- **Order.** Validate; take the topology write lock; read topology fresh; set each target room's own volume while
+  it is still where it is, so a speaker that joins a group that is already playing never plays at its old volume;
+  then regroup (5.4) so this room is the coordinator of exactly the listed rooms (if it isn't a coordinator it leaves
+  its group first, then unlisted members leave, then listed rooms join); re-read topology and verify; downgrade to
+  the read lock and take the coordinator lock (3.3); set the URI; play. Without `members` or `volume` the play takes
+  only the read lock and the coordinator lock. A failure at any step fails the command with `failedStep` naming the
+  step; nothing is rolled back, and the problem says how far it got (STEP-4, 4d).
 - **Command spec.** No family, so nothing supersedes it and it supersedes nothing; it depends on `grouping`, and on
   `volume` when `volume` is given; it goes stale after 5 s like other relative commands.
 - **Validation, at enqueue.** The room itself or a duplicate in `members` is 400 `invalid-request`; an unknown room
@@ -583,12 +613,14 @@ fields, and the whole sequence is **one command**, queued on the room (the coord
 - Each favourite play browses `ContentDirectory FV:2` on the coordinator and matches by name. Commands are
   asynchronous, so the extra 100–300 ms is invisible, and the play never trusts a cache. A cached list of
   favourites exists only for the catalogue (5.1) and the enqueue check. It is refreshed on discovery, on a
-  ContentDirectory event (5.7), and by a fallback poll every 10 minutes (`home.sonos.favourites-refresh`), so a
+  ContentDirectory event (5.7), and by a fallback poll every 10 minutes, so a
   favourite added in the Sonos app becomes playable within seconds without rediscovery, or within the poll interval
-  if events are lost. An unknown alias at enqueue also triggers one coalesced refresh (the enqueue itself still
+  if events are lost (`sonos.favourites-refresh`, 4). An unknown alias at enqueue also triggers one coalesced refresh (the enqueue itself still
   answers 404 at once). Tests: a ContentDirectory event adds a favourite to the cache; the poll does when no event
   arrives; a missed alias schedules exactly one refresh. A favourite's alias is its discovered key (3.1), checked at enqueue against that cached list
-  (unknown is 404 `unknown-resource`); a name that has gone by play time fails with `unknown-resource` too.
+  (unknown is 404 `unknown-resource`). At play time the favourite is found in the fresh browse **by its id** (the
+  hash of its item id), not by name, so a rename in the Sonos app doesn't break a pinned alias (STEP-4); one that
+  has gone by play time fails with `unknown-resource` and refreshes the cache.
 - Each favourite's `r:resMD` is passed through as `CurrentURIMetaData`, unescaped exactly once; Spotify, Apple
   Music and TuneIn favourites fail without it (UPnP 714/800).
 - Routing by URI scheme, always on the coordinator:
@@ -602,7 +634,10 @@ fields, and the whole sequence is **one command**, queued on the room (the coord
   have no scheme to route by. Step 4 captures one such favourite's `r:resMD` privately, works out how to play it
   (build the URI from its item ID and service descriptor, or play its container through the queue), and adds a
   saved, scrubbed fixture. Until that works, playing one fails with a problem that names the alias and says it has
-  no playable URI. It never sends an empty URI.
+  no playable URI. It never sends an empty URI. **STEP-4:** a no-`res` favourite whose `r:resMD` class is a
+  container is tried provisionally through the queue as `x-rincon-cpcontainer:<item id>` with its resMD (the form
+  other Sonos libraries use); hardware check 11 in step 4e confirms or replaces it, and the catalogue's `playable`
+  says which favourites have a route.
 - Faults 402/701/714/800 fail the command with the room and alias; a favourite whose music service is no longer
   signed in fails every time, which the problem says.
 
@@ -610,7 +645,9 @@ fields, and the whole sequence is **one command**, queued on the room (the coord
 
 `SetAVTransportURI` on the coordinator with DIDL-Lite metadata (`object.item.audioItem.audioBroadcast`, a `res`
 with `protocolInfo`). Live MP3 streams use the `x-rincon-mp3radio://` prefix so Sonos treats them as radio. HTTPS
-needs a certificate the speakers trust. Formats: MP3, AAC, FLAC, WAV, ALAC, Ogg Vorbis.
+needs a certificate the speakers trust. Formats: MP3, AAC, FLAC, WAV, ALAC, Ogg Vorbis. **STEP-4:** an `http` URL
+becomes `x-rincon-mp3radio://host/path`; an `https` URL is sent as `https://…` until hardware check 3 shows which
+form plays it as radio (perhaps `x-rincon-mp3radio:https://…`). Neither is ever turned into plain http.
 
 - **The URL is validated** at enqueue: `http` or `https` only, a host, no userinfo, at most 2048 characters and no
   control characters; otherwise 400. The service builds the device URI itself from the validated URL, and never
@@ -631,8 +668,11 @@ needs a certificate the speakers trust. Formats: MP3, AAC, FLAC, WAV, ALAC, Ogg 
   `FavoritesUpdateID` (or `ContainerUpdateIDs` naming `FV:2`) re-browses `FV:2`, coalesced like other full reads.
   It follows the same one-SID, renewal and 412 rules as the others, and moves to another player with
   ZoneGroupTopology when that player goes.
-- SUBSCRIBE sends `CALLBACK: <http://ip:3400/…>`, `NT: upnp:event` and `TIMEOUT: Second-1800`; renewal sends `SID`
-  and `TIMEOUT` only. Renewal is scheduled at 80% of the timeout **the speaker returned**.
+- SUBSCRIBE sends `CALLBACK: <http://ip:3400/notify/<token>>`, `NT: upnp:event` and `TIMEOUT: Second-1800`;
+  renewal sends `SID` and `TIMEOUT` only. Renewal is scheduled at 80% of the timeout **the speaker returned**.
+  `<token>` is 32 random hex characters, new for every SUBSCRIBE (STEP-4): NOTIFYs are matched by token and SID,
+  which also lets the initial NOTIFY that arrives before the SUBSCRIBE response be held rather than refused (a 412
+  there would make the speaker drop the new subscription).
 - **Exactly one subscription per (speaker, service).** A speaker keeps one subscription per service for each
   callback address: a second SUBSCRIBE silently replaces the first, whose SID then gets 412 (spike C4). So the
   subscription manager holds one SID per (player, service). It never subscribes again while that SID is live, and
@@ -641,25 +681,36 @@ needs a certificate the speakers trust. Formats: MP3, AAC, FLAC, WAV, ALAC, Ogg 
 - A renewal answered **412** (the speaker rebooted and forgot the SID, or another SUBSCRIBE from this address
   replaced it) gets a fresh SUBSCRIBE; only a connection
   timeout or refusal marks the speaker offline. Topology showing a changed address or `BootSeq` also re-subscribes.
-- `SEQ` is tracked per SID: a lower SEQ is dropped; a gap or a new SID triggers a full read
-  (`GetTransportInfo`, `GetPositionInfo`, `GetVolume`). The initial event after SUBSCRIBE is the starting state.
+- `SEQ` is tracked per SID: a lower SEQ is dropped; a gap, or a new SID whose first event isn't SEQ 0, triggers a
+  full read (`GetTransportInfo`, `GetMediaInfo`, `GetPositionInfo`; `GetVolume`, `GetMute`, `GetOutputFixed`). The
+  initial event after SUBSCRIBE (SEQ 0) is the starting state. SEQ wraps from 4294967295 to 1. No NOTIFY within
+  10 s of a SUBSCRIBE means a full read and `household/home.eventsSilent`.
   Full reads are **coalesced per (player, service)**: one in flight and at most one pending, so a burst of spoofed
   or noisy NOTIFYs causes at most two reads, not one each.
 - On graceful shutdown, UNSUBSCRIBE every SID (best effort, 2 s).
-- A periodic liveness probe (`GetTransportInfo` on each coordinator every 60 s) catches a speaker that vanished
-  between renewals.
+- A periodic liveness probe (`GetTransportInfo` and `GetVolume` on **every visible player** every 60 s; STEP-4)
+  catches a speaker that vanished between renewals, and a result that differs from state requests a full read, so
+  a lost NOTIFY is recovered within a minute. `GetZoneGroupState` also runs every 5 minutes, recovering a lost
+  topology event. A player is marked offline on a refused or unroutable connection, a second reset or two
+  consecutive full-length timeouts (as Hue, STEP-3), and online again only on one of our own successful calls,
+  never on a NOTIFY. ZoneGroupTopology and ContentDirectory live on the online player with the lowest hashed id,
+  and move when it goes.
 - A 401/403 from a speaker means the API is disabled or needs authentication: the room shows `apiDisabled` and
   `household/home` says to check the Sonos app's Connection Security settings.
 
 ### 5.8 The NOTIFY listener
 
 - JDK `HttpServer` on `event-port`, with a virtual-thread executor behind a semaphore: at most 32 requests at
-  once, a 5 s read timeout, and bodies capped at 256 KB (413 beyond that). It answers 200 at once and processes the
-  event asynchronously.
-- It accepts only the `NOTIFY` method (405 otherwise), only with `Host` equal to the advertise address, only from
-  known player addresses and only for SIDs this process holds; unknown SIDs get 412, so a speaker drops
-  subscriptions left over from before a restart. SIDs are guessable and source addresses can be spoofed on the LAN,
-  so NOTIFY content is a display hint only: it updates state and never drives a command.
+  once (503 at once beyond that), a 5 s read limit, and bodies capped at 256 KB (413 beyond that). It answers 200 at
+  once and processes the event asynchronously, in arrival order per subscription (a lane of 16; an overflow is a
+  gap and a full read).
+- It accepts only the `NOTIFY` method (405 otherwise), only on `/notify/<token>` (404), only with `Host` equal to
+  the advertise address and port (403), only from known player addresses (403), only with `NT` and `NTS` (400),
+  and only for tokens and SIDs this process holds; an unknown token or SID gets 412, so a speaker drops
+  subscriptions left over from before a restart. A NOTIFY from an address other than its subscription's player gets
+  403. SIDs are guessable and source addresses can be spoofed on the LAN; the token is not guessable but may be
+  sniffed, so NOTIFY content is still a display hint only: it updates state and never drives a command or marks a
+  player online. STEP-4 (4b) has the exact order of checks.
 - XML from speakers is untrusted: every parser disables DOCTYPEs, external entities and XInclude and sets
   `FEATURE_SECURE_PROCESSING`. `LastChange` is parsed as a second document after unescaping, and
   `CurrentTrackMetaData` (DIDL, escaped again) as a third. Text that reaches state is sanitised (3.4).
@@ -669,8 +720,10 @@ needs a certificate the speakers trust. Formats: MP3, AAC, FLAC, WAV, ALAC, Ogg 
 
 ### 5.9 The client seam
 
-`upnp/` implements a `SonosTransport` interface (discover, topology, transport, volume, favourites, subscribe). If
-Sonos retires UPnP for the port-1443 API, a second implementation replaces it without touching `core/` or `api/`.
+The `device` package defines a `SonosTransport` interface (topology, transport, volume, grouping, favourites,
+plays, status and a listener for events); `upnp` and `upnp.link` implement it. `room` and `command` see only
+`device`, which ArchUnit enforces (STEP-4). If Sonos retires UPnP for the port-1443 API, a second implementation
+replaces it without touching `room`, `command` or `api`.
 
 ## 6. hue-service
 
@@ -935,7 +988,8 @@ fixed stop scene.
   starter's non-web classes, excludes `*Application`, `config`, `api` and `org.gregochr.home.platform.web` packages, and excludes tests tagged `spring`, `pact` and `real-device`
   and ArchUnit tests (a drift test, as in goldenhour, keeps those lists honest). `STRONGER` mutators, 85% mutation
   score, no separate coverage threshold (JaCoCo owns that), 4 threads. It runs in its own parallel CI job on every
-  PR (`-Ppit`), and a weekly full run opens an issue on failure.
+  PR (`-Ppit`), and a weekly full run opens an issue on failure. CI runs it as parallel shards per module
+  (DEVELOPMENT.md); sonos-service has three, `upnp`, `upnp.link` and the rest (STEP-4, "Gates and delivery").
 
 ## 9. Operations
 
@@ -1065,20 +1119,31 @@ fixed stop scene.
      target value (a snapshot taken during a fade); a restore over several minutes on the front room's lights; a
      per-light PUT during a dynamic scene and during an effect (does it stop them); the level a light comes back at
      when switched on after an off-with-transition.
-4. sonos-service: transport seam and parsing first, then events, then queues and endpoints.
+4. sonos-service, planned in `docs/STEP-4.md` as 4.0 (shared HTTP, naming and test pieces moved from hue-service
+   into `platform-core`), 4a (the `device` seam and the UPnP client's SOAP, XML and calls), 4b (discovery,
+   subscriptions, the NOTIFY listener, probe and recovery), 4c (the service with every read-lock command), 4d
+   (grouping, favourites, streams and the 5.4a sequence: every write-lock command), 4e (operations and the hardware
+   session, with the owner) and 4f (hardware follow-ups, possibly empty).
    - **Step 4 must** (from the API review): the `household/home` resource and `catalogue-changed` (5.1); the
-     lock discipline of 3.3 (write lock only for a play's volume step, the regroup and the re-read; every volume
+     lock discipline of 3.3 (write lock only for a play's volume step, the regroup and the re-reads; every volume
      write under the read lock and the per-group volume lock);
      `playpause` via `GetTransportInfo` (3.3); the 5.4a sequence with per-member volume before regrouping and
      the resolved coordinator as `applied`; `updateReported` and `clearSettling` on every affected room after a
      topology change (5.4a); members validation (5.4a); stream URL validation, no https downgrade, DIDL writer
      (5.6); coalesced full reads and household pinning (5.7, 5.3); the cached favourites list (5.5); one deadline
      per speaker call (3.3).
-   - **Hardware checks (step 4, Sonos):** order of join-while-playing against setting volumes first; per-member
-     volume set before play; mp3radio with https; the coordinator after `group(to=X)`; the `GetTransportInfo`
-     states (`TRANSITIONING` included); what a stream drop, a user pause and a source switch in the Sonos app each
-     leave behind; a coordinator leaving a group; DIDL titles with special characters; how long the topology and
-     coordinator locks are held across a play; household pinning with a second household present.
+   - **Hardware checks (step 4, Sonos; 4e, not before the owner is back on 2026-12-10):** order of
+     join-while-playing against setting volumes first; per-member volume set before play; mp3radio with https; the
+     coordinator after `group(to=X)`; the `GetTransportInfo` states (`TRANSITIONING` included); what a stream drop, a
+     user pause and a source switch in the Sonos app each leave behind; a coordinator leaving a group; DIDL titles
+     with special characters; how long the topology and coordinator locks are held across a play; household pinning
+     with a second household present; playing the no-`res` favourites (Apple Music stations, "Essentials"); transport
+     sent to a group member; whether a favourite's id survives reordering; how long an unplugged speaker takes to
+     leave the topology; the initial NOTIFY against the SUBSCRIBE response; `SetVolume` on a fixed output; and two
+     **AirPlay** checks (owner, 2026-12-07): what the speakers report during an AirPlay session (transport state,
+     `source`, track metadata, topology), and what group and volume commands (and transport) do during one. Until
+     then AirPlay is labelled `source: airplay` and every command is allowed, its refusals mapped like any other.
+     The full list, numbered, is in STEP-4 4e.
 5. deck-adapter, with the first pacts, provider verification and the `pacts/` stale check (moved from step 2: until
    a consumer writes a pact there is nothing to verify, and "a missing pact fails" would break step 3).
    **Hardware check:** Companion's Generic HTTP module sends a bodyless `POST` with no `Content-Type` and no
@@ -1094,6 +1159,15 @@ fixed stop scene.
    services reject browser origins (3.5), and it uses `GET /v1/catalogue` and `GET /v1/commands`. Editing key
    overrides from the UI would need a config write API; until then it shows YAML to copy. The admin UI proxies
    server-side, and any write API needs authentication first.
+   - **Artwork proxy (planned, after v1).** `GET /v1/favourites/{key}/art` and `GET /v1/rooms/{room}/art` on
+     sonos-service: the service fetches the album art (the favourite's or the now-playing track's `albumArtURI`,
+     which is a path on the speaker or a URL) and serves the image itself, so browser clients never talk to a
+     speaker and no speaker address or media URI leaves the service (3.5). It needs: a cache (bounded entries and
+     bytes, keyed by the art's identity, expiring), a response size limit, a content-type allowlist (`image/jpeg`,
+     `image/png`, `image/webp`) checked on the bytes as well as the header, an overall deadline per fetch, and
+     **no SSRF**: it fetches only from the household's known speaker addresses (a speaker-relative path, or a URL
+     whose host is a known speaker), never a URL a client or a favourite names elsewhere; anything else gets no
+     art. 404 when there is none.
 9. **Curved ramps, then liminal and CineLight move onto the services.** See 11, questions 9 and 10.
    - **Ramps belong to the services** (owner, 2026-12-05). A fade is one resource's desired state over time, so
      every client gets the same curve, and only the service can settle a ramp against other commands. The service

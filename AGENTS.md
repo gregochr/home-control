@@ -20,7 +20,10 @@ Focus on:
    topology lock, a transport sequence that releases the coordinator lock part-way or takes it before the topology
    lock, a volume write outside the volume lock or holding it together with the coordinator lock, a Hue call
    that bypasses the limiter, state updated from two threads without a guard, and blocking device
-   calls on a request thread (endpoints must enqueue and return 202).
+   calls on a request thread (endpoints must enqueue and return 202). For Sonos also (STEP-4, "The lock layer"): a
+   lock wait that isn't timed against the command's deadline, a read-to-write upgrade of the topology lock, two
+   coordinator or volume locks held at once, a device lock taken from a NOTIFY, renewal or probe thread, and I/O
+   under the state assembler's lock.
 2. **Device failure.** A speaker or the bridge can vanish at any moment. Every device call needs a timeout; a
    failure must mark the device offline, never crash a queue or leak a subscription. Offline-at-enqueue is 503.
 3. **Event subscriptions.** Sonos UPnP subscriptions must be renewed before they expire and cancelled on shutdown;
@@ -125,3 +128,24 @@ Focus on:
   `hue-service/openapi.json`; the running service serves none. The `openapi-diff` step compares it with the PR's
   base branch and passes when the base has no file. The starter's ArchUnit rule lets only its OpenAPI customiser
   depend on springdoc and swagger types.
+- sonos-service (STEP-4): the topology lock is a fair `ReentrantReadWriteLock`, so a reader that arrives after a
+  queued writer waits for it (bounded by call deadlines; a relative command waits for any device lock at most 5 s,
+  then fails `lock-wait`). That is the price of keeping every volume write and transport sequence under the read
+  lock; don't let a nudge skip the topology lock to avoid it.
+- Sonos volume up and down are `GetVolume` then `SetVolume`, not `SetRelativeVolume`, so the cap is never exceeded
+  even briefly; up never lowers a room already above its cap. Up and down never combine with each other.
+- A Sonos transport call refused with UPnP 800 is retried once, after a topology re-read under the read lock, if
+  the coordinator changed (someone regrouped in the Sonos app). Only once.
+- The Sonos NOTIFY callback carries a random token per SUBSCRIBE, and NOTIFYs are matched by token and SID. A
+  NOTIFY to a token whose SUBSCRIBE is still in flight is held, not refused: refusing it would make the speaker drop
+  the new subscription. NOTIFY content never marks a player online and never drives a command.
+- A Sonos favourite is played by its id from a fresh browse, not by name and never from the cache. A favourite with
+  no `res` is tried through the queue only when its `r:resMD` is a container (provisional until the step 4
+  hardware check); otherwise it fails `no-playable-uri`. An empty URI is never sent.
+- `group-volume` skips fixed-volume rooms, continues after a failed room and reports the first failure; nothing is
+  rolled back. A Sonos room that leaves the household is `gone`, never unregistered (as Hue).
+- During AirPlay every Sonos command is allowed and its refusals are mapped like any other, until the step 4
+  hardware checks say otherwise (`source: airplay`).
+- An `https` stream URL is never rewritten to plain http or to the plain-http `x-rincon-mp3radio://` form.
+- What hue-service and sonos-service share (the HTTP deadline exchange, key derivation, hashed ids, pin checks,
+  `TestPatience`) lives in `platform-core` (STEP-4, 4.0): Sonar's duplication gate fails copies.

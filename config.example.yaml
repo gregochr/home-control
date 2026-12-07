@@ -1,32 +1,31 @@
 # Copy to config.yaml (ignored by Git) and fill in. One file, mounted read-only into every container; each service
 # binds and validates `home` and its own section. The Hue app key is NOT here: it is the compose secret
 # /run/secrets/hue.app-key (docs/SETUP.md).
-# Keys (lounge, cinema, movie, radio6) are lowercase letters, digits and underscores, up to 32 characters; they
-# appear in API paths and in Companion variable names, and are permanent. The quoted values are the names the
-# devices themselves use. Only references inside this file stop start-up; a device name that matches nothing is
-# retried and shows in health.
+# Rooms, zones, scenes and favourites are discovered from the devices (docs/PLAN.md section 4). Their keys (lounge,
+# radio6) are derived from the devices' names: lowercase letters, digits and underscores, up to 32 characters; they
+# appear in API paths and in Companion variable names. A key a client relies on is pinned to the resource's hashed
+# id from GET /v1/catalogue, so it survives a rename. Only references inside this file stop start-up; a pin or name
+# that matches nothing is listed in `unresolved` and retried.
 
 home:
-  rooms:                       # the cross-device registry: key -> display name
-    lounge: "Lounge"
-    kitchen: "Kitchen"
+  allowed-hosts: []            # Host names accepted besides IP literals and localhost, e.g. a MagicDNS name
+  shutdown-drain: 8s           # how long shutdown lets the command queues drain
 
 sonos:
   server-port: 8781
   event-port: 3400
   ssdp-port: 1905              # fixed M-SEARCH source port, so the firewall can allow the replies
   advertise-ip: ""             # blank: the source address used to reach a speaker
-  seed-ips: []                 # optional: speakers to ask for the topology if SSDP finds nothing
-  household: ""                # blank: the only household found
+  seed-ips: []                 # optional: speakers (IP literals) to ask for the topology if SSDP finds nothing
+  household: ""                # blank: the only household found; else its hashed id from GET /v1/catalogue
   volume-step: 3
   max-volume: 60               # every volume command clamps to this
-  max-volume-per-room: {}      # optional: room key -> cap
-  default-coordinator: lounge
-  rooms:                       # room key (from home.rooms) -> Sonos room name
-    lounge: "Living Room"
-    kitchen: "Kitchen"
-  favourites:                  # alias -> exact Sonos favourite name
-    radio6: "BBC Radio 6 Music"
+  max-volume-per-room: {}      # optional: room key -> cap (0-100), replacing max-volume for that room
+  default-coordinator: lounge  # a room key: the group that `group` and `group/toggle` join by default
+  favourites-refresh: 10m      # fallback poll of the favourites list
+  pins:                        # optional: pin (or rename) a key to a resource's hashed id from GET /v1/catalogue
+    rooms: {}                  # e.g. lounge: "0123456789abcdef"
+    favourites: {}             # e.g. radio6: "fedcba9876543210"
 
 hue:
   server-port: 8782
