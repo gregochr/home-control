@@ -292,12 +292,14 @@ jobs:
               exit 1
             fi
           done < <(git ls-tree -r --name-only FETCH_HEAD -- '*/openapi.json')
+          diff_image=openapitools/openapi-diff:2.1.7
+          diff_digest=sha256:82291446e5554742d9c0725d7b315d18e93958c5526f9a663e8885227bdd6cb6
           for spec in */openapi.json; do
             module="$(dirname "$spec")"
             if git cat-file -e "FETCH_HEAD:$spec" 2>/dev/null; then
               git show "FETCH_HEAD:$spec" > "$RUNNER_TEMP/openapi/$module.json"
               docker run --rm -v "$RUNNER_TEMP/openapi:/base:ro" -v "$PWD/$module:/head:ro" \
-                openapitools/openapi-diff:2.1.7@sha256:82291446e5554742d9c0725d7b315d18e93958c5526f9a663e8885227bdd6cb6 \
+                "$diff_image@$diff_digest" \
                 "/base/$module.json" /head/openapi.json --fail-on-incompatible
             else
               echo "$BASE_REF has no $spec: nothing to compare, so this passes."

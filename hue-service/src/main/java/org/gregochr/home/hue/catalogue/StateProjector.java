@@ -3,12 +3,13 @@ package org.gregochr.home.hue.catalogue;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import org.gregochr.home.hue.bridge.CacheView;
 import org.gregochr.home.hue.bridge.GroupedLight;
-import org.gregochr.home.hue.bridge.Scene;
 
 /**
  * Works out the reported state of rooms, zones and {@code bridge/home} from the bridge's cache and the catalogue.
@@ -39,18 +40,21 @@ final class StateProjector {
         return new HomeState(id, online, tlsFailed, on, unresolved);
     }
 
-    /** The key of the group's one scene that is not inactive; null if none is, or if more than one is. */
+    /**
+     * The key of the group's one keyed scene that is not inactive; null if none is, or if more than one is. A scene
+     * with no key (not in the catalogue) is not counted, so it cannot hide the one that is.
+     */
     private static String activeScene(Catalogue.Group group, Catalogue catalogue, CacheView view) {
-        List<Scene> active = view.scenes().stream()
+        Map<String, String> keys = new HashMap<>();
+        catalogue.scenes().forEach(entry -> keys.put(entry.hueId(), entry.key().value()));
+        List<String> active = view.scenes().stream()
             .filter(scene -> scene.group() != null && group.hueId().equals(scene.group().rid()))
             .filter(scene -> scene.status() != null && scene.status().active() != null
                 && !INACTIVE.equals(scene.status().active()))
+            .map(scene -> keys.get(scene.id()))
+            .filter(Objects::nonNull)
             .toList();
-        if (active.size() != 1) {
-            return null;
-        }
-        return catalogue.scenes().stream().filter(entry -> Objects.equals(entry.hueId(), active.get(0).id()))
-            .map(entry -> entry.key().value()).findFirst().orElse(null);
+        return active.size() == 1 ? active.get(0) : null;
     }
 
     static Double round(Double brightness) {

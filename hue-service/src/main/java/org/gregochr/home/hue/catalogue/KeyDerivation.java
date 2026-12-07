@@ -16,7 +16,7 @@ public final class KeyDerivation {
 
     private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}+");
     private static final Pattern OTHER = Pattern.compile("[^a-z0-9]+");
-    private static final Pattern EDGE_UNDERSCORES = Pattern.compile("^_+|_+$");
+    private static final Pattern EDGE_UNDERSCORES = Pattern.compile("(?:^_+)|(?:_+$)");
 
     private KeyDerivation() {
     }

@@ -135,6 +135,12 @@ class ProjectionTest {
     }
 
     @Test
+    void aKeyedActiveSceneIsReportedEvenWhenAnUnresolvedSceneIsActiveToo() {
+        CacheView view = Fx.changed(data -> ((ObjectNode) Fx.find(data, 301).path("metadata")).put("name", "!!!"));
+        assertThat(room(view).activeScene()).isEqualTo("room_1_scene_2");
+    }
+
+    @Test
     void aSceneWithNoStatusIsNotActive() {
         CacheView view = Fx.changed(data -> {
             ((ObjectNode) Fx.find(data, 302).path("status")).put("active", "inactive");

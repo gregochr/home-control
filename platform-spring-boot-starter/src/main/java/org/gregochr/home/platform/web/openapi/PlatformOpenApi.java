@@ -39,7 +39,7 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
         "/v1/commands/{id}", "Where a command is, or its final outcome; Prefer: wait waits for it");
 
     private final ServiceDescriptor descriptor;
-    private final ApiSummaries summaries;
+    private final ApiSummaries serviceSummaries;
 
     /**
      * Creates the customizer.
@@ -49,7 +49,7 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
      */
     public PlatformOpenApi(ServiceDescriptor descriptor, ApiSummaries summaries) {
         this.descriptor = descriptor;
-        this.summaries = summaries;
+        this.serviceSummaries = summaries;
     }
 
     @Override
@@ -68,7 +68,7 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
 
     private void describe(String path, PathItem item) {
         item.readOperationsMap().forEach((method, operation) -> {
-            String summary = summaries.of(method.name(), path).orElse(SUMMARIES.get(path));
+            String summary = serviceSummaries.of(method.name(), path).orElse(SUMMARIES.get(path));
             if (summary != null && operation.getSummary() == null) {
                 operation.setSummary(summary);
             }
