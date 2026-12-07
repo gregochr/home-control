@@ -1,6 +1,6 @@
 # Step 5: deck-adapter
 
-Status: **plan v1** (2026-12-07), not yet reviewed adversarially; the review log at the end is empty. It turns
+Status: **plan v2** (2026-12-07), revised after three adversarial reviews; the review log is at the end. It turns
 `docs/PLAN.md` §7 (deck-adapter), §3.4 and §3.5 (events and the LAN), §4 (configuration), §8 (testing: the first
 pacts), §9 (operations) and step 5 of §10 into PRs Sonnet can build. Where this file and PLAN disagree, PLAN is
 updated in the same PR as this file ("Changes in this PR, outside STEP-5.md"). `docs/SPIKE-1C.md` D1–D4 are facts
@@ -14,30 +14,32 @@ sonos-service and pushes what the deck shows into Companion custom variables wit
 the services directly, so the buttons keep working while the adapter is down and only feedback goes stale. Companion
 never polls anything.
 
-Step 5 lands as **five PRs**, in order; each depends on the one before.
+Step 5 lands as **six PRs**, in order; each depends on the one before, except 5.1 (below).
 
 | PR | Contents |
 |---|---|
 | **5.0** | **Platform extraction**, a pure refactor: hue's SSE parser and jittered backoff move into `platform-core`, and the parser learns to report comment lines. hue-service behaves exactly as before |
+| **5.1** | **Empty bodies**, a small platform fix with its tests: a request whose body is empty is treated as having no body, whatever its `Content-Type`, so a bodyless `POST` from Companion can't get 415 |
 | **5a** | `deck-adapter` as a Spring Boot app on the starter (web part only, no `/v1` service endpoints), its configuration and ArchUnit rules, the **SSE client** (resume, epoch, heartbeat and idle timeout, reconnect with backoff, the per-address cap, bounded memory), envelope decoding into a **per-service mirror**, stream freshness, health and liveness, and the build-only image entry |
 | **5b** | The **variables and the Companion push**: names, the projection from the mirror, formatting, `*_sync_ts` and `*_link`, `deck_last_error`, the pusher (dedupe, coalescing, rate limit, deadline, 404 and Companion-down handling, resync), `GET /v1/variables`, and the shutdown push |
-| **5c** | **Pacts**: consumer tests in deck-adapter (event messages, and the requests the deck's buttons send), provider verification in hue-service and sonos-service, the committed `pacts/` folder and CI's stale check |
+| **5c** | **Pacts**: a compatibility spike first, then consumer tests in deck-adapter (the event messages), provider verification in hue-service and sonos-service, the committed `pacts/` folder and CI's stale check, and the services' bodyless-request tests |
 | **5d** | **Operations, the first deploy and the hardware checks** (needs the owner, after step 4e): publish job, `compose.yaml`, `scripts/deploy.sh`, `config.example.yaml`, `docs/SETUP.md` |
 
 **Why this split.**
 - **5.0 first, alone**, for the same reason as 4.0: Sonar's duplication gate fails copies, and the adapter needs
   the same SSE parser and backoff that hue-service's bridge stream has. A refactor of merged code is reviewed apart
-  from new code, and hue's unchanged tests prove nothing moved.
+  from new code, and hue's remaining tests passing unchanged apart from imports prove nothing moved.
+- **5.1 is a platform fix, not adapter code.** It is independent of 5.0 and 5a and can land any time before 5c; it
+  removes a 415 that a bodyless button press could hit (5.1).
 - **5a and 5b split at the mirror.** 5a is everything that talks to the services and has threads, reconnects and
   timeouts; its review is about the stream contract and concurrency. 5b is mostly pure mapping plus one outbound
   worker; its review is about what the deck shows. The mirror's read-only view is the seam between them.
-- **5c needs 5a's decoder and step 4d.** The message pacts assert what the decoder reads, and the button pacts name
-  Sonos `group/toggle`, which arrives with PR #44 (4d). 5c is the first PR to touch provider tests in both services,
-  so it is reviewed apart from adapter code.
-- **5d needs the owner and step 4e.** The compose entry waits on both services (`depends_on`), and sonos-service only
-  joins compose and `deploy.sh` in 4e, not before the owner is back on 2026-12-10.
+- **5c needs 5a's decoder.** The message pacts assert what the decoder reads. 5c is the first PR to touch provider
+  tests in both services, so it is reviewed apart from adapter code.
+- **5d needs the owner and step 4e.** sonos-service only joins compose and `deploy.sh` in 4e, not before the owner
+  is back on 2026-12-10, and the rollback fix (5d) applies to both.
 
-5.0, 5a and 5b can be built and merged now. 5c waits for #44 to merge; 5d waits for 4e.
+5.0, 5.1, 5a, 5b and 5c can be built and merged now; 5d waits for 4e.
 
 ## What the adapter is, and is not
 
@@ -47,15 +49,16 @@ Step 5 lands as **five PRs**, in order; each depends on the one before.
   - `/actuator/health` with its liveness and readiness groups, as every service (PLAN §3.6);
   - `GET /v1/variables`: the variable **names** the configuration produces and each one's push status, never a value
     (5b). It replaces PLAN §7's `--print-variables` flag, which would need standard output, and ArchUnit bans that.
+    A decision taken by default (coordinator, 2026-12-07), for the owner to confirm (open question 5).
 - **What it reuses from the starter**, through `HomePlatformWebAutoConfiguration` (which applies to any servlet app):
   the Origin and Host filters, the body limit, `X-Client-Id` logging, problem JSON, the `Clock` and `Scheduler` beans,
   the `LivenessRegistry` and the watchdog, and the informational `devices` health component (the adapter implements
   `DeviceStatusProvider`). `HomePlatformServiceAutoConfiguration` stays off because there is no `ServiceDescriptor`.
-- **What it reuses from `platform-core`**: `time` (`Scheduler`, `Waiter`, `ClockWaiter`, and 5.0's `Backoff`),
-  `http` (`DeadlineExchange` for the Companion push), `sse` (5.0's `SseParser`), `liveness`, `ResourceKey` for
-  config validation, and the `testing` fixtures in test scope. **It never uses `platform.core.state`, `codec` or
-  `command`**: it reads the services' wire format with its own tolerant reader, or the pacts would test the producer
-  against itself (ArchUnit enforces it).
+- **What it reuses from `platform-core`**: `time` (`Scheduler`, `Waiter`, `ClockWaiter`, and 5.0's `Backoff`), `http`
+  (`DeadlineExchange` for the Companion push), `sse` (5.0's `SseParser` and `SseBodySubscriber`), `liveness`, `text`
+  (`DeviceText`, the same sanitising as the services), `ResourceKey` for config validation, and the `testing` fixtures
+  in test scope. **It never uses `platform.core.state`, `codec` or `command`**: it reads the services' wire format with
+  its own tolerant reader, or the pacts would test the producer against itself (ArchUnit enforces it).
 - **No polling**, from Companion or from the adapter. The adapter reads no REST endpoint of either service: the
   stream's snapshot is the state (see "Interpretation choices", 2).
 
@@ -69,8 +72,8 @@ and actuator starters; test scope: `platform-core`'s test-fixtures jar, Pact's `
 
 | Package | PR | Contents | May depend on | PIT |
 |---|---|---|---|---|
-| `events` | 5a | The SSE client (`StreamLoop`, `StreamSession`, the body subscriber), `EnvelopeDecoder`, the per-service `Mirror` and its views, `Freshness`, `StreamSettings` | JDK, Jackson 3, slf4j, `platform-core` (`time`, `sse`, `liveness`, `ResourceKey`) | yes |
-| `deck` | 5a, 5b | `DeckLayout` (the configured keys, validated), `VariableNames`, `VariableProjector`, `Formats`, `LastError`, `VariableList` | `events` (its read-only views), JDK, `platform-core` (`ResourceKey`) | yes |
+| `events` | 5a | The SSE client (`StreamLoop`, `StreamSession`, the body subscriber), `EnvelopeDecoder`, the per-service `Mirror` and its views, `Freshness`, `StreamSettings` | JDK (including a virtual-thread executor for the HTTP client), Jackson 3, slf4j, `platform-core` (`time`, `sse`, `liveness`, `ResourceKey`) | yes |
+| `deck` | 5a, 5b | `DeckLayout` (the configured keys, validated), `VariableNames`, `VariableProjector`, `Formats`, `LastError`, `VariableList` | `events` (its read-only views), JDK, `platform-core` (`ResourceKey`, `text`) | yes |
 | `companion` | 5b | `Pusher` (dedupe, coalescing, rate limit, backoff, resync), the `CompanionApi` port, `PushResult`, `PushResults` (status to result) | JDK, slf4j, `platform-core` (`time`, `liveness`) | yes |
 | `api` | 5b | `VariablesController` (`GET /v1/variables`) | everything, and Spring | excluded by `*.api.*` |
 | `config` | 5a, 5b | `DeckProperties`, wiring, lifecycle, `DeckStatus` (health), `RestCompanionApi`, `DeadlineRequestFactory` | everything, and Spring | excluded by `*.config.*` |
@@ -90,6 +93,10 @@ and actuator starters; test scope: `platform-core`'s test-fixtures jar, Pact's `
     classes, PLAN §2), nor on `org.gregochr.home.platform.core.state..`, `..codec..` or `..command..`;
   - the shared rules: no standard streams, generic exceptions, java.util.logging or field injection.
 
+  **Pre-split for Checkstyle** (fan-out 25, 500 lines a file): the loop is `StreamLoop` (connect, back off, join),
+  `StreamSession` (one connection's request, answer and body), `StreamApplier` (epoch, `seq` and the mirror) and
+  `IdleWatch` (activity and the idle timeout), never one class.
+
   The rules cover main code only: 5a's compatibility test uses the starter's real `StateStore` on purpose.
   `DeckTestRulesArchitectureTest` copies hue's test rules (no `Thread.sleep` in tests). Both services' existing
   rule "no service depends on another" already names `..deck..`.
@@ -106,8 +113,23 @@ For the adapter in particular:
   `text/event-stream`, records each request's headers (`Last-Event-ID`, `X-Client-Id`, `Accept`, and that there is no
   `Origin` and no `Upgrade`), and on demand sends an event (raw `id:` and `data:` lines), a comment line, a malformed
   or oversized payload, closes the stream, holds the response headers, or answers a status with a problem body and
-  `Retry-After`. It exposes latches: "connection N opened", "request N received", "stream N closed by the client".
+  `Retry-After`. It exposes latches: "connection N opened" and "request N received".
+  **A JDK `HttpServer` notices a client's disconnect only when it next writes**, so the fake can't count closes by
+  itself. Two mechanisms, used together: the adapter's `StreamLoop` exposes a package-private `openConnections()`
+  (incremented when the response headers arrive, decremented when the body subscription has completed, failed or
+  been cancelled), which is what "at most one connection" asserts; and the fake's `awaitClientGone(n)` writes a probe
+  comment (`: probe`) and repeats it, within `TestPatience`, until a write throws, because the first write after a
+  peer's close can still succeed into the socket buffer.
+  **`maxRspTime`.** The root surefire and PIT configuration set `-Dsun.net.httpserver.maxRspTime=5`, so the JDK
+  server closes any response held for 5 s of real time. No test waits for real time to pass (the clocks are manual),
+  so every held-open stream in a test lives well under a second; tests assert that. If the stability loops ever see
+  the server close a stream under load, the fallback is a deck-adapter surefire override of that one property (the
+  adapter has no NOTIFY listener to protect). It is a build setting, not a threshold, but it goes to the owner first.
   `FakeCompanion`: an in-memory `CompanionApi` with scripted results per call and the same latches. No WireMock.
+- **Wall-clock timeouts are constructor parameters.** The JDK `HttpClient`'s connect timeout and the request's
+  headers timeout run on real time inside the client, so `StreamSession` and the Companion factory take them as
+  parameters; tests set them to a few hundred milliseconds against a fake that holds the connection or the
+  headers, and assert the outcome (a backoff, a "down" result), never a measured duration.
 - **Time.** The idle check, backoff waits, the sync tick, the resync and the error clear run on `ManualScheduler` and
   `ManualClock`. A loop waiting out its backoff parks on a `Waiter`; tests use `ParkingWaiter` to see it parked
   before they advance the clock, as hue's stream tests do.
@@ -121,20 +143,56 @@ For the adapter in particular:
 
 ## 5.0: platform extraction
 
-A refactor with no behaviour change. Its proof is that hue-service's stream tests pass with only import changes.
+A refactor with no behaviour change. Its proof is that hue-service's remaining tests pass unchanged apart from
+imports.
 
 - **`org.gregochr.home.platform.core.sse.SseParser`** (new package), moved from `hue.bridge.SseParser` and made
-  public. One addition: `Sink.comment(String text)`, called for every comment line (`:` first), so a client can
-  count a heartbeat as activity. hue's `EventStreamSubscriber` implements it as a no-op. Line splitting, the size cap
-  and `tooLarge` are unchanged.
+  public. One addition: `Sink.comment(String text)`, a **default no-op** method called for every comment line (`:`
+  first), so a client can count a heartbeat as activity while hue needs no change; platform-core's tests cover the
+  default. Line splitting, the size cap and `tooLarge` are unchanged. Its Javadoc now says that the `id` passed with
+  each event is the **last `id:` seen on the stream**, reused by later events that have none (as the SSE spec's
+  last event ID buffer), which is what a client sends back as `Last-Event-ID`.
+- **`org.gregochr.home.platform.core.sse.SseBodySubscriber`**: the body-subscriber half of hue's
+  `EventStreamSubscriber`, generalised: a `BodySubscriber<Void>` that is complete at once, asks for one chunk at a
+  time, feeds an `SseParser`, cancels on demand (`cancel()`, safe at any time), and turns anything thrown from the
+  parser or the sink into a cancel plus an `onFailure(Throwable)` callback (the JDK client would otherwise swallow
+  it and leave the stream dead but open). A `shouldContinue()` hook lets hue stop on its buffer overflow. hue's
+  `EventStreamSubscriber` becomes a thin `Sink` plus that hook; the adapter writes its own sink only. Without this,
+  the adapter's body subscriber would repeat hue's line for line and fail Sonar's duplication gate.
 - **`org.gregochr.home.platform.core.time.Backoff`**, moved from `hue.bridge.RateLimitBackoff` (renamed, made
   public; `delay(int attempt)` unchanged: the first delay doubling to the longest, jittered ±20% by an injected
   `RandomGenerator`). hue's limiter and stream loop use it under the new name.
-- **Tests move with their classes**, plus one new test for `comment`. PIT: both classes are now mutated in the
+- **Tests move with their classes**, plus new tests for `comment`'s default and for `SseBodySubscriber`'s cancel and
+  failure paths. PIT: both classes are now mutated in the
   `platform-core` shard; `hue-service-bridge` shrinks.
-- `platform-core`'s ArchUnit allow-list gains nothing (both classes use only `java..`).
+- `platform-core`'s ArchUnit allow-list gains nothing (the classes use only `java..` and `org.slf4j..`).
 
-**Done:** hue-service's tests pass unchanged apart from imports, `./mvnw clean verify` and every PIT shard green.
+**Done:** hue-service's remaining tests pass unchanged apart from imports, `./mvnw clean verify` and every PIT shard
+green.
+
+## 5.1: empty bodies (platform)
+
+Spring's body reader answers **415** to a request whose body is empty but whose `Content-Type` no converter reads
+(an empty `text/plain` body on hue's `@RequestBody(required = false) JsonNode` endpoints), because it treats a body
+as absent only when there is no `Content-Type` too. PLAN §3.1 promises that a `POST` with an optional body accepts
+no body; what Companion's Generic HTTP sends is only known after hardware check 1, so the platform stops depending
+on it now.
+
+- **The fix**, in the starter: `EmptyBodyFilter` (in `platform.web.filter`, ordered after `BodyLimitFilter`) wraps a
+  request that declares `Content-Length: 0` so that it reports no `Content-Type`. Spring then sees no body and no
+  content type, and an optional body is `null`. A request with a body is untouched. A chunked request can't be
+  known to be empty without reading it, so it is left alone; a test pins that behaviour, and Companion sends a
+  length (check 1 confirms).
+- **What it changes for clients:** an empty body is absent whatever its `Content-Type`. A required body (Sonos
+  `PUT …/volume`, `…/group-volume`) that is empty is then 400 `invalid-request` (the existing "missing body" path),
+  not 415. A non-empty body with an unreadable `Content-Type` is still 415.
+- **Tests** (tagged `spring`): the starter's filter test; and in each service, against the real starter and
+  controllers, an empty body with `Content-Type: text/plain` and one with no `Content-Type` on every hue endpoint
+  that takes an optional body (on, off, toggle, light, recall, all-off, restore) → 202 (`light` with an empty body
+  → its existing 400), and on Sonos `PUT …/volume` and `…/group-volume` → 400 `invalid-request`, never 415.
+- PLAN §3.1's convention gains one sentence; AGENTS.md records it.
+
+**Done:** no bodyless request to either service gets 415, whatever its `Content-Type`; every gate is green.
 
 ## 5a: the event streams and the mirror
 
@@ -146,23 +204,30 @@ Empty until 5a is built; Sonnet records here what the build had to decide (STEP-
 
 One `StreamLoop` per service (`hue`, `sonos`), each on its own thread (`deck-events-hue`, `deck-events-sonos`),
 started by a `SmartLifecycle` in `config` and stopped before the pusher's shutdown push (5b). A loop holds **at most
-one connection** to its service at any time: it cancels the old body subscription and waits for it to end (bounded
-by the join timeout) before it opens the next.
+one connection** to its service at any time: it cancels the old body subscription and waits for it to end, up to a
+**5 s join timeout**, before it opens the next. If the join times out, the loop **does not open a new connection**:
+it logs once, cancels again and waits again, and records no progress while it does, so if the old connection never
+ends, liveness fails at 120 s and the watchdog halts the process (PLAN §3.6) rather than letting connections pile up.
 
-- **The request.** `GET <service-url>/v1/events` with `Accept: text/event-stream`, `X-Client-Id: <deck.client-id>`
-  and, when the loop has one, `Last-Event-ID: <epoch>-<seq>`. No `Origin` (the JDK client sends none; a test asserts
-  it).
-- **The HTTP client** is a JDK `HttpClient` pinned to **HTTP/1.1**: on a plain `http` URI the JDK's default HTTP/2
-  sends `Upgrade: h2c`, which nothing here needs. Connect timeout 2 s; the response headers must arrive within 5 s
-  (the request's `timeout`); the body then streams for as long as the connection lives, read by a
-  `BodySubscriber` that asks for one chunk at a time and feeds the `SseParser` (as hue's `EventStreamSubscriber`).
+- **The request.** `GET <service-url>/v1/events` with `Accept: text/event-stream`, `X-Client-Id: deck_adapter` and,
+  when the loop has one, `Last-Event-ID: <epoch>-<seq>`. No `Origin` (the JDK client sends none; a test asserts
+  it). The stream's client id is the fixed `deck_adapter`, distinct from the buttons' `deck` (`deck.client-id`), so
+  the services' request logs, and hardware check 1, tell the adapter's streams from the buttons' presses.
+- **The HTTP client** is a JDK `HttpClient` pinned to **HTTP/1.1** (on a plain `http` URI the JDK's default HTTP/2
+  sends `Upgrade: h2c`, which nothing here needs), with a named virtual-thread executor (`deck-http-<service>`), so
+  body delivery and parsing run on virtual threads, never the common pool. Connect timeout 2 s; the response headers
+  must arrive within 5 s (the request's `timeout`); both are constructor parameters (testing rules). The body then
+  streams for as long as the connection lives, read by 5.0's `SseBodySubscriber` with the adapter's own sink.
   Closing is cancelling the subscription.
+- **Generations.** Each connection gets a generation number from the loop. The sink tags everything it hands on with
+  it, and the applier drops anything from a generation older than the loop's current one, so a late chunk from a
+  cancelled connection can never reach the mirror.
 - **Answers.**
 
   | Answer | What the loop does |
   |---|---|
   | 200 with `text/event-stream` | Stream (below) |
-  | 503 `subscriber-limit` or `shutting-down` | Back off by the larger of the backoff and `Retry-After` (capped at the backoff's maximum); logged once per run of failures |
+  | 503 `subscriber-limit` or `shutting-down` | Back off by the larger of the jittered backoff and `Retry-After`, the result capped at 30 s (so never the backoff's 36 s jittered top); logged once per run of failures |
   | 403 `forbidden-origin` | A configuration error (the Host check refused the URL's host): logged at ERROR once, with the fix ("use an IP literal or add the name to `home.allowed-hosts` on that service"); back off at the maximum |
   | Any other status, a refused or reset connection, a timeout | Back off; the first failure after a success logs at WARN, repeats at DEBUG until the next success |
 
@@ -182,12 +247,19 @@ by the join timeout) before it opens the next.
   - any other `type`: ignored, but its `id` still advances `Last-Event-ID`.
 - **A payload the decoder can't read** (malformed JSON, a missing `seq` or `epoch`) or one over the cap breaks the
   sequence, so the loop logs it by size, drops the connection **and its `Last-Event-ID`**, and reconnects for a fresh
-  snapshot after the first backoff step. A single resource whose `reported` has an unexpected shape is not a
-  sequence break: that resource's view becomes "unknown" (below) and the path is logged once per epoch.
+  snapshot after the **next** backoff step: a protocol error never resets the backoff (only 60 s caught up does), so a
+  service that keeps sending a bad payload is retried at 1, 2, 4, … up to 30 s, never in a hot loop. A single resource
+  whose `reported` has an unexpected shape is not a sequence break: that resource's view becomes "unknown" (below) and
+  the path is logged once per epoch.
 
 ### Resume, epoch and ordering (PLAN §3.4)
 
 The loop keeps, in memory only, the current `epoch` and the `seq` of the last event it applied.
+
+**Threading.** Events arrive on the connection's virtual thread. `StreamApplier` applies each one **under the
+mirror's lock, with the generation, epoch and `seq` checks in the same critical section**, so a check and its update
+can't be split by another connection's late event. The mirror's listener (5b's projector) is called after the lock
+is released and **must not block**: it computes values and hands them to the pusher without waiting (5b).
 
 - **A snapshot** replaces the service's whole mirror (a resource missing from it is dropped), sets `epoch` and `seq`
   from the event, and marks the stream caught up. It is also how an **epoch change** arrives: the service restarted,
@@ -211,7 +283,7 @@ The loop keeps, in memory only, the current `epoch` and the `seq` of the last ev
   its `Last-Event-ID`. A scheduled check every second compares the manual-clock time of the last activity.
 - **Caught up**: after a snapshot is applied; or, on a resumed connection that opened with a replay, at the **first
   heartbeat**, because the service sends the heartbeat only after the replay's events (they sit in the subscriber's
-  `initial` queue). So a resumed stream counts as caught up at most 15 s after it opens.
+  `initial` queue). So a resumed stream counts as caught up at the first heartbeat after the replay.
 - **Fresh** (`Freshness.isFresh(now)`): connected, caught up since this connection opened, and activity within the
   last **30 s** (PLAN §7). Only a fresh stream advances its service's `*_sync_ts` (5b).
 - **Link state**, for `*_link` (5b) and health: `offline` (no connection), `syncing` (connected, not caught up), `ok`
@@ -220,27 +292,30 @@ The loop keeps, in memory only, the current `epoch` and the `seq` of the last ev
 ### Reconnect, backoff and the per-address cap
 
 - After a connection ends, the loop waits `Backoff.delay(attempt)` (5.0's class): **1 s doubling to 30 s**, ±20%
-  jitter, `attempt` reset once a connection has stayed caught up for 60 s (as hue's stream loop). The wait parks on
-  the `Waiter`, so a test sees it.
+  jitter (so up to 36 s), `attempt` reset only once a connection has stayed caught up for 60 s (as hue's stream
+  loop), never by a connection merely opening. The wait parks on the `Waiter`, so a test sees it.
 - **The per-address cap.** Each service allows 8 event streams per remote address and 32 in all (PLAN §3.4). The
   adapter connects from `127.0.0.1`, an address other local clients (the step 8 admin app, CineLight or liminal if
   they run on the box) share. It uses at most one per service, and it never opens a second before the first has ended
-  on its side. On the service's side a cancelled connection is noticed at the next write, at most one heartbeat
-  (15 s) later, so a fast reconnect can briefly leave the old slot held; the 1 s first backoff bounds that to a few
-  slots. A 503 `subscriber-limit` is handled as above (back off, `Retry-After`).
+  on its side. On the service's side a cancelled connection keeps its slot until a write to it fails: the first
+  write after the close can still succeed into the socket buffer, so that takes up to two heartbeats, about 30 s.
+  The backoff (1, 2, 4, 8, 16 s) bounds the slots one burst of reconnects can leave held to about five, under the
+  cap of 8. A 503 `subscriber-limit` is handled as above (back off, `Retry-After`).
 
 ### Bounded memory
 
 - One connection per service; a 1 MiB event cap; the JSON read constraints above.
 - The mirror keeps **only decoded views**, never JSON trees: for each resource path, the few fields 5b reads. At most
-  **1,000 resources per service**; beyond that, further paths are ignored and logged once per epoch.
+  **1,000 kept views per service** (paths of the kinds in the table below; others aren't kept and don't count);
+  beyond that, further paths are ignored and logged once per epoch.
 - `Last-Event-ID`, the epoch and one `seq` per service. No event history: commands are reduced to the latest error
   candidate (5b).
 
 ### The mirror
 
 `Mirror` (one per service) holds an immutable map from path to view, replaced copy-on-write under one lock per
-mirror, and notifies one listener (5b's projector) after each applied event with the service name. Readers get the
+mirror (with the checks above), and notifies one non-blocking listener (5b's projector) after each applied event,
+outside the lock, with the service name. Readers get the
 current immutable map without locking. Views (field names are the services' wire names):
 
 | Path | View |
@@ -267,9 +342,10 @@ with `reported: null` (a resource registered before its first report) is all unk
 
 ### Health and liveness
 
-- **Liveness** (`LivenessRegistry`): each stream loop records progress whenever it connects, receives activity,
-  starts a backoff wait or finishes one; it is failing after **120 s** without progress (its longest legitimate quiet
-  spell is a 45 s idle timeout or a 30 s backoff). The watchdog halts a process failing for 60 s (PLAN §3.6).
+- **Liveness** (`LivenessRegistry`): each stream loop records progress whenever it connects, receives activity, starts a
+  backoff wait or finishes one; it is failing after **120 s** without progress. Its longest legitimate quiet spell is a
+  45 s idle timeout followed by a join (up to 5 s) and a jittered backoff (up to 36 s), about 86 s; a join that keeps
+  timing out records no progress on purpose (above). The watchdog halts a process failing for 60 s (PLAN §3.6).
 - **The `devices` component** (always UP, details off by default): per service `{link, lastActivityAgeSeconds,
   epochChanges, protocolErrors}`, and from 5b `companion: {reachable, pending, missing}` and `unresolved` (configured
   keys a snapshot lacks). No URL, address, key value or variable value.
@@ -281,7 +357,7 @@ with `reported: null` (a resource registered before its first report) is all unk
 ```yaml
 deck:
   server-port: 8783              # bound to 127.0.0.1
-  client-id: deck                # sent as X-Client-Id; also picks the deck's own failures for deck_last_error
+  client-id: deck                # the buttons' X-Client-Id: picks the deck's own failures for deck_last_error
   companion-url: http://127.0.0.1:8000
   sonos-url: http://127.0.0.1:8781
   hue-url: http://127.0.0.1:8782
@@ -296,22 +372,27 @@ deck:
 
 **Startup fails** (with the property's name in the message) when:
 - a URL isn't absolute `http` with a host, or has a user-info, path other than empty or `/`, query or fragment;
-- `companion-url`'s host isn't `127.0.0.1`, `::1` or `localhost` (Companion's API has no auth; it must stay on
-  loopback, PLAN §3.5);
-- `client-id` isn't 1 to 32 of `[a-z0-9-]`;
+- `companion-url`'s host isn't exactly `127.0.0.1` (Companion's API has no auth and listens on `127.0.0.1` only,
+  PLAN §3.5; `localhost` could resolve to `::1` and miss it). The message names the property, never the URL;
+- `client-id` fails `ResourceKey.isValid` (`[a-z][a-z0-9_]{0,31}`): the services label any other `X-Client-Id`
+  `invalid`, so `deck_last_error` would never match; it must also not be `deck_adapter`, the stream's own id;
 - a key isn't a valid `ResourceKey`, or appears twice in one list;
 - `resync-period` is under 10 s or over 10 min, or `sync-period` is under 5 s or over 30 s (the deck's staleness
   feedback is 90 s, so at least three ticks fit);
 - the configuration would produce more than **256** variables.
 
-**Startup never fails** because of a service: a key that no snapshot contains is logged at WARN once per epoch and
-listed in health's `unresolved`; its variables carry the "unknown" values (5b). Keys the deck relies on should be
-pinned in their service (PLAN §3.1, SETUP), so a rename in the Hue or Sonos app doesn't break a button; the adapter
-has **no key overrides of its own**, because a key is the service's to fix.
+**Startup never fails** because of a service: a key that no snapshot contains is listed in health's `unresolved`,
+and its variables carry the "unknown" values (5b). It is logged at WARN once per epoch, but only once the service's
+home resource (`bridge/home`, `household/home`) has reported `online` for **60 s**: a service that has just started
+registers its rooms as discovery finds them, so earlier warnings would be noise (until then health lists the key as
+`pending`). Keys the deck relies on should be pinned in their service (PLAN §3.1, SETUP), so a rename in the Hue or
+Sonos app doesn't break a button; the adapter has **no key overrides of its own**, because a key is the service's to
+fix.
 
 Internal limits are constants with constructor parameters for tests, not configuration: connect 2 s, headers 5 s,
-idle 45 s, fresh 30 s, backoff 1–30 s and reset after 60 s, the 1 MiB event cap, 1,000 resources, 120 s liveness;
-5b's push spacing 50 ms, push deadline 2 s, Companion backoff 1–30 s and error display 10 s.
+join 5 s, idle 45 s, unresolved-key grace 60 s, fresh 30 s, backoff 1–30 s and reset after 60 s, the 1 MiB event cap,
+1,000 resources, 120 s liveness; 5b's push spacing 50 ms, push deadline 2 s, Companion backoff 1–30 s and error
+display 10 s.
 
 ### Packaging and the image
 
@@ -330,10 +411,13 @@ idle 45 s, fresh 30 s, backoff 1–30 s and reset after 60 s, the 1 MiB event ca
   applied; each protocol error clears `Last-Event-ID` and the next request has none; a malformed payload and an
   oversized one each force a fresh snapshot; unknown event types and unknown fields are ignored; the idle timeout at
   45 s (and not at 44 s) reconnects with `Last-Event-ID`; a comment line resets the idle clock.
-- **Backoff and answers**: the backoff sequence on the manual clock; reset after 60 s caught up and not before;
-  `Retry-After` larger than the backoff wins and is capped; 403 logs ERROR once across repeated attempts; connect
-  refused, headers held past 5 s, and a reset mid-stream each back off; at most one connection open at any time
-  (the fake counts concurrent streams).
+- **Backoff and answers**: the backoff sequence on the manual clock; reset after 60 s caught up and not before, and
+  not by a connection that opens and then sends a bad payload (three bad payloads in a row back off 1, 2 and 4 s);
+  `Retry-After` larger than the backoff wins and the result is capped at 30 s; 403 logs ERROR once across repeated
+  attempts; connect refused, headers held past the (test-sized) headers timeout, and a reset mid-stream each back
+  off; at most one connection open at any time (`openConnections()`, and `awaitClientGone` on the fake); a join that
+  times out opens no new connection and records no progress; an event from an old generation, delivered after a
+  reconnect (held at the fake), never reaches the mirror; the stream sends `X-Client-Id: deck_adapter`.
 - **Freshness and link state**: `offline`, `syncing`, `ok`, `stale` transitions on the manual clock, including the
   30 s edge.
 - **Decoder**: every field of each view from fixture envelopes in the services' real shapes (copied from their
@@ -344,7 +428,10 @@ idle 45 s, fresh 30 s, backoff 1–30 s and reset after 60 s, the 1 MiB event ca
   applies the snapshot, follows two updates, receives a heartbeat when the test fires the scheduler, and resumes from
   its `Last-Event-ID` after the test closes the subscriber. This is the one test that proves the SSE framing (`id:`
   lines, comment heartbeats) matches what the platform writes; Pact can't check streams (PLAN §8).
-- **Config**: every startup failure above, each with its message; a valid example config loads.
+- **Config**: every startup failure above, each with its message (and no URL in it); `::1` and `localhost` are
+  refused for Companion; `client-id: deck_adapter` and a hyphenated id are refused; a valid example config loads.
+- **Unresolved keys**: listed as `pending` until the home resource has been online for 60 s, then WARN once per
+  epoch.
 - **Health and liveness**: progress recorded on each transition; failing after 120 s without progress; the
   `devices` map has no URL or address.
 - **ArchUnit** and the test rules.
@@ -405,16 +492,23 @@ family (playback, track, online) are reported only.
 
 A configured key that the mirror lacks is **unknown**: its `1`/`0` variables are `0` and its others empty.
 
-**Formatting** (`Formats`): booleans `1`/`0`; integers in plain ASCII decimal; text has control characters removed
-(the services already strip them and Companion `$(` sequences, PLAN §3.4; the adapter repeats the control-character
-strip as defence in depth) and is cut to **40 Unicode code points**, the 40th replaced by `…` when cut, never
-splitting a surrogate pair. Bodies are UTF-8 (`▶ 12%` round-trips, spike D1).
+**Formatting** (`Formats`): booleans `1`/`0`; integers in plain ASCII decimal; text goes through `platform-core`'s
+`DeviceText.sanitize(text, 40)`, the same function the services use (PLAN §3.4): control characters and
+bidirectional overrides removed, **every `$(` removed** (Companion would expand it inside a variable value), and the
+result cut to 40 Unicode code points without splitting a surrogate pair. The services already did this; the adapter
+repeats it as defence in depth, and its composed values (`deck_last_error`, `Artist – Title`) are sanitised as a
+whole after composing. Reusing the function keeps one rule and no duplicate code. Bodies are UTF-8 (`▶ 12%`
+round-trips, spike D1).
 
 ### Freshness variables
 
 - Each `sync-period` (15 s) tick pushes `deck_sync_ts` (now, from the adapter's `Clock`) and, for each service whose
   stream is fresh, `<service>_sync_ts`. A stream that isn't fresh simply doesn't advance its value, so Companion's
   own clock greys its keys after 90 s (PLAN §7, spike D3); this works even if the adapter has died.
+- **A stream that becomes fresh** (a snapshot applied, or the first heartbeat after a replay) gets its
+  `<service>_sync_ts` pushed at once, not at the next tick. So a key greys only if no push lands within 90 s of the
+  previous one: the last push before an outage can be up to 15 s old, and a resumed stream can take up to 15 s to
+  see its first heartbeat, so **an outage of up to about 60 s never greys** the keys; a longer one does.
 - `*_link` is pushed on every change of the link state, so a key can show "offline" in words at once, before the
   90 s greying.
 - The full re-push every `resync-period` (60 s) re-sends every variable **from the cache**, so it proves only that
@@ -422,12 +516,13 @@ splitting a surrogate pair. Bodies are UTF-8 (`▶ 12%` round-trips, spike D1).
 
 ### `deck_last_error`
 
-- Fed by `command` events whose `clientId` equals `deck.client-id`, whose `status` is `failed` or `dropped_stale`,
+- Fed by `command` events whose `clientId` equals `deck.client-id` (the buttons' id, `deck`; never the stream's
+  `deck_adapter`), whose `status` is `failed` or `dropped_stale`,
   and whose `finishedAt` is no more than 10 s before now. The last condition keeps a resumed stream's replay from
   showing an old failure. `superseded`, `merged`, `abandoned` and `succeeded` never show.
 - The value is `<key> <command>: <reason>`, where `<key>` is the resource path's key (`lounge`), `<command>` the
   event's command name, and `<reason>` the problem `type`'s slug (`device-offline`), or `stale` for
-  `dropped_stale`; cut to 40 code points. For example `lounge playpause: device-offline`.
+  `dropped_stale`; sanitised and cut to 40 code points as above. For example `lounge playpause: device-offline`.
 - It is cleared (empty) 10 s after the most recent error was shown; a newer error replaces the text and restarts the
   10 s.
 - A command the service **rejects at enqueue** (404, 429, 503 offline, 400) never produces an event, so it never
@@ -439,6 +534,9 @@ splitting a surrogate pair. Bodies are UTF-8 (`▶ 12%` round-trips, spike D1).
 `companion.Pusher` owns everything sent to Companion. It runs **one worker thread** (`deck-companion`) and sends one
 request at a time.
 
+- **Hand-off.** The projector runs on the mirror listener's call (5a), so it must not block: it computes the values
+  and calls `Pusher.offer(map)`, which takes the pusher's short lock, updates `pending` and signals the worker; it
+  never waits for a request.
 - **Dedupe.** The projector recomputes the variables of the service whose mirror changed (all of them: at most 256,
   pure and cheap) and hands the pusher the new values. The pusher compares each with `confirmed`, the last value
   Companion answered 200 for, and only a difference enters `pending`.
@@ -455,15 +553,17 @@ request at a time.
   |---|---|
   | 200 | `confirmed[name] = value`; Companion marked reachable |
   | 404 | The variable doesn't exist in Companion: logged at WARN **once per variable** until it next succeeds ("create custom variable X in Companion, see `GET /v1/variables`"); the name goes into `missing` and is not retried until the next resync |
-  | Any other status, refused, reset or timed out | Companion is **down**: logged once at WARN until it is reachable again (then INFO once); the value stays pending; the worker backs off (1 s doubling to 30 s, jittered) before the next attempt |
+  | Any other 4xx | A problem with **this variable** (or its value), not with Companion: the name is **parked** (logged at WARN once per variable with the status, retried at the next resync), and the worker goes straight on with the next variable, so one bad variable can't stall the queue |
+  | 5xx, refused, reset, timed out, or any other exchange failure | Companion is **down**: logged once at WARN until it is reachable again (then INFO once); the value stays pending; the worker backs off (1 s doubling to 30 s, jittered) before the next attempt |
 
 - **Companion back.** On the first 200 after being down, `confirmed` is cleared, so every variable is re-pushed:
   Companion may have restarted, and custom variables reset to their defaults unless set to persist (hardware check
   5).
-- **Resync.** Every `resync-period`, `confirmed` and `missing` are cleared, so every variable is pushed again from
-  the projector's current values (PLAN §7).
-- **Bounded.** `pending`, `confirmed` and `missing` hold at most the configured variables (256).
-- **No values in logs**, at any level: only names, statuses and counts.
+- **Resync.** Every `resync-period`, `confirmed`, `missing` and `parked` are cleared, so every variable is pushed again
+  from the projector's current values (PLAN §7).
+- **Bounded.** `pending`, `confirmed`, `missing` and `parked` hold at most the configured variables (256).
+- **No values in logs**, at any level: only names, statuses and counts. At DEBUG the worker logs each push as
+  `pushed <name> <status>` (names only), which is what hardware check 9 counts.
 
 ### The HTTP call
 
@@ -474,14 +574,25 @@ through `DeadlineExchange` (one attempt, one overall deadline, a capped body of 
 HTTP/1.1. So the contract test checks the request (it swaps the factory for the mock server), and the deadline is
 tested against a stalling JDK `HttpServer` (interpretation 8).
 
+- **Failures become exceptions in the factory.** `DeadlineRequestFactory`'s request maps the sealed `Exchange`:
+  `Answered` becomes a `ClientHttpResponse` (status, headers, the capped body); `TooLarge`, `Failed` and `TimedOut`
+  become an `IOException` (`HttpTimeoutException` for a timeout) naming the failure kind, never the URL. `RestClient`
+  wraps an `IOException` in a `ResourceAccessException`. An `InterruptedException` from `DeadlineExchange.send`
+  re-sets the thread's interrupt flag and is thrown as `InterruptedIOException`.
+- **Statuses are handled explicitly.** `RestCompanionApi` uses `exchange` (or `onStatus` with a handler that never
+  throws), not `RestClient`'s default status handler, and passes the status to `PushResults.of(status)`. It catches
+  `ResourceAccessException` and returns `PushResult.down(kind)`. If the thread's interrupt flag is set afterwards,
+  the pusher's worker stops (shutdown); nothing swallows it.
+
 The request: `POST <companion-url>/api/custom-variable/<name>/value`, `Content-Type: text/plain; charset=utf-8`,
 the value's UTF-8 bytes as the body (empty for an empty value), no `Origin`, no auth (PLAN §1, spike D1–D2).
 
 ### `GET /v1/variables`
 
 `api.VariablesController` serves `deck.VariableList` as JSON:
-`{"variables":[{"name":"hue_online","status":"ok|pending|missing|unpushed"}, …]}`, sorted by name, with every name
-the configuration produces (whether or not a value is known). It never contains a value. With the services and
+`{"variables":[{"name":"hue_online","status":"ok|pending|missing|parked|unpushed"}, …]}`, sorted by name, with every
+name the configuration produces (whether or not a value is known), and `Cache-Control: no-store`. It never contains a
+value. With the services and
 Companion down it still lists every name, so the owner can create the variables before anything else runs
 (SETUP): `curl -s http://127.0.0.1:8783/v1/variables | jq -r '.variables[].name'`. It is the platform's ordinary
 filter chain (Host check, no `Origin`), on loopback.
@@ -489,9 +600,12 @@ filter chain (Host check, no `Origin`), on loopback.
 ### Shutdown
 
 Order (`SmartLifecycle` phases): stop both stream loops; then the pusher sends, within one **2 s** budget, best
-effort, `hue_online=0`, `sonos_online=0`, `hue_link=offline` and `sonos_link=offline` (PLAN §7 "On graceful shutdown,
-the adapter pushes `*_online=0`"), ahead of anything pending; then the worker stops. The `*_sync_ts` values simply
-stop advancing.
+effort, `hue_link=offline` and `sonos_link=offline`, ahead of anything pending; then the worker stops. The `*_sync_ts`
+values simply stop advancing.
+
+It pushes **only `*_link`**, not `*_online=0` as PLAN §7 had it (changed there): `*_online` is a fact about the
+bridge and the household, which are still online and whose buttons still work while the adapter is stopped, so a key
+reading "offline" would be wrong. `*_link` is the adapter's own view, and "offline" is true of it.
 
 ### 5b tests
 
@@ -500,20 +614,25 @@ stop advancing.
 - **Projector**: every row of the two tables above, including desired-before-reported for each family, a desired
   family that lacks the field, gone, offline, unknown, fixed volume, `TRANSITIONING`, a scene active in an off room,
   rounding of 40.5 and 40.49.
-- **Formats**: control characters, the 40-code-point cut with `…`, a surrogate pair at the boundary, the en dash.
+- **Formats**: control characters, every `$(` (also one formed by removing another), the 40-code-point cut, a
+  surrogate pair at the boundary, the en dash, a composed `deck_last_error` sanitised as a whole.
 - **`deck_last_error`**: own and other clients; `failed`, `dropped_stale` and the statuses that never show; an old
   `finishedAt` from a replay; the 10 s clear on the manual clock; a newer error restarting it.
 - **Pusher** (against `FakeCompanion`, manual time): dedupe; coalescing of three values to one request; the 50 ms
   spacing; 404 logged once across a resync and again after a success then a 404; Companion down logged once, values
-  kept, backoff sequence, full re-push on return; resync clears `confirmed` and `missing`; the sync tick advances only
-  fresh services; the shutdown push order and budget.
+  kept, backoff sequence, full re-push on return; a 400 parks only that variable and the next one is sent at once;
+  resync clears `confirmed`, `missing` and `parked`; the sync tick advances only fresh services; a stream becoming
+  fresh pushes its `*_sync_ts` at once; `offer` never blocks while a request is held at the fake; the shutdown push
+  (`*_link` only) order and budget.
 - **`RestCompanionApi` contract** (tagged `spring`, `MockRestServiceServer`): method, path, `Content-Type`, the body
   bytes for an ASCII, a non-ASCII and an empty value, no `Origin`; 200, 404 and 500 map to their results.
-- **`DeadlineRequestFactory`** (tagged `spring`, JDK `HttpServer`): a body that trickles past the deadline fails the
-  push at its deadline (the result, never a measured duration); refused, reset and an over-cap response map to "down";
-  no `Upgrade` header is sent.
-- **`GET /v1/variables`** (tagged `spring`): names and statuses, no value anywhere in the response; an `Origin` header
-  gets 403.
+- **The composed path** (tagged `spring`): the real `RestCompanionApi` on the real `DeadlineRequestFactory` against a
+  local JDK `HttpServer` (a test-sized deadline): 200 is ok; 404 missing; 400 parked; 500 down; a body that trickles
+  past the deadline is down (the result, never a measured duration); a refused port (a server started then stopped)
+  is down; a reset and an over-cap response are down; no `Upgrade` header is sent; an interrupted caller keeps its
+  interrupt flag.
+- **`GET /v1/variables`** (tagged `spring`): names and statuses, no value anywhere in the response,
+  `Cache-Control: no-store`; an `Origin` header gets 403.
 - **Log capture**: no value, track or stream title in any log line, at every level.
 - **End to end** (tagged `spring`): two `FakeEventServer`s and a JDK `HttpServer` Companion; a state change on the fake
   Hue reaches the Companion fake as one POST; the deck's own failed command shows and clears; stopping the fake Sonos
@@ -528,21 +647,33 @@ a missing variable or a stopped Companion degrades as above; every gate is green
 
 Empty until 5c is built.
 
+### First: the compatibility spike
+
+5c's first commit proves the tools before any pact is written. It resolves Pact 4.7.7's `junit5` consumer and the
+`spring7` provider artifact (already managed in the root pom) into deck-adapter and both services, proves on one
+throwaway consumer test and one provider test that they run on Boot 4.1 and Jackson 3 (`tools.jackson`) with V4
+messages, and runs OWASP Dependency-Check over the new dependency tree at the existing threshold (fails at CVSS 7).
+
+**Stop rule:** if any of that fails (an incompatible artifact, a Jackson 2 clash Pact can't work around, a CVE at 7
+or above), Sonnet stops and reports, and Opus brings it to the owner. No suppression, exclusion or version pin is
+added to get past it.
+
 ### Pacticipants and files
 
 | Consumer | Provider | Interactions | File |
 |---|---|---|---|
 | `deck-adapter` | `hue-service` | V4 asynchronous messages: the event envelopes the adapter reads | `pacts/deck-adapter-hue-service.json` |
 | `deck-adapter` | `sonos-service` | V4 asynchronous messages | `pacts/deck-adapter-sonos-service.json` |
-| `deck-buttons` | `hue-service` | HTTP: the requests the deck's Companion buttons send | `pacts/deck-buttons-hue-service.json` |
-| `deck-buttons` | `sonos-service` | HTTP | `pacts/deck-buttons-sonos-service.json` |
 
-`deck-buttons` stands for Companion's Generic HTTP module, which isn't ours and can't run a Pact test. Its consumer
-tests live in deck-adapter's test tree and send the exact request shape the deck's buttons use (bodyless `POST`, no
-`Content-Type`, no `Origin`, `X-Client-Id: deck`), so a service change that breaks a deck button fails the build
-(interpretation 9).
+There is **no HTTP pact**. The adapter reads no REST endpoint, and the requests the deck's buttons send are covered
+by the services' own bodyless-request tests (below) and hardware checks 1 and 2, not by a stand-in consumer
+(coordinator, 2026-12-07; interpretation 9).
 
 ### Consumer: event messages (`deck-adapter`)
+
+**One consumer test class per pact file** (`HueEventsPactTest`, `SonosEventsPactTest`), so each file is written by
+one class in one go and `pact.writer.overwrite=true` can't drop another class's interactions. Every test in them is
+tagged `pact`.
 
 Each message's content is one envelope, written with `PactDslJsonBody` (or the V4 lambda DSL), with **type matchers
 on exactly the fields the decoder reads** and nothing else, so the providers stay free to add fields. Each
@@ -560,61 +691,60 @@ consumer test feeds the message's content through the real `EnvelopeDecoder` int
 
 `epoch` and the times use regex matchers with **fixed examples**; `seq` an integer matcher with a fixed example.
 
-### Consumer: the buttons (`deck-buttons`)
-
-One interaction per button endpoint the deck's layout (PLAN §7: Sonos play/pause, a Hue toggle, a scene, all-off,
-paging) and the obvious neighbours use, each `POST` with no body and no `Content-Type`, expecting **202** with
-`commandId` and `status` (type matchers) and a `Location` header (regex `^/v1/commands/.+`):
-
-- hue: `/v1/rooms/lounge/toggle`, `/v1/zones/guest_room/toggle`, `/v1/scenes/guest_room_relax/recall`,
-  `/v1/bridge/home/all-off`;
-- sonos: `/v1/rooms/lounge/playpause`, `/v1/rooms/lounge/volume/up`, `/v1/rooms/lounge/volume/down`,
-  `/v1/rooms/lounge/next`, `/v1/rooms/lounge/group/toggle`.
-
-Provider states: `room lounge exists and is online` (and the zone and scene equivalents).
-
 ### Providers
 
-- **hue-service** and **sonos-service** each gain one provider test class per consumer, tagged `spring` and `pact`,
-  with `@Provider`, `@PactFolder` pointing at the repo's `pacts/` and **no** `@IgnoreNoPactsToVerify`, so a missing
-  pact fails the build (PLAN §8).
+- **hue-service** and **sonos-service** each gain one provider test class, tagged `spring` and `pact`, with
+  `@Provider("hue-service")` (or `sonos-service`), **`@Consumer("deck-adapter")`** so it verifies only that
+  consumer's file, and **no** `@IgnoreNoPactsToVerify`, so a missing pact fails the build (PLAN §8).
+- **Where the pacts are.** Each service's surefire configuration sets the system property `pact.rootDir` to
+  `${maven.multiModuleProjectDirectory}/pacts`, and the provider test reads it with `@PactFolder("${pact.rootDir}")`
+  (Pact JVM expands system properties in its loader annotations). If that expansion doesn't work on this version,
+  the spike finds out and Sonnet records the route taken (for example a `PactLoader` reading the property) under
+  "Decided in the build (5c)"; a relative `../pacts` is not used, because it depends on the working directory.
 - **Messages** verify through `MessageTestTarget`. Each `@PactVerifyProvider` method builds the event the way the
   service does: the service's own state records and projection, fed as its existing state tests feed them (hue's
   test bridge cache, sonos's `FakeSonos`), its `StateStore`, a `RecordingSubscriber` to take the event, and the
   service's `EventCodec`; never a hand-written JSON string, which would verify nothing. Where a projection class
   isn't reachable from the test's package, Sonnet records the route taken under "Decided in the build (5c)".
-- **HTTP** verifies through `MockMvcTestTarget` over the real command controllers with the starter's filters, and the
-  service's test device fake behind them. Each `@State` registers the placeholder resources with the right
-  availability.
+- Each `@State` registers the placeholder resources with the right availability.
 
 ### Determinism and the stale check
 
 - **Same bytes every run.** Every matcher has a fixed example (no generated dates, UUIDs or random values), and
   `pact.writer.overwrite=true`. Sonnet checks that two runs in different test orders
-  (`-Dsurefire.runOrder=reversealphabetical`) write byte-identical files, and records the result under "Decided in
-  the build (5c)".
-- `pact.rootDir` is `${maven.multiModuleProjectDirectory}/pacts`, set in deck-adapter's surefire configuration.
-- **CI** (`ci.yml`, build job, after `./mvnw verify`): a step "Pacts are current" fails if
-  `git status --porcelain -- pacts/` prints anything, naming the files and saying to commit them (PLAN §8). With
-  deck-adapter ahead of the services in `<modules>`, one clean build writes the pacts and then verifies them.
+  (`-Dsurefire.runOrder=reversealphabetical`) write byte-identical files **with the expected number of interactions
+  in each** (4 for hue, 3 for sonos), and records the result under "Decided in the build (5c)".
+- `pact.rootDir` is `${maven.multiModuleProjectDirectory}/pacts`, set in deck-adapter's surefire configuration too.
+- **CI** (`ci.yml`, build job): before `./mvnw verify`, a step deletes the committed `pacts/*.json` from the
+  checkout; the build writes them again (deck-adapter is ahead of the services in `<modules>`, so one clean build
+  writes the pacts and then verifies them); after it, a step "Pacts are current" fails if
+  `git status --porcelain -- pacts/` prints anything, naming the files and saying to commit them (PLAN §8). Deleting
+  first is what catches an **orphaned** file (a pact no consumer test writes any more): it shows as deleted.
 - **Dependabot.** A Pact version bump changes the files' `metadata`, so its PR fails the stale check until someone
   regenerates and commits the pacts. That is intended: auto-merge stops, and DEVELOPMENT.md says how
-  (`./mvnw -pl deck-adapter -am test -Dgroups=pact`, then commit `pacts/`).
+  (`./mvnw -pl deck-adapter -am test -Dgroups=pact`, then commit `pacts/`). That command finds the consumer tests
+  only because every one of them is tagged `pact`; a test rule in deck-adapter checks the two classes carry the tag.
 
 ### Bodyless requests in the services
 
 The hardware check (5d, check 1) finds out what Generic HTTP really sends. So that the answer can't surprise the
-deck, 5c adds a `spring`-tagged test in each service over every endpoint the `deck-buttons` pact names, sending each
-of: no body and no `Content-Type`; an empty body with `application/json`; `{}` with `application/json`. All must get
-202. (An empty body with `text/plain` gets 415 from Spring's body reader on hue's endpoints that take an optional
-body; if check 1 shows Generic HTTP sends that, a platform change follows in 5d's follow-up, not a workaround in
-Companion.)
+deck, 5c adds a `spring`-tagged test in each service, against the real starter and controllers, over every endpoint
+the deck's buttons use that exists on `main`, sending each of: no body and no `Content-Type`; an empty body with
+`application/json`; an empty body with `text/plain` (passes because of 5.1); `{}` with `application/json`. All must
+get 202. The endpoints:
+
+- hue: `POST /v1/rooms/lounge/toggle`, `/v1/zones/guest_room/toggle`, `/v1/scenes/guest_room_relax/recall`,
+  `/v1/bridge/home/all-off`, `/v1/rooms/lounge/on`, `/v1/rooms/lounge/off`;
+- sonos: `POST /v1/rooms/lounge/playpause`, `/volume/up`, `/volume/down`, `/next`, `/previous`, and
+  `/group/toggle` if 4d (#44) has merged by then; if not, #44 adds that endpoint to the same test when it rebases.
+
+5c doesn't wait for #44.
 
 ### 5c done
 
-Both services verify every interaction of both consumers from the committed files; deleting a pact file fails the
-provider build; the stale check fails a PR whose consumer tests change a pact without committing it; every gate is
-green.
+Both services verify every interaction of the `deck-adapter` pacts from the committed files; deleting a pact file
+fails the provider build; the stale check fails a PR whose consumer tests change a pact without committing it, and
+one that leaves an orphaned pact; every button endpoint accepts every bodyless shape; every gate is green.
 
 ## 5d: operations, the first deploy and the hardware checks
 
@@ -623,18 +753,36 @@ and `deploy.sh`. Everything that needs `sudo` is the owner's; Claude runs read-o
 
 - **Publish.** `image.yml`'s publish matrix gains `deck-adapter` (port `8783`), so the adapter's image is published and
   attested **from 5d's merge onward** (on `main` pushes and `v*` tags), the same rule as hue in 3d and Sonos in 4e:
-  publish, compose and `deploy.sh` change together, because a compose entry without deploy support would break
-  deploys and rollbacks.
+  publish, compose and `deploy.sh` change together.
 - **`compose.yaml`**: a `deck-adapter` entry with `<<: *service` (host network, hardening, the shared config bind,
-  the healthcheck), no secret, the `…:set-by-deploy-sh` fallback image, and
-  `depends_on: {hue-service: {condition: service_healthy}, sonos-service: {condition: service_healthy}}` (PLAN §9;
-  health is process-only, so this only orders start-up).
+  the healthcheck), no secret, the `…:set-by-deploy-sh` fallback image, and **no `depends_on`** (PLAN §9 changed).
+  The adapter copes with either service being down at any time (5a), and health is process-only, so start-up
+  ordering buys nothing; with `service_healthy`, a service that failed to start would also keep the adapter, and the
+  other service's feedback, down.
+- **The whole release stays one unit.** `deploy.sh`'s `wait_healthy` still covers every module, so a bad deck
+  configuration (a failed startup check) fails the release and rolls hue and sonos back with it. That is kept on
+  purpose: a release is one version of all three, rollback restores a known-good set, and per-module health would
+  mean partly deployed releases that `release.json` can't describe. AGENTS.md records it.
+- **`scripts/deploy.sh`: rollback across an added module** (a must-fix, and step 4e needs the same fix). Today the
+  rollback rewrites the compose override only from `release.json`'s `current.images`. A module that is new in this
+  release has no previous image, so its service falls back to the `…:set-by-deploy-sh` tag, `compose up -d` fails to
+  pull it, and the rollback fails with hue (and sonos) down. The fix:
+  - the rollback computes the modules **with** a previous image and the modules **without** one;
+  - it stops and removes the containers of the modules without one (`docker compose rm -sf <module>`) before
+    `compose up -d`, and brings up only the modules with one (`compose up -d <modules…>`);
+  - it waits (`wait_healthy`) only on the restored modules, and its message names the modules it removed;
+  - a first release with no `release.json` keeps today's behaviour (stop everything, fail loudly).
+  `scripts/test/deploy.test.sh` gains a case: a release adding a module fails health, the rollback removes that
+  module's container, restores the others from `release.json` and reports success of the rollback. Whichever of 4e
+  and 5d lands first carries the fix; the other only adds its module.
 - **`scripts/deploy.sh`**: `HC_MODULES` default gains `deck-adapter`, `port_for` gains `deck-adapter) echo 8783`; its
   liveness probe already uses `127.0.0.1`. `scripts/test/deploy.test.sh` covers the new module.
 - **`config.example.yaml`**: the `deck` section as in 5a, with placeholders.
 - **`docs/SETUP.md`** additions:
   - the `deck` section of `config.yaml`, and pinning every key the deck uses in its service (`hue.pins`,
     `sonos.pins`, from `GET /v1/catalogue`), so an app rename doesn't break a button;
+  - that compose mounts the **whole** `config.yaml` into every container, the adapter included (it reads only `home`
+    and `deck`); the file holds no secret (the Hue key is a separate secret file);
   - creating the custom variables in Companion from `GET /v1/variables` (or importing the private export, step 6);
     a variable created later is picked up at the next resync, within 60 s;
   - a Generic HTTP button: URL `http://127.0.0.1:<port>/v1/…`, method `POST`, no body, the header
@@ -653,9 +801,11 @@ change and a follow-up PR, never a silent code change.
 1. **What Generic HTTP sends** (PLAN step 5). The owner points a test button at `nc -l 127.0.0.1 9099` and presses
    it: record the request line, `Host`, `Content-Type` (if any), `Content-Length` or `Transfer-Encoding`, `Origin`
    (expected: none), `User-Agent`, and whether the configured `X-Client-Id` header is sent. Then point it at the real
-   service and confirm 202, and that the service's request log shows `client=deck`. The `Host` must pass the Host
-   check: `127.0.0.1:<port>` (an IP literal) does; a name would need `home.allowed-hosts`.
-2. **The same press on every button endpoint** the layout uses returns 202 (the `deck-buttons` list).
+   service and confirm 202, and that the service's request log shows `client=deck` (the adapter's own streams show
+   `client=deck_adapter`). The `Host` must pass the Host check: `127.0.0.1:<port>` (an IP literal) does; a name would
+   need `home.allowed-hosts`. If Generic HTTP sends a chunked empty body, 5.1 doesn't cover it: that becomes a
+   follow-up.
+2. **The same press on every button endpoint** the layout uses returns 202 (the list in 5c's bodyless tests).
 3. **Companion's variable names**: the longest name (49 characters) and names with digits and `_` can be created,
    set through the API and read in a `$(custom:…)` expression.
 4. **End-to-end latency**: from a press to the key's feedback changing (press → service → event → adapter →
@@ -664,11 +814,19 @@ change and a follow-up PR, never a silent code change.
    within one resync period either way.
 6. **Companion stopped and started**: the adapter logs once, keeps going, and re-pushes everything on return.
 7. **A service restarted** (`docker compose restart hue-service`): `hue_link` goes `offline` then `syncing` then `ok`,
-   the new epoch's snapshot is applied, and the keys don't grey if the restart takes under 90 s.
-8. **The adapter stopped**: every key greys within about 95 s (`deck_sync_ts` and both `*_sync_ts` stop), and the
-   buttons still work.
-9. **A burst**: five volume-up presses in a second; the volume variable ends on the reported value, with one push per
-   value seen.
+   the new epoch's snapshot is applied, and `hue_sync_ts` is pushed as soon as it is fresh again. The keys must not
+   grey for an outage under about 60 s (5b's bound), and do grey for a longer one.
+8. **The adapter stopped**: every key greys within about 95 s (`deck_sync_ts` and both `*_sync_ts` stop), the
+   buttons still work, and `*_link` reads `offline` while `*_online` keeps reading `1` (the shutdown push sends only
+   `*_link`, 5b).
+9. **A burst**: five volume-up presses in a second; the volume variable ends on the reported value. Measured through
+   the adapter's DEBUG push log (`pushed <name> <status>`, names only): one push per distinct value, none repeated.
+10. **A failed adapter deploy and its rollback**: deploy a release whose `deck` section fails a startup check (on a
+    scratch tag, with the owner), and watch `deploy.sh` roll back. On the first release that adds the adapter, the
+    rollback must remove the adapter's container and restore hue and sonos healthy; on a later one, restore all three.
+11. **A variable created late**: with one configured variable not created in Companion, the adapter logs one 404
+    for it and keeps pushing the rest; after the owner creates it, it gets its value within one resync period (60 s),
+    and `GET /v1/variables` shows it `ok`.
 
 ## What step 6 needs from step 5, and what step 5 needs from step 6
 
@@ -689,13 +847,14 @@ change and a follow-up PR, never a silent code change.
   code (duplication included, hence 5.0); OWASP, CodeQL and the linters. No threshold, exclusion or suppression
   changes without the owner. None is planned: `api` and `config` fall under PIT's existing exclusions, and JaCoCo's
   95/90 still applies to them through the tests tagged `spring`.
-- **PIT shard**: one new matrix entry, `deck-adapter` (`module: deck-adapter`, no `extra`), added in 5a with the
-  module, and DEVELOPMENT.md's shard list updated. deck-adapter's pom overrides the `pit` profile as the services' do:
-  `targetTests` `org.gregochr.home.deck.*` and `-Dhome.test.patience=3`. 5.0's moved classes join the
-  `platform-core` shard. Each PR records the shard's CI time; nearing 35 minutes, it is split (`events` alone).
-- **CI** changes: the PIT shard (5a), the image build-only entry (5a), the "Pacts are current" step (5c), the publish
-  entry (5d). `openapi-diff` doesn't apply: the adapter publishes no API for other clients and commits no
-  `openapi.json`.
+- **PIT shard**: one new matrix entry, `deck-adapter` (`module: deck-adapter`, no `extra`), added in 5a with the module,
+  and the shard list and table under DEVELOPMENT.md's "PIT shards" heading updated. deck-adapter's pom overrides the
+  `pit` profile as the services' do: `targetTests` `org.gregochr.home.deck.*` and `-Dhome.test.patience=3`. 5.0's moved
+  classes join the `platform-core` shard. Each PR records the shard's CI time; nearing 35 minutes, it is split (`events`
+  alone).
+- **CI** changes: the PIT shard (5a), the image build-only entry (5a), deleting `pacts/*.json` before the build and the
+  "Pacts are current" step after it (5c), the publish entry (5d). `openapi-diff` doesn't apply: the adapter publishes no
+  API for other clients and commits no `openapi.json`.
 - **Each PR** is built by Sonnet in a worktree, from this file and the PLAN sections it names, with a `changelog.d/`
   entry, the stability loops (5a's stream tests, 5b's pusher and end-to-end tests), then one gated
   `./mvnw clean verify`. Before the PR opens, Opus reviews the diff read-only, greps it for Mockito `any(`/`anyX(` and
@@ -708,6 +867,8 @@ Where PLAN was ambiguous, wrong or silent. Each is folded into PLAN (or AGENTS.m
 
 1. **The adapter exposes health and `GET /v1/variables`**, both on loopback, and nothing else (PLAN §7's
    `--print-variables` needed standard output, which ArchUnit bans; an endpoint also works with the services down).
+   Kept by the coordinator after review; CLAUDE.md's scope line and PLAN §3.5 now say so; the owner confirms
+   (open question 5).
 2. **No catalogue read.** PLAN §7 had the adapter map each scene to its group through `GET /v1/catalogue`. Scene keys
    are unique per bridge and a scene has one group, so "some group's `activeScene` equals the key" is the same test
    without a REST call, a retry loop or `catalogue-changed` handling. The cost: a mistyped scene key isn't detected
@@ -719,24 +880,35 @@ Where PLAN was ambiguous, wrong or silent. Each is folded into PLAN (or AGENTS.m
 5. **Sonos names get a `room_` segment** (`sonos_room_<key>_playing`), as Hue's `hue_room_`/`hue_zone_`, so a later
    Sonos kind can't collide; and `sonos_online`, `hue_link`, `sonos_link` and `hue_*_brightness` are added. Nothing
    is deployed yet, so renaming costs nothing now.
-6. **`deck_last_error`** shows `failed` and `dropped_stale` (a press that never ran) for the deck's own client id, and
-   only outcomes finished within the last 10 s, so a replay can't show an old error.
+6. **`deck_last_error`** shows `failed` and `dropped_stale` (a press that never ran) for the buttons' client id, and
+   only outcomes finished within the last 10 s, so a replay can't show an old error. The adapter's streams use their
+   own fixed id, `deck_adapter`, so logs tell them from the buttons' `deck`.
 7. **Caught up after a replay** is the first heartbeat, which the service queues behind the replay; there is no
    other end-of-replay signal in the stream.
 8. **The Companion push uses `RestClient` over a `DeadlineExchange`-backed request factory**, so both rules hold:
    one overall deadline per push (PLAN §3.3), which `RestClient`'s own factories can't give, and the
    `MockRestServiceServer` contract test (PLAN §8, CLAUDE.md).
-9. **`deck-buttons` pacts.** PLAN §8 only had the adapter's pacts; the adapter never calls the command endpoints, so
-   nothing would pin what the buttons rely on. A consumer named for Companion's buttons does, and its tests sit in
-   deck-adapter.
+9. **No pact for the buttons.** v1 of this plan added a `deck-buttons` consumer standing for Companion; the
+   coordinator dropped it in review: a consumer that isn't the real caller documents a guess. What the buttons rely
+   on is pinned instead by the services' bodyless-request tests (5c), 5.1's empty-body fix, and hardware checks 1
+   and 2.
 10. **Configuration**: `resync-seconds` becomes `resync-period` (a duration, like `favourites-refresh`); `client-id`
     and `sync-period` are added; the URLs default to `127.0.0.1` literals (a Host that is an IP literal always passes
     the services' Host check, and Companion listens on `127.0.0.1` only, so `localhost` resolving to `::1` would
-    miss it); the Companion URL must be loopback.
+    miss it); the Companion URL must be exactly `127.0.0.1`; `client-id` is a `ResourceKey`, because the services
+    label any other `X-Client-Id` `invalid`.
 11. **No gap detection on `seq`**: gaps are normal because each subscriber's queue keeps only the latest `state`
     event per resource.
 12. **Both JDK HTTP clients are HTTP/1.1**, so neither sends `Upgrade: h2c` on plain http.
 13. **deck-adapter sits before the services in `<modules>`**, so one clean build writes the pacts, then verifies them.
+14. **An empty body is no body** (5.1), whatever its `Content-Type`: PLAN §3.1 promised bodyless `POST`s work, and
+    Spring's reader breaks that for an empty `text/plain` body.
+15. **The shutdown push sends only `*_link=offline`**, not `*_online=0` (PLAN §7 changed): the devices are still
+    online and the buttons still work while the adapter is stopped.
+16. **No `depends_on` for the adapter** in compose (PLAN §9 changed), and the release stays one unit for health and
+    rollback (5d).
+17. **`*_sync_ts` is pushed the moment a stream becomes fresh**, so a service outage of up to about 60 s never greys
+    its keys (not 90 s: the last push can be 15 s old, and a resumed stream can need 15 s to see a heartbeat).
 
 ## Open questions for the owner
 
@@ -753,25 +925,63 @@ Product decisions only; everything else above is defaulted and can be changed in
    go through the adapter, which the architecture rules out. Default: not shown.
 4. **Which variables.** The plan adds `hue_*_brightness`, `sonos_online` and the two `*_link` texts to PLAN §7's list.
    Default: all of them (each costs one Companion variable and nothing else).
+5. **`GET /v1/variables`** on the adapter (names and push status, never values, loopback only,
+   `Cache-Control: no-store`), in place of a `--print-variables` flag. A decision taken by default by the
+   coordinator on 2026-12-07, for the owner to confirm on 2026-12-10.
+
+**Build settings for the owner** (not product decisions, but CLAUDE.md asks before any build change that could look
+like loosening a gate): none is planned. The one fallback, a deck-adapter surefire override of
+`sun.net.httpserver.maxRspTime` if held-open test streams are ever closed under load (testing rules), would be
+brought to the owner first.
 
 ## Changes in this PR, outside STEP-5.md
 
+- **CLAUDE.md:** the v1 scope line: the adapter serves `/actuator/health` and a loopback-only `GET /v1/variables`
+  (names and status, never values).
 - **PLAN §2:** deck-adapter's packages (`events`, `deck`, `companion`, `api`, `config`).
+- **PLAN §3.1:** an empty body counts as no body, whatever its `Content-Type` (5.1).
+- **PLAN §3.5:** 8783 serves health and `GET /v1/variables`, on `127.0.0.1`; the adapter reaches Companion on
+  `127.0.0.1`, not `localhost`.
 - **PLAN §4:** the `deck` section (127.0.0.1 URLs, `client-id`, `resync-period`, `sync-period`) and the note that
   `GET /v1/variables` replaces `--print-variables`.
 - **PLAN §7:** rewritten for this plan: what the adapter serves, the stream rules (resume, epoch, caught up, idle
-  timeout, backoff, one connection per service), effective values, the variable table (`sonos_room_`, `sonos_online`,
-  `*_link`, brightness), the 15 s sync tick, the scene rule without the catalogue, `deck_last_error`'s rules, the
-  pusher's dedupe, coalescing, rate and 404 rules.
-- **PLAN §8:** the Companion contract test's request factory; the `deck-buttons` pacts; module order; pact
-  determinism and Dependabot.
-- **PLAN §10 step 5:** split into 5.0 to 5d, with the hardware checks.
-- **AGENTS.md** deliberate decisions: the adapter's own tolerant reader (no `state`, `codec` or `command` types); its
-  two endpoints; desired before reported on the deck; no `seq` gap detection; the push rules; the
-  `RestClient`-over-`DeadlineExchange` factory; scene activity without the catalogue; `deck-buttons` pacts and the
-  Dependabot consequence of the stale check.
+  timeout, backoff, one connection per service, its own client id), effective values, the variable table
+  (`sonos_room_`, `sonos_online`, `*_link`, brightness), the 15 s sync tick and the push on becoming fresh, the scene
+  rule without the catalogue, `deck_last_error`'s rules, the pusher's dedupe, coalescing, rate, 404 and parking
+  rules, and the shutdown push of `*_link` only.
+- **PLAN §8:** the Companion contract test's request factory; module order; pact determinism, the orphan check and
+  Dependabot; one consumer class per pact file; no `deck-buttons` pact.
+- **PLAN §9:** no `depends_on` for deck-adapter; the rollback across an added module.
+- **PLAN §10 step 5:** split into 5.0, 5.1 and 5a to 5d, with the hardware checks.
+- **STEP-4 4c ("Packaging and the image"):** corrected: adding a module with `compose.yaml` and `deploy.sh` together
+  doesn't by itself keep rollback working; 4e needs the rollback fix described in STEP-5 5d.
+- **AGENTS.md** deliberate decisions: the adapter's own tolerant reader and its two endpoints; desired before
+  reported on the deck; no `seq` gap detection; scene activity without the catalogue; the push rules (including
+  parking and the shutdown push); the `RestClient`-over-`DeadlineExchange` factory; the stream's own client id;
+  empty bodies; one release, one health gate; the Dependabot consequence of the stale check.
 
 ## Review log
 
-Not yet reviewed. CLAUDE.md asks for an adversarial review sized to the risk before the build is delegated: at least
-the stream contract and concurrency (5a), and what the deck shows (5b), with a refuter.
+**2026-12-07, plan v1 → v2.** Three adversarial reviews of v1 (202c4ea), with decisions by the coordinator:
+- **Decisions:** keep `GET /v1/variables` (CLAUDE.md and PLAN §3.5 updated, `Cache-Control: no-store`, open question 5
+  for the owner); drop the `deck-buttons` pact and keep the services' bodyless tests (5c no longer waits for #44);
+  fix the 415 risk now, as 5.1, with real-starter tests on hue's optional-body endpoints and Sonos's volume bodies.
+- **Must-fix, all folded in:** the rollback across an added module (5d, with a `deploy.test.sh` case, and STEP-4
+  corrected); how the SSE fake sees a client's disconnect (`openConnections()` and probe writes) and `maxRspTime`;
+  wall-clock HTTP timeouts as constructor parameters; `client-id` validated as a `ResourceKey`, and the stream's own
+  id `deck_adapter`.
+- **Should-fix, all folded in:** other 4xx park one variable instead of marking Companion down; Companion URL
+  `127.0.0.1` only, with no URL in the error; the greying bound is about 60 s, and `*_sync_ts` is pushed on becoming
+  fresh; no `depends_on`, the release kept as one unit for health (AGENTS); `$(` removed by reusing `DeviceText`;
+  hardware checks 10 and 11 added, and check 8 covers the shutdown push, which now sends only `*_link`; the composed
+  Companion path tested, with exceptions, statuses and interrupts specified; one consumer class per pact file and an
+  interaction count, `@Consumer` filtering and `pact.rootDir` for `@PactFolder`; a Pact compatibility spike with a
+  stop rule; 5.0 adds `SseBodySubscriber` and a default `Sink.comment`; protocol errors escalate the backoff and the
+  slot-hold bound is about 30 s; a 5 s join timeout that never opens a second connection; apply under the mirror lock
+  with generations, a named virtual-thread executor and a non-blocking listener; unresolved-key warnings wait 60 s
+  after the home resource is online.
+- **Nits:** fixed here where trivial (the `Retry-After` cap after jitter, the liveness arithmetic, "the first
+  heartbeat after the replay", the resource cap counts kept views, the orphaned pact, the `pact` tag for the
+  regeneration command, the DEVELOPMENT.md table's name, the pre-split of `StreamLoop`, the config mount in SETUP,
+  check 9's DEBUG log); none was left for `docs/NITS.md`, which is unchanged.
+- **Rejected:** none.

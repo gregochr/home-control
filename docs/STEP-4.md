@@ -784,8 +784,12 @@ On `ManualClock`/`ManualScheduler` with fakes, except where a socket is the poin
 - `spring-boot-maven-plugin`, `SonosServiceApplication`, and the `ServiceDescriptor` bean (`sonos`).
 - `image.yml`'s build-only matrix gains `sonos-service` with `port: "8781"`. The Dockerfile's pom-only prefetch
   already compiles the pom tree, so nothing else changes there. `compose.yaml` and `scripts/deploy.sh` gain
-  `sonos-service` in 4e, together (a compose entry with no deploy support would break hue's deploy and rollback),
-  and so does the publish matrix.
+  `sonos-service` in 4e, together, and so does the publish matrix. Adding them together is necessary but **not
+  enough** for rollback (corrected 2026-12-07, STEP-5 5d): `deploy.sh` rebuilds the rollback override only from
+  `release.json`'s previous images, so a module new in the release falls back to the `set-by-deploy-sh` tag, fails to
+  pull, and takes hue down with the failed rollback. 4e (or 5d, whichever lands first) fixes `deploy.sh` so a
+  rollback removes the modules with no previous image and waits only on the ones it restored, with a
+  `deploy.test.sh` case.
 
 ### Keys, ids and pins (PLAN §3.1, §11 Q3)
 
