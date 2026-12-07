@@ -36,21 +36,19 @@ final class VolumeRunner {
         if (states.fixedVolume(run.room().player())) {
             return DeviceOutcomes.fixedVolume();
         }
-        Outcome.Executed result;
-        try (HouseholdLocks.Hold ignored = locks.readTopology(run.lockDeadline())) {
+        return locks.underTopologyRead(run.lockDeadline(), () -> {
             Optional<Group> group = group(run);
             Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
-            result = unusable.isPresent() ? unusable.get() : write(run, spec, group.get().coordinator());
-        }
-        return result;
+            return unusable.isPresent() ? unusable.get() : write(run, spec, group.get().coordinator());
+        });
     }
 
     private Outcome.Executed write(Run run, SetVolumeSpec spec, PlayerId coordinator) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        Outcome.Executed result;
-        try (HouseholdLocks.Hold held = locks.volume(coordinator, run.lockDeadline())) {
+        return locks.underVolume(coordinator, run.lockDeadline(), () -> {
             int volume = spec.clamped();
             CallResult<Void> call = transport.setVolume(run.room().player(), volume, run.callDeadline());
+            Outcome.Executed result;
             if (call instanceof CallResult.Failure<Void> failure) {
                 result = DeviceOutcomes.failed(failure);
             } else {
@@ -60,8 +58,8 @@ final class VolumeRunner {
                 }
                 result = new Outcome.Succeeded(false, new VolumeValue(volume));
             }
-        }
-        return result;
+            return result;
+        });
     }
 
     Outcome.Executed step(Run run, VolumeStepSpec spec) throws InterruptedException,
@@ -69,26 +67,22 @@ final class VolumeRunner {
         if (states.fixedVolume(run.room().player())) {
             return DeviceOutcomes.fixedVolume();
         }
-        Outcome.Executed result;
-        try (HouseholdLocks.Hold ignored = locks.readTopology(run.lockDeadline())) {
+        return locks.underTopologyRead(run.lockDeadline(), () -> {
             Optional<Group> group = group(run);
             Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
-            result = unusable.isPresent() ? unusable.get() : read(run, spec, group.get().coordinator());
-        }
-        return result;
+            return unusable.isPresent() ? unusable.get() : read(run, spec, group.get().coordinator());
+        });
     }
 
     private Outcome.Executed read(Run run, VolumeStepSpec spec, PlayerId coordinator) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        Outcome.Executed result;
-        try (HouseholdLocks.Hold held = locks.volume(coordinator, run.lockDeadline())) {
+        return locks.underVolume(coordinator, run.lockDeadline(), () -> {
             CallResult<Integer> current = transport.volume(run.room().player(), run.callDeadline());
-            result = switch (current) {
+            return switch (current) {
                 case CallResult.Ok<Integer> ok -> apply(run, spec, ok.value());
                 case CallResult.Failure<Integer> failure -> DeviceOutcomes.failed(failure);
             };
-        }
-        return result;
+        });
     }
 
     private Outcome.Executed apply(Run run, VolumeStepSpec spec, int current) {

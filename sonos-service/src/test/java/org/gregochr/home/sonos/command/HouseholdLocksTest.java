@@ -1,7 +1,6 @@
 package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
@@ -9,6 +8,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -31,16 +31,16 @@ class HouseholdLocksTest {
     private final Instant far = clock.instant().plusSeconds(60);
     private final Instant now = clock.instant();
 
-    /** Runs a body on a virtual thread and gives its failure, if any, back as the future's. */
+    /** Runs a task on a virtual thread and gives its failure, if any, back as the future's. */
     private static final class Worker {
 
         private final CompletableFuture<Void> done = new CompletableFuture<>();
         private final Thread thread;
 
-        Worker(Body body) {
+        Worker(Task task) {
             this.thread = Thread.ofVirtual().unstarted(() -> {
                 try {
-                    body.run();
+                    task.run();
                     done.complete(null);
                 } catch (Exception | AssertionError e) {
                     done.completeExceptionally(e);
@@ -53,70 +53,92 @@ class HouseholdLocksTest {
             return this;
         }
 
-        void join() throws Exception {
-            done.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+        void join() throws InterruptedException {
+            failure();
         }
 
-        Throwable failure() throws Exception {
+        Throwable failure() throws InterruptedException {
             try {
                 done.get(TestPatience.SECONDS, TimeUnit.SECONDS);
                 return null;
             } catch (ExecutionException e) {
                 return e.getCause();
+            } catch (TimeoutException e) {
+                throw new AssertionError("The worker did not finish", e);
             }
         }
     }
 
-    /** A body that may throw what the locks throw. */
+    /** A task that may throw what the locks throw. */
     @FunctionalInterface
-    private interface Body {
+    private interface Task {
 
         void run() throws Exception;
     }
 
-    /** Takes a lock. */
+    /** Takes a lock and runs a body under it. */
     @FunctionalInterface
     private interface Taker {
 
-        HouseholdLocks.Hold take() throws Exception;
+        void take(HouseholdLocks.Body<Void> body) throws Exception;
+    }
+
+    /** A body that does nothing. */
+    private static Void nothing() {
+        return null;
     }
 
     private Worker holding(CountDownLatch held, CountDownLatch release, Taker taker) {
-        return new Worker(() -> {
-            try (HouseholdLocks.Hold ignored = taker.take()) {
-                held.countDown();
-                release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
-            }
-        });
+        return new Worker(() -> taker.take(() -> {
+            held.countDown();
+            release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+            return nothing();
+        }));
+    }
+
+    /** Holds a lock on another thread until the returned latch is released; returns once it is held. */
+    private CountDownLatch holder(Taker taker) throws Exception {
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        holding(held, release, taker).start();
+        assertThat(held.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
+        return release;
     }
 
     @Test
     void tWhileHoldingAnyLockIsRefused() throws Exception {
-        try (HouseholdLocks.Hold c = locks.coordinator(P1, far)) {
-            assertThatThrownBy(() -> locks.readTopology(far)).isInstanceOf(IllegalStateException.class);
-            assertThat(c).isNotNull();
-        }
-        try (HouseholdLocks.Hold v = locks.volume(P1, far)) {
-            assertThatThrownBy(() -> locks.writeTopology(far)).isInstanceOf(IllegalStateException.class);
-            assertThat(v).isNotNull();
-        }
+        locks.underCoordinator(P1, far, () -> {
+            assertThatThrownBy(() -> locks.underTopologyRead(far, HouseholdLocksTest::nothing))
+                .isInstanceOf(IllegalStateException.class);
+            return nothing();
+        });
+        locks.underVolume(P1, far, () -> {
+            assertThatThrownBy(() -> locks.underTopologyWrite(far, HouseholdLocksTest::nothing))
+                .isInstanceOf(IllegalStateException.class);
+            return nothing();
+        });
         assertThat(locks.holdsNothing()).isTrue();
     }
 
     @Test
     void tWhileHoldingTIsRefused() throws Exception {
-        try (HouseholdLocks.Hold t = locks.readTopology(far)) {
-            assertThatThrownBy(() -> locks.readTopology(far)).isInstanceOf(IllegalStateException.class);
-            assertThat(t).isNotNull();
-        }
+        locks.underTopologyRead(far, () -> {
+            assertThatThrownBy(() -> locks.underTopologyRead(far, HouseholdLocksTest::nothing))
+                .isInstanceOf(IllegalStateException.class);
+            return nothing();
+        });
+        assertThat(locks.holdsNothing()).isTrue();
     }
 
     @Test
     void aReadHoldCannotBeUpgradedToWrite() throws Exception {
-        try (HouseholdLocks.Hold t = locks.readTopology(far)) {
-            assertThatThrownBy(() -> locks.writeTopology(far)).hasMessageContaining("upgraded");
-            assertThat(t).isNotNull();
-        }
+        locks.underTopologyRead(far, () -> {
+            assertThatThrownBy(() -> locks.underTopologyWrite(far, HouseholdLocksTest::nothing))
+                .hasMessageContaining("upgraded");
+            assertThatThrownBy(() -> locks.writeThenRead(far, () -> P1, HouseholdLocksTest::nothing))
+                .hasMessageContaining("upgraded");
+            return nothing();
+        });
         assertThat(locks.holdsNothing()).isTrue();
     }
 
@@ -125,7 +147,7 @@ class HouseholdLocksTest {
         AtomicReference<Throwable> thrown = new AtomicReference<>();
         locks.stateLock().run(() -> {
             try {
-                locks.readTopology(far);
+                locks.underTopologyRead(far, HouseholdLocksTest::nothing);
             } catch (IllegalStateException e) {
                 thrown.set(e);
             } catch (Exception e) {
@@ -139,19 +161,23 @@ class HouseholdLocksTest {
 
     @Test
     void twoLevelTwoLocksAreNeverHeldTogether() throws Exception {
-        try (HouseholdLocks.Hold t = locks.readTopology(far)) {
-            try (HouseholdLocks.Hold c = locks.coordinator(P1, far)) {
-                assertThatThrownBy(() -> locks.volume(P1, far)).isInstanceOf(IllegalStateException.class);
-                assertThatThrownBy(() -> locks.coordinator(P2, far)).isInstanceOf(IllegalStateException.class);
-                assertThat(c).isNotNull();
-            }
-            try (HouseholdLocks.Hold v = locks.volume(P1, far)) {
-                assertThatThrownBy(() -> locks.coordinator(P1, far)).isInstanceOf(IllegalStateException.class);
-                assertThatThrownBy(() -> locks.volume(P2, far)).isInstanceOf(IllegalStateException.class);
-                assertThat(v).isNotNull();
-            }
-            assertThat(t).isNotNull();
-        }
+        locks.underTopologyRead(far, () -> {
+            locks.underCoordinator(P1, far, () -> {
+                assertThatThrownBy(() -> locks.underVolume(P1, far, HouseholdLocksTest::nothing))
+                    .isInstanceOf(IllegalStateException.class);
+                assertThatThrownBy(() -> locks.underCoordinator(P2, far, HouseholdLocksTest::nothing))
+                    .isInstanceOf(IllegalStateException.class);
+                return nothing();
+            });
+            locks.underVolume(P1, far, () -> {
+                assertThatThrownBy(() -> locks.underCoordinator(P1, far, HouseholdLocksTest::nothing))
+                    .isInstanceOf(IllegalStateException.class);
+                assertThatThrownBy(() -> locks.underVolume(P2, far, HouseholdLocksTest::nothing))
+                    .isInstanceOf(IllegalStateException.class);
+                return nothing();
+            });
+            return nothing();
+        });
         assertThat(locks.holdsNothing()).isTrue();
     }
 
@@ -160,7 +186,7 @@ class HouseholdLocksTest {
         AtomicReference<Throwable> thrown = new AtomicReference<>();
         locks.stateLock().run(() -> {
             try {
-                locks.coordinator(P1, far);
+                locks.underCoordinator(P1, far, HouseholdLocksTest::nothing);
             } catch (IllegalStateException e) {
                 thrown.set(e);
             } catch (Exception e) {
@@ -174,11 +200,10 @@ class HouseholdLocksTest {
     @Test
     void theStateLockIsNotReentrantAndIsAllowedUnderTAndC() throws Exception {
         AtomicBoolean ran = new AtomicBoolean();
-        try (HouseholdLocks.Hold t = locks.readTopology(far); HouseholdLocks.Hold c = locks.coordinator(P1, far)) {
+        locks.underTopologyRead(far, () -> locks.underCoordinator(P1, far, () -> {
             locks.stateLock().run(() -> ran.set(true));
-            assertThat(t).isNotNull();
-            assertThat(c).isNotNull();
-        }
+            return nothing();
+        }));
         AtomicReference<Throwable> thrown = new AtomicReference<>();
         locks.stateLock().run(() -> {
             try {
@@ -198,11 +223,13 @@ class HouseholdLocksTest {
         AtomicReference<Throwable> t = new AtomicReference<>();
         AtomicReference<Throwable> c = new AtomicReference<>();
         AtomicReference<Throwable> v = new AtomicReference<>();
+        AtomicReference<Throwable> w = new AtomicReference<>();
         AtomicBoolean state = new AtomicBoolean();
         Thread link = LinkThreads.marking(Thread.ofVirtual().factory()).newThread(() -> {
-            t.set(failure(() -> locks.readTopology(far)));
-            c.set(failure(() -> locks.coordinator(P1, far)));
-            v.set(failure(() -> locks.volume(P1, far)));
+            t.set(failure(() -> locks.underTopologyRead(far, HouseholdLocksTest::nothing)));
+            c.set(failure(() -> locks.underCoordinator(P1, far, HouseholdLocksTest::nothing)));
+            v.set(failure(() -> locks.underVolume(P1, far, HouseholdLocksTest::nothing)));
+            w.set(failure(() -> locks.writeThenRead(far, () -> P1, HouseholdLocksTest::nothing)));
             locks.stateLock().run(() -> state.set(true));
         });
         link.start();
@@ -211,12 +238,13 @@ class HouseholdLocksTest {
         assertThat(t.get()).hasMessageContaining("link thread");
         assertThat(c.get()).hasMessageContaining("link thread");
         assertThat(v.get()).hasMessageContaining("link thread");
+        assertThat(w.get()).hasMessageContaining("link thread");
         assertThat(state).isTrue();
     }
 
-    private static Throwable failure(Body body) {
+    private static Throwable failure(Task task) {
         try {
-            body.run();
+            task.run();
             return null;
         } catch (IllegalStateException e) {
             return e;
@@ -226,136 +254,171 @@ class HouseholdLocksTest {
     }
 
     @Test
-    void downgradeLetsReadersInButNotWriters() throws Exception {
-        HouseholdLocks.Hold write = locks.writeTopology(far);
-        HouseholdLocks.Hold read = locks.downgrade(write);
+    void writeThenReadLetsReadersInButNotWritersOnceItHasDowngraded() throws Exception {
+        locks.writeThenRead(far, () -> P1, () -> {
+            Worker reader = new Worker(() -> locks.underTopologyRead(now, HouseholdLocksTest::nothing)).start();
+            reader.join();
+            Worker writer = new Worker(() -> locks.underTopologyWrite(now, HouseholdLocksTest::nothing)).start();
+            assertThat(writer.failure()).isInstanceOf(HouseholdLocks.LockWaitException.class);
+            return nothing();
+        });
 
-        Worker reader = new Worker(() -> {
-            try (HouseholdLocks.Hold ignored = locks.readTopology(now)) {
-                assertThat(ignored).isNotNull();
-            }
-        }).start();
-        reader.join();
-        Worker writer = new Worker(() -> locks.writeTopology(now)).start();
-        assertThat(writer.failure()).isInstanceOf(HouseholdLocks.LockWaitException.class);
-
-        read.close();
         assertThat(locks.holdsNothing()).isTrue();
-        write.close();
+        locks.underTopologyWrite(now, HouseholdLocksTest::nothing);
+    }
+
+    @Test
+    void writeThenReadHoldsTheWriteLockForTheWritePartAndTheCoordinatorThroughTheReadPart() throws Exception {
+        AtomicBoolean readersBlockedDuringTheWritePart = new AtomicBoolean();
+        locks.writeThenRead(far, () -> {
+            Worker reader = new Worker(() -> locks.underTopologyRead(now, HouseholdLocksTest::nothing)).start();
+            readersBlockedDuringTheWritePart.set(reader.failure() instanceof HouseholdLocks.LockWaitException);
+            return P1;
+        }, () -> {
+            Worker other = new Worker(() -> locks.underCoordinator(P1, now, HouseholdLocksTest::nothing)).start();
+            assertThat(other.failure()).isInstanceOf(HouseholdLocks.LockWaitException.class);
+            Worker elsewhere = new Worker(() -> locks.underCoordinator(P2, far, HouseholdLocksTest::nothing))
+                .start();
+            elsewhere.join();
+            return nothing();
+        });
+
+        assertThat(readersBlockedDuringTheWritePart).isTrue();
+        assertThat(locks.holdsNothing()).isTrue();
+        locks.underCoordinator(P1, now, HouseholdLocksTest::nothing);
+    }
+
+    @Test
+    void writeThenReadReturnsTheReadPartsResult() throws Exception {
+        assertThat(locks.writeThenRead(far, () -> P1, () -> "done")).isEqualTo("done");
+    }
+
+    @Test
+    void writeThenReadWhileHoldingAnyLockIsRefused() throws Exception {
+        locks.underCoordinator(P1, far, () -> {
+            assertThatThrownBy(() -> locks.writeThenRead(far, () -> P1, HouseholdLocksTest::nothing))
+                .isInstanceOf(IllegalStateException.class);
+            return nothing();
+        });
         assertThat(locks.holdsNothing()).isTrue();
     }
 
     @Test
-    void downgradeKeepsACoordinatorLockTakenUnderTheWriteHold() throws Exception {
-        HouseholdLocks.Hold write = locks.writeTopology(far);
-        HouseholdLocks.Hold c = locks.coordinator(P1, now);
-        HouseholdLocks.Hold read = locks.downgrade(write);
-
-        Worker other = new Worker(() -> locks.coordinator(P1, now)).start();
-        assertThat(other.failure()).isInstanceOf(HouseholdLocks.LockWaitException.class);
-        c.close();
-        read.close();
+    void aWritePartThatThrowsReleasesTheWriteLockAndHoldsNothing() throws Exception {
+        assertThatThrownBy(() -> locks.writeThenRead(far, () -> {
+            throw new IllegalArgumentException("boom");
+        }, HouseholdLocksTest::nothing)).isInstanceOf(IllegalArgumentException.class);
 
         assertThat(locks.holdsNothing()).isTrue();
+        locks.underTopologyWrite(now, HouseholdLocksTest::nothing);
     }
 
     @Test
-    void aDowngradeNeedsAWriteHold() throws Exception {
-        try (HouseholdLocks.Hold read = locks.readTopology(far)) {
-            assertThatThrownBy(() -> locks.downgrade(read)).isInstanceOf(IllegalStateException.class);
-        }
-        assertThatThrownBy(() -> locks.downgrade(null)).isInstanceOf(IllegalStateException.class);
+    void aReadPartThatThrowsReleasesTheReadHoldAndTheCoordinator() throws Exception {
+        assertThatThrownBy(() -> locks.writeThenRead(far, () -> P1, () -> {
+            throw new IllegalArgumentException("boom");
+        })).isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(locks.holdsNothing()).isTrue();
+        locks.underTopologyWrite(now, () -> locks.underCoordinator(P1, now, HouseholdLocksTest::nothing));
+    }
+
+    @Test
+    void writeThenReadWaitsForTAndGivesUpAtItsDeadline() throws Exception {
+        CountDownLatch release = holder(body -> locks.underTopologyWrite(far, body));
+
+        assertThatThrownBy(() -> locks.writeThenRead(now, () -> P1, HouseholdLocksTest::nothing))
+            .isInstanceOf(HouseholdLocks.LockWaitException.class);
+
+        assertThat(locks.holdsNothing()).isTrue();
+        release.countDown();
+    }
+
+    @Test
+    void aCoordinatorLockThatIsNotFreeUnderTheWriteInWriteThenReadIsABugAndReleasesEverything() throws Exception {
+        CountDownLatch release = holder(body -> locks.underCoordinator(P1, far, body));
+
+        assertThatThrownBy(() -> locks.writeThenRead(far, () -> P1, HouseholdLocksTest::nothing))
+            .isInstanceOf(IllegalStateException.class).hasMessageContaining("not free under T write");
+
+        assertThat(locks.holdsNothing()).isTrue();
+        locks.underTopologyWrite(now, HouseholdLocksTest::nothing);
+        release.countDown();
     }
 
     @Test
     void aPassedDeadlineStillTriesOnceAndSucceedsWhenTheLockIsFree() throws Exception {
         Instant past = clock.instant().minusSeconds(10);
-        try (HouseholdLocks.Hold t = locks.readTopology(past); HouseholdLocks.Hold c = locks.coordinator(P1, past)) {
-            assertThat(t).isNotNull();
-            assertThat(c).isNotNull();
-        }
-        try (HouseholdLocks.Hold t = locks.writeTopology(past); HouseholdLocks.Hold v = locks.volume(P1, past)) {
-            assertThat(t).isNotNull();
-            assertThat(v).isNotNull();
-        }
+        AtomicBoolean ran = new AtomicBoolean();
+        locks.underTopologyRead(past, () -> locks.underCoordinator(P1, past, () -> {
+            ran.set(true);
+            return nothing();
+        }));
+        locks.underTopologyWrite(past, () -> locks.underVolume(P1, past, () -> {
+            ran.set(true);
+            return nothing();
+        }));
+
+        assertThat(ran).isTrue();
+        assertThat(locks.holdsNothing()).isTrue();
     }
 
     @Test
     void aWaitThatRunsOutIsALockWaitForEachLock() throws Exception {
-        CountDownLatch held = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        Worker holder = holding(held, release, () -> locks.writeTopology(far));
-        holder.start();
-        assertThat(held.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
-        assertThatThrownBy(() -> locks.readTopology(now)).isInstanceOf(HouseholdLocks.LockWaitException.class);
-        assertThatThrownBy(() -> locks.writeTopology(now)).isInstanceOf(HouseholdLocks.LockWaitException.class);
+        CountDownLatch release = holder(body -> locks.underTopologyWrite(far, body));
+        assertThatThrownBy(() -> locks.underTopologyRead(now, HouseholdLocksTest::nothing))
+            .isInstanceOf(HouseholdLocks.LockWaitException.class);
+        assertThatThrownBy(() -> locks.underTopologyWrite(now, HouseholdLocksTest::nothing))
+            .isInstanceOf(HouseholdLocks.LockWaitException.class);
         release.countDown();
-        holder.failure();
 
-        CountDownLatch heldC = new CountDownLatch(1);
-        CountDownLatch releaseC = new CountDownLatch(1);
-        Worker holderC = holding(heldC, releaseC, () -> locks.coordinator(P1, far));
-        holderC.start();
-        assertThat(heldC.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
-        assertThatThrownBy(() -> locks.coordinator(P1, now)).isInstanceOf(HouseholdLocks.LockWaitException.class);
+        CountDownLatch releaseC = holder(body -> locks.underCoordinator(P1, far, body));
+        assertThatThrownBy(() -> locks.underCoordinator(P1, now, HouseholdLocksTest::nothing))
+            .isInstanceOf(HouseholdLocks.LockWaitException.class);
         assertThat(locks.holdsNothing()).isTrue();
         releaseC.countDown();
-        holderC.failure();
 
-        CountDownLatch heldV = new CountDownLatch(1);
-        CountDownLatch releaseV = new CountDownLatch(1);
-        Worker holderV = holding(heldV, releaseV, () -> locks.volume(P1, far));
-        holderV.start();
-        assertThat(heldV.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
-        assertThatThrownBy(() -> locks.volume(P1, now)).isInstanceOf(HouseholdLocks.LockWaitException.class);
+        CountDownLatch releaseV = holder(body -> locks.underVolume(P1, far, body));
+        assertThatThrownBy(() -> locks.underVolume(P1, now, HouseholdLocksTest::nothing))
+            .isInstanceOf(HouseholdLocks.LockWaitException.class);
+        assertThat(locks.holdsNothing()).isTrue();
         releaseV.countDown();
-        holderV.failure();
     }
 
     @Test
     void aLevelTwoLockThatIsNotFreeUnderTWriteIsABugNotAWait() throws Exception {
-        CountDownLatch held = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        Worker holderC = holding(held, release, () -> locks.coordinator(P1, far));
-        holderC.start();
-        assertThat(held.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
-        try (HouseholdLocks.Hold t = locks.writeTopology(far)) {
-            assertThatThrownBy(() -> locks.coordinator(P1, far)).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("not free under T write");
-            assertThat(t).isNotNull();
-        }
+        CountDownLatch release = holder(body -> locks.underCoordinator(P1, far, body));
+        locks.underTopologyWrite(far, () -> {
+            assertThatThrownBy(() -> locks.underCoordinator(P1, far, HouseholdLocksTest::nothing))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("not free under T write");
+            return nothing();
+        });
         release.countDown();
-        holderC.failure();
         assertThat(locks.holdsNothing()).isTrue();
 
-        CountDownLatch heldV = new CountDownLatch(1);
-        CountDownLatch releaseV = new CountDownLatch(1);
-        Worker holderV = holding(heldV, releaseV, () -> locks.volume(P1, far));
-        holderV.start();
-        assertThat(heldV.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
-        try (HouseholdLocks.Hold t = locks.writeTopology(far)) {
-            assertThatThrownBy(() -> locks.volume(P1, far)).isInstanceOf(IllegalStateException.class);
-            assertThat(t).isNotNull();
-        }
+        CountDownLatch releaseV = holder(body -> locks.underVolume(P1, far, body));
+        locks.underTopologyWrite(far, () -> {
+            assertThatThrownBy(() -> locks.underVolume(P1, far, HouseholdLocksTest::nothing))
+                .isInstanceOf(IllegalStateException.class);
+            return nothing();
+        });
         releaseV.countDown();
-        holderV.failure();
     }
 
     @Test
     void aWaiterIsQueuedFairlyAndGetsTheLockWhenItIsReleased() throws Exception {
-        HouseholdLocks.Hold read = locks.readTopology(far);
         AtomicBoolean got = new AtomicBoolean();
-        Worker writer = new Worker(() -> {
-            try (HouseholdLocks.Hold ignored = locks.writeTopology(far)) {
-                got.set(true);
-            }
+        Worker writer = new Worker(() -> locks.underTopologyWrite(far, () -> {
+            got.set(true);
+            return nothing();
+        }));
+        locks.underTopologyRead(far, () -> {
+            writer.start();
+            Eventually.await("the writer to queue for T", () -> locks.topologyHasQueuedThread(writer.thread));
+            assertThat(locks.topologyQueueLength()).isEqualTo(1);
+            assertThat(got).isFalse();
+            return nothing();
         });
-        writer.start();
-        Eventually.await("the writer to queue for T", () -> locks.topologyHasQueuedThread(writer.thread));
-        assertThat(locks.topologyQueueLength()).isEqualTo(1);
-        assertThat(got).isFalse();
-
-        read.close();
         writer.join();
 
         assertThat(got).isTrue();
@@ -364,85 +427,72 @@ class HouseholdLocksTest {
 
     @Test
     void coordinatorAndVolumeWaitersAreCountedToo() throws Exception {
-        CountDownLatch held = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        Worker holder = holding(held, release, () -> locks.coordinator(P1, far));
-        holder.start();
-        assertThat(held.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
-        Worker waiter = new Worker(() -> locks.coordinator(P1, far).close()).start();
+        CountDownLatch release = holder(body -> locks.underCoordinator(P1, far, body));
+        Worker waiter = new Worker(() -> locks.underCoordinator(P1, far, HouseholdLocksTest::nothing)).start();
         Eventually.await("a waiter for C", () -> locks.coordinatorHasQueuedThread(P1, waiter.thread));
         assertThat(locks.coordinatorQueueLength(P1)).isEqualTo(1);
         assertThat(locks.coordinatorQueueLength(P2)).isZero();
         assertThat(locks.coordinatorHasQueuedThread(P2, waiter.thread)).isFalse();
         release.countDown();
         waiter.join();
-        holder.join();
 
-        CountDownLatch heldV = new CountDownLatch(1);
-        CountDownLatch releaseV = new CountDownLatch(1);
-        Worker holderV = holding(heldV, releaseV, () -> locks.volume(P1, far));
-        holderV.start();
-        assertThat(heldV.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
-        Worker waiterV = new Worker(() -> locks.volume(P1, far).close()).start();
+        CountDownLatch releaseV = holder(body -> locks.underVolume(P1, far, body));
+        Worker waiterV = new Worker(() -> locks.underVolume(P1, far, HouseholdLocksTest::nothing)).start();
         Eventually.await("a waiter for V", () -> locks.volumeHasQueuedThread(P1, waiterV.thread));
         assertThat(locks.volumeQueueLength(P1)).isEqualTo(1);
         assertThat(locks.volumeQueueLength(P2)).isZero();
         assertThat(locks.volumeHasQueuedThread(P2, waiterV.thread)).isFalse();
         releaseV.countDown();
         waiterV.join();
-        holderV.join();
     }
 
     @Test
     void anInterruptedWaiterRethrowsAndHoldsNothing() throws Exception {
-        HouseholdLocks.Hold read = locks.readTopology(far);
         AtomicBoolean empty = new AtomicBoolean();
         Worker writer = new Worker(() -> {
             try {
-                locks.writeTopology(far);
+                locks.underTopologyWrite(far, HouseholdLocksTest::nothing);
             } catch (InterruptedException e) {
                 empty.set(locks.holdsNothing());
                 throw e;
             }
         });
-        writer.start();
-        Eventually.await("the writer to queue for T", () -> locks.topologyHasQueuedThread(writer.thread));
+        locks.underTopologyRead(far, () -> {
+            writer.start();
+            Eventually.await("the writer to queue for T", () -> locks.topologyHasQueuedThread(writer.thread));
 
-        writer.thread.interrupt();
+            writer.thread.interrupt();
 
-        assertThat(writer.failure()).isInstanceOf(InterruptedException.class);
+            assertThat(writer.failure()).isInstanceOf(InterruptedException.class);
+            return nothing();
+        });
+
         assertThat(empty).isTrue();
-        read.close();
+        assertThat(locks.holdsNothing()).isTrue();
     }
 
     @Test
     void aFailedSecondLockLeavesTheFirstHeldAndNothingElse() throws Exception {
-        CountDownLatch held = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        Worker holder = holding(held, release, () -> locks.coordinator(P1, far));
-        holder.start();
-        assertThat(held.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
+        CountDownLatch release = holder(body -> locks.underCoordinator(P1, far, body));
 
-        HouseholdLocks.Hold read = locks.readTopology(far);
-        assertThatThrownBy(() -> locks.coordinator(P1, now)).isInstanceOf(HouseholdLocks.LockWaitException.class);
-        assertThat(locks.holdsNothing()).isFalse();
-        assertThatCode(read::close).doesNotThrowAnyException();
+        locks.underTopologyRead(far, () -> {
+            assertThatThrownBy(() -> locks.underCoordinator(P1, now, HouseholdLocksTest::nothing))
+                .isInstanceOf(HouseholdLocks.LockWaitException.class);
+            assertThat(locks.holdsNothing()).isFalse();
+            return nothing();
+        });
+
         assertThat(locks.holdsNothing()).isTrue();
-
         release.countDown();
-        holder.failure();
     }
 
     @Test
-    void closingAHoldTwiceReleasesItOnce() throws Exception {
-        HouseholdLocks.Hold read = locks.readTopology(far);
-
-        read.close();
-        read.close();
+    void aLockIsReleasedWhenItsBodyThrows() throws Exception {
+        assertThatThrownBy(() -> locks.underTopologyRead(far, () -> {
+            throw new IllegalArgumentException("boom");
+        })).isInstanceOf(IllegalArgumentException.class);
 
         assertThat(locks.holdsNothing()).isTrue();
-        try (HouseholdLocks.Hold again = locks.writeTopology(far)) {
-            assertThat(again).isNotNull();
-        }
+        locks.underTopologyWrite(now, () -> locks.underVolume(P1, now, HouseholdLocksTest::nothing));
     }
 }

@@ -27,23 +27,20 @@ final class TransportRunner {
 
     Outcome.Executed run(Run run, TransportSpec spec) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        try (HouseholdLocks.Hold ignored = locks.readTopology(run.lockDeadline())) {
+        return locks.underTopologyRead(run.lockDeadline(), () -> {
             Optional<Group> group = transport.topology()
                 .flatMap(topology -> topology.groupOf(run.room().player()));
             Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
-            if (unusable.isPresent()) {
-                return unusable.get();
-            }
-            PlayerId coordinator = group.get().coordinator();
-            CallResult<Void> first;
-            try (HouseholdLocks.Hold held = locks.coordinator(coordinator, run.lockDeadline())) {
-                first = sequence(spec.action(), coordinator, run);
-            }
-            if (first instanceof CallResult.Refused<Void>) {
-                return afterRefusal(run, spec, coordinator, first);
-            }
-            return outcome(first);
-        }
+            return unusable.isPresent() ? unusable.get() : onCoordinator(run, spec, group.get().coordinator());
+        });
+    }
+
+    private Outcome.Executed onCoordinator(Run run, TransportSpec spec, PlayerId coordinator)
+        throws InterruptedException, HouseholdLocks.LockWaitException {
+        CallResult<Void> first = locks.underCoordinator(coordinator, run.lockDeadline(),
+            () -> sequence(spec.action(), coordinator, run));
+        return first instanceof CallResult.Refused<Void> ? afterRefusal(run, spec, coordinator, first)
+            : outcome(first);
     }
 
     private Outcome.Executed afterRefusal(Run run, TransportSpec spec, PlayerId oldCoordinator,
@@ -55,9 +52,8 @@ final class TransportRunner {
         if (current.isEmpty() || current.get().equals(oldCoordinator)) {
             return outcome(refusal);
         }
-        try (HouseholdLocks.Hold held = locks.coordinator(current.get(), run.commandDeadline())) {
-            return outcome(sequence(spec.action(), current.get(), run));
-        }
+        return outcome(locks.underCoordinator(current.get(), run.commandDeadline(),
+            () -> sequence(spec.action(), current.get(), run)));
     }
 
     private CallResult<Void> sequence(TransportSpec.Action action, PlayerId coordinator, Run run) {

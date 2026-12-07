@@ -79,28 +79,31 @@ class ExecutorGroupVolumeSafetyTest {
             CheckedExecutor.Parked parked = rig.checks.parkNextOn(rig.room(2).path());
             CommandId older = rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT);
             parked.awaitEntered();
-            Thread writer;
-            try (HouseholdLocks.Hold reader = rig.locks.readTopology(start.plusSeconds(60))) {
-                writer = Thread.ofVirtual().start(() -> {
-                    try (HouseholdLocks.Hold ignored = rig.locks.writeTopology(start.plusSeconds(60))) {
+            Thread writer = Thread.ofVirtual().unstarted(() -> {
+                try {
+                    rig.locks.underTopologyWrite(start.plusSeconds(60), () -> {
                         assertThat(rig.locks.holdsNothing()).isFalse();
-                    } catch (HouseholdLocks.LockWaitException | InterruptedException e) {
-                        throw new AssertionError(e);
-                    }
-                });
+                        return null;
+                    });
+                } catch (HouseholdLocks.LockWaitException | InterruptedException e) {
+                    throw new AssertionError(e);
+                }
+            });
+            CommandId group = rig.locks.underTopologyRead(start.plusSeconds(60), () -> {
+                writer.start();
                 Eventually.await("the writer to queue for T", () -> rig.locks.topologyQueueLength() == 1);
                 int waiting = rig.scheduler.pendingTasks();
 
-                CommandId group = rig.commands.groupVolume("room_1", Bodies.value(40), SonosRig.CLIENT);
+                CommandId queued = rig.commands.groupVolume("room_1", Bodies.value(40), SonosRig.CLIENT);
                 Eventually.await("the group volume to wait for the older command, holding no lock",
                     () -> rig.scheduler.pendingTasks() > waiting);
                 parked.release();
                 Eventually.await("the older command to queue behind the writer",
                     () -> rig.locks.topologyQueueLength() == 2);
-                reader.close();
+                return queued;
+            });
 
-                assertThat(rig.await(group).outcome()).isEqualTo(DONE);
-            }
+            assertThat(rig.await(group).outcome()).isEqualTo(DONE);
             writer.join();
             assertThat(rig.await(older).outcome()).isInstanceOf(Outcome.Succeeded.class);
             assertThat(rig.sonos.calls()).containsSubsequence("setVolume(2,10)", "setVolume(2,40)");

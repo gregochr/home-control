@@ -188,10 +188,12 @@ class LockDisciplineTest {
             CountDownLatch held = new CountDownLatch(1);
             CountDownLatch release = new CountDownLatch(1);
             Thread holder = Thread.ofVirtual().start(() -> {
-                try (HouseholdLocks.Hold ignored = rig.locks.coordinator(FakeIds.player(2),
-                    rig.clock.instant().plusSeconds(60))) {
-                    held.countDown();
-                    release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                try {
+                    rig.locks.underCoordinator(FakeIds.player(2), rig.clock.instant().plusSeconds(60), () -> {
+                        held.countDown();
+                        release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                        return null;
+                    });
                 } catch (HouseholdLocks.LockWaitException | InterruptedException e) {
                     throw new AssertionError(e);
                 }

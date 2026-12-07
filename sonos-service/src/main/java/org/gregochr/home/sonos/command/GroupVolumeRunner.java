@@ -58,10 +58,10 @@ final class GroupVolumeRunner {
         // writer waiting for us.
         OlderCommands.await(commandQueues, sweep(commandQueues, targets, run.command().id()),
             OlderCommands.limit(run.context().clock(), run.lockDeadline()), run.context().clock());
-        Outcome.Executed outcome;
-        try (HouseholdLocks.Hold ignored = locks.readTopology(run.lockDeadline())) {
+        return locks.underTopologyRead(run.lockDeadline(), () -> {
             Optional<Group> current = group(run);
             Optional<Outcome.Failed> nowUnusable = DeviceOutcomes.unusable(current);
+            Outcome.Executed outcome;
             if (nowUnusable.isPresent()) {
                 outcome = nowUnusable.get();
             } else if (sameGroup(seen.get(), current.get())) {
@@ -69,8 +69,8 @@ final class GroupVolumeRunner {
             } else {
                 outcome = DeviceOutcomes.groupChanged();
             }
-        }
-        return outcome;
+            return outcome;
+        });
     }
 
     private Optional<Group> group(Run run) {
@@ -87,10 +87,8 @@ final class GroupVolumeRunner {
     private Outcome.Executed write(Run run, GroupVolumeSpec spec, Group group, List<GroupTarget> targets,
                                    CommandQueues commandQueues) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        Outcome.Executed outcome;
-        try (HouseholdLocks.Hold held = locks.volume(group.coordinator(), run.lockDeadline())) {
-            outcome = setAll(run, spec, targets);
-        }
+        Outcome.Executed outcome = locks.underVolume(group.coordinator(), run.lockDeadline(),
+            () -> setAll(run, spec, targets));
         targets.forEach(target -> {
             target.resource().ifPresent(commandQueues::clearSettling);
             transport.refresh(target.player(), EventService.RENDERING_CONTROL);

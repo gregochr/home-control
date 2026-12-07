@@ -21,6 +21,7 @@ import org.gregochr.home.sonos.room.SonosSettings;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.gregochr.home.sonos.upnp.link.LinkSettings;
 import org.gregochr.home.sonos.upnp.link.LocalAddress;
+import org.gregochr.home.sonos.upnp.link.MulticastSsdpChannel;
 import org.gregochr.home.sonos.upnp.link.SpeakerAddresses;
 import org.gregochr.home.sonos.upnp.link.SsdpChannel;
 import org.junit.jupiter.api.Test;
@@ -85,28 +86,45 @@ class NetworkBeansTest {
 
     @Test
     void theChannelBeanBindsTheConfiguredPortOnTheAdvertisedInterface() throws Exception {
-        SonosSettings settings = settings("127.0.0.1", freePort(), List.of(), "");
+        int port = freePort();
+        SonosSettings settings = settings("127.0.0.1", port, List.of(), "");
         LinkSettings link = beans.linkSettings(settings);
 
-        SsdpChannel channel = beans.ssdpChannel(settings, link, clock);
-
-        channel.close();
+        MulticastSsdpChannel channel = (MulticastSsdpChannel) beans.ssdpChannel(settings, link, clock);
+        try {
+            assertThat(channel.localPort()).isEqualTo(port);
+            assertThat(channel.outgoingInterface()).isEqualTo(LOOPBACK);
+        } finally {
+            channel.close();
+        }
     }
 
     @Test
     void withoutAnAdvertiseIpTheRouteToTheGroupChoosesTheInterface() throws Exception {
+        int port = freePort();
         LocalAddress.Route viaLoopback = target -> Optional.of(LOOPBACK);
-        SsdpChannel channel = beans.channel(settings("", freePort(), List.of(), ""), viaLoopback, clock,
-            new InetSocketAddress(LOOPBACK, 9));
-        channel.close();
+        MulticastSsdpChannel channel = (MulticastSsdpChannel) beans.channel(settings("", port, List.of(), ""),
+            viaLoopback, clock, new InetSocketAddress(LOOPBACK, 9));
+        try {
+            assertThat(channel.localPort()).isEqualTo(port);
+            assertThat(channel.timeToLive()).as("bound to loopback, so searches stay on this host").isZero();
+        } finally {
+            channel.close();
+        }
     }
 
     @Test
     void withNeitherEveryInterfaceIsUsed() throws Exception {
+        int port = freePort();
         LocalAddress.Route noRoute = target -> Optional.empty();
-        SsdpChannel channel = beans.channel(settings("", freePort(), List.of(), ""), noRoute, clock,
-            new InetSocketAddress(LOOPBACK, 9));
-        channel.close();
+        MulticastSsdpChannel channel = (MulticastSsdpChannel) beans.channel(settings("", port, List.of(), ""),
+            noRoute, clock, new InetSocketAddress(LOOPBACK, 9));
+        try {
+            assertThat(channel.localPort()).isEqualTo(port);
+            assertThat(channel.timeToLive()).as("bound to every interface, so searches leave this host").isPositive();
+        } finally {
+            channel.close();
+        }
     }
 
     @Test

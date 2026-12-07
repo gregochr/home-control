@@ -762,6 +762,20 @@ On `ManualClock`/`ManualScheduler` with fakes, except where a socket is the poin
   on `command`. The link thread marker is `device.LinkThreads`.
 - **The relative 5 s lock budget** is measured from the start of execution. Lock waits park on real time, so the
   "relative command parked for V" scenario uses a 20 ms command deadline.
+- **The lock API is callback-shaped** (SonarCloud S2222: a lock handed out and released elsewhere cannot be seen to be
+  released on every path). There is no `Hold`: `HouseholdLocks` takes a lock, runs a `Body<R>` and releases it in a
+  `finally`, in one method (`locked`), with the same rules, per-thread record and checks as before:
+  `underTopologyRead(deadline, body)`, `underTopologyWrite(deadline, body)`, `underCoordinator(player, deadline, body)`
+  and `underVolume(player, deadline, body)`. A `Body<R>` returns `R` and may throw `LockWaitException` and
+  `InterruptedException`; holding two locks is nesting the calls, in the lock order
+  (`underTopologyRead(d, () -> underVolume(p, d, body))`). The one exception, the downgrade, is one call:
+  `writeThenRead(deadline, writePart, readPart)`. `writePart` runs under T write and **returns the coordinator**;
+  that C is taken under the write (`tryLock(0)`), then T is downgraded (read acquired before write is released,
+  so no writer gets in), then `readPart` runs under T read and C, and everything is released when the call ends.
+  **4d** builds its play-with-members and `group` commands on `writeThenRead` (the write part does the regroup and
+  re-read, applies the topology, and returns R's coordinator) and on `underTopologyWrite` for a plain write; a
+  command that takes a C after a refusal re-read uses `underCoordinator` with `Run.commandDeadline()`. A command
+  that waits for older commands (`OlderCommands`) does it before any of these, holding nothing.
 - **Production network beans** (`linkSettings`, `speakerEndpointPolicy`, `ssdpChannel`) are `@Profile("!test")`,
   so tests supply their own. `startAssembler` injects `SonosTransport`, so tests can substitute `FakeSonos`.
 
