@@ -482,7 +482,7 @@ family (playback, track, online) are reported only.
 |---|---|
 | `hue_*_on` | `0` if the group is offline, gone or unknown; else `desired.lighting.on` if present, else `reported.on`; `null` is `0` |
 | `hue_*_brightness` | empty if the group is offline, gone or its `on` is unknown; `0` if effective `on` is false; else `desired.lighting.brightness` if present, else `reported.brightness`, rounded half up to an integer; empty if both are null |
-| `hue_scene_<key>_active` | `1` if some room or zone is online, effectively on, and its effective `activeScene` (`desired.lighting.activeScene` if present, else `reported`) equals `<key>`; else `0`. Scene keys are unique per bridge and each scene has one group, so no catalogue is needed (interpretation 2) |
+| `hue_scene_<key>_active` | `1` if some room or zone is online, effectively on, and its effective `activeScene` equals `<key>`; else `0`. The effective scene follows the **family**, not the field: if `desired.lighting` exists, its `activeScene` is used and an omitted one means **cleared** (the services drop a null field from the wire, and a manual brightness or colour change clears the scene in `desired`); only when there is no `desired.lighting` at all is `reported.activeScene` used. Test: `reported.activeScene = <key>` with a pending manual brightness change gives `0`. Scene keys are unique per bridge and each scene has one group, so no catalogue is needed (interpretation 2) |
 | `sonos_room_*_online` | `1` if `online` and not `gone`, else `0` |
 | `sonos_room_*_playing` | `1` if online and `playback` is `PLAYING` or `TRANSITIONING` (as `playpause` counts it, PLAN §3.3), else `0` |
 | `sonos_room_*_grouped` | `0` if offline or gone; else `1` if the effective members (`desired.grouping.members` if present, else `reported.members`) number more than one |
@@ -538,8 +538,14 @@ request at a time.
   and calls `Pusher.offer(map)`, which takes the pusher's short lock, updates `pending` and signals the worker; it
   never waits for a request.
 - **Dedupe.** The projector recomputes the variables of the service whose mirror changed (all of them: at most 256,
-  pure and cheap) and hands the pusher the new values. The pusher compares each with `confirmed`, the last value
-  Companion answered 200 for, and only a difference enters `pending`.
+  pure and cheap) and hands the pusher the new values. The pusher keeps three things per variable: `wanted` (the
+  latest value the projector offered), `inFlight` (the value of a request now being sent, if any) and `confirmed`
+  (the last value Companion answered 200 for). An offer always updates `wanted`. A variable is pending when
+  `wanted` differs from what Companion will hold once the current request ends: `inFlight` while one is in flight,
+  else `confirmed`. When a request ends, the pusher records the outcome and **re-evaluates** that variable against
+  `wanted`, so a value that changed back while the request was in flight is sent again. Example: Companion holds
+  `0`, a push of `1` is in flight, a second press makes `wanted` `0` again; when the `1` succeeds, `0 != 1`, so `0`
+  is sent next. Test: a held request with that reversal ends with Companion at `0`.
 - **Coalescing.** `pending` is a map from name to the latest wanted value, so a burst of changes to one variable
   (a volume dragged in the Sonos app) sends only its latest value. Entries are sent in the order they first became
   pending.
