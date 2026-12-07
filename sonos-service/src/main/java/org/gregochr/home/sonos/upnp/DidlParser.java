@@ -18,6 +18,7 @@ public final class DidlParser {
     static final int TEXT_LENGTH = 200;
 
     private static final String PLACEHOLDER_PREFIX = "ZPSTR_";
+    private static final String NOT_IMPLEMENTED = "NOT_IMPLEMENTED";
     private static final String STREAM_SEPARATOR = " - ";
 
     private DidlParser() {
@@ -52,9 +53,10 @@ public final class DidlParser {
     }
 
     /**
-     * Reads what a speaker says about the current track, as a three-way state. A missing value is absent; an empty
-     * one, {@code NOT_IMPLEMENTED} or a document that names nothing is cleared; a document that is not readable
-     * leaves the track absent (it costs only the track). A document with a DTD or an entity is an attack and is
+     * Reads what a speaker says about the current track, as a three-way state. A missing value is absent. After
+     * dropping a BOM and surrounding whitespace, an empty value, {@code NOT_IMPLEMENTED} or a well-formed document
+     * that names nothing is cleared. Anything else that cannot be read leaves the track absent (it costs only the
+     * track). A document with a DTD or an entity is an attack and is
      * rejected, not parsed.
      *
      * @param metadata the track metadata value, or null when the variable was not carried
@@ -65,11 +67,15 @@ public final class DidlParser {
         if (metadata == null) {
             return TrackState.ABSENT;
         }
-        if (!metadata.startsWith("<")) {
+        String text = metadata.replace("\uFEFF", "").strip();
+        if (text.isEmpty() || NOT_IMPLEMENTED.equals(text)) {
             return TrackState.CLEARED;
         }
+        if (text.charAt(0) != '<') {
+            return TrackState.ABSENT;
+        }
         try {
-            return track(metadata).<TrackState>map(TrackState.Present::new).orElse(TrackState.CLEARED);
+            return track(text).<TrackState>map(TrackState.Present::new).orElse(TrackState.CLEARED);
         } catch (XmlRejectedException e) {
             rethrowIfAttack(e);
             return TrackState.ABSENT;
