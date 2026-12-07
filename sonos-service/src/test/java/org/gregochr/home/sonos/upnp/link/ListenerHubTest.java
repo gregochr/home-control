@@ -9,6 +9,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.DeviceListener;
@@ -135,7 +136,7 @@ class ListenerHubTest {
     @Test
     void serialExecutorRunsTasksInOrderAndSurvivesAThrowingOne() {
         List<Integer> order = new ArrayList<>();
-        SerialExecutor serial = new SerialExecutor(DIRECT);
+        SerialExecutor serial = new SerialExecutor(DIRECT, 16, () -> { });
         try (LogCapture log = new LogCapture()) {
             serial.execute(() -> order.add(1));
             serial.execute(() -> {
@@ -150,12 +151,89 @@ class ListenerHubTest {
     @Test
     void aTaskQueuedWhileDrainingRunsAfterTheCurrentOneOnTheSameDrain() {
         List<String> order = new ArrayList<>();
-        SerialExecutor serial = new SerialExecutor(DIRECT);
+        SerialExecutor serial = new SerialExecutor(DIRECT, 16, () -> { });
         serial.execute(() -> {
             order.add("a");
             serial.execute(() -> order.add("c"));
             order.add("b");
         });
         assertThat(order).containsExactly("a", "b", "c");
+    }
+
+    /** A backing executor that keeps what it is given until the test runs it, so nothing drains meanwhile. */
+    private static final class Parked implements Executor {
+        private final List<Runnable> waiting = new ArrayList<>();
+
+        @Override
+        public void execute(Runnable task) {
+            waiting.add(task);
+        }
+
+        void runAll() {
+            while (!waiting.isEmpty()) {
+                waiting.remove(0).run();
+            }
+        }
+    }
+
+    @Test
+    void aFullQueueDropsTheNewTasksWarnsOncePerEpisodeAndRunsTheOverflowActionForEach() {
+        Parked parked = new Parked();
+        List<Integer> order = new ArrayList<>();
+        List<String> overflows = new ArrayList<>();
+        SerialExecutor serial = new SerialExecutor(parked, 3, () -> overflows.add("overflow"));
+        try (LogCapture log = new LogCapture()) {
+            for (int i = 1; i <= 5; i++) {
+                int n = i;
+                serial.execute(() -> order.add(n));
+            }
+            assertThat(overflows).hasSize(2);
+            assertThat(log.messages()).containsExactly(
+                "A link task queue is full (3 waiting); tasks are dropped and state is resynchronised");
+            parked.runAll();
+            assertThat(order).containsExactly(1, 2, 3);
+            // Once drained a new episode begins, and it is warned of again.
+            for (int i = 6; i <= 10; i++) {
+                int n = i;
+                serial.execute(() -> order.add(n));
+            }
+            assertThat(log.messages()).hasSize(2);
+        }
+        parked.runAll();
+        assertThat(order).containsExactly(1, 2, 3, 6, 7, 8);
+    }
+
+    @Test
+    void aHubWhoseQueueOverflowsDropsTheCallsAndResynchronisesOnceHoweverManyWereDropped() {
+        Parked parked = new Parked();
+        ListenerHub hub = new ListenerHub(parked, 2);
+        Recorder recorder = new Recorder(false);
+        hub.add(recorder);
+        AtomicInteger resyncs = new AtomicInteger();
+        hub.onOverflow(resyncs::incrementAndGet);
+        for (int i = 0; i < 6; i++) {
+            hub.favouritesChanged();
+        }
+        parked.runAll();
+        assertThat(recorder.calls()).containsExactly("favourites", "favourites");
+        assertThat(resyncs.get()).isEqualTo(1);
+        // The guard is released once the resynchronisation has run, so a later overflow starts another.
+        for (int i = 0; i < 4; i++) {
+            hub.favouritesChanged();
+        }
+        parked.runAll();
+        assertThat(resyncs.get()).isEqualTo(2);
+    }
+
+    @Test
+    void aHubWithNoOverflowActionStillDropsQuietly() {
+        Parked parked = new Parked();
+        ListenerHub hub = new ListenerHub(parked, 1);
+        Recorder recorder = new Recorder(false);
+        hub.add(recorder);
+        hub.favouritesChanged();
+        hub.favouritesChanged();
+        parked.runAll();
+        assertThat(recorder.calls()).containsExactly("favourites");
     }
 }

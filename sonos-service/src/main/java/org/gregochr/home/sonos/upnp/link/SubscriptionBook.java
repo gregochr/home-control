@@ -31,6 +31,7 @@ final class SubscriptionBook {
         Lane lane;
         boolean notified;
         Duration backoff;
+        Instant retryAt;
         ScheduledHandle renewTimer = () -> { };
         ScheduledHandle initialTimer = () -> { };
         ScheduledHandle retryTimer = () -> { };
@@ -50,6 +51,11 @@ final class SubscriptionBook {
 
         boolean active() {
             return state instanceof SubState.Active;
+        }
+
+        /** Whether a SUBSCRIBE retry is due later than {@code now}: the backoff is not over. */
+        boolean retryPending(Instant now) {
+            return retryAt != null && retryAt.isAfter(now);
         }
 
         void cancelTimers() {
@@ -95,10 +101,6 @@ final class SubscriptionBook {
         return entries.get(key);
     }
 
-    synchronized Entry byToken(String token) {
-        return byToken.get(token);
-    }
-
     synchronized List<Entry> all() {
         return List.copyOf(entries.values());
     }
@@ -112,6 +114,7 @@ final class SubscriptionBook {
         entry.bootSeq = bootSeq;
         entry.generation = ++generations;
         entry.notified = false;
+        entry.retryAt = null;
         entry.state = new SubState.Subscribing(token);
         entry.lane = lane;
         byToken.put(token, entry);
@@ -166,12 +169,48 @@ final class SubscriptionBook {
         if (entry == null) {
             return Optional.empty();
         }
-        String sid = switch (entry.state) {
-            case SubState.Active active -> active.sid();
-            case SubState.Renewing renewing -> renewing.sid();
-            default -> null;
+        return Optional.of(switch (entry.state) {
+            case SubState.Active active -> new TokenInfo(entry.key, entry.address, active.sid(), false);
+            case SubState.Renewing renewing -> new TokenInfo(entry.key, entry.address, renewing.sid(), true);
+            default -> new TokenInfo(entry.key, entry.address, null, true);
+        });
+    }
+
+    /**
+     * Decides what a NOTIFY does, against the subscription's state now: a SUBSCRIBE in flight queues it (the lane
+     * filters by the granted SID), an active subscription takes only its own SID, and a renewal in flight queues
+     * its own SID and holds any other. A queued event counts as the subscription's first event; a held one counts
+     * only if the renewal adopts its SID.
+     *
+     * @param token the callback token
+     * @param event the event
+     * @param silenceChanged what to run when the event ended the subscription's silence
+     * @return what to do outside the lock, or empty for a token the book does not hold or an SID that is not its
+     */
+    synchronized Optional<Runnable> deliveryOf(String token, Lane.Event event, Runnable silenceChanged) {
+        Entry entry = byToken.get(token);
+        if (entry == null) {
+            return Optional.empty();
+        }
+        Lane lane = entry.lane;
+        Runnable deliver = switch (entry.state) {
+            case SubState.Active active -> event.sid().equals(active.sid()) ? () -> lane.offer(event) : null;
+            case SubState.Renewing renewing -> event.sid().equals(renewing.sid()) ? () -> lane.offer(event)
+                : () -> lane.hold(event);
+            default -> () -> lane.offer(event);
         };
-        return Optional.of(new TokenInfo(entry.key, entry.address, sid));
+        if (deliver == null) {
+            return Optional.empty();
+        }
+        boolean held = entry.state instanceof SubState.Renewing renewing && !event.sid().equals(renewing.sid());
+        entry.notified |= !held;
+        boolean cleared = !held && silent.remove(entry.key);
+        return Optional.of(() -> {
+            deliver.run();
+            if (cleared) {
+                silenceChanged.run();
+            }
+        });
     }
 
     synchronized int activeCount() {

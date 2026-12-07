@@ -1,7 +1,6 @@
 package org.gregochr.home.sonos.upnp.link;
 
 import java.net.InetSocketAddress;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -15,8 +14,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
-import org.gregochr.home.platform.core.time.ScheduledHandle;
-import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.testing.FakeIds;
@@ -60,37 +57,20 @@ final class SubHarness implements AutoCloseable {
     final Map<LinkKey, Sink> sinks = new ConcurrentHashMap<>();
     final GenaClient gena;
     final SubscriptionManager manager;
-    private final ExecutorService threads;
+    private final Executor executor;
     volatile Optional<String> callbackBase = Optional.of(BASE);
 
     SubHarness(LinkTimings timings, boolean virtualThreads) {
-        this(timings, virtualThreads, false);
+        this(timings, virtualThreads ? Executors.newVirtualThreadPerTaskExecutor() : Runnable::run);
     }
 
-    /** With {@code leakyCancel}, a cancelled timer still fires: the race of a timer already past its cancel. */
-    SubHarness(LinkTimings timings, boolean virtualThreads, boolean leakyCancel) {
+    /** With the executor the manager runs its calls on (a virtual-thread one is closed with the harness). */
+    SubHarness(LinkTimings timings, Executor executor) {
         this.gena = new GenaClient(clock, TestPatience.NETWORK, 1_000_000);
-        this.threads = virtualThreads ? Executors.newVirtualThreadPerTaskExecutor() : null;
-        Executor executor = virtualThreads ? threads : Runnable::run;
+        this.executor = executor;
         health.track(PLAYER);
-        this.manager = new SubscriptionManager(gena, clock, leakyCancel ? leaky() : scheduler, executor, timings,
+        this.manager = new SubscriptionManager(gena, clock, scheduler, executor, timings,
             health, owner());
-    }
-
-    private Scheduler leaky() {
-        return new Scheduler() {
-            @Override
-            public ScheduledHandle schedule(Runnable task, Duration delay) {
-                scheduler.schedule(task, delay);
-                return () -> { };
-            }
-
-            @Override
-            public ScheduledHandle scheduleAtFixedRate(Runnable task, Duration initialDelay, Duration period) {
-                scheduler.scheduleAtFixedRate(task, initialDelay, period);
-                return () -> { };
-            }
-        };
     }
 
     private SubscriptionManager.Owner owner() {
@@ -169,7 +149,7 @@ final class SubHarness implements AutoCloseable {
     @Override
     public void close() {
         speaker.close();
-        if (threads != null) {
+        if (executor instanceof ExecutorService threads) {
             threads.close();
         }
         gena.close();

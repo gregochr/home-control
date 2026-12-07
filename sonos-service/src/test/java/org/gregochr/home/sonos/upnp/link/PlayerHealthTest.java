@@ -178,4 +178,15 @@ class PlayerHealthTest {
         health.timedOut(ONE);
         assertThat(health.status(ONE).online()).isTrue();
     }
+
+    @Test
+    void aPlayerIsUsableOnlyWhileOnlineAndNotApiDisabled() {
+        track();
+        assertThat(health.usable(ONE)).isFalse();
+        health.record(ONE, ok());
+        assertThat(health.usable(ONE)).isTrue();
+        health.record(ONE, new CallResult.ApiDisabled<String>(Step.PLAY));
+        assertThat(health.usable(ONE)).isFalse();
+        assertThat(health.usable(TWO)).isFalse();
+    }
 }

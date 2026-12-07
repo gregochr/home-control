@@ -53,4 +53,36 @@ class SeqTrackerTest {
         assertThat(tracker.accept(1)).isEqualTo(Verdict.APPLY);
         assertThat(tracker.accept(0)).isEqualTo(Verdict.DROP);
     }
+
+    @Test
+    void aSmallSeqJustAfterTheWrapPointIsAheadAndAGapNotOld() {
+        tracker.accept(4_294_967_290L);
+        assertThat(tracker.accept(3)).isEqualTo(Verdict.GAP);
+        assertThat(tracker.accept(4)).isEqualTo(Verdict.APPLY);
+    }
+
+    @Test
+    void aLargeSeqJustAfterTheWrapIsOldAndDropped() {
+        tracker.accept(4_294_967_295L);
+        tracker.accept(1);
+        tracker.accept(2);
+        assertThat(tracker.accept(4_294_967_290L)).isEqualTo(Verdict.DROP);
+        assertThat(tracker.accept(3)).isEqualTo(Verdict.APPLY);
+    }
+
+    @Test
+    void theHalfRangeIsTheBoundaryBetweenAheadAndBehind() {
+        tracker.accept(10);
+        assertThat(tracker.accept(10 + 2_147_483_647L)).isEqualTo(Verdict.GAP);
+        SeqTracker other = new SeqTracker();
+        other.accept(10);
+        assertThat(other.accept(10 + 2_147_483_648L)).isEqualTo(Verdict.DROP);
+    }
+
+    @Test
+    void aZeroAfterTheMaximumIsAheadByOneAndAGap() {
+        tracker.accept(4_294_967_295L);
+        assertThat(tracker.accept(0)).isEqualTo(Verdict.GAP);
+        assertThat(tracker.accept(1)).isEqualTo(Verdict.APPLY);
+    }
 }

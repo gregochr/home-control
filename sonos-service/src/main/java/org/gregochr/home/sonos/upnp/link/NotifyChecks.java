@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
  * <p>The order: method {@code NOTIFY} (405); path {@code /notify/<32 hex>} (404); {@code Host} exactly the advertise
  * address and port (403); the remote address is a known player's host (403); {@code NT: upnp:event}, {@code NTS:
  * upnp:propchange} and a numeric {@code SEQ} (400); the token is known (412); the {@code SID} is the subscription's,
- * or the subscription is still being made (412); the remote address is that subscription's player (403); the
+ * or the subscription is being made or renewed (412); the remote address is that subscription's player (403); the
  * {@code Content-Length} is a number within the cap (400, 413). A 413 carries the verified subscription, because a
  * lost event on a verified subscription is a gap.
  */
@@ -110,7 +110,7 @@ final class NotifyChecks {
     private static Decision subscription(Request request, String token, long seq, Optional<TokenInfo> found,
                                          long maxBody) {
         String sid = request.header("sid");
-        if (found.isEmpty() || sid == null || !found.get().subscribing() && !sid.equals(found.get().sid())) {
+        if (found.isEmpty() || sid == null || !found.get().pending() && !sid.equals(found.get().sid())) {
             return new Decision(PRECONDITION_FAILED, token, null, null, 0);
         }
         TokenInfo info = found.get();

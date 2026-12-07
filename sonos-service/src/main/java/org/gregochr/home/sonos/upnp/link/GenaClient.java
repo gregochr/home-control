@@ -24,7 +24,7 @@ final class GenaClient implements AutoCloseable {
 
     private static final Logger LOG = LoggerFactory.getLogger(GenaClient.class);
     private static final Pattern SID = Pattern.compile("[A-Za-z0-9:_.-]{1,128}");
-    private static final Pattern TIMEOUT = Pattern.compile("Second-(\\d{1,9})");
+    private static final Pattern TIMEOUT = Pattern.compile("Second-(\\d{1,9})", Pattern.CASE_INSENSITIVE);
     private static final int HTTP_OK = 200;
     private static final int HTTP_UNAUTHORIZED = 401;
     private static final int HTTP_FORBIDDEN = 403;

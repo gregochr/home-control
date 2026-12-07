@@ -175,4 +175,104 @@ class EventingTest {
         eventing.start();
         assertThat(addresses.isAcceptable(Ip.doc(1))).isFalse();
     }
+
+    private String callbackOfSubscribe() {
+        return rig.speaker(1).requests().stream().filter(request -> request.method().equals("SUBSCRIBE"))
+            .findFirst().orElseThrow().headers().get("callback");
+    }
+
+    @Test
+    void withNoAdvertiseAddressOrSeedTheLocalAddressIsChosenAgainTowardsTheFirstSpeakerBeforeTheFirstSubscribe() {
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        eventing(Optional.empty(), new InetSocketAddress(loopback, 0),
+            target -> Optional.of(target.isMulticastAddress() ? Ip.doc(1) : Ip.doc(2)));
+        eventing.start();
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        assertThat(callbackOfSubscribe()).startsWith("<http://" + Ip.doc(2).getHostAddress() + ":");
+        eventing.stopListener();
+    }
+
+    @Test
+    void whenTheRouteToTheFirstSpeakerGivesNoUsableAddressTheFirstChoiceStaysAndItIsWarned() {
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        eventing(Optional.empty(), new InetSocketAddress(loopback, 0),
+            target -> target.isMulticastAddress() ? Optional.of(Ip.doc(1)) : Optional.empty());
+        eventing.start();
+        try (LogCapture log = new LogCapture()) {
+            eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+            assertThat(log.messages()).anyMatch(message -> message.contains("gave no usable local address"));
+        }
+        assertThat(callbackOfSubscribe()).startsWith("<http://" + Ip.doc(1).getHostAddress() + ":");
+        eventing.stopListener();
+    }
+
+    @Test
+    void anAddressChosenTowardsASeedOrByAdvertiseIpIsNotChosenAgain() {
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        eventing(Optional.of(Ip.doc(1)), new InetSocketAddress(loopback, 0), target -> Optional.of(Ip.doc(2)));
+        eventing.start();
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        assertThat(callbackOfSubscribe()).startsWith("<http://" + Ip.doc(1).getHostAddress() + ":");
+        eventing.stopListener();
+    }
+
+    @Test
+    void aSeedMeansTheAddressIsChosenTowardsItAndNotChosenAgain() {
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        LinkSettings settings = new LinkSettings("", Optional.empty(), target -> Optional.of(Ip.doc(1)),
+            new InetSocketAddress(loopback, 0), List.of(new InetSocketAddress(Ip.doc(5), 1400)),
+            TestTimings.normal(), TestPatience.NETWORK);
+        eventing = new Eventing(settings, rig.clock, scheduler, Runnable::run, addresses, rig.health, rig.cache,
+            rig.hub, reads::add, rig.applied, rig.told);
+        eventing.start();
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        assertThat(callbackOfSubscribe()).startsWith("<http://" + Ip.doc(1).getHostAddress() + ":");
+        eventing.stopListener();
+    }
+
+    @Test
+    void theAddressIsChosenAgainOnlyOnceEvenForLaterSubscribes() {
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        eventing(Optional.empty(), new InetSocketAddress(loopback, 0),
+            target -> Optional.of(target.isMulticastAddress() ? Ip.doc(1) : Ip.doc(2)));
+        eventing.start();
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        eventing.subscriptions().ensure(new LinkKey(rig.player(1), EventService.RENDERING_CONTROL),
+            rig.speaker(1).address(), 1);
+        assertThat(rig.speaker(1).requests().stream().filter(r -> r.method().equals("SUBSCRIBE"))
+            .map(r -> r.headers().get("callback")))
+            .allMatch(callback -> callback.startsWith("<http://" + Ip.doc(2).getHostAddress() + ":"));
+        eventing.stopListener();
+    }
+
+    @Test
+    void withNoTopologyYetTheFirstChoiceIsUsedAndTheChoiceIsStillOpen() {
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        LinkSettings settings = new LinkSettings("", Optional.empty(),
+            target -> Optional.of(target.isMulticastAddress() ? Ip.doc(1) : Ip.doc(2)),
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
+        eventing = new Eventing(settings, rig.clock, scheduler, Runnable::run, addresses, rig.health,
+            new TopologyCache(topology -> { }), rig.hub, reads::add, rig.applied, rig.told);
+        eventing.start();
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        assertThat(callbackOfSubscribe()).startsWith("<http://" + Ip.doc(1).getHostAddress() + ":");
+        eventing.stopListener();
+    }
+
+    @Test
+    void whenEventingIsOffNoSubscribeIsSentAndNothingIsChosenAgain() {
+        eventing(Optional.empty(), new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+            target -> Optional.empty());
+        eventing.start();
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        assertThat(rig.speaker(1).requests()).isEmpty();
+    }
+
+    @Test
+    void whenTheListenerHasStoppedNoSubscribeIsSent() {
+        listening();
+        eventing.stopListener();
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        assertThat(rig.speaker(1).requests()).isEmpty();
+    }
 }

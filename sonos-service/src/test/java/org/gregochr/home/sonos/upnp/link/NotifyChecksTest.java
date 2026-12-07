@@ -260,4 +260,21 @@ class NotifyChecksTest {
         assertThat(request.header("host")).isEqualTo("x");
         assertThat(request.header("late")).isNull();
     }
+
+    @Test
+    void whileARenewalIsInFlightTheOldSidAndAnotherAreBothAcceptedButAMissingOneIsNot() {
+        TokenInfo renewing = new TokenInfo(KEY, new InetSocketAddress(PLAYER, 1400), SID, true);
+        for (String sid : new String[] {SID, "uuid:FAKE-SID-2"}) {
+            Map<String, String> headers = good();
+            headers.put("sid", sid);
+            Decision decision = check("NOTIFY", "/notify/" + TOKEN, headers, PLAYER, Optional.of(HOST),
+                token -> Optional.of(renewing));
+            assertThat(decision.accepted()).isTrue();
+            assertThat(decision.sid()).isEqualTo(sid);
+        }
+        Map<String, String> noSid = good();
+        noSid.remove("sid");
+        assertThat(check("NOTIFY", "/notify/" + TOKEN, noSid, PLAYER, Optional.of(HOST),
+            token -> Optional.of(renewing)).status()).isEqualTo(412);
+    }
 }

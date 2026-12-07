@@ -3,18 +3,15 @@ package org.gregochr.home.sonos.upnp.link;
 import java.net.InetSocketAddress;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
-import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.upnp.link.SubscriptionBook.Entry;
 import org.gregochr.home.sonos.upnp.link.SubscriptionBook.Lapsing;
 
@@ -78,7 +75,8 @@ final class SubscriptionManager {
     private final PlayerHealth health;
     private final Owner owner;
     private final SubscriptionBook book = new SubscriptionBook();
-    private final Set<CompletableFuture<Void>> inFlight = ConcurrentHashMap.newKeySet();
+    private final Unsubscriber unsubscriber;
+    private final CallRunner calls;
 
     SubscriptionManager(GenaClient gena, Clock clock, Scheduler scheduler, Executor executor, LinkTimings timings,
                         PlayerHealth health, Owner owner) {
@@ -89,11 +87,14 @@ final class SubscriptionManager {
         this.timings = timings;
         this.health = health;
         this.owner = owner;
+        this.unsubscriber = new Unsubscriber(gena, book, clock, timings, executor);
+        this.calls = new CallRunner(executor, book);
     }
 
     /**
      * Makes sure a subscription is held or being made. It does nothing while one is live at the same address and
-     * boot sequence (so a burst of topology events sends no second SUBSCRIBE), while eventing is off, or after close.
+     * boot sequence (so a burst of topology events sends no second SUBSCRIBE), while a failed SUBSCRIBE's backoff
+     * has not ended (the retry timer does it then), while eventing is off, or after close.
      *
      * @param key the player and service
      * @param address the player's address
@@ -105,7 +106,7 @@ final class SubscriptionManager {
             return;
         }
         String token = Tokens.next();
-        CompletableFuture<Void> done = new CompletableFuture<>();
+        CompletableFuture<Void> done;
         long generation;
         List<Runnable> after = new ArrayList<>();
         synchronized (book) {
@@ -113,20 +114,23 @@ final class SubscriptionManager {
                 return;
             }
             Entry entry = book.get(key);
-            if (entry != null && !entry.absent()) {
-                if (entry.address.equals(address) && entry.bootSeq == bootSeq) {
+            if (entry != null) {
+                boolean same = entry.address.equals(address) && entry.bootSeq == bootSeq;
+                if (same && (!entry.absent() || entry.retryPending(clock.instant()))) {
                     return;
                 }
-                drop(entry, after);
+                if (!entry.absent()) {
+                    drop(entry, after);
+                }
             }
             generation = book.begin(key, address, bootSeq, token,
                 new Lane(timings.laneCapacity(), executor, owner.sinkFor(key), true),
                 timings.subscribeBackoffMin()).generation;
-            inFlight.add(done);
+            done = calls.begin();
         }
         after.forEach(Runnable::run);
         String callback = base.get() + "/notify/" + token;
-        executor.execute(() -> run(done, () -> subscribe(key, generation, token, address, callback)));
+        calls.submit(done, () -> subscribe(key, generation, token, address, callback));
     }
 
     /**
@@ -170,21 +174,11 @@ final class SubscriptionManager {
      * @param event the event
      */
     void deliver(String token, Lane.Event event) {
-        Lane lane;
-        boolean cleared;
+        Optional<Runnable> delivery;
         synchronized (book) {
-            Entry entry = book.byToken(token);
-            if (entry == null) {
-                return;
-            }
-            entry.notified = true;
-            cleared = book.removeSilent(entry.key);
-            lane = entry.lane;
+            delivery = book.deliveryOf(token, event, owner::silenceChanged);
         }
-        lane.offer(event);
-        if (cleared) {
-            owner.silenceChanged();
-        }
+        delivery.ifPresent(Runnable::run);
     }
 
     /** Re-subscribes what the clock says has expired, and forgets lapsing SIDs whose lease has ended. */
@@ -199,38 +193,22 @@ final class SubscriptionManager {
         expired.forEach(entry -> ensure(entry.key, entry.address, entry.bootSeq));
     }
 
-    /**
-     * Counts the live subscriptions.
-     *
-     * @return how many are active or renewing
-     */
+    /** How many subscriptions are active or renewing. */
     int activeCount() {
         return book.activeCount();
     }
 
-    /**
-     * Whether any subscription has not delivered its first event in time.
-     *
-     * @return true while one is silent
-     */
+    /** Whether any subscription has not delivered its first event in time. */
     boolean anySilent() {
         return book.anySilent();
     }
 
-    /**
-     * How many SUBSCRIBEs and renewals are still in flight.
-     *
-     * @return the number of calls that have not come back
-     */
+    /** How many SUBSCRIBEs and renewals have not come back. */
     int inFlight() {
-        return inFlight.size();
+        return calls.size();
     }
 
-    /**
-     * Whether the manager has been closed.
-     *
-     * @return true after {@link #closeAndUnsubscribe()}
-     */
+    /** Whether {@link #closeAndUnsubscribe()} has been called. */
     boolean closed() {
         return book.closed();
     }
@@ -242,19 +220,15 @@ final class SubscriptionManager {
      */
     void closeAndUnsubscribe() {
         List<Lapsing> targets;
-        List<CompletableFuture<Void>> all;
+        List<CompletableFuture<Void>> pending;
         synchronized (book) {
             if (book.closed()) {
                 return;
             }
             targets = book.close(clock.instant());
-            all = new ArrayList<>(inFlight);
+            pending = calls.pending();
         }
-        for (Lapsing target : targets) {
-            all.add(CompletableFuture.runAsync(() -> unsubscribe(target.address(), target.key().service(),
-                target.sid()), executor));
-        }
-        ShutdownWait.await(all, timings.shutdownBudget().toMillis());
+        unsubscriber.unsubscribeAll(targets, pending);
     }
 
     // ---- SUBSCRIBE ----
@@ -266,7 +240,7 @@ final class SubscriptionManager {
             Entry entry = book.get(key);
             if (book.closed() || entry == null || entry.generation != generation
                 || !entry.subscribing()) {
-                stale(address, key.service(), result, after);
+                unsubscriber.ifGranted(address, key.service(), result, after);
             } else {
                 subscribed(entry, token, result, after);
             }
@@ -285,7 +259,7 @@ final class SubscriptionManager {
                 entry.initialTimer = later(timings.initialEventWait(), () -> checkInitial(key, generation));
                 after.add(() -> health.reachable(key.player()));
                 after.add(() -> lane.resolve(granted.sid()));
-                book.takeLapsing(key).forEach(lapse -> after.add(() -> unsubscribe(lapse.address(),
+                book.takeLapsing(key).forEach(lapse -> after.add(() -> unsubscriber.unsubscribe(lapse.address(),
                     lapse.key().service(), lapse.sid())));
             }
             case DISABLED -> {
@@ -305,7 +279,7 @@ final class SubscriptionManager {
     }
 
     private void activate(Entry entry, String token, GenaResult.Granted granted) {
-        Instant now = clock.instant();
+        var now = clock.instant();
         Duration lease = Duration.ofSeconds(granted.timeoutSeconds());
         Duration renewAfter = Duration.ofMillis((long) (lease.toMillis() * timings.renewFraction()));
         entry.state = new SubState.Active(granted.sid(), token, now.plus(renewAfter), now.plus(lease));
@@ -323,6 +297,7 @@ final class SubscriptionManager {
         after.add(lane::close);
         if (retry) {
             Duration wait = entry.backoff;
+            entry.retryAt = clock.instant().plus(wait);
             entry.backoff = wait.multipliedBy(2).compareTo(timings.subscribeBackoffMax()) > 0
                 ? timings.subscribeBackoffMax() : wait.multipliedBy(2);
             LinkKey key = entry.key;
@@ -331,7 +306,23 @@ final class SubscriptionManager {
         }
     }
 
-    private void retry(LinkKey key, long generation) {
+    private void markNotified(LinkKey key, long generation) {
+        boolean cleared;
+        synchronized (book) {
+            Entry entry = book.get(key);
+            if (entry == null || entry.generation != generation) {
+                return;
+            }
+            entry.notified = true;
+            cleared = book.removeSilent(key);
+        }
+        if (cleared) {
+            owner.silenceChanged();
+        }
+    }
+
+    /** The retry timer's entry point (package-private so a test can fire a timer whose entry has moved on). */
+    void retry(LinkKey key, long generation) {
         InetSocketAddress address;
         long bootSeq;
         synchronized (book) {
@@ -345,7 +336,8 @@ final class SubscriptionManager {
         ensure(key, address, bootSeq);
     }
 
-    private void checkInitial(LinkKey key, long generation) {
+    /** The initial-event timer's entry point (package-private for tests, as {@link #retry}). */
+    void checkInitial(LinkKey key, long generation) {
         boolean flagged;
         synchronized (book) {
             Entry entry = book.get(key);
@@ -360,10 +352,11 @@ final class SubscriptionManager {
 
     // ---- renewal ----
 
-    private void renew(LinkKey key, long generation) {
+    /** The renewal timer's entry point (package-private for tests, as {@link #retry}). */
+    void renew(LinkKey key, long generation) {
         InetSocketAddress address;
         String sid;
-        CompletableFuture<Void> done = new CompletableFuture<>();
+        CompletableFuture<Void> done;
         synchronized (book) {
             Entry entry = book.get(key);
             if (book.closed() || entry == null || entry.generation != generation) {
@@ -380,10 +373,10 @@ final class SubscriptionManager {
                     return;
                 }
             }
-            inFlight.add(done);
+            done = calls.begin();
         }
-        executor.execute(() -> run(done, () -> renewed(key, generation, address,
-            gena.renew(address, key.service(), sid, timings.callTimeout()))));
+        calls.submit(done, () -> renewed(key, generation, address,
+            gena.renew(address, key.service(), sid, timings.callTimeout())));
     }
 
     private void renewed(LinkKey key, long generation, InetSocketAddress address, GenaResult result) {
@@ -392,7 +385,7 @@ final class SubscriptionManager {
             Entry entry = book.get(key);
             if (book.closed() || entry == null || entry.generation != generation
                 || !(entry.state instanceof SubState.Renewing renewing)) {
-                stale(address, key.service(), result, after);
+                unsubscriber.ifGranted(address, key.service(), result, after);
             } else {
                 renewal(entry, renewing, result, after);
             }
@@ -408,8 +401,17 @@ final class SubscriptionManager {
                 Lane lane = entry.lane;
                 activate(entry, renewing.token(), granted);
                 after.add(() -> health.reachable(key.player()));
-                if (!granted.sid().equals(renewing.sid())) {
-                    after.add(lane::adopt);
+                if (granted.sid().equals(renewing.sid())) {
+                    after.add(lane::releaseHeld);
+                } else {
+                    long generation = entry.generation;
+                    entry.notified = false;
+                    entry.initialTimer = later(timings.initialEventWait(), () -> checkInitial(key, generation));
+                    after.add(() -> {
+                        if (lane.adopt(granted.sid())) {
+                            markNotified(key, generation);
+                        }
+                    });
                     after.add(() -> owner.fullRead(key));
                 }
             }
@@ -449,26 +451,6 @@ final class SubscriptionManager {
 
     // ---- unsubscribing and bookkeeping ----
 
-    /** A result for a generation that is gone: a SID it granted is unsubscribed, best effort. */
-    private void stale(InetSocketAddress address, EventService service, GenaResult result, List<Runnable> after) {
-        if (result instanceof GenaResult.Granted granted) {
-            after.add(() -> unsubscribe(address, service, granted.sid()));
-        }
-    }
-
-    /** Unsubscribes a SID, best effort: once closed, it has what is left of the shutdown budget, if any. */
-    private void unsubscribe(InetSocketAddress address, EventService service, String sid) {
-        Duration within;
-        synchronized (book) {
-            within = book.closed()
-                ? timings.shutdownBudget().minus(Duration.between(book.closedAt(), clock.instant()))
-                : timings.callTimeout();
-        }
-        if (within.isPositive()) {
-            gena.unsubscribe(address, service, sid, within);
-        }
-    }
-
     private void drop(Entry entry, List<Runnable> after) {
         if (book.drop(entry)) {
             after.add(owner::silenceChanged);
@@ -477,14 +459,5 @@ final class SubscriptionManager {
 
     private ScheduledHandle later(Duration delay, Runnable task) {
         return scheduler.schedule(() -> executor.execute(task), delay);
-    }
-
-    private void run(CompletableFuture<Void> done, Runnable io) {
-        try {
-            io.run();
-        } finally {
-            inFlight.remove(done);
-            done.complete(null);
-        }
     }
 }

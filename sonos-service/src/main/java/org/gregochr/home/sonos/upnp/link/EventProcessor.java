@@ -90,9 +90,11 @@ final class EventProcessor {
             fullRead.accept(key);
             return;
         }
-        applied.bump(key);
-        told.update(key.player(), report);
-        hub.playerReport(key.player(), report);
+        synchronized (applied.lock(key)) {
+            applied.bump(key);
+            told.update(key.player(), report);
+            hub.playerReport(key.player(), report);
+        }
     }
 
     private static boolean namesFavourites(String containerUpdateIds) {

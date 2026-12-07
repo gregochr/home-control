@@ -2,9 +2,11 @@ package org.gregochr.home.sonos.upnp.link;
 
 /**
  * Tracks the {@code SEQ} of one SID (PLAN 5.7). The first event of a new SID with SEQ 0 is the starting state. After
- * that {@code SEQ = last + 1} is applied (4294967295 is followed by 1, as UPnP wraps), a {@code SEQ} at or below the
- * last is old or a duplicate and dropped, and anything above is a gap: the event's content is discarded, the last
- * is moved up to it, and the caller schedules a full read. A first event above 0 is a gap too.
+ * that {@code SEQ = last + 1} is applied (4294967295 is followed by 1, as UPnP wraps). Any other {@code SEQ} is
+ * compared as a 32-bit serial number: one less than half the range ahead of the last is a gap (the event's content
+ * is discarded, the last is moved up to it, and the caller schedules a full read, so a small {@code SEQ} just after
+ * the wrap point is ahead, not old), and the same or one behind is old or a duplicate and dropped. A first event
+ * above 0 is a gap too.
  *
  * <p>Not thread-safe: a lane processes one event at a time.
  */
@@ -21,6 +23,7 @@ final class SeqTracker {
     }
 
     private static final long WRAP_AFTER = 4_294_967_295L;
+    private static final long HALF_RANGE = 1L << 31;
 
     private boolean started;
     private long last;
@@ -36,7 +39,8 @@ final class SeqTracker {
             last = seq;
             return Verdict.APPLY;
         }
-        if (seq <= last) {
+        long ahead = (seq - last) & WRAP_AFTER;
+        if (ahead == 0 || ahead >= HALF_RANGE) {
             return Verdict.DROP;
         }
         last = seq;

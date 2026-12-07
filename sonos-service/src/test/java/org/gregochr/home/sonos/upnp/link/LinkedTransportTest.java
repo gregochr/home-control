@@ -4,12 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Clock;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
+import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.EventService;
@@ -19,8 +19,8 @@ import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
-import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
 import org.gregochr.home.sonos.testing.SoapAnswers;
 import org.junit.jupiter.api.AfterEach;
@@ -161,18 +161,51 @@ class LinkedTransportTest {
     @Test
     void aSubscribeHeldAtASpeakerDoesNotDelayATopologyRead() throws Exception {
         CountDownLatch gate = rig.speaker(2).gate();
-        rig.speaker(2).always(FakeSpeaker.subscribe(GenaClient.path(EventService.AV_TRANSPORT)),
-            new Held(gate, new Answer(200, "", Map.of())));
-        try (GenaClient gena = new GenaClient(Clock.systemUTC(), TestPatience.NETWORK, 1000)) {
-            CompletableFuture<GenaResult> held = CompletableFuture.supplyAsync(() -> gena.subscribe(
-                rig.speaker(2).address(), EventService.AV_TRANSPORT, "http://192.0.2.1:3400/notify/a",
-                TestPatience.NETWORK));
-            rig.speaker(2).awaitRequest();
+        for (EventService service : EventService.values()) {
+            rig.speaker(2).always(FakeSpeaker.subscribe(GenaClient.path(service)),
+                new Held(gate, SubHarness.granted("uuid:FAKE-SID-2", 1800)));
+            rig.speaker(1).always(FakeSpeaker.subscribe(GenaClient.path(service)),
+                SubHarness.granted("uuid:FAKE-SID-1", 1800));
+        }
+        ManualScheduler scheduler = new ManualScheduler(rig.clock);
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
+             GenaClient gena = new GenaClient(Clock.systemUTC(), TestPatience.NETWORK, 1000)) {
+            SubscriptionManager manager = new SubscriptionManager(gena, rig.clock, scheduler, pool,
+                TestTimings.normal(), rig.health, new SubscriptionManager.Owner() {
+                    @Override
+                    public Optional<String> callbackBase() {
+                        return Optional.of(SubHarness.BASE);
+                    }
+
+                    @Override
+                    public Lane.Sink sinkFor(LinkKey key) {
+                        return new SubHarness.Sink();
+                    }
+
+                    @Override
+                    public void fullRead(LinkKey key) {
+                        // not of interest
+                    }
+
+                    @Override
+                    public void silenceChanged() {
+                        // not of interest
+                    }
+                });
+            LinkReactions reactions = new LinkReactions(rig.health, rig.cache, manager, pool, key -> { },
+                player -> { });
+            Topology topology = rig.cache.current().orElseThrow();
+            rig.health.reachable(rig.player(1));
+            rig.health.reachable(rig.player(2));
+            reactions.topologyChanged(topology);
+            Eventually.await("a subscribe held at the speaker", () -> manager.inFlight() > 0
+                && rig.speaker(2).requests().stream().anyMatch(r -> "SUBSCRIBE".equals(r.method())));
             Topology read = value(rig.transport.readTopology(rig.player(1), rig.later()));
             assertThat(read).isNotNull();
-            assertThat(held.isDone()).isFalse();
+            assertThat(manager.inFlight()).isPositive();
             gate.countDown();
-            assertThat(held.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isNotNull();
+            Eventually.await("the subscribes to finish", () -> manager.inFlight() == 0);
+            manager.closeAndUnsubscribe();
         }
     }
 }

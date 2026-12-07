@@ -154,17 +154,68 @@ class LaneTest {
         Lane lane = direct(16, false);
         lane.offer(event(SID, 0));
         lane.offer(event(SID, 1));
-        lane.adopt();
+        lane.adopt(OTHER);
         lane.offer(event(OTHER, 0));
         assertThat(sink.applied).containsExactly(0L, 1L, 0L);
         assertThat(sink.gaps).isZero();
     }
 
     @Test
+    void aLateEventOfTheOldSidNeverMovesTheNewSidsSequence() {
+        Lane lane = direct(16, true);
+        lane.resolve(SID);
+        lane.offer(event(SID, 0));
+        lane.adopt(OTHER);
+        lane.offer(event(SID, 57));
+        lane.offer(event(OTHER, 0));
+        lane.offer(event(OTHER, 1));
+        assertThat(sink.applied).containsExactly(0L, 0L, 1L);
+        assertThat(sink.gaps).isZero();
+    }
+
+    @Test
+    void heldEventsOfTheAdoptedSidAreQueuedInOrderAndTheOthersAreDiscarded() {
+        Lane lane = direct(16, true);
+        lane.resolve(SID);
+        lane.hold(event(OTHER, 0));
+        lane.hold(event("uuid:FAKE-SID-3", 0));
+        lane.hold(event(OTHER, 1));
+        lane.adopt(OTHER);
+        assertThat(sink.applied).containsExactly(0L, 1L);
+        assertThat(sink.gaps).isZero();
+    }
+
+    @Test
+    void heldEventsAreLetGoWhenTheRenewalKeepsTheSidOrTheLaneCloses() {
+        Lane lane = direct(16, true);
+        lane.resolve(SID);
+        lane.hold(event(OTHER, 0));
+        lane.releaseHeld();
+        lane.adopt(OTHER);
+        assertThat(sink.applied).isEmpty();
+        lane.hold(event(OTHER, 0));
+        lane.close();
+        lane.hold(event(OTHER, 1));
+        lane.adopt(OTHER);
+        assertThat(sink.applied).isEmpty();
+    }
+
+    @Test
+    void tooManyHeldEventsAreAGap() {
+        Lane lane = direct(2, true);
+        lane.resolve(SID);
+        lane.hold(event(OTHER, 0));
+        lane.hold(event(OTHER, 1));
+        assertThat(sink.gaps).isZero();
+        lane.hold(event(OTHER, 2));
+        assertThat(sink.gaps).isEqualTo(1);
+    }
+
+    @Test
     void adoptingDropsWhatWasQueued() {
         Lane lane = direct(16, true);
         lane.offer(event(SID, 0));
-        lane.adopt();
+        lane.adopt(OTHER);
         assertThat(lane.size()).isZero();
     }
 

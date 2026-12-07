@@ -60,12 +60,14 @@ final class FullReads {
         if (report.isEmpty()) {
             return;
         }
-        if (applied.get(key) != mark) {
-            LOG.debug("A full read was discarded because a newer event was applied key={}", key);
-            return;
+        synchronized (applied.lock(key)) {
+            if (applied.get(key) != mark) {
+                LOG.debug("A full read was discarded because a newer event was applied key={}", key);
+                return;
+            }
+            told.update(player, report.get());
+            hub.playerReport(player, report.get());
         }
-        told.update(player, report.get());
-        hub.playerReport(player, report.get());
     }
 
     private Optional<PlayerReport> transportReport(PlayerId player, Instant deadline) {

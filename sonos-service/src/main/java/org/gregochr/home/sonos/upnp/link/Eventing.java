@@ -21,6 +21,11 @@ import org.slf4j.LoggerFactory;
  * The eventing half of the link: the local address speakers send events to, the subscriptions and the NOTIFY
  * listener. When no acceptable local address can be chosen, eventing is off: no SUBSCRIBE is sent, commands still
  * work, state comes from the probe, and the household reports {@code eventsSilent}.
+ *
+ * <p>With no {@code advertise-ip} and no seed to route towards, the first choice is made against the SSDP group,
+ * which may leave through another interface than the speakers' own. So before the first SUBSCRIBE, once a speaker
+ * is known, the choice is made again against that speaker's address, once, and replaces the first when it is
+ * acceptable.
  */
 final class Eventing {
 
@@ -35,6 +40,8 @@ final class Eventing {
     private final SubscriptionManager subscriptions;
     private final NotifyListener listener;
     private volatile LocalAddress.Choice local = new LocalAddress.Choice(null, "not started");
+    private volatile boolean towardsSpeaker;
+    private boolean rechosen;
 
     Eventing(LinkSettings settings, Clock clock, Scheduler scheduler, Executor executor, SpeakerAddresses addresses,
              PlayerHealth health, TopologyCache cache, ListenerHub hub, Consumer<LinkKey> reads,
@@ -61,6 +68,7 @@ final class Eventing {
         local = LocalAddress.choose(settings.advertiseIp(), settings.seeds().stream().findFirst()
             .map(InetSocketAddress::getAddress), settings.route());
         addresses.own(Optional.ofNullable(local.address()));
+        towardsSpeaker = settings.advertiseIp().isPresent() || !settings.seeds().isEmpty();
         if (!local.accepted()) {
             LOG.error("Eventing is off: {}. Set advertise-ip to the address speakers can reach; commands still "
                 + "work and state comes from the probe", local.reason());
@@ -104,6 +112,28 @@ final class Eventing {
         return local.accepted() ? listener.liveness() : Liveness.OK;
     }
 
+    /** Chooses the local address again, against the first speaker known, if it was not chosen towards one. */
+    private synchronized void rechooseOnce() {
+        if (rechosen || towardsSpeaker || !local.accepted()) {
+            return;
+        }
+        Optional<InetAddress> speaker = cache.current().flatMap(topology -> topology.players().stream().findFirst())
+            .map(player -> player.address().getAddress());
+        if (speaker.isEmpty()) {
+            return;
+        }
+        rechosen = true;
+        LocalAddress.Choice better = LocalAddress.choose(Optional.empty(), speaker, settings.route());
+        if (better.accepted()) {
+            local = better;
+            addresses.own(Optional.of(better.address()));
+            LOG.info("Events are sent to the local address chosen: {}", better.reason());
+        } else {
+            LOG.warn("The route to a speaker gave no usable local address ({}); the first choice stays",
+                better.reason());
+        }
+    }
+
     private Optional<String> hostAndPort() {
         if (!local.accepted() || !listener.running()) {
             return Optional.empty();
@@ -130,6 +160,7 @@ final class Eventing {
 
         @Override
         public Optional<String> callbackBase() {
+            rechooseOnce();
             return hostAndPort().map(hostAndPort -> "http://" + hostAndPort);
         }
 

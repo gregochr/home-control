@@ -165,6 +165,18 @@ final class PlayerHealth {
     }
 
     /**
+     * Whether a player can be subscribed to, read and used as the anchor: online, and its API not disabled. The one
+     * rule for the subscriptions, the reconciliation and the favourites anchor.
+     *
+     * @param player the player
+     * @return true if it is usable
+     */
+    boolean usable(PlayerId player) {
+        PlayerStatus status = status(player);
+        return status.online() && !status.apiDisabled();
+    }
+
+    /**
      * Counts the tracked players.
      *
      * @return the counts

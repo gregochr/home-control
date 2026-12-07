@@ -32,6 +32,7 @@ import org.gregochr.home.sonos.device.TransportState;
 final class Recovery {
 
     private final AtomicBoolean probing = new AtomicBoolean();
+    private volatile boolean stopped;
 
     /** What one player answered to the probe; a field is null if its call failed. */
     private record Probed(PlayerId player, TransportState transport, Integer volume) {
@@ -60,9 +61,14 @@ final class Recovery {
         this.timings = timings;
     }
 
+    /** Ends the work: no probe starts and no scheduled reconciliation read is requested after this. */
+    void stop() {
+        stopped = true;
+    }
+
     /** Probes every visible player once and compares the answers with what the listeners were told. */
     void probe() {
-        if (!probing.compareAndSet(false, true)) {
+        if (stopped || !probing.compareAndSet(false, true)) {
             return;
         }
         try {
@@ -93,22 +99,35 @@ final class Recovery {
         }
     }
 
+    /** Asks for the transport state and the volume in parallel, each call with its own deadline. */
     private Probed probeOne(PlayerId player) {
-        Instant deadline = clock.instant().plus(timings.probeTimeout());
-        TransportState state = transport.transportInfo(player, deadline) instanceof CallResult.Ok<TransportState> ok
-            ? ok.value() : null;
-        Integer volume = transport.volume(player, deadline) instanceof CallResult.Ok<Integer> ok ? ok.value() : null;
-        return new Probed(player, state, volume);
+        CompletableFuture<TransportState> state = CompletableFuture.supplyAsync(
+            () -> transport.transportInfo(player, deadline()) instanceof CallResult.Ok<TransportState> ok
+                ? ok.value() : null, executor);
+        CompletableFuture<Integer> volume = CompletableFuture.supplyAsync(
+            () -> transport.volume(player, deadline()) instanceof CallResult.Ok<Integer> ok ? ok.value() : null,
+            executor);
+        return new Probed(player, state.join(), volume.join());
+    }
+
+    private Instant deadline() {
+        return clock.instant().plus(timings.probeTimeout());
+    }
+
+    private void requestUnlessStopped(LinkKey key) {
+        if (!stopped) {
+            request.accept(key);
+        }
     }
 
     /** Schedules one reconciliation sweep, spread evenly over the reconciliation period. */
     void reconcile() {
         Topology topology = cache.current().orElse(null);
-        if (topology == null) {
+        if (stopped || topology == null) {
             return;
         }
         List<LinkKey> keys = new ArrayList<>();
-        Anchors.of(topology, player -> health.status(player).online())
+        Anchors.of(topology, health::usable)
             .ifPresent(anchor -> keys.add(new LinkKey(anchor.id(), EventService.ZONE_GROUP_TOPOLOGY)));
         topology.groups().stream().map(Group::coordinator).filter(Objects::nonNull)
             .forEach(id -> keys.add(new LinkKey(id, EventService.AV_TRANSPORT)));
@@ -117,7 +136,11 @@ final class Recovery {
         for (int i = 0; i < keys.size(); i++) {
             LinkKey key = keys.get(i);
             Duration delay = timings.reconcilePeriod().multipliedBy(i).dividedBy(keys.size());
-            scheduler.schedule(() -> executor.execute(() -> request.accept(key)), delay);
+            scheduler.schedule(() -> {
+                if (!stopped) {
+                    executor.execute(() -> requestUnlessStopped(key));
+                }
+            }, delay);
         }
     }
 }

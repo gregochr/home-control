@@ -6,6 +6,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.Optional;
 
+import org.gregochr.home.sonos.device.HouseholdIds;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Fixtures;
 import org.gregochr.home.sonos.testing.Ip;
@@ -125,5 +126,13 @@ class SsdpRepliesTest {
         InetAddress source = Ip.doc(10);
         String text = reply(location(source, 1400)) + "\nno colon here\n: leading colon\n";
         assertThat(SsdpReplies.parse(text, source, ANY_1400)).isPresent();
+    }
+
+    @Test
+    void foundPrintsTheHashedHouseholdAndNotTheRawOne() {
+        InetAddress source = Ip.doc(10);
+        SsdpReplies.Found found = SsdpReplies.parse(reply(location(source, 1400)), source, ANY_1400).orElseThrow();
+        assertThat(found.toString()).contains(HouseholdIds.hashed(FakeIds.HOUSEHOLD_1))
+            .doesNotContain(FakeIds.HOUSEHOLD_1);
     }
 }

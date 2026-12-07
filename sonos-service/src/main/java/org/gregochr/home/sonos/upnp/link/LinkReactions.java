@@ -14,7 +14,6 @@ import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
-import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.Topology;
 
 /**
@@ -61,8 +60,8 @@ final class LinkReactions implements DeviceListener {
     @Override
     public void statusChanged(PlayerId player) {
         resync();
-        if (usable(health.status(player))) {
-            Optional<Player> anchor = cache.current().flatMap(topology -> Anchors.of(topology, this::usable));
+        if (health.usable(player)) {
+            Optional<Player> anchor = cache.current().flatMap(topology -> Anchors.of(topology, health::usable));
             PER_PLAYER.forEach(service -> reads.accept(new LinkKey(player, service)));
             if (anchor.isPresent() && anchor.get().id().equals(player)) {
                 ANCHORED.forEach(service -> reads.accept(new LinkKey(player, service)));
@@ -85,14 +84,6 @@ final class LinkReactions implements DeviceListener {
         // Nothing to do here.
     }
 
-    private boolean usable(PlayerId player) {
-        return usable(health.status(player));
-    }
-
-    private boolean usable(PlayerStatus status) {
-        return status.online() && !status.apiDisabled();
-    }
-
     private void resync() {
         Topology topology = cache.current().orElse(null);
         if (topology == null) {
@@ -101,9 +92,9 @@ final class LinkReactions implements DeviceListener {
         Map<LinkKey, SubscriptionManager.Want> wanted = new HashMap<>();
         Set<LinkKey> online = new HashSet<>();
         for (Player player : topology.players()) {
-            add(wanted, online, player, PER_PLAYER, usable(player.id()));
+            add(wanted, online, player, PER_PLAYER, health.usable(player.id()));
         }
-        Anchors.of(topology, this::usable).ifPresent(anchor -> add(wanted, online, anchor, ANCHORED, true));
+        Anchors.of(topology, health::usable).ifPresent(anchor -> add(wanted, online, anchor, ANCHORED, true));
         subscriptions.sync(wanted, online);
     }
 

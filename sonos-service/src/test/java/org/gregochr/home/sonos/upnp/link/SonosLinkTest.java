@@ -91,11 +91,39 @@ class SonosLinkTest {
         scheduler.advance(Duration.ofMinutes(5));
         assertThat(speaker.requests()).isNotEmpty();
         link.stopScheduling();
-        // Reconciliation spreads its reads over a period, so the ones already scheduled still run.
-        scheduler.advance(Duration.ofMinutes(5));
+        // Nothing scheduled runs any more: not the probe, not the rediscovery, and not the spread reads of a sweep.
         int seen = speaker.requests().size();
-        scheduler.advance(Duration.ofMinutes(10));
+        scheduler.advance(Duration.ofMinutes(15));
         assertThat(speaker.requests()).hasSize(seen);
+    }
+
+    @Test
+    void schedulingStoppedWhileASweepsReadsArePendingStopsThemToo() {
+        link.start();
+        // The first sweep fires at the end of the reconciliation period and spreads its reads over the next one.
+        scheduler.advance(Duration.ofMinutes(5));
+        assertThat(scheduler.pendingTasks()).isGreaterThanOrEqualTo(2);
+        link.stopScheduling();
+        int seen = speaker.requests().size();
+        scheduler.advance(Duration.ofMinutes(15));
+        assertThat(speaker.requests()).hasSize(seen);
+    }
+
+    @Test
+    void aBootstrapAndARecoveryThatHaveBeenStoppedDoNothingWhenKickedAgain() {
+        speaker.close();
+        link.close();
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
+        FakeSsdpChannel silent = new FakeSsdpChannel(clock);
+        link = SonosLink.create(settings, clock, scheduler, Runnable::run, silent, new SpeakerAddresses(),
+            address -> false);
+        link.stopScheduling();
+        link.start();
+        scheduler.advance(Duration.ofMinutes(15));
+        assertThat(heard.topologies).isEmpty();
+        assertThat(silent.sendOffsets()).isEmpty();
     }
 
     @Test

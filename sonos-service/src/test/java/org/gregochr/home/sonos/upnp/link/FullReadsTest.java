@@ -6,14 +6,22 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
+import org.gregochr.home.sonos.testing.Fixtures;
+import org.gregochr.home.sonos.upnp.LastChangeParser;
+import org.gregochr.home.sonos.upnp.TransportStates;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -124,5 +132,63 @@ class FullReadsTest {
         rig.applied.bump(rc);
         reads.read(av);
         assertThat(rig.heard.reports).hasSize(1);
+    }
+
+    @Test
+    void anEventCannotSlipInBetweenAReadsCheckAndItsReport() throws Exception {
+        CountDownLatch inside = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicBoolean first = new AtomicBoolean(true);
+        rig.hub.add(new DeviceListener() {
+            @Override
+            public void topologyChanged(Topology topology) {
+                // not of interest
+            }
+
+            @Override
+            public void favouritesChanged() {
+                // not of interest
+            }
+
+            @Override
+            public void statusChanged(PlayerId player) {
+                // not of interest
+            }
+
+            @Override
+            public void householdChanged() {
+                // not of interest
+            }
+
+            @Override
+            public void playerReport(PlayerId player, PlayerReport report) {
+                if (first.getAndSet(false)) {
+                    inside.countDown();
+                    awaitQuietly(release);
+                }
+            }
+        });
+        EventProcessor processor = new EventProcessor(new LastChangeParser(new TransportStates()), rig.hub,
+            rig.applied, rig.told, key -> { });
+        CompletableFuture<Void> running = CompletableFuture.runAsync(() -> reads.read(av));
+        assertThat(inside.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
+        Thread event = Thread.ofVirtual().start(() -> processor.handle(av,
+            new Lane.Event("uuid:FAKE-SID-1", 1, Fixtures.text("propertyset/propertyset-lastchange.xml"))));
+        Eventually.await("the event to wait for the read", () -> event.getState() == Thread.State.BLOCKED);
+        assertThat(rig.heard.reports).hasSize(1);
+        release.countDown();
+        running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+        event.join();
+        assertThat(rig.heard.reports).hasSize(2);
+        assertThat(rig.heard.reports.get(0).avTransportUri()).startsWith("x-rincon-queue");
+        assertThat(rig.applied.get(av)).isEqualTo(1);
+    }
+
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

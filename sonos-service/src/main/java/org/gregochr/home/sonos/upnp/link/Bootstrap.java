@@ -36,6 +36,7 @@ final class Bootstrap {
     private final LinkTimings timings;
     private final Runnable changed;
     private final AtomicBoolean active = new AtomicBoolean();
+    private volatile boolean stopped;
     private Duration backoff;
 
     Bootstrap(HouseholdFinder finder, HouseholdState state, String pin, TopologyCache cache,
@@ -54,14 +55,23 @@ final class Bootstrap {
         this.backoff = timings.rediscoveryMin();
     }
 
-    /** Starts looking, unless an attempt is already under way. */
+    /** Ends the work: no attempt starts, and none that is waiting to retry runs. */
+    void stop() {
+        stopped = true;
+    }
+
+    /** Starts looking, unless an attempt is already under way or the work has been stopped. */
     void kick() {
-        if (active.compareAndSet(false, true)) {
+        if (!stopped && active.compareAndSet(false, true)) {
             executor.execute(this::attempt);
         }
     }
 
     private void attempt() {
+        if (stopped) {
+            active.set(false);
+            return;
+        }
         boolean found = false;
         try {
             found = search();
@@ -73,7 +83,11 @@ final class Bootstrap {
                 Duration wait = backoff;
                 backoff = wait.multipliedBy(2).compareTo(timings.rediscoveryMax()) > 0 ? timings.rediscoveryMax()
                     : wait.multipliedBy(2);
-                scheduler.schedule(() -> executor.execute(this::attempt), wait);
+                scheduler.schedule(() -> {
+                    if (!stopped) {
+                        executor.execute(this::attempt);
+                    }
+                }, wait);
             }
         }
         changed.run();

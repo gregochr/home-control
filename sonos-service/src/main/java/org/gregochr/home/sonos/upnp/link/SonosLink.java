@@ -37,6 +37,7 @@ public final class SonosLink implements AutoCloseable {
     private final Bootstrap bootstrap;
     private final Recovery recovery;
     private final List<ScheduledHandle> handles = new CopyOnWriteArrayList<>();
+    private volatile boolean stopped;
 
     private SonosLink(LinkSettings settings, Clock clock, Scheduler scheduler, Executor executor,
                       SsdpChannel channel, SpeakerAddresses addresses, SpeakerEndpointPolicy policy) {
@@ -58,6 +59,7 @@ public final class SonosLink implements AutoCloseable {
             scheduler, executor, clock, timings, core.hub::householdChanged);
         this.recovery = new Recovery(core.transport, core.cache, core.health, core.told, core.reads::request,
             executor, scheduler, clock, timings);
+        core.hub.onOverflow(recovery::reconcile);
     }
 
     /**
@@ -97,8 +99,15 @@ public final class SonosLink implements AutoCloseable {
         bootstrap.kick();
     }
 
-    /** Step 1 of shutdown: nothing more is scheduled (the probe, reconciliation). */
+    /**
+     * Step 1 of shutdown: the link's own periodic work stops (the probe, the reconciliation and the reads it has
+     * spread over its period, rediscovery and the sweep of expired subscriptions). Subscription timers run on until
+     * {@link #unsubscribeAll()} closes the subscriptions.
+     */
     public void stopScheduling() {
+        stopped = true;
+        bootstrap.stop();
+        recovery.stop();
         handles.forEach(ScheduledHandle::cancel);
         handles.clear();
     }
@@ -150,6 +159,9 @@ public final class SonosLink implements AutoCloseable {
     }
 
     private void tick() {
+        if (stopped) {
+            return;
+        }
         liveness.tick();
         eventing.subscriptions().sweep();
         if (core.health.counts().online() == 0) {

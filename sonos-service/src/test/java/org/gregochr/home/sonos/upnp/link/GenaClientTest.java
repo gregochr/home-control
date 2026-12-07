@@ -155,4 +155,12 @@ class GenaClientTest {
         assertThat(gena.unsubscribe(speaker.address(), EventService.AV_TRANSPORT, SID, LONG))
             .isInstanceOf(GenaResult.Failed.class);
     }
+
+    @Test
+    void theLeaseUnitIsCaseInsensitive() {
+        for (String timeout : new String[] {"second-300", "SECOND-300"}) {
+            speaker.always(FakeSpeaker.subscribe(PATH), granted(SID, timeout));
+            assertThat(subscribe()).as(timeout).isEqualTo(new GenaResult.Granted(SID, 300));
+        }
+    }
 }

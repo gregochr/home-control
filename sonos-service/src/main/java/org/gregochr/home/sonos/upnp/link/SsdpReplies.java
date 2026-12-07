@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.gregochr.home.sonos.device.HouseholdIds;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 
@@ -28,7 +29,7 @@ public final class SsdpReplies {
 
         @Override
         public String toString() {
-            return "Found[household=" + household + "]";
+            return "Found[household=" + HouseholdIds.hashed(household) + "]";
         }
     }
 

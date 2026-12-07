@@ -5,13 +5,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
+import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
+import org.gregochr.home.sonos.testing.Fixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -165,5 +176,24 @@ class RecoveryTest {
         new Recovery(rig.transport, new TopologyCache(topology -> { }), rig.health, rig.told, requested::add,
             Runnable::run, scheduler, rig.clock, TestTimings.normal()).reconcile();
         assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aPlayersTransportStateAndVolumeAreAskedInParallel() throws Exception {
+        CountDownLatch gate = rig.speaker(1).gate();
+        rig.speaker(1).always("GetTransportInfo", new Held(gate,
+            new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of())));
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Recovery parallel = new Recovery(rig.transport, rig.cache, rig.health, rig.told, requested::add, pool,
+                scheduler, rig.clock, TestTimings.normal());
+            CompletableFuture<Void> probing = CompletableFuture.runAsync(parallel::probe, pool);
+            // Done one after the other the volume would never be asked for, as the first call is held.
+            Eventually.await("the volume to be asked for while the transport state is held",
+                () -> rig.speaker(1).requests().stream().anyMatch(r -> r.soapAction().contains("#GetVolume")));
+            gate.countDown();
+            probing.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+        }
+        assertThat(rig.count("GetTransportInfo")).isEqualTo(2);
+        assertThat(rig.count("GetVolume")).isEqualTo(2);
     }
 }

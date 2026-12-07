@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.time.Duration;
-import java.util.List;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.sonos.testing.FakeIds;
@@ -87,14 +86,32 @@ class SsdpSearchTest {
     }
 
     @Test
-    void aPlayerAnsweringTwiceIsReportedOnceAndTheLaterReplyWins() {
+    void aForgedClaimForTheSamePlayerAndAddressDoesNotDisplaceTheGenuineOne() {
+        channel.reply(Duration.ofMillis(100), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        channel.reply(Duration.ofMillis(200), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_2));
+        assertThat(search(3).search().found()).extracting(SsdpReplies.Found::household)
+            .containsExactly(FakeIds.HOUSEHOLD_1, FakeIds.HOUSEHOLD_2);
+    }
+
+    @Test
+    void thePlayerAtTwoAddressesKeepsBothClaims() {
         channel.reply(Duration.ofMillis(100), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
             FakeIds.HOUSEHOLD_1));
         channel.reply(Duration.ofMillis(200), Ip.doc(11), reply(Ip.doc(11), 1400, FakeIds.PLAYER_1,
             FakeIds.HOUSEHOLD_1));
-        List<SsdpReplies.Found> found = search(3).search().found();
-        assertThat(found).hasSize(1);
-        assertThat(found.get(0).address().getAddress()).isEqualTo(Ip.doc(11));
+        assertThat(search(3).search().found()).extracting(found -> found.address().getAddress())
+            .containsExactly(Ip.doc(10), Ip.doc(11));
+    }
+
+    @Test
+    void theSameClaimRepeatedIsKeptOnce() {
+        for (int i = 0; i < 3; i++) {
+            channel.reply(Duration.ofMillis(100 + i), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+                FakeIds.HOUSEHOLD_1));
+        }
+        assertThat(search(3).search().found()).hasSize(1);
     }
 
     @Test
@@ -113,7 +130,7 @@ class SsdpSearchTest {
     }
 
     @Test
-    void noMoreThanSixtyFourPlayersAreKept() {
+    void noMoreThanSixtyFourDistinctClaimsAreKept() {
         for (int i = 0; i < 70; i++) {
             String id = String.format("RINCON_%017d", i);
             channel.reply(Duration.ofMillis(10 + i), Ip.doc(10), reply(Ip.doc(10), 1400, id, FakeIds.HOUSEHOLD_1));
@@ -122,16 +139,27 @@ class SsdpSearchTest {
     }
 
     @Test
-    void aKnownPlayerIsStillUpdatedWhenTheLimitIsReached() {
+    void aClaimBeyondTheLimitIsNotKeptEvenFromAKnownPlayer() {
         for (int i = 0; i < 64; i++) {
             String id = String.format("RINCON_%017d", i);
             channel.reply(Duration.ofMillis(10 + i), Ip.doc(10), reply(Ip.doc(10), 1400, id, FakeIds.HOUSEHOLD_1));
         }
         channel.reply(Duration.ofMillis(200), Ip.doc(10), reply(Ip.doc(10), 1400,
             String.format("RINCON_%017d", 0), FakeIds.HOUSEHOLD_2));
-        List<SsdpReplies.Found> found = search(3).search().found();
-        assertThat(found).hasSize(64);
-        assertThat(found).anyMatch(reply -> reply.household().equals(FakeIds.HOUSEHOLD_2));
+        assertThat(search(3).search().found()).hasSize(64)
+            .noneMatch(reply -> reply.household().equals(FakeIds.HOUSEHOLD_2));
+    }
+
+    @Test
+    void noMoreThanTwoHundredFiftySixDatagramsAreRead() {
+        for (int i = 0; i < 256; i++) {
+            channel.reply(Duration.ofMillis(10 + i), Ip.doc(10), "garbage");
+        }
+        channel.reply(Duration.ofMillis(300), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        SsdpSearch.Round round = search(3).search();
+        assertThat(round.found()).isEmpty();
+        assertThat(round.dropped()).isEqualTo(256);
     }
 
     @Test

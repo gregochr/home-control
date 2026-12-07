@@ -54,7 +54,7 @@ final class LinkCore {
     }
 
     private Optional<PlayerId> anchorId() {
-        return cache.current().flatMap(topology -> Anchors.of(topology, player -> health.status(player).online()))
+        return cache.current().flatMap(topology -> Anchors.of(topology, health::usable))
             .map(Player::id);
     }
 }

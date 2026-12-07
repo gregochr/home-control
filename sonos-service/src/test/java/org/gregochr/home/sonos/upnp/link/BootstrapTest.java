@@ -186,4 +186,26 @@ class BootstrapTest {
         assertThat(scheduler.pendingTasks()).isEqualTo(1);
         assertThat(rig.heard.topologies).hasSize(1);
     }
+
+    @Test
+    void anAttemptQueuedBeforeStopDoesNothingWhenItRunsAfterIt() {
+        List<Runnable> queued = new ArrayList<>();
+        Bootstrap bootstrap = bootstrap("", TestTimings.normal(), queued::add);
+        bootstrap.kick();
+        bootstrap.stop();
+        queued.forEach(Runnable::run);
+        assertThat(channel.sendOffsets()).isEmpty();
+        bootstrap.kick();
+        assertThat(queued).hasSize(1);
+    }
+
+    @Test
+    void aRetryScheduledBeforeStopDoesNotRunAfterIt() {
+        Bootstrap bootstrap = bootstrap("", TestTimings.normal(), Runnable::run);
+        bootstrap.kick();
+        assertThat(attempts()).isEqualTo(1);
+        bootstrap.stop();
+        scheduler.advance(Duration.ofMinutes(30));
+        assertThat(attempts()).isEqualTo(1);
+    }
 }

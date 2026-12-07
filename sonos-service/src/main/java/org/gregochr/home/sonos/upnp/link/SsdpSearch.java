@@ -5,11 +5,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import org.gregochr.home.sonos.device.PlayerId;
+import java.util.Set;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,13 +17,18 @@ import org.slf4j.LoggerFactory;
  * One SSDP search round (PLAN 5.2): an M-SEARCH for {@code ZonePlayer:1} sent {@code sends} times, {@code interval}
  * apart, with replies collected until {@code window} after the first send. Time is read from the clock and waited
  * on through the {@link SsdpChannel}, so a test drives both by hand.
+ *
+ * <p>A reply is only a claim anyone on the LAN can send, so nothing here lets one claim replace another: every
+ * distinct (player, household, address) is kept, so a forged reply cannot displace the genuine one. The round is
+ * bounded by the number of datagrams it reads ({@value #MAX_DATAGRAMS}) and the distinct claims it keeps
+ * ({@value #MAX_CLAIMS}).
  */
 public final class SsdpSearch {
 
     /**
      * What a round found.
      *
-     * @param found the replies that passed {@link SsdpReplies}, one per player
+     * @param found the distinct claims that passed {@link SsdpReplies}, in the order they arrived
      * @param dropped how many datagrams failed a check and were counted, never logged
      */
     public record Round(List<SsdpReplies.Found> found, int dropped) {
@@ -43,7 +47,8 @@ public final class SsdpSearch {
     private static final byte[] M_SEARCH = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\n"
         + "MAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:device:ZonePlayer:1\r\n\r\n")
         .getBytes(StandardCharsets.US_ASCII);
-    private static final int MAX_FOUND = 64;
+    private static final int MAX_DATAGRAMS = 256;
+    private static final int MAX_CLAIMS = 64;
 
     private final SsdpChannel channel;
     private final Clock clock;
@@ -78,21 +83,23 @@ public final class SsdpSearch {
      * @return the replies that passed, and the count of those that did not
      */
     public Round search() {
-        Map<PlayerId, SsdpReplies.Found> found = new LinkedHashMap<>();
+        Set<SsdpReplies.Found> found = new LinkedHashSet<>();
         int dropped = 0;
+        int read = 0;
         Instant first = clock.instant();
         Instant end = first.plus(window);
         try {
             channel.send(M_SEARCH);
             int sent = 1;
             Instant nextSend = first.plus(interval);
-            while (clock.instant().isBefore(end)) {
+            while (clock.instant().isBefore(end) && read < MAX_DATAGRAMS) {
                 boolean sendDue = sent < sends && nextSend.isBefore(end);
                 Optional<SsdpChannel.Packet> packet = channel.receive(sendDue ? nextSend : end);
                 if (packet.isPresent()) {
+                    read++;
                     Optional<SsdpReplies.Found> reply = SsdpReplies.parse(packet.get().text(),
                         packet.get().source(), policy);
-                    reply.ifPresent(r -> remember(found, r));
+                    reply.filter(r -> found.size() < MAX_CLAIMS).ifPresent(found::add);
                     dropped += reply.isPresent() ? 0 : 1;
                 }
                 if (sendDue && !clock.instant().isBefore(nextSend)) {
@@ -106,12 +113,6 @@ public final class SsdpSearch {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        return new Round(List.copyOf(found.values()), dropped);
-    }
-
-    private static void remember(Map<PlayerId, SsdpReplies.Found> found, SsdpReplies.Found reply) {
-        if (found.size() < MAX_FOUND || found.containsKey(reply.id())) {
-            found.put(reply.id(), reply);
-        }
+        return new Round(List.copyOf(found), dropped);
     }
 }

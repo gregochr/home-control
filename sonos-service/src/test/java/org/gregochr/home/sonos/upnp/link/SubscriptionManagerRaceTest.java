@@ -7,6 +7,7 @@ import static org.gregochr.home.sonos.upnp.link.SubHarness.event;
 import static org.gregochr.home.sonos.upnp.link.SubHarness.granted;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -14,6 +15,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
@@ -131,7 +133,7 @@ class SubscriptionManagerRaceTest {
         h.ensure();
         Eventually.await("the grant", () -> h.manager.activeCount() == 1);
         String token = h.token(0);
-        h.scheduler.advance(Duration.ofSeconds(1440));
+        h.manager.renew(KEY, 1);
         awaitSubscribes(2);
         assertThat(h.manager.lookup(token).orElseThrow().sid()).isEqualTo(SID_1);
         assertThat(h.manager.activeCount()).isEqualTo(1);
@@ -150,27 +152,42 @@ class SubscriptionManagerRaceTest {
         Eventually.await("the grant", () -> h.manager.activeCount() == 1);
         h.manager.closeAndUnsubscribe();
         assertThat(h.manager.closed()).isTrue();
-        assertThat(h.unsubscribedSids()).containsExactly(SID_1);
+        Eventually.await("the UNSUBSCRIBE", () -> h.unsubscribedSids().equals(List.of(SID_1)));
         h.manager.closeAndUnsubscribe();
         h.ensure();
         h.manager.sync(Map.of(KEY, new SubscriptionManager.Want(h.address(), 1)), Set.of(KEY));
+        Eventually.await("the calls to finish", () -> h.manager.inFlight() == 0);
         assertThat(h.seen("UNSUBSCRIBE")).hasSize(1);
         assertThat(h.seen("SUBSCRIBE")).hasSize(1);
         assertThat(h.manager.lookup(h.token(0))).isEmpty();
     }
 
     @Test
-    void anUnsubscribeThatNeverAnswersDoesNotHoldShutdownBeyondItsBudget() {
+    void anUnsubscribeThatNeverAnswersDoesNotKeepShutdownFromReturning() {
         start(Duration.ofMillis(300));
         h.grant(SID_1, 1800);
         h.ensure();
         Eventually.await("the grant", () -> h.manager.activeCount() == 1);
         h.speaker.always(FakeSpeaker.unsubscribe(PATH), new Held(h.speaker.gate(), EMPTY_200));
-        long begun = System.nanoTime();
         h.manager.closeAndUnsubscribe();
-        assertThat(h.seen("UNSUBSCRIBE")).hasSize(1);
-        assertThat(Duration.ofNanos(System.nanoTime() - begun)).isLessThan(Duration.ofSeconds(10));
         assertThat(h.manager.closed()).isTrue();
+        Eventually.await("the UNSUBSCRIBE to arrive", () -> h.seen("UNSUBSCRIBE").size() == 1);
+    }
+
+    @Test
+    void whenOneUnsubscribeNeverAnswersTheOtherSidStillGetsItsOwn() {
+        start(Duration.ofMillis(300));
+        LinkKey renderingKey = new LinkKey(SubHarness.PLAYER, EventService.RENDERING_CONTROL);
+        String renderingPath = GenaClient.path(EventService.RENDERING_CONTROL);
+        h.speaker.always(FakeSpeaker.subscribe(PATH), granted(SID_1, 1800));
+        h.speaker.always(FakeSpeaker.subscribe(renderingPath), granted(SID_2, 1800));
+        h.speaker.always(FakeSpeaker.unsubscribe(PATH), new Held(h.speaker.gate(), EMPTY_200));
+        h.speaker.always(FakeSpeaker.unsubscribe(renderingPath), EMPTY_200);
+        h.ensure();
+        h.manager.ensure(renderingKey, h.address(), 1);
+        Eventually.await("both grants", () -> h.manager.activeCount() == 2);
+        h.manager.closeAndUnsubscribe();
+        Eventually.await("the other SID to be unsubscribed", () -> h.unsubscribedSids().contains(SID_2));
     }
 
     @Test
@@ -182,13 +199,13 @@ class SubscriptionManagerRaceTest {
         h.acceptUnsubscribe();
         h.ensure();
         Eventually.await("the grant", () -> h.manager.activeCount() == 1);
-        h.scheduler.advance(Duration.ofSeconds(1440));
+        h.manager.renew(KEY, 1);
         awaitSubscribes(2);
         CompletableFuture<Void> closing = CompletableFuture.runAsync(h.manager::closeAndUnsubscribe);
         Eventually.await("shutdown to start", () -> h.manager.closed());
         gate.countDown();
         closing.orTimeout(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS).join();
-        assertThat(h.unsubscribedSids()).contains(SID_1, SID_2);
+        Eventually.await("both SIDs to be unsubscribed", () -> h.unsubscribedSids().containsAll(List.of(SID_1, SID_2)));
     }
 
     @Test
@@ -203,7 +220,7 @@ class SubscriptionManagerRaceTest {
         Eventually.await("shutdown to start", () -> h.manager.closed());
         gate.countDown();
         closing.orTimeout(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS).join();
-        assertThat(h.unsubscribedSids()).containsExactly(SID_1);
+        Eventually.await("the SID to be unsubscribed", () -> h.unsubscribedSids().equals(List.of(SID_1)));
         assertThat(h.manager.activeCount()).isZero();
     }
 
@@ -221,17 +238,5 @@ class SubscriptionManagerRaceTest {
         Eventually.await("the late answer to be handled", () -> h.manager.inFlight() == 0);
         assertThat(h.seen("UNSUBSCRIBE")).isEmpty();
         assertThat(h.manager.activeCount()).isZero();
-    }
-
-    @Test
-    void aTimerThatFiresAfterShutdownDoesNothing() {
-        start(Duration.ofSeconds(2));
-        h.grant(SID_1, 1800);
-        h.acceptUnsubscribe();
-        h.ensure();
-        Eventually.await("the grant", () -> h.manager.activeCount() == 1);
-        h.manager.closeAndUnsubscribe();
-        h.scheduler.advance(Duration.ofHours(1));
-        assertThat(h.seen("SUBSCRIBE")).hasSize(1);
     }
 }

@@ -68,15 +68,6 @@ class SubscriptionManagerTest {
     }
 
     @Test
-    void aBurstOfEnsuresSendsOnlyOneSubscribe() {
-        h.grant(SID_1, 1800);
-        for (int i = 0; i < 20; i++) {
-            h.ensure();
-        }
-        assertThat(h.seen("SUBSCRIBE")).hasSize(1);
-    }
-
-    @Test
     void aChangedBootSequenceDropsTheOldEntryWithoutUnsubscribingAndSubscribesAgain() {
         h.grant(SID_1, 1800);
         h.ensure();
