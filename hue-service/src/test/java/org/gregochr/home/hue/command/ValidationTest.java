@@ -194,7 +194,8 @@ class ValidationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"{\"transitionMs\":-1}", "{\"positionMs\":-1,\"durationMs\":5}",
-        "{\"positionMs\":0,\"durationMs\":-5}", "{\"transitionMs\":1.5}", "{\"transitionMs\":\"5\"}",
+        "{\"positionMs\":0,\"durationMs\":-5}", "{\"transitionMs\":1.5}", "{\"transitionMs\":5.0}",
+        "{\"transitionMs\":\"5\"}",
         "{\"transitionMs\":2147483648}", "{\"transitionMs\":4294972296}",
         "{\"positionMs\":4294972296,\"durationMs\":4294972297}", "{\"positionMs\":0,\"durationMs\":4294972296}",
         "{\"positionMs\":true,\"durationMs\":5}", "[]"})

@@ -113,7 +113,8 @@ class SnapshotTypesTest {
         List<JsonNode> read = List.of(
             MAPPER.readTree("{\"color\":{\"xy\":{\"x\":0.1,\"y\":0.2},\"gamut\":\"C\"},\"extra\":1}"),
             MAPPER.readTree("{\"color\":{}}"),
-            MAPPER.readTree("{\"color\":{\"xy\":{\"x\":0.3}}}"));
+            MAPPER.readTree("{\"color\":{\"xy\":{\"x\":0.3}}}"),
+            MAPPER.readTree("{\"color\":{\"xy\":{\"y\":0.3}}}"));
         LightSnapshot kept = LightSnapshot.of(light("a", new OnState(true), new Dimming(50.0), null, null,
             new Gradient(read, "interpolated_palette"), null));
         assertThat(kept.gradientPoints()).containsExactly(new LightSnapshot.Xy(0.1, 0.2));
