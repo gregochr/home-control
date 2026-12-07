@@ -1,0 +1,165 @@
+package org.gregochr.home.hue.catalogue;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+import org.gregochr.home.hue.bridge.BridgeStatusListener;
+import org.gregochr.home.hue.bridge.CacheView;
+import org.gregochr.home.platform.core.ResourceId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Keeps the service's picture of the bridge: the current {@link Catalogue}, the online flag and the reported state
+ * of every resource. It is the {@link BridgeStatusListener} the bridge client reports to (STEP-3, "Status seam").
+ *
+ * <p>On each new view it rebuilds the catalogue, registers the resources it has not registered before, and only
+ * then publishes the new catalogue, so a controller can never resolve a key the queues do not know. A resource is
+ * never unregistered: one that disappears reports {@code gone: true}, and one that comes back reuses its
+ * registration. A key change is logged by key, and any difference at all emits {@code catalogue-changed} on
+ * {@code bridge/home}.
+ *
+ * <p>Callbacks come from several threads and are serialised here. Readers use the volatile fields and never wait
+ * for this lock, so {@link #ready()} is safe to call from inside the queues.
+ */
+public final class CatalogueService implements BridgeStatusListener {
+
+    /** The payload of the occurrence emitted when the catalogue changed. */
+    static final Map<String, String> CATALOGUE_CHANGED = Map.of("name", "catalogue-changed");
+
+    private static final Logger LOG = LoggerFactory.getLogger(CatalogueService.class);
+
+    private final Pins pins;
+    private final DeviceSink sink;
+    private final Set<ResourceId> registered = new HashSet<>();
+    private final Map<ResourceId, String> lastIds = new HashMap<>();
+    private final Set<String> warned = new HashSet<>();
+    private CacheView view = CacheView.empty();
+    private boolean tlsFailed;
+    private volatile Catalogue catalogue;
+    private volatile boolean online;
+
+    /**
+     * Creates the service. It does nothing until {@link #start()}.
+     *
+     * @param pins the owner's pins
+     * @param sink where registrations, reports and occurrences go
+     */
+    public CatalogueService(Pins pins, DeviceSink sink) {
+        this.pins = Objects.requireNonNull(pins, "pins");
+        this.sink = Objects.requireNonNull(sink, "sink");
+    }
+
+    /**
+     * Registers {@code bridge/home} and reports it offline, before any catalogue exists, so that {@code tlsFailed}
+     * and {@code online: false} show even when the bridge was never reachable.
+     */
+    public synchronized void start() {
+        sink.register(HueKinds.HOME);
+        registered.add(HueKinds.HOME);
+        publish();
+    }
+
+    @Override
+    public synchronized void online(boolean nowOnline) {
+        this.online = nowOnline;
+        publish();
+    }
+
+    @Override
+    public synchronized void tlsFailed(boolean failed) {
+        this.tlsFailed = failed;
+        publish();
+    }
+
+    @Override
+    public synchronized void cacheChanged(CacheView newView) {
+        Catalogue next = CatalogueBuilder.build(newView, pins);
+        Catalogue previous = catalogue;
+        next.groups().forEach(group -> {
+            if (!registered.contains(group.resource())) {
+                sink.register(group.resource());
+                registered.add(group.resource());
+            }
+            lastIds.put(group.resource(), group.id());
+        });
+        this.view = newView;
+        this.catalogue = next;
+        warnAboutUnresolved(next);
+        if (!next.equals(previous)) {
+            if (previous != null) {
+                CatalogueDiff.renames(previous, next).forEach(rename -> LOG.info(
+                    "key changed kind={} from={} to={}", rename.kind(), rename.from(), rename.to()));
+            }
+            sink.occurrence(HueKinds.HOME, CATALOGUE_CHANGED);
+        }
+        publish();
+    }
+
+    /**
+     * Returns the current catalogue.
+     *
+     * @return the catalogue, or empty before the first full read of the bridge
+     */
+    public Optional<Catalogue> catalogue() {
+        return Optional.ofNullable(catalogue);
+    }
+
+    /**
+     * Returns the catalogue as the API shows it. A read of the cache: it never causes bridge traffic.
+     *
+     * @return the body
+     * @throws org.gregochr.home.platform.core.problem.CommandRejectedException 503 {@code device-offline} if the
+     *     bridge has not been read yet
+     */
+    public CatalogueBody catalogueBody() {
+        return CatalogueBody.of(catalogue().orElseThrow(HueProblems::bridgeOffline));
+    }
+
+    /**
+     * Tells whether the bridge is online, as the bridge client last reported.
+     *
+     * @return true if it is
+     */
+    public boolean online() {
+        return online;
+    }
+
+    /**
+     * Tells whether commands can be taken: the bridge is online and a catalogue has been built. Reads only
+     * volatile fields.
+     *
+     * @return true if so
+     */
+    public boolean ready() {
+        return online && catalogue != null;
+    }
+
+    private void publish() {
+        Catalogue current = catalogue == null ? Catalogue.EMPTY : catalogue;
+        sink.report(HueKinds.HOME, StateProjector.home(current, view, online, tlsFailed));
+        Set<ResourceId> live = new HashSet<>();
+        for (Catalogue.Group group : current.groups()) {
+            live.add(group.resource());
+            sink.report(group.resource(), StateProjector.group(group, current, view, online));
+        }
+        for (ResourceId resource : registered) {
+            if (!HueKinds.HOME.equals(resource) && !live.contains(resource)) {
+                sink.report(resource, GoneState.of(lastIds.get(resource)));
+            }
+        }
+    }
+
+    /** Logs each resource without a usable key, and each pin that matched nothing, once. */
+    private void warnAboutUnresolved(Catalogue next) {
+        for (Catalogue.Unresolved entry : next.unresolved()) {
+            if (warned.add(entry.label() + " " + entry.reason())) {
+                LOG.warn("No usable key kind={} id={} reason={}", entry.kind(), entry.id(), entry.reason());
+            }
+        }
+    }
+}

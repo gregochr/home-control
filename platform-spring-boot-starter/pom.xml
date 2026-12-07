@@ -34,6 +34,13 @@
             <artifactId>spring-boot-starter-jackson</artifactId>
         </dependency>
 
+        <!-- Optional: a service that has springdoc on its classpath (its tests do) gets the starter's OpenAPI
+             metadata; the running service does not carry it. -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-api</artifactId>
+            <optional>true</optional>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc-test</artifactId>

@@ -13,10 +13,11 @@ RUN test -n "${MODULE}"
 COPY .mvn .mvn
 COPY mvnw ./
 COPY --parents pom.xml */pom.xml ./
-# dependency:go-offline fails on the reactor's own SNAPSHOT modules (not in any repository yet), so resolve
-# everything except org.gregochr.home itself.
-RUN ./mvnw --batch-mode --no-transfer-progress -pl "${MODULE}" -am \
-        dependency:resolve dependency:resolve-plugins -DexcludeGroupIds=org.gregochr.home
+# The poms alone cannot build the reactor's own modules, so dependency:resolve and go-offline fail on them (platform-core
+# is in no repository yet). Compiling the pom-only tree needs no sources, resolves every dependency (test scope
+# included) and the reactor's test-jar from the reactor, and resolve-plugins fetches the packaging plugins.
+RUN ./mvnw --batch-mode --no-transfer-progress -pl "${MODULE}" -am test-compile dependency:resolve-plugins \
+        -DskipTests -Djacoco.skip=true -Dcheckstyle.skip=true -Dspotbugs.skip=true
 
 # Layer 2: the source. Each module sets <finalName>app</finalName>.
 COPY . .

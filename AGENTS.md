@@ -113,3 +113,15 @@ Focus on:
   environment variable (the file's path may).
 - No container gets the Docker socket. A wedged process is halted by the in-process watchdog and restarted by
   `restart: unless-stopped`; there is no autoheal container.
+- hue-service (STEP-3, 3b): a catalogue entry's `lights` are light keys, and a light's `rooms` and `zones` are paths.
+  A pin that matches nothing is listed as unresolved (`pin-unmatched`) and in `bridge/home.unresolved`; it is never
+  silently dropped. The first catalogue emits `catalogue-changed` too, so a client after a restart learns it is available; later
+  changes emit one each.
+- A scene's `level` is the mean brightness of its actions (off counts as 0; actions with no brightness are skipped;
+  two decimals, half up; null when none has one). `activeScene` is the single non-inactive scene that has a key.
+- The all-off settling value on `bridge/home` is `lighting: {on: false}`; it settles when the bridge's home group
+  reports off. A command that finds its resource gone (404 from the bridge) asks the monitor for one reconcile.
+- The OpenAPI document is generated only in tests (springdoc is a test dependency) and committed as
+  `hue-service/openapi.json`; the running service serves none. The `openapi-diff` step compares it with the PR's
+  base branch and passes when the base has no file. The starter's ArchUnit rule lets only its OpenAPI customiser
+  depend on springdoc and swagger types.

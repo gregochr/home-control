@@ -1,0 +1,97 @@
+package org.gregochr.home.platform.web.openapi;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.Map;
+
+import io.swagger.v3.oas.models.Components;
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.PathItem;
+import io.swagger.v3.oas.models.Paths;
+import io.swagger.v3.oas.models.responses.ApiResponses;
+import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.web.ServiceDescriptor;
+import org.junit.jupiter.api.Test;
+
+/** What the platform adds to every service's OpenAPI document. */
+class PlatformOpenApiTest {
+
+    private static final ServiceDescriptor SERVICE = new ServiceDescriptor(ResourceKey.of("demo"));
+
+    private static OpenAPI document(Paths paths) {
+        OpenAPI openApi = new OpenAPI();
+        openApi.setComponents(new Components());
+        openApi.setPaths(paths);
+        return openApi;
+    }
+
+    private static Paths paths() {
+        Paths paths = new Paths();
+        paths.addPathItem("/v1/state", new PathItem().get(new Operation()));
+        paths.addPathItem("/v1/rooms/{key}/on", new PathItem().post(new Operation()));
+        paths.addPathItem("/v1/rooms/{key}/light", new PathItem().put(new Operation().summary("Mine")
+            .responses(new ApiResponses())));
+        return paths;
+    }
+
+    @Test
+    void theTitleNamesTheServiceAndTheProblemAndAcceptedSchemasAreDefined() {
+        OpenAPI openApi = document(paths());
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
+        assertThat(openApi.getInfo().getTitle()).isEqualTo("demo service API");
+        assertThat(openApi.getInfo().getVersion()).isEqualTo("v1");
+        assertThat(openApi.getComponents().getSchemas()).containsKeys("Problem", "Accepted", "JsonNode");
+    }
+
+    @Test
+    void everyOperationGetsTheProblemResponseAndEveryCommandA202And200() {
+        OpenAPI openApi = document(paths());
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
+        Paths paths = openApi.getPaths();
+        assertThat(paths.get("/v1/state").getGet().getResponses()).containsOnlyKeys("default");
+        assertThat(paths.get("/v1/rooms/{key}/on").getPost().getResponses()).containsOnlyKeys("202", "200",
+            "default");
+        assertThat(paths.get("/v1/rooms/{key}/light").getPut().getResponses()).containsOnlyKeys("202", "200",
+            "default");
+        assertThat(paths.get("/v1/state").getGet().getResponses().get("default").getContent())
+            .containsKey("application/problem+json");
+    }
+
+    @Test
+    void thePlatformsEndpointsGetASummaryAndAServiceSummaryAndAnExistingOneAreKept() {
+        OpenAPI openApi = document(paths());
+        ApiSummaries own = new ApiSummaries(Map.of("POST /v1/rooms/{key}/on", "Turn a room on",
+            "PUT /v1/rooms/{key}/light", "Ignored: the operation has one"));
+        new PlatformOpenApi(SERVICE, own).customise(openApi);
+        Paths paths = openApi.getPaths();
+        assertThat(paths.get("/v1/state").getGet().getSummary()).isEqualTo("The state of every resource");
+        assertThat(paths.get("/v1/rooms/{key}/on").getPost().getSummary()).isEqualTo("Turn a room on");
+        assertThat(paths.get("/v1/rooms/{key}/light").getPut().getSummary()).isEqualTo("Mine");
+    }
+
+    @Test
+    void anOperationWithNoSummaryAnywhereHasNone() {
+        OpenAPI openApi = document(paths());
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
+        assertThat(openApi.getPaths().get("/v1/rooms/{key}/on").getPost().getSummary()).isNull();
+    }
+
+    @Test
+    void aDocumentWithNoPathsIsStillDescribed() {
+        OpenAPI openApi = document(null);
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
+        assertThat(openApi.getInfo().getTitle()).isEqualTo("demo service API");
+    }
+
+    @Test
+    void summariesAreLookedUpByMethodAndPathAndCopied() {
+        Map<String, String> source = new java.util.HashMap<>(Map.of("GET /a", "A"));
+        ApiSummaries summaries = new ApiSummaries(source);
+        source.put("GET /b", "B");
+        assertThat(summaries.of("GET", "/a")).contains("A");
+        assertThat(summaries.of("POST", "/a")).isEmpty();
+        assertThat(summaries.of("GET", "/b")).isEmpty();
+        assertThat(ApiSummaries.NONE.byOperation()).isEmpty();
+    }
+}

@@ -1,0 +1,129 @@
+package org.gregochr.home.hue.api;
+
+import jakarta.servlet.http.HttpServletRequest;
+
+import org.gregochr.home.hue.command.HueCommands;
+import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.web.endpoint.CommandResponses;
+import org.gregochr.home.platform.web.filter.ClientIdFilter;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+import tools.jackson.databind.JsonNode;
+
+/**
+ * The command endpoints (PLAN 6.1). Each one passes its request to {@link HueCommands}, which checks that the bridge
+ * is up, resolves the key, checks the body and enqueues; then it answers 202, or the final outcome under
+ * {@code Prefer: wait}. A body is optional wherever every field is.
+ */
+@RestController
+public class HueCommandController {
+
+    private final HueCommands commands;
+    private final CommandResponses responses;
+
+    /**
+     * Creates the controller.
+     *
+     * @param commands the command dispatcher
+     * @param responses builds the answers
+     */
+    public HueCommandController(HueCommands commands, CommandResponses responses) {
+        this.commands = commands;
+        this.responses = responses;
+    }
+
+    /**
+     * Turns a room or zone on.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param body the optional body, {@code {transitionMs}}
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/{kind:rooms|zones}/{key}/on")
+    public Object on(@PathVariable String kind, @PathVariable String key,
+            @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return answer(request, commands.on(kind, key, body, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Turns a room or zone off.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param body the optional body, {@code {transitionMs}}
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/{kind:rooms|zones}/{key}/off")
+    public Object off(@PathVariable String kind, @PathVariable String key,
+            @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return answer(request, commands.off(kind, key, body, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Toggles a room or zone.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param body the optional body, {@code {transitionMs}}
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/{kind:rooms|zones}/{key}/toggle")
+    public Object toggle(@PathVariable String kind, @PathVariable String key,
+            @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return answer(request, commands.toggle(kind, key, body, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Sets any of {@code on}, {@code brightness} and {@code mirek}, with an optional {@code transitionMs}, in one
+     * bridge call.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param body the body
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PutMapping("/v1/{kind:rooms|zones}/{key}/light")
+    public Object light(@PathVariable String kind, @PathVariable String key,
+            @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return answer(request, commands.light(kind, key, body, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Recalls a scene, on the queue of its group.
+     *
+     * @param scene the scene's key
+     * @param body the optional body, {@code {transitionMs, brightness, mode}}
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/scenes/{scene}/recall")
+    public Object recall(@PathVariable String scene, @RequestBody(required = false) JsonNode body,
+            HttpServletRequest request) {
+        return answer(request, commands.recall(scene, body, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Turns everything off.
+     *
+     * @param body the optional body, {@code {transitionMs}}
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/bridge/home/all-off")
+    public Object allOff(@RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return answer(request, commands.allOff(body, ClientIdFilter.clientId(request)));
+    }
+
+    private Object answer(HttpServletRequest request, CommandId id) {
+        return responses.respond(request, id);
+    }
+}

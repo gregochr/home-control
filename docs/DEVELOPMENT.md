@@ -39,7 +39,8 @@ Gate on Maven's exit code, never on grepping its output. Reports land in each mo
 One job cannot hold the whole PIT run, so CI runs it as parallel shards (`PIT — <shard>`), each with the same
 `pit` profile (mutators, 85% threshold, exclusions, threads) and its own threshold check. A final job named exactly
 `Mutation testing (PIT)` (the required check) fails unless every shard succeeded, or the change was docs-only.
-Today there is one shard per module: `platform-core`, `platform-spring-boot-starter` and `hue-service`. Each runs
+Today there is one shard per module, except `hue-service`, which is split in two: `platform-core`,
+`platform-spring-boot-starter`, `hue-service-bridge` and `hue-service-rest`. Each runs
 `./mvnw -B -ntp install -DskipTests -pl <module> -am` (upstream modules built, no PIT), then
 `./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage -pl <module>`.
 
@@ -47,16 +48,15 @@ Today there is one shard per module: `platform-core`, `platform-spring-boot-star
 mutate everything and exclude nothing extra, so a plain `./mvnw -Ppit ...` is unchanged. A new module needs a new
 matrix entry in `ci.yml`.
 
-**The hue-service split comes with step 3b**, when packages other than `bridge` exist (`bridge` alone is about 21
-minutes, the rest about 34). Replace the one `hue-service` matrix entry with two, same `module: hue-service`:
+**The hue-service split is live** (since step 3b, when packages other than `bridge` appeared; `bridge` alone is about
+21 minutes, the rest about 34). The two matrix entries share `module: hue-service`:
 
 | Shard | `extra` (appended to the PIT command above) |
 |---|---|
-| hue-service bridge | `-Dpit.targetClasses=org.gregochr.home.hue.bridge.*` |
-| hue-service rest | `-Dpit.excludedClasses.extra=org.gregochr.home.hue.bridge.*` |
+| hue-service-bridge | `-Dpit.targetClasses=org.gregochr.home.hue.bridge.*` |
+| hue-service-rest | `-Dpit.excludedClasses.extra=org.gregochr.home.hue.bridge.*` |
 
-Excluding `bridge` (rather than listing the other packages) means a later package lands in "rest" by itself. Do not
-split before 3b: with no class outside `bridge`, "rest" selects nothing and PIT fails with "No mutations found".
+Excluding `bridge` (rather than listing the other packages) means a later package lands in "rest" by itself.
 
 ## How a change is made
 

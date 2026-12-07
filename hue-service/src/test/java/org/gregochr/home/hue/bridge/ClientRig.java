@@ -68,6 +68,11 @@ final class ClientRig implements AutoCloseable {
             Duration.ofSeconds(2), 4L * 1024 * 1024);
     }
 
+    static BridgeTimings patientTimings(Duration request) {
+        return new BridgeTimings(TestPatience.NETWORK, request, Duration.ofSeconds(5), Duration.ofMillis(250),
+            Duration.ofSeconds(2), 4L * 1024 * 1024);
+    }
+
     BridgeLimiter freeLimiter() {
         return new BridgeLimiter(clock, waiter, Duration.ZERO, Duration.ZERO);
     }

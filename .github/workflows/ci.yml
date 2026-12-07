@@ -151,7 +151,7 @@ jobs:
   # shard uses the `pit` profile (same STRONGER mutators, threshold, exclusions and threads) and checks the
   # mutationThreshold on its own, which is at least as strict as one check over everything. One shard per module
   # covers exactly what one run over the reactor covers. Upstream modules are only built (`install -DskipTests`,
-  # no PIT). hue-service is one shard for now; step 3b splits it into `bridge` and rest with the root-pom
+  # no PIT). hue-service is two shards, `bridge` and rest, split with the root-pom
   # properties `pit.targetClasses` and `pit.excludedClasses.extra` (docs/DEVELOPMENT.md, "PIT shards"). A docs-only
   # change skips the work, like the build job.
   mutation-shard:
@@ -169,9 +169,12 @@ jobs:
           - shard: platform-spring-boot-starter
             module: platform-spring-boot-starter
             extra: ''
-          - shard: hue-service
+          - shard: hue-service-bridge
             module: hue-service
-            extra: ''
+            extra: '-Dpit.targetClasses=org.gregochr.home.hue.bridge.*'
+          - shard: hue-service-rest
+            module: hue-service
+            extra: '-Dpit.excludedClasses.extra=org.gregochr.home.hue.bridge.*'
     env:
       DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
       MODULE: ${{ matrix.module }}
@@ -270,6 +273,38 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.12.0 \
             -x -o check-unassigned-uppercase scripts/*.sh scripts/test/*.sh
+
+      # Each service's committed openapi.json against the one on the PR's base branch (so stacked PRs compare with
+      # their own base); a breaking /v1 change fails. A base with no such file has nothing to compare. The tool is
+      # pinned by version and digest.
+      - name: openapi-diff
+        if: env.DOCS_ONLY != 'true' && github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          mkdir -p "$RUNNER_TEMP/openapi"
+          # A published contract is not deleted: a spec on the base must still exist here.
+          while IFS= read -r spec; do
+            if [ ! -f "$spec" ]; then
+              echo "::error::$spec exists on $BASE_REF but this change deletes it."
+              exit 1
+            fi
+          done < <(git ls-tree -r --name-only FETCH_HEAD -- '*/openapi.json')
+          diff_image=openapitools/openapi-diff:2.1.7
+          diff_digest=sha256:82291446e5554742d9c0725d7b315d18e93958c5526f9a663e8885227bdd6cb6
+          for spec in */openapi.json; do
+            module="$(dirname "$spec")"
+            if git cat-file -e "FETCH_HEAD:$spec" 2>/dev/null; then
+              git show "FETCH_HEAD:$spec" > "$RUNNER_TEMP/openapi/$module.json"
+              docker run --rm -v "$RUNNER_TEMP/openapi:/base:ro" -v "$PWD/$module:/head:ro" \
+                "$diff_image@$diff_digest" \
+                "/base/$module.json" /head/openapi.json --fail-on-incompatible
+            else
+              echo "$BASE_REF has no $spec: nothing to compare, so this passes."
+            fi
+          done
 
       - name: Shell script tests
         if: env.DOCS_ONLY != 'true'
