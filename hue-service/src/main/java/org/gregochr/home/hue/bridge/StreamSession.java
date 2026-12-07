@@ -1,0 +1,187 @@
+package org.gregochr.home.hue.bridge;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+
+import org.gregochr.home.hue.bridge.BridgeResult.Ok;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * One connection of the event stream, from open to close (PLAN 6.3): open the stream and buffer its events, read
+ * everything through the limiter, check the bridge's identity and replace the cache with the read and the buffered
+ * events, and only then report caught up; after that apply live events as they arrive. {@link #run()} returns
+ * when the connection is over, and says why.
+ */
+final class StreamSession {
+
+    /** Why a connection ended. */
+    enum End {
+
+        /** It failed or dropped: reconnect after the backoff. */
+        RETRY,
+
+        /** A hard failure forced a reconnect: reconnect at once. */
+        RECONNECT_NOW,
+
+        /** The loop was stopped. */
+        STOPPED
+    }
+
+    private static final Logger LOG = LoggerFactory.getLogger(StreamSession.class);
+
+    private final BridgeClient client;
+    private final BridgeCache cache;
+    private final BridgeHealth health;
+    private final StreamControl control;
+    private final Clock clock;
+    private final Duration progressSlice;
+    private final EventBuffer buffer;
+    private final EventStreamSubscriber subscriber;
+    private volatile Instant caughtUpAt;
+
+    StreamSession(BridgeClient client, BridgeCache cache, BridgeHealth health, StreamControl control,
+            MonitorEnvironment environment, StreamSettings settings) {
+        this.client = client;
+        this.cache = cache;
+        this.health = health;
+        this.control = control;
+        this.clock = environment.clock();
+        this.progressSlice = settings.progressSlice();
+        this.buffer = new EventBuffer(settings.bufferSize(), environment.waiter(), environment.clock());
+        this.subscriber = new EventStreamSubscriber(buffer, client.maxEventBytes());
+    }
+
+    /** When this connection caught up, or null if it never did. */
+    Instant caughtUpAt() {
+        return caughtUpAt;
+    }
+
+    /** Waits, in real time, for {@code count} events to be buffered. For tests. */
+    boolean awaitBuffered(int count, Duration patience) throws InterruptedException {
+        return buffer.awaitSize(count, patience);
+    }
+
+    /** Waits, in real time, for the stream to end. For tests. */
+    boolean awaitEnded(Duration patience) throws InterruptedException {
+        return buffer.awaitEnded(patience);
+    }
+
+    End run() throws InterruptedException {
+        control.takeForced();
+        control.touch();
+        control.attach(() -> {
+            subscriber.cancel();
+            buffer.wake();
+        });
+        try {
+            return connect();
+        } finally {
+            control.detach();
+            subscriber.cancel();
+        }
+    }
+
+    private End connect() throws InterruptedException {
+        BridgeResult<JsonNode> opened = client.streamOpener().open(subscriber);
+        health.record(opened);
+        if (!(opened instanceof Ok<JsonNode>)) {
+            return End.RETRY;
+        }
+        End interrupted = interrupted();
+        if (interrupted != null) {
+            return interrupted;
+        }
+        End resynced = resync();
+        return resynced == null ? follow() : resynced;
+    }
+
+    /** Reads everything and catches up. Returns why the connection must end, or null once it has caught up. */
+    private End resync() throws InterruptedException {
+        BridgeResult<JsonNode> read = client.getAll(client.backgroundDeadline());
+        End interrupted = interrupted();
+        if (interrupted != null) {
+            return interrupted;
+        }
+        if (!(read instanceof Ok<JsonNode> ok)) {
+            health.record(read);
+            return End.RETRY;
+        }
+        EventBuffer.Drained drained = buffer.drain();
+        if (drained.overflowed() || drained.ended()) {
+            return lost(drained);
+        }
+        if (cache.replace(ok.body(), drained.events()) == CacheUpdate.IDENTITY_MISMATCH) {
+            LOG.warn("The bridge that answered is not the configured bridge; the cache was kept");
+            health.identityMismatch();
+            return End.RETRY;
+        }
+        caughtUpAt = clock.instant();
+        control.disarmStale();
+        health.cacheChanged(cache::current);
+        health.caughtUp();
+        LOG.info("The Hue event stream has caught up");
+        return null;
+    }
+
+    private End follow() throws InterruptedException {
+        while (true) {
+            End interrupted = interrupted();
+            if (interrupted != null) {
+                return interrupted;
+            }
+            control.touch();
+            buffer.awaitChange(clock.instant().plus(progressSlice));
+            EventBuffer.Drained drained = buffer.drain();
+            if (!drained.events().isEmpty()) {
+                applyBatch(drained.events());
+            }
+            if (drained.overflowed() || drained.ended()) {
+                return lost(drained);
+            }
+        }
+    }
+
+    private void applyBatch(List<CacheEvent> events) {
+        long before = cache.version();
+        cache.apply(events);
+        if (cache.version() != before) {
+            health.cacheChanged(cache::current);
+        }
+    }
+
+    /**
+     * The stream is gone. If the loop itself closed it (a stop or a forced reconnect) that is the reason, and the
+     * close is not a failure of the bridge; otherwise the buffer says what happened.
+     */
+    private End lost(EventBuffer.Drained drained) {
+        End interrupted = interrupted();
+        if (interrupted != null) {
+            return interrupted;
+        }
+        if (drained.overflowed()) {
+            LOG.warn("The event buffer overflowed; starting over");
+        } else {
+            recordEnd(drained);
+        }
+        return End.RETRY;
+    }
+
+    private void recordEnd(EventBuffer.Drained drained) {
+        if (drained.cause() == null) {
+            LOG.info("The Hue event stream was closed by the bridge");
+        } else {
+            health.record(FailureMapper.map(drained.cause(), true));
+        }
+    }
+
+    private End interrupted() {
+        if (control.stopped()) {
+            return End.STOPPED;
+        }
+        return control.takeForced() ? End.RECONNECT_NOW : null;
+    }
+}

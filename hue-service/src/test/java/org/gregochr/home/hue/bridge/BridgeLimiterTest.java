@@ -53,7 +53,7 @@ class BridgeLimiterTest {
     }
 
     private static boolean done(Future<Boolean> future) throws Exception {
-        return future.get(20, TimeUnit.SECONDS);
+        return future.get(TestPatience.SECONDS, TimeUnit.SECONDS);
     }
 
     @Test
@@ -240,7 +240,7 @@ class BridgeLimiterTest {
         caller.interrupt();
 
         try {
-            interruptedCaller.get(20, TimeUnit.SECONDS);
+            interruptedCaller.get(TestPatience.SECONDS, TimeUnit.SECONDS);
             throw new AssertionError("The interrupted caller was granted");
         } catch (ExecutionException e) {
             assertThat(e.getCause()).isInstanceOf(InterruptedException.class);

@@ -36,7 +36,7 @@ final class BlockingWaiter implements Waiter {
      * @param count how many waits to wait for
      */
     void awaitWaits(int count) throws InterruptedException {
-        long nanos = TimeUnit.SECONDS.toNanos(20);
+        long nanos = TimeUnit.SECONDS.toNanos(TestPatience.SECONDS);
         monitor.lock();
         try {
             while (waits < count) {

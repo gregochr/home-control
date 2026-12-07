@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
@@ -28,7 +29,7 @@ import java.util.function.BooleanSupplier;
 final class ParkingWaiter implements Waiter {
 
     private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
+    private static final Duration PATIENCE = TestPatience.NETWORK;
 
     private final Clock clock;
     private final ReentrantLock monitor = new ReentrantLock();
@@ -36,6 +37,7 @@ final class ParkingWaiter implements Waiter {
     private final List<Instant> untils = new ArrayList<>();
     private final Map<Thread, Instant> lastUntil = new HashMap<>();
     private final Set<Thread> waiters = new HashSet<>();
+    private final AtomicReference<RuntimeException> failNext = new AtomicReference<>();
 
     ParkingWaiter(Clock clock) {
         this.clock = clock;
@@ -43,9 +45,18 @@ final class ParkingWaiter implements Waiter {
 
     @Override
     public boolean awaitUntil(Condition condition, Instant until) throws InterruptedException {
+        RuntimeException failure = failNext.getAndSet(null);
+        if (failure != null) {
+            throw failure;
+        }
         record(until);
         boolean signalled = condition.await(POLL_NANOS, TimeUnit.NANOSECONDS);
         return signalled || clock.instant().isBefore(until);
+    }
+
+    /** Makes the next wait, on whichever thread, throw the given exception instead of waiting. */
+    void failNextWait(RuntimeException failure) {
+        failNext.set(failure);
     }
 
     private void record(Instant until) {
@@ -85,6 +96,11 @@ final class ParkingWaiter implements Waiter {
     /** Blocks until at least {@code count} distinct waits have begun in all. */
     void awaitEntries(int count) throws InterruptedException {
         await(() -> untils.size() >= count, "waits to begin: " + count);
+    }
+
+    /** Blocks until some caller has begun to wait until exactly {@code moment}. */
+    void awaitUntilRecorded(Instant moment) throws InterruptedException {
+        await(() -> untils.contains(moment), "a wait until " + moment);
     }
 
     /** Blocks until exactly {@code count} callers are parked: have waited and have not yet finished. */
