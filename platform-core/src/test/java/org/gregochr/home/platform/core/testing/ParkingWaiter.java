@@ -1,4 +1,4 @@
-package org.gregochr.home.hue.bridge;
+package org.gregochr.home.platform.core.testing;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -15,6 +15,8 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 
+import org.gregochr.home.platform.core.time.Waiter;
+
 /**
  * A {@link Waiter} for tests that run on a manual clock. It parks the caller, records what the caller wanted to
  * wait for, and lets the caller go round again every millisecond of real time, so it notices both a signal and a
@@ -26,7 +28,7 @@ import java.util.function.BooleanSupplier;
  *
  * <p>Because it polls, it cannot show a missing {@code signalAll}; {@link BlockingWaiter} does that.
  */
-final class ParkingWaiter implements Waiter {
+public final class ParkingWaiter implements Waiter {
 
     private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
     private static final Duration PATIENCE = TestPatience.NETWORK;
@@ -39,7 +41,7 @@ final class ParkingWaiter implements Waiter {
     private final Set<Thread> waiters = new HashSet<>();
     private final AtomicReference<RuntimeException> failNext = new AtomicReference<>();
 
-    ParkingWaiter(Clock clock) {
+    public ParkingWaiter(Clock clock) {
         this.clock = clock;
     }
 
@@ -55,7 +57,7 @@ final class ParkingWaiter implements Waiter {
     }
 
     /** Makes the next wait, on whichever thread, throw the given exception instead of waiting. */
-    void failNextWait(RuntimeException failure) {
+    public void failNextWait(RuntimeException failure) {
         failNext.set(failure);
     }
 
@@ -74,7 +76,7 @@ final class ParkingWaiter implements Waiter {
     }
 
     /** How many distinct waits have begun. */
-    int entries() {
+    public int entries() {
         monitor.lock();
         try {
             return untils.size();
@@ -84,7 +86,7 @@ final class ParkingWaiter implements Waiter {
     }
 
     /** What each wait asked to wait until, in the order the waits began. */
-    List<Instant> untils() {
+    public List<Instant> untils() {
         monitor.lock();
         try {
             return List.copyOf(untils);
@@ -94,17 +96,17 @@ final class ParkingWaiter implements Waiter {
     }
 
     /** Blocks until at least {@code count} distinct waits have begun in all. */
-    void awaitEntries(int count) throws InterruptedException {
+    public void awaitEntries(int count) throws InterruptedException {
         await(() -> untils.size() >= count, "waits to begin: " + count);
     }
 
     /** Blocks until some caller has begun to wait until exactly {@code moment}. */
-    void awaitUntilRecorded(Instant moment) throws InterruptedException {
+    public void awaitUntilRecorded(Instant moment) throws InterruptedException {
         await(() -> untils.contains(moment), "a wait until " + moment);
     }
 
     /** Blocks until exactly {@code count} callers are parked: have waited and have not yet finished. */
-    void awaitParked(int count) throws InterruptedException {
+    public void awaitParked(int count) throws InterruptedException {
         await(() -> waiters.stream().filter(Thread::isAlive).count() == count, "parked callers: " + count);
     }
 

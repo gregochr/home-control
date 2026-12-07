@@ -1,4 +1,4 @@
-package org.gregochr.home.hue.catalogue;
+package org.gregochr.home.platform.core.naming;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

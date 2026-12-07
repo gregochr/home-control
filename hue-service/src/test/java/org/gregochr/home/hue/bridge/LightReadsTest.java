@@ -11,10 +11,10 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.hue.bridge.BridgeResult.Ok;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import tools.jackson.databind.JsonNode;
 
 /** Reading the lights out of a {@code GET light} answer, and the light call whose body is built when it is sent. */

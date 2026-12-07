@@ -11,6 +11,7 @@ import java.util.random.RandomGenerator;
 import org.gregochr.home.hue.bridge.BridgeResult.RateLimited;
 import org.gregochr.home.hue.bridge.BridgeResult.Stage;
 import org.gregochr.home.hue.bridge.BridgeResult.TimedOut;
+import org.gregochr.home.platform.core.time.Waiter;
 import tools.jackson.databind.JsonNode;
 
 /**

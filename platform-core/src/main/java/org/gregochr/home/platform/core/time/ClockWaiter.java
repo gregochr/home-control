@@ -1,4 +1,4 @@
-package org.gregochr.home.hue.bridge;
+package org.gregochr.home.platform.core.time;
 
 import java.time.Clock;
 import java.time.Duration;

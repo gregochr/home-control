@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.gregochr.home.hue.bridge.BridgeResult.Ok;
 import org.gregochr.home.hue.bridge.BridgeResult.Reason;
 import org.gregochr.home.hue.bridge.BridgeResult.Unreachable;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 

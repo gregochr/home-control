@@ -1,16 +1,18 @@
-package org.gregochr.home.hue.bridge;
+package org.gregochr.home.platform.core.testing;
 
 import java.time.Instant;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
+import org.gregochr.home.platform.core.time.Waiter;
+
 /**
  * A {@link Waiter} that blocks until the condition is signalled, however long that takes. It never polls and it
  * ignores the moment it was given, so a caller that is not signalled stays parked: it shows up a missing
  * {@code signalAll}, which a polling waiter hides. A test must therefore wake callers by signal or interrupt.
  */
-final class BlockingWaiter implements Waiter {
+public final class BlockingWaiter implements Waiter {
 
     private final ReentrantLock monitor = new ReentrantLock();
     private final Condition arrived = monitor.newCondition();
@@ -35,7 +37,7 @@ final class BlockingWaiter implements Waiter {
      *
      * @param count how many waits to wait for
      */
-    void awaitWaits(int count) throws InterruptedException {
+    public void awaitWaits(int count) throws InterruptedException {
         long nanos = TimeUnit.SECONDS.toNanos(TestPatience.SECONDS);
         monitor.lock();
         try {

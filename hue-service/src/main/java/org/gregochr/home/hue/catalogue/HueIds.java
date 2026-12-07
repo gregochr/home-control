@@ -1,22 +1,14 @@
 package org.gregochr.home.hue.catalogue;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
-import java.util.regex.Pattern;
+import org.gregochr.home.platform.core.naming.DeviceIds;
 
 /**
- * The opaque {@code id} a resource shows in state and in the catalogue: the first 16 hex characters of SHA-256 over
- * {@code "hue:"} and the Hue resource id. The raw Hue UUID is never shown (PLAN 3.5), and a pin names this id.
+ * The opaque {@code id} a resource shows in state and in the catalogue: {@link DeviceIds} over {@code "hue:"} and the
+ * Hue resource id. The raw Hue UUID is never shown (PLAN 3.5), and a pin names this id.
  */
 public final class HueIds {
 
-    /** The number of hex characters in an id. */
-    public static final int LENGTH = 16;
-
     private static final String PREFIX = "hue:";
-    private static final Pattern FORMAT = Pattern.compile("[0-9a-f]{" + LENGTH + "}");
 
     private HueIds() {
     }
@@ -28,17 +20,7 @@ public final class HueIds {
      * @return 16 lower-case hex characters
      */
     public static String of(String hueId) {
-        return hash("SHA-256", hueId);
-    }
-
-    static String hash(String algorithm, String hueId) {
-        try {
-            byte[] input = (PREFIX + hueId).getBytes(StandardCharsets.UTF_8);
-            byte[] digest = MessageDigest.getInstance(algorithm).digest(input);
-            return HexFormat.of().formatHex(digest, 0, LENGTH / 2);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(algorithm + " is not available", e);
-        }
+        return DeviceIds.of(PREFIX, hueId);
     }
 
     /**
@@ -48,6 +30,6 @@ public final class HueIds {
      * @return true if it is
      */
     public static boolean isValid(String text) {
-        return text != null && FORMAT.matcher(text).matches();
+        return DeviceIds.isValid(text);
     }
 }

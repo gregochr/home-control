@@ -1,4 +1,4 @@
-package org.gregochr.home.hue.bridge;
+package org.gregochr.home.platform.core.http;
 
 import java.io.ByteArrayOutputStream;
 import java.net.http.HttpResponse;

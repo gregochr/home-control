@@ -9,6 +9,8 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
 
+import org.gregochr.home.platform.core.testing.TestPatience;
+
 /**
  * A {@link BridgeStatusListener} that records what it is told, in order, as {@code online:true}, {@code tls:false}
  * and {@code cache}, and lets a test wait, in real time, for what it expects.

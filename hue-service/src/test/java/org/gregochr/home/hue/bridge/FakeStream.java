@@ -9,6 +9,8 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.gregochr.home.platform.core.testing.TestPatience;
+
 /**
  * One open event stream on the {@link FakeBridge}: the reply that starts it, and the handle a test uses to push
  * bytes down it, drop it, and learn that it connected and that the client closed it. Use one per connection the
