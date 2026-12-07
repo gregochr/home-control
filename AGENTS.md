@@ -107,8 +107,8 @@ Focus on:
   call doesn't stop the rest.
 - A ramp's points are internal: they never appear in the outcome buffer, the event ring or `GET /v1/commands`.
   Progress is a `ramp{…}` object in the resource's state (PLAN step 9).
-- Curved ramps belong in the services, after v1 (PLAN step 9). Until then clients may step ramps themselves; don't
-  add a ramp to a client of ours as a "fix".
+- Curved ramps belong in the services (PLAN step 9, part of v1 since 2026-12-07). Until step 9 lands, clients may
+  step ramps themselves; don't add a ramp to a client of ours as a "fix".
 - `GET /v1/commands` is a debugging and admin view of the outcome buffer, never a source of state.
 - hue-service (STEP-3): a key is pinned to a resource's **hashed** `id` (from `GET /v1/catalogue`), never a raw Hue
   UUID. A resource that leaves the bridge is **never unregistered** (the platform can't): it reports `gone: true`
