@@ -539,8 +539,11 @@ included (as hue's `BridgeHealth`):
     player's address or `BootSeq` changing in the topology (the entry is dropped locally and re-created: the old SID
     died with the reboot, or lives at an address that may now be another device); the anchor moving.
   - A player that leaves the topology has its entries dropped locally, with no UNSUBSCRIBE.
-  - **Shutdown**: every `Active` SID is unsubscribed in parallel, best effort, within **2 s in total** (PLAN §3.3
-    step 5).
+  - **Shutdown** (PLAN §3.3 step 5): under the lock the manager is marked closed and every entry's generation is
+    bumped, so no `ensure`, renewal or re-subscribe starts and a late result from a SUBSCRIBE or renewal already in
+    flight can't reactivate an entry. Every SID held by an `Active` **or `Renewing`** entry is then unsubscribed in
+    parallel, best effort, within **2 s in total**. A SUBSCRIBE or renewal that answers inside that 2 s with a SID
+    is a stale-generation result, so that SID is unsubscribed too; one that answers later is left to expire.
 - **The SUBSCRIBE/initial-NOTIFY race.** The speaker sends its first NOTIFY (SEQ 0, the full state) at once, on
   another connection, so it can arrive **before** the SUBSCRIBE response is parsed (spike C4: within 0.5 s). With
   SID-only matching that NOTIFY would get 412 and the speaker would drop the brand-new subscription. The token
@@ -657,7 +660,9 @@ On `ManualClock`/`ManualScheduler` with fakes, except where a socket is the poin
 - **Subscriptions**: every row of the state table; renewal at 80% of the returned timeout; a different SID on
   renewal; **a burst of 20 topology events causes no duplicate SUBSCRIBE**; a stale generation's result is
   discarded and unsubscribed; address and `BootSeq` changes re-subscribe; the anchor moves; shutdown unsubscribes
-  everything within 2 s (a fake that never answers one UNSUBSCRIBE doesn't hold the rest).
+  everything within 2 s (a fake that never answers one UNSUBSCRIBE doesn't hold the rest); shutdown during a held
+  renewal unsubscribes that SID, and the renewal's late 200 doesn't reactivate the entry; shutdown during a held
+  SUBSCRIBE unsubscribes the SID it returns inside the 2 s, and no `ensure` starts after close.
 - **The race**: SUBSCRIBE response held; NOTIFY SEQ 0 sent; response released with the same SID → the event is
   applied; with a different SID → discarded and a full read; SUBSCRIBE failing → discarded.
 - **`NotifyChecks`**: every check and status in order, on synthetic addresses.
