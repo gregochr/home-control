@@ -1486,7 +1486,7 @@ Added by the review (the three above stand):
   gap.
 - **PLAN §8:** the Sonos PIT shards.
 - **PLAN §10 step 4:** split into 4.0 to 4f; the hardware checks gathered, with the two AirPlay checks.
-- **PLAN §10 step 8:** the artwork proxy, planned after v1.
+- **PLAN §10 step 8:** the artwork proxy, part of v1 since 2026-12-07.
 - **`config.example.yaml`:** the `home` and `sonos` sections.
 - **AGENTS.md:** the rule-1 wording for lock waits, and new deliberate decisions: the Sonos ones of plan v1, then
   group volume superseding members' queued volume, `settlesOnApply`, the Sonos toggle's fresh read (the "about 1 s"

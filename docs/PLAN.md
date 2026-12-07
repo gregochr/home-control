@@ -1182,19 +1182,26 @@ fixed stop scene.
    `Origin`, and its `Host` passes the Host check (3.5).
 6. `companion/` layout and variables for the Mini, `docs/API.md` (including the statements of 3.7). The public repo
    gets only a **placeholder Companion export template**; the real export stays in the private backup (9).
-7. Alerting timer and heartbeat, backups; real-device smoke tests on `dockermacmini` (needs you).
+7. Alerting timer and heartbeat, backups; real-device smoke tests on `dockermacmini` (needs you). Built after 8 and
+   9, so the smoke tests cover them too.
    7a. **Nit sweep**, the last step before v1 is tagged: every open item in `docs/NITS.md` is fixed, or closed with
    a written reason (owner, 2026-12-07). Nits never block a merge before then; must-fix and should-fix findings
    always do.
 
-**After v1** (out of v1 scope, planned now so v1 doesn't block them):
+**Also in v1** (owner, 2026-12-07: steps 8 and 9 were planned for after v1 and are now part of it). They keep their
+numbers; v1 is built in the order 4, 5, 6, 8, 9, 7, 7a, so the smoke tests (7) and the nit sweep (7a) come last
+and cover everything:
 
 8. **Admin screens**, a separate client app, never part of a service. Mockups of four screens exist (devices,
    discovery and keys, commands and health, favourites and scenes). It needs its own auth and origin, because the
    services reject browser origins (3.5), and it uses `GET /v1/catalogue` and `GET /v1/commands`. Editing key
    overrides from the UI would need a config write API; until then it shows YAML to copy. The admin UI proxies
    server-side, and any write API needs authentication first.
-   - **Artwork proxy (planned, after v1).** `GET /v1/favourites/{key}/art` and `GET /v1/rooms/{room}/art` on
+   - **In v1 the admin app is read-only and stays inside the LAN/Tailscale boundary** (default taken 2026-12-07,
+     for the owner to confirm): no config write API, listening only on loopback or the Tailscale address, so it
+     needs no auth beyond the boundary the services already rely on. A write API, and the auth it needs, stay
+     after v1.
+   - **Artwork proxy.** `GET /v1/favourites/{key}/art` and `GET /v1/rooms/{room}/art` on
      sonos-service: the service fetches the album art (the favourite's or the now-playing track's `albumArtURI`,
      which is a path on the speaker or a URL) and serves the image itself, so browser clients never talk to a
      speaker and no speaker address or media URI leaves the service (3.5). It needs: a cache (bounded entries and
@@ -1352,7 +1359,7 @@ fixed stop scene.
      itself, with curves whose shape matters (owner).
      - Covered in v1: `members` and `volume` on play (5.4a), every room of a group set to one volume, outcomes with `Prefer: wait`, `online`
        and 503 for "couldn't ask", events with the 15 s heartbeat, and long Hue transitions (6.1).
-     - After v1: curved ramps in the services (step 9).
+     - Also in v1 (step 9, rolled in 2026-12-07): curved ramps in the services, then liminal moves onto them.
      - Its cloud-only pieces (OAuth, household choice, sessions, signed webhooks) disappear. Its saved cloud
        player IDs map to RINCON UUIDs, to be checked on hardware when it moves.
 
@@ -1360,7 +1367,8 @@ fixed stop scene.
     contract, semantics and concurrency, ramps, security, evolvability) and a refuter, over the endpoints and rules
     added for liminal, CineLight and the admin screens. The answers are folded into §3 to §10 and listed in §12.
     **The owner chose** (O1 to O11):
-    - **O1** Ramps belong in the services, after v1 (step 9), with the curve shapes reproduced exactly.
+    - **O1** Ramps belong in the services (step 9; part of v1 since 2026-12-07), with the curve shapes reproduced
+      exactly.
     - **O2** A volume nudge during a sleep ramp **rebases**: the ramp continues the curve from the new level to its end
       and still pauses there.
     - **O3** A wake ramp steps the volume as liminal does today, and the lights **glide** between the same levels.
