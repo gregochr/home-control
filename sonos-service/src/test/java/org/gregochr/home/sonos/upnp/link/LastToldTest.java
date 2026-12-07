@@ -1,0 +1,35 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.TrackState;
+import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.testing.FakeIds;
+import org.junit.jupiter.api.Test;
+
+class LastToldTest {
+
+    private final LastTold told = new LastTold();
+
+    private static PlayerReport report(TransportState transport, Integer volume) {
+        return new PlayerReport(transport, null, null, null, null, null, TrackState.ABSENT, volume, null, null);
+    }
+
+    @Test
+    void nothingIsKnownAboutAPlayerNeverTold() {
+        assertThat(told.transport(FakeIds.player(1))).isNull();
+        assertThat(told.volume(FakeIds.player(1))).isNull();
+    }
+
+    @Test
+    void aLaterReportOverridesOnlyWhatItCarries() {
+        told.update(FakeIds.player(1), report(TransportState.PLAYING, 10));
+        told.update(FakeIds.player(1), report(null, 20));
+        assertThat(told.transport(FakeIds.player(1))).isEqualTo(TransportState.PLAYING);
+        assertThat(told.volume(FakeIds.player(1))).isEqualTo(20);
+        told.update(FakeIds.player(1), report(TransportState.PAUSED, null));
+        assertThat(told.transport(FakeIds.player(1))).isEqualTo(TransportState.PAUSED);
+        assertThat(told.volume(FakeIds.player(1))).isEqualTo(20);
+    }
+}

@@ -2,7 +2,6 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.net.Inet4Address;
 import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.util.Optional;
 
 /**
@@ -22,7 +21,6 @@ public final class LocalAddress {
     private static final int TAILSCALE_FIRST = 100;
     private static final int TAILSCALE_SECOND_FIRST = 64;
     private static final int TAILSCALE_SECOND_LAST = 127;
-    private static final byte[] SSDP_GROUP = {(byte) 239, (byte) 255, (byte) 255, (byte) 250};
 
     /** Finds the source address a UDP socket would use to reach a target. */
     @FunctionalInterface
@@ -84,11 +82,7 @@ public final class LocalAddress {
     }
 
     private static InetAddress ssdpGroup() {
-        try {
-            return InetAddress.getByAddress(SSDP_GROUP);
-        } catch (UnknownHostException e) {
-            throw new IllegalStateException("A four-byte address is always valid", e);
-        }
+        return InetAddress.ofLiteral("239.255.255.250");
     }
 
     private static String refusal(InetAddress address) {

@@ -441,6 +441,24 @@ description GET. Each maps to a `CallResult` with its `Step`.
 
 ## 4b: discovery, subscriptions and the listener (`upnp.link`)
 
+### Decided in the build (4b)
+
+- **The seam**: the event service enum is `device.EventService` (not `Service`). `DeviceCalls` is the call surface
+  (renamed from the 4a `SonosTransport`); `SonosTransport extends DeviceCalls` and adds status and listeners.
+  `favourites(PlayerId from, Instant)` keeps the 4a signature. `HouseholdStatus` is (discovery, choice, households,
+  playersFound, eventsSilent, eventingOff) and `DeviceStatus` is (players, online, apiDisabled, subscriptions,
+  eventsSilent).
+- **Failure kinds**: any `Unreachable` is a hard failure for health; `BadAnswer` is neutral. A missing or invalid
+  `SEQ` on a NOTIFY gets 400.
+- **SSDP** reads at most 64 datagrams per search. The bootstrap/last-known topology method is labelled `SEED`.
+- **`GenaClient`** takes `Duration`s rather than deadlines.
+- **Test seams** (package-private): `UdpRoute.Opener`, `SubscriptionManager.inFlight()`, `GenaClient.failure`.
+- **Surefire and PIT** pass `-Dsun.net.httpserver.maxReqTime=5 -Dsun.net.httpserver.maxRspTime=5
+  -Djdk.httpserver.maxConnections=64`, because the JDK reads them once and a test fake may create a server first.
+  `NotifyServerFactoryTest` forks a JVM with none set and proves both a header trickle and a stalled body are closed
+  by the factory's own defaults (the body case holds too, so no deviation).
+- **CI**: a third PIT shard, `sonos-service-link` (`upnp.link.*`); every class lands in exactly one shard.
+
 ### Discovery (PLAN §5.2)
 
 - **SSDP** through an `SsdpChannel` interface (send bytes, receive until a deadline). M-SEARCH for

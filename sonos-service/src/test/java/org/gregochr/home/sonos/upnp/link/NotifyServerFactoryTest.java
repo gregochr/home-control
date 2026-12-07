@@ -120,7 +120,7 @@ class NotifyServerFactoryTest {
             server.start();
             System.out.println(server.getAddress().getPort());
             System.out.flush();
-            Thread.sleep(60_000);
+            new java.util.concurrent.CountDownLatch(1).await();
         }
     }
 }

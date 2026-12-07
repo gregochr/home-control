@@ -61,7 +61,7 @@ class LocalAddressTest {
     void everyRangeASpeakerCannotReachIsRefused() {
         assertRefused(Ip.v6(1), "not IPv4");
         assertRefused(InetAddress.getLoopbackAddress(), "loopback");
-        assertRefused(Ip.v4(0, 0, 0, 0), "0.0.0.0");
+        assertRefused(Ip.v4(0, 0, 0, 0), Ip.v4(0, 0, 0, 0).getHostAddress());
         assertRefused(Ip.v4(169, 254, 3, 4), "link-local");
         assertRefused(Ip.v4(172, 16, 0, 1), "Docker");
         assertRefused(Ip.v4(172, 31, 255, 1), "Docker");

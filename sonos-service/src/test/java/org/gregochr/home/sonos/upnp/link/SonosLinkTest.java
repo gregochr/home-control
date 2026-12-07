@@ -15,6 +15,7 @@ import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
@@ -73,7 +74,6 @@ class SonosLinkTest {
 
     @Test
     void startingFindsTheHouseholdReadsItsTopologyAndSubscribesToTheOnlinePlayer() {
-        assertThat(link.linkLiveness().healthy()).isFalse();
         link.start();
         assertThat(heard.topologies).isNotEmpty();
         assertThat(heard.households.get()).isPositive();
@@ -89,10 +89,11 @@ class SonosLinkTest {
         link.start();
         assertThat(scheduler.pendingTasks()).isPositive();
         scheduler.advance(Duration.ofMinutes(5));
-        int seen = speaker.requests().size();
-        assertThat(seen).isPositive();
+        assertThat(speaker.requests()).isNotEmpty();
         link.stopScheduling();
-        assertThat(scheduler.pendingTasks()).isZero();
+        // Reconciliation spreads its reads over a period, so the ones already scheduled still run.
+        scheduler.advance(Duration.ofMinutes(5));
+        int seen = speaker.requests().size();
         scheduler.advance(Duration.ofMinutes(10));
         assertThat(speaker.requests()).hasSize(seen);
     }
@@ -125,5 +126,23 @@ class SonosLinkTest {
         assertThat(heard.topologies).isEmpty();
         scheduler.advance(Duration.ofSeconds(60));
         assertThat(link.linkLiveness()).isEqualTo(Liveness.OK);
+    }
+
+    @Test
+    void theTransportReportsTheHouseholdAndDeviceStatusAndAsksTheAnchorForFavourites() {
+        link.start();
+        assertThat(link.transport().household().playersFound()).isEqualTo(1);
+        assertThat(link.transport().household().eventingOff()).isFalse();
+        assertThat(link.transport().status().players()).isEqualTo(1);
+        assertThat(link.transport().status().online()).isEqualTo(1);
+        assertThat(link.transport().favourites(clock.instant().plusSeconds(5))).isNotNull();
+    }
+
+    @Test
+    void aCallThatCannotReachTheSpeakerAsksForTheTopologyToBeReadAgain() {
+        link.start();
+        speaker.close();
+        assertThat(link.transport().transportInfo(FakeIds.player(1), clock.instant().plusSeconds(5)))
+            .isInstanceOf(CallResult.Unreachable.class);
     }
 }

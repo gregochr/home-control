@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.upnp.link;
 
 import java.net.InetSocketAddress;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -14,6 +15,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.ScheduledHandle;
+import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.testing.FakeIds;
@@ -61,11 +64,33 @@ final class SubHarness implements AutoCloseable {
     volatile Optional<String> callbackBase = Optional.of(BASE);
 
     SubHarness(LinkTimings timings, boolean virtualThreads) {
+        this(timings, virtualThreads, false);
+    }
+
+    /** With {@code leakyCancel}, a cancelled timer still fires: the race of a timer already past its cancel. */
+    SubHarness(LinkTimings timings, boolean virtualThreads, boolean leakyCancel) {
         this.gena = new GenaClient(clock, TestPatience.NETWORK, 1_000_000);
         this.threads = virtualThreads ? Executors.newVirtualThreadPerTaskExecutor() : null;
         Executor executor = virtualThreads ? threads : Runnable::run;
         health.track(PLAYER);
-        this.manager = new SubscriptionManager(gena, clock, scheduler, executor, timings, health, owner());
+        this.manager = new SubscriptionManager(gena, clock, leakyCancel ? leaky() : scheduler, executor, timings,
+            health, owner());
+    }
+
+    private Scheduler leaky() {
+        return new Scheduler() {
+            @Override
+            public ScheduledHandle schedule(Runnable task, Duration delay) {
+                scheduler.schedule(task, delay);
+                return () -> { };
+            }
+
+            @Override
+            public ScheduledHandle scheduleAtFixedRate(Runnable task, Duration initialDelay, Duration period) {
+                scheduler.scheduleAtFixedRate(task, initialDelay, period);
+                return () -> { };
+            }
+        };
     }
 
     private SubscriptionManager.Owner owner() {
