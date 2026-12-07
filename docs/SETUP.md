@@ -204,8 +204,11 @@ be. Make it on github.com as the owner:
    deploy user can read, typed at a silent prompt so it never reaches a command line or the shell history:
 
    ```bash
-   umask 077 && read -rs -p "token: " t && printf '%s' "$t" > /opt/home-control/secrets/gh-token; unset t
+   (umask 077 && read -rs -p "token: " t && printf '%s' "$t" > /opt/home-control/secrets/gh-token)
    ```
+
+   The parentheses run it in a subshell, so the restrictive `umask` and the variable end with it and don't affect
+   the files you create next (`config.yaml` must stay readable by the container).
 
    ```bash
    chmod 0400 /opt/home-control/secrets/gh-token
@@ -217,7 +220,8 @@ it or pass it as an argument.
 ## 8. `config.yaml`
 
 Copy `config.example.yaml` to `/opt/home-control/config.yaml` (it is ignored by Git, and mounted read-only into the
-container) and set:
+container), and make sure the container's user (uid 10001) can read it: `chmod 0644 /opt/home-control/config.yaml`.
+It holds no secrets. Then set:
 
 - `hue.bridge-ip`: the bridge's LAN address (give it a DHCP reservation on the router).
 - `hue.bridge-id`: the 16-character bridge ID (the certificate's CN; the Hue app shows it under the bridge's settings).
