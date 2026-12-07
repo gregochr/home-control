@@ -128,18 +128,18 @@ public interface DeviceCalls {
      *
      * @param coordinator the group's coordinator
      * @param favouriteId the favourite's hashed id ({@link FavouriteIds})
-     * @param deadline when the call must be over
+     * @param deadlines gives each device call of the sequence its own deadline, just before the call
      * @return what came of it, or why a call failed
      */
-    CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Instant deadline);
+    CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Deadlines deadlines);
 
     /**
      * Plays a stream on a coordinator: {@code SetAVTransportURI} with DIDL metadata, then {@code Play}.
      *
      * @param coordinator the group's coordinator
      * @param stream the stream
-     * @param deadline when the call must be over
+     * @param deadlines gives each device call of the sequence its own deadline, just before the call
      * @return nothing, or why a call failed
      */
-    CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Instant deadline);
+    CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines);
 }

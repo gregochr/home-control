@@ -3,10 +3,12 @@ package org.gregochr.home.sonos.upnp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -52,6 +54,10 @@ class SonosWriteCallsTest {
 
     private Instant later() {
         return harness.later();
+    }
+
+    private Deadlines deadlines() {
+        return Deadlines.fixed(later());
     }
 
     private static String arguments(String action, String inner) {
@@ -126,7 +132,7 @@ class SonosWriteCallsTest {
         answersToEveryWrite();
         StreamTarget target = new StreamTarget("x-rincon-mp3radio://h.example.com/a?x=1&y=2", "Favourite 7 & <>");
 
-        assertThat(calls.playStream(PLAYER, target, later())).isEqualTo(new CallResult.Ok<Void>(null));
+        assertThat(calls.playStream(PLAYER, target, deadlines())).isEqualTo(new CallResult.Ok<Void>(null));
 
         assertThat(actions()).containsExactly("SetAVTransportURI", "Play");
         String body = speaker.requests().get(0).body();
@@ -141,7 +147,9 @@ class SonosWriteCallsTest {
     void aStreamThatCannotBeLoadedIsNotPlayed() {
         speaker.fail("SetAVTransportURI", 500, Fixtures.text("soap/fault-714.xml"));
 
-        CallResult<Void> result = calls.playStream(PLAYER, new StreamTarget("https://h.example.com/a", "T"), later());
+        StreamTarget target = new StreamTarget("https://h.example.com/a", "T");
+
+        CallResult<Void> result = calls.playStream(PLAYER, target, deadlines());
 
         assertThat(result).isEqualTo(new CallResult.Refused<Void>(Refusal.UNPLAYABLE, 714, Step.SET_URI));
         assertThat(actions()).containsExactly("SetAVTransportURI");
@@ -152,7 +160,7 @@ class SonosWriteCallsTest {
         answersToEveryWrite();
         browseAll();
 
-        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(1), later());
+        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(1), deadlines());
 
         assertThat(result).isEqualTo(new CallResult.Ok<>(FavouritePlay.played(
             "x-sonosapi-stream:s0000?sid=254&flags=8224&sn=1")));
@@ -162,6 +170,39 @@ class SonosWriteCallsTest {
         String metadata = unescaped(body.substring(body.indexOf("<CurrentURIMetaData>")
             + "<CurrentURIMetaData>".length(), body.indexOf("</CurrentURIMetaData>")));
         assertThat(metadata).startsWith("<DIDL-Lite").contains("<dc:title>Favourite 1</dc:title>");
+    }
+
+    @Test
+    void everyDeviceCallOfAQueuedFavouriteAsksForItsOwnDeadlineJustBeforeTheCall() throws Exception {
+        answersToEveryWrite();
+        browseAll();
+        List<String> asked = new ArrayList<>();
+        Deadlines counting = () -> {
+            asked.add("asked after " + actions().size() + " requests");
+            return later();
+        };
+
+        calls.playFavourite(PLAYER, favouriteId(9), counting);
+
+        assertThat(actions()).containsExactly("Browse", "AddURIToQueue", "SetAVTransportURI", "Seek", "Play");
+        assertThat(asked).containsExactly("asked after 0 requests", "asked after 1 requests",
+            "asked after 2 requests", "asked after 3 requests", "asked after 4 requests");
+    }
+
+    @Test
+    void everyDeviceCallOfADirectFavouriteAndOfAStreamAsksForItsOwnDeadline() throws Exception {
+        answersToEveryWrite();
+        browseAll();
+        List<String> asked = new ArrayList<>();
+        Deadlines counting = () -> {
+            asked.add("call " + actions().size());
+            return later();
+        };
+
+        calls.playFavourite(PLAYER, favouriteId(1), counting);
+        calls.playStream(PLAYER, new StreamTarget("https://h.example.com/a", "T"), counting);
+
+        assertThat(asked).containsExactly("call 0", "call 1", "call 2", "call 3", "call 4");
     }
 
     @Test
@@ -175,7 +216,7 @@ class SonosWriteCallsTest {
             + "</item></DIDL-Lite>";
         speaker.always("Browse", new Answer(200, SoapAnswers.browseOf(didl, 1, 1)));
 
-        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(50), later());
+        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(50), deadlines());
 
         assertThat(result).isEqualTo(
             new CallResult.Ok<>(FavouritePlay.played("x-sonosapi-stream:s0001?sid=254&flags=8224")));
@@ -187,7 +228,7 @@ class SonosWriteCallsTest {
         answersToEveryWrite();
         browseAll();
 
-        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(9), later());
+        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(9), deadlines());
 
         assertThat(result).isEqualTo(new CallResult.Ok<>(FavouritePlay.played(queueUri())));
         assertThat(actions()).containsExactly("Browse", "AddURIToQueue", "SetAVTransportURI", "Seek", "Play");
@@ -204,7 +245,7 @@ class SonosWriteCallsTest {
         answersToEveryWrite();
         browseAll();
 
-        calls.playFavourite(PLAYER, favouriteId(16), later());
+        calls.playFavourite(PLAYER, favouriteId(16), deadlines());
 
         assertThat(actions()).containsExactly("Browse", "AddURIToQueue", "SetAVTransportURI", "Seek", "Play");
         assertThat(speaker.requests().get(1).body())
@@ -218,7 +259,7 @@ class SonosWriteCallsTest {
             "<dc:title>Favourite 100</dc:title>");
         speaker.always("Browse", new Answer(200, SoapAnswers.browseOf(renamed, 19, 19)));
 
-        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(1), later());
+        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(1), deadlines());
 
         assertThat(result).isInstanceOf(CallResult.Ok.class);
         assertThat(actions()).containsExactly("Browse", "SetAVTransportURI", "Play");
@@ -228,7 +269,7 @@ class SonosWriteCallsTest {
     void aFavouriteThatIsNotListedIsGoneAndNothingIsSent() {
         browseAll();
 
-        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, FavouriteIds.of("FV:2/99"), later());
+        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, FavouriteIds.of("FV:2/99"), deadlines());
 
         assertThat(result).isEqualTo(new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.GONE, null)));
         assertThat(actions()).containsExactly("Browse");
@@ -243,7 +284,7 @@ class SonosWriteCallsTest {
     void aFavouriteWithNoRouteSendsNothingButTheBrowse(int number) {
         browseAll();
 
-        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(number), later());
+        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(number), deadlines());
 
         assertThat(result).isEqualTo(new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.NO_PLAYABLE_URI,
             null)));
@@ -255,7 +296,7 @@ class SonosWriteCallsTest {
     void aFailedBrowseIsTheFailureAndNothingIsLoaded() {
         speaker.fail("Browse", 500, Fixtures.text("soap/fault-501.xml"));
 
-        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(1), later());
+        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(1), deadlines());
 
         assertThat(result).isInstanceOf(CallResult.Failure.class);
         assertThat(((CallResult.Failure<FavouritePlay>) result).step()).isEqualTo(Step.BROWSE);
@@ -268,7 +309,7 @@ class SonosWriteCallsTest {
         speaker.answer("AddURIToQueue", Fixtures.text("soap/add-uri-to-queue-response.xml"));
         speaker.fail("SetAVTransportURI", 500, Fixtures.text("soap/fault-714.xml"));
 
-        CallResult<FavouritePlay> loadFailed = calls.playFavourite(PLAYER, favouriteId(9), later());
+        CallResult<FavouritePlay> loadFailed = calls.playFavourite(PLAYER, favouriteId(9), deadlines());
 
         assertThat(loadFailed).isEqualTo(new CallResult.Refused<FavouritePlay>(Refusal.UNPLAYABLE, 714,
             Step.SET_URI));
@@ -280,14 +321,14 @@ class SonosWriteCallsTest {
         browseAll();
         speaker.fail("AddURIToQueue", 500, Fixtures.text("soap/fault-800.xml"));
 
-        assertThat(calls.playFavourite(PLAYER, favouriteId(9), later())).isEqualTo(new CallResult.Refused<
+        assertThat(calls.playFavourite(PLAYER, favouriteId(9), deadlines())).isEqualTo(new CallResult.Refused<
             FavouritePlay>(Refusal.NOT_COORDINATOR_OR_UNPLAYABLE, 800, Step.ADD_TO_QUEUE));
 
         speaker.answer("AddURIToQueue", Fixtures.text("soap/add-uri-to-queue-response.xml"));
         speaker.answer("SetAVTransportURI", Fixtures.text("soap/set-av-transport-uri-response.xml"));
         speaker.fail("Seek", 500, Fixtures.text("soap/fault-701.xml"));
 
-        assertThat(calls.playFavourite(PLAYER, favouriteId(9), later())).isEqualTo(new CallResult.Refused<
+        assertThat(calls.playFavourite(PLAYER, favouriteId(9), deadlines())).isEqualTo(new CallResult.Refused<
             FavouritePlay>(Refusal.NOT_AVAILABLE_NOW, 701, Step.SEEK));
     }
 
@@ -298,7 +339,7 @@ class SonosWriteCallsTest {
             "<FirstTrackNumberEnqueued>0</FirstTrackNumberEnqueued>");
         speaker.answer("AddURIToQueue", bad);
 
-        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(9), later());
+        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(9), deadlines());
 
         assertThat(result).isInstanceOf(CallResult.BadAnswer.class);
         assertThat(actions()).containsExactly("Browse", "AddURIToQueue");
@@ -310,7 +351,7 @@ class SonosWriteCallsTest {
         speaker.answer("AddURIToQueue", SoapAnswers.response("AddURIToQueue", "AVTransport",
             "<FirstTrackNumberEnqueued>seven</FirstTrackNumberEnqueued>"));
 
-        assertThat(calls.playFavourite(PLAYER, favouriteId(9), later())).isInstanceOf(CallResult.BadAnswer.class);
+        assertThat(calls.playFavourite(PLAYER, favouriteId(9), deadlines())).isInstanceOf(CallResult.BadAnswer.class);
     }
 
     @Test
@@ -318,6 +359,6 @@ class SonosWriteCallsTest {
         browseAll();
         speaker.answer("AddURIToQueue", SoapAnswers.response("AddURIToQueue", "AVTransport", ""));
 
-        assertThat(calls.playFavourite(PLAYER, favouriteId(9), later())).isInstanceOf(CallResult.BadAnswer.class);
+        assertThat(calls.playFavourite(PLAYER, favouriteId(9), deadlines())).isInstanceOf(CallResult.BadAnswer.class);
     }
 }

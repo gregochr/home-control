@@ -37,8 +37,10 @@ final class PlayRunner {
         this.refreshFavourites = refreshFavourites;
     }
 
+    /** Every problem of a play names the room, and a favourite's names the favourite as well. */
     Outcome.Executed run(Run run, PlaySpec spec) throws InterruptedException, HouseholdLocks.LockWaitException {
-        return spec.writesFirst() ? afterWrites(run, spec) : readOnly(run, spec);
+        Outcome.Executed outcome = spec.writesFirst() ? afterWrites(run, spec) : readOnly(run, spec);
+        return DeviceOutcomes.withContext(outcome, context(spec, run));
     }
 
     private Outcome.Executed readOnly(Run run, PlaySpec spec) throws InterruptedException,
@@ -97,8 +99,8 @@ final class PlayRunner {
     private CallResult<FavouritePlay> sequence(Run run, PlaySpec spec, PlayerId coordinator) {
         return switch (spec) {
             case FavouriteSpec favourite ->
-                transport.playFavourite(coordinator, favourite.favouriteId(), run.callDeadline());
-            case StreamSpec stream -> transport.playStream(coordinator, stream.stream(), run.callDeadline())
+                transport.playFavourite(coordinator, favourite.favouriteId(), run::callDeadline);
+            case StreamSpec stream -> transport.playStream(coordinator, stream.stream(), run::callDeadline)
                 .map(started -> FavouritePlay.played(stream.stream().uri()));
         };
     }
@@ -126,11 +128,11 @@ final class PlayRunner {
         return new Outcome.Succeeded(false, null);
     }
 
-    /** The room and the favourite a favourite's problem names; a stream's problem names neither. */
+    /** The room and the favourite a play's problem names; a stream's problem names the room only. */
     private static Map<String, String> context(PlaySpec spec, Run run) {
         return switch (spec) {
             case FavouriteSpec favourite -> Map.of("room", run.room().key().value(), "favourite", favourite.alias());
-            case StreamSpec _ -> Map.of();
+            case StreamSpec _ -> Map.of("room", run.room().key().value());
         };
     }
 }

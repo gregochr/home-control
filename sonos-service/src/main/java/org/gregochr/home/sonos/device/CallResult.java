@@ -101,6 +101,17 @@ public sealed interface CallResult<T> permits CallResult.Ok, CallResult.Failure 
     }
 
     /**
+     * The failure of a call that has no way to reach its player.
+     *
+     * @param step the step it failed at
+     * @param <T> the type a success would have had
+     * @return an unreachable result with the reason {@link Reason#NO_ROUTE}
+     */
+    static <T> CallResult<T> noRoute(Step step) {
+        return new Unreachable<>(Reason.NO_ROUTE, step);
+    }
+
+    /**
      * Time ran out.
      *
      * @param step the step it failed at

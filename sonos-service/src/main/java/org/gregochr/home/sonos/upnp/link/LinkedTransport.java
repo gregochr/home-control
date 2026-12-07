@@ -9,6 +9,7 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.DeviceStatus;
 import org.gregochr.home.sonos.device.DeviceStatusProvider;
+import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
@@ -125,13 +126,13 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
     }
 
     @Override
-    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Instant deadline) {
-        return tracked(coordinator, calls.playFavourite(coordinator, favouriteId, deadline));
+    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Deadlines deadlines) {
+        return tracked(coordinator, calls.playFavourite(coordinator, favouriteId, deadlines));
     }
 
     @Override
-    public CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Instant deadline) {
-        return tracked(coordinator, calls.playStream(coordinator, stream, deadline));
+    public CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines) {
+        return tracked(coordinator, calls.playStream(coordinator, stream, deadlines));
     }
 
     @Override

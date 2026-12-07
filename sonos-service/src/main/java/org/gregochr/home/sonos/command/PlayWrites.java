@@ -13,6 +13,7 @@ import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -37,11 +38,18 @@ final class PlayWrites {
     private static final Logger LOG = LoggerFactory.getLogger(PlayWrites.class);
     private static final String GROUP_STEP = "group/";
 
-    /** The end of the write phase: the coordinator to play on, or the failure to report. */
-    record Written(PlayerId coordinator, Outcome.Executed failure) {
+    /**
+     * The end of the write phase: the coordinator to play on, or the failure to report, and whether what was read was
+     * already published (which also cleared the settling of the rooms whose volume was written).
+     */
+    record Written(PlayerId coordinator, Outcome.Executed failure, boolean published) {
 
         static Written failed(Outcome.Executed failure) {
-            return new Written(null, failure);
+            return new Written(null, failure, false);
+        }
+
+        static Written played(PlayerId coordinator) {
+            return new Written(coordinator, null, true);
         }
     }
 
@@ -58,6 +66,27 @@ final class PlayWrites {
     }
 
     Written write(Run run, PlaySpec spec) throws InterruptedException {
+        List<PlayerId> volumeSet = new ArrayList<>();
+        Written written = steps(run, spec, volumeSet);
+        if (written.failure() != null && !written.published()) {
+            release(volumeSet);
+        }
+        return written;
+    }
+
+    /**
+     * After a failure that published nothing: the rooms whose volume had been written still get their settling cleared
+     * and their volume read again, so state shows what the speakers now have.
+     */
+    private void release(List<PlayerId> volumeSet) {
+        Catalogue catalogue = states.catalogue();
+        for (PlayerId player : volumeSet) {
+            catalogue.roomOf(player).ifPresent(room -> queues.get().clearSettling(room.resource()));
+            transport.refresh(player, EventService.RENDERING_CONTROL);
+        }
+    }
+
+    private Written steps(Run run, PlaySpec spec, List<PlayerId> volumeSet) throws InterruptedException {
         PlayerId self = run.room().player();
         TopologyWork.Read first = work.fresh(run);
         if (first.failure() != null) {
@@ -72,7 +101,6 @@ final class PlayWrites {
         if (target.isEmpty()) {
             return Written.failed(DeviceOutcomes.unknown("member", "A member is no longer in the household"));
         }
-        List<PlayerId> volumeSet = new ArrayList<>();
         Optional<Outcome.Executed> failure = spec.volume() == null ? Optional.empty()
             : volumes(run, spec.volume(), target.get(), volumeSet);
         if (failure.isPresent()) {
@@ -82,7 +110,7 @@ final class PlayWrites {
             return regrouped(run, before, own.get(), target.get(), volumeSet);
         }
         work.publish(run, before, before, volumeSet);
-        return new Written(own.get().coordinator(), null);
+        return Written.played(own.get().coordinator());
     }
 
     private Written regrouped(Run run, Topology before, Group own, List<Catalogue.RoomEntry> target,
@@ -101,7 +129,8 @@ final class PlayWrites {
             return Written.failed(after.failure());
         }
         work.publish(run, before, after.topology(), volumeSet);
-        return after.settled() ? new Written(self, null) : Written.failed(DeviceOutcomes.regroupMismatch());
+        return after.settled() ? Written.played(self)
+            : new Written(null, DeviceOutcomes.regroupMismatch(), true);
     }
 
     /** The rooms of the group the command makes, by key: this room and the members, or this room's group. */
@@ -125,16 +154,20 @@ final class PlayWrites {
         return Optional.of(List.copyOf(rooms.values()));
     }
 
-    /** Sets every target room to the volume, each capped at its own maximum; a fixed-volume room is skipped. */
+    /**
+     * Sets every target room to the volume, each capped at its own maximum; a fixed-volume room is skipped. A room's
+     * queued set-volume commands are superseded just before its own write, so a room the sequence never reaches keeps
+     * them. The sequence stops at the first failure; the rooms written so far are in {@code volumeSet}.
+     */
     private Optional<Outcome.Executed> volumes(Run run, int volume, List<Catalogue.RoomEntry> target,
                                                List<PlayerId> volumeSet) {
         CommandQueues commandQueues = queues.get();
-        target.forEach(room -> commandQueues.supersedeQueued(room.resource(), SonosKinds.VOLUME, run.command().id()));
         for (Catalogue.RoomEntry room : target) {
             if (states.fixedVolume(room.player())) {
                 LOG.info("Play volume skipped a fixed-volume room room={}", room.key());
                 continue;
             }
+            commandQueues.supersedeQueued(room.resource(), SonosKinds.VOLUME, run.command().id());
             CallResult<Void> result = transport.setVolume(room.player(), Math.min(volume, room.volumeCap()),
                 run.callDeadline());
             if (result instanceof CallResult.Failure<Void> failure) {

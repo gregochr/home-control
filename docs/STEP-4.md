@@ -1191,9 +1191,22 @@ The `openapi-diff` step already loops over `*/openapi.json` and passes when the 
 - **`GONE`** (the favourite is no longer listed when the play browses) fails `unknown-resource` with `failedStep:
   browse` and asks the favourites cache for a refresh.
 - **Refusal mapping** at the new steps: 800 at `set-uri` or `add-to-queue` is `unplayable`; 800 anywhere else is
-  `not-available`. A play's problems carry `room` and `favourite` (a stream's carry neither).
+  `not-available`. A play's problems carry `room`, and `favourite` for a favourite
+  (a stream's carry the room only), on every failure path, including the write phase.
 - **`SonosExecutor`** takes the favourites refresh as a `Runnable` and a `Waiter`, with a `Timing` record for tests.
   `SonosCommands` takes the same `Runnable`.
+- **A stream URL is printable ASCII** (0x21 to 0x7E) with a port from 1 to 65535 if it has one; anything else is a
+  400 at enqueue, so a caller must percent-encode an IRI. Bidi, zero-width, control and non-ASCII characters never
+  reach DIDL or SOAP.
+- **A room's track text never shows a stream address**: a title, artist or album that contains the URI this service
+  played (or its part after `://`), or that looks like a URL with a scheme, is dropped from state and events.
+- **Each device call of a compound play has its own deadline**, `min(now + 5 s, command deadline)`, worked out just
+  before the call (`Deadlines`): each browse page, `AddURIToQueue`, `SetAVTransportURI`, `Seek` and `Play`.
+- **The volume step of a play** supersedes a room's queued set-volume commands just before that room's own write, so
+  a room the sequence never reaches keeps them. It stops at the first failed write (nothing is rolled back); the
+  rooms already written have their settling cleared and their volume read again on every ending, success or failure.
+- **An absent `to` with a default coordinator that is not a room** is 400 `no-default-coordinator`; a named `to` that
+  is not a room is `unknown-target`.
 - **Stream titles** lose characters XML 1.0 cannot carry (lone surrogates, U+FFFE and U+FFFF) after `DeviceText`
   cleans them, then are cut and stripped; a title that ends up blank is a 400.
 

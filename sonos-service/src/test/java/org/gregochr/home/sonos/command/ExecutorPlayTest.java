@@ -45,6 +45,10 @@ class ExecutorPlayTest {
         return new PlayerReport(null, uri, SourceKind.RADIO, null, null, null, TrackState.ABSENT, null, null, null);
     }
 
+    private static void named(Problem problem) {
+        assertThat(problem.extensions()).containsEntry("room", "room_1").containsEntry("favourite", "fav_a");
+    }
+
     private static RoomState reported(SonosRig rig, int number) {
         return (RoomState) rig.store.get(rig.room(number)).reported();
     }
@@ -182,6 +186,7 @@ class ExecutorPlayTest {
             rig.sonos.failNext(Step.JOIN, 3, new CallResult.TimedOut<>(Step.JOIN, true));
 
             Problem problem = problem(rig.run(1, favourite(List.of("room_2", "room_3"), null)));
+            named(problem);
 
             assertThat(problem.type()).isEqualTo(ProblemType.DEVICE_TIMEOUT);
             assertThat(problem.extensions()).containsEntry("failedStep", "group/room_3");
@@ -195,6 +200,7 @@ class ExecutorPlayTest {
             rig.sonos.failNext(Step.LEAVE, 3, new CallResult.TimedOut<>(Step.LEAVE, true));
 
             Problem problem = problem(rig.run(1, favourite(List.of("room_2"), null)));
+            named(problem);
 
             assertThat(problem.extensions()).containsEntry("failedStep", "group/room_3");
         }
@@ -206,6 +212,7 @@ class ExecutorPlayTest {
             rig.sonos.failNext(Step.SET_VOLUME, 2, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
 
             Problem problem = problem(rig.runQueued(1, favourite(List.of("room_2"), 30)));
+            named(problem);
 
             assertThat(problem.extensions()).containsEntry("failedStep", "volume/room_2");
             assertThat(rig.sonos.calls()).doesNotContain("join(2,1)", "playFavourite(1)");
@@ -218,6 +225,7 @@ class ExecutorPlayTest {
             rig.sonos.regroupsApply(false);
 
             Problem problem = problem(rig.run(1, favourite(List.of("room_2"), null)));
+            named(problem);
 
             assertThat(problem.extensions()).containsEntry("reason", "regroup-mismatch");
             assertThat(rig.sonos.calls()).doesNotContain("playFavourite(1)");
@@ -231,6 +239,7 @@ class ExecutorPlayTest {
                 Step.READ_TOPOLOGY));
 
             Problem problem = problem(rig.run(1, favourite(List.of("room_2"), null)));
+            named(problem);
 
             assertThat(problem.type()).isEqualTo(ProblemType.DEVICE_OFFLINE);
         }
@@ -242,6 +251,7 @@ class ExecutorPlayTest {
             rig.sonos.setTopology(Topologies.of(2, 1));
 
             Problem problem = problem(rig.run(1, favourite(List.of("room_2"), null)));
+            named(problem);
 
             assertThat(problem.type()).isEqualTo(ProblemType.UNKNOWN_RESOURCE);
             assertThat(problem.extensions()).containsEntry("failedStep", "member");
@@ -253,8 +263,13 @@ class ExecutorPlayTest {
         try (SonosRig rig = SonosRig.of(1, 2)) {
             rig.sonos.setTopology(Topologies.of(2, 2));
 
-            assertThat(problem(rig.run(1, favourite(null, null))).type()).isEqualTo(ProblemType.UNKNOWN_RESOURCE);
-            assertThat(problem(rig.runQueued(1, favourite(null, 20))).type()).isEqualTo(ProblemType.UNKNOWN_RESOURCE);
+            Problem reading = problem(rig.run(1, favourite(null, null)));
+            Problem writing = problem(rig.runQueued(1, favourite(null, 20)));
+
+            assertThat(reading.type()).isEqualTo(ProblemType.UNKNOWN_RESOURCE);
+            assertThat(writing.type()).isEqualTo(ProblemType.UNKNOWN_RESOURCE);
+            named(reading);
+            named(writing);
         }
     }
 
@@ -388,15 +403,28 @@ class ExecutorPlayTest {
     }
 
     @Test
-    void aStreamsFailureNamesNeitherARoomNorAFavourite() throws Exception {
+    void aStreamsFailureNamesTheRoomButNoFavourite() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
             rig.sonos.failNext(Step.PLAY, 1, new CallResult.Refused<>(Refusal.UNPLAYABLE, 714, Step.PLAY));
 
             Problem problem = problem(rig.run(1, new StreamSpec(StreamUrls.target("http://h.example.com/a", "T"),
                 null, null)));
 
-            assertThat(problem.extensions()).containsEntry("reason", "unplayable")
-                .doesNotContainKeys("room", "favourite");
+            assertThat(problem.extensions()).containsEntry("reason", "unplayable").containsEntry("room", "room_1")
+                .doesNotContainKey("favourite");
+        }
+    }
+
+    @Test
+    void aStreamsWritePhaseFailureNamesTheRoomToo() throws Exception {
+        try (SonosRig rig = SonosRig.of(1, 2)) {
+            rig.sonos.failNext(Step.JOIN, 2, new CallResult.TimedOut<>(Step.JOIN, true));
+
+            Problem problem = problem(rig.run(1, new StreamSpec(StreamUrls.target("http://h.example.com/a", "T"),
+                List.of("room_2"), null)));
+
+            assertThat(problem.extensions()).containsEntry("failedStep", "group/room_2")
+                .containsEntry("room", "room_1").doesNotContainKey("favourite");
         }
     }
 

@@ -37,6 +37,12 @@ final class DeviceOutcomes {
         return new Outcome.Failed(withContext(withStep(problem(failure), failure.step().label()), context));
     }
 
+    /** The same outcome, with the context added to its problem if it is a failure. */
+    static Outcome.Executed withContext(Outcome.Executed outcome, Map<String, String> context) {
+        return outcome instanceof Outcome.Failed failed
+            ? new Outcome.Failed(withContext(failed.problem(), context)) : outcome;
+    }
+
     /** A room, member or target that is no longer in the household when the command runs. */
     static Outcome.Failed unknown(String failedStep, String detail) {
         return new Outcome.Failed(withStep(SonosProblems.unknown(detail), failedStep));

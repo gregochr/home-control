@@ -34,6 +34,14 @@ class WriteLockDisciplineTest {
         return new FavouriteSpec("fav_a", "FV:2/1", members, volume);
     }
 
+    private static FavouriteSpec otherFavourite(List<String> members, Integer volume) {
+        return new FavouriteSpec("fav_b", "FV:2/2", members, volume);
+    }
+
+    private static List<String> favouritesPlayed(SonosRig rig) {
+        return rig.sonos.favouriteIds();
+    }
+
     private static List<String> volumeWrites(SonosRig rig) {
         return rig.sonos.calls().stream().filter(call -> call.startsWith("setVolume")).toList();
     }
@@ -90,7 +98,7 @@ class WriteLockDisciplineTest {
             FakeSonos.Gate audio = rig.sonos.hold(Step.PLAY, 1);
             CommandId first = play(rig, 1, favourite(null, 30));
             volume.awaitEntered();
-            CommandId second = play(rig, 2, favourite(null, null));
+            CommandId second = play(rig, 2, otherFavourite(null, null));
             Eventually.await("the second play to wait for T read", () -> rig.locks.topologyQueueLength() == 1);
 
             volume.release();
@@ -104,10 +112,40 @@ class WriteLockDisciplineTest {
             rig.await(first);
             rig.await(second);
 
+            assertThat(favouritesPlayed(rig)).containsExactly("FV:2/1",
+                "FV:2/2");
             assertThat(rig.sonos.calls().stream().filter(call -> call.startsWith("playFavourite")).toList())
                 .containsExactly("playFavourite(1)", "playFavourite(1)");
             assertThat(rig.sonos.calls().indexOf("setVolume(2,30)")).isLessThan(rig.sonos.calls().indexOf(
                 "playFavourite(1)"));
+        }
+    }
+
+    @Test
+    void aPlayThatRegroupsLetsNoReaderReachTheCoordinatorBetweenTheRegroupAndItsPlay() throws Exception {
+        try (SonosRig rig = SonosRig.of(1, 2)) {
+            FakeSonos.Gate join = rig.sonos.hold(Step.JOIN, 2);
+            FakeSonos.Gate audio = rig.sonos.hold(Step.PLAY, 1);
+            CommandId first = play(rig, 1, favourite(List.of("room_2"), null));
+            join.awaitEntered();
+            CommandId second = play(rig, 2, otherFavourite(null, null));
+            Eventually.await("the second play to wait for T read", () -> rig.locks.topologyQueueLength() == 1);
+
+            join.release();
+            audio.awaitEntered();
+            Eventually.await("the second play to wait for C", () -> rig.locks.coordinatorQueueLength(
+                FakeIds.player(1)) == 1);
+            assertThat(rig.sonos.calls().stream().filter(call -> call.startsWith("playFavourite")).toList())
+                .containsExactly("playFavourite(1)");
+
+            audio.release();
+            rig.await(first);
+            rig.await(second);
+
+            assertThat(favouritesPlayed(rig)).containsExactly("FV:2/1",
+                "FV:2/2");
+            assertThat(rig.sonos.calls().stream().filter(call -> call.startsWith("playFavourite")).toList())
+                .containsExactly("playFavourite(1)", "playFavourite(1)");
         }
     }
 

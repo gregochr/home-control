@@ -3,7 +3,6 @@ package org.gregochr.home.sonos.testing;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,13 +19,13 @@ import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.HouseholdChoice;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.PlayerStatus;
-import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.StreamTarget;
@@ -68,11 +67,12 @@ public final class FakeSonos implements SonosTransport {
     private final Map<PlayerId, TransportState> transports = new ConcurrentHashMap<>();
     private final Map<PlayerId, String> models = new ConcurrentHashMap<>();
     private final Map<PlayerId, PlayerStatus> statuses = new ConcurrentHashMap<>();
-    private final Map<String, Deque<CallResult.Failure<?>>> failures = new HashMap<>();
-    private final Map<String, CallResult.Failure<?>> standing = new HashMap<>();
+    private final Map<String, Deque<CallResult.Failure<?>>> failures = new ConcurrentHashMap<>();
+    private final Map<String, CallResult.Failure<?>> standing = new ConcurrentHashMap<>();
     private final Map<String, Gate> gates = new ConcurrentHashMap<>();
     private final Deque<CallResult<Topology>> reads = new ArrayDeque<>();
     private volatile Consumer<String> afterLogging = text -> { };
+    private volatile Consumer<Deadlines> compound = deadlines -> { };
     private final List<StreamTarget> streams = new CopyOnWriteArrayList<>();
     private final List<String> favouriteIds = new CopyOnWriteArrayList<>();
     private volatile boolean regroupsApply = true;
@@ -113,6 +113,11 @@ public final class FakeSonos implements SonosTransport {
     }
 
     /** Sets whether a join or a leave changes the topology the fake reads out (default true). */
+    /** What a favourite or stream play does with its deadlines once it has the first, as a later call of it would. */
+    public void onCompoundPlay(Consumer<Deadlines> action) {
+        this.compound = action;
+    }
+
     public void regroupsApply(boolean applies) {
         this.regroupsApply = applies;
     }
@@ -267,7 +272,7 @@ public final class FakeSonos implements SonosTransport {
                 }
             }
             Topology known = topology;
-            return known == null ? new CallResult.Unreachable<>(Reason.NO_ROUTE, Step.READ_TOPOLOGY)
+            return known == null ? CallResult.noRoute(Step.READ_TOPOLOGY)
                 : new CallResult.Ok<>(known);
         });
     }
@@ -323,18 +328,20 @@ public final class FakeSonos implements SonosTransport {
     }
 
     @Override
-    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Instant deadline) {
-        return run(Step.PLAY, coordinator, deadline, "playFavourite(" + number(coordinator) + ")", () -> {
+    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Deadlines deadlines) {
+        return run(Step.PLAY, coordinator, deadlines.next(), "playFavourite(" + number(coordinator) + ")", () -> {
             favouriteIds.add(favouriteId);
+            compound.accept(deadlines);
             return favouritePlay;
         });
     }
 
     @Override
-    public CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Instant deadline) {
-        return run(Step.PLAY, coordinator, deadline, "playStream(" + number(coordinator) + "," + stream.title() + ")",
-            () -> {
+    public CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines) {
+        return run(Step.PLAY, coordinator, deadlines.next(),
+            "playStream(" + number(coordinator) + "," + stream.title() + ")", () -> {
                 streams.add(stream);
+                compound.accept(deadlines);
                 return new CallResult.Ok<>(null);
             });
     }

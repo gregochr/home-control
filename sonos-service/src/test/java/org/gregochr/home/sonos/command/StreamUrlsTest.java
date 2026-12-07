@@ -45,9 +45,23 @@ class StreamUrlsTest {
         "x-rincon-mp3radio://stream.example.com/a", "stream.example.com/a", "http:///a", "http:opaque", "http://user@stream.example.com/a",
         "http://user:pw@stream.example.com/a", "http://stream.example.com/a b", "http://stream.example.com/a\tb",
         "http://stream.example.com/\u0000", "http://stream.example.com/\n", "javascript:alert(1)",
-        "http://stream.example.com/%zz", "http://stream.example.com/\u0085"})
+        "http://stream.example.com/%zz", "http://stream.example.com/\u0085",
+        "http://stream.example.com/\ufffe", "http://stream.example.com/\uffff",
+        "http://stream.example.com/\ud800", "http://stream.example.com/\u200b",
+        "http://stream.example.com/\u202e", "http://stream.example.com/\u00e9",
+        "http://stream.example.com/\u3000", "http://stream.example.com/\ud83c\udfb5",
+        "http://stream.example.com:99999/a", "http://stream.example.com:65536/a",
+        "http://stream.example.com:0/a", "http://stream.example.com:-1/a"})
     void aUrlThatBreaksARuleIsRefused(String url) {
         rejects(url, "Radio");
+    }
+
+    @Test
+    void thePortLimitsAreAccepted() {
+        assertThat(StreamUrls.target("http://stream.example.com:1/a", "t").uri()).contains(":1/a");
+        assertThat(StreamUrls.target("http://stream.example.com:65535/a", "t").uri()).contains(":65535/a");
+        assertThat(StreamUrls.target("http://stream.example.com/a", "t").uri())
+            .isEqualTo("x-rincon-mp3radio://stream.example.com/a");
     }
 
     @Test

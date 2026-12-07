@@ -184,7 +184,16 @@ class SonosCommandsTopologyTest {
         try (SonosRig rig = SonosRig.planning(
             TestSettings.of(3, 60, Map.of(), "kitchen", Map.of(), Map.of()), 1, 2)) {
             assertThat(rejected(() -> rig.commands.groupToggle("room_2", CLIENT)).extensions())
-                .containsEntry("reason", "unknown-target");
+                .containsEntry("reason", "no-default-coordinator");
+        }
+    }
+
+    @Test
+    void aGroupWithNoToWhoseDefaultIsNotARoomIs400WithNoDefaultCoordinator() throws Exception {
+        try (SonosRig rig = SonosRig.planning(
+            TestSettings.of(3, 60, Map.of(), "kitchen", Map.of(), Map.of()), 1, 2)) {
+            assertThat(rejected(() -> rig.commands.group("room_2", null, CLIENT)).extensions())
+                .containsEntry("reason", "no-default-coordinator");
         }
     }
 

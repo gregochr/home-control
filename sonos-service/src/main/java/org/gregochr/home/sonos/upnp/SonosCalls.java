@@ -9,11 +9,11 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
-import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.DeviceCalls;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.StreamTarget;
@@ -26,7 +26,7 @@ import org.slf4j.LoggerFactory;
 /**
  * The single UPnP calls (STEP-4, "Calls"), each mapped to a {@link CallResult} at its {@link Step}. A call names
  * a player, which a {@link PlayerLocator} turns into an address; a call for a player the locator does not know is
- * unreachable ({@link Reason#NO_ROUTE}). A call logs its action, the player's hashed id and the kind of result:
+ * unreachable ({@code NO_ROUTE}). A call logs its action, the player's hashed id and the kind of result:
  * never a body, a URI or metadata.
  */
 public final class SonosCalls implements DeviceCalls {
@@ -134,14 +134,13 @@ public final class SonosCalls implements DeviceCalls {
     }
 
     @Override
-    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Instant deadline) {
-        return new FavouritePlays(this).play(coordinator, favouriteId, deadline);
+    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Deadlines deadlines) {
+        return new FavouritePlays(this).play(coordinator, favouriteId, deadlines);
     }
 
     @Override
-    public CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Instant deadline) {
-        return setUri(coordinator, stream.uri(), DidlWriter.stream(stream), deadline)
-            .flatMap(loaded -> play(coordinator, deadline));
+    public CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines) {
+        return new FavouritePlays(this).stream(coordinator, stream, deadlines);
     }
 
     /**
@@ -192,10 +191,15 @@ public final class SonosCalls implements DeviceCalls {
 
     @Override
     public CallResult<List<Favourite>> favourites(PlayerId from, Instant deadline) {
+        return favourites(from, Deadlines.fixed(deadline));
+    }
+
+    /** As {@link #favourites(PlayerId, Instant)}, with each page of the browse given its own deadline. */
+    CallResult<List<Favourite>> favourites(PlayerId from, Deadlines deadlines) {
         List<Favourite> all = new ArrayList<>();
         int start = 0;
         while (true) {
-            CallResult<BrowseParser.Page> answer = call(from, Action.BROWSE, browseArgs(start), deadline,
+            CallResult<BrowseParser.Page> answer = call(from, Action.BROWSE, browseArgs(start), deadlines.next(),
                 BrowseParser::parse);
             if (!(answer instanceof CallResult.Ok<BrowseParser.Page> ok)) {
                 return ((CallResult.Failure<BrowseParser.Page>) answer).retype();
@@ -307,7 +311,7 @@ public final class SonosCalls implements DeviceCalls {
     public CallResult<String> model(PlayerId player, Instant deadline) {
         return locator.addressOf(player)
             .map(target -> deviceDescription(target, deadline).map(DeviceDescription::modelName))
-            .orElseGet(() -> new CallResult.Unreachable<>(Reason.NO_ROUTE, Step.DEVICE_DESCRIPTION));
+            .orElseGet(() -> CallResult.noRoute(Step.DEVICE_DESCRIPTION));
     }
 
     private <T> CallResult<T> call(PlayerId player, Action action, List<SoapArg> args, Instant deadline,
@@ -316,7 +320,7 @@ public final class SonosCalls implements DeviceCalls {
         CallResult<T> result = address
             .map(target -> client.soap(target, action, args, deadline)
                 .flatMap(out -> parse(out, action.step(), reading)))
-            .orElseGet(() -> new CallResult.Unreachable<>(Reason.NO_ROUTE, action.step()));
+            .orElseGet(() -> CallResult.noRoute(action.step()));
         LOG.debug("Sonos call action={} player={} result={}", action.soapName(), player.hashed(), result.kind());
         return result;
     }

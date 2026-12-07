@@ -43,7 +43,7 @@ final class StateProjector {
         boolean playedNow = mark != null && mark.uri().equals(shared.avTransportUri());
         return new RoomState(room.id(), status.online(), status.apiDisabled(), grouping.coordinator(),
             grouping.members(), shared.transport() == null ? null : shared.transport().name(), own.volume(),
-            own.muted(), own.fixedVolume(), shared.track(), source(shared.source()),
+            own.muted(), own.fixedVolume(), TrackLeaks.clean(shared.track(), mark), source(shared.source()),
             catalogue.favouriteWithUri(shared.avTransportUri()).map(entry -> entry.key().value())
                 .orElse(playedNow ? mark.favourite() : null),
             playedNow ? mark.streamTitle() : null);

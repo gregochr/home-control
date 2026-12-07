@@ -138,8 +138,9 @@ public final class SonosCommands {
         Catalogue.RoomEntry entry = rooms.find(room);
         String named = Validation.to(body);
         String to = named == null ? defaultCoordinator() : named;
-        Catalogue.RoomEntry target = rooms.findOptional(to)
-            .orElseThrow(() -> SonosProblems.invalid("to is not a room of this household", "unknown-target"));
+        Catalogue.RoomEntry target = rooms.findOptional(to).orElseThrow(() -> named == null
+            ? SonosProblems.invalid("The default coordinator is not a room", "no-default-coordinator")
+            : SonosProblems.invalid("to is not a room of this household", "unknown-target"));
         if (target.key().equals(entry.key())) {
             throw SonosProblems.selfJoin();
         }
@@ -174,7 +175,8 @@ public final class SonosCommands {
         Catalogue.RoomEntry entry = rooms.find(room);
         String to = defaultCoordinator();
         Catalogue.RoomEntry target = rooms.findOptional(to)
-            .orElseThrow(() -> SonosProblems.invalid("The default coordinator is not a room", "unknown-target"));
+            .orElseThrow(() -> SonosProblems.invalid("The default coordinator is not a room",
+                "no-default-coordinator"));
         if (target.key().equals(entry.key())) {
             throw SonosProblems.selfJoin();
         }

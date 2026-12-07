@@ -10,14 +10,20 @@ import org.gregochr.home.sonos.room.SonosProblems;
 
 /**
  * Turns a caller's stream URL and title into the target the speaker plays. The URL is parsed strictly: an
- * {@code http} or {@code https} URL with a host, no user info, no control characters or whitespace and at most
- * {@value #MAX_URL} characters. A plain {@code http} URL becomes the {@code x-rincon-mp3radio} scheme the speakers
- * play; an {@code https} URL keeps its scheme and is never downgraded.
+ * {@code http} or {@code https} URL with a host, no user info, a port from 1 to 65535 if it has one, only printable
+ * ASCII (so a caller must percent-encode an IRI: whitespace, control, bidi, zero-width and non-ASCII characters
+ * would make malformed DIDL or SOAP) and at most {@value #MAX_URL} characters. A plain {@code http} URL becomes the
+ * {@code x-rincon-mp3radio} scheme the speakers play; an {@code https} URL keeps its scheme and is never downgraded.
  */
 public final class StreamUrls {
 
     static final int MAX_URL = 2048;
     static final int MAX_TITLE = 200;
+    private static final int FIRST_PRINTABLE = 0x21;
+    private static final int LAST_PRINTABLE = 0x7E;
+    private static final int NO_PORT = -1;
+    private static final int MIN_PORT = 1;
+    private static final int MAX_PORT = 65_535;
     private static final String PLAIN = "http";
     private static final String SECURE = "https";
     private static final String RADIO = "x-rincon-mp3radio";
@@ -49,20 +55,26 @@ public final class StreamUrls {
         if (url == null || url.isBlank() || url.length() > MAX_URL) {
             throw SonosProblems.invalid("url must be an http or https URL of at most " + MAX_URL + " characters");
         }
-        if (url.codePoints().anyMatch(point -> Character.isISOControl(point) || Character.isWhitespace(point))) {
-            throw SonosProblems.invalid("url must not contain whitespace or control characters");
+        if (url.codePoints().anyMatch(point -> point < FIRST_PRINTABLE || point > LAST_PRINTABLE)) {
+            throw SonosProblems.invalid("url must be printable ASCII with no spaces; percent-encode other characters");
         }
         try {
-            URI uri = new URI(url);
-            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-            boolean allowed = PLAIN.equals(scheme) || SECURE.equals(scheme);
-            if (!allowed || uri.getHost() == null || uri.getRawUserInfo() != null) {
-                throw SonosProblems.invalid("url must be an http or https URL with a host and no user info");
-            }
-            return uri;
+            return checked(new URI(url));
         } catch (URISyntaxException e) {
             throw SonosProblems.invalid("url is not a valid URL");
         }
+    }
+
+    private static URI checked(URI uri) {
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        boolean allowed = PLAIN.equals(scheme) || SECURE.equals(scheme);
+        if (!allowed || uri.getHost() == null || uri.getRawUserInfo() != null) {
+            throw SonosProblems.invalid("url must be an http or https URL with a host and no user info");
+        }
+        if (uri.getPort() != NO_PORT && (uri.getPort() < MIN_PORT || uri.getPort() > MAX_PORT)) {
+            throw SonosProblems.invalid("url has a port outside 1 to 65535");
+        }
+        return uri;
     }
 
     private static String clean(String title) {
