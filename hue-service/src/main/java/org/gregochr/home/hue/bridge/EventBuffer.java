@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
+import org.gregochr.home.platform.core.time.Waiter;
+
 /**
  * The bounded hand-over between the HTTP client's thread, which parses the stream, and the {@code hue-events}
  * thread, which applies it. During a resync nothing drains it, so it is also the buffer of events that arrive

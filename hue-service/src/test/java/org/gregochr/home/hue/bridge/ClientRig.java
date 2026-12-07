@@ -11,6 +11,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.testing.ParkingWaiter;
+import org.gregochr.home.platform.core.testing.TestPatience;
 
 /**
  * A bridge client wired to a {@link FakeBridge} over real TLS on 127.0.0.1, with stand-in certificates, a manual

@@ -1,10 +1,10 @@
-package org.gregochr.home.hue.bridge;
+package org.gregochr.home.platform.core.time;
 
 import java.time.Instant;
 import java.util.concurrent.locks.Condition;
 
 /**
- * The wait seam. Everything in the bridge client that waits for a time or a signal does it through a
+ * The wait seam. Everything in the device client that waits for a time or a signal does it through a
  * {@code Waiter}, so tests can park the waiting threads and move a manual clock instead of really waiting.
  */
 @FunctionalInterface

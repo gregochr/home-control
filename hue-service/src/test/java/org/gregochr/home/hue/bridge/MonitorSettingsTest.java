@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Duration;
 
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
+import org.gregochr.home.platform.core.testing.AdvancingWaiter;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.time.Waiter;
 import org.junit.jupiter.api.Test;
 
 /** The settings and environment records of the monitor: the defaults, and every value checked. */

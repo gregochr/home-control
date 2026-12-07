@@ -1,20 +1,20 @@
-package org.gregochr.home.hue.bridge;
+package org.gregochr.home.platform.core.testing;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.locks.Condition;
 
-import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.time.Waiter;
 
 /**
  * A {@link Waiter} for single-threaded tests: asked to wait, it moves the manual clock to the moment the caller
  * wanted and returns, so a caller that would wait never does.
  */
-final class AdvancingWaiter implements Waiter {
+public final class AdvancingWaiter implements Waiter {
 
     private final ManualClock clock;
 
-    AdvancingWaiter(ManualClock clock) {
+    public AdvancingWaiter(ManualClock clock) {
         this.clock = clock;
     }
 

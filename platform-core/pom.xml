@@ -30,6 +30,28 @@
         </dependency>
     </dependencies>
 
+    <profiles>
+        <profile>
+            <id>pit</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-maven</artifactId>
+                        <configuration>
+                            <!-- Under mutation a hung thread must fail fast, not time out: the tests wait at most
+                                 this many seconds for another thread (TestPatience). Appended to the parent's
+                                 jvmArgs, which it does not replace. -->
+                            <jvmArgs combine.children="append">
+                                <jvmArg>-Dhome.test.patience=3</jvmArg>
+                            </jvmArgs>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
     <build>
         <plugins>
             <!-- The test-fixtures jar: only the testing package ships, so no test classes reach a service. -->

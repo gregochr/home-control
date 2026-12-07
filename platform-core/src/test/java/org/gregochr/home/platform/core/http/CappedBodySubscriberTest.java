@@ -1,4 +1,4 @@
-package org.gregochr.home.hue.bridge;
+package org.gregochr.home.platform.core.http;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

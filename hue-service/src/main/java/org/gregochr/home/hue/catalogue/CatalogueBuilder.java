@@ -21,6 +21,7 @@ import org.gregochr.home.hue.bridge.SceneAction;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.ResourceKind;
+import org.gregochr.home.platform.core.naming.KeyDerivation;
 import org.gregochr.home.platform.core.text.DeviceText;
 
 /**

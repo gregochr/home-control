@@ -1,0 +1,81 @@
+package org.gregochr.home.platform.core.http;
+
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * One HTTP exchange with a device, bounded by an overall deadline that covers the body too.
+ *
+ * <p>On Java 25, {@code HttpRequest.timeout} covers only the response headers (the fix, JDK-8208693, is in JDK 26),
+ * and the JDK restarts its timer on its own internal retries. So the real bound is the wait on the future that
+ * {@code sendAsync} returned, and on a timeout that same future is cancelled: cancelling a dependent stage would
+ * leave the exchange running. The body is read by a subscriber that stops at the cap.
+ *
+ * <p>HTTP deadlines run on real time, because {@link CompletableFuture#get(long, TimeUnit)} does; the clock only
+ * says how much of the deadline is left.
+ *
+ * <p>It makes one attempt. A caller that retries (a connection reset before any response bytes, a rate limit)
+ * does so itself, around this.
+ */
+public final class DeadlineExchange {
+
+    private final HttpClient client;
+    private final Clock clock;
+    private final long maxBodyBytes;
+
+    /**
+     * Creates an exchange.
+     *
+     * @param client the HTTP client to send with
+     * @param clock says how much of a deadline is left
+     * @param maxBodyBytes the most body bytes to collect before the exchange is {@link Exchange.TooLarge}
+     */
+    public DeadlineExchange(HttpClient client, Clock clock, long maxBodyBytes) {
+        this.client = Objects.requireNonNull(client, "client");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.maxBodyBytes = maxBodyBytes;
+    }
+
+    /**
+     * Sends a request and reads the answer, once. The request's own timeout is set to the time left.
+     *
+     * @param request the request to send
+     * @param limit the moment the exchange must be over; if it has passed, nothing is sent
+     * @return what came of it
+     * @throws InterruptedException if the thread is interrupted; the exchange is cancelled
+     */
+    public Exchange send(HttpRequest.Builder request, Instant limit) throws InterruptedException {
+        Duration remaining = Duration.between(clock.instant(), limit);
+        if (remaining.isZero() || remaining.isNegative()) {
+            return new Exchange.TimedOut();
+        }
+        AtomicBoolean responseStarted = new AtomicBoolean();
+        CompletableFuture<HttpResponse<byte[]>> future = client.sendAsync(request.timeout(remaining).build(),
+            info -> {
+                responseStarted.set(true);
+                return new CappedBodySubscriber(maxBodyBytes, info.statusCode());
+            });
+        try {
+            HttpResponse<byte[]> response = future.get(remaining.toNanos(), TimeUnit.NANOSECONDS);
+            return new Exchange.Answered(response.statusCode(), response.headers(), response.body());
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            return new Exchange.TimedOut();
+        } catch (ExecutionException e) {
+            return FailureClassifier.classify(e, responseStarted.get());
+        } catch (InterruptedException e) {
+            future.cancel(true);
+            throw e;
+        }
+    }
+}

@@ -23,6 +23,7 @@ import org.gregochr.home.hue.bridge.BridgeResult.Reason;
 import org.gregochr.home.hue.bridge.BridgeResult.Stage;
 import org.gregochr.home.hue.bridge.BridgeResult.TimedOut;
 import org.gregochr.home.hue.bridge.BridgeResult.Unreachable;
+import org.gregochr.home.platform.core.http.BodyTooLargeException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 

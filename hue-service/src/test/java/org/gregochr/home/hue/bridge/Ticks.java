@@ -2,6 +2,8 @@ package org.gregochr.home.hue.bridge;
 
 import java.time.Duration;
 
+import org.gregochr.home.platform.core.testing.TestPatience;
+
 /** Drives a {@link MonitorRig}'s scheduler: the probe and reconciliation start on their own threads. */
 final class Ticks {
 

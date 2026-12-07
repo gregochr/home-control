@@ -1,4 +1,4 @@
-package org.gregochr.home.hue.catalogue;
+package org.gregochr.home.platform.core.naming;
 
 import java.text.Normalizer;
 import java.util.Locale;

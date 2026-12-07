@@ -1,14 +1,11 @@
 package org.gregochr.home.hue.catalogue;
 
 import java.util.Collection;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.naming.PinChecks;
 
 /**
  * The rules for {@code hue.pins} (STEP-3, "Keys and pins"). Each of these fails startup, with a message that names
@@ -46,29 +43,7 @@ public final class PinRules {
      * @throws IllegalArgumentException if a rule is broken
      */
     public static Map<String, String> check(String kind, Collection<? extends Map.Entry<String, String>> pins) {
-        Map<String, String> checked = new LinkedHashMap<>();
-        Set<String> ids = new HashSet<>();
-        for (Map.Entry<String, String> pin : pins) {
-            String key = pin.getKey();
-            if (!ResourceKey.isValid(key)) {
-                throw new IllegalArgumentException("hue.pins." + kind + " has the key '" + key + "', which is not "
-                    + "valid: use a lowercase letter, then up to 31 lowercase letters, digits or underscores");
-            }
-            String id = pin.getValue() == null ? "" : pin.getValue().toLowerCase(Locale.ROOT);
-            if (!HueIds.isValid(id)) {
-                throw new IllegalArgumentException("hue.pins." + kind + "." + key
-                    + " must be the 16 hex characters of an id from GET /v1/catalogue");
-            }
-            if (checked.containsKey(key)) {
-                throw new IllegalArgumentException("hue.pins." + kind + " pins the key '" + key + "' twice");
-            }
-            if (!ids.add(id)) {
-                throw new IllegalArgumentException("hue.pins." + kind + "." + key + " repeats an id that another "
-                    + "pin of the same kind already uses");
-            }
-            checked.put(key, id);
-        }
-        return checked;
+        return PinChecks.check("hue.pins." + kind, pins);
     }
 
     private static Collection<Map.Entry<String, String>> entries(Map<String, String> pins) {
