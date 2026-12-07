@@ -161,4 +161,42 @@ class ValidationTest {
         rejected(() -> Validation.recall(json("{\"brightness\":101}")), "brightness");
         rejected(() -> Validation.recall(json("{\"transitionMs\":6553501}")), "transitionMs");
     }
+
+    // ---- restore ----
+
+    @Test
+    void aRestoreGivesItsLengthEitherAsATransitionOrAsAPositionAndADuration() {
+        assertThat(Validation.restore(json("{\"transitionMs\":5000}"))).isEqualTo(5000);
+        assertThat(Validation.restore(json("{\"positionMs\":1000,\"durationMs\":6000}"))).isEqualTo(5000);
+        assertThat(Validation.restore(json("{\"positionMs\":null,\"transitionMs\":7}"))).isEqualTo(7);
+    }
+
+    @Test
+    void aRestoreWithBothFormsIs400() {
+        rejected(() -> Validation.restore(json("{\"transitionMs\":5000,\"positionMs\":0,\"durationMs\":5000}")),
+            "not both");
+        rejected(() -> Validation.restore(json("{\"transitionMs\":5000,\"durationMs\":5000}")), "not both");
+        rejected(() -> Validation.restore(json("{\"transitionMs\":5000,\"positionMs\":0}")), "not both");
+    }
+
+    @Test
+    void aRestoreWithNeitherFormIs400() {
+        rejected(() -> Validation.restore(null), "Give transitionMs");
+        rejected(() -> Validation.restore(json("{}")), "Give transitionMs");
+        rejected(() -> Validation.restore(json("{\"positionMs\":1000}")), "both positionMs and durationMs");
+        rejected(() -> Validation.restore(json("{\"durationMs\":1000}")), "both positionMs and durationMs");
+    }
+
+    @Test
+    void aPositionPastTheDurationIs400() {
+        rejected(() -> Validation.restore(json("{\"positionMs\":6001,\"durationMs\":6000}")), "positionMs");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"transitionMs\":-1}", "{\"positionMs\":-1,\"durationMs\":5}",
+        "{\"positionMs\":0,\"durationMs\":-5}", "{\"transitionMs\":1.5}", "{\"transitionMs\":\"5\"}",
+        "{\"transitionMs\":2147483648}", "{\"positionMs\":true,\"durationMs\":5}", "[]"})
+    void anyOtherBadRestoreBodyIs400(String body) {
+        rejected(() -> Validation.restore(json(body)), "");
+    }
 }

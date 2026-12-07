@@ -7,7 +7,6 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.random.RandomGenerator;
-import java.util.regex.Pattern;
 
 import org.gregochr.home.hue.bridge.BridgeResult.RateLimited;
 import org.gregochr.home.hue.bridge.BridgeResult.Stage;
@@ -25,7 +24,6 @@ import tools.jackson.databind.JsonNode;
 public final class BridgeClient implements AutoCloseable {
 
     private static final String RESOURCE = "/clip/v2/resource";
-    private static final Pattern SAFE_SEGMENT = Pattern.compile("[A-Za-z0-9_-]+");
 
     private final BridgeHttpClients clients;
     private final BridgeTransport transport;
@@ -133,8 +131,10 @@ public final class BridgeClient implements AutoCloseable {
      */
     public BridgeResult<JsonNode> putLight(String id, Function<Instant, JsonNode> bodyAt, Instant deadline)
             throws InterruptedException {
-        BridgeRequest request = new BridgeRequest("PUT", RESOURCE + "/light/" + safe(id), null, CallClass.LIGHT);
-        return call(request, sentAt -> BridgeJson.mapper().writeValueAsString(bodyAt.apply(sentAt)), deadline);
+        String path = RESOURCE + "/light/" + BridgeRequest.safe(id);
+        BridgeRequest request = new BridgeRequest("PUT", path, null, CallClass.LIGHT,
+            sentAt -> BridgeJson.mapper().writeValueAsString(bodyAt.apply(sentAt)));
+        return call(request, deadline);
     }
 
     /**
@@ -157,7 +157,8 @@ public final class BridgeClient implements AutoCloseable {
      * @throws InterruptedException if the thread is interrupted
      */
     public BridgeResult<JsonNode> getType(String type, Instant deadline) throws InterruptedException {
-        return call(new BridgeRequest("GET", RESOURCE + "/" + safe(type), null, CallClass.GROUP), deadline);
+        String path = RESOURCE + "/" + BridgeRequest.safe(type);
+        return call(new BridgeRequest("GET", path, null, CallClass.GROUP), deadline);
     }
 
     /**
@@ -198,17 +199,12 @@ public final class BridgeClient implements AutoCloseable {
 
     private BridgeResult<JsonNode> put(String type, String id, JsonNode body, CallClass callClass,
             Instant deadline) throws InterruptedException {
-        String path = RESOURCE + "/" + type + "/" + safe(id);
+        String path = RESOURCE + "/" + type + "/" + BridgeRequest.safe(id);
         return call(new BridgeRequest("PUT", path, BridgeJson.mapper().writeValueAsString(body), callClass),
             deadline);
     }
 
     private BridgeResult<JsonNode> call(BridgeRequest request, Instant deadline) throws InterruptedException {
-        return call(request, null, deadline);
-    }
-
-    private BridgeResult<JsonNode> call(BridgeRequest request, Function<Instant, String> bodyAt, Instant deadline)
-            throws InterruptedException {
         Instant budgetEnd = null;
         BridgeResult<JsonNode> limited = null;
         for (int attempt = 0;; attempt++) {
@@ -227,8 +223,7 @@ public final class BridgeClient implements AutoCloseable {
             }
             Instant own = now.plus(timings.request());
             boolean ownDeadlineBinds = !own.isAfter(deadline);
-            BridgeRequest toSend = bodyAt == null ? request : request.withBody(bodyAt.apply(now));
-            BridgeResult<JsonNode> result = transport.send(toSend, ownDeadlineBinds ? own : deadline,
+            BridgeResult<JsonNode> result = transport.send(request.sentAt(now), ownDeadlineBinds ? own : deadline,
                 ownDeadlineBinds);
             if (!(result instanceof RateLimited)) {
                 return result;
@@ -251,12 +246,5 @@ public final class BridgeClient implements AutoCloseable {
         } finally {
             pauseLock.unlock();
         }
-    }
-
-    private static String safe(String segment) {
-        if (!SAFE_SEGMENT.matcher(segment).matches()) {
-            throw new IllegalArgumentException("Not a Hue resource id or type: " + segment);
-        }
-        return segment;
     }
 }

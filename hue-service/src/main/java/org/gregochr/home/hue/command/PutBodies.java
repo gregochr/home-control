@@ -27,7 +27,7 @@ final class PutBodies {
             case ToggleSpec toggle -> onOff(Boolean.TRUE.equals(Lighting.from(target).on()), toggle.transitionMs());
             case LightSpec light -> light(light);
             case RecallSpec _, SnapshotSpec _, RestoreSpec _ -> throw new IllegalArgumentException(
-                "This command is not a grouped light call");
+                spec.name() + " is not a grouped light call");
         };
     }
 

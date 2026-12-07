@@ -324,8 +324,8 @@ class RestoreRunTest extends RestoreTestBase {
 
         assertThat(call.get(BridgeKit.patience().toSeconds(), TimeUnit.SECONDS))
             .isEqualTo(new Outcome.Succeeded(false, null));
-        assertThat(rig.kit.fake().requestsTo(HueRig.lightPath(100))).extracting(FakeBridge.Recorded::body).containsExactly(
-            LIGHT_1 + duration(50_000) + "}", LIGHT_1 + duration(49_750) + "}");
+        assertThat(rig.kit.fake().requestsTo(HueRig.lightPath(100))).extracting(FakeBridge.Recorded::body)
+            .containsExactly(LIGHT_1 + duration(50_000) + "}", LIGHT_1 + duration(49_750) + "}");
     }
 
     @Test
