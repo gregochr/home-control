@@ -112,9 +112,9 @@ class HueExecutorRequestsTest extends ExecutorTestBase {
     }
 
     @Test
-    void aGroupWithNoGroupedLightFailsAsADeviceError() throws Exception {
+    void aGroupWithNoGroupedLightFailsAsUnknownWithNoCall() throws Exception {
         rig.service.cacheChanged(Fx.changed(Fx.remove(20)));
-        assertThat(problem(run(Fx.ROOM_1, new OnSpec(null), ON)).type()).isEqualTo(ProblemType.DEVICE_ERROR);
+        assertThat(problem(run(Fx.ROOM_1, new OnSpec(null), ON)).type()).isEqualTo(ProblemType.UNKNOWN_RESOURCE);
         assertThat(rig.kit.fake().requests()).isEmpty();
     }
 

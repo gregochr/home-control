@@ -28,6 +28,7 @@ public final class BridgeMonitor implements AutoCloseable {
     private final MonitorEnvironment environment;
     private final MonitorSettings settings;
     private final Runnable reconcileTick;
+    private final Runnable topologyTick;
     private final List<ScheduledHandle> handles = new ArrayList<>();
     private final Set<Thread> inFlight = ConcurrentHashMap.newKeySet();
     private final Object admission = new Object();
@@ -51,13 +52,24 @@ public final class BridgeMonitor implements AutoCloseable {
     /** As above, with the probe on its own client (a test gives it a short deadline). */
     BridgeMonitor(BridgeClient client, BridgeClient probeClient, BridgeCache cache, BridgeHealth health,
             MonitorSettings settings, MonitorEnvironment environment) {
-        this(client, cache, health, settings, environment, new BridgeProbe(probeClient, health),
-            new Reconciler(client, cache, health));
+        this(client, probeClient, cache, health, settings, environment, new Reconciler(client, cache, health));
+    }
+
+    private BridgeMonitor(BridgeClient client, BridgeClient probeClient, BridgeCache cache, BridgeHealth health,
+            MonitorSettings settings, MonitorEnvironment environment, Reconciler reconciler) {
+        this(client, cache, health, settings, environment, new BridgeProbe(probeClient, health), reconciler,
+            reconciler::runTopology);
     }
 
     /** As above, with the two background tasks given, so a test can supply ones that cannot be interrupted. */
     BridgeMonitor(BridgeClient client, BridgeCache cache, BridgeHealth health, MonitorSettings settings,
             MonitorEnvironment environment, Runnable probe, Runnable reconciler) {
+        this(client, cache, health, settings, environment, probe, reconciler, reconciler);
+    }
+
+    /** As above, with the wider read a command starts given too. */
+    BridgeMonitor(BridgeClient client, BridgeCache cache, BridgeHealth health, MonitorSettings settings,
+            MonitorEnvironment environment, Runnable probe, Runnable reconciler, Runnable topology) {
         this.loop = new EventStreamLoop(client, cache, health, settings.stream(), environment);
         this.probe = probe;
         this.reconciler = reconciler;
@@ -65,6 +77,7 @@ public final class BridgeMonitor implements AutoCloseable {
         this.environment = environment;
         this.settings = settings;
         this.reconcileTick = tick("hue-reconcile", reconciler);
+        this.topologyTick = tick("hue-reconcile", topology);
     }
 
     /** Sets what a tick does before it asks to be admitted, so a test can park it there. */
@@ -95,11 +108,13 @@ public final class BridgeMonitor implements AutoCloseable {
 
     /**
      * Starts a reconciliation now, on its own virtual thread, because a command found that the cache holds a
-     * resource the bridge no longer has. It does nothing once the monitor has been closed, and nothing while a
-     * reconciliation is already running, so a burst of 404s starts one read.
+     * resource the bridge no longer has. It reads rooms, zones, devices and lights as well as grouped lights and
+     * scenes, so a room or zone deleted with its event lost leaves the cache. It does nothing once the monitor has
+     * been closed, and nothing while a reconciliation (of either kind) is already running, so a burst of 404s starts
+     * one read.
      */
     public void reconcileNow() {
-        reconcileTick.run();
+        topologyTick.run();
     }
 
     /**

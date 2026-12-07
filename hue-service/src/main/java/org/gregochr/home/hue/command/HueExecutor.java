@@ -1,6 +1,5 @@
 package org.gregochr.home.hue.command;
 
-import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -16,8 +15,6 @@ import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
-import org.gregochr.home.platform.core.problem.Problem;
-import org.gregochr.home.platform.core.problem.ProblemType;
 
 import tools.jackson.databind.JsonNode;
 
@@ -83,8 +80,7 @@ public final class HueExecutor implements CommandExecutor {
             return snapshots.run(command, context, current.get(), group.get());
         }
         if (group.get().groupedLightId() == null) {
-            return new Outcome.Failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
-                "The bridge has no grouped light for this group", Map.of()));
+            return gone();
         }
         return finish(client.putGroupedLight(group.get().groupedLightId(), PutBodies.groupedLight(spec,
             context.target()), context.deadline()), current.get(), context.resource());

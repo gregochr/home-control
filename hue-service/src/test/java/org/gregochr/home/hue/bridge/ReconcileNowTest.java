@@ -19,6 +19,9 @@ class ReconcileNowTest {
         m = MonitorRig.create(1_000);
         m.startOnline(MonitorRig.snapshot());
         m.rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
+        for (String type : new String[] {"room", "zone", "device", "light"}) {
+            m.rig.fake.serveAlways(MonitorRig.RESOURCE + "/" + type, FakeBridge.json(200, MonitorRig.read(type)));
+        }
     }
 
     @AfterEach
@@ -41,6 +44,7 @@ class ReconcileNowTest {
         assertThat(m.monitor.awaitBackground(TestPatience.PATIENCE)).isTrue();
         assertThat(m.rig.fake.requestsTo(MonitorRig.GROUPED_LIGHT)).hasSize(1);
         assertThat(m.rig.fake.requestsTo(MonitorRig.SCENE)).hasSize(1);
+        assertThat(m.rig.fake.requestsTo(MonitorRig.RESOURCE + "/room")).as("the wider topology read").hasSize(1);
         assertThat(m.cache.current().groupedLight(FakeIds.ROOM_1).orElseThrow().dimming().brightness())
             .isEqualTo(10.0);
     }
