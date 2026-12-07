@@ -1,0 +1,129 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.gregochr.home.sonos.upnp.link.SubHarness.granted;
+
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import org.gregochr.home.platform.core.liveness.Liveness;
+import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.testing.FakeSpeaker;
+import org.gregochr.home.sonos.testing.FakeSsdpChannel;
+import org.gregochr.home.sonos.testing.Fixtures;
+import org.gregochr.home.sonos.testing.SoapAnswers;
+import org.gregochr.home.sonos.testing.ZoneXml;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** The whole link over one fake speaker: found by SSDP, its topology read, subscribed to, probed and shut down. */
+class SonosLinkTest {
+
+    private static final String DESCRIPTION = "/xml/device_description.xml";
+
+    private FakeSpeaker speaker;
+    private final ManualClock clock = new ManualClock();
+    private ManualScheduler scheduler;
+    private FakeSsdpChannel channel;
+    private SonosLink link;
+    private final LinkRig.Heard heard = new LinkRig.Heard();
+
+    @BeforeEach
+    void start() {
+        speaker = FakeSpeaker.start();
+        scheduler = new ManualScheduler(clock);
+        channel = new FakeSsdpChannel(clock);
+        speaker.answer("GetHouseholdID", SoapAnswers.response("GetHouseholdID", "DeviceProperties",
+            "<CurrentHouseholdID>" + FakeIds.HOUSEHOLD_1 + "</CurrentHouseholdID>"));
+        speaker.answer("GetZoneGroupState", ZoneXml.answer(Map.of(1, speaker.address().getPort()), 1));
+        speaker.answer("GetTransportInfo", SoapAnswers.response("GetTransportInfo", "AVTransport",
+            "<CurrentTransportState>PLAYING</CurrentTransportState>"
+                + "<CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>"));
+        for (EventService service : EventService.values()) {
+            speaker.always(FakeSpeaker.subscribe(GenaClient.path(service)), granted("uuid:FAKE-SID-1", 1800));
+            speaker.always(FakeSpeaker.unsubscribe(GenaClient.path(service)), new FakeSpeaker.Answer(200, ""));
+        }
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
+        int port = speaker.address().getPort();
+        channel.reply(Duration.ofMillis(100), loopback, Fixtures.text("ssdp/reply.txt")
+            .replace("@LOCATION@", "http://" + loopback.getHostAddress() + ":" + port + DESCRIPTION)
+            .replace("@PLAYER@", FakeIds.PLAYER_1).replace("@HOUSEHOLD@", FakeIds.HOUSEHOLD_1));
+        link = SonosLink.create(settings, clock, scheduler, Runnable::run, channel, new SpeakerAddresses(),
+            address -> address.getPort() == port);
+        link.transport().addListener(heard);
+    }
+
+    @AfterEach
+    void stop() {
+        link.close();
+        speaker.close();
+    }
+
+    @Test
+    void startingFindsTheHouseholdReadsItsTopologyAndSubscribesToTheOnlinePlayer() {
+        assertThat(link.linkLiveness().healthy()).isFalse();
+        link.start();
+        assertThat(heard.topologies).isNotEmpty();
+        assertThat(heard.households.get()).isPositive();
+        assertThat(link.eventPort()).isPositive();
+        assertThat(link.listenerLiveness()).isEqualTo(Liveness.OK);
+        scheduler.advance(Duration.ofSeconds(60));
+        assertThat(link.linkLiveness()).isEqualTo(Liveness.OK);
+        assertThat(speaker.requests()).extracting(FakeSpeaker.Recorded::method).contains("SUBSCRIBE");
+    }
+
+    @Test
+    void theProbeAndReconciliationRunOnTheirPeriodsUntilSchedulingStops() {
+        link.start();
+        assertThat(scheduler.pendingTasks()).isPositive();
+        scheduler.advance(Duration.ofMinutes(5));
+        int seen = speaker.requests().size();
+        assertThat(seen).isPositive();
+        link.stopScheduling();
+        assertThat(scheduler.pendingTasks()).isZero();
+        scheduler.advance(Duration.ofMinutes(10));
+        assertThat(speaker.requests()).hasSize(seen);
+    }
+
+    @Test
+    void shuttingDownInStepsUnsubscribesThenStopsTheListener() {
+        link.start();
+        scheduler.advance(Duration.ofSeconds(60));
+        Eventually.await("a subscription", () -> speaker.requests().stream()
+            .anyMatch(request -> request.method().equals("SUBSCRIBE")));
+        link.stopScheduling();
+        link.unsubscribeAll();
+        assertThat(speaker.requests()).extracting(FakeSpeaker.Recorded::method).contains("UNSUBSCRIBE");
+        assertThat(link.listenerLiveness()).isEqualTo(Liveness.OK);
+        link.stopListener();
+        assertThat(link.listenerLiveness().healthy()).isFalse();
+        link.close();
+    }
+
+    @Test
+    void whenNothingIsFoundTheLinkStillStartsAndKeepsLooking() {
+        speaker.close();
+        link.close();
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
+        link = SonosLink.create(settings, clock, scheduler, Runnable::run, new FakeSsdpChannel(clock),
+            new SpeakerAddresses(), address -> false);
+        link.start();
+        assertThat(heard.topologies).isEmpty();
+        scheduler.advance(Duration.ofSeconds(60));
+        assertThat(link.linkLiveness()).isEqualTo(Liveness.OK);
+    }
+}
