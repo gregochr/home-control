@@ -10,6 +10,10 @@ Report prioritised findings with `file:line` references: **P0** crash, data loss
 **P2** the rest. State what you did not examine. Style, formatting, Javadoc presence, size and complexity are
 gated by Checkstyle, SpotBugs and SonarCloud in CI: don't spend findings on them.
 
+Mark a finding that changes no behaviour a user or client can see (naming, a weak test name, a log line, an
+equivalent mutant) as a **nit**. Nits are recorded in `docs/NITS.md` and fixed in the nit sweep before v1, so they
+don't block a merge. Never call something a nit if it can lose state, leak an identifier or flake a build.
+
 Focus on:
 
 1. **Concurrency.** Commands run on per-resource queues (virtual threads), in order for each resource, with the
