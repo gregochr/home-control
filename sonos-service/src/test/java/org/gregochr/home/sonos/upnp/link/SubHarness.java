@@ -59,6 +59,8 @@ final class SubHarness implements AutoCloseable {
     final SubscriptionManager manager;
     private final Executor executor;
     volatile Optional<String> callbackBase = Optional.of(BASE);
+    /** Run each time the manager asks where to be called back: a test parks a restart here. */
+    volatile Runnable beforeCallbackBase = () -> { };
 
     SubHarness(LinkTimings timings, boolean virtualThreads) {
         this(timings, virtualThreads ? Executors.newVirtualThreadPerTaskExecutor() : Runnable::run);
@@ -77,6 +79,7 @@ final class SubHarness implements AutoCloseable {
         return new SubscriptionManager.Owner() {
             @Override
             public Optional<String> callbackBase() {
+                beforeCallbackBase.run();
                 return callbackBase;
             }
 

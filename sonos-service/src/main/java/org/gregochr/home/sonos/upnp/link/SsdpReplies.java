@@ -52,7 +52,8 @@ public final class SsdpReplies {
      */
     public static Optional<Found> parse(String text, InetAddress source, SpeakerEndpointPolicy policy) {
         String[] lines = text.split("\r?\n");
-        if (!lines[0].startsWith("HTTP/1.1 200")) {
+        // A datagram of nothing but line endings splits to no lines at all: it has no status line, so no claim.
+        if (lines.length == 0 || !lines[0].startsWith("HTTP/1.1 200")) {
             return Optional.empty();
         }
         Optional<InetSocketAddress> location = location(header(lines, "location"), source, policy);
