@@ -39,31 +39,24 @@ Gate on Maven's exit code, never on grepping its output. Reports land in each mo
 One job cannot hold the whole PIT run, so CI runs it as parallel shards (`PIT — <shard>`), each with the same
 `pit` profile (mutators, 85% threshold, exclusions, threads) and its own threshold check. A final job named exactly
 `Mutation testing (PIT)` (the required check) fails unless every shard succeeded, or the change was docs-only.
-
-| Shard | Command (after `./mvnw install -DskipTests -pl <module> -am`) |
-|---|---|
-| platform-core | `./mvnw -Ppit test-compile pitest:mutationCoverage -pl platform-core` |
-| platform-spring-boot-starter | the same with `-pl platform-spring-boot-starter` |
-| hue-service bridge | `-pl hue-service -Dpit.targetClasses='org.gregochr.home.hue.bridge.*'` |
-| hue-service rest | `-pl hue-service -Dpit.excludedClasses.extra='org.gregochr.home.hue.bridge.*' -DfailWhenNoMutations=false` |
+Today there is one shard per module: `platform-core`, `platform-spring-boot-starter` and `hue-service`. Each runs
+`./mvnw -B -ntp install -DskipTests -pl <module> -am` (upstream modules built, no PIT), then
+`./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage -pl <module>`.
 
 `pit.targetClasses` and `pit.excludedClasses.extra` (comma-separated globs) are root-pom properties; their defaults
-mutate everything and exclude nothing extra, so a plain `./mvnw -Ppit ...` is unchanged. A new hue-service package
-falls into the "rest" shard by itself. `failWhenNoMutations=false` is there because "rest" selects no class until
-the catalogue and command packages arrive (step 3b); drop it then. A new module needs a new matrix entry in `ci.yml`.
+mutate everything and exclude nothing extra, so a plain `./mvnw -Ppit ...` is unchanged. A new module needs a new
+matrix entry in `ci.yml`.
 
-Fix the code or the test instead. If a gate is genuinely wrong for a case, raise it in the PR.
+**The hue-service split comes with step 3b**, when packages other than `bridge` exist (`bridge` alone is about 21
+minutes, the rest about 34). Replace the one `hue-service` matrix entry with two, same `module: hue-service`:
 
-### Checking the diff-cover mapping locally
+| Shard | `extra` (appended to the PIT command above) |
+|---|---|
+| hue-service bridge | `-Dpit.targetClasses=org.gregochr.home.hue.bridge.*` |
+| hue-service rest | `-Dpit.excludedClasses.extra=org.gregochr.home.hue.bridge.*` |
 
-diff-cover passes silently when it cannot map JaCoCo's paths to the diff. After `./mvnw verify` on a branch:
-
-```bash
-pip install diff-cover==12.0.0
-diff-cover */target/site/jacoco/jacoco.xml --src-roots */src/main/java --compare-branch=origin/main
-```
-
-It must print real percentages for the changed files, not "No lines with coverage information".
+Excluding `bridge` (rather than listing the other packages) means a later package lands in "rest" by itself. Do not
+split before 3b: with no class outside `bridge`, "rest" selects nothing and PIT fails with "No mutations found".
 
 ## How a change is made
 

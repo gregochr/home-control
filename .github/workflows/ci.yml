@@ -1,10 +1,9 @@
 name: CI
 
 # Every gate in one place. `./mvnw clean verify` runs the same Maven gates locally (Checkstyle, tests, ArchUnit,
-# JaCoCo per class, SpotBugs + FindSecBugs); PIT mutation testing runs as parallel shards (one per module, and
-# hue-service in two, bridge and the rest; `-Ppit`, also runnable locally as one run), each checking the same
-# threshold, gathered by the required `Mutation testing (PIT)` gate job; this workflow adds
-# changed-lines coverage, SonarCloud, linting and the shell tests.
+# JaCoCo per class, SpotBugs + FindSecBugs); PIT mutation testing runs as parallel shards (one per module; `-Ppit`, also
+# runnable locally as one run), each checking the same threshold, gathered by the required `Mutation testing (PIT)`
+# gate job; this workflow adds changed-lines coverage, SonarCloud, linting and the shell tests.
 # A failure on main opens an issue (notify-failure). Docs: docs/DEVELOPMENT.md.
 
 on:
@@ -150,11 +149,11 @@ jobs:
 
   # Mutation testing in parallel with the build, as shards: one job each, so no single job holds the whole run. Every
   # shard uses the `pit` profile (same STRONGER mutators, threshold, exclusions and threads) and checks the
-  # mutationThreshold on its own, which is at least as strict as one check over everything. The shards together
-  # cover exactly what one run over the reactor covers: one per module, and hue-service split by package into
-  # `bridge` and everything else (the "rest" shard excludes bridge instead of listing packages, so a new package
-  # lands in it automatically). Upstream modules are only built (`install -DskipTests`, no PIT). The `pit.*`
-  # properties are defined in the root pom. A docs-only change skips the work, like the build job.
+  # mutationThreshold on its own, which is at least as strict as one check over everything. One shard per module
+  # covers exactly what one run over the reactor covers. Upstream modules are only built (`install -DskipTests`,
+  # no PIT). hue-service is one shard for now; step 3b splits it into `bridge` and rest with the root-pom
+  # properties `pit.targetClasses` and `pit.excludedClasses.extra` (docs/DEVELOPMENT.md, "PIT shards"). A docs-only
+  # change skips the work, like the build job.
   mutation-shard:
     needs: changes
     name: PIT — ${{ matrix.shard }}
@@ -170,14 +169,9 @@ jobs:
           - shard: platform-spring-boot-starter
             module: platform-spring-boot-starter
             extra: ''
-          - shard: hue-service bridge
+          - shard: hue-service
             module: hue-service
-            extra: '-Dpit.targetClasses=org.gregochr.home.hue.bridge.*'
-          # Until the catalogue and command packages arrive (step 3b) this selects nothing, and PIT would fail
-          # with "No mutations found"; failWhenNoMutations=false covers exactly that case, for this shard only.
-          - shard: hue-service rest
-            module: hue-service
-            extra: '-Dpit.excludedClasses.extra=org.gregochr.home.hue.bridge.* -DfailWhenNoMutations=false'
+            extra: ''
     env:
       DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
       MODULE: ${{ matrix.module }}
