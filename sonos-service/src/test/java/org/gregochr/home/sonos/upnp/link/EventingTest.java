@@ -1,0 +1,178 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.gregochr.home.sonos.upnp.link.SubHarness.granted;
+
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import org.gregochr.home.platform.core.liveness.Liveness;
+import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.sonos.testing.FakeSpeaker;
+import org.gregochr.home.sonos.testing.Fixtures;
+import org.gregochr.home.sonos.testing.Ip;
+import org.gregochr.home.sonos.testing.LogCapture;
+import org.gregochr.home.sonos.testing.RawHttp;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** The eventing half of the link end to end: a SUBSCRIBE to a fake speaker, then a NOTIFY back over a raw socket. */
+class EventingTest {
+
+    private static final String SID = "uuid:FAKE-SID-1";
+    private static final String PATH = GenaClient.path(EventService.AV_TRANSPORT);
+
+    private LinkRig rig;
+    private ManualScheduler scheduler;
+    private final SpeakerAddresses addresses = new SpeakerAddresses();
+    private final List<LinkKey> reads = new CopyOnWriteArrayList<>();
+    private Eventing eventing;
+    private LinkKey key;
+
+    @BeforeEach
+    void start() {
+        rig = new LinkRig(1);
+        scheduler = new ManualScheduler(rig.clock);
+        key = new LinkKey(rig.player(1), EventService.AV_TRANSPORT);
+        rig.speaker(1).always(FakeSpeaker.subscribe(PATH), granted(SID, 1800));
+    }
+
+    @AfterEach
+    void stop() {
+        if (eventing != null) {
+            eventing.stopListener();
+            eventing.close();
+        }
+        rig.close();
+    }
+
+    private void eventing(Optional<InetAddress> advertise, InetSocketAddress bind, LocalAddress.Route route) {
+        LinkSettings settings = new LinkSettings("", advertise, route, bind, List.of(), TestTimings.normal(),
+            TestPatience.NETWORK);
+        eventing = new Eventing(settings, rig.clock, scheduler, Runnable::run, addresses, rig.health, rig.cache,
+            rig.hub, reads::add, rig.applied, rig.told);
+    }
+
+    private void listening() {
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        eventing(Optional.of(loopback), new InetSocketAddress(loopback, 0), target -> Optional.empty());
+        eventing.start();
+    }
+
+    private String notify(String sid, long seq, String body) {
+        String host = InetAddress.getLoopbackAddress().getHostAddress() + ":" + eventing.port();
+        String token = tokenOfSubscribe();
+        return RawHttp.request("NOTIFY", "/notify/" + token, "Host: " + host, "NT: upnp:event",
+            "NTS: upnp:propchange", "SID: " + sid, "SEQ: " + seq, "Content-Length: " + body.length()) + body;
+    }
+
+    private String tokenOfSubscribe() {
+        String callback = rig.speaker(1).requests().stream().filter(request -> request.method().equals("SUBSCRIBE"))
+            .findFirst().orElseThrow().headers().get("callback");
+        return callback.substring(callback.indexOf("/notify/") + "/notify/".length(), callback.length() - 1);
+    }
+
+    private int post(String request) {
+        try (RawHttp http = new RawHttp(eventing.port())) {
+            return http.send(request).status();
+        }
+    }
+
+    @Test
+    void aListeningLinkSubscribesWithItsOwnCallbackAndAppliesWhatTheSpeakerSends() {
+        listening();
+        assertThat(eventing.off()).isFalse();
+        assertThat(eventing.silent()).isFalse();
+        assertThat(eventing.listenerLiveness()).isEqualTo(Liveness.OK);
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        String callback = rig.speaker(1).requests().get(0).headers().get("callback");
+        assertThat(callback).startsWith("<http://" + InetAddress.getLoopbackAddress().getHostAddress() + ":"
+            + eventing.port() + "/notify/");
+        assertThat(post(notify(SID, 0, Fixtures.text("propertyset/propertyset-lastchange.xml")))).isEqualTo(200);
+        Eventually.await("the report", () -> !rig.heard.reports.isEmpty());
+        assertThat(rig.heard.reports.get(0).transport()).isEqualTo(TransportState.PLAYING);
+        assertThat(rig.applied.get(key)).isEqualTo(1);
+    }
+
+    @Test
+    void aNotifyTooLargeForTheCapIsAGapAndRequestsAFullRead() {
+        listening();
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        String host = InetAddress.getLoopbackAddress().getHostAddress() + ":" + eventing.port();
+        String request = RawHttp.request("NOTIFY", "/notify/" + tokenOfSubscribe(), "Host: " + host,
+            "NT: upnp:event", "NTS: upnp:propchange", "SID: " + SID, "SEQ: 0",
+            "Content-Length: " + (256 * 1024 + 1));
+        assertThat(post(request)).isEqualTo(413);
+        assertThat(reads).containsExactly(key);
+    }
+
+    @Test
+    void aSubscriptionThatNeverDeliversIsReadInFullAndTheHouseholdIsToldItIsSilentUntilAnEventComes() {
+        listening();
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        scheduler.advance(Duration.ofSeconds(10));
+        assertThat(reads).containsExactly(key);
+        assertThat(eventing.silent()).isTrue();
+        assertThat(rig.heard.households.get()).isEqualTo(1);
+        post(notify(SID, 0, Fixtures.text("propertyset/propertyset-lastchange.xml")));
+        Eventually.await("the household to be told", () -> rig.heard.households.get() == 2);
+        assertThat(eventing.silent()).isFalse();
+    }
+
+    @Test
+    void shuttingDownUnsubscribesEverySidAndThenStopsTheListener() {
+        listening();
+        rig.speaker(1).always(FakeSpeaker.unsubscribe(PATH), new FakeSpeaker.Answer(200, ""));
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        eventing.unsubscribeAll();
+        assertThat(rig.speaker(1).requests()).extracting(FakeSpeaker.Recorded::method)
+            .containsExactly("SUBSCRIBE", "UNSUBSCRIBE");
+        assertThat(eventing.subscriptions().closed()).isTrue();
+        assertThat(eventing.listenerLiveness()).isEqualTo(Liveness.OK);
+        eventing.stopListener();
+        assertThat(eventing.listenerLiveness().healthy()).isFalse();
+    }
+
+    @Test
+    void withNoUsableLocalAddressEventingIsOffAndNothingIsSent() {
+        eventing(Optional.empty(), new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+            target -> Optional.of(InetAddress.getLoopbackAddress()));
+        try (LogCapture log = new LogCapture()) {
+            eventing.start();
+            assertThat(log.messages()).anyMatch(message -> message.startsWith("Eventing is off: the route's address"));
+        }
+        assertThat(eventing.off()).isTrue();
+        assertThat(eventing.silent()).isTrue();
+        assertThat(eventing.listenerLiveness()).isEqualTo(Liveness.OK);
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        assertThat(rig.speaker(1).requests()).isEmpty();
+    }
+
+    @Test
+    void aListenerThatCannotBindTurnsEventingOffAndForgetsTheOwnAddress() {
+        eventing(Optional.of(Ip.doc(1)), new InetSocketAddress(Ip.doc(1), 0), target -> Optional.empty());
+        try (LogCapture log = new LogCapture()) {
+            eventing.start();
+            assertThat(log.messages()).anyMatch(message -> message.startsWith("The NOTIFY listener could not start"));
+        }
+        assertThat(eventing.off()).isTrue();
+        assertThat(addresses.isAcceptable(Ip.doc(1))).isTrue();
+    }
+
+    @Test
+    void theAdvertiseAddressIsRefusedAsASpeakerWhileEventingRuns() {
+        eventing(Optional.of(Ip.doc(1)), new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+            target -> Optional.empty());
+        eventing.start();
+        assertThat(addresses.isAcceptable(Ip.doc(1))).isFalse();
+    }
+}

@@ -1,0 +1,130 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.gregochr.home.sonos.upnp.link.SubHarness.granted;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.testing.FakeSpeaker;
+import org.gregochr.home.sonos.testing.Topologies;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class LinkReactionsTest {
+
+    private SubHarness h;
+    private final TopologyCache cache = new TopologyCache(topology -> { });
+    private final List<LinkKey> reads = new ArrayList<>();
+    private final List<PlayerId> probed = new ArrayList<>();
+    private LinkReactions reactions;
+    private Topology topology;
+
+    @BeforeEach
+    void start() {
+        h = new SubHarness(TestTimings.normal(), false);
+        for (EventService service : EventService.values()) {
+            h.speaker.always(FakeSpeaker.subscribe(GenaClient.path(service)), granted("uuid:FAKE-SID-1", 1800));
+        }
+        reactions = new LinkReactions(h.health, cache, h.manager, Runnable::run, reads::add, probed::add);
+        topology = Topologies.of(1, Map.of(1, h.address().getPort(), 2, h.address().getPort()), 1, 2);
+    }
+
+    @AfterEach
+    void stop() {
+        h.close();
+    }
+
+    private void publish() {
+        cache.offer(topology);
+        reactions.topologyChanged(topology);
+    }
+
+    @Test
+    void aNewTopologyTracksItsPlayersProbesEachNewOneOnceAndForgetsTheOthers() {
+        h.health.track(FakeIds.player(9));
+        publish();
+        assertThat(probed).containsExactlyInAnyOrder(FakeIds.player(2));
+        assertThat(h.health.counts().players()).isEqualTo(2);
+        reactions.topologyChanged(topology);
+        assertThat(probed).hasSize(1);
+        assertThat(h.seen("SUBSCRIBE")).isEmpty();
+    }
+
+    @Test
+    void anOnlinePlayerIsSubscribedToItsServicesAndTheAnchorToTheTwoMore() {
+        publish();
+        h.health.reachable(SubHarness.PLAYER);
+        reactions.statusChanged(SubHarness.PLAYER);
+        assertThat(h.seen("SUBSCRIBE")).extracting(FakeSpeaker.Recorded::path).containsExactlyInAnyOrder(
+            GenaClient.path(EventService.AV_TRANSPORT), GenaClient.path(EventService.RENDERING_CONTROL),
+            GenaClient.path(EventService.ZONE_GROUP_TOPOLOGY), GenaClient.path(EventService.CONTENT_DIRECTORY));
+    }
+
+    @Test
+    void aPlayerThatComesBackOnlineGetsAFullReadOfEachServiceItHolds() {
+        publish();
+        h.health.reachable(SubHarness.PLAYER);
+        reactions.statusChanged(SubHarness.PLAYER);
+        assertThat(reads).containsExactlyInAnyOrder(
+            new LinkKey(SubHarness.PLAYER, EventService.AV_TRANSPORT),
+            new LinkKey(SubHarness.PLAYER, EventService.RENDERING_CONTROL),
+            new LinkKey(SubHarness.PLAYER, EventService.ZONE_GROUP_TOPOLOGY),
+            new LinkKey(SubHarness.PLAYER, EventService.CONTENT_DIRECTORY));
+    }
+
+    @Test
+    void aPlayerThatIsNotTheAnchorGetsOnlyItsOwnServicesRead() {
+        publish();
+        h.health.reachable(SubHarness.PLAYER);
+        h.health.reachable(FakeIds.player(2));
+        PlayerId anchor = Anchors.of(topology, id -> true).orElseThrow().id();
+        PlayerId other = anchor.equals(SubHarness.PLAYER) ? FakeIds.player(2) : SubHarness.PLAYER;
+        reactions.statusChanged(other);
+        assertThat(reads).containsExactlyInAnyOrder(new LinkKey(other, EventService.AV_TRANSPORT),
+            new LinkKey(other, EventService.RENDERING_CONTROL));
+    }
+
+    @Test
+    void anOfflinePlayerIsNeitherSubscribedNorRead() {
+        publish();
+        reactions.statusChanged(SubHarness.PLAYER);
+        assertThat(h.seen("SUBSCRIBE")).isEmpty();
+        assertThat(reads).isEmpty();
+    }
+
+    @Test
+    void aPlayerWhoseApiIsDisabledIsNeitherSubscribedNorRead() {
+        publish();
+        h.health.reachable(SubHarness.PLAYER);
+        h.health.apiDisabled(SubHarness.PLAYER);
+        reactions.statusChanged(SubHarness.PLAYER);
+        assertThat(h.seen("SUBSCRIBE")).isEmpty();
+        assertThat(reads).isEmpty();
+    }
+
+    @Test
+    void withNoTopologyYetAPlayerComingOnlineIsStillReadButNothingIsSubscribed() {
+        h.health.reachable(SubHarness.PLAYER);
+        reactions.statusChanged(SubHarness.PLAYER);
+        assertThat(h.seen("SUBSCRIBE")).isEmpty();
+        assertThat(reads).containsExactlyInAnyOrder(new LinkKey(SubHarness.PLAYER, EventService.AV_TRANSPORT),
+            new LinkKey(SubHarness.PLAYER, EventService.RENDERING_CONTROL));
+    }
+
+    @Test
+    void theOtherListenerCallsAreNotForTheLinkItself() {
+        reactions.playerReport(SubHarness.PLAYER, PlayerReport.empty());
+        reactions.favouritesChanged();
+        reactions.householdChanged();
+        assertThat(reads).isEmpty();
+        assertThat(h.seen("SUBSCRIBE")).isEmpty();
+    }
+}

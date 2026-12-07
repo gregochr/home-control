@@ -40,6 +40,7 @@ final class LinkRig implements AutoCloseable {
         final List<PlayerReport> reports = new CopyOnWriteArrayList<>();
         final List<PlayerId> statuses = new CopyOnWriteArrayList<>();
         final AtomicInteger favourites = new AtomicInteger();
+        final AtomicInteger households = new AtomicInteger();
 
         @Override
         public void topologyChanged(Topology topology) {
@@ -63,7 +64,7 @@ final class LinkRig implements AutoCloseable {
 
         @Override
         public void householdChanged() {
-            // Not used by the rig's tests.
+            households.incrementAndGet();
         }
     }
 
