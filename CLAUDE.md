@@ -106,6 +106,10 @@ Follow `docs/DEVELOPMENT.md` ("How a change is made"): a feature branch, `./mvnw
 given 👍 on the exact head commit. Review rules for Codex and everyone else are in `AGENTS.md`; keep its
 "deliberate decisions" list current when a decision is taken.
 
+**Nits don't block** (owner, 2026-12-07): a review finding rated "nit" goes into `docs/NITS.md` under its step,
+in the same PR, and is fixed in the nit sweep before v1 is tagged (PLAN §10, 7a). Must-fix and should-fix findings
+are fixed before the PR merges. Anything that can lose state, leak an identifier or flake a build is never a nit.
+
 ## Out of scope for v1
 Moving CineLight and liminal onto the services, curved ramps in the services (decided 2026-12-05: they belong
 there; `docs/PLAN.md` step 9), an Apple Home bridge, heating and doorbell services, auth beyond the LAN/Tailscale
