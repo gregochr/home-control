@@ -134,6 +134,35 @@ public final class HueCommands {
         return enqueue(HueKinds.HOME, new AllOffSpec(Validation.transition(body)), clientId);
     }
 
+    /**
+     * Remembers every light of a room or zone as it is now. The snapshot is taken when the command runs, after the
+     * lighting commands queued before it.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param clientId the caller's label
+     * @return the command's ID
+     */
+    public CommandId snapshot(String kind, String key, String clientId) {
+        ResourceId group = group(kind, key);
+        return enqueue(group, new SnapshotSpec(), clientId);
+    }
+
+    /**
+     * Fades a room or zone back to its snapshot. A group with no snapshot is not refused here: one may be queued
+     * ahead of this command, so the command fails {@code no-snapshot} when it runs.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param body {@code {transitionMs}} or {@code {positionMs, durationMs}}
+     * @param clientId the caller's label
+     * @return the command's ID
+     */
+    public CommandId restore(String kind, String key, JsonNode body, String clientId) {
+        ResourceId group = group(kind, key);
+        return enqueue(group, new RestoreSpec(Validation.restore(body)), clientId);
+    }
+
     private ResourceId group(String kind, String key) {
         Catalogue current = requireCatalogue();
         if (!ResourceKind.isValid(kind) || !ResourceKey.isValid(key)) {

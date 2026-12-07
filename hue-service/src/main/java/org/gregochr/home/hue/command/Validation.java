@@ -26,6 +26,7 @@ public final class Validation {
     private static final int BRIGHTNESS_SCALE = 2;
     private static final String BRIGHTNESS = "brightness";
     private static final String MIREK = "mirek";
+    private static final String TRANSITION = "transitionMs";
 
     /**
      * A checked {@code PUT …/light} body.
@@ -95,6 +96,33 @@ public final class Validation {
             MAX_TRANSITION_MS));
     }
 
+    /**
+     * Checks a snapshot restore body: exactly one of {@code {transitionMs}} and {@code {positionMs, durationMs}}.
+     * A length over {@link #MAX_TRANSITION_MS} is accepted; the restore caps it per light.
+     *
+     * @param body the body, or null
+     * @return the length of the fade in milliseconds, which is {@code durationMs - positionMs} in the second form
+     */
+    public static int restore(JsonNode body) {
+        JsonNode object = object(body);
+        Integer transition = integer(object, TRANSITION, 0, Integer.MAX_VALUE);
+        Integer position = integer(object, "positionMs", 0, Integer.MAX_VALUE);
+        Integer duration = integer(object, "durationMs", 0, Integer.MAX_VALUE);
+        if (transition != null && (position != null || duration != null)) {
+            throw HueProblems.invalid("Give either transitionMs or positionMs with durationMs, not both");
+        }
+        if (transition != null) {
+            return transition;
+        }
+        if (position == null || duration == null) {
+            throw HueProblems.invalid("Give transitionMs, or both positionMs and durationMs");
+        }
+        if (position > duration) {
+            throw HueProblems.invalid("positionMs must not be more than durationMs");
+        }
+        return duration - position;
+    }
+
     private static JsonNode object(JsonNode body) {
         if (body == null || body.isNull() || body.isMissingNode()) {
             return null;
@@ -141,7 +169,7 @@ public final class Validation {
         if (!value.isNumber()) {
             throw HueProblems.invalid("brightness must be a number");
         }
-        if (value.isFloatingPointNumber() && !Double.isFinite(value.doubleValue())) {
+        if (!Double.isFinite(value.doubleValue())) {
             throw HueProblems.invalid("brightness must be a finite number");
         }
         BigDecimal percent = value.decimalValue();

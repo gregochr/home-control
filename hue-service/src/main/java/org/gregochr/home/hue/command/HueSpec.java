@@ -13,14 +13,7 @@ import org.gregochr.home.platform.core.command.Combination;
  * none ever goes stale, and nothing combines unless a spec says so. All hooks are pure.
  */
 public sealed interface HueSpec extends CommandSpec
-        permits OnSpec, OffSpec, ToggleSpec, LightSpec, RecallSpec, AllOffSpec {
-
-    /**
-     * Returns the fade the caller asked for.
-     *
-     * @return the transition in milliseconds, or null if the caller gave none
-     */
-    Integer transitionMs();
+        permits OnSpec, OffSpec, ToggleSpec, LightSpec, RecallSpec, AllOffSpec, SnapshotSpec, RestoreSpec {
 
     @Override
     default Optional<Duration> staleAfter() {

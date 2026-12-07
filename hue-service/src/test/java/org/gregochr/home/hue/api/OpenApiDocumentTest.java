@@ -89,7 +89,8 @@ class OpenApiDocumentTest {
     void theDocumentDescribesEveryEndpointOfTheService() throws Exception {
         JsonNode paths = SORTED.readTree(generated()).path("paths");
         for (String path : new String[] {"/v1/{kind}/{key}/on", "/v1/{kind}/{key}/off", "/v1/{kind}/{key}/toggle",
-            "/v1/{kind}/{key}/light", "/v1/scenes/{scene}/recall", "/v1/bridge/home/all-off", "/v1/catalogue",
+            "/v1/{kind}/{key}/light", "/v1/{kind}/{key}/snapshot", "/v1/{kind}/{key}/snapshot/restore",
+            "/v1/scenes/{scene}/recall", "/v1/bridge/home/all-off", "/v1/catalogue",
             "/v1/state", "/v1/events", "/v1/commands", "/v1/commands/{id}"}) {
             assertThat(paths.has(path)).as(path).isTrue();
         }

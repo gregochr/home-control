@@ -125,3 +125,6 @@ Focus on:
   `hue-service/openapi.json`; the running service serves none. The `openapi-diff` step compares it with the PR's
   base branch and passes when the base has no file. The starter's ArchUnit rule lets only its OpenAPI customiser
   depend on springdoc and swagger types.
+- A snapshot restore sends a light without dimming `{on}` only, even if it was off (it can't fade). An unkeyed
+  light shows as `light/<hashed id>` in a restore's `failedStep`. A lit light gets exactly one of colour
+  temperature, gradient or xy colour, never two, because CLIP v2 treats them as rival modes.

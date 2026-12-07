@@ -117,6 +117,43 @@ class BridgeClientFailuresTest {
     }
 
     @Test
+    void aResetRetryRebuildsATimeDependentBodyFromTheTimeOfTheRetry() throws Exception {
+        BridgeClient client = rig.client(ClientRig.patientTimings(Duration.ofSeconds(20)));
+        Instant endAt = rig.clock.instant().plusSeconds(1);
+        rig.fake.enqueue(exchange -> {
+            rig.clock.advance(Duration.ofMillis(400));
+            exchange.close();
+        }, FakeBridge.json(200, OK));
+
+        BridgeResult<JsonNode> result = client.putLight("l1", sentAt -> durationTo(endAt, sentAt),
+            rig.farDeadline());
+
+        assertThat(result).isInstanceOf(Ok.class);
+        assertThat(rig.fake.requests()).extracting(FakeBridge.Recorded::body).containsExactly(
+            "{\"dynamics\":{\"duration\":1000}}", "{\"dynamics\":{\"duration\":600}}");
+    }
+
+    @Test
+    void aResetRetryOfAFixedBodySendsTheSameBodyAgain() throws Exception {
+        BridgeClient client = rig.client(ClientRig.patientTimings(Duration.ofSeconds(20)));
+        JsonNode body = BridgeJson.mapper().readTree("{\"on\":{\"on\":true}}");
+        rig.fake.enqueue(exchange -> {
+            rig.clock.advance(Duration.ofMillis(400));
+            exchange.close();
+        }, FakeBridge.json(200, OK));
+
+        assertThat(client.putLight("l1", body, rig.farDeadline())).isInstanceOf(Ok.class);
+
+        assertThat(rig.fake.requests()).extracting(FakeBridge.Recorded::body).containsExactly(
+            "{\"on\":{\"on\":true}}", "{\"on\":{\"on\":true}}");
+    }
+
+    private static JsonNode durationTo(Instant endAt, Instant sentAt) {
+        return BridgeJson.mapper().createObjectNode().set("dynamics", BridgeJson.mapper().createObjectNode()
+            .put("duration", Duration.between(sentAt, endAt).toMillis()));
+    }
+
+    @Test
     void aBodyCutOffAfterTheHeadersIsNotRetriedBecauseTheBridgeHasAlreadyAnswered() throws Exception {
         BridgeClient client = client(Duration.ofSeconds(20));
         JsonNode body = BridgeJson.mapper().readTree("{\"on\":{\"on\":true}}");

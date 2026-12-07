@@ -52,6 +52,17 @@ public final class HueProblems {
     }
 
     /**
+     * A problem for a restore of a group that has no snapshot: a 409 under {@code Prefer: wait}, so that a client
+     * can fall back to something else.
+     *
+     * @return the problem, with {@code reason: no-snapshot}
+     */
+    public static Problem noSnapshot() {
+        return new Problem(ProblemType.CONFLICT, "Conflict", "The room or zone has no snapshot to restore",
+            Map.of("reason", "no-snapshot"));
+    }
+
+    /**
      * A problem for a bridge that could not be reached.
      *
      * @param detail what happened

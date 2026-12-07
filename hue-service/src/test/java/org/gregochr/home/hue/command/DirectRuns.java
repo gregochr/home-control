@@ -21,8 +21,14 @@ final class DirectRuns {
     /** Runs a command as the queue's worker would, with a 30 s deadline on manual time. */
     static Outcome.Executed run(HueRig rig, ResourceId resource, HueSpec spec, Object before, Object target)
             throws InterruptedException {
+        return runEnqueued(rig, resource, spec, rig.kit.clock().instant(), before, target);
+    }
+
+    /** Runs a command that was accepted at {@code enqueuedAt}, which may be well before it starts. */
+    static Outcome.Executed runEnqueued(HueRig rig, ResourceId resource, HueSpec spec, Instant enqueuedAt,
+            Object before, Object target) throws InterruptedException {
         Instant now = rig.kit.clock().instant();
-        QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, now,
+        QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, enqueuedAt,
             HueRig.CLIENT);
         return rig.executor.execute(command, new ExecutionContext(before, target, resource, rig.kit.clock(),
             now.plusSeconds(30)));

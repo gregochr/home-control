@@ -54,6 +54,8 @@ final class BridgeTransport {
      * once, on a new connection: the bridge closes idle connections that the HTTP client's pool still holds. A
      * connection that fails after the response headers have arrived is not retried, because the bridge has
      * already answered and a repeated command could act twice.
+     * The retry rebuilds a time-dependent body (one made by {@code bodyAt}) from the moment it is sent, so a fade
+     * that was waiting for the failed attempt does not run longer than it should; a fixed body is sent unchanged.
      *
      * @param request what to send
      * @param limit the moment the call must be over
@@ -65,7 +67,7 @@ final class BridgeTransport {
             throws InterruptedException {
         BridgeResult<JsonNode> result = attempt(request, limit, ownDeadline);
         if (result instanceof Unreachable<JsonNode> unreachable && unreachable.reason() == Reason.RESET) {
-            return attempt(request, limit, ownDeadline);
+            return attempt(request.sentAt(clock.instant()), limit, ownDeadline);
         }
         return result;
     }

@@ -19,6 +19,8 @@ import org.gregochr.home.hue.command.OffSpec;
 import org.gregochr.home.hue.command.OnSpec;
 import org.gregochr.home.hue.command.RecallMode;
 import org.gregochr.home.hue.command.RecallSpec;
+import org.gregochr.home.hue.command.RestoreSpec;
+import org.gregochr.home.hue.command.SnapshotSpec;
 import org.gregochr.home.hue.command.ToggleSpec;
 import org.gregochr.home.hue.config.StubBeans;
 import org.gregochr.home.platform.core.ResourceKey;
@@ -63,7 +65,15 @@ class HueApiTest extends HueApiTestBase {
                 "{\"mode\":\"dynamic\",\"brightness\":60,\"transitionMs\":3000}",
                 new RecallSpec(ResourceKey.of("zone_a_scene_8"), RecallMode.DYNAMIC, 60.0, 3000)),
             Arguments.of("POST", "/v1/bridge/home/all-off", "{\"transitionMs\":5000}", new AllOffSpec(5000)),
-            Arguments.of("POST", "/v1/bridge/home/all-off", null, new AllOffSpec(null)));
+            Arguments.of("POST", "/v1/bridge/home/all-off", null, new AllOffSpec(null)),
+            Arguments.of("POST", "/v1/rooms/room_1/snapshot", null, new SnapshotSpec()),
+            Arguments.of("POST", "/v1/zones/zone_a/snapshot", "", new SnapshotSpec()),
+            Arguments.of("POST", "/v1/rooms/room_1/snapshot/restore", "{\"transitionMs\":120000}",
+                new RestoreSpec(120_000)),
+            Arguments.of("POST", "/v1/zones/zone_b/snapshot/restore",
+                "{\"positionMs\":5400000,\"durationMs\":5460000}", new RestoreSpec(60_000)),
+            Arguments.of("POST", "/v1/zones/zone_c/snapshot/restore", "{\"transitionMs\":9999999}",
+                new RestoreSpec(9_999_999)));
     }
 
     @ParameterizedTest
