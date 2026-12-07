@@ -117,7 +117,7 @@ final class GenaClient implements AutoCloseable {
         return REQUESTED_SECONDS;
     }
 
-    private static GenaResult failure(Exchange result) {
+    static GenaResult failure(Exchange result) {
         return switch (result) {
             case Exchange.Answered answered -> switch (answered.status()) {
                 case HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> new GenaResult.Disabled();
