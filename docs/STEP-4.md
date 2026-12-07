@@ -762,6 +762,20 @@ On `ManualClock`/`ManualScheduler` with fakes, except where a socket is the poin
   on `command`. The link thread marker is `device.LinkThreads`.
 - **The relative 5 s lock budget** is measured from the start of execution. Lock waits park on real time, so the
   "relative command parked for V" scenario uses a 20 ms command deadline.
+- **The lock API is callback-shaped** (SonarCloud S2222: a lock handed out and released elsewhere cannot be seen to be
+  released on every path). There is no `Hold`: `HouseholdLocks` takes a lock, runs a `Body<R>` and releases it in a
+  `finally`, in one method (`locked`), with the same rules, per-thread record and checks as before:
+  `underTopologyRead(deadline, body)`, `underTopologyWrite(deadline, body)`, `underCoordinator(player, deadline, body)`
+  and `underVolume(player, deadline, body)`. A `Body<R>` returns `R` and may throw `LockWaitException` and
+  `InterruptedException`; holding two locks is nesting the calls, in the lock order
+  (`underTopologyRead(d, () -> underVolume(p, d, body))`). The one exception, the downgrade, is one call:
+  `writeThenRead(deadline, writePart, readPart)`. `writePart` runs under T write and **returns the coordinator**;
+  that C is taken under the write (`tryLock(0)`), then T is downgraded (read acquired before write is released,
+  so no writer gets in), then `readPart` runs under T read and C, and everything is released when the call ends.
+  **4d** builds its play-with-members and `group` commands on `writeThenRead` (the write part does the regroup and
+  re-read, applies the topology, and returns R's coordinator) and on `underTopologyWrite` for a plain write; a
+  command that takes a C after a refusal re-read uses `underCoordinator` with `Run.commandDeadline()`. A command
+  that waits for older commands (`OlderCommands`) does it before any of these, holding nothing.
 - **Production network beans** (`linkSettings`, `speakerEndpointPolicy`, `ssdpChannel`) are `@Profile("!test")`,
   so tests supply their own. `startAssembler` injects `SonosTransport`, so tests can substitute `FakeSonos`.
 
@@ -969,7 +983,21 @@ as below. Check 12 records which codes each action really returns.
 **Group volume supersedes members' queued volume.** `group-volume` (and 5.4a's volume step) writes other rooms'
 volume, so a `set-volume` already queued on a member would land later and win with older intent. Before taking V,
 the command calls `supersedeQueued(member, volume, thisCommandId)` for each member, as hue's all-off does for its
-rooms (a deliberate decision in `AGENTS.md`).
+rooms (a deliberate decision in `AGENTS.md`). `supersedeQueued` also names the member's **running** `set-volume`
+(`runningBefore`), which a worker took from its queue but which may not yet hold V; it could take V after the group's
+writes and overwrite a member with older intent. So the command waits for each such command to be final (a bounded
+wait of 10 s in total, never past the command's lock deadline, then a warning and on it goes, as all-off does) before
+it takes V. **That wait holds no lock.** The older command needs T for reading, and T is fair: with a writer queued,
+it would wait behind the writer, while a read hold kept by the waiting group would keep the writer waiting for us
+(a stall of the full 10 s, and the older write landing after ours anyway). So the order is: resolve the group from the
+topology cache with no lock (a missing room or a group with no coordinator ends the command here), sweep and wait,
+then take T for reading and re-validate. If the room's coordinator or members changed while it waited (someone
+regrouped in the Sonos app), nothing is written and the command fails 409 `conflict` with `reason: group-changed`,
+which the caller may retry; a room that left the topology is `unknown-resource`. T, C and V order only our own
+writers, so the command does not chase a group someone else changes. The members written are the topology's: a visible member with no catalogue key is written too, under the
+global cap, and logged by its hashed id. A group whose coordinator's address was rejected ends the command before
+anything is swept, as 503 `device-offline` with `reason: no-coordinator` (nothing can be sent to the group); every 4c
+runner answers it that way. Same row as "no topology yet".
 
 ### Command specs (PLAN §3.3, §5.1)
 

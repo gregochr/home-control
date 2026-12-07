@@ -63,6 +63,15 @@ public final class RoomStates implements DeviceListener {
         this.lock = lock;
     }
 
+    /**
+     * The volume a room with no cap of its own, or with no key at all, is capped at.
+     *
+     * @return the global maximum volume
+     */
+    public int maxVolume() {
+        return settings.maxVolume();
+    }
+
     /** Registers {@code household/home} and publishes what is known, which is nothing yet. */
     public void start() {
         lock.run(() -> {

@@ -3,12 +3,14 @@ package org.gregochr.home.sonos.command;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.sonos.device.BadReason;
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.room.SonosProblems;
 
@@ -74,6 +76,31 @@ final class DeviceOutcomes {
 
     static Outcome.Failed gone() {
         return new Outcome.Failed(SonosProblems.unknown("The room is no longer in the household"));
+    }
+
+    /** The room is in a group whose coordinator's address could not be accepted, so nothing can be sent to it. */
+    static Outcome.Failed noCoordinator() {
+        return new Outcome.Failed(new Problem(ProblemType.DEVICE_OFFLINE, "Device offline",
+            "The room's group has no coordinator that can be reached", Map.of(REASON, "no-coordinator")));
+    }
+
+    /**
+     * Why a room's group cannot be commanded, as the topology reads now.
+     *
+     * @param group the room's group, empty if the room is in none
+     * @return the outcome that ends the command, or empty if the group has a coordinator to send to
+     */
+    static Optional<Outcome.Failed> unusable(Optional<Group> group) {
+        if (group.isEmpty()) {
+            return Optional.of(gone());
+        }
+        return group.get().coordinator() == null ? Optional.of(noCoordinator()) : Optional.empty();
+    }
+
+    /** The group was regrouped (in the Sonos app, say) while the command waited; nothing was written. */
+    static Outcome.Failed groupChanged() {
+        return new Outcome.Failed(SonosProblems.conflict("The room's group changed while the command waited",
+            "group-changed"));
     }
 
     static Outcome.Failed asleep() {

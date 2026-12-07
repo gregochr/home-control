@@ -42,7 +42,7 @@ public final class SonosRig implements AutoCloseable {
     public final CommandQueues queues;
     public final SonosCommands commands;
     public final SonosSettings settings;
-    /** Watches every command a queue worker finishes. */
+    /** Watches every command a queue worker finishes, and can park one before it takes a lock. */
     public final CheckedExecutor checks;
     private final RigWiring wiring = new RigWiring();
 

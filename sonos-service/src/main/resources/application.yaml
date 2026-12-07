@@ -6,6 +6,13 @@ spring:
 server:
   port: ${sonos.server-port:8781}
 
+logging:
+  level:
+    # The JDK's HTTP server (the NOTIFY listener) logs each request line at DEBUG and TRACE, and a NOTIFY request
+    # line carries the callback token. Pinned so that a debug root level can never write a token to the log.
+    com.sun.net.httpserver: WARN
+    sun.net.httpserver: WARN
+
 management:
   endpoints:
     web:

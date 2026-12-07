@@ -4,11 +4,13 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Consumer;
 
 import org.gregochr.home.sonos.device.LinkThreads;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -23,6 +25,11 @@ import org.gregochr.home.sonos.room.StateLock;
  * every volume write. A fourth, the room assembler's lock, is taken through {@link #stateLock()} so it is part of
  * the same order.
  *
+ * <p>A lock is never handed out: the code that needs it is a {@link Body} passed to {@code underTopologyRead},
+ * {@code underTopologyWrite}, {@code underCoordinator} or {@code underVolume}, which takes the lock, runs the body
+ * and releases the lock in a {@code finally}, so a lock cannot outlive the call that took it. Nesting the calls
+ * is how more than one lock is held: {@code underTopologyRead(d, () -> underVolume(p, d, body))}.
+ *
  * <p>The locks are always taken in one order: T (level 1), then one C or one V (level 2), then the assembler's lock
  * (level 3), then the platform's own (levels 4 and 5, which it takes itself). The class keeps, per thread, a record
  * of what the thread holds and throws {@link IllegalStateException} for any request that breaks the order, so a bug
@@ -30,7 +37,7 @@ import org.gregochr.home.sonos.room.StateLock;
  * <ol>
  *   <li>T is never requested while holding any other lock, T included;
  *   <li>a read hold is never upgraded to write;
- *   <li>write to read is a {@linkplain #downgrade downgrade}, which never blocks;
+ *   <li>write to read is a downgrade ({@link #writeThenRead}), which never blocks;
  *   <li>never two of C and V together, never two Cs, never two Vs;
  *   <li>a lock of a lower level is never requested while holding one of a higher level;
  *   <li>every T, C and V wait is timed and fair ({@code tryLock(timeout)}, never the barging {@code tryLock()});
@@ -51,27 +58,36 @@ public final class HouseholdLocks {
         }
     }
 
-    /** A lock that is held; closing it releases the lock. Closing twice does nothing. */
-    public static final class Hold implements AutoCloseable {
+    /**
+     * What runs while locks are held. It may take the next lock in the order, and so may throw what the locks throw.
+     *
+     * @param <R> what it returns
+     */
+    @FunctionalInterface
+    public interface Body<R> {
 
-        private final Runnable release;
-        private boolean closed;
+        /**
+         * Runs the body.
+         *
+         * @return its result
+         * @throws LockWaitException if a lock it takes is not free in time
+         * @throws InterruptedException if interrupted while waiting
+         */
+        R run() throws LockWaitException, InterruptedException;
+    }
 
-        private Hold(Runnable release) {
-            this.release = release;
-        }
+    /** The part of {@link #writeThenRead} that runs under T for writing. */
+    @FunctionalInterface
+    public interface WriteStep {
 
-        @Override
-        public void close() {
-            if (!closed) {
-                closed = true;
-                release.run();
-            }
-        }
-
-        private void disown() {
-            closed = true;
-        }
+        /**
+         * Runs the write part.
+         *
+         * @return the coordinator whose lock is taken, still under the write, and held through the read part
+         * @throws LockWaitException if a lock it takes is not free in time
+         * @throws InterruptedException if interrupted while waiting
+         */
+        PlayerId run() throws LockWaitException, InterruptedException;
     }
 
     private enum Mode { READ, WRITE }
@@ -105,31 +121,42 @@ public final class HouseholdLocks {
     }
 
     /**
-     * Takes T for reading.
+     * Runs a body holding T for reading.
      *
-     * @param deadline when to stop waiting
-     * @return the hold
-     * @throws LockWaitException if the deadline passed first
+     * @param deadline when to stop waiting for T
+     * @param body what to run
+     * @param <R> what the body returns
+     * @return the body's result
+     * @throws LockWaitException if the deadline passed first, or a lock the body takes timed out
      * @throws InterruptedException if interrupted while waiting
      */
-    public Hold readTopology(Instant deadline) throws LockWaitException, InterruptedException {
-        return takeTopology(Mode.READ, deadline);
+    public <R> R underTopologyRead(Instant deadline, Body<R> body) throws LockWaitException, InterruptedException {
+        return underTopology(Mode.READ, deadline, body);
     }
 
     /**
-     * Takes T for writing.
+     * Runs a body holding T for writing.
      *
-     * @param deadline when to stop waiting
-     * @return the hold
+     * @param deadline when to stop waiting for T
+     * @param body what to run
+     * @param <R> what the body returns
+     * @return the body's result
      * @throws LockWaitException if the deadline passed first
      * @throws InterruptedException if interrupted while waiting
      */
-    public Hold writeTopology(Instant deadline) throws LockWaitException, InterruptedException {
-        return takeTopology(Mode.WRITE, deadline);
+    public <R> R underTopologyWrite(Instant deadline, Body<R> body) throws LockWaitException, InterruptedException {
+        return underTopology(Mode.WRITE, deadline, body);
     }
 
-    private Hold takeTopology(Mode mode, Instant deadline) throws LockWaitException, InterruptedException {
+    private <R> R underTopology(Mode mode, Instant deadline, Body<R> body) throws LockWaitException,
+        InterruptedException {
         Held held = begin("T");
+        checkTopologyFree(held, mode);
+        Lock lock = mode == Mode.READ ? topology.readLock() : topology.writeLock();
+        return locked(lock, held, deadline, false, "topology", on -> held.topology = on ? mode : null, body);
+    }
+
+    private void checkTopologyFree(Held held, Mode mode) {
         try {
             if (held.topology == Mode.READ && mode == Mode.WRITE) {
                 throw new IllegalStateException("T cannot be upgraded from read to write");
@@ -137,96 +164,157 @@ public final class HouseholdLocks {
             if (!held.nothing()) {
                 throw new IllegalStateException("T must be requested first, while holding no lock");
             }
-            Lock lock = mode == Mode.READ ? topology.readLock() : topology.writeLock();
-            acquire(lock, deadline, false, "topology");
-            held.topology = mode;
-        } finally {
+        } catch (IllegalStateException e) {
             tidy(held);
+            throw e;
         }
-        return new Hold(() -> {
-            if (mode == Mode.READ) {
-                topology.readLock().unlock();
-            } else {
-                topology.writeLock().unlock();
-            }
-            held.topology = null;
+    }
+
+    private void checkLevelTwo(Held held, String lock) {
+        try {
+            levelTwo(held, lock);
+        } catch (IllegalStateException e) {
             tidy(held);
-        });
+            throw e;
+        }
     }
 
     /**
-     * Changes a write hold on T into a read hold without ever letting another writer in. A coordinator lock taken
-     * under the write hold stays held.
+     * Runs a body holding T for writing, then without ever letting another writer in changes the hold into a read
+     * hold and runs a second body. The write part names a coordinator, whose lock is taken under the write (it is
+     * always free there) and stays held through the read part. Both holds are released when the call ends.
      *
-     * @param write the write hold; it is consumed
-     * @return the read hold
+     * @param deadline when to stop waiting for T
+     * @param writePart runs under the write hold and returns the coordinator to lock
+     * @param readPart runs under the read hold and the coordinator's lock
+     * @param <R> what the read part returns
+     * @return the read part's result
+     * @throws LockWaitException if the deadline passed first
+     * @throws InterruptedException if interrupted while waiting
      */
-    public Hold downgrade(Hold write) {
-        Held held = holds.get();
-        if (held == null || held.topology != Mode.WRITE) {
-            throw new IllegalStateException("Only a write hold on T can be downgraded");
+    public <R> R writeThenRead(Instant deadline, WriteStep writePart, Body<R> readPart) throws LockWaitException,
+        InterruptedException {
+        Held held = begin("T");
+        checkTopologyFree(held, Mode.WRITE);
+        Lock write = topology.writeLock();
+        Lock read = topology.readLock();
+        boolean acquired = false;
+        try {
+            acquired = write.tryLock(untilDeadline(deadline), TimeUnit.NANOSECONDS);
+        } finally {
+            if (!acquired) {
+                tidy(held);
+            }
         }
-        topology.readLock().lock();
-        topology.writeLock().unlock();
-        held.topology = Mode.READ;
-        write.disown();
-        return new Hold(() -> {
-            topology.readLock().unlock();
-            held.topology = null;
+        if (!acquired) {
+            throw new LockWaitException("topology");
+        }
+        boolean writing = true;
+        try {
+            held.topology = Mode.WRITE;
+            PlayerId player = Objects.requireNonNull(writePart.run(), "coordinator");
+            levelTwo(held, "C");
+            ReentrantLock coordinator = coordinators.computeIfAbsent(player, key -> new ReentrantLock(true));
+            if (!coordinator.tryLock(0L, TimeUnit.NANOSECONDS)) {
+                throw new IllegalStateException("The coordinator lock was not free under T write");
+            }
+            try {
+                held.coordinator = player;
+                read.lock();
+                write.unlock();
+                writing = false;
+                held.topology = Mode.READ;
+                try {
+                    return readPart.run();
+                } finally {
+                    read.unlock();
+                    held.topology = null;
+                }
+            } finally {
+                coordinator.unlock();
+                held.coordinator = null;
+            }
+        } finally {
+            if (writing) {
+                write.unlock();
+                held.topology = null;
+            }
             tidy(held);
-        });
+        }
     }
 
     /**
-     * Takes the coordinator lock of a player, for a whole transport sequence.
+     * Runs a body holding the coordinator lock of a player, for a whole transport sequence.
      *
      * @param player the coordinator
      * @param deadline when to stop waiting (ignored under T write, where the lock is always free)
-     * @return the hold
+     * @param body what to run
+     * @param <R> what the body returns
+     * @return the body's result
      * @throws LockWaitException if the deadline passed first
      * @throws InterruptedException if interrupted while waiting
      */
-    public Hold coordinator(PlayerId player, Instant deadline) throws LockWaitException, InterruptedException {
+    public <R> R underCoordinator(PlayerId player, Instant deadline, Body<R> body) throws LockWaitException,
+        InterruptedException {
         Held held = begin("C");
         ReentrantLock lock = coordinators.computeIfAbsent(player, key -> new ReentrantLock(true));
-        try {
-            levelTwo(held, "C");
-            acquire(lock, deadline, held.topology == Mode.WRITE, "coordinator");
-            held.coordinator = player;
-        } finally {
-            tidy(held);
-        }
-        return new Hold(() -> {
-            lock.unlock();
-            held.coordinator = null;
-            tidy(held);
-        });
+        checkLevelTwo(held, "C");
+        return locked(lock, held, deadline, held.topology == Mode.WRITE, "coordinator",
+            on -> held.coordinator = on ? player : null, body);
     }
 
     /**
-     * Takes the volume lock of a player, for every volume write of its group.
+     * Runs a body holding the volume lock of a player, for every volume write of its group.
      *
      * @param player the group's coordinator
      * @param deadline when to stop waiting (ignored under T write, where the lock is always free)
-     * @return the hold
+     * @param body what to run
+     * @param <R> what the body returns
+     * @return the body's result
      * @throws LockWaitException if the deadline passed first
      * @throws InterruptedException if interrupted while waiting
      */
-    public Hold volume(PlayerId player, Instant deadline) throws LockWaitException, InterruptedException {
+    public <R> R underVolume(PlayerId player, Instant deadline, Body<R> body) throws LockWaitException,
+        InterruptedException {
         Held held = begin("V");
         ReentrantLock lock = volumes.computeIfAbsent(player, key -> new ReentrantLock(true));
+        checkLevelTwo(held, "V");
+        return locked(lock, held, deadline, held.topology == Mode.WRITE, "volume",
+            on -> held.volume = on ? player : null, body);
+    }
+
+    /**
+     * The one place a T, C or V lock is taken and released: it waits for the lock (timed and fair, or at once when
+     * the lock is free by construction under T write), runs the body, and releases the lock in a {@code finally}.
+     */
+    private <R> R locked(Lock lock, Held held, Instant deadline, boolean free, String name,
+                         Consumer<Boolean> mark, Body<R> body) throws LockWaitException, InterruptedException {
+        boolean acquired = false;
         try {
-            levelTwo(held, "V");
-            acquire(lock, deadline, held.topology == Mode.WRITE, "volume");
-            held.volume = player;
+            acquired = lock.tryLock(free ? 0L : untilDeadline(deadline), TimeUnit.NANOSECONDS);
         } finally {
+            if (!acquired) {
+                tidy(held);
+            }
+        }
+        if (!acquired) {
+            if (free) {
+                throw new IllegalStateException("The " + name + " lock was not free under T write");
+            }
+            throw new LockWaitException(name);
+        }
+        try {
+            mark.accept(Boolean.TRUE);
+            return body.run();
+        } finally {
+            lock.unlock();
+            mark.accept(Boolean.FALSE);
             tidy(held);
         }
-        return new Hold(() -> {
-            lock.unlock();
-            held.volume = null;
-            tidy(held);
-        });
+    }
+
+    private long untilDeadline(Instant deadline) {
+        return Math.max(0L, Duration.between(clock.instant(), deadline).toNanos());
     }
 
     /**
@@ -359,20 +447,6 @@ public final class HouseholdLocks {
         }
         if (held.coordinator != null || held.volume != null) {
             throw new IllegalStateException(lock + " cannot be taken while holding a coordinator or volume lock");
-        }
-    }
-
-    private void acquire(Lock lock, Instant deadline, boolean underWrite, String name)
-        throws LockWaitException, InterruptedException {
-        if (underWrite) {
-            if (!lock.tryLock(0, TimeUnit.NANOSECONDS)) {
-                throw new IllegalStateException("The " + name + " lock was not free under T write");
-            }
-            return;
-        }
-        long nanos = Math.max(0L, Duration.between(clock.instant(), deadline).toNanos());
-        if (!lock.tryLock(nanos, TimeUnit.NANOSECONDS)) {
-            throw new LockWaitException(name);
         }
     }
 }

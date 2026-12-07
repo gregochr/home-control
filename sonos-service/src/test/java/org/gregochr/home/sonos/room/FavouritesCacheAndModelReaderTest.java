@@ -127,6 +127,10 @@ class FavouritesCacheAndModelReaderTest {
     @Test
     void stoppingACacheThatWasNeverStartedIsHarmless() {
         cache().stop();
+
+        executor.runAll();
+        assertThat(loaded).as("a cache that never started loads nothing").isEmpty();
+        assertThat(scheduler.pendingTasks()).as("and has nothing scheduled").isZero();
     }
 
     @Test

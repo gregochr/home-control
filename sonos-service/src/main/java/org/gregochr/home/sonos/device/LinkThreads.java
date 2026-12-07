@@ -23,7 +23,11 @@ public final class LinkThreads {
     public static ThreadFactory marking(ThreadFactory factory) {
         return task -> factory.newThread(() -> {
             MARKED.set(Boolean.TRUE);
-            task.run();
+            try {
+                task.run();
+            } finally {
+                MARKED.remove();
+            }
         });
     }
 
