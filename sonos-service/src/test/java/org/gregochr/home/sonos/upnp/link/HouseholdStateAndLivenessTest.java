@@ -24,6 +24,7 @@ class HouseholdStateAndLivenessTest {
         assertThat(status.discovery()).isEqualTo(Discovery.NONE);
         assertThat(status.choice()).isEqualTo(HouseholdChoice.NONE_FOUND);
         assertThat(status.households()).isEmpty();
+        assertThat(status.chosen()).isNull();
         assertThat(state.chosen()).isNull();
         assertThat(state.confirmed()).isEmpty();
     }
@@ -54,9 +55,11 @@ class HouseholdStateAndLivenessTest {
         assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
         HouseholdStatus status = state.status(1, false, false);
         assertThat(status.choice()).isEqualTo(HouseholdChoice.CHOSEN);
+        assertThat(status.chosen()).isEqualTo(HouseholdIds.hashed(FakeIds.HOUSEHOLD_1));
         assertThat(status.discovery()).isEqualTo(Discovery.SSDP);
         state.none();
         assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.NONE);
+        assertThat(state.status(1, false, false).chosen()).isEqualTo(HouseholdIds.hashed(FakeIds.HOUSEHOLD_1));
         assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
     }
 

@@ -101,7 +101,7 @@ final class LinkRig implements AutoCloseable {
         hub.add(heard);
         transport = new LinkedTransport(calls, health, cache, hub, refreshes::add, topologyTriggers::incrementAndGet,
             () -> anchor,
-            () -> new HouseholdStatus(Discovery.NONE, HouseholdChoice.NONE_FOUND, List.of(), 0, false, false),
+            () -> new HouseholdStatus(Discovery.NONE, HouseholdChoice.NONE_FOUND, List.of(), null, 0, false, false),
             () -> new DeviceStatus(0, 0, 0, 0, false));
         Topology topology = grouped ? Topologies.grouped(cache.startRead(), ports, numbers)
             : Topologies.of(cache.startRead(), ports, numbers);

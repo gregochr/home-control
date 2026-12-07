@@ -1,0 +1,61 @@
+package org.gregochr.home.sonos.api;
+
+import java.util.concurrent.atomic.AtomicLong;
+
+import org.gregochr.home.platform.core.state.StateStore;
+import org.gregochr.home.sonos.config.ApiStubs;
+import org.gregochr.home.sonos.config.SonosServiceApplication;
+import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.Topologies;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+/**
+ * The running service for the endpoint tests: the whole application on an in-memory {@link FakeSonos}, with two
+ * rooms in one group, {@code room_1} coordinating. The queues and the executor are the real ones, so a command that
+ * is accepted really runs, and a test waits for its calls on the fake.
+ */
+@Tag("spring")
+@SpringBootTest(classes = SonosServiceApplication.class)
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Import(ApiStubs.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
+abstract class SonosApiTestBase {
+
+    protected static final String PROBLEM = "urn:home-control:problem:";
+    private static final AtomicLong READ_SEQ = new AtomicLong(1);
+
+    @Autowired
+    protected MockMvc mvc;
+
+    @Autowired
+    protected FakeSonos sonos;
+
+    @Autowired
+    protected StateStore store;
+
+    @BeforeEach
+    void theHouseholdIsUp() {
+        sonos.healAll();
+        sonos.clearCalls();
+        sonos.statusOf(1, true, false);
+        sonos.statusOf(2, true, false);
+        sonos.volumeOf(1, 20);
+        sonos.volumeOf(2, 20);
+        sonos.publish(Topologies.grouped(READ_SEQ.incrementAndGet(), 1, 2));
+    }
+
+    protected static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder builder, String body) {
+        return builder.contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+}

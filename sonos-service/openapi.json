@@ -1,0 +1,932 @@
+{
+  "components" : {
+    "schemas" : {
+      "Accepted" : {
+        "properties" : {
+          "commandId" : {
+            "description" : "The command's ID",
+            "type" : "string"
+          },
+          "noop" : { },
+          "status" : {
+            "description" : "queued, or a final status",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CatalogueBody" : {
+        "properties" : {
+          "favourites" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FavouriteBody"
+            },
+            "type" : "array"
+          },
+          "households" : {
+            "items" : {
+              "$ref" : "#/components/schemas/HouseholdBody"
+            },
+            "type" : "array"
+          },
+          "rooms" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RoomBody"
+            },
+            "type" : "array"
+          },
+          "unresolved" : {
+            "items" : {
+              "$ref" : "#/components/schemas/UnresolvedBody"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "CommandWire" : {
+        "properties" : {
+          "clientId" : {
+            "type" : "string"
+          },
+          "command" : {
+            "type" : "string"
+          },
+          "commandId" : {
+            "type" : "string"
+          },
+          "enqueuedAt" : {
+            "type" : "string"
+          },
+          "finalStatus" : {
+            "type" : "string"
+          },
+          "finishedAt" : {
+            "type" : "string"
+          },
+          "intoCommandId" : {
+            "type" : "string"
+          },
+          "noop" : {
+            "type" : "boolean"
+          },
+          "problem" : {
+            "$ref" : "#/components/schemas/ProblemWire"
+          },
+          "resource" : {
+            "type" : "string"
+          },
+          "startedAt" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "FavouriteBody" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "playable" : {
+            "type" : "boolean"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "HouseholdBody" : {
+        "properties" : {
+          "chosen" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "players" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "JsonNode" : {
+        "additionalProperties" : true,
+        "description" : "A JSON object",
+        "type" : "object"
+      },
+      "ListBody" : {
+        "properties" : {
+          "commands" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CommandWire"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "Problem" : {
+        "additionalProperties" : {
+          "description" : "Extensions such as failedStep and reason",
+          "type" : "string"
+        },
+        "properties" : {
+          "detail" : {
+            "type" : "string"
+          },
+          "status" : { },
+          "title" : {
+            "type" : "string"
+          },
+          "type" : {
+            "description" : "urn:home-control:problem:<slug>",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProblemWire" : {
+        "properties" : {
+          "detail" : {
+            "type" : "string"
+          },
+          "extensions" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "status" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RoomBody" : {
+        "properties" : {
+          "coordinator" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "volumeCap" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "SseEmitter" : {
+        "properties" : {
+          "timeout" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "StateBody" : {
+        "properties" : {
+          "resources" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/StateWire"
+            },
+            "type" : "object"
+          },
+          "service" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "StateWire" : {
+        "properties" : {
+          "desired" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "pendingCommandId" : {
+            "type" : "string"
+          },
+          "reported" : { }
+        },
+        "type" : "object"
+      },
+      "UnresolvedBody" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      }
+    }
+  },
+  "info" : {
+    "description" : "REST and event API of the sonos service. Every error is RFC 9457 problem JSON.",
+    "title" : "sonos service API",
+    "version" : "v1"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/v1/catalogue" : {
+      "get" : {
+        "operationId" : "catalogue",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CatalogueBody"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "The rooms, favourites and households, with their keys, ids and names",
+        "tags" : [ "catalogue-controller" ]
+      }
+    },
+    "/v1/commands" : {
+      "get" : {
+        "operationId" : "list",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "resource",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "client",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListBody"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Recent command outcomes, newest first (administration and debugging)",
+        "tags" : [ "command-controller" ]
+      }
+    },
+    "/v1/commands/{id}" : {
+      "get" : {
+        "operationId" : "command",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Where a command is, or its final outcome; Prefer: wait waits for it",
+        "tags" : [ "command-controller" ]
+      }
+    },
+    "/v1/events" : {
+      "get" : {
+        "operationId" : "events",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Last-Event-ID",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/event-stream" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SseEmitter"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "A server-sent event stream: a snapshot, then changes, resumable with Last-Event-ID",
+        "tags" : [ "events-controller" ]
+      }
+    },
+    "/v1/rooms/{room}" : {
+      "get" : {
+        "operationId" : "room",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StateWire"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "One room's reported and desired state",
+        "tags" : [ "room-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/group-volume" : {
+      "put" : {
+        "operationId" : "groupVolume",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Set every room of the room's group to one volume, each capped at its own maximum; rooms with a fixed output are skipped",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/next" : {
+      "post" : {
+        "operationId" : "next",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Skip to the next track",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/pause" : {
+      "post" : {
+        "operationId" : "pause",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Pause, on the group's coordinator",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/play" : {
+      "post" : {
+        "operationId" : "play",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Start playing, on the group's coordinator",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/playpause" : {
+      "post" : {
+        "operationId" : "playPause",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Pause if the group is playing, else play, judged when the command runs",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/previous" : {
+      "post" : {
+        "operationId" : "previous",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Go back to the previous track",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/volume" : {
+      "put" : {
+        "operationId" : "setVolume",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Set the room's volume (0 to 100), clamped to its cap",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/volume/down" : {
+      "post" : {
+        "operationId" : "volumeDown",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Lower the room's volume by one step, never below zero",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/volume/up" : {
+      "post" : {
+        "operationId" : "volumeUp",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Raise the room's volume by one step, never above its cap",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/state" : {
+      "get" : {
+        "operationId" : "state",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StateBody"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "The state of every resource",
+        "tags" : [ "state-controller" ]
+      }
+    }
+  }
+}

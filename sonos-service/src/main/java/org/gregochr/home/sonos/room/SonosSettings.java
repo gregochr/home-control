@@ -1,0 +1,181 @@
+package org.gregochr.home.sonos.room;
+
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.regex.Pattern;
+
+import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.naming.DeviceIds;
+import org.gregochr.home.platform.core.naming.PinChecks;
+
+/**
+ * The validated {@code sonos.*} configuration (docs/PLAN.md section 4). Every rule that stops start-up is here, so
+ * the Spring binding in {@code config} stays a plain copy of the owner's values.
+ *
+ * @param serverPort the REST port
+ * @param eventPort the port the NOTIFY listener binds
+ * @param ssdpPort the fixed source port of the M-SEARCH
+ * @param advertiseIp the address speakers call back on, when the owner sets it
+ * @param seedIps speakers to ask for the topology when SSDP finds nothing
+ * @param household a hashed household id to follow, or blank to follow the only one found
+ * @param volumeStep how much one volume-up or volume-down changes the volume
+ * @param maxVolume the volume every room is capped at unless it has a cap of its own
+ * @param maxVolumePerRoom a room key's own cap, which replaces {@code maxVolume} for that room
+ * @param defaultCoordinator the key of the room whose group {@code group} joins by default, or null
+ * @param favouritesRefresh how often the favourites list is read when no event says it changed
+ * @param pins pinned room and favourite keys
+ */
+public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optional<InetAddress> advertiseIp,
+                            List<InetAddress> seedIps, String household, int volumeStep, int maxVolume,
+                            Map<String, Integer> maxVolumePerRoom, ResourceKey defaultCoordinator,
+                            Duration favouritesRefresh, Pins pins) {
+
+    /** The most any volume can be. */
+    public static final int VOLUME_MAX = 100;
+    private static final int MAX_PORT = 65535;
+    private static final int MAX_STEP = 20;
+    private static final Duration MIN_REFRESH = Duration.ofMinutes(1);
+    private static final Duration MAX_REFRESH = Duration.ofDays(1);
+    private static final Pattern IPV4 = Pattern.compile("[0-9]{1,3}(?:\\.[0-9]{1,3}){3}");
+
+    /**
+     * The owner's values as bound, before any rule is checked.
+     *
+     * @param serverPort the REST port
+     * @param eventPort the NOTIFY listener's port
+     * @param ssdpPort the M-SEARCH source port
+     * @param advertiseIp blank or an IPv4 literal
+     * @param seedIps IPv4 literals
+     * @param household blank or a 16-hex hashed id
+     * @param volumeStep a step from 1 to 20
+     * @param maxVolume a volume from 0 to 100
+     * @param maxVolumePerRoom room key to cap
+     * @param defaultCoordinator blank or a room key
+     * @param favouritesRefresh a duration from a minute to a day
+     * @param roomPins room key to hashed id
+     * @param favouritePins favourite key to hashed id
+     */
+    public record Raw(int serverPort, int eventPort, int ssdpPort, String advertiseIp, List<String> seedIps,
+                      String household, int volumeStep, int maxVolume, Map<String, Integer> maxVolumePerRoom,
+                      String defaultCoordinator, Duration favouritesRefresh, Map<String, String> roomPins,
+                      Map<String, String> favouritePins) {
+    }
+
+    /**
+     * Checks every rule and builds the settings.
+     *
+     * @param raw the bound values
+     * @return the settings
+     * @throws IllegalArgumentException naming the property that breaks a rule
+     */
+    public static SonosSettings parse(Raw raw) {
+        return new SonosSettings(port("server-port", raw.serverPort()), port("event-port", raw.eventPort()),
+            port("ssdp-port", raw.ssdpPort()), advertise(raw.advertiseIp()), seeds(raw.seedIps()),
+            household(raw.household()), range("volume-step", raw.volumeStep(), 1, MAX_STEP),
+            range("max-volume", raw.maxVolume(), 0, VOLUME_MAX), caps(raw.maxVolumePerRoom()),
+            coordinator(raw.defaultCoordinator()), refresh(raw.favouritesRefresh()),
+            new Pins(PinChecks.check("sonos.pins.rooms", entries(raw.roomPins())),
+                PinChecks.check("sonos.pins.favourites", entries(raw.favouritePins()))));
+    }
+
+    /**
+     * The cap of a room: its own, or the global one.
+     *
+     * @param key the room's key
+     * @return the cap, 0 to 100
+     */
+    public int capOf(String key) {
+        return maxVolumePerRoom.getOrDefault(key, maxVolume);
+    }
+
+    private static int port(String name, int value) {
+        return range(name, value, 1, MAX_PORT);
+    }
+
+    private static int range(String name, int value, int min, int max) {
+        if (value < min || value > max) {
+            throw new IllegalArgumentException("sonos." + name + " must be from " + min + " to " + max);
+        }
+        return value;
+    }
+
+    private static Optional<InetAddress> advertise(String text) {
+        return text == null || text.isBlank() ? Optional.empty() : Optional.of(ipv4("advertise-ip", text));
+    }
+
+    private static List<InetAddress> seeds(List<String> texts) {
+        List<InetAddress> seeds = new ArrayList<>();
+        for (String text : texts == null ? List.<String>of() : texts) {
+            seeds.add(ipv4("seed-ips", text));
+        }
+        return List.copyOf(seeds);
+    }
+
+    private static InetAddress ipv4(String name, String text) {
+        InetAddress address = text != null && IPV4.matcher(text.trim()).matches() ? literal(text.trim()) : null;
+        if (!(address instanceof Inet4Address)) {
+            throw new IllegalArgumentException("sonos." + name + " must be IPv4 literals such as 192.168.1.20");
+        }
+        return address;
+    }
+
+    private static InetAddress literal(String text) {
+        try {
+            return InetAddress.ofLiteral(text);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static String household(String text) {
+        String household = text == null ? "" : text.trim();
+        if (!household.isEmpty() && !DeviceIds.isValid(household)) {
+            throw new IllegalArgumentException("sonos.household must be blank or the 16 hex characters of a "
+                + "household id from GET /v1/catalogue");
+        }
+        return household;
+    }
+
+    private static Map<String, Integer> caps(Map<String, Integer> raw) {
+        Map<String, Integer> caps = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> entry : (raw == null ? Map.<String, Integer>of() : raw).entrySet()) {
+            if (!ResourceKey.isValid(entry.getKey())) {
+                throw new IllegalArgumentException("sonos.max-volume-per-room has the key '" + entry.getKey()
+                    + "', which is not valid: use a lowercase letter, then up to 31 lowercase letters, digits or "
+                    + "underscores");
+            }
+            caps.put(entry.getKey(), range("max-volume-per-room." + entry.getKey(), entry.getValue(), 0,
+                VOLUME_MAX));
+        }
+        return Map.copyOf(caps);
+    }
+
+    private static ResourceKey coordinator(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        if (!ResourceKey.isValid(text.trim())) {
+            throw new IllegalArgumentException("sonos.default-coordinator must be a room key: a lowercase letter, "
+                + "then up to 31 lowercase letters, digits or underscores");
+        }
+        return ResourceKey.of(text.trim());
+    }
+
+    private static Duration refresh(Duration value) {
+        if (value == null || value.compareTo(MIN_REFRESH) < 0 || value.compareTo(MAX_REFRESH) > 0) {
+            throw new IllegalArgumentException("sonos.favourites-refresh must be from 1 minute to 1 day");
+        }
+        return value;
+    }
+
+    private static Collection<Map.Entry<String, String>> entries(Map<String, String> pins) {
+        return pins == null ? List.of() : List.copyOf(pins.entrySet());
+    }
+}

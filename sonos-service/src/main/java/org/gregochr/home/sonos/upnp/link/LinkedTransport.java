@@ -108,6 +108,11 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
     }
 
     @Override
+    public CallResult<String> model(PlayerId player, Instant deadline) {
+        return tracked(player, calls.model(player, deadline));
+    }
+
+    @Override
     public CallResult<List<Favourite>> favourites(PlayerId from, Instant deadline) {
         return tracked(from, calls.favourites(from, deadline));
     }

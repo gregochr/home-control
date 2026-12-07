@@ -93,4 +93,13 @@ public interface DeviceCalls {
      * @return the favourites
      */
     CallResult<List<Favourite>> favourites(PlayerId from, Instant deadline);
+
+    /**
+     * Reads the model name from the player's device description.
+     *
+     * @param player the player
+     * @param deadline when the call must be over
+     * @return the model name, such as the speaker's product name
+     */
+    CallResult<String> model(PlayerId player, Instant deadline);
 }

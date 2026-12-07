@@ -1,6 +1,6 @@
 # All services run on the host network: Sonos discovery uses SSDP multicast, and speakers call the event
 # listener back on the host's own address. Each service reads its section of the shared config.yaml.
-# Only hue-service exists so far; sonos-service and deck-adapter get an entry here in build steps 4 and 5.
+# sonos-service and hue-service are here; deck-adapter gets an entry in build step 5.
 #
 # Images are digests, never tags. scripts/deploy.sh verifies each image's attestation, then writes the digests into a
 # compose override file (compose.images.yaml, next to this file on the host) and runs
@@ -9,6 +9,8 @@
 # yet (a fresh checkout, CI). Its tag does not exist, so starting from it fails to pull; it is never `latest`.
 # Do not edit the override by hand. Its shape, for reference:
 #   services:
+#     sonos-service:
+#       image: ghcr.io/gregochr/home-control-sonos-service@sha256:<64 hex digits>
 #     hue-service:
 #       image: ghcr.io/gregochr/home-control-hue-service@sha256:<64 hex digits>
 #
@@ -55,6 +57,10 @@ x-service: &service
     retries: 3
 
 services:
+  sonos-service:
+    <<: *service
+    image: ghcr.io/gregochr/home-control-sonos-service:set-by-deploy-sh
+
   hue-service:
     <<: *service
     image: ghcr.io/gregochr/home-control-hue-service:set-by-deploy-sh

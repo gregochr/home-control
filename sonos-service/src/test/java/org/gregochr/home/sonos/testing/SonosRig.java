@@ -1,0 +1,157 @@
+package org.gregochr.home.sonos.testing;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.CommandSpec;
+import org.gregochr.home.platform.core.command.CommandStatus;
+import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.state.StateStore;
+import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.sonos.command.HouseholdLocks;
+import org.gregochr.home.sonos.command.SonosCommands;
+import org.gregochr.home.sonos.command.SonosExecutor;
+import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.room.DeviceSink;
+import org.gregochr.home.sonos.room.RoomLookup;
+import org.gregochr.home.sonos.room.RoomStates;
+import org.gregochr.home.sonos.room.SonosKinds;
+import org.gregochr.home.sonos.room.SonosSettings;
+
+/**
+ * The whole command side with fake speakers and manual time: the fake, the locks, the assembler, the executor and the
+ * platform's real queues, whose workers run on virtual threads. A test runs one command straight through the
+ * executor with {@link #run}, or enqueues through {@link SonosCommands} and waits for the outcome, which is a future
+ * and never a sleep.
+ */
+public final class SonosRig implements AutoCloseable {
+
+    /** The client every command comes from. */
+    public static final String CLIENT = "rig";
+
+    public final FakeSonos sonos = new FakeSonos();
+    public final ManualClock clock = new ManualClock();
+    public final ManualScheduler scheduler = new ManualScheduler(clock);
+    public final StateStore store = new StateStore(SonosKinds.SERVICE, clock, scheduler, UUID.randomUUID());
+    public final HouseholdLocks locks = new HouseholdLocks(clock);
+    public final RoomStates states;
+    public final SonosExecutor executor;
+    public final CommandQueues queues;
+    public final SonosCommands commands;
+    public final SonosSettings settings;
+
+    private SonosRig(SonosSettings settings, boolean working) {
+        this.settings = settings;
+        AtomicReference<CommandQueues> ref = new AtomicReference<>();
+        DeviceSink sink = new RigSink(store, ref::get);
+        this.states = new RoomStates(sonos, sink, settings, locks.stateLock());
+        this.executor = new SonosExecutor(sonos, states, locks, ref::get);
+        this.queues = RigQueues.of(store, clock, scheduler, executor);
+        ref.set(queues);
+        this.commands = new SonosCommands(new RoomLookup(states), sonos, queues, settings);
+        sonos.addListener(states);
+        if (working) {
+            queues.start();
+        }
+        states.start();
+    }
+
+    /** A rig with the default settings and no topology yet. */
+    public static SonosRig empty() {
+        return new SonosRig(TestSettings.defaults(), true);
+    }
+
+    /** A rig with the given settings and no topology yet. */
+    public static SonosRig empty(SonosSettings settings) {
+        return new SonosRig(settings, true);
+    }
+
+    /** A rig whose queues have no workers, so every command stays queued and can be looked at. */
+    public static SonosRig planning(int... players) {
+        SonosRig rig = new SonosRig(TestSettings.defaults(), false);
+        rig.sonos.publish(Topologies.of(1, players));
+        return rig;
+    }
+
+    /** What a queued command's status says, or null while it is not final. */
+    public Outcome outcomeOf(CommandId id) {
+        return queues.status(id).orElseThrow().outcome();
+    }
+
+    /** A rig with the default settings and the numbered players, each alone in its group. */
+    public static SonosRig of(int... players) {
+        SonosRig rig = empty();
+        rig.sonos.publish(Topologies.of(1, players));
+        return rig;
+    }
+
+    /** A rig with the default settings and the numbered players in one group, the first coordinating. */
+    public static SonosRig grouped(int... players) {
+        SonosRig rig = empty();
+        rig.sonos.publish(Topologies.grouped(1, players));
+        return rig;
+    }
+
+    /** A rig with the given settings and the numbered players, each alone. */
+    public static SonosRig of(SonosSettings settings, int... players) {
+        SonosRig rig = empty(settings);
+        rig.sonos.publish(Topologies.of(1, players));
+        return rig;
+    }
+
+    /** A rig with the given settings and the numbered players in one group. */
+    public static SonosRig grouped(SonosSettings settings, int... players) {
+        SonosRig rig = empty(settings);
+        rig.sonos.publish(Topologies.grouped(1, players));
+        return rig;
+    }
+
+    /** The resource of a numbered player's room. */
+    public ResourceId room(int number) {
+        return SonosKinds.room(states.catalogue().roomOf(FakeIds.player(number)).orElseThrow().key());
+    }
+
+    /** Publishes another topology. */
+    public void publish(Topology topology) {
+        sonos.publish(topology);
+    }
+
+    /** Runs a command through the executor on the calling thread, with a 30 s deadline on manual time. */
+    public Outcome.Executed run(int number, CommandSpec spec) throws InterruptedException {
+        return runAt(number, spec, clock.instant());
+    }
+
+    /** Runs a command that was accepted at {@code enqueuedAt}. */
+    public Outcome.Executed runAt(int number, CommandSpec spec, Instant enqueuedAt) throws InterruptedException {
+        return RigQueues.run(executor, clock, room(number), spec, enqueuedAt, clock.instant().plusSeconds(30));
+    }
+
+    /** Runs a command through the executor on the calling thread, with the given command deadline. */
+    public Outcome.Executed runUntil(int number, CommandSpec spec, Instant deadline) throws InterruptedException {
+        return RigQueues.run(executor, clock, room(number), spec, clock.instant(), deadline);
+    }
+
+    /** Queues a group volume on a numbered player's room through the real queues and waits for its outcome. */
+    public Outcome groupVolume(int number, int volume) throws Exception {
+        String key = states.catalogue().roomOf(FakeIds.player(number)).orElseThrow().key().value();
+        return await(commands.groupVolume(key, Bodies.value(volume), CLIENT)).outcome();
+    }
+
+    /** Waits for a queued command to be final. */
+    public CommandStatus await(CommandId id) throws Exception {
+        return queues.outcomes().await(id, Duration.ofMinutes(5)).get(TestPatience.SECONDS, TimeUnit.SECONDS);
+    }
+
+    @Override
+    public void close() {
+        queues.shutdown(Duration.ofMillis(200));
+    }
+}

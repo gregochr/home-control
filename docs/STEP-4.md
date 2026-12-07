@@ -747,6 +747,23 @@ On `ManualClock`/`ManualScheduler` with fakes, except where a socket is the poin
 
 ## 4c: the service
 
+### Decided in the build (4c)
+
+- **Household id** keeps 4b's `sonos-household:` prefix (the text above said `sonos:hh:`).
+- **Model** is read by `DeviceCalls.model()` (the device description) and cached in the catalogue by `ModelReader`.
+- **`HouseholdStatus.chosen`** was added. A household's `players` is known only for the chosen household, and
+  `household` is listed unresolved for `PIN_UNMATCHED` and `AMBIGUOUS`.
+- **"Household API disabled"** at enqueue means every known player is api-disabled; the `household/home`
+  `apiDisabled` flag means any player is.
+- **Favourites**: `playable` is `Favourite.playable()`; `streamTitle` is always null in 4c.
+- **Refusals**: the `Step` enum has no set-uri yet, so 800 and every non-load refusal map to `not-available`.
+- **`StateLock`** is an interface in `room`, implemented by `HouseholdLocks.stateLock()`, so `room` does not depend
+  on `command`. The link thread marker is `device.LinkThreads`.
+- **The relative 5 s lock budget** is measured from the start of execution. Lock waits park on real time, so the
+  "relative command parked for V" scenario uses a 20 ms command deadline.
+- **Production network beans** (`linkSettings`, `speakerEndpointPolicy`, `ssdpChannel`) are `@Profile("!test")`,
+  so tests supply their own. `startAssembler` injects `SonosTransport`, so tests can substitute `FakeSonos`.
+
 ### Packaging and the image
 
 - `spring-boot-maven-plugin`, `SonosServiceApplication`, and the `ServiceDescriptor` bean (`sonos`).
