@@ -166,10 +166,10 @@ class AllOffTest {
         rig.kit.fake().enqueueAt(HueRig.groupedPath(21), FakeBridge.holdUntil(release, FakeBridge.json(200,
             HueRig.OK)));
         rig.kit.fake().enqueueAt(HOME_PATH, FakeBridge.json(200, HueRig.OK));
-        rig.enqueue(Fx.ROOM_1, new OnSpec(null));
-        rig.enqueue(Fx.ZONE_A, new OnSpec(null));
-        rig.kit.fake().awaitRequestsTo(HueRig.groupedPath(20), 1);
-        rig.kit.fake().awaitRequestsTo(HueRig.groupedPath(21), 1);
+        CommandId room = rig.enqueue(Fx.ROOM_1, new OnSpec(null));
+        CommandId zone = rig.enqueue(Fx.ZONE_A, new OnSpec(null));
+        rig.awaitRequestFor(room, HueRig.groupedPath(20));
+        rig.awaitRequestFor(zone, HueRig.groupedPath(21));
         int before = rig.scheduler.pendingTasks();
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {

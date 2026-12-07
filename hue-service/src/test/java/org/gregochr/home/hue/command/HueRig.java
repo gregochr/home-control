@@ -35,6 +35,7 @@ final class HueRig implements AutoCloseable {
     static final String SCENE = "/clip/v2/resource/scene/";
     static final String OK = "{\"errors\":[],\"data\":[]}";
     static final String CLIENT = "test-client";
+    private static final int WARM_CONNECTIONS = 2;
 
     final BridgeKit kit;
     final SignallingScheduler scheduler;
@@ -68,7 +69,9 @@ final class HueRig implements AutoCloseable {
 
     /** A rig whose workers run, with the given real-time deadline for one request to the bridge. */
     static HueRig running(Duration request) throws Exception {
-        return new HueRig(BridgeKit.start(), request, true);
+        HueRig rig = new HueRig(BridgeKit.start(), request, true);
+        Warmup.connections(rig.kit, rig.client, WARM_CONNECTIONS);
+        return rig;
     }
 
     /** A rig whose queues have no workers, so commands stay queued and can be planned and inspected. */
@@ -97,6 +100,15 @@ final class HueRig implements AutoCloseable {
 
     CommandStatus.Phase phase(CommandId id) {
         return queues.status(id).orElseThrow().phase();
+    }
+
+    /** Waits for a request to a path; if none arrives, fails saying what became of the command. */
+    void awaitRequestFor(CommandId id, String path) throws InterruptedException {
+        try {
+            kit.fake().awaitRequestsTo(path, 1);
+        } catch (AssertionError e) {
+            throw new AssertionError("No request reached " + path + "; command is " + queues.status(id), e);
+        }
     }
 
     static String groupedPath(int number) {
