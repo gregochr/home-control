@@ -123,6 +123,34 @@ public class HueCommandController {
         return answer(request, commands.allOff(body, ClientIdFilter.clientId(request)));
     }
 
+    /**
+     * Remembers every light of a room or zone as it is now.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/{kind:rooms|zones}/{key}/snapshot")
+    public Object snapshot(@PathVariable String kind, @PathVariable String key, HttpServletRequest request) {
+        return answer(request, commands.snapshot(kind, key, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Fades a room or zone back to its snapshot.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param body {@code {transitionMs}} or {@code {positionMs, durationMs}}
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/{kind:rooms|zones}/{key}/snapshot/restore")
+    public Object restore(@PathVariable String kind, @PathVariable String key,
+            @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return answer(request, commands.restore(kind, key, body, ClientIdFilter.clientId(request)));
+    }
+
     private Object answer(HttpServletRequest request, CommandId id) {
         return responses.respond(request, id);
     }

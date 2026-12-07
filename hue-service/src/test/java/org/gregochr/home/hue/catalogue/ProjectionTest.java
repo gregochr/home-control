@@ -18,7 +18,7 @@ class ProjectionTest {
 
     @Test
     void lightingIsReadFromAGroupState() {
-        Object reported = PROJECTION.reported(new GroupState("id", true, true, 40.0, "room_1_scene_1"),
+        Object reported = PROJECTION.reported(new GroupState("id", true, true, 40.0, "room_1_scene_1", null),
             HueFamilyProjection.LIGHTING);
         assertThat(reported).isEqualTo(new Lighting(true, 40.0, "room_1_scene_1"));
     }
@@ -37,7 +37,7 @@ class ProjectionTest {
     void aFamilyReadsOnlyItsOwnKindOfState() {
         assertThat(PROJECTION.reported(new HomeState("id", true, false, true, List.of()),
             HueFamilyProjection.LIGHTING)).isNull();
-        assertThat(PROJECTION.reported(new GroupState("id", true, true, 1.0, null), HueFamilyProjection.ALL_OFF))
+        assertThat(PROJECTION.reported(new GroupState("id", true, true, 1.0, null, null), HueFamilyProjection.ALL_OFF))
             .isNull();
         assertThat(PROJECTION.reported(GoneState.of("id"), HueFamilyProjection.LIGHTING)).isNull();
         assertThat(PROJECTION.reported("other", HueFamilyProjection.LIGHTING)).isNull();
@@ -102,7 +102,7 @@ class ProjectionTest {
 
     private static GroupState room(CacheView view) {
         Catalogue catalogue = CatalogueBuilder.build(view, Pins.NONE);
-        return StateProjector.group(catalogue.group(Fx.ROOM_1).orElseThrow(), catalogue, view, true);
+        return StateProjector.group(catalogue.group(Fx.ROOM_1).orElseThrow(), catalogue, view, true, null);
     }
 
     @Test

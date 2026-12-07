@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
 import java.util.random.RandomGenerator;
 import java.util.regex.Pattern;
 
@@ -120,6 +121,23 @@ public final class BridgeClient implements AutoCloseable {
     }
 
     /**
+     * Sets one light like {@link #putLight(String, JsonNode, Instant)}, but builds the body only once the limiter
+     * has given the call its turn, from the time it is sent: a fade that must end at a fixed moment needs the time
+     * left at that moment, not when the call joined the line. A 429 retry builds the body again.
+     *
+     * @param id the light's Hue id
+     * @param bodyAt builds the JSON body from the time the call is sent
+     * @param deadline the latest moment the call may end
+     * @return the typed result
+     * @throws InterruptedException if the thread is interrupted
+     */
+    public BridgeResult<JsonNode> putLight(String id, Function<Instant, JsonNode> bodyAt, Instant deadline)
+            throws InterruptedException {
+        BridgeRequest request = new BridgeRequest("PUT", RESOURCE + "/light/" + safe(id), null, CallClass.LIGHT);
+        return call(request, sentAt -> BridgeJson.mapper().writeValueAsString(bodyAt.apply(sentAt)), deadline);
+    }
+
+    /**
      * Reads every resource ({@code GET /clip/v2/resource}), a group call.
      *
      * @param deadline the latest moment the call may end
@@ -186,6 +204,11 @@ public final class BridgeClient implements AutoCloseable {
     }
 
     private BridgeResult<JsonNode> call(BridgeRequest request, Instant deadline) throws InterruptedException {
+        return call(request, null, deadline);
+    }
+
+    private BridgeResult<JsonNode> call(BridgeRequest request, Function<Instant, String> bodyAt, Instant deadline)
+            throws InterruptedException {
         Instant budgetEnd = null;
         BridgeResult<JsonNode> limited = null;
         for (int attempt = 0;; attempt++) {
@@ -204,7 +227,8 @@ public final class BridgeClient implements AutoCloseable {
             }
             Instant own = now.plus(timings.request());
             boolean ownDeadlineBinds = !own.isAfter(deadline);
-            BridgeResult<JsonNode> result = transport.send(request, ownDeadlineBinds ? own : deadline,
+            BridgeRequest toSend = bodyAt == null ? request : request.withBody(bodyAt.apply(now));
+            BridgeResult<JsonNode> result = transport.send(toSend, ownDeadlineBinds ? own : deadline,
                 ownDeadlineBinds);
             if (!(result instanceof RateLimited)) {
                 return result;

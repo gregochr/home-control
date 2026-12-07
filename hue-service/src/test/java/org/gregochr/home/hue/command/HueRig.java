@@ -33,6 +33,9 @@ final class HueRig implements AutoCloseable {
 
     static final String GROUPED = "/clip/v2/resource/grouped_light/";
     static final String SCENE = "/clip/v2/resource/scene/";
+    static final String LIGHT = "/clip/v2/resource/light/";
+    /** The path of the read of every light, which a snapshot makes. */
+    static final String LIGHTS = "/clip/v2/resource/light";
     static final String OK = "{\"errors\":[],\"data\":[]}";
     static final String CLIENT = "test-client";
 
@@ -46,9 +49,9 @@ final class HueRig implements AutoCloseable {
     final CommandQueues queues;
     final HueExecutor executor;
 
-    private HueRig(BridgeKit kit, Duration request, boolean startQueues) {
+    private HueRig(BridgeKit kit, Duration request, boolean startQueues, boolean realLimiter) {
         this.kit = kit;
-        this.client = kit.patientClient(request);
+        this.client = realLimiter ? kit.patientClient(request, kit.standardLimiter()) : kit.patientClient(request);
         this.scheduler = new SignallingScheduler(kit.clock());
         this.store = new StateStore(HueKinds.SERVICE, kit.clock(), scheduler, UUID.randomUUID());
         AtomicReference<CommandQueues> holder = new AtomicReference<>();
@@ -68,12 +71,20 @@ final class HueRig implements AutoCloseable {
 
     /** A rig whose workers run, with the given real-time deadline for one request to the bridge. */
     static HueRig running(Duration request) throws Exception {
-        return new HueRig(BridgeKit.start(), request, true);
+        return new HueRig(BridgeKit.start(), request, true, false);
+    }
+
+    /**
+     * A rig whose workers run and whose bridge client uses the bridge's real limiter (1 s after a group call, 100 ms
+     * after a light call) on manual time: a call that has to wait parks until the test moves the clock.
+     */
+    static HueRig limited() throws Exception {
+        return new HueRig(BridgeKit.start(), Duration.ofSeconds(20), true, true);
     }
 
     /** A rig whose queues have no workers, so commands stay queued and can be planned and inspected. */
     static HueRig planning() throws Exception {
-        return new HueRig(BridgeKit.start(), Duration.ofSeconds(5), false);
+        return new HueRig(BridgeKit.start(), Duration.ofSeconds(5), false, false);
     }
 
     CommandId enqueue(ResourceId resource, CommandSpec spec) {
@@ -110,6 +121,10 @@ final class HueRig implements AutoCloseable {
 
     static String groupedPath(int number) {
         return GROUPED + Fx.id(number);
+    }
+
+    static String lightPath(int number) {
+        return LIGHT + Fx.id(number);
     }
 
     static String scenePath(int number) {

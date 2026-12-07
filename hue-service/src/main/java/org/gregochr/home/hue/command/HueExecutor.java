@@ -24,7 +24,8 @@ import tools.jackson.databind.JsonNode;
 /**
  * Runs a command against the bridge (STEP-3, "Commands and controllers"). Each command is exactly one bridge call,
  * which takes one group-class slot at the limiter inside {@link BridgeClient}; only all-off does anything first
- * (see {@link AllOffRunner}).
+ * (see {@link AllOffRunner}), and a snapshot restore makes one light-class call per light
+ * (see {@link RestoreRunner}).
  *
  * <p>When a command runs it checks that its group, and a recalled scene, are still in the current catalogue: if the
  * group was deleted or renamed away after the command was accepted, it fails {@code unknown-resource}. After a
@@ -40,6 +41,8 @@ public final class HueExecutor implements CommandExecutor {
     private final Supplier<CommandQueues> queues;
     private final BridgeOutcomes outcomes;
     private final AllOffRunner allOff;
+    private final SnapshotRunner snapshot;
+    private final RestoreRunner restore;
 
     /**
      * Creates the executor.
@@ -57,6 +60,8 @@ public final class HueExecutor implements CommandExecutor {
         this.queues = queues;
         this.outcomes = new BridgeOutcomes(health, refreshCache);
         this.allOff = new AllOffRunner(client, outcomes, queues);
+        this.snapshot = new SnapshotRunner(client, outcomes, catalogue);
+        this.restore = new RestoreRunner(client, outcomes, catalogue, queues);
     }
 
     @Override
@@ -75,6 +80,12 @@ public final class HueExecutor implements CommandExecutor {
         }
         if (spec instanceof RecallSpec recall) {
             return recall(recall, group.get(), current.get(), context);
+        }
+        if (spec instanceof SnapshotSpec) {
+            return snapshot.run(context, group.get());
+        }
+        if (spec instanceof RestoreSpec restoreSpec) {
+            return restore.run(command, restoreSpec, context, current.get(), group.get());
         }
         if (group.get().groupedLightId() == null) {
             return new Outcome.Failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",

@@ -9,4 +9,9 @@ package org.gregochr.home.hue.bridge;
  * @param callClass what the call costs at the limiter
  */
 record BridgeRequest(String method, String path, String body, CallClass callClass) {
+
+    /** Returns this call with another body. */
+    BridgeRequest withBody(String newBody) {
+        return new BridgeRequest(method, path, newBody, callClass);
+    }
 }
