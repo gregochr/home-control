@@ -49,6 +49,10 @@ case "$1" in
         case "$*" in
             *" ps -q "*) echo "cid-${*##* }" ;;
             *" up -d"*)
+                if [ -n "${STUB_UP_FIFO:-}" ] && [ ! -e "$STUB_UP_STARTED" ]; then
+                    : > "$STUB_UP_STARTED"
+                    cat "$STUB_UP_FIFO" > /dev/null
+                fi
                 # STUB_UP_FAIL_ON: `up -d` fails while the override contains this text.
                 if [ -n "${STUB_UP_FAIL_ON:-}" ] && grep -q "$STUB_UP_FAIL_ON" "$HC_ROOT/compose.images.yaml"; then
                     echo "pull access denied" >&2
@@ -75,7 +79,12 @@ esac
 STUB
 chmod +x "$BIN"/gh "$BIN"/curl "$BIN"/docker
 
-# jq is the real one: the script's JSON handling is part of what is under test.
+# flock and jq are the real ones: the lock and the JSON handling are part of what is under test. A missing flock
+# fails the run; it is never skipped.
+if ! command -v flock >/dev/null 2>&1; then
+    echo "flock is required to run this test (Ubuntu: util-linux; macOS: brew install flock)"
+    exit 1
+fi
 if ! command -v jq >/dev/null 2>&1; then
     echo "jq is required to run this test"
     exit 1
@@ -131,7 +140,7 @@ assert_eq "release.json current has the new digest" "$IMAGE@sha256:$NEW_HEX" \
 assert_eq "release.json previous is the old version" "v0.9.0" "$(jq -r .previous.version "$HC_ROOT/release.json")"
 assert_file_has "it recorded the RestartCount" "$STUB_LOG" "docker inspect"
 assert_file_has "it probed the liveness endpoint" "$STUB_LOG" "http://127.0.0.1:8782/actuator/health/liveness"
-assert_file_missing "the lock is released" "$HC_ROOT/deploy.lock"
+if flock -n "$HC_ROOT/deploy.lock" true; then ok "the lock is released"; else bad "the lock is still held"; fi
 
 echo "the token"
 assert_file_has "gh got the token in its environment" "$STUB_LOG.gh-env" "GH_TOKEN=$TOKEN_VALUE"
@@ -158,7 +167,7 @@ assert_contains "it says nothing was changed" "$OUT" "nothing was changed"
 assert_file_missing "no override is written" "$HC_ROOT/compose.images.yaml"
 assert_eq "release.json is untouched" "$(cat "$CASE/release.before")" "$(cat "$HC_ROOT/release.json")"
 assert_file_lacks "compose is never run" "$STUB_LOG" "compose"
-assert_file_missing "the lock is released" "$HC_ROOT/deploy.lock"
+if flock -n "$HC_ROOT/deploy.lock" true; then ok "the lock is released"; else bad "the lock is still held"; fi
 
 # --- health timeout, rollback -----------------------------------------------
 
@@ -243,23 +252,31 @@ assert_contains "it says to fix it by hand" "$OUT" "fix this by hand"
 
 # --- lock -------------------------------------------------------------------
 
-echo "lock held"
+echo "lock held by a running deploy"
+# The first deploy blocks inside `compose up -d` on a fifo (STUB_UP_FIFO); the second starts while it holds the lock.
 new_case
-mkdir "$HC_ROOT/deploy.lock"
-echo "$$" > "$HC_ROOT/deploy.lock/pid"
-run_deploy v1.0.0
-assert_eq "a held lock exits non-zero" "1" "$RC"
+mkfifo "$CASE/up.fifo"
+export STUB_UP_FIFO="$CASE/up.fifo"
+export STUB_UP_STARTED="$CASE/up.started"
+(PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0 > "$CASE/first.out" 2>&1; echo $? > "$CASE/first.rc") &
+FIRST=$!
+# Wait on a condition, not a delay: the stub creates this file once the first deploy is inside `up -d`.
+while [ ! -e "$STUB_UP_STARTED" ]; do :; done
+override_before=$(cat "$HC_ROOT/compose.images.yaml")
+lookups_before=$(grep -c imagetools "$STUB_LOG")
+run_deploy v1.0.1
+assert_eq "a second deploy exits non-zero" "1" "$RC"
 assert_contains "it says another deploy is running" "$OUT" "another deploy is running"
-assert_file_lacks "it did not look anything up" "$STUB_LOG" "imagetools"
-assert_file_exists "the other deploy's lock is left alone" "$HC_ROOT/deploy.lock"
-
-echo "stale lock"
-new_case
-mkdir "$HC_ROOT/deploy.lock"
-echo "999999" > "$HC_ROOT/deploy.lock/pid"
-run_deploy v1.0.0
-assert_eq "a stale lock is taken over" "0" "$RC"
-assert_contains "it says so" "$OUT" "removing a stale lock"
+assert_eq "it looked nothing up" "$lookups_before" "$(grep -c imagetools "$STUB_LOG")"
+assert_eq "it left the override alone" "$override_before" "$(cat "$HC_ROOT/compose.images.yaml")"
+assert_file_missing "it wrote no release.json" "$HC_ROOT/release.json"
+echo go > "$STUB_UP_FIFO"
+wait "$FIRST"
+assert_eq "the first deploy still succeeds" "0" "$(cat "$CASE/first.rc")"
+assert_eq "release.json is the first deploy's" "v1.0.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
+run_deploy v1.0.2
+assert_eq "the lock is free once the first deploy has exited" "0" "$RC"
+unset STUB_UP_FIFO STUB_UP_STARTED
 
 # --- arguments and preconditions --------------------------------------------
 

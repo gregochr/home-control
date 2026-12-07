@@ -10,7 +10,7 @@
 #   4. runs `docker compose up -d`, records each container's RestartCount, and polls for up to 180 s;
 #   5. on failure, redeploys the previous release from release.json (or, with none, stops the containers);
 #   6. on success, records the release in release.json (current and previous).
-# A lock directory stops two deploys overlapping.
+# An flock on $HC_ROOT/deploy.lock, held for the life of the process, stops two deploys overlapping.
 #
 # It runs no sudo. What needs root is done once, by the owner, and is listed in docs/SETUP.md; where this script
 # can tell that one of those steps is missing, it says which.
@@ -40,7 +40,7 @@ poll_interval="${HC_POLL_INTERVAL:-5}"
 compose_file="$root/compose.yaml"
 override_file="$root/compose.images.yaml"
 release_file="$root/release.json"
-lock_dir="$root/deploy.lock"
+lock_file="$root/deploy.lock"
 
 log() { printf 'deploy: %s\n' "$*"; }
 fail() { printf 'deploy: ERROR: %s\n' "$*" >&2; exit 1; }
@@ -73,8 +73,8 @@ fi
 
 # --- preconditions ----------------------------------------------------------
 
-for tool in gh docker curl jq; do
-    command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed. Needs root, the owner's step: apt install $tool"
+for tool in gh docker curl jq flock; do
+    command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed. Needs root, the owner's step: apt install $tool (flock is in util-linux, normally already present)"
 done
 [ -f "$compose_file" ] || fail "$compose_file is missing: copy compose.yaml from the tagged release (docs/SETUP.md)"
 [ -r "$root/config.yaml" ] || fail "$root/config.yaml is missing or unreadable (docs/SETUP.md, 'config.yaml')"
@@ -87,20 +87,9 @@ fi
 
 # --- lock -------------------------------------------------------------------
 
-lock_held=false
-trap 'if [ "$lock_held" = true ]; then rm -rf "$lock_dir"; fi' EXIT
-
-if ! mkdir "$lock_dir" 2>/dev/null; then
-    holder=$(cat "$lock_dir/pid" 2>/dev/null || true)
-    if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
-        fail "another deploy is running (pid $holder, lock $lock_dir)"
-    fi
-    log "removing a stale lock left by pid ${holder:-unknown}"
-    rm -rf "$lock_dir"
-    mkdir "$lock_dir" 2>/dev/null || fail "could not take the lock $lock_dir"
-fi
-lock_held=true
-echo "$$" > "$lock_dir/pid"
+# The kernel drops the lock when this process exits, however it exits, so nothing can be left stale.
+exec 9>"$lock_file"
+flock -n 9 || fail "another deploy is running (lock $lock_file)"
 
 # --- look up and verify -----------------------------------------------------
 
