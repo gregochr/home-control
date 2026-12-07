@@ -623,12 +623,18 @@ included (as hue's `BridgeHealth`):
 - **The probe** (`sonos-link` scheduler, every **60 s**): for **every visible player** (not only coordinators:
   interpretation 8), `GetTransportInfo` and `GetVolume`, in parallel, each with its own 5 s deadline. Results feed
   `PlayerHealth`. If a coordinator's transport state or any player's volume differs from what the listeners were
-  last told, a full read of that service is requested. This is what recovers **lost NOTIFYs** within a minute.
-- **Reconciliation**: `GetZoneGroupState` every 5 minutes, through the coalescer; a lost topology NOTIFY is
-  recovered by it.
+  last told, a full read of that service is requested. This is what recovers **lost NOTIFYs** that change transport
+  state or volume within a minute.
+- **Reconciliation** (every **5 minutes**, through the coalescer): `GetZoneGroupState`, plus a full AVTransport read
+  of every coordinator and a full RenderingControl read of every visible player, spread evenly over the period so
+  the speakers see no burst. The probe can't see a lost NOTIFY that changed only metadata, source, mute or the
+  fixed-volume flag, so those fields are repaired within 5 minutes by this sweep. A sweep read is an ordinary full
+  read: it is discarded if a NOTIFY was applied while it ran.
 - **Recovery cases**, each with a test:
   - a SEQ gap → full read;
   - a lost NOTIFY with no gap (the last event of a burst) → the probe's mismatch → full read;
+  - a lost NOTIFY that changed only track metadata, or only mute → the probe sees no mismatch → reconciliation's
+    full read repairs it (both tested with the manual clock);
   - a lost topology NOTIFY → reconciliation;
   - a speaker that rebooted → `BootSeq` change → re-subscribe; its old SID's renewal gets 412 → fresh SUBSCRIBE;
   - a speaker that vanished → its calls and the probe fail → offline; the topology drops it or lists it in
@@ -1395,7 +1401,9 @@ PR.
    `sonos.favourites-refresh`. `config.example.yaml`'s stale `home.rooms` registry is replaced by PLAN §4's `home`
    keys.
 8. **Probe and recovery** (PLAN §5.7): the probe covers every visible player and compares state, so lost NOTIFYs
-   are recovered within 60 s; topology reconciliation every 5 minutes; a player comes back online only on our own
+   that change transport state or volume are recovered within 60 s; reconciliation every 5 minutes re-reads
+   topology and every player's AVTransport and RenderingControl state, so a lost metadata-, source- or mute-only
+   NOTIFY is repaired within 5 minutes; a player comes back online only on our own
    successful call, never from a NOTIFY; the anchor is the online player with the lowest hashed id. Favourites are
    matched by id at play time, not by name (PLAN §5.5).
 9. **The NOTIFY callback carries a random per-SUBSCRIBE token** (PLAN §5.8 refined): NOTIFYs are matched by token

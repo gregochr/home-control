@@ -708,8 +708,9 @@ tries AAC and FLAC) shows more (STEP-4 owner question 5).
   may still run (best effort, 2 s); no late SUBSCRIBE or renewal result reactivates a subscription after that.
 - A periodic liveness probe (`GetTransportInfo` and `GetVolume` on **every visible player** every 60 s; STEP-4)
   catches a speaker that vanished between renewals, and a result that differs from state requests a full read, so
-  a lost NOTIFY is recovered within a minute. `GetZoneGroupState` also runs every 5 minutes, recovering a lost
-  topology event. A player is marked offline on a refused or unroutable connection, a second reset or two
+  a lost NOTIFY that changes transport state or volume is recovered within a minute. Every 5 minutes a
+  reconciliation re-reads `GetZoneGroupState` and every player's AVTransport and RenderingControl state, spread
+  over the period, recovering a lost topology event and any lost metadata-, source- or mute-only event. A player is marked offline on a refused or unroutable connection, a second reset or two
   consecutive full-length timeouts (as Hue, STEP-3), and online again only on one of our own successful calls,
   never on a NOTIFY. ZoneGroupTopology and ContentDirectory live on the online player with the lowest hashed id,
   and move when it goes.
