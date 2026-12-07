@@ -29,11 +29,19 @@ import org.gregochr.home.platform.core.testing.TestPatience;
 public final class FakeSpeaker implements AutoCloseable {
 
     /** What the speaker does with a request. */
-    public sealed interface Reply permits Answer, Reset, Stall {
+    public sealed interface Reply permits Answer, Reset, Stall, Held {
     }
 
-    /** An HTTP answer. */
-    public record Answer(int status, String body) implements Reply {
+    /** An HTTP answer, with extra response headers. */
+    public record Answer(int status, String body, Map<String, String> headers) implements Reply {
+
+        public Answer(int status, String body) {
+            this(status, body, Map.of());
+        }
+    }
+
+    /** Holds the request until the gate is opened (or the speaker closes), then does what {@code then} says. */
+    public record Held(CountDownLatch gate, Reply then) implements Reply {
     }
 
     /** Closes the connection without sending a byte, as a stale pooled connection does. */
@@ -45,7 +53,8 @@ public final class FakeSpeaker implements AutoCloseable {
     }
 
     /** A request the speaker saw, with the client port of the connection it arrived on. */
-    public record Recorded(String method, String path, String soapAction, String body, int remotePort) {
+    public record Recorded(String method, String path, String soapAction, String body, int remotePort,
+                           Map<String, String> headers) {
     }
 
     private final HttpServer server;
@@ -54,6 +63,7 @@ public final class FakeSpeaker implements AutoCloseable {
     private final List<Recorded> requests = new CopyOnWriteArrayList<>();
     private final BlockingQueue<Recorded> arrivals = new LinkedBlockingQueue<>();
     private final CountDownLatch release = new CountDownLatch(1);
+    private final List<CountDownLatch> gates = new CopyOnWriteArrayList<>();
 
     private FakeSpeaker(HttpServer server) {
         this.server = server;
@@ -113,6 +123,23 @@ public final class FakeSpeaker implements AutoCloseable {
         return List.copyOf(requests);
     }
 
+    /** The key to program for a SUBSCRIBE of an event path. */
+    public static String subscribe(String path) {
+        return "SUBSCRIBE " + path;
+    }
+
+    /** The key to program for an UNSUBSCRIBE of an event path. */
+    public static String unsubscribe(String path) {
+        return "UNSUBSCRIBE " + path;
+    }
+
+    /** A gate for a {@link Held} reply; it is opened by the test, or when the speaker closes. */
+    public CountDownLatch gate() {
+        CountDownLatch gate = new CountDownLatch(1);
+        gates.add(gate);
+        return gate;
+    }
+
     /** Lets every stalled body go. */
     public void release() {
         release.countDown();
@@ -121,6 +148,7 @@ public final class FakeSpeaker implements AutoCloseable {
     @Override
     public void close() {
         release.countDown();
+        gates.forEach(CountDownLatch::countDown);
         server.stop(0);
     }
 
@@ -128,16 +156,31 @@ public final class FakeSpeaker implements AutoCloseable {
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         String header = exchange.getRequestHeaders().getFirst("SOAPACTION");
         String path = exchange.getRequestURI().getPath();
-        String key = header == null ? get(path) : header.substring(header.indexOf('#') + 1).replace("\"", "");
+        String key = header == null ? exchange.getRequestMethod() + " " + path
+            : header.substring(header.indexOf('#') + 1).replace("\"", "");
+        Map<String, String> headers = new java.util.HashMap<>();
+        exchange.getRequestHeaders().forEach((name, values) -> headers.put(name.toLowerCase(java.util.Locale.ROOT),
+            values.get(0)));
         Recorded recorded = new Recorded(exchange.getRequestMethod(), path, header, body,
-            exchange.getRemoteAddress().getPort());
+            exchange.getRemoteAddress().getPort(), Map.copyOf(headers));
         requests.add(recorded);
         arrivals.add(recorded);
-        Reply reply = next(key);
+        respond(exchange, next(key));
+    }
+
+    private void respond(HttpExchange exchange, Reply reply) throws IOException {
         switch (reply) {
             case Answer answer -> send(exchange, answer);
             case Reset reset -> exchange.close();
             case Stall stall -> stall(exchange);
+            case Held held -> {
+                try {
+                    held.gate().await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                respond(exchange, held.then());
+            }
         }
     }
 
@@ -153,6 +196,7 @@ public final class FakeSpeaker implements AutoCloseable {
     private static void send(HttpExchange exchange, Answer answer) throws IOException {
         byte[] bytes = answer.body().getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "text/xml; charset=\"utf-8\"");
+        answer.headers().forEach((name, value) -> exchange.getResponseHeaders().add(name, value));
         exchange.sendResponseHeaders(answer.status(), bytes.length == 0 ? -1 : bytes.length);
         if (bytes.length > 0) {
             try (OutputStream out = exchange.getResponseBody()) {

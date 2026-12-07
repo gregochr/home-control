@@ -2,95 +2,57 @@ package org.gregochr.home.sonos.device;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * Everything the service needs from the speakers. Every call takes the moment it must be over and returns a
- * {@link CallResult}: none throws for a device failure.
- *
- * <p>It grows with the steps: each method lands in the step that first implements it (4a: the single calls;
- * 4b: topology, status, listeners and refresh; 4d: grouping and plays).
+ * Everything the service needs from the speakers: the single calls of {@link DeviceCalls}, plus what the link adds
+ * (STEP-4, "The seam"): the last published topology, status, event listeners and refresh. It grows by step: 4d adds
+ * grouping and plays.
  */
-public interface SonosTransport {
+public interface SonosTransport extends DeviceCalls {
 
     /**
-     * Reads the household's zone group state from one player.
+     * The last published topology. It never blocks.
      *
-     * @param from the player to ask
-     * @param deadline when the call must be over
-     * @return the topology
+     * @return the topology, or empty before the first read
      */
-    CallResult<Topology> readTopology(PlayerId from, Instant deadline);
+    Optional<Topology> topology();
 
     /**
-     * Asks what the player's transport is doing.
+     * Browses the favourites on the household's anchor player.
      *
-     * @param player the player, normally a group's coordinator
      * @param deadline when the call must be over
-     * @return the transport state
+     * @return the favourites, or why it failed
      */
-    CallResult<TransportState> transportInfo(PlayerId player, Instant deadline);
+    CallResult<List<Favourite>> favourites(Instant deadline);
 
     /**
-     * Starts playing what is loaded.
-     *
-     * @param coordinator the group's coordinator
-     * @param deadline when the call must be over
-     * @return nothing, or why it failed
-     */
-    CallResult<Void> play(PlayerId coordinator, Instant deadline);
-
-    /**
-     * Pauses.
-     *
-     * @param coordinator the group's coordinator
-     * @param deadline when the call must be over
-     * @return nothing, or why it failed
-     */
-    CallResult<Void> pause(PlayerId coordinator, Instant deadline);
-
-    /**
-     * Skips to the next track.
-     *
-     * @param coordinator the group's coordinator
-     * @param deadline when the call must be over
-     * @return nothing, or why it failed
-     */
-    CallResult<Void> next(PlayerId coordinator, Instant deadline);
-
-    /**
-     * Skips to the previous track.
-     *
-     * @param coordinator the group's coordinator
-     * @param deadline when the call must be over
-     * @return nothing, or why it failed
-     */
-    CallResult<Void> previous(PlayerId coordinator, Instant deadline);
-
-    /**
-     * Reads a player's own volume.
+     * Asks for a full read of one service on one player, coalesced: a burst of requests causes at most two reads.
      *
      * @param player the player
-     * @param deadline when the call must be over
-     * @return the volume, 0 to 100
+     * @param service the service to read
      */
-    CallResult<Integer> volume(PlayerId player, Instant deadline);
+    void refresh(PlayerId player, EventService service);
 
     /**
-     * Sets a player's own volume.
+     * Says whether a player is reachable. It never blocks.
      *
      * @param player the player
-     * @param volume 0 to 100
-     * @param deadline when the call must be over
-     * @return nothing, or why it failed
+     * @return its status; a player nothing is known about is offline
      */
-    CallResult<Void> setVolume(PlayerId player, int volume, Instant deadline);
+    PlayerStatus status(PlayerId player);
 
     /**
-     * Browses the favourites, page by page, until every one is read (at most 500).
+     * Says what discovery and eventing know. It never blocks.
      *
-     * @param from the player to ask
-     * @param deadline when the call must be over
-     * @return the favourites
+     * @return the household's status
      */
-    CallResult<List<Favourite>> favourites(PlayerId from, Instant deadline);
+    HouseholdStatus household();
+
+    /**
+     * Adds a listener for what the speakers do.
+     *
+     * @param listener the listener
+     */
+    void addListener(DeviceListener listener);
 }

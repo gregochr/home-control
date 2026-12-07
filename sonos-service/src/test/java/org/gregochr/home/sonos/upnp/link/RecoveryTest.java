@@ -1,0 +1,199 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
+import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
+import org.gregochr.home.sonos.testing.Fixtures;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class RecoveryTest {
+
+    private LinkRig rig;
+    private ManualScheduler scheduler;
+    private final List<LinkKey> requested = new CopyOnWriteArrayList<>();
+    private Consumer<LinkKey> request = requested::add;
+    private Recovery recovery;
+
+    @BeforeEach
+    void start() {
+        rig = new LinkRig(true, 1, 2);
+        scheduler = new ManualScheduler(rig.clock);
+        recovery = new Recovery(rig.transport, rig.cache, rig.health, rig.told, key -> request.accept(key),
+            Runnable::run, scheduler, rig.clock, TestTimings.normal());
+    }
+
+    @AfterEach
+    void stop() {
+        rig.close();
+    }
+
+    private LinkKey key(int player, EventService service) {
+        return new LinkKey(rig.player(player), service);
+    }
+
+    private void told(int player, TransportState state, Integer volume) {
+        rig.told.update(rig.player(player), new PlayerReport(state, null, null, null, null, null,
+            org.gregochr.home.sonos.device.TrackState.ABSENT, volume, null, null));
+    }
+
+    @Test
+    void probingWithNoTopologyDoesNothing() {
+        TopologyCache empty = new TopologyCache(topology -> { });
+        new Recovery(rig.transport, empty, rig.health, rig.told, requested::add, Runnable::run, scheduler,
+            rig.clock, TestTimings.normal()).probe();
+        assertThat(rig.count("GetTransportInfo")).isZero();
+    }
+
+    @Test
+    void theProbeAsksEveryPlayerForItsTransportStateAndVolumeAndFeedsHealth() {
+        recovery.probe();
+        assertThat(rig.count("GetTransportInfo")).isEqualTo(2);
+        assertThat(rig.count("GetVolume")).isEqualTo(2);
+        assertThat(rig.transport.status(rig.player(1)).online()).isTrue();
+        assertThat(rig.transport.status(rig.player(2)).online()).isTrue();
+    }
+
+    @Test
+    void aTransportStateThatDiffersForACoordinatorAndEveryDifferingVolumeRequestAFullRead() {
+        recovery.probe();
+        assertThat(requested).containsExactlyInAnyOrder(key(1, EventService.AV_TRANSPORT),
+            key(1, EventService.RENDERING_CONTROL), key(2, EventService.RENDERING_CONTROL));
+    }
+
+    @Test
+    void aMembersTransportStateIsNotCompared() {
+        told(1, TransportState.PLAYING, 25);
+        told(2, null, 25);
+        recovery.probe();
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
+    void whenWhatWasToldMatchesNothingIsRequested() {
+        told(1, TransportState.PLAYING, 25);
+        told(2, TransportState.STOPPED, 25);
+        recovery.probe();
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
+    void aDifferingVolumeAloneRequestsOnlyRenderingControl() {
+        told(1, TransportState.PLAYING, 25);
+        told(2, null, 10);
+        recovery.probe();
+        assertThat(requested).containsExactly(key(2, EventService.RENDERING_CONTROL));
+    }
+
+    @Test
+    void aDifferingCoordinatorStateAloneRequestsOnlyAvTransport() {
+        told(1, TransportState.PAUSED, 25);
+        told(2, null, 25);
+        recovery.probe();
+        assertThat(requested).containsExactly(key(1, EventService.AV_TRANSPORT));
+    }
+
+    @Test
+    void aProbeThatFailsRequestsNothing() {
+        rig.speaker(1).fail("GetTransportInfo", 500, "");
+        rig.speaker(1).fail("GetVolume", 500, "");
+        rig.speaker(2).fail("GetVolume", 500, "");
+        rig.speaker(2).fail("GetTransportInfo", 500, "");
+        recovery.probe();
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
+    void aProbeStartedWhileOneIsRunningDoesNothing() {
+        List<LinkKey> seen = new ArrayList<>();
+        request = key -> {
+            seen.add(key);
+            if (seen.size() == 1) {
+                int before = rig.count("GetTransportInfo");
+                recovery.probe();
+                assertThat(rig.count("GetTransportInfo")).isEqualTo(before);
+            }
+        };
+        recovery.probe();
+        assertThat(seen).isNotEmpty();
+        recovery.probe();
+        assertThat(rig.count("GetTransportInfo")).isEqualTo(4);
+    }
+
+    @Test
+    void reconciliationReadsTheTopologyEveryCoordinatorAndEveryPlayerSpreadOverThePeriod() {
+        rig.health.reachable(rig.player(1));
+        rig.health.reachable(rig.player(2));
+        recovery.reconcile();
+        scheduler.advance(Duration.ZERO);
+        assertThat(requested).hasSize(1).first().extracting(LinkKey::service).isEqualTo(
+            EventService.ZONE_GROUP_TOPOLOGY);
+        scheduler.advance(Duration.ofSeconds(74));
+        assertThat(requested).hasSize(1);
+        scheduler.advance(Duration.ofSeconds(1));
+        assertThat(requested).hasSize(2);
+        assertThat(requested.get(1)).isEqualTo(key(1, EventService.AV_TRANSPORT));
+        scheduler.advance(Duration.ofSeconds(75));
+        assertThat(requested).hasSize(3);
+        scheduler.advance(Duration.ofSeconds(75));
+        assertThat(requested).hasSize(4);
+        assertThat(requested.subList(2, 4)).containsExactly(key(1, EventService.RENDERING_CONTROL),
+            key(2, EventService.RENDERING_CONTROL));
+        scheduler.advance(Duration.ofHours(1));
+        assertThat(requested).hasSize(4);
+    }
+
+    @Test
+    void reconciliationWithNoPlayerOnlineLeavesOutTheTopologyRead() {
+        recovery.reconcile();
+        scheduler.advance(Duration.ofMinutes(5));
+        assertThat(requested).extracting(LinkKey::service).containsExactly(EventService.AV_TRANSPORT,
+            EventService.RENDERING_CONTROL, EventService.RENDERING_CONTROL);
+    }
+
+    @Test
+    void reconcilingWithNoTopologyDoesNothing() {
+        new Recovery(rig.transport, new TopologyCache(topology -> { }), rig.health, rig.told, requested::add,
+            Runnable::run, scheduler, rig.clock, TestTimings.normal()).reconcile();
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aPlayersTransportStateAndVolumeAreAskedInParallel() throws Exception {
+        CountDownLatch gate = rig.speaker(1).gate();
+        rig.speaker(1).always("GetTransportInfo", new Held(gate,
+            new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of())));
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Recovery parallel = new Recovery(rig.transport, rig.cache, rig.health, rig.told, requested::add, pool,
+                scheduler, rig.clock, TestTimings.normal());
+            CompletableFuture<Void> probing = CompletableFuture.runAsync(parallel::probe, pool);
+            // Done one after the other the volume would never be asked for, as the first call is held.
+            Eventually.await("the volume to be asked for while the transport state is held",
+                () -> rig.speaker(1).requests().stream().anyMatch(r -> r.soapAction().contains("#GetVolume")));
+            gate.countDown();
+            probing.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+        }
+        assertThat(rig.count("GetTransportInfo")).isEqualTo(2);
+        assertThat(rig.count("GetVolume")).isEqualTo(2);
+    }
+}

@@ -1,0 +1,93 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import java.io.IOException;
+import java.net.DatagramPacket;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.MulticastSocket;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+
+/**
+ * The production {@link SsdpChannel}: a {@link MulticastSocket} bound to the chosen interface and to a fixed port
+ * ({@code ssdp-port}, 1905), so the firewall can allow the replies. Its target and interface are parameters, so a
+ * test covers it with unicast on loopback; a real multicast send is a hardware check (4e).
+ */
+public final class MulticastSsdpChannel implements SsdpChannel {
+
+    private static final int BUFFER = 2048;
+    private static final int TTL = 2;
+    private static final long MAX_WAIT_MILLIS = 10_000;
+
+    private final MulticastSocket socket;
+    private final InetSocketAddress target;
+    private final Clock clock;
+
+    /**
+     * Opens the socket.
+     *
+     * @param bindAddress the local address of the interface to use
+     * @param port the local port, which replies come back to (0 for any)
+     * @param target where searches go: the SSDP group in production
+     * @param clock says how long until a deadline
+     * @throws IOException if the socket cannot be opened
+     */
+    public MulticastSsdpChannel(InetAddress bindAddress, int port, InetSocketAddress target, Clock clock)
+        throws IOException {
+        this.socket = new MulticastSocket(null);
+        this.target = target;
+        this.clock = clock;
+        try {
+            socket.setReuseAddress(true);
+            socket.bind(new InetSocketAddress(bindAddress, port));
+            socket.setTimeToLive(TTL);
+            if (target.getAddress().isMulticastAddress()) {
+                socket.setInterface(bindAddress);
+            }
+        } catch (IOException e) {
+            socket.close();
+            throw e;
+        }
+    }
+
+    /**
+     * The local port the socket is bound to.
+     *
+     * @return the port
+     */
+    public int localPort() {
+        return socket.getLocalPort();
+    }
+
+    @Override
+    public void send(byte[] datagram) throws IOException {
+        socket.send(new DatagramPacket(datagram, datagram.length, target));
+    }
+
+    @Override
+    public Optional<Packet> receive(Instant until) throws IOException {
+        long millis = Math.min(Duration.between(clock.instant(), until).toMillis(), MAX_WAIT_MILLIS);
+        if (millis <= 0) {
+            return Optional.empty();
+        }
+        socket.setSoTimeout((int) millis);
+        DatagramPacket packet = new DatagramPacket(new byte[BUFFER], BUFFER);
+        try {
+            socket.receive(packet);
+        } catch (SocketTimeoutException e) {
+            // Nothing arrived before the moment: the round decides what to do next.
+            return Optional.empty();
+        }
+        return Optional.of(new Packet(packet.getAddress(),
+            new String(packet.getData(), 0, packet.getLength(), StandardCharsets.UTF_8)));
+    }
+
+    @Override
+    public void close() {
+        socket.close();
+    }
+}

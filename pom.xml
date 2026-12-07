@@ -215,7 +215,7 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <argLine>@{argLine} -XX:+EnableDynamicAgentLoading</argLine>
+                    <argLine>@{argLine} -XX:+EnableDynamicAgentLoading -Dsun.net.httpserver.maxReqTime=5 -Dsun.net.httpserver.maxRspTime=5 -Djdk.httpserver.maxConnections=64</argLine>
                 </configuration>
             </plugin>
 
@@ -356,6 +356,9 @@
                             </outputFormats>
                             <jvmArgs>
                                 <jvmArg>-XX:+EnableDynamicAgentLoading</jvmArg>
+                                <jvmArg>-Dsun.net.httpserver.maxReqTime=5</jvmArg>
+                                <jvmArg>-Dsun.net.httpserver.maxRspTime=5</jvmArg>
+                                <jvmArg>-Djdk.httpserver.maxConnections=64</jvmArg>
                             </jvmArgs>
                         </configuration>
                         <executions>

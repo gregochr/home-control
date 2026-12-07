@@ -13,7 +13,7 @@ import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Reason;
-import org.gregochr.home.sonos.device.SonosTransport;
+import org.gregochr.home.sonos.device.DeviceCalls;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TrackState;
@@ -27,7 +27,7 @@ import org.slf4j.LoggerFactory;
  * unreachable ({@link Reason#NO_ROUTE}). A call logs its action, the player's hashed id and the kind of result:
  * never a body, a URI or metadata.
  */
-public final class SonosCalls implements SonosTransport {
+public final class SonosCalls implements DeviceCalls {
 
     private static final Logger LOG = LoggerFactory.getLogger(SonosCalls.class);
     private static final String INSTANCE = "0";

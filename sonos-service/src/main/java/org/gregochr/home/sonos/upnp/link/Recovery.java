@@ -1,0 +1,162 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import org.gregochr.home.platform.core.time.Scheduler;
+import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.Group;
+import org.gregochr.home.sonos.device.Player;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.TransportState;
+
+/**
+ * What recovers lost NOTIFYs (PLAN 5.7). The probe asks every visible player for its transport state and volume
+ * (each with its own deadline, in parallel); the results feed player health, and a coordinator's transport state or
+ * any player's volume that differs from what the listeners were last told requests a full read of that service.
+ * Reconciliation re-reads the topology, every coordinator's AVTransport and every visible player's RenderingControl,
+ * each request scheduled at an even share of the period so the speakers see no burst; the reads go through the
+ * coalescer and are ordinary full reads.
+ */
+final class Recovery {
+
+    private final AtomicBoolean probing = new AtomicBoolean();
+    private volatile boolean stopped;
+
+    /** What one player answered to the probe; a field is null if its call failed. */
+    private record Probed(PlayerId player, TransportState transport, Integer volume) {
+    }
+
+    private final LinkedTransport transport;
+    private final TopologyCache cache;
+    private final PlayerHealth health;
+    private final LastTold told;
+    private final Consumer<LinkKey> request;
+    private final Executor executor;
+    private final Scheduler scheduler;
+    private final Clock clock;
+    private final LinkTimings timings;
+
+    Recovery(LinkedTransport transport, TopologyCache cache, PlayerHealth health, LastTold told,
+             Consumer<LinkKey> request, Executor executor, Scheduler scheduler, Clock clock, LinkTimings timings) {
+        this.transport = transport;
+        this.cache = cache;
+        this.health = health;
+        this.told = told;
+        this.request = request;
+        this.executor = executor;
+        this.scheduler = scheduler;
+        this.clock = clock;
+        this.timings = timings;
+    }
+
+    /** Ends the work: no probe starts and no scheduled reconciliation read is requested after this. */
+    void stop() {
+        stopped = true;
+    }
+
+    /** Probes every visible player once and compares the answers with what the listeners were told. */
+    void probe() {
+        if (stopped || !probing.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            probeAll();
+        } finally {
+            probing.set(false);
+        }
+    }
+
+    private void probeAll() {
+        Topology topology = cache.current().orElse(null);
+        if (topology == null) {
+            return;
+        }
+        Set<PlayerId> coordinators = topology.groups().stream().map(Group::coordinator).filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+        List<CompletableFuture<Probed>> probes = topology.players().stream()
+            .map(player -> CompletableFuture.supplyAsync(() -> probeOne(player.id()), executor)).toList();
+        for (CompletableFuture<Probed> probe : probes) {
+            Probed probed = probe.join();
+            if (coordinators.contains(probed.player()) && probed.transport() != null
+                && probed.transport() != told.transport(probed.player())) {
+                request.accept(new LinkKey(probed.player(), EventService.AV_TRANSPORT));
+            }
+            if (probed.volume() != null && !probed.volume().equals(told.volume(probed.player()))) {
+                request.accept(new LinkKey(probed.player(), EventService.RENDERING_CONTROL));
+            }
+        }
+    }
+
+    /**
+     * Asks for the transport state and the volume in parallel, each call with its own deadline. The probe's deadline
+     * is taken before the client's own, so a probe that gets no answer never looks to the client like it ran its
+     * full own deadline; it is the probe's budget that ran out, and that is the probe's to count: when nothing came
+     * back at all and a call timed out, the player is told a timeout once (the second in a row marks it offline).
+     */
+    private Probed probeOne(PlayerId player) {
+        CompletableFuture<CallResult<TransportState>> state = CompletableFuture.supplyAsync(
+            () -> transport.transportInfo(player, deadline()), executor);
+        CompletableFuture<CallResult<Integer>> volume = CompletableFuture.supplyAsync(
+            () -> transport.volume(player, deadline()), executor);
+        CallResult<TransportState> stateResult = state.join();
+        CallResult<Integer> volumeResult = volume.join();
+        boolean timedOut = budgetRanOut(stateResult) || budgetRanOut(volumeResult);
+        boolean answered = stateResult instanceof CallResult.Ok || volumeResult instanceof CallResult.Ok;
+        if (timedOut && !answered) {
+            health.timedOut(player);
+        }
+        return new Probed(player, stateResult instanceof CallResult.Ok<TransportState> ok ? ok.value() : null,
+            volumeResult instanceof CallResult.Ok<Integer> ok ? ok.value() : null);
+    }
+
+    /** A timeout the client took for the probe's deadline, which health did not count; its own deadline it did. */
+    private static boolean budgetRanOut(CallResult<?> result) {
+        return result instanceof CallResult.TimedOut<?> timedOut && !timedOut.ownDeadline();
+    }
+
+    private Instant deadline() {
+        return clock.instant().plus(timings.probeTimeout());
+    }
+
+    private void requestUnlessStopped(LinkKey key) {
+        if (!stopped) {
+            request.accept(key);
+        }
+    }
+
+    /** Schedules one reconciliation sweep, spread evenly over the reconciliation period. */
+    void reconcile() {
+        Topology topology = cache.current().orElse(null);
+        if (stopped || topology == null) {
+            return;
+        }
+        List<LinkKey> keys = new ArrayList<>();
+        Anchors.of(topology, health::usable)
+            .ifPresent(anchor -> keys.add(new LinkKey(anchor.id(), EventService.ZONE_GROUP_TOPOLOGY)));
+        topology.groups().stream().map(Group::coordinator).filter(Objects::nonNull)
+            .forEach(id -> keys.add(new LinkKey(id, EventService.AV_TRANSPORT)));
+        topology.players().stream().map(Player::id)
+            .forEach(id -> keys.add(new LinkKey(id, EventService.RENDERING_CONTROL)));
+        for (int i = 0; i < keys.size(); i++) {
+            LinkKey key = keys.get(i);
+            Duration delay = timings.reconcilePeriod().multipliedBy(i).dividedBy(keys.size());
+            scheduler.schedule(() -> {
+                if (!stopped) {
+                    executor.execute(() -> requestUnlessStopped(key));
+                }
+            }, delay);
+        }
+    }
+}

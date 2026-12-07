@@ -1,0 +1,99 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.TrackState;
+import org.gregochr.home.sonos.device.TransportState;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * A full read of one service on one player (PLAN 5.7): AVTransport is {@code GetTransportInfo},
+ * {@code GetMediaInfo} and {@code GetPositionInfo}; RenderingControl is {@code GetVolume}, {@code GetMute} and
+ * {@code GetOutputFixed}; ZoneGroupTopology is a topology read, published through the cache; ContentDirectory
+ * tells the listeners the favourites may have changed. A read never overwrites a newer event: it captures the
+ * applied-event counter when it starts and discards its result if the counter has moved. A read with a failed call
+ * reports nothing (the failure already fed the player's health).
+ */
+final class FullReads {
+
+    private static final Logger LOG = LoggerFactory.getLogger(FullReads.class);
+
+    private final LinkedTransport transport;
+    private final ListenerHub hub;
+    private final AppliedCounters applied;
+    private final LastTold told;
+    private final Clock clock;
+    private final Duration timeout;
+
+    FullReads(LinkedTransport transport, ListenerHub hub, AppliedCounters applied, LastTold told, Clock clock,
+              Duration timeout) {
+        this.transport = transport;
+        this.hub = hub;
+        this.applied = applied;
+        this.told = told;
+        this.clock = clock;
+        this.timeout = timeout;
+    }
+
+    void read(LinkKey key) {
+        long mark = applied.get(key);
+        Instant deadline = clock.instant().plus(timeout);
+        PlayerId player = key.player();
+        Optional<PlayerReport> report = switch (key.service()) {
+            case AV_TRANSPORT -> transportReport(player, deadline);
+            case RENDERING_CONTROL -> renderingReport(player, deadline);
+            case ZONE_GROUP_TOPOLOGY -> {
+                transport.readTopology(player, deadline);
+                yield Optional.empty();
+            }
+            case CONTENT_DIRECTORY -> {
+                hub.favouritesChanged();
+                yield Optional.empty();
+            }
+        };
+        if (report.isEmpty()) {
+            return;
+        }
+        synchronized (applied.lock(key)) {
+            if (applied.get(key) != mark) {
+                LOG.debug("A full read was discarded because a newer event was applied key={}", key);
+                return;
+            }
+            told.update(player, report.get());
+            hub.playerReport(player, report.get());
+        }
+    }
+
+    private Optional<PlayerReport> transportReport(PlayerId player, Instant deadline) {
+        Optional<TransportState> state = value(transport.transportInfo(player, deadline));
+        Optional<PlayerReport> media = value(transport.mediaInfo(player, deadline));
+        Optional<PlayerReport> position = value(transport.positionInfo(player, deadline));
+        if (state.isEmpty() || media.isEmpty() || position.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(new PlayerReport(state.get(), media.get().avTransportUri(), media.get().source(),
+            media.get().avTransportMetadata(), null, position.get().currentTrackUri(), position.get().track(),
+            null, null, null));
+    }
+
+    private Optional<PlayerReport> renderingReport(PlayerId player, Instant deadline) {
+        Optional<Integer> volume = value(transport.volume(player, deadline));
+        Optional<Boolean> muted = value(transport.mute(player, deadline));
+        Optional<Boolean> fixed = value(transport.outputFixed(player, deadline));
+        if (volume.isEmpty() || muted.isEmpty() || fixed.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, volume.get(),
+            muted.get(), fixed.get()));
+    }
+
+    private static <T> Optional<T> value(CallResult<T> result) {
+        return result instanceof CallResult.Ok<T> ok ? Optional.ofNullable(ok.value()) : Optional.empty();
+    }
+}

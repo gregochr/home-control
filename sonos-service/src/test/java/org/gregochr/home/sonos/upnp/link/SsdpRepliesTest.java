@@ -1,0 +1,154 @@
+package org.gregochr.home.sonos.upnp.link;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.util.Optional;
+
+import org.gregochr.home.sonos.device.HouseholdIds;
+import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.testing.Fixtures;
+import org.gregochr.home.sonos.testing.Ip;
+import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
+import org.junit.jupiter.api.Test;
+
+class SsdpRepliesTest {
+
+    private static final String PATH = "/xml/device_description.xml";
+    private static final SpeakerEndpointPolicy ANY_1400 = address -> address.getPort() == 1400;
+
+    private static String reply(String location) {
+        return Fixtures.text("ssdp/reply.txt").replace("@LOCATION@", location).replace("@PLAYER@", FakeIds.PLAYER_1)
+            .replace("@HOUSEHOLD@", FakeIds.HOUSEHOLD_1);
+    }
+
+    private static String location(InetAddress host, int port) {
+        return "http://" + host.getHostAddress() + ":" + port + PATH;
+    }
+
+    @Test
+    void aGoodReplyIsAccepted() {
+        InetAddress source = Ip.doc(10);
+        Optional<SsdpReplies.Found> found = SsdpReplies.parse(reply(location(source, 1400)), source, ANY_1400);
+        assertThat(found).isPresent();
+        assertThat(found.get().id()).isEqualTo(FakeIds.player(1));
+        assertThat(found.get().household()).isEqualTo(FakeIds.HOUSEHOLD_1);
+        assertThat(found.get().address()).isEqualTo(new InetSocketAddress(source, 1400));
+    }
+
+    @Test
+    void foundNeverPrintsAnAddress() {
+        InetAddress source = Ip.doc(10);
+        SsdpReplies.Found found = SsdpReplies.parse(reply(location(source, 1400)), source, ANY_1400).orElseThrow();
+        assertThat(found.toString()).doesNotContain("192.0.2").doesNotContain(FakeIds.PLAYER_1);
+    }
+
+    @Test
+    void headerNamesAreCaseInsensitiveAndCrLfIsAccepted() {
+        InetAddress source = Ip.doc(10);
+        String text = reply(location(source, 1400)).replace("LOCATION", "Location").replace("\n", "\r\n");
+        assertThat(SsdpReplies.parse(text, source, ANY_1400)).isPresent();
+    }
+
+    @Test
+    void aReplyThatIsNotA200IsDropped() {
+        InetAddress source = Ip.doc(10);
+        String text = reply(location(source, 1400)).replace("HTTP/1.1 200 OK", "HTTP/1.1 500 Oops");
+        assertThat(SsdpReplies.parse(text, source, ANY_1400)).isEmpty();
+    }
+
+    @Test
+    void aLocationNamingAnotherHostThanTheSourceIsDropped() {
+        assertThat(SsdpReplies.parse(reply(location(Ip.doc(11), 1400)), Ip.doc(10), ANY_1400)).isEmpty();
+    }
+
+    @Test
+    void aLocationWithTheWrongPathIsDropped() {
+        InetAddress source = Ip.doc(10);
+        String text = reply(location(source, 1400).replace(PATH, "/other.xml"));
+        assertThat(SsdpReplies.parse(text, source, ANY_1400)).isEmpty();
+    }
+
+    @Test
+    void aLocationWithAHostNameIsDropped() {
+        InetAddress source = Ip.doc(10);
+        assertThat(SsdpReplies.parse(reply("http://speaker.invalid:1400" + PATH), source, ANY_1400)).isEmpty();
+    }
+
+    @Test
+    void aPortTheSpeakerPolicyRefusesIsDropped() {
+        InetAddress source = Ip.doc(10);
+        assertThat(SsdpReplies.parse(reply(location(source, 1401)), source, ANY_1400)).isEmpty();
+    }
+
+    @Test
+    void aPortAbove65535IsDropped() {
+        InetAddress source = Ip.doc(10);
+        SpeakerEndpointPolicy any = address -> true;
+        assertThat(SsdpReplies.parse(reply(location(source, 99999)), source, any)).isEmpty();
+    }
+
+    @Test
+    void theProductionPolicyDropsALoopbackSource() {
+        InetAddress source = InetAddress.getLoopbackAddress();
+        assertThat(SsdpReplies.parse(reply(location(source, 1400)), source, SpeakerEndpointPolicy.production()))
+            .isEmpty();
+    }
+
+    @Test
+    void aReplyWithNoLocationIsDropped() {
+        InetAddress source = Ip.doc(10);
+        String text = reply(location(source, 1400)).replaceAll("(?m)^LOCATION.*\n", "");
+        assertThat(SsdpReplies.parse(text, source, ANY_1400)).isEmpty();
+    }
+
+    @Test
+    void aReplyWithNoOrABadUsnIsDropped() {
+        InetAddress source = Ip.doc(10);
+        String good = reply(location(source, 1400));
+        assertThat(SsdpReplies.parse(good.replaceAll("(?m)^USN.*\n", ""), source, ANY_1400)).isEmpty();
+        assertThat(SsdpReplies.parse(good.replace("uuid:RINCON_", "uuid:OTHER_"), source, ANY_1400)).isEmpty();
+    }
+
+    @Test
+    void aReplyWithNoOrABadHouseholdIsDropped() {
+        InetAddress source = Ip.doc(10);
+        String good = reply(location(source, 1400));
+        assertThat(SsdpReplies.parse(good.replaceAll("(?m)^X-RINCON-HOUSEHOLD.*$", ""), source, ANY_1400))
+            .isEmpty();
+        assertThat(SsdpReplies.parse(good.replace(FakeIds.HOUSEHOLD_1, "bad household!"), source, ANY_1400))
+            .isEmpty();
+    }
+
+    @Test
+    void linesWithoutAColonAreIgnored() {
+        InetAddress source = Ip.doc(10);
+        String text = reply(location(source, 1400)) + "\nno colon here\n: leading colon\n";
+        assertThat(SsdpReplies.parse(text, source, ANY_1400)).isPresent();
+    }
+
+    @Test
+    void foundPrintsTheHashedHouseholdAndNotTheRawOne() {
+        InetAddress source = Ip.doc(10);
+        SsdpReplies.Found found = SsdpReplies.parse(reply(location(source, 1400)), source, ANY_1400).orElseThrow();
+        assertThat(found.toString()).contains(HouseholdIds.hashed(FakeIds.HOUSEHOLD_1))
+            .doesNotContain(FakeIds.HOUSEHOLD_1);
+    }
+
+    @Test
+    void aDatagramWithNoStatusLineIsDroppedNotAnError() {
+        InetAddress source = Ip.doc(10);
+        for (String text : new String[] {"", "\r\n", "\n\n", "\n", "\r\n\r\n", "   ", " \t\r\n  ", ":", "::\n:"}) {
+            assertThat(SsdpReplies.parse(text, source, ANY_1400)).as("[" + text.strip() + "]").isEmpty();
+        }
+    }
+
+    @Test
+    void aHeaderWithNoColonOrNoNameIsIgnoredAndTheRestStillRead() {
+        InetAddress source = Ip.doc(10);
+        String good = reply(location(source, 1400));
+        String noisy = good.replaceFirst("\r?\n", "\r\nno colon here\r\n: no name\r\n");
+        assertThat(SsdpReplies.parse(noisy, source, ANY_1400)).isPresent();
+    }
+}

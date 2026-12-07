@@ -441,6 +441,44 @@ description GET. Each maps to a `CallResult` with its `Step`.
 
 ## 4b: discovery, subscriptions and the listener (`upnp.link`)
 
+### Decided in the build (4b)
+
+- **The seam**: the event service enum is `device.EventService` (not `Service`). `DeviceCalls` is the call surface
+  (renamed from the 4a `SonosTransport`); `SonosTransport extends DeviceCalls` and adds status and listeners.
+  `favourites(PlayerId from, Instant)` keeps the 4a signature. `HouseholdStatus` is (discovery, choice, households,
+  playersFound, eventsSilent, eventingOff) and `DeviceStatus` is (players, online, apiDisabled, subscriptions,
+  eventsSilent).
+- **Failure kinds**: any `Unreachable` is a hard failure for health; `BadAnswer` is neutral. A missing or invalid
+  `SEQ` on a NOTIFY gets 400.
+- **SSDP** reads at most 256 datagrams per search and keeps at most 64 distinct (id, household, address) claims, in
+  arrival order. A forged claim can therefore never displace a real one that came first, and a flood of them is
+  bounded. Every distinct claim address is confirmed over TCP, all at once, within **one** total budget (the call
+  timeout), so 64 claims naming dead hosts cost one timeout, not 64; the first confirmed claim of each household
+  is the one kept. The bootstrap/last-known topology method is labelled `SEED`.
+- **Stopping** (`SonosLink.stopScheduling`) stops everything scheduled: the probe, the reconciliation sweep and the
+  spread reads it queued, the rediscovery and the sweep of expired leases. Subscription timers (renewals, retries,
+  the initial-event check) run on until `unsubscribeAll`, which fences them.
+- **Hub overflow**: `ListenerHub` and its `SerialExecutor` hold at most 1024 queued calls. When full, a call is
+  dropped, a WARN is logged once per overflow episode, and a reconciliation is requested (one at a time), which
+  re-reads every service so the listeners that missed a change hear the state again.
+- **Local address**: when neither `advertise-ip` nor a seed chose it, the choice is made again, once, against the
+  first speaker of the first topology, before the first SUBSCRIBE; if that route gives nothing usable the first
+  choice stays, with a WARN.
+- **SEQ is per SID.** A lane follows its subscription's current SID and drops events of any other; the tracker is
+  replaced when a renewal adopts a new SID. SEQ comparison uses 32-bit serial-number arithmetic: a value less than
+  2^31 ahead of the last is newer (a GAP unless it is exactly the next, with 0xFFFFFFFF followed by 1), and
+  anything else is old and dropped.
+- **Backoff is not bypassed.** An `ensure` for an absent entry whose SUBSCRIBE retry is pending and whose address
+  and boot sequence are unchanged does nothing; only the retry timer (or a changed address or boot sequence)
+  sends the next SUBSCRIBE.
+- **`GenaClient`** takes `Duration`s rather than deadlines.
+- **Test seams** (package-private): `UdpRoute.Opener`, `SubscriptionManager.inFlight()`, `GenaClient.failure`.
+- **Surefire and PIT** pass `-Dsun.net.httpserver.maxReqTime=5 -Dsun.net.httpserver.maxRspTime=5
+  -Djdk.httpserver.maxConnections=64`, because the JDK reads them once and a test fake may create a server first.
+  `NotifyServerFactoryTest` forks a JVM with none set and proves both a header trickle and a stalled body are closed
+  by the factory's own defaults (the body case holds too, so no deviation).
+- **CI**: a third PIT shard, `sonos-service-link` (`upnp.link.*`); every class lands in exactly one shard.
+
 ### Discovery (PLAN §5.2)
 
 - **SSDP** through an `SsdpChannel` interface (send bytes, receive until a deadline). M-SEARCH for
@@ -541,7 +579,7 @@ included (as hue's `BridgeHealth`):
   | `Absent` | nothing held | SUBSCRIBE with a new token → `Subscribing` | |
   | `Subscribing(token)` | SUBSCRIBE in flight | nothing | 200 → `Active`; 401/403 → `Absent` + apiDisabled; connect failure → `Absent` + hard failure; other → `Absent`, retried with backoff 1 s doubling to 5 minutes |
   | `Active(sid, token, renewAt, expiresAt)` | live | nothing | at `renewAt` → `Renewing` |
-  | `Renewing(sid, token)` | renewal in flight | nothing | 200 → `Active` (same SID; a different SID is adopted with a full read); **412 → `Absent`, then SUBSCRIBE at once**; connect failure → `Absent` + hard failure; timeout → one retry after 10 s, then `Absent`. **Every `Renewing` → `Absent` move except 412 keeps the old SID as a *lapsing* SID** (below) |
+  | `Renewing(sid, token)` | renewal in flight; a NOTIFY of the old SID is queued, one of **another** SID is **held** (as in `Subscribing`) | nothing | 200 → `Active` (same SID: held events are discarded; a different SID is adopted: the lane follows it, held events of it are applied and the rest dropped, the initial-event check is armed again, and a full read is made); **412 → `Absent`, then SUBSCRIBE at once**; connect failure → `Absent` + hard failure; timeout → one retry after 10 s, then `Absent`. **Every `Renewing` → `Absent` move except 412 keeps the old SID as a *lapsing* SID** (below) |
 
   - Transitions happen under the manager's lock, which is never held during I/O. Each entry carries a generation;
     a result for an older generation is discarded (and its SID unsubscribed, best effort).
@@ -564,7 +602,10 @@ included (as hue's `BridgeHealth`):
   SID-only matching that NOTIFY would get 412 and the speaker would drop the brand-new subscription. The token
   fixes it: a NOTIFY to a token in `Subscribing` is accepted and **held** (its lane is paused) until the response
   arrives. If the response's SID equals the NOTIFY's, the held events are processed; if it differs or the
-  SUBSCRIBE fails, they are discarded and a full read is scheduled.
+  SUBSCRIBE fails, they are discarded and a full read is scheduled. A **renewal** has the same race when the speaker
+  answers it with a new SID: while it is in flight the token is accepted for any SID, and a NOTIFY of another SID is
+  held until the renewal's result keeps or drops it (rule above). Once the subscription is `Active`, a NOTIFY of any
+  SID but its own is refused (412), decided under the book's lock at delivery.
 - **Initial event missing**: no NOTIFY within **10 s** of an `Active` subscription's start → a full read of that
   service, and the subscription counts as *silent*. `household/home.eventsSilent` is true while any subscription
   is silent (a NOTIFY to it clears it). That is the field that says "check ufw 3400/tcp and `advertise-ip`".
