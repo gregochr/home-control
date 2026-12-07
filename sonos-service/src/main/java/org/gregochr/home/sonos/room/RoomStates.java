@@ -168,8 +168,9 @@ public final class RoomStates implements DeviceListener {
                 "key changed kind={} from={} to={}", rename.kind(), rename.from(), rename.to()));
         }
         next.rooms().forEach(room -> {
-            if (registered.add(room.resource())) {
+            if (!registered.contains(room.resource())) {
                 sink.register(room.resource());
+                registered.add(room.resource());
             }
             lastIds.put(room.resource(), room.id());
         });

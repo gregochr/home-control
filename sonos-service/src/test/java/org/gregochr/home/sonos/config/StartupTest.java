@@ -3,12 +3,23 @@ package org.gregochr.home.sonos.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
+import org.gregochr.home.sonos.upnp.link.LinkSettings;
+import org.gregochr.home.sonos.upnp.link.MulticastSsdpChannel;
+import org.gregochr.home.sonos.upnp.link.SsdpChannel;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -85,5 +96,34 @@ class StartupTest {
         SpringApplicationBuilder builder = new SpringApplicationBuilder(SonosServiceApplication.class)
             .profiles("production");
         assertThatThrownBy(() -> builder.run(PORT).close()).hasStackTraceContaining("/config/config.yaml");
+    }
+
+    private static int freePort() throws IOException {
+        try (DatagramSocket socket = new DatagramSocket(0, InetAddress.getLoopbackAddress())) {
+            return socket.getLocalPort();
+        }
+    }
+
+    @Test
+    void outsideTheTestProfileTheProductionNetworkBeansAreUsedOnConfiguredPorts(@TempDir Path directory)
+            throws Exception {
+        int eventPort = freePort();
+        int ssdpPort = freePort();
+        Path config = Files.writeString(directory.resolve("config.yaml"), "sonos:\n  advertise-ip: 127.0.0.1\n"
+            + "  event-port: " + eventPort + "\n  ssdp-port: " + ssdpPort + "\n");
+
+        try (ConfigurableApplicationContext context = new SpringApplicationBuilder(SonosServiceApplication.class)
+            .profiles("production").web(WebApplicationType.SERVLET)
+            .run(PORT, "--sonos.config-file=" + config)) {
+            String factory = "networkBeans";
+            for (String name : List.of("linkSettings", "speakerEndpointPolicy", "ssdpChannel")) {
+                assertThat(context.getBeanFactory().getBeanDefinition(name).getFactoryBeanName()).as(name)
+                    .isEqualTo(factory);
+            }
+            assertThat(context.getBean(LinkSettings.class).eventBind().getPort()).isEqualTo(eventPort);
+            assertThat(context.getBean(SpeakerEndpointPolicy.class).accepts(new InetSocketAddress("192.0.2.9", 1400)))
+                .isTrue();
+            assertThat(context.getBean(SsdpChannel.class)).isInstanceOf(MulticastSsdpChannel.class);
+        }
     }
 }

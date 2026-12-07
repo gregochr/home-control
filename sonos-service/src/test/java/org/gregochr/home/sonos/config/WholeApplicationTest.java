@@ -159,6 +159,7 @@ class WholeApplicationTest {
     @Test
     void aCommandRunsThroughToTheSpeakerAndShutdownUnsubscribes() throws Exception {
         Eventually.await("the room", () -> safeGet("/v1/catalogue").contains("\"key\":\"lounge\""));
+        Eventually.await("the room online", () -> safeGet("/v1/rooms/lounge").contains("\"online\":true"));
         int port = ((WebServerApplicationContext) context).getWebServer().getPort();
         HttpResponse<String> response = http.send(HttpRequest.newBuilder(
             URI.create("http://127.0.0.1:" + port + "/v1/rooms/lounge/pause"))

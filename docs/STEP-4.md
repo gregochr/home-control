@@ -217,7 +217,8 @@ public interface SonosTransport {
 - **`Refusal`** is the neutral meaning of a fault, so the command layer never sees UPnP codes:
   `NOT_AVAILABLE_NOW` (701, 711, 712, 715), `UNPLAYABLE` (714, 716, 737–739), `NOT_COORDINATOR_OR_UNPLAYABLE`
   (800, resolved by the command layer, below), `FIXED_VOLUME` (whatever the speaker returns for `SetVolume` on
-  fixed output, provisionally none: it is pre-checked from state), `INVALID_ARGS` (402), `OTHER` (anything else,
+  fixed output: none is known, so a fault is indistinguishable from any other and the row is pre-check only,
+  from the room's reported `fixedVolume`, for set, up and down), `INVALID_ARGS` (402), `OTHER` (anything else,
   with the code).
 - **`PlayerId`** wraps the RINCON UUID. It never leaves the service: `toString()` is `"PlayerId[redacted]"`, and
   the `room` package turns it into a hashed id for output.
@@ -768,8 +769,9 @@ On `ManualClock`/`ManualScheduler` with fakes, except where a socket is the poin
 
 - `spring-boot-maven-plugin`, `SonosServiceApplication`, and the `ServiceDescriptor` bean (`sonos`).
 - `image.yml`'s build-only matrix gains `sonos-service` with `port: "8781"`. The Dockerfile's pom-only prefetch
-  already compiles the pom tree, so nothing else changes there. `compose.yaml` already has the `sonos-service`
-  entry with `network_mode: host`, which SSDP and NOTIFY need.
+  already compiles the pom tree, so nothing else changes there. `compose.yaml` and `scripts/deploy.sh` gain
+  `sonos-service` in 4e, together (a compose entry with no deploy support would break hue's deploy and rollback),
+  and so does the publish matrix.
 
 ### Keys, ids and pins (PLAN §3.1, §11 Q3)
 
@@ -1008,7 +1010,8 @@ clamped value) is fixed at enqueue.
 - **Set volume**: if the room's reported `fixedVolume` is true, `conflict` with `reason: fixed-volume` and no call.
   Else T read → V(coordinator) → `SetVolume(min(value, cap))` on the room's own player. A clamp is logged at INFO
   (room key, requested, cap). `Succeeded(applied = {"volume": clamped})`.
-- **Volume up and down use `GetVolume` then `SetVolume`, not `SetRelativeVolume`** (interpretation 3), under V:
+- **Volume up and down**, like set, first answer `conflict` (`fixed-volume`) for a room whose reported
+  `fixedVolume` is true. They use `GetVolume` then `SetVolume`, not `SetRelativeVolume`** (interpretation 3), under V:
   `new = clamp(current ± steps × volume-step, 0, cap)`. A relative call can't be capped without first going above
   the cap, and a speaker already above its cap (set from the Sonos app) must not be raised. If `new` equals
   `current`, or `up` finds `current ≥ cap`, nothing is sent and the outcome is `Succeeded(noop)`. `up` never lowers a
@@ -1334,8 +1337,8 @@ Until then:
 Not before the owner is back (Thursday 2026-12-10, evening). Everything that needs `sudo` is the owner's; Claude
 runs read-only checks over Tailscale SSH. 4e follows hue's 3d (publish job, `deploy.sh`), which must have merged.
 
-- **Publish and deploy**: the publish job and `scripts/deploy.sh` gain `sonos-service`; compose already has its
-  entry (`network_mode: host`, no secret).
+- **Publish and deploy**: the publish job, `compose.yaml` (`network_mode: host`, no secret) and
+  `scripts/deploy.sh` (`HC_MODULES`, `port_for`) gain `sonos-service`, all in the same change.
 - **`docs/SETUP.md`** additions:
   - ufw: 8781/tcp from the LAN and `tailscale0`; **3400/tcp from the speaker subnet only**; **1905/udp from the
     LAN** (destination port only: SSDP replies come from random source ports, spike C1);

@@ -1,12 +1,16 @@
 package org.gregochr.home.sonos.testing;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.CommandSpec;
+import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueueDependencies;
@@ -15,6 +19,7 @@ import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.command.SonosExecutor;
 import org.gregochr.home.sonos.room.SonosAvailability;
 import org.gregochr.home.sonos.room.SonosFamilyProjection;
@@ -26,7 +31,7 @@ final class RigQueues {
     }
 
     /** The platform's real queues, with workers on virtual threads once started. */
-    static CommandQueues of(StateStore store, ManualClock clock, ManualScheduler scheduler, SonosExecutor executor) {
+    static CommandQueues of(StateStore store, ManualClock clock, ManualScheduler scheduler, CommandExecutor executor) {
         return new CommandQueues(new QueueDependencies(store, clock, scheduler, executor,
             new SonosFamilyProjection(), new SonosAvailability(), new LivenessRegistry(),
             Thread.ofVirtual().factory(), UUID::randomUUID));
@@ -38,5 +43,16 @@ final class RigQueues {
         QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, enqueuedAt,
             SonosRig.CLIENT);
         return executor.execute(command, new ExecutionContext(null, null, resource, clock, deadline));
+    }
+
+    /** Waits for a queued command to be final. */
+    static CommandStatus await(CommandQueues queues, CommandId id) throws Exception {
+        return queues.outcomes().await(id, Duration.ofMinutes(5)).get(TestPatience.SECONDS, TimeUnit.SECONDS);
+    }
+
+    /** Queues a group volume on a numbered player's room through the real queues and waits for its outcome. */
+    static Outcome groupVolume(SonosRig rig, int number, int volume) throws Exception {
+        String key = rig.states.catalogue().roomOf(FakeIds.player(number)).orElseThrow().key().value();
+        return await(rig.queues, rig.commands.groupVolume(key, Bodies.value(volume), SonosRig.CLIENT)).outcome();
     }
 }

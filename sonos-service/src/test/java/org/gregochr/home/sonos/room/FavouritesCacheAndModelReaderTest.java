@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.room;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -11,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Function;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
@@ -60,12 +62,19 @@ class FavouritesCacheAndModelReaderTest {
     private CallResult<List<Favourite>> answer = new CallResult.Ok<>(List.of(new Favourite("FV:1", "Jazz",
         FavouriteType.INSTANT_PLAY, "uri", "<DIDL/>", "object.container")));
 
+    private Error sinkFailure;
+
     private FavouritesCache cache() {
         Function<Instant, CallResult<List<Favourite>>> source = deadline -> {
             deadlines.add(deadline);
             return answer;
         };
-        return new FavouritesCache(executor, source, clock, TIMEOUT, loaded::add);
+        return new FavouritesCache(executor, source, clock, TIMEOUT, list -> {
+            if (sinkFailure != null) {
+                throw sinkFailure;
+            }
+            loaded.add(list);
+        });
     }
 
     @Test
@@ -133,6 +142,50 @@ class FavouritesCacheAndModelReaderTest {
         cache.request();
         executor.runAll();
         assertThat(loaded).hasSize(1);
+    }
+
+    @Test
+    void aReadThatThrowsDoesNotStopTheNextOneAndAPendingRequestStillRuns() {
+        FavouritesCache cache = cache();
+        answer = null;
+
+        cache.request();
+        cache.request();
+        executor.runAll();
+
+        assertThat(deadlines).hasSize(2);
+        answer = new CallResult.Ok<>(List.of());
+        cache.request();
+        executor.runAll();
+        assertThat(loaded).hasSize(1);
+    }
+
+    @Test
+    void aReadThatFailsWithAnErrorStillFreesTheCache() {
+        FavouritesCache cache = cache();
+        sinkFailure = new AssertionError("boom");
+
+        cache.request();
+        assertThatThrownBy(executor::runAll).isInstanceOf(AssertionError.class);
+
+        sinkFailure = null;
+        cache.request();
+        executor.runAll();
+        assertThat(loaded).hasSize(1);
+    }
+
+    @Test
+    void anExecutorThatRefusesTheReadLeavesTheCacheFreeToTryAgain() {
+        List<Runnable> refused = new ArrayList<>();
+        FavouritesCache cache = new FavouritesCache(task -> {
+            refused.add(task);
+            throw new RejectedExecutionException("full");
+        }, deadline -> answer, clock, TIMEOUT, loaded::add);
+
+        cache.request();
+        cache.request();
+
+        assertThat(refused).hasSize(2);
     }
 
     @Test

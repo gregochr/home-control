@@ -221,15 +221,14 @@ public final class FakeSonos implements SonosTransport {
         return failure != null ? failure : work.get();
     }
 
-    @SuppressWarnings("unchecked")
     private synchronized <T> CallResult.Failure<T> failureFor(Step step, int number) {
         Deque<CallResult.Failure<?>> once = failures.get(step.name() + ":" + number);
         if (once != null && !once.isEmpty()) {
-            return (CallResult.Failure<T>) once.poll();
+            return once.poll().retype();
         }
         CallResult.Failure<?> always = standing.getOrDefault(step.name() + ":" + number,
             standing.get(step.name() + ":*"));
-        return (CallResult.Failure<T>) always;
+        return always == null ? null : always.retype();
     }
 
     @Override

@@ -3,7 +3,6 @@ package org.gregochr.home.sonos.testing;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -15,12 +14,10 @@ import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
-import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.SonosExecutor;
 import org.gregochr.home.sonos.device.Topology;
-import org.gregochr.home.sonos.room.DeviceSink;
 import org.gregochr.home.sonos.room.RoomLookup;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.room.SonosKinds;
@@ -47,14 +44,16 @@ public final class SonosRig implements AutoCloseable {
     public final CommandQueues queues;
     public final SonosCommands commands;
     public final SonosSettings settings;
+    /** Watches every command a queue worker finishes. */
+    public final CheckedExecutor checks;
 
-    private SonosRig(SonosSettings settings, boolean working) {
+    private SonosRig(SonosSettings settings, boolean working, Duration relativeLockWait) {
         this.settings = settings;
         AtomicReference<CommandQueues> ref = new AtomicReference<>();
-        DeviceSink sink = new RigSink(store, ref::get);
-        this.states = new RoomStates(sonos, sink, settings, locks.stateLock());
-        this.executor = new SonosExecutor(sonos, states, locks, ref::get);
-        this.queues = RigQueues.of(store, clock, scheduler, executor);
+        this.states = new RoomStates(sonos, new RigSink(store, ref::get), settings, locks.stateLock());
+        this.executor = new SonosExecutor(sonos, states, locks, ref::get, relativeLockWait);
+        this.checks = new CheckedExecutor(executor, locks);
+        this.queues = RigQueues.of(store, clock, scheduler, checks);
         ref.set(queues);
         this.commands = new SonosCommands(new RoomLookup(states), sonos, queues, settings);
         sonos.addListener(states);
@@ -66,17 +65,17 @@ public final class SonosRig implements AutoCloseable {
 
     /** A rig with the default settings and no topology yet. */
     public static SonosRig empty() {
-        return new SonosRig(TestSettings.defaults(), true);
+        return new SonosRig(TestSettings.defaults(), true, Duration.ofSeconds(5));
     }
 
     /** A rig with the given settings and no topology yet. */
     public static SonosRig empty(SonosSettings settings) {
-        return new SonosRig(settings, true);
+        return new SonosRig(settings, true, Duration.ofSeconds(5));
     }
 
     /** A rig whose queues have no workers, so every command stays queued and can be looked at. */
     public static SonosRig planning(int... players) {
-        SonosRig rig = new SonosRig(TestSettings.defaults(), false);
+        SonosRig rig = new SonosRig(TestSettings.defaults(), false, Duration.ofSeconds(5));
         rig.sonos.publish(Topologies.of(1, players));
         return rig;
     }
@@ -84,6 +83,13 @@ public final class SonosRig implements AutoCloseable {
     /** What a queued command's status says, or null while it is not final. */
     public Outcome outcomeOf(CommandId id) {
         return queues.status(id).orElseThrow().outcome();
+    }
+
+    /** A rig whose relative commands wait at most {@code relativeLockWait} for locks, the players in one group. */
+    public static SonosRig grouped(Duration relativeLockWait, int... players) {
+        SonosRig rig = new SonosRig(TestSettings.defaults(), true, relativeLockWait);
+        rig.sonos.publish(Topologies.grouped(1, players));
+        return rig;
     }
 
     /** A rig with the default settings and the numbered players, each alone in its group. */
@@ -141,13 +147,12 @@ public final class SonosRig implements AutoCloseable {
 
     /** Queues a group volume on a numbered player's room through the real queues and waits for its outcome. */
     public Outcome groupVolume(int number, int volume) throws Exception {
-        String key = states.catalogue().roomOf(FakeIds.player(number)).orElseThrow().key().value();
-        return await(commands.groupVolume(key, Bodies.value(volume), CLIENT)).outcome();
+        return RigQueues.groupVolume(this, number, volume);
     }
 
     /** Waits for a queued command to be final. */
     public CommandStatus await(CommandId id) throws Exception {
-        return queues.outcomes().await(id, Duration.ofMinutes(5)).get(TestPatience.SECONDS, TimeUnit.SECONDS);
+        return RigQueues.await(queues, id);
     }
 
     @Override

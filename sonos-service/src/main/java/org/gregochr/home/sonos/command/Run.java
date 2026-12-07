@@ -28,9 +28,15 @@ record Run(QueuedCommand command, ExecutionContext context, Catalogue.RoomEntry 
      * sequence is as stale as one that waited in its queue; any other command waits until its own deadline.
      */
     static Run of(QueuedCommand command, ExecutionContext context, Catalogue.RoomEntry room) {
+        return of(command, context, room, RELATIVE_LOCK_WAIT);
+    }
+
+    /** As {@link #of(QueuedCommand, ExecutionContext, Catalogue.RoomEntry)}, with the relative wait given. */
+    static Run of(QueuedCommand command, ExecutionContext context, Catalogue.RoomEntry room,
+                  Duration relativeLockWait) {
         Instant limit = context.deadline();
         if (command.spec().staleAfter().isPresent()) {
-            Instant relative = context.clock().instant().plus(RELATIVE_LOCK_WAIT);
+            Instant relative = context.clock().instant().plus(relativeLockWait);
             limit = relative.isBefore(limit) ? relative : limit;
         }
         return new Run(command, context, room, limit);

@@ -1,12 +1,14 @@
 package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.gregochr.home.sonos.testing.Outcomes.applied;
 import static org.gregochr.home.sonos.testing.Outcomes.problem;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -123,18 +125,30 @@ class LockDisciplineTest {
     }
 
     @Test
-    void aRelativeCommandParkedForVFailsWhenItsBudgetRunsOut() throws Exception {
-        try (SonosRig rig = SonosRig.grouped(1, 2)) {
+    void aRelativeCommandGivesUpAtItsSmallBudgetWhileASetVolumeKeepsWaitingForV() throws Exception {
+        try (SonosRig rig = SonosRig.grouped(Duration.ofMillis(20), 1, 2)) {
             FakeSonos.Gate gate = rig.sonos.hold(Step.SET_VOLUME, 1);
             CommandId group = rig.commands.groupVolume("room_1", Bodies.value(30), SonosRig.CLIENT);
             gate.awaitEntered();
+            AtomicReference<Outcome> setResult = new AtomicReference<>();
+            Thread setter = Thread.ofVirtual().start(() -> {
+                try {
+                    setResult.set(rig.run(2, new SetVolumeSpec(35, 60)));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            Eventually.await("the set to wait for V", () -> rig.locks.volumeQueueLength(FakeIds.player(1)) == 1);
 
-            Outcome outcome = rig.runUntil(2, new VolumeStepSpec(Direction.UP, 1, 3, 60),
-                rig.clock.instant().plus(Duration.ofMillis(20)));
+            Outcome step = rig.run(2, new VolumeStepSpec(Direction.UP, 1, 3, 60));
 
-            assertThat(problem(outcome).extensions()).containsEntry("reason", "lock-wait");
+            assertThat(problem(step).extensions()).containsEntry("reason", "lock-wait");
+            assertThat(setResult.get()).isNull();
+            assertThat(rig.locks.volumeQueueLength(FakeIds.player(1))).isEqualTo(1);
             gate.release();
+            setter.join();
             rig.await(group);
+            assertThat(applied(setResult.get())).isEqualTo(new VolumeValue(35));
         }
     }
 
@@ -229,6 +243,7 @@ class LockDisciplineTest {
             churn.join();
 
             assertThat(finished).isPositive();
+            assertThat(rig.checks.violations()).as("commands that ended on a worker still holding a lock").isEmpty();
             assertThat(rig.locks.holdsNothing()).isTrue();
         }
     }

@@ -96,8 +96,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - module: sonos-service
-            port: "8781"
           - module: hue-service
             port: "8782"
     steps:

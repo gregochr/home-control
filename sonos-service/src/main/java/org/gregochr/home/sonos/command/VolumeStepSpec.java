@@ -73,7 +73,8 @@ public record VolumeStepSpec(Direction direction, int steps, int stepSize, int c
 
     /**
      * Works out the volume this command asks for. Up never lowers a volume that is already above the cap (set from
-     * the Sonos app), and never goes past it; down goes no lower than 0.
+     * the Sonos app), and never goes past it; down goes no lower than 0 and no higher than the cap, so down from a
+     * volume above the cap lands on the cap.
      *
      * @param current the room's volume now
      * @return the volume to set, equal to {@code current} when there is nothing to do
@@ -83,6 +84,6 @@ public record VolumeStepSpec(Direction direction, int steps, int stepSize, int c
         if (direction == Direction.UP) {
             return current >= cap ? current : Math.min(cap, current + change);
         }
-        return Math.max(0, current - change);
+        return Math.min(cap, Math.max(0, current - change));
     }
 }

@@ -65,6 +65,9 @@ final class VolumeRunner {
 
     Outcome.Executed step(Run run, VolumeStepSpec spec) throws InterruptedException,
         HouseholdLocks.LockWaitException {
+        if (states.fixedVolume(run.room().player())) {
+            return DeviceOutcomes.fixedVolume();
+        }
         Outcome.Executed result;
         try (HouseholdLocks.Hold ignored = locks.readTopology(run.lockDeadline())) {
             Optional<PlayerId> coordinator = coordinator(run);

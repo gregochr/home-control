@@ -194,6 +194,32 @@ class ExecutorVolumeTest {
     }
 
     @Test
+    void upAndDownOnAFixedVolumeRoomAreAConflictAndCallNothing() throws Exception {
+        try (SonosRig rig = SonosRig.of(1)) {
+            rig.sonos.report(1, Bodies.fixed(true));
+
+            for (Direction direction : Direction.values()) {
+                var problem = problem(rig.run(1, new VolumeStepSpec(direction, 1, 3, 60)));
+                assertThat(problem.type()).isEqualTo(ProblemType.CONFLICT);
+                assertThat(problem.extensions()).containsEntry("reason", "fixed-volume");
+            }
+            assertThat(rig.sonos.calls()).isEmpty();
+        }
+    }
+
+    @Test
+    void downFromAboveTheCapLandsOnTheCap() throws Exception {
+        try (SonosRig rig = SonosRig.of(1)) {
+            rig.sonos.volumeOf(1, 80);
+
+            Outcome outcome = rig.run(1, new VolumeStepSpec(Direction.DOWN, 1, 3, 50));
+
+            assertThat(applied(outcome)).isEqualTo(new VolumeValue(50));
+            assertThat(rig.sonos.calls()).containsExactly("volume(1)", "setVolume(1,50)");
+        }
+    }
+
+    @Test
     void downAtZeroIsANoop() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
             rig.sonos.volumeOf(1, 0);

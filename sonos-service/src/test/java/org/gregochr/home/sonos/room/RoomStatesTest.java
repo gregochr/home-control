@@ -1,8 +1,10 @@
 package org.gregochr.home.sonos.room;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Map;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -71,6 +73,43 @@ class RoomStatesTest {
         assertThat(order.indexOf("register rooms/room_1")).isPositive()
             .isLessThan(order.indexOf("occurrence household/home"))
             .isLessThan(order.indexOf("report rooms/room_1"));
+    }
+
+    @Test
+    void aRegisterThatFailsIsRetriedOnTheNextRefreshInsteadOfBeingRememberedAsDone() {
+        FakeSonos fake = new FakeSonos();
+        RecordingSink own = new RecordingSink();
+        AtomicInteger failures = new AtomicInteger(1);
+        DeviceSink flaky = new DeviceSink() {
+            @Override
+            public void register(ResourceId resource) {
+                if (resource.equals(ROOM_1) && failures.getAndDecrement() > 0) {
+                    throw new IllegalStateException("not now");
+                }
+                own.register(resource);
+            }
+
+            @Override
+            public void report(ResourceId resource, Object reported) {
+                own.report(resource, reported);
+            }
+
+            @Override
+            public void occurrence(ResourceId resource, Object data) {
+                own.occurrence(resource, data);
+            }
+        };
+        RoomStates flakyStates = new RoomStates(fake, flaky, TestSettings.defaults(), StateLock.plain());
+        fake.addListener(flakyStates);
+        flakyStates.start();
+
+        assertThatThrownBy(() -> fake.publish(Topologies.of(1, 1))).isInstanceOf(IllegalStateException.class);
+        assertThat(own.registered()).doesNotContain(ROOM_1);
+
+        fake.publish(Topologies.of(2, 1));
+
+        assertThat(own.registered()).contains(ROOM_1);
+        assertThat(own.latest()).containsKey(ROOM_1);
     }
 
     @Test

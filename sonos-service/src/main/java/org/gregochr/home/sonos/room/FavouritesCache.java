@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -85,19 +86,39 @@ public final class FavouritesCache implements DeviceListener {
             }
             running = true;
         }
-        executor.execute(this::drain);
+        try {
+            executor.execute(this::drain);
+        } catch (RejectedExecutionException e) {
+            synchronized (this) {
+                running = false;
+                pending = false;
+            }
+            LOG.warn("The favourites read was not started: the executor refused it");
+        }
     }
 
     private void drain() {
-        boolean again;
-        do {
-            read();
-            synchronized (this) {
-                again = pending;
-                pending = false;
-                running = again;
+        boolean again = true;
+        try {
+            do {
+                try {
+                    read();
+                } catch (RuntimeException e) {
+                    LOG.warn("The favourites read failed unexpectedly type={}", e.getClass().getSimpleName());
+                }
+                synchronized (this) {
+                    again = pending;
+                    pending = false;
+                    running = again;
+                }
+            } while (again);
+        } finally {
+            if (again) {
+                synchronized (this) {
+                    running = false;
+                }
             }
-        } while (again);
+        }
     }
 
     private void read() {

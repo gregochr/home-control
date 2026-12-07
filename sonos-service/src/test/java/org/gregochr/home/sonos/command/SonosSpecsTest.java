@@ -41,6 +41,8 @@ class SonosSpecsTest {
         VolumeStepSpec spec = new VolumeStepSpec(Direction.UP, 1, 3, 60);
 
         assertThat(spec.name()).isEqualTo("volume-up");
+        assertThat(new VolumeStepSpec(Direction.DOWN, 1, 3, 50).target(80)).isEqualTo(50);
+        assertThat(new VolumeStepSpec(Direction.DOWN, 1, 3, 50).target(40)).isEqualTo(37);
         assertThat(new VolumeStepSpec(Direction.DOWN, 1, 3, 60).name()).isEqualTo("volume-down");
         assertThat(spec.dependsOn()).containsExactly(SonosKinds.VOLUME);
         assertThat(spec.staleAfter()).contains(SonosSpec.RELATIVE_LIMIT);

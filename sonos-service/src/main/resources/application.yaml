@@ -26,4 +26,5 @@ spring:
   config:
     activate:
       on-profile: "!test"
-    import: file:/config/config.yaml
+    # The location can be moved with sonos.config-file (a context test points it at a temporary file).
+    import: file:${sonos.config-file:/config/config.yaml}

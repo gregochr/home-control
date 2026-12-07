@@ -37,6 +37,16 @@ before the PR that raised them merges.
 - [ ] `HouseholdLocks` carries test-only queue hooks (`hasQueuedThread`, `getQueueLength`) so lock tests wait without
   sleeping. Consider a narrower test seam. (4c)
 
+### Step 4 (4c review round 1)
+
+- [ ] `SonosSettings` line 154: a null per-room cap gives an NPE that does not name the key.
+- [ ] `SonosApiErrorsTest` (no-body and not-JSON 400 tests): they check only the status, not the problem+json type.
+- [ ] `RoomStates.refresh`: the catalogue is published before the new room's `RoomState`, so there is a
+  microsecond 503 window.
+- [ ] `GroupVolumeRunner.members`: silently skips a member that is not yet in the catalogue; it should log or fall
+  back to the topology.
+- [ ] Shutdown step 1 (the link stops scheduling) before step 2 (the queues drain) is untested.
+
 ### Step 3d (operations)
 
 - [ ] `image.yml`: the skipped `publish` and `build` jobs show their names unexpanded (`Publish — ${{ matrix.module
