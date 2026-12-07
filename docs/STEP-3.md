@@ -677,7 +677,7 @@ As PLAN §6.6, with these build details and two corrections.
     - `effects.status`, if present. A GET returns `status`, not `effect`.
   - The snapshots are a `ConcurrentHashMap` keyed by the group's **Hue id**, not its key, so a rename keeps the
     snapshot. A snapshot is replaced wholesale, kept after a restore, and lost on restart.
-  - The group's reported state carries `snapshotAt`, and `openapi.json` gains the field.
+  - The group's reported state carries `snapshotAt` (ISO-8601, or null); it is documented in PLAN §6.1 and, in step 6, `docs/API.md`, because `reported` is untyped in `openapi.json`.
 - **Restore body:** exactly one of `{transitionMs}` or `{positionMs, durationMs}`.
   - Both, or neither, is 400. So is a negative value, or `positionMs > durationMs`.
   - A length over `MAX_TRANSITION_MS` is accepted and capped per light (§6.6).
@@ -697,7 +697,7 @@ As PLAN §6.6, with these build details and two corrections.
   - For each, acquire a **light-class** slot, compute `durationMs = clamp(endAt − now, 0, MAX_TRANSITION_MS)`, and
     send `PUT light/{id}`:
     - **was off:** `{on:{on:false}, dynamics:{duration}}`;
-    - **was on:** `{on:{on:true}, dimming?, color_temperature:{mirek}? | color:{xy}?, gradient:{points, mode}?, effects:{effect}?, dynamics:{duration}}`.
+    - **was on:** `{on:{on:true}, dimming?, exactly one of color_temperature:{mirek} | gradient:{points, mode} | color:{xy} (in that order of preference), effects:{effect}?, dynamics:{duration}}`.
       `effects.effect` is the captured `status`, or `no_effect` if the light has effects and the snapshot had none
       or `no_effect`;
     - **no dimming:** `{on}` only.

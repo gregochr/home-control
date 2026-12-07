@@ -38,6 +38,7 @@ public final class CatalogueService implements BridgeStatusListener {
     private final Set<ResourceId> registered = new HashSet<>();
     private final Map<ResourceId, String> lastIds = new HashMap<>();
     private final Set<String> warned = new HashSet<>();
+    private final Snapshots snapshots = new Snapshots();
     private CacheView view = CacheView.empty();
     private boolean tlsFailed;
     private volatile Catalogue catalogue;
@@ -110,6 +111,27 @@ public final class CatalogueService implements BridgeStatusListener {
     }
 
     /**
+     * Keeps a group's snapshot (PLAN 6.6) and reports the group's state again, so that {@code snapshotAt} shows.
+     *
+     * @param group the room or zone
+     * @param snapshot the snapshot, which replaces the group's earlier one
+     */
+    public synchronized void snapshotTaken(Catalogue.Group group, Snapshot snapshot) {
+        snapshots.put(group.hueId(), snapshot);
+        publish();
+    }
+
+    /**
+     * Finds a group's snapshot. Readers never wait for the lock that publishes.
+     *
+     * @param group the room or zone
+     * @return its snapshot, or empty if none was taken since the service started
+     */
+    public Optional<Snapshot> snapshot(Catalogue.Group group) {
+        return snapshots.get(group.hueId());
+    }
+
+    /**
      * Returns the catalogue as the API shows it. A read of the cache: it never causes bridge traffic.
      *
      * @return the body
@@ -145,7 +167,8 @@ public final class CatalogueService implements BridgeStatusListener {
         Set<ResourceId> live = new HashSet<>();
         for (Catalogue.Group group : current.groups()) {
             live.add(group.resource());
-            sink.report(group.resource(), StateProjector.group(group, current, view, online));
+            sink.report(group.resource(), StateProjector.group(group, current, view, online,
+                snapshots.at(group.hueId())));
         }
         for (ResourceId resource : registered) {
             if (!HueKinds.HOME.equals(resource) && !live.contains(resource)) {

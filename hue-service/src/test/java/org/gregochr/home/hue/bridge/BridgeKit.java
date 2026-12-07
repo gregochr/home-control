@@ -1,6 +1,7 @@
 package org.gregochr.home.hue.bridge;
 
 import java.time.Duration;
+import java.time.Instant;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 
@@ -92,6 +93,16 @@ public final class BridgeKit implements AutoCloseable {
     }
 
     /**
+     * Blocks until some caller has begun to wait until exactly this moment.
+     *
+     * @param moment what the wait is for
+     * @throws InterruptedException if interrupted
+     */
+    public void awaitWaitFor(Instant moment) throws InterruptedException {
+        rig.waiter.awaitUntilRecorded(moment);
+    }
+
+    /**
      * Returns a limiter that never makes a call wait.
      *
      * @return the limiter
@@ -119,6 +130,27 @@ public final class BridgeKit implements AutoCloseable {
      */
     public BridgeClient patientClient(Duration request) {
         return rig.client(ClientRig.patientTimings(request));
+    }
+
+    /**
+     * Returns the bridge's real limiter (1 s after a group call, 100 ms after a light call) on the kit's manual clock
+     * and parking waiter, so a test sees every wait and moves the clock itself.
+     *
+     * @return the limiter
+     */
+    public BridgeLimiter standardLimiter() {
+        return BridgeLimiter.standard(rig.clock, rig.waiter);
+    }
+
+    /**
+     * Returns a client like {@link #patientClient(Duration)} that uses the given limiter.
+     *
+     * @param request the deadline of one request, in real time
+     * @param limiter the limiter
+     * @return the client
+     */
+    public BridgeClient patientClient(Duration request, BridgeLimiter limiter) {
+        return rig.client(ClientRig.patientTimings(request), limiter);
     }
 
     /**

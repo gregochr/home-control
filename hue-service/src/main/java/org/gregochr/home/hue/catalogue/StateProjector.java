@@ -2,6 +2,7 @@ package org.gregochr.home.hue.catalogue;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,12 +23,13 @@ final class StateProjector {
     private StateProjector() {
     }
 
-    static GroupState group(Catalogue.Group group, Catalogue catalogue, CacheView view, boolean online) {
+    static GroupState group(Catalogue.Group group, Catalogue catalogue, CacheView view, boolean online,
+            Instant snapshotAt) {
         GroupedLight grouped = view.groupedLight(group.hueId()).orElse(null);
         Boolean on = grouped == null || grouped.on() == null ? null : grouped.on().on();
         Double brightness = grouped == null || grouped.dimming() == null ? null
             : round(grouped.dimming().brightness());
-        return new GroupState(group.id(), online, on, brightness, activeScene(group, catalogue, view));
+        return new GroupState(group.id(), online, on, brightness, activeScene(group, catalogue, view), snapshotAt);
     }
 
     static HomeState home(Catalogue catalogue, CacheView view, boolean online, boolean tlsFailed) {

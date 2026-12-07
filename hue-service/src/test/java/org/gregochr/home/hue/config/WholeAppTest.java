@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -48,6 +49,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The whole application, with its real monitor, client, catalogue and executor, against the fake bridge over real
@@ -222,6 +225,27 @@ class WholeAppTest {
 
         assertThat(response.getStatus()).isEqualTo(200);
         assertThat(kit.fake().requestsTo(path).get(0).body()).isEqualTo("{\"recall\":{\"action\":\"active\"}}");
+    }
+
+    private JsonNode reportedOf(String resource) throws Exception {
+        String state = mvc.perform(get("/v1/state")).andReturn().getResponse().getContentAsString();
+        return JsonMapper.builder().build().readTree(state).path("resources").path(resource).path("reported");
+    }
+
+    @Test
+    void aGroupReportsSnapshotAtAsNullBeforeASnapshotAndAsAnIsoTimeAfterOne() throws Exception {
+        JsonNode before = reportedOf("zones/zone_c");
+        assertThat(before.has("snapshotAt")).as("present, not left out").isTrue();
+        assertThat(before.get("snapshotAt").isNull()).isTrue();
+        kit.fake().enqueueAt("/clip/v2/resource/light", FakeBridge.json(200, "{\"errors\":[],\"data\":[]}"));
+
+        MockHttpServletResponse response = performAndWait(post("/v1/zones/zone_c/snapshot")
+            .header("Prefer", "wait=10"));
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        JsonNode after = reportedOf("zones/zone_c");
+        assertThat(after.get("snapshotAt").isString()).isTrue();
+        assertThat(Instant.parse(after.get("snapshotAt").asString())).isNotNull();
     }
 
     @Test

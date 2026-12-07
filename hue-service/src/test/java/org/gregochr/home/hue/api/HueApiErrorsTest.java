@@ -33,7 +33,16 @@ class HueApiErrorsTest extends HueApiTestBase {
             Arguments.of("PUT", "/v1/rooms/room_1/light", "[]"),
             Arguments.of("POST", "/v1/scenes/room_1_scene_1/recall", "{\"mode\":\"loud\"}"),
             Arguments.of("POST", "/v1/scenes/room_1_scene_1/recall", "{\"brightness\":101}"),
-            Arguments.of("POST", "/v1/bridge/home/all-off", "{\"transitionMs\":1.5}"));
+            Arguments.of("POST", "/v1/bridge/home/all-off", "{\"transitionMs\":1.5}"),
+            Arguments.of("POST", "/v1/rooms/room_1/snapshot/restore", "{}"),
+            Arguments.of("POST", "/v1/rooms/room_1/snapshot/restore", "{\"transitionMs\":-1}"),
+            Arguments.of("POST", "/v1/zones/zone_a/snapshot/restore",
+                "{\"transitionMs\":1000,\"positionMs\":0,\"durationMs\":1000}"),
+            Arguments.of("POST", "/v1/zones/zone_a/snapshot/restore", "{\"positionMs\":1000}"),
+            Arguments.of("POST", "/v1/zones/zone_a/snapshot/restore", "{\"durationMs\":1000}"),
+            Arguments.of("POST", "/v1/zones/zone_a/snapshot/restore", "{\"positionMs\":2000,\"durationMs\":1000}"),
+            Arguments.of("POST", "/v1/zones/zone_a/snapshot/restore", "{\"positionMs\":-1,\"durationMs\":1000}"),
+            Arguments.of("POST", "/v1/zones/zone_a/snapshot/restore", "[]"));
     }
 
     @ParameterizedTest
@@ -54,7 +63,9 @@ class HueApiErrorsTest extends HueApiTestBase {
 
     @ParameterizedTest
     @ValueSource(strings = {"/v1/rooms/nowhere/on", "/v1/zones/room_1/off", "/v1/rooms/zone_a/toggle",
-        "/v1/rooms/Room%201/on", "/v1/rooms/1room/off", "/v1/scenes/nowhere/recall", "/v1/scenes/Bad%20Key/recall"})
+        "/v1/rooms/Room%201/on", "/v1/rooms/1room/off", "/v1/scenes/nowhere/recall", "/v1/scenes/Bad%20Key/recall",
+        "/v1/rooms/nowhere/snapshot", "/v1/zones/room_1/snapshot", "/v1/rooms/nowhere/snapshot/restore",
+        "/v1/zones/Bad%20Key/snapshot/restore"})
     void anUnknownNameIs404UnknownResource(String path) throws Exception {
         mvc.perform(post(path)).andExpect(status().isNotFound())
             .andExpect(jsonPath("$.type").value(PROBLEM + "unknown-resource"));
@@ -81,13 +92,25 @@ class HueApiErrorsTest extends HueApiTestBase {
     void whenTheBridgeIsOfflineEveryCommandIs503DeviceOffline() throws Exception {
         service.online(false);
         for (String path : new String[] {"/v1/rooms/room_1/on", "/v1/zones/zone_a/off", "/v1/rooms/room_1/toggle",
-            "/v1/scenes/room_1_scene_1/recall", "/v1/bridge/home/all-off"}) {
+            "/v1/scenes/room_1_scene_1/recall", "/v1/bridge/home/all-off", "/v1/rooms/room_1/snapshot",
+            "/v1/zones/zone_a/snapshot/restore"}) {
             mvc.perform(post(path)).andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.type").value(PROBLEM + "device-offline"))
                 .andExpect(header().exists("Retry-After"));
         }
         mvc.perform(json(put("/v1/rooms/room_1/light"), "{\"on\":true}")).andExpect(status().isServiceUnavailable());
         assertThat(StubBeans.RUN).isEmpty();
+    }
+
+    @Test
+    void anUnknownNameIs404BeforeABadRestoreBodyIs400() throws Exception {
+        mvc.perform(json(post("/v1/rooms/nowhere/snapshot/restore"), "{}")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void anOfflineBridgeIs503BeforeABadRestoreBodyIs400() throws Exception {
+        service.online(false);
+        mvc.perform(json(post("/v1/rooms/room_1/snapshot/restore"), "{}")).andExpect(status().isServiceUnavailable());
     }
 
     @Test

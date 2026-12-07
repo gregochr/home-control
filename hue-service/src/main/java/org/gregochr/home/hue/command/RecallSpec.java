@@ -34,7 +34,8 @@ public record RecallSpec(ResourceKey scene, RecallMode mode, Double brightness, 
 
     @Override
     public boolean covers(CommandSpec earlier) {
-        return earlier instanceof OnSpec || earlier instanceof LightSpec || earlier instanceof RecallSpec;
+        return earlier instanceof OnSpec || earlier instanceof LightSpec || earlier instanceof RecallSpec
+            || earlier instanceof RestoreSpec;
     }
 
     @Override
