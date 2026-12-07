@@ -200,9 +200,10 @@ jobs:
       - name: PIT (STRONGER mutators, 85% mutation score)
         if: env.DOCS_ONLY != 'true'
         run: |
-          # EXTRA is deliberately unquoted: it holds zero or more -D options.
-          # shellcheck disable=SC2086
-          ./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage -pl "$MODULE" $EXTRA
+          set -euo pipefail
+          # EXTRA holds zero or more space-separated -D options; split it into an array (empty is fine).
+          read -r -a pit_opts <<< "$EXTRA"
+          ./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage -pl "$MODULE" ${pit_opts[@]+"${pit_opts[@]}"}
 
       - name: Upload PIT report
         if: always() && env.DOCS_ONLY != 'true'
