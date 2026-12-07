@@ -1237,6 +1237,12 @@ The `openapi-diff` step already loops over `*/openapi.json` and passes when the 
   is not a room is `unknown-target`.
 - **Stream titles** lose characters XML 1.0 cannot carry (lone surrogates, U+FFFE and U+FFFF) after `DeviceText`
   cleans them, then are cut and stripped; a title that ends up blank is a 400.
+- **A play that writes first runs inside one `writeThenRead`**: the regroup and volume writes under T write, then
+  the play under T read and C with no writer let in between. If the write phase fails, the write part names the
+  room's own player (its C is always free under T write) and the read part returns without playing. The one
+  refusal retry of such a play, when the coordinator moved, runs after that call in a fresh `underTopologyRead`
+  bounded by the command deadline, so a writer may run between the first attempt and the retry; that is accepted,
+  because the retry re-resolves the coordinator anyway. A play that writes nothing retries inside its own T read.
 
 ### Grouping (PLAN §5.4)
 
