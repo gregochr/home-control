@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.testing;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -49,5 +50,38 @@ public final class Topologies {
         Topology flat = of(readSeq, ports, numbers);
         List<PlayerId> ids = flat.players().stream().map(Player::id).toList();
         return new Topology(flat.players(), List.of(new Group(ids.get(0), ids)), List.of(), List.of(), readSeq);
+    }
+
+    /** The listed players in the given groups, each group's first number coordinating. */
+    public static Topology groups(long readSeq, int[]... groups) {
+        int[] all = Arrays.stream(groups).flatMapToInt(Arrays::stream).toArray();
+        Topology flat = of(readSeq, all);
+        List<Group> made = new ArrayList<>();
+        for (int[] numbers : groups) {
+            List<PlayerId> ids = Arrays.stream(numbers).mapToObj(FakeIds::player).toList();
+            made.add(new Group(ids.get(0), ids));
+        }
+        return new Topology(flat.players(), made, List.of(), List.of(), readSeq);
+    }
+
+    /** The same households with a player moved into the group of {@code coordinator}, or out on its own if null. */
+    public static Topology moved(Topology now, PlayerId player, PlayerId coordinator) {
+        List<Group> groups = new ArrayList<>();
+        for (Group group : now.groups()) {
+            List<PlayerId> members = new ArrayList<>(group.members());
+            boolean removed = members.remove(player);
+            if (members.isEmpty()) {
+                continue;
+            }
+            PlayerId head = removed && player.equals(group.coordinator()) ? members.get(0) : group.coordinator();
+            if (coordinator != null && coordinator.equals(group.coordinator()) && !members.contains(player)) {
+                members.add(player);
+            }
+            groups.add(new Group(head, members));
+        }
+        if (coordinator == null) {
+            groups.add(new Group(player, List.of(player)));
+        }
+        return new Topology(now.players(), groups, now.nonRooms(), now.vanished(), now.readSeq() + 1);
     }
 }

@@ -1164,6 +1164,39 @@ The `openapi-diff` step already loops over `*/openapi.json` and passes when the 
 
 ## 4d: topology and play
 
+### Decided in the build (4d)
+
+- **`FavouriteRouting` is in `device`, not `upnp`.** The catalogue's `playable` (built in `room`) has to agree with
+  the route, and neither `room` nor `command` may see `upnp`. `Favourite.playable()` is now route-based: a bare or
+  unknown scheme is not playable. `Favourite` gained `metadataItemId` (the id of the item inside `r:resMD`), set by
+  `BrowseParser`, with a six-argument constructor kept for callers that have none.
+- **Compound plays live on the seam.** `DeviceCalls.playFavourite` and `playStream` do their browse, route and calls
+  inside `upnp` (`FavouritePlays`), so the executor holds C for the whole sequence and the `command` package never
+  sees a URI or a DIDL document. A favourite is found by `FavouriteIds.of(item id)`, so a rename does not matter.
+- **Verify polls** are offsets from the join: 250, 500 and 1000 ms, then 2000, 3000 and so on, each only if it is
+  within the verify cap (default 2 s, a constructor parameter through `SonosExecutor.Timing`) and before the
+  command deadline. A room that never settles takes six reads in all at the default cap.
+- **With `members` absent no regroup is verified**: the write phase publishes the topology it read first and plays
+  on that group's coordinator.
+- **A fixed-volume room is skipped** in a play's volume step (logged at INFO by key), as `group-volume` does.
+- **A play that names `members` skips the coordinator-offline check at enqueue**, because its write phase decides
+  who the coordinator is. The room itself, and every member, still must be online.
+- **`invalidMembers`** lists the valid-format keys that are not rooms, sorted; a key that is not even a valid key
+  appears as `<invalid>`, so a request body is never echoed.
+- **The alias and the room are resolved before the body** (404 before 400), and an unknown alias asks the favourites
+  cache for one coalesced read.
+- **A favourite with `playable: false` is still enqueued**; it fails when it runs with `no-playable-uri`, naming
+  `room` and `favourite`, and nothing is sent.
+- **A failed regroup call is not followed by a topology publish**: the speakers' own events cover it.
+- **`GONE`** (the favourite is no longer listed when the play browses) fails `unknown-resource` with `failedStep:
+  browse` and asks the favourites cache for a refresh.
+- **Refusal mapping** at the new steps: 800 at `set-uri` or `add-to-queue` is `unplayable`; 800 anywhere else is
+  `not-available`. A play's problems carry `room` and `favourite` (a stream's carry neither).
+- **`SonosExecutor`** takes the favourites refresh as a `Runnable` and a `Waiter`, with a `Timing` record for tests.
+  `SonosCommands` takes the same `Runnable`.
+- **Stream titles** lose characters XML 1.0 cannot carry (lone surrogates, U+FFFE and U+FFFF) after `DeviceText`
+  cleans them, then are cut and stripped; a title that ends up blank is a 400.
+
 ### Grouping (PLAN §5.4)
 
 - **Validation** (enqueue):

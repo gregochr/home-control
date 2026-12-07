@@ -10,11 +10,13 @@ import java.util.regex.Pattern;
 
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.DeviceCalls;
 import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
@@ -119,6 +121,73 @@ public final class SonosCalls implements DeviceCalls {
         List<SoapArg> args = List.of(new SoapArg("InstanceID", INSTANCE), new SoapArg("Channel", MASTER),
             new SoapArg("DesiredVolume", Integer.toString(volume)));
         return call(player, Action.SET_VOLUME, args, deadline, out -> null);
+    }
+
+    @Override
+    public CallResult<Void> join(PlayerId player, PlayerId coordinator, Instant deadline) {
+        return call(player, Action.JOIN, uriArgs("x-rincon:" + coordinator.uuid(), ""), deadline, out -> null);
+    }
+
+    @Override
+    public CallResult<Void> leave(PlayerId player, Instant deadline) {
+        return call(player, Action.LEAVE, instance(), deadline, out -> null);
+    }
+
+    @Override
+    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Instant deadline) {
+        return new FavouritePlays(this).play(coordinator, favouriteId, deadline);
+    }
+
+    @Override
+    public CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Instant deadline) {
+        return setUri(coordinator, stream.uri(), DidlWriter.stream(stream), deadline)
+            .flatMap(loaded -> play(coordinator, deadline));
+    }
+
+    /**
+     * Loads a URI and its metadata ({@code SetAVTransportURI}).
+     *
+     * @param coordinator the player to load
+     * @param uri what to load
+     * @param metadata its metadata, possibly empty
+     * @param deadline when the call must be over
+     * @return nothing, or why it failed
+     */
+    CallResult<Void> setUri(PlayerId coordinator, String uri, String metadata, Instant deadline) {
+        return call(coordinator, Action.SET_AV_TRANSPORT_URI, uriArgs(uri, metadata), deadline, out -> null);
+    }
+
+    /**
+     * Appends a URI to the queue as the next track ({@code AddURIToQueue}).
+     *
+     * @param coordinator the player whose queue it is
+     * @param uri what to append
+     * @param metadata its metadata, possibly empty
+     * @param deadline when the call must be over
+     * @return the number of the first track added
+     */
+    CallResult<Integer> addToQueue(PlayerId coordinator, String uri, String metadata, Instant deadline) {
+        List<SoapArg> args = List.of(new SoapArg("InstanceID", INSTANCE), new SoapArg("EnqueuedURI", uri),
+            new SoapArg("EnqueuedURIMetaData", metadata), new SoapArg("DesiredFirstTrackNumberEnqueued", "0"),
+            new SoapArg("EnqueueAsNext", "1"));
+        return call(coordinator, Action.ADD_URI_TO_QUEUE, args, deadline, out -> {
+            Optional<Integer> track = trackNumber(required(out, "FirstTrackNumberEnqueued"));
+            return track.orElseThrow(() -> new XmlRejectedException(Rejection.UNEXPECTED_STRUCTURE));
+        });
+    }
+
+    /**
+     * Moves to a track of the queue ({@code Seek}).
+     *
+     * @param coordinator the player whose queue it is
+     * @param track the track number, from 1
+     * @param deadline when the call must be over
+     * @return nothing, or why it failed
+     */
+    CallResult<Void> seek(PlayerId coordinator, int track, Instant deadline) {
+        List<SoapArg> args = List.of(new SoapArg("InstanceID", INSTANCE), new SoapArg("Unit", "TRACK_NR"),
+            new SoapArg("Target", Integer.toString(track)));
+        return call(coordinator, Action.SEEK, args, deadline, out -> null);
     }
 
     @Override
@@ -286,6 +355,16 @@ public final class SonosCalls implements DeviceCalls {
         }
     }
 
+    private static Optional<Integer> trackNumber(String text) {
+        try {
+            int track = Integer.parseInt(text.strip());
+            return track >= 1 ? Optional.of(track) : Optional.empty();
+        } catch (NumberFormatException e) {
+            // Not a number: the answer is no use.
+            return Optional.empty();
+        }
+    }
+
     private static boolean flag(String text) throws XmlRejectedException {
         return switch (text.strip()) {
             case "1" -> true;
@@ -296,6 +375,11 @@ public final class SonosCalls implements DeviceCalls {
 
     private static List<SoapArg> instance() {
         return List.of(new SoapArg("InstanceID", INSTANCE));
+    }
+
+    private static List<SoapArg> uriArgs(String uri, String metadata) {
+        return List.of(new SoapArg("InstanceID", INSTANCE), new SoapArg("CurrentURI", uri),
+            new SoapArg("CurrentURIMetaData", metadata));
     }
 
     private static List<SoapArg> master() {

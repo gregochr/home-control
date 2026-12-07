@@ -60,3 +60,12 @@ before the PR that raised them merges.
 ## Done
 
 (Items move here with the sweep PR that fixed or closed them.)
+
+
+### Step 4 (4d)
+
+- [ ] `PlayWrites` and `GroupRunner` each build the same "unknown member or target" outcome with their own wording;
+  one helper in `DeviceOutcomes` would keep them in step.
+- [ ] `SonosCommands.members` looks each member up twice (once to find the unknown ones, once for the offline
+  check); one pass would do.
+- [ ] `FakeSonos.regroup` rebuilds a topology by hand; `Topologies` could own that so other tests reuse it.

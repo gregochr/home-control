@@ -1,0 +1,1 @@
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:AddURIToQueueResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><FirstTrackNumberEnqueued>7</FirstTrackNumberEnqueued><NumTracksAdded>1</NumTracksAdded><NewQueueLength>7</NewQueueLength></u:AddURIToQueueResponse></s:Body></s:Envelope>

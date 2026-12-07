@@ -45,6 +45,15 @@ final class RigQueues {
         return executor.execute(command, new ExecutionContext(null, null, resource, clock, deadline));
     }
 
+    /** Queues a command, which a rig with no workers leaves alone, then runs it here under its own id. */
+    static Outcome.Executed runEnqueued(SonosRig rig, int number, CommandSpec spec) throws InterruptedException {
+        ResourceId resource = rig.room(number);
+        CommandId id = rig.queues.enqueue(resource, spec, SonosRig.CLIENT);
+        QueuedCommand command = new QueuedCommand(spec, id, resource, rig.clock.instant(), SonosRig.CLIENT);
+        return rig.executor.execute(command, new ExecutionContext(null, null, resource, rig.clock,
+            rig.clock.instant().plusSeconds(30)));
+    }
+
     /** Waits for a queued command to be final. */
     static CommandStatus await(CommandQueues queues, CommandId id) throws Exception {
         return queues.outcomes().await(id, Duration.ofMinutes(5)).get(TestPatience.SECONDS, TimeUnit.SECONDS);

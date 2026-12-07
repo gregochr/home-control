@@ -9,6 +9,7 @@ import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.sonos.device.BadReason;
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.room.SonosProblems;
 
 /**
@@ -29,6 +30,34 @@ final class DeviceOutcomes {
 
     static Outcome.Failed failed(CallResult.Failure<?> failure, String failedStep) {
         return new Outcome.Failed(withStep(problem(failure), failedStep));
+    }
+
+    /** A failure that also names the room and the favourite it was for (docs/PLAN.md section 5.5). */
+    static Outcome.Failed failed(CallResult.Failure<?> failure, Map<String, String> context) {
+        return new Outcome.Failed(withContext(withStep(problem(failure), failure.step().label()), context));
+    }
+
+    /** A room, member or target that is no longer in the household when the command runs. */
+    static Outcome.Failed unknown(String failedStep, String detail) {
+        return new Outcome.Failed(withStep(SonosProblems.unknown(detail), failedStep));
+    }
+
+    /** The speakers did not end up grouped as asked within the time allowed. */
+    static Outcome.Failed regroupMismatch() {
+        return new Outcome.Failed(withStep(SonosProblems.conflict("The speakers did not regroup in time",
+            "regroup-mismatch"), "regroup"));
+    }
+
+    /** A favourite that is no longer listed when it comes to play. */
+    static Outcome.Failed favouriteGone(Map<String, String> context) {
+        return new Outcome.Failed(withContext(withStep(SonosProblems.unknown("The favourite is no longer listed"),
+            "browse"), context));
+    }
+
+    /** A favourite with nothing the service knows how to play; nothing was sent. */
+    static Outcome.Failed noPlayableUri(Map<String, String> context) {
+        return new Outcome.Failed(withContext(withStep(SonosProblems.conflict(
+            "The favourite has no URI the service can play", "no-playable-uri"), "play"), context));
     }
 
     static Outcome.Failed lockWait() {
@@ -68,14 +97,27 @@ final class DeviceOutcomes {
 
     private static Problem refusal(CallResult.Refused<?> refused) {
         return switch (refused.refusal()) {
-            case NOT_AVAILABLE_NOW, NOT_COORDINATOR_OR_UNPLAYABLE -> SonosProblems.conflict(
-                "The speaker cannot do that now, for example next on radio or pause with nothing playing",
-                "not-available");
-            case UNPLAYABLE -> SonosProblems.conflict("The speaker cannot play this: a music service may need "
-                + "signing in again, or the stream's format is not supported", "unplayable");
+            case NOT_AVAILABLE_NOW -> notAvailable();
+            case NOT_COORDINATOR_OR_UNPLAYABLE -> loadsContent(refused.step()) ? unplayable() : notAvailable();
+            case UNPLAYABLE -> unplayable();
             case INVALID_ARGS -> deviceError("The speaker rejected the request");
             case OTHER -> deviceError("UPnP fault " + refused.code());
         };
+    }
+
+    private static boolean loadsContent(Step step) {
+        return step == Step.SET_URI || step == Step.ADD_TO_QUEUE;
+    }
+
+    private static Problem notAvailable() {
+        return SonosProblems.conflict(
+            "The speaker cannot do that now, for example next on radio or pause with nothing playing",
+            "not-available");
+    }
+
+    private static Problem unplayable() {
+        return SonosProblems.conflict("The speaker cannot play this: a music service may need signing in again, "
+            + "or the stream's format is not supported", "unplayable");
     }
 
     private static Problem deviceError(String detail) {
@@ -85,6 +127,12 @@ final class DeviceOutcomes {
     private static Problem withReason(Problem problem, String reason) {
         Map<String, String> extensions = new LinkedHashMap<>(problem.extensions());
         extensions.put(REASON, reason);
+        return new Problem(problem.type(), problem.title(), problem.detail(), extensions);
+    }
+
+    private static Problem withContext(Problem problem, Map<String, String> context) {
+        Map<String, String> extensions = new LinkedHashMap<>(problem.extensions());
+        extensions.putAll(context);
         return new Problem(problem.type(), problem.title(), problem.detail(), extensions);
     }
 

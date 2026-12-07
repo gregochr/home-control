@@ -50,6 +50,21 @@ public enum Action {
     /** {@code Browse}. */
     BROWSE(Service.CONTENT_DIRECTORY, "Browse", Step.BROWSE, true),
 
+    /** {@code SetAVTransportURI} with an {@code x-rincon:} URI: the player joins that coordinator's group. */
+    JOIN(Service.AV_TRANSPORT, "SetAVTransportURI", Step.JOIN, true),
+
+    /** {@code BecomeCoordinatorOfStandaloneGroup}: a room already alone stays alone. */
+    LEAVE(Service.AV_TRANSPORT, "BecomeCoordinatorOfStandaloneGroup", Step.LEAVE, true),
+
+    /** {@code SetAVTransportURI} with something to play: setting the same URI twice is the same state. */
+    SET_AV_TRANSPORT_URI(Service.AV_TRANSPORT, "SetAVTransportURI", Step.SET_URI, true),
+
+    /** {@code AddURIToQueue}: never retried, because it would add twice. */
+    ADD_URI_TO_QUEUE(Service.AV_TRANSPORT, "AddURIToQueue", Step.ADD_TO_QUEUE, false),
+
+    /** {@code Seek} to an absolute track number. */
+    SEEK(Service.AV_TRANSPORT, "Seek", Step.SEEK, true),
+
     /** {@code GetHouseholdID}. */
     GET_HOUSEHOLD_ID(Service.DEVICE_PROPERTIES, "GetHouseholdID", Step.HOUSEHOLD_ID, true);
 

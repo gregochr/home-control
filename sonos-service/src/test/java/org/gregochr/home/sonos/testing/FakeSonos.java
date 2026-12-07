@@ -20,6 +20,7 @@ import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.HouseholdChoice;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -28,6 +29,7 @@ import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TransportState;
 
@@ -71,6 +73,10 @@ public final class FakeSonos implements SonosTransport {
     private final Map<String, Gate> gates = new ConcurrentHashMap<>();
     private final Deque<CallResult<Topology>> reads = new ArrayDeque<>();
     private volatile Consumer<String> afterLogging = text -> { };
+    private final List<StreamTarget> streams = new CopyOnWriteArrayList<>();
+    private final List<String> favouriteIds = new CopyOnWriteArrayList<>();
+    private volatile boolean regroupsApply = true;
+    private volatile CallResult<FavouritePlay> favouritePlay = new CallResult.Ok<>(FavouritePlay.played("x-test:fv"));
     private volatile Topology topology;
     private volatile CallResult<List<Favourite>> favourites = new CallResult.Ok<>(List.of());
     private volatile HouseholdStatus household = new HouseholdStatus(Discovery.SSDP, HouseholdChoice.CHOSEN,
@@ -104,6 +110,26 @@ public final class FakeSonos implements SonosTransport {
     /** Sets whether a fake player is online and whether it refuses the service. */
     public void statusOf(int player, boolean online, boolean apiDisabled) {
         statuses.put(FakeIds.player(player), new PlayerStatus(online, apiDisabled));
+    }
+
+    /** Sets whether a join or a leave changes the topology the fake reads out (default true). */
+    public void regroupsApply(boolean applies) {
+        this.regroupsApply = applies;
+    }
+
+    /** Sets the answer to a favourite's play. */
+    public void favouritePlayIs(CallResult<FavouritePlay> result) {
+        this.favouritePlay = result;
+    }
+
+    /** The ids of the favourites played so far. */
+    public List<String> favouriteIds() {
+        return List.copyOf(favouriteIds);
+    }
+
+    /** The streams played so far. */
+    public List<StreamTarget> streams() {
+        return List.copyOf(streams);
     }
 
     /** Sets the answer to a favourites read. */
@@ -277,6 +303,43 @@ public final class FakeSonos implements SonosTransport {
     }
 
     @Override
+    public CallResult<Void> join(PlayerId player, PlayerId coordinator, Instant deadline) {
+        return run(Step.JOIN, player, deadline, "join(" + number(player) + "," + number(coordinator) + ")", () -> {
+            if (regroupsApply) {
+                edit(player, coordinator);
+            }
+            return new CallResult.Ok<>(null);
+        });
+    }
+
+    @Override
+    public CallResult<Void> leave(PlayerId player, Instant deadline) {
+        return run(Step.LEAVE, player, deadline, "leave(" + number(player) + ")", () -> {
+            if (regroupsApply) {
+                edit(player, null);
+            }
+            return new CallResult.Ok<>(null);
+        });
+    }
+
+    @Override
+    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Instant deadline) {
+        return run(Step.PLAY, coordinator, deadline, "playFavourite(" + number(coordinator) + ")", () -> {
+            favouriteIds.add(favouriteId);
+            return favouritePlay;
+        });
+    }
+
+    @Override
+    public CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Instant deadline) {
+        return run(Step.PLAY, coordinator, deadline, "playStream(" + number(coordinator) + "," + stream.title() + ")",
+            () -> {
+                streams.add(stream);
+                return new CallResult.Ok<>(null);
+            });
+    }
+
+    @Override
     public CallResult<Integer> volume(PlayerId player, Instant deadline) {
         return run(Step.GET_VOLUME, player, deadline, "volume(" + number(player) + ")",
             () -> new CallResult.Ok<>(volumes.getOrDefault(player, DEFAULT_VOLUME)));
@@ -330,5 +393,9 @@ public final class FakeSonos implements SonosTransport {
     @Override
     public void addListener(DeviceListener listener) {
         listeners.add(listener);
+    }
+
+    private synchronized void edit(PlayerId player, PlayerId coordinator) {
+        topology = Topologies.moved(topology, player, coordinator);
     }
 }

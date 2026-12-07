@@ -25,27 +25,28 @@ final class StateProjector {
      * @param catalogue the catalogue, which names the other rooms of the group
      * @param topology the last topology, or null
      * @param parts everything reported so far, by player
+     * @param played what the service last played on each coordinator, to name a favourite or a stream
      * @param status whether the room's player is online
      * @return the state
      */
     static RoomState room(Catalogue.RoomEntry room, Catalogue catalogue, Topology topology,
-                          Map<PlayerId, PlayerParts> parts, PlayerStatus status) {
+                          Map<PlayerId, PlayerParts> parts, Map<PlayerId, Played> played, PlayerStatus status) {
         if (room.sleeping()) {
             return RoomState.asleep(room.id());
         }
-        Optional<Group> group = topology == null ? Optional.empty() : topology.groupOf(room.player());
-        PlayerId coordinator = group.map(Group::coordinator).orElse(room.player());
-        List<PlayerId> memberIds = group.map(Group::members).orElse(List.of(room.player()));
-        List<String> members = memberIds.stream().flatMap(member -> catalogue.roomOf(member).stream())
-            .map(entry -> entry.key().value()).sorted().toList();
+        PlayerId coordinator = Optional.ofNullable(topology).flatMap(known -> known.groupOf(room.player()))
+            .map(Group::coordinator).orElse(room.player());
+        GroupingValue grouping = GroupingValue.of(catalogue, topology, room.player());
         PlayerParts own = parts.getOrDefault(room.player(), PlayerParts.EMPTY);
         PlayerParts shared = parts.getOrDefault(coordinator, PlayerParts.EMPTY);
-        return new RoomState(room.id(), status.online(), status.apiDisabled(),
-            catalogue.roomOf(coordinator).map(entry -> entry.key().value()).orElse(null), members,
-            shared.transport() == null ? null : shared.transport().name(), own.volume(), own.muted(),
-            own.fixedVolume(), shared.track(), source(shared.source()),
-            catalogue.favouriteWithUri(shared.avTransportUri()).map(entry -> entry.key().value()).orElse(null),
-            null);
+        Played mark = played.get(coordinator);
+        boolean playedNow = mark != null && mark.uri().equals(shared.avTransportUri());
+        return new RoomState(room.id(), status.online(), status.apiDisabled(), grouping.coordinator(),
+            grouping.members(), shared.transport() == null ? null : shared.transport().name(), own.volume(),
+            own.muted(), own.fixedVolume(), shared.track(), source(shared.source()),
+            catalogue.favouriteWithUri(shared.avTransportUri()).map(entry -> entry.key().value())
+                .orElse(playedNow ? mark.favourite() : null),
+            playedNow ? mark.streamTitle() : null);
     }
 
     /**

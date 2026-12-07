@@ -95,7 +95,8 @@ class DeviceRecordsTest {
     @Test
     void aShortcutFavouriteIsNeverPlayable() {
         Favourite shortcut = new Favourite("FV:2/1", "Favourite 1", FavouriteType.SHORTCUT, null, null, null);
-        Favourite instant = new Favourite("FV:2/2", "Favourite 2", FavouriteType.INSTANT_PLAY, null, null, null);
+        Favourite instant = new Favourite("FV:2/2", "Favourite 2", FavouriteType.INSTANT_PLAY,
+            "x-rincon-mp3radio://stream.example.com/a", null, null);
 
         assertThat(shortcut.playable()).isFalse();
         assertThat(shortcut.unplayableReason()).contains("no-playable-uri");
@@ -115,9 +116,10 @@ class DeviceRecordsTest {
 
     @Test
     void aFavouriteWithMetadataButNoClassIsUnplayableAndOneWithBothIsPlayable() {
-        Favourite unreadable = new Favourite("i", "t", FavouriteType.INSTANT_PLAY, "u", "m", null);
-        Favourite readable = new Favourite("i", "t", FavouriteType.INSTANT_PLAY, "u", "m", "c");
-        Favourite bare = new Favourite("i", "t", FavouriteType.INSTANT_PLAY, "u", null, null);
+        String uri = "aac://stream.example.com/a";
+        Favourite unreadable = new Favourite("i", "t", FavouriteType.INSTANT_PLAY, uri, "m", null);
+        Favourite readable = new Favourite("i", "t", FavouriteType.INSTANT_PLAY, uri, "m", "c");
+        Favourite bare = new Favourite("i", "t", FavouriteType.INSTANT_PLAY, uri, null, null);
 
         assertThat(unreadable.unplayableReason()).contains("unreadable-metadata");
         assertThat(unreadable.playable()).isFalse();

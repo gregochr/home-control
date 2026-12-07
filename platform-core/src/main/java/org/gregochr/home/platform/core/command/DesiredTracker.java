@@ -70,7 +70,8 @@ final class DesiredTracker {
     /**
      * Records what a succeeded command leaves behind: dependents' settling clears, and its own family's settling
      * value is replaced by the applied value or the frozen target, or cleared if there is none, or if a report that
-     * arrived while the command ran already shows it.
+     * arrived while the command ran already shows it. A command whose spec {@linkplain CommandSpec#settlesOnApply()
+     * settles on apply} leaves no settling value at all: it published its result before it succeeded.
      */
     void succeeded(RunningCommand running, Outcome.Succeeded result, Object reported) {
         running.command().spec().dependsOn().forEach(this::clear);
@@ -78,7 +79,8 @@ final class DesiredTracker {
         if (family.isPresent()) {
             Object value = result.applied() != null ? result.applied() : running.target();
             clear(family.get());
-            if (value != null && !reportedWhileRunning(running, family.get(), value, reported)) {
+            if (!running.command().spec().settlesOnApply() && value != null
+                && !reportedWhileRunning(running, family.get(), value, reported)) {
                 set(family.get(), value);
             }
         }

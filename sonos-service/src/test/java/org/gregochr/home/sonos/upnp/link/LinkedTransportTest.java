@@ -15,9 +15,11 @@ import org.gregochr.home.sonos.device.BadReason;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.Eventually;
@@ -83,6 +85,26 @@ class LinkedTransportTest {
         assertThat(rig.transport.status(rig.player(2)).online()).isFalse();
         assertThat(rig.speaker(2).requests()).isEmpty();
         assertThat(rig.speaker(1).requests()).hasSize(11);
+    }
+
+    @Test
+    void theWritesOfTheTopologyCommandsGoToTheRoomsOwnPlayerAndFeedItsHealth() {
+        String empty = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\"/>";
+        rig.speaker(1).answer("SetAVTransportURI", Fixtures.text("soap/set-av-transport-uri-response.xml"));
+        rig.speaker(1).answer("Play", Fixtures.text("soap/play-response.xml"));
+        rig.speaker(1).answer("BecomeCoordinatorOfStandaloneGroup",
+            Fixtures.text("soap/become-standalone-response.xml"));
+        rig.speaker(1).answer("Browse", SoapAnswers.browseOf(empty, 0, 0));
+
+        value(rig.transport.join(rig.player(1), rig.player(2), rig.later()));
+        value(rig.transport.leave(rig.player(1), rig.later()));
+        value(rig.transport.playStream(rig.player(1), new StreamTarget("https://h.example.com/a", "Stream 1"),
+            rig.later()));
+        assertThat(value(rig.transport.playFavourite(rig.player(1), "unknown", rig.later())).kind())
+            .isEqualTo(FavouritePlay.Kind.GONE);
+
+        assertThat(rig.transport.status(rig.player(1)).online()).isTrue();
+        assertThat(rig.speaker(2).requests()).isEmpty();
     }
 
     @Test

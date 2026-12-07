@@ -150,6 +150,73 @@ public class SonosCommandController {
         return answer(request, commands.groupVolume(room, body, ClientIdFilter.clientId(request)));
     }
 
+    /**
+     * Joins the group of another room, the default coordinator's when the body names none.
+     *
+     * @param room the room's key
+     * @param body {@code {"to": "room_key"}}, optional
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/rooms/{room}/group")
+    public Object group(@PathVariable String room, @RequestBody(required = false) JsonNode body,
+            HttpServletRequest request) {
+        return answer(request, commands.group(room, body, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Leaves the room's group to be on its own.
+     *
+     * @param room the room's key
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/rooms/{room}/ungroup")
+    public Object ungroup(@PathVariable String room, HttpServletRequest request) {
+        return answer(request, commands.ungroup(room, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Joins the default coordinator's group, or leaves it if the room is already in it, judged when it runs.
+     *
+     * @param room the room's key
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/rooms/{room}/group/toggle")
+    public Object groupToggle(@PathVariable String room, HttpServletRequest request) {
+        return answer(request, commands.groupToggle(room, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Plays a favourite, optionally on a set of rooms at a volume.
+     *
+     * @param room the room's key
+     * @param alias the favourite's key
+     * @param body {@code {"members": [...], "volume": 0..100}}, both optional
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/rooms/{room}/favourites/{alias}")
+    public Object favourite(@PathVariable String room, @PathVariable String alias,
+            @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return answer(request, commands.favourite(room, alias, body, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Plays a stream URL, optionally on a set of rooms at a volume.
+     *
+     * @param room the room's key
+     * @param body {@code {"url": "...", "title": "...", "members": [...], "volume": 0..100}}
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/rooms/{room}/stream")
+    public Object stream(@PathVariable String room, @RequestBody(required = false) JsonNode body,
+            HttpServletRequest request) {
+        return answer(request, commands.stream(room, body, ClientIdFilter.clientId(request)));
+    }
+
     private Object transport(String room, TransportSpec.Action action, HttpServletRequest request) {
         return answer(request, commands.transport(room, action, ClientIdFilter.clientId(request)));
     }

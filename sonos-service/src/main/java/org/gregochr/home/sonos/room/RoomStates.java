@@ -40,6 +40,7 @@ public final class RoomStates implements DeviceListener {
     private final Map<ResourceId, String> lastIds = new HashMap<>();
     private final Set<String> warned = new HashSet<>();
     private final Map<PlayerId, PlayerParts> parts = new ConcurrentHashMap<>();
+    private final Map<PlayerId, Played> played = new HashMap<>();
     private final Map<PlayerId, String> models = new HashMap<>();
     private List<Favourite> favourites = List.of();
     private Topology topology;
@@ -97,6 +98,46 @@ public final class RoomStates implements DeviceListener {
      */
     public boolean fixedVolume(PlayerId player) {
         return Boolean.TRUE.equals(parts.getOrDefault(player, PlayerParts.EMPTY).fixedVolume());
+    }
+
+    /**
+     * Applies a topology a command has just read itself, so every affected room's state is published before the
+     * command succeeds. The same read reaches the listener path too, which does nothing new with it.
+     *
+     * @param read the topology read
+     */
+    public void applyTopology(Topology read) {
+        topologyChanged(read);
+    }
+
+    /**
+     * Records that a favourite was played on a coordinator, so its rooms show the favourite while the coordinator
+     * stays loaded with that URI.
+     *
+     * @param coordinator the coordinator
+     * @param alias the favourite's key
+     * @param uri the AVTransport URI the coordinator was loaded with
+     */
+    public void playedFavourite(PlayerId coordinator, String alias, String uri) {
+        lock.run(() -> {
+            played.put(coordinator, new Played(alias, null, uri));
+            publish();
+        });
+    }
+
+    /**
+     * Records that a stream was played on a coordinator, so its rooms show the stream's title while the coordinator
+     * stays loaded with that URI. The URI itself is never shown.
+     *
+     * @param coordinator the coordinator
+     * @param title the caller's title
+     * @param uri the AVTransport URI the coordinator was loaded with
+     */
+    public void playedStream(PlayerId coordinator, String title, String uri) {
+        lock.run(() -> {
+            played.put(coordinator, new Played(null, title, uri));
+            publish();
+        });
     }
 
     @Override
@@ -196,7 +237,7 @@ public final class RoomStates implements DeviceListener {
         for (Catalogue.RoomEntry room : current.rooms()) {
             PlayerStatus status = transport.status(room.player());
             live.add(room.resource());
-            sink.report(room.resource(), StateProjector.room(room, current, topology, parts, status));
+            sink.report(room.resource(), StateProjector.room(room, current, topology, parts, played, status));
         }
         for (ResourceId resource : registered) {
             if (!SonosKinds.HOME.equals(resource) && !live.contains(resource)) {

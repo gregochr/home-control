@@ -44,6 +44,21 @@ public enum Step {
     /** {@code Browse} of the favourites. */
     BROWSE,
 
+    /** {@code SetAVTransportURI} that joins a group ({@code x-rincon:}). */
+    JOIN,
+
+    /** {@code BecomeCoordinatorOfStandaloneGroup}. */
+    LEAVE,
+
+    /** {@code SetAVTransportURI} that loads something to play. */
+    SET_URI,
+
+    /** {@code AddURIToQueue}. */
+    ADD_TO_QUEUE,
+
+    /** {@code Seek} to a track of the queue. */
+    SEEK,
+
     /** {@code GetHouseholdID}. */
     HOUSEHOLD_ID,
 

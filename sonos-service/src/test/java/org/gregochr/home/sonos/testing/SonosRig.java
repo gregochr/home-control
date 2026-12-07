@@ -2,8 +2,6 @@ package org.gregochr.home.sonos.testing;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandId;
@@ -37,7 +35,7 @@ public final class SonosRig implements AutoCloseable {
     public final FakeSonos sonos = new FakeSonos();
     public final ManualClock clock = new ManualClock();
     public final ManualScheduler scheduler = new ManualScheduler(clock);
-    public final StateStore store = new StateStore(SonosKinds.SERVICE, clock, scheduler, UUID.randomUUID());
+    public final StateStore store = new StateStore(SonosKinds.SERVICE, clock, scheduler);
     public final HouseholdLocks locks = new HouseholdLocks(clock);
     public final RoomStates states;
     public final SonosExecutor executor;
@@ -46,16 +44,16 @@ public final class SonosRig implements AutoCloseable {
     public final SonosSettings settings;
     /** Watches every command a queue worker finishes. */
     public final CheckedExecutor checks;
+    private final RigWiring wiring = new RigWiring();
 
     private SonosRig(SonosSettings settings, boolean working, Duration relativeLockWait) {
         this.settings = settings;
-        AtomicReference<CommandQueues> ref = new AtomicReference<>();
-        this.states = new RoomStates(sonos, new RigSink(store, ref::get), settings, locks.stateLock());
-        this.executor = new SonosExecutor(sonos, states, locks, ref::get, relativeLockWait);
+        this.states = new RoomStates(sonos, new RigSink(store, wiring.queues()), settings, locks.stateLock());
+        this.executor = wiring.executor(sonos, states, locks, clock, relativeLockWait);
         this.checks = new CheckedExecutor(executor, locks);
         this.queues = RigQueues.of(store, clock, scheduler, checks);
-        ref.set(queues);
-        this.commands = new SonosCommands(new RoomLookup(states), sonos, queues, settings);
+        wiring.bind(queues);
+        this.commands = new SonosCommands(new RoomLookup(states), sonos, queues, settings, wiring.refresh());
         sonos.addListener(states);
         if (working) {
             queues.start();
@@ -76,6 +74,13 @@ public final class SonosRig implements AutoCloseable {
     /** A rig whose queues have no workers, so every command stays queued and can be looked at. */
     public static SonosRig planning(int... players) {
         SonosRig rig = new SonosRig(TestSettings.defaults(), false, Duration.ofSeconds(5));
+        rig.sonos.publish(Topologies.of(1, players));
+        return rig;
+    }
+
+    /** A rig with no workers and the given settings, the numbered players each alone. */
+    public static SonosRig planning(SonosSettings settings, int... players) {
+        SonosRig rig = new SonosRig(settings, false, Duration.ofSeconds(5));
         rig.sonos.publish(Topologies.of(1, players));
         return rig;
     }
@@ -120,6 +125,11 @@ public final class SonosRig implements AutoCloseable {
         return rig;
     }
 
+    /** How many times a favourites refresh was asked for. */
+    public int refreshCount() {
+        return wiring.refreshCount();
+    }
+
     /** The resource of a numbered player's room. */
     public ResourceId room(int number) {
         return SonosKinds.room(states.catalogue().roomOf(FakeIds.player(number)).orElseThrow().key());
@@ -143,6 +153,16 @@ public final class SonosRig implements AutoCloseable {
     /** Runs a command through the executor on the calling thread, with the given command deadline. */
     public Outcome.Executed runUntil(int number, CommandSpec spec, Instant deadline) throws InterruptedException {
         return RigQueues.run(executor, clock, room(number), spec, clock.instant(), deadline);
+    }
+
+    /** Queues a command on a numbered player's room through the real queues and waits for its outcome. */
+    public Outcome runQueued(int number, CommandSpec spec) throws Exception {
+        return await(queues.enqueue(room(number), spec, CLIENT)).outcome();
+    }
+
+    /** For a rig whose queues have no workers: queues the command so the platform knows it, then runs it here. */
+    public Outcome.Executed runEnqueued(int number, CommandSpec spec) throws InterruptedException {
+        return RigQueues.runEnqueued(this, number, spec);
     }
 
     /** Queues a group volume on a numbered player's room through the real queues and waits for its outcome. */

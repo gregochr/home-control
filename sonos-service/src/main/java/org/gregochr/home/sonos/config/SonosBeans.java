@@ -14,6 +14,7 @@ import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.SonosExecutor;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.room.DeviceSink;
+import org.gregochr.home.sonos.room.FavouritesCache;
 import org.gregochr.home.sonos.room.RoomLookup;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.room.SonosAvailability;
@@ -130,12 +131,14 @@ public class SonosBeans {
      * @param states the assembler
      * @param locks the household's locks
      * @param queues the command queues, fetched when a command runs
+     * @param favourites the favourites cache, asked to read again when a favourite is found gone
+     * @param clock the platform's clock, for the waits between a regroup's verifying reads
      * @return the executor
      */
     @Bean
     CommandExecutor commandExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-            ObjectProvider<CommandQueues> queues) {
-        return new SonosExecutor(transport, states, locks, queues::getObject);
+            ObjectProvider<CommandQueues> queues, FavouritesCache favourites, Clock clock) {
+        return new SonosExecutor(transport, states, locks, queues::getObject, favourites::request, clock);
     }
 
     /**
@@ -145,12 +148,13 @@ public class SonosBeans {
      * @param transport the speakers
      * @param queues the command queues
      * @param settings the owner's configuration
+     * @param favourites the favourites cache, asked to read again when an alias is not found
      * @return the dispatcher
      */
     @Bean
     SonosCommands sonosCommands(RoomLookup lookup, SonosTransport transport, CommandQueues queues,
-            SonosSettings settings) {
-        return new SonosCommands(lookup, transport, queues, settings);
+            SonosSettings settings, FavouritesCache favourites) {
+        return new SonosCommands(lookup, transport, queues, settings, favourites::request);
     }
 
     /**

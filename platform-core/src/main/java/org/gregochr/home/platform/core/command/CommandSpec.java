@@ -73,6 +73,19 @@ public interface CommandSpec {
     Optional<Combination> combineWith(CommandSpec earlierAdjacent);
 
     /**
+     * Tells whether the command applies its result to {@code reported} itself, before it succeeds, so that no
+     * settling value should follow it. A command that re-reads the device and publishes what it read before it
+     * returns (a Sonos regroup) has nothing left to wait for, and a settling window set after its locks are released
+     * could be undone by another command's regroup in between and then outlive it. Hue's commands settle, so the
+     * default is false.
+     *
+     * @return true if the command's own result is already in the reported state when it succeeds
+     */
+    default boolean settlesOnApply() {
+        return false;
+    }
+
+    /**
      * Returns this command's target for its family.
      *
      * @param before the family's state just before the command, or null if unknown
