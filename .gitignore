@@ -17,3 +17,6 @@ secrets/
 # Claude
 .claude/worktrees/
 .claude/settings.local.json
+
+# Private captures from real speakers (step 4e): never committed
+sonos-service/private-captures/

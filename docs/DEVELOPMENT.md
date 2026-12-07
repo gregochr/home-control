@@ -39,8 +39,9 @@ Gate on Maven's exit code, never on grepping its output. Reports land in each mo
 One job cannot hold the whole PIT run, so CI runs it as parallel shards (`PIT — <shard>`), each with the same
 `pit` profile (mutators, 85% threshold, exclusions, threads) and its own threshold check. A final job named exactly
 `Mutation testing (PIT)` (the required check) fails unless every shard succeeded, or the change was docs-only.
-Today there is one shard per module, except `hue-service`, which is split in two: `platform-core`,
-`platform-spring-boot-starter`, `hue-service-bridge` and `hue-service-rest`. Each runs
+Today there is one shard per module, except `hue-service` and `sonos-service`, which are split in two:
+`platform-core`, `platform-spring-boot-starter`, `hue-service-bridge`, `hue-service-rest`, `sonos-service-upnp` and
+`sonos-service-rest`. Each runs
 `./mvnw -B -ntp install -DskipTests -pl <module> -am` (upstream modules built, no PIT), then
 `./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage -pl <module>`.
 
@@ -55,8 +56,15 @@ matrix entry in `ci.yml`.
 |---|---|
 | hue-service-bridge | `-Dpit.targetClasses=org.gregochr.home.hue.bridge.*` |
 | hue-service-rest | `-Dpit.excludedClasses.extra=org.gregochr.home.hue.bridge.*` |
+| sonos-service-upnp | `-Dpit.targetClasses=org.gregochr.home.sonos.upnp.* -Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.link.*` |
+| sonos-service-rest | `-Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.*` |
 
 Excluding `bridge` (rather than listing the other packages) means a later package lands in "rest" by itself.
+
+**The sonos-service split** starts with step 4a, when the `upnp` client (SOAP, secure XML, parsers) and the `device`
+seam first exist. `upnp.link` (SSDP and GENA, step 4b) is the slow, network-heavy part and has its own shard from
+then on, so `sonos-service-upnp` excludes it today (nothing is there yet) and a `sonos-service-link` shard is added
+in 4b. The `sonos-service` `pit` profile sets `home.test.patience=3` for the mutation runs.
 
 ## How a change is made
 

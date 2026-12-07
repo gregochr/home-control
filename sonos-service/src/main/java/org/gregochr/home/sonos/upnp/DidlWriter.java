@@ -1,0 +1,92 @@
+package org.gregochr.home.sonos.upnp;
+
+import java.io.StringWriter;
+import java.io.Writer;
+
+import javax.xml.stream.XMLOutputFactory;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamWriter;
+
+import org.gregochr.home.platform.core.text.DeviceText;
+import org.gregochr.home.sonos.device.StreamTarget;
+
+/**
+ * Writes the DIDL-Lite metadata that goes with a stream URI, with an XML writer. The text is escaped once here; the
+ * result becomes one SOAP argument, which the envelope writer escapes again, once per layer (PLAN 5.6).
+ */
+public final class DidlWriter {
+
+    private static final String DIDL_NS = "urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/";
+    private static final String DC_NS = "http://purl.org/dc/elements/1.1/";
+    private static final String UPNP_NS = "urn:schemas-upnp-org:metadata-1-0/upnp/";
+    private static final String RINCON_NS = "urn:schemas-rinconnetworks-com:metadata-1-0/";
+    private static final String MP3_RADIO_PREFIX = "x-rincon-mp3radio:";
+
+    private DidlWriter() {
+    }
+
+    /**
+     * Writes a stream's metadata: one {@code item} (id {@code R:0/0/0}, parent {@code R:0/0}, restricted) with its
+     * title cut to 200 characters, the class {@code object.item.audioItem.audioBroadcast}, a {@code res} whose
+     * {@code protocolInfo} is {@code http-get:*:audio/mpeg:*} for an mp3radio URI and {@code http-get:*:*:*}
+     * otherwise, and the {@code cdudn} descriptor other clients send with a plain stream, so the speaker shows the
+     * title.
+     *
+     * @param stream the stream
+     * @return the DIDL-Lite document, not yet escaped for a SOAP argument
+     */
+    public static String stream(StreamTarget stream) {
+        StringWriter out = new StringWriter();
+        write(stream, out);
+        return out.toString();
+    }
+
+    /**
+     * Writes the metadata to a writer.
+     *
+     * @param stream the stream
+     * @param out where the XML goes
+     */
+    static void write(StreamTarget stream, Writer out) {
+        try {
+            XMLStreamWriter writer = XMLOutputFactory.newDefaultFactory().createXMLStreamWriter(out);
+            writer.writeStartElement("DIDL-Lite");
+            writer.writeDefaultNamespace(DIDL_NS);
+            writer.writeNamespace("dc", DC_NS);
+            writer.writeNamespace("upnp", UPNP_NS);
+            writer.writeNamespace("r", RINCON_NS);
+            writer.writeStartElement("item");
+            writer.writeAttribute("id", "R:0/0/0");
+            writer.writeAttribute("parentID", "R:0/0");
+            writer.writeAttribute("restricted", "true");
+            element(writer, "dc", DC_NS, "title", DeviceText.sanitize(stream.title(), DidlParser.TEXT_LENGTH));
+            element(writer, "upnp", UPNP_NS, "class", "object.item.audioItem.audioBroadcast");
+            writer.writeStartElement("res");
+            writer.writeAttribute("protocolInfo", protocolInfo(stream.uri()));
+            writer.writeCharacters(stream.uri());
+            writer.writeEndElement();
+            writer.writeStartElement("desc");
+            writer.writeAttribute("id", "cdudn");
+            writer.writeAttribute("nameSpace", RINCON_NS);
+            writer.writeCharacters("SA_RINCON65031_");
+            writer.writeEndElement();
+            writer.writeEndElement();
+            writer.writeEndElement();
+            writer.flush();
+        } catch (XMLStreamException e) {
+            // Writing to a StringWriter cannot fail on I/O; a failure here is a bug in the caller.
+            throw new IllegalStateException("The DIDL could not be written", e);
+        }
+    }
+
+    private static void element(XMLStreamWriter writer, String prefix, String namespace, String name, String text)
+        throws XMLStreamException {
+        writer.writeStartElement(prefix, name, namespace);
+        writer.writeCharacters(text);
+        writer.writeEndElement();
+    }
+
+    private static String protocolInfo(String uri) {
+        return uri.startsWith(MP3_RADIO_PREFIX) ? "http-get:*:audio/mpeg:*" : "http-get:*:*:*";
+    }
+}

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.gregochr.home</groupId>
+        <artifactId>home-control</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>sonos-service</artifactId>
+    <name>sonos-service</name>
+    <description>The Sonos service: the device seam and the UPnP client (a plain jar until step 4c).</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.gregochr.home</groupId>
+            <artifactId>platform-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+
+        <!-- ManualClock, TestPatience and the other platform-core test fixtures. -->
+        <dependency>
+            <groupId>org.gregochr.home</groupId>
+            <artifactId>platform-core</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <classifier>tests</classifier>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>app</finalName>
+    </build>
+
+    <profiles>
+        <profile>
+            <id>pit</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-maven</artifactId>
+                        <configuration>
+                            <!-- In a reactor build without package, platform-core's test classes arrive on this
+                                 module's test classpath. Run only this module's own tests against its mutants. -->
+                            <targetTests combine.self="override">
+                                <param>org.gregochr.home.sonos.*</param>
+                            </targetTests>
+                            <!-- Under mutation a hung thread must fail fast, not time out: the tests wait at most
+                                 this many seconds for another thread (TestPatience). Appended to the parent's
+                                 jvmArgs, which it does not replace. -->
+                            <jvmArgs combine.children="append">
+                                <jvmArg>-Dhome.test.patience=3</jvmArg>
+                            </jvmArgs>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>
