@@ -1,16 +1,19 @@
 # All services run on the host network: Sonos discovery uses SSDP multicast, and speakers call the event
 # listener back on the host's own address. Each service reads its section of the shared config.yaml.
-# The service modules arrive in build steps 3 to 5 (docs/PLAN.md), and no image exists before then.
+# Only hue-service exists so far; sonos-service and deck-adapter get an entry here in build steps 4 and 5.
 #
-# Images are digests, never tags: scripts/deploy.sh (step 3) verifies each image's attestation and writes the
-# three variables below into .env. A missing variable stops `docker compose` with the message after `:?`; there is
-# deliberately no `latest` fallback.
+# Images are digests, never tags. scripts/deploy.sh verifies each image's attestation, then writes the digests into a
+# compose override file (compose.images.yaml, next to this file on the host) and runs
+#   docker compose -f compose.yaml -f compose.images.yaml up -d
+# The image below is only the fallback that keeps `docker compose config` valid while that override does not exist
+# yet (a fresh checkout, CI). Its tag does not exist, so starting from it fails to pull; it is never `latest`.
+# Do not edit the override by hand. Its shape, for reference:
+#   services:
+#     hue-service:
+#       image: ghcr.io/gregochr/home-control-hue-service@sha256:<64 hex digits>
 #
 # Security: no shared env_file. The Hue app key is a compose secret given to hue-service only, so it never appears
 # in `docker inspect` or /proc/<pid>/environ. The key file is mode 0400, owned by uid 10001 (docs/SETUP.md).
-#
-# deck-adapter binds 127.0.0.1 only; that is set in its own application config (server.address) in step 5, not
-# here, because host networking publishes no ports for compose to restrict.
 
 x-service: &service
   network_mode: host
@@ -42,26 +45,21 @@ x-service: &service
   environment:
     # Not `optional:`: a missing or unreadable config.yaml must stop the service.
     SPRING_CONFIG_IMPORT: file:/config/config.yaml
+  # The same probe as the image's HEALTHCHECK (the image sets HEALTH_PORT), stated here so compose owns it and
+  # deploy.sh can rely on it. It asks the process's liveness only: an offline bridge never makes it unhealthy.
+  healthcheck:
+    test: ["CMD", "java", "-Xmx32m", "-XX:TieredStopAtLevel=1", "-cp", "/opt/healthcheck", "Healthcheck"]
+    start_period: 60s
+    interval: 10s
+    timeout: 5s
+    retries: 3
 
 services:
   hue-service:
     <<: *service
-    image: ${HUE_SERVICE_IMAGE:?set by scripts/deploy.sh}
+    image: ghcr.io/gregochr/home-control-hue-service:set-by-deploy-sh
     secrets:
       - hue.app-key
-
-  sonos-service:
-    <<: *service
-    image: ${SONOS_SERVICE_IMAGE:?set by scripts/deploy.sh}
-
-  deck-adapter:
-    <<: *service
-    image: ${DECK_ADAPTER_IMAGE:?set by scripts/deploy.sh}
-    depends_on:
-      hue-service:
-        condition: service_healthy
-      sonos-service:
-        condition: service_healthy
 
 secrets:
   hue.app-key:
