@@ -111,6 +111,17 @@ public final class BridgeKit implements AutoCloseable {
     }
 
     /**
+     * Returns a client like {@link #client(Duration)} whose connect timeout is as generous as the test patience, so
+     * a cold TLS handshake on a loaded machine cannot fail a test that is not about connecting.
+     *
+     * @param request the deadline of one request, in real time
+     * @return the client
+     */
+    public BridgeClient patientClient(Duration request) {
+        return rig.client(ClientRig.patientTimings(request));
+    }
+
+    /**
      * Returns a client with the given deadline and limiter.
      *
      * @param request the deadline of one request, in real time

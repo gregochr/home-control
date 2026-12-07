@@ -27,7 +27,9 @@ abstract class ExecutorTestBase {
 
     @AfterEach
     void stop() {
-        rig.close();
+        if (rig != null) {
+            rig.close();
+        }
     }
 
     protected Outcome run(ResourceId resource, HueSpec spec, Object target) throws Exception {

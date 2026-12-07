@@ -115,16 +115,6 @@ public final class FakeBridge implements AutoCloseable {
         }
     }
 
-    /** Forgets the requests recorded so far, for a test that warmed the client's connections first. */
-    public void forgetRequests() {
-        lock.lock();
-        try {
-            requests.clear();
-        } finally {
-            lock.unlock();
-        }
-    }
-
     /** The requests to one path, in arrival order. */
     public List<Recorded> requestsTo(String path) {
         return requests().stream().filter(request -> request.path().equals(path)).toList();

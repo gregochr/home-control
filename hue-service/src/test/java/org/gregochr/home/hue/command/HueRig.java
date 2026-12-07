@@ -35,7 +35,6 @@ final class HueRig implements AutoCloseable {
     static final String SCENE = "/clip/v2/resource/scene/";
     static final String OK = "{\"errors\":[],\"data\":[]}";
     static final String CLIENT = "test-client";
-    private static final int WARM_CONNECTIONS = 2;
 
     final BridgeKit kit;
     final SignallingScheduler scheduler;
@@ -49,7 +48,7 @@ final class HueRig implements AutoCloseable {
 
     private HueRig(BridgeKit kit, Duration request, boolean startQueues) {
         this.kit = kit;
-        this.client = kit.client(request);
+        this.client = kit.patientClient(request);
         this.scheduler = new SignallingScheduler(kit.clock());
         this.store = new StateStore(HueKinds.SERVICE, kit.clock(), scheduler, UUID.randomUUID());
         AtomicReference<CommandQueues> holder = new AtomicReference<>();
@@ -69,9 +68,7 @@ final class HueRig implements AutoCloseable {
 
     /** A rig whose workers run, with the given real-time deadline for one request to the bridge. */
     static HueRig running(Duration request) throws Exception {
-        HueRig rig = new HueRig(BridgeKit.start(), request, true);
-        Warmup.connections(rig.kit, rig.client, WARM_CONNECTIONS);
-        return rig;
+        return new HueRig(BridgeKit.start(), request, true);
     }
 
     /** A rig whose queues have no workers, so commands stay queued and can be planned and inspected. */
