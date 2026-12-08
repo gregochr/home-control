@@ -31,15 +31,17 @@ final class LinkReactions implements DeviceListener {
 
     private final PlayerHealth health;
     private final TopologyCache cache;
+    private final Anchors anchors;
     private final SubscriptionManager subscriptions;
     private final Executor executor;
     private final Consumer<LinkKey> reads;
     private final Consumer<PlayerId> probeNew;
 
-    LinkReactions(PlayerHealth health, TopologyCache cache, SubscriptionManager subscriptions, Executor executor,
-                  Consumer<LinkKey> reads, Consumer<PlayerId> probeNew) {
+    LinkReactions(PlayerHealth health, TopologyCache cache, Anchors anchors, SubscriptionManager subscriptions,
+                  Executor executor, Consumer<LinkKey> reads, Consumer<PlayerId> probeNew) {
         this.health = health;
         this.cache = cache;
+        this.anchors = anchors;
         this.subscriptions = subscriptions;
         this.executor = executor;
         this.reads = reads;
@@ -61,7 +63,7 @@ final class LinkReactions implements DeviceListener {
     public void statusChanged(PlayerId player) {
         resync();
         if (health.usable(player)) {
-            Optional<Player> anchor = cache.current().flatMap(topology -> Anchors.of(topology, health::usable));
+            Optional<Player> anchor = cache.current().flatMap(topology -> anchors.of(topology, health::usable));
             PER_PLAYER.forEach(service -> reads.accept(new LinkKey(player, service)));
             if (anchor.isPresent() && anchor.get().id().equals(player)) {
                 ANCHORED.forEach(service -> reads.accept(new LinkKey(player, service)));
@@ -94,7 +96,7 @@ final class LinkReactions implements DeviceListener {
         for (Player player : topology.players()) {
             add(wanted, online, player, PER_PLAYER, health.usable(player.id()));
         }
-        Anchors.of(topology, health::usable).ifPresent(anchor -> add(wanted, online, anchor, ANCHORED, true));
+        anchors.of(topology, health::usable).ifPresent(anchor -> add(wanted, online, anchor, ANCHORED, true));
         subscriptions.sync(wanted, online);
     }
 

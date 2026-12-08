@@ -180,7 +180,9 @@ class LaneTest {
         lane.hold(event(OTHER, 0));
         lane.hold(event("uuid:FAKE-SID-3", 0));
         lane.hold(event(OTHER, 1));
-        lane.adopt(OTHER);
+        assertThat(lane.adopt(OTHER)).isTrue();
+        assertThat(sink.applied).isEmpty();
+        lane.resume();
         assertThat(sink.applied).containsExactly(0L, 1L);
         assertThat(sink.gaps).isZero();
     }
@@ -191,13 +193,36 @@ class LaneTest {
         lane.resolve(SID);
         lane.hold(event(OTHER, 0));
         lane.releaseHeld();
-        lane.adopt(OTHER);
+        assertThat(lane.adopt(OTHER)).isFalse();
+        lane.resume();
         assertThat(sink.applied).isEmpty();
-        lane.hold(event(OTHER, 0));
+        lane.hold(event("uuid:FAKE-SID-3", 0));
         lane.close();
-        lane.hold(event(OTHER, 1));
-        lane.adopt(OTHER);
+        lane.hold(event("uuid:FAKE-SID-3", 1));
+        assertThat(lane.adopt("uuid:FAKE-SID-3")).isFalse();
+        lane.resume();
         assertThat(sink.applied).isEmpty();
+    }
+
+    @Test
+    void anEventHeldAfterItsSidWasAdoptedIsQueuedNotLeftHeld() {
+        Lane lane = direct(16, true);
+        lane.resolve(SID);
+        lane.adopt(OTHER);
+        lane.hold(event(OTHER, 0));
+        assertThat(sink.applied).containsExactly(0L);
+        assertThat(sink.gaps).isZero();
+    }
+
+    @Test
+    void resumingWithNothingQueuedStartsNothing() {
+        Queued executor = new Queued();
+        Lane lane = new Lane(16, executor, sink, false);
+        lane.resume();
+        assertThat(executor.tasks).isEmpty();
+        lane.offer(event(SID, 0));
+        lane.resume();
+        assertThat(executor.tasks).hasSize(1);
     }
 
     @Test

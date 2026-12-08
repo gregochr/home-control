@@ -16,6 +16,18 @@ class HouseholdSelectionTest {
     private static final String PIN_2 = HouseholdIds.hashed(FakeIds.HOUSEHOLD_2);
 
     @Test
+    void aHouseholdIsWantedWhenItIsTheChosenOneTheOneThePinNamesOrAnyWhenNothingIsSettled() {
+        assertThat(HouseholdSelection.wanted("", null, FakeIds.HOUSEHOLD_1)).isTrue();
+        assertThat(HouseholdSelection.wanted(null, null, FakeIds.HOUSEHOLD_2)).isTrue();
+        assertThat(HouseholdSelection.wanted(PIN_1, null, FakeIds.HOUSEHOLD_1)).isTrue();
+        assertThat(HouseholdSelection.wanted(PIN_1, null, FakeIds.HOUSEHOLD_2)).isFalse();
+        assertThat(HouseholdSelection.wanted("", FakeIds.HOUSEHOLD_1, FakeIds.HOUSEHOLD_1)).isTrue();
+        assertThat(HouseholdSelection.wanted("", FakeIds.HOUSEHOLD_1, FakeIds.HOUSEHOLD_2)).isFalse();
+        // What was chosen earlier outranks the pin.
+        assertThat(HouseholdSelection.wanted(PIN_2, FakeIds.HOUSEHOLD_1, FakeIds.HOUSEHOLD_2)).isFalse();
+    }
+
+    @Test
     void nothingFoundChoosesNothing() {
         HouseholdSelection.Selection selection = HouseholdSelection.select("", List.of(), null);
         assertThat(selection.choice()).isEqualTo(HouseholdChoice.NONE_FOUND);

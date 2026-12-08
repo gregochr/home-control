@@ -109,6 +109,11 @@ final class SubscriptionBook {
     synchronized Entry begin(LinkKey key, InetSocketAddress address, long bootSeq, String token, Lane lane,
                              Duration firstBackoff) {
         Entry entry = entries.computeIfAbsent(key, k -> new Entry(k, firstBackoff));
+        if (entry.address != null && !entry.address.equals(address)) {
+            // A lapsing SID belongs to the address that granted it; the speaker has moved, and an UNSUBSCRIBE sent
+            // there would reach whatever now has that address.
+            lapsing.removeIf(lapse -> lapse.key().equals(key));
+        }
         entry.cancelTimers();
         entry.address = address;
         entry.bootSeq = bootSeq;
@@ -162,6 +167,19 @@ final class SubscriptionBook {
         List<Lapsing> mine = lapsing.stream().filter(lapse -> lapse.key().equals(key)).toList();
         lapsing.removeAll(mine);
         return mine;
+    }
+
+    /**
+     * Takes every SID an entry may still hold at its address: its live one, and the lapsing ones, which leave the
+     * book.
+     */
+    synchronized List<Lapsing> takeSids(Entry entry) {
+        List<Lapsing> sids = new ArrayList<>(takeLapsing(entry.key));
+        String live = liveSid(entry);
+        if (live != null) {
+            sids.add(new Lapsing(entry.key, entry.address, live, expiry(entry)));
+        }
+        return sids;
     }
 
     synchronized Optional<TokenInfo> lookup(String token) {
@@ -240,13 +258,8 @@ final class SubscriptionBook {
             if (entry.lane != null) {
                 entry.lane.close();
             }
-            String sid = switch (entry.state) {
-                case SubState.Active active -> active.sid();
-                case SubState.Renewing renewing -> renewing.sid();
-                default -> null;
-            };
-            if (sid != null) {
-                targets.add(new Lapsing(entry.key, entry.address, sid, expiry(entry)));
+            if (liveSid(entry) != null) {
+                targets.add(new Lapsing(entry.key, entry.address, liveSid(entry), expiry(entry)));
             }
         }
         lapsing.stream().filter(lapse -> lapse.expiresAt().isAfter(now)).forEach(targets::add);
@@ -255,6 +268,14 @@ final class SubscriptionBook {
         lapsing.clear();
         silent.clear();
         return targets;
+    }
+
+    private static String liveSid(Entry entry) {
+        return switch (entry.state) {
+            case SubState.Active active -> active.sid();
+            case SubState.Renewing renewing -> renewing.sid();
+            default -> null;
+        };
     }
 
     static Instant expiry(Entry entry) {

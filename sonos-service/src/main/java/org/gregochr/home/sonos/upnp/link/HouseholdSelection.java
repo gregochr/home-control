@@ -66,6 +66,23 @@ public final class HouseholdSelection {
         return new Selection(HouseholdChoice.AMBIGUOUS, null, Set.of());
     }
 
+    /**
+     * Whether a household is one {@link #select} could choose, given what is already settled: the one chosen
+     * earlier, else the one the pin names, else any. A search that has found only households that are not wanted has
+     * not found the household yet, and goes on to the next way of looking.
+     *
+     * @param pin the configured hashed household id, or blank
+     * @param alreadyChosen the raw id chosen earlier, or null
+     * @param household the raw id of a confirmed household
+     * @return true if the household may be the one followed
+     */
+    public static boolean wanted(String pin, String alreadyChosen, String household) {
+        if (alreadyChosen != null) {
+            return alreadyChosen.equals(household);
+        }
+        return pin == null || pin.isBlank() || HouseholdIds.hashed(household).equals(pin);
+    }
+
     private static Set<String> without(Set<String> all, String chosen) {
         Set<String> rest = new TreeSet<>(all);
         rest.remove(chosen);

@@ -114,6 +114,24 @@ class SubscriptionSidTest {
     }
 
     @Test
+    void aNotifyOfTheNewSidThatArrivesRightAfterTheRenewalMadeItActiveIsAppliedNotCleared() {
+        direct();
+        h.speaker.once(FakeSpeaker.subscribe(PATH), granted(SID_1, 1800));
+        h.speaker.always(FakeSpeaker.subscribe(PATH), granted(SID_2, 1800));
+        h.ensure();
+        String token = h.token(0);
+        h.health.hardFailure(SubHarness.PLAYER);
+        // The renewal's own result tells health the player is reachable again: that is the first thing done once
+        // the new SID is active, so the NOTIFY arrives where it would arrive in the middle of the hand-over.
+        h.onHealthChange = () -> h.manager.deliver(token, event(SID_2, 0));
+        h.scheduler.advance(Duration.ofSeconds(1440));
+        assertThat(h.manager.lookup(token).orElseThrow().sid()).isEqualTo(SID_2);
+        assertThat(h.sink().applied).containsExactly(0L);
+        assertThat(h.sink().gaps.get()).isZero();
+        assertThat(h.manager.anySilent()).isFalse();
+    }
+
+    @Test
     void aNotifyOfTheNewSidAfterTheRenewalAnsweredIsAppliedAndOneOfTheOldSidIsDropped() {
         threaded();
         CountDownLatch gate = renewalHeld(granted(SID_2, 1800));
@@ -199,8 +217,8 @@ class SubscriptionSidTest {
         }
         TopologyCache cache = new TopologyCache(topology -> { });
         List<LinkKey> reads = new ArrayList<>();
-        LinkReactions reactions = new LinkReactions(h.health, cache, h.manager, Runnable::run, reads::add,
-            player -> { });
+        LinkReactions reactions = new LinkReactions(h.health, cache, new Anchors(), h.manager, Runnable::run,
+            reads::add, player -> { });
         Topology topology = Topologies.of(1, Map.of(1, h.address().getPort()), 1);
         cache.offer(topology);
         h.health.reachable(SubHarness.PLAYER);

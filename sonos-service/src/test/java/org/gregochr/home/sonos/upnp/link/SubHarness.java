@@ -51,7 +51,9 @@ final class SubHarness implements AutoCloseable {
     final ManualClock clock = new ManualClock();
     final ManualScheduler scheduler = new ManualScheduler(clock);
     final FakeSpeaker speaker = FakeSpeaker.start();
-    final PlayerHealth health = new PlayerHealth(player -> { });
+    /** Run each time player health tells its listener of a change: a test acts between a result and what follows. */
+    volatile Runnable onHealthChange = () -> { };
+    final PlayerHealth health = new PlayerHealth(player -> onHealthChange.run());
     final List<LinkKey> fullReads = new CopyOnWriteArrayList<>();
     final AtomicInteger silenceChanges = new AtomicInteger();
     final Map<LinkKey, Sink> sinks = new ConcurrentHashMap<>();

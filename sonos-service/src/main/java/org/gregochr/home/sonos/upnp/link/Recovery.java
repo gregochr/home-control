@@ -41,6 +41,7 @@ final class Recovery {
     private final LinkedTransport transport;
     private final TopologyCache cache;
     private final PlayerHealth health;
+    private final Anchors anchors;
     private final LastTold told;
     private final Consumer<LinkKey> request;
     private final Executor executor;
@@ -48,11 +49,12 @@ final class Recovery {
     private final Clock clock;
     private final LinkTimings timings;
 
-    Recovery(LinkedTransport transport, TopologyCache cache, PlayerHealth health, LastTold told,
+    Recovery(LinkedTransport transport, TopologyCache cache, PlayerHealth health, Anchors anchors, LastTold told,
              Consumer<LinkKey> request, Executor executor, Scheduler scheduler, Clock clock, LinkTimings timings) {
         this.transport = transport;
         this.cache = cache;
         this.health = health;
+        this.anchors = anchors;
         this.told = told;
         this.request = request;
         this.executor = executor;
@@ -142,13 +144,7 @@ final class Recovery {
         if (stopped || topology == null) {
             return;
         }
-        List<LinkKey> keys = new ArrayList<>();
-        Anchors.of(topology, health::usable)
-            .ifPresent(anchor -> keys.add(new LinkKey(anchor.id(), EventService.ZONE_GROUP_TOPOLOGY)));
-        topology.groups().stream().map(Group::coordinator).filter(Objects::nonNull)
-            .forEach(id -> keys.add(new LinkKey(id, EventService.AV_TRANSPORT)));
-        topology.players().stream().map(Player::id)
-            .forEach(id -> keys.add(new LinkKey(id, EventService.RENDERING_CONTROL)));
+        List<LinkKey> keys = sweepKeys(topology, false);
         for (int i = 0; i < keys.size(); i++) {
             LinkKey key = keys.get(i);
             Duration delay = timings.reconcilePeriod().multipliedBy(i).dividedBy(keys.size());
@@ -158,5 +154,35 @@ final class Recovery {
                 }
             }, delay);
         }
+    }
+
+    /**
+     * Requests, at once, a full read of everything a listener may have missed: the topology and the favourites
+     * (ContentDirectory) on the anchor, every coordinator's AVTransport and every visible player's RenderingControl.
+     * It is for a listener queue that overflowed, where waiting for the next spread sweep would leave the listeners
+     * stale for a whole reconciliation period. The reads go through the coalescer, so a repeat costs at most one
+     * more read per key.
+     */
+    void resync() {
+        Topology topology = cache.current().orElse(null);
+        if (stopped || topology == null) {
+            return;
+        }
+        sweepKeys(topology, true).forEach(this::requestUnlessStopped);
+    }
+
+    private List<LinkKey> sweepKeys(Topology topology, boolean withFavourites) {
+        List<LinkKey> keys = new ArrayList<>();
+        anchors.of(topology, health::usable).ifPresent(anchor -> {
+            keys.add(new LinkKey(anchor.id(), EventService.ZONE_GROUP_TOPOLOGY));
+            if (withFavourites) {
+                keys.add(new LinkKey(anchor.id(), EventService.CONTENT_DIRECTORY));
+            }
+        });
+        topology.groups().stream().map(Group::coordinator).filter(Objects::nonNull)
+            .forEach(id -> keys.add(new LinkKey(id, EventService.AV_TRANSPORT)));
+        topology.players().stream().map(Player::id)
+            .forEach(id -> keys.add(new LinkKey(id, EventService.RENDERING_CONTROL)));
+        return keys;
     }
 }

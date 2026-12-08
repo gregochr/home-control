@@ -18,6 +18,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -29,7 +31,9 @@ import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
  * Finds speakers and confirms their households over TCP (PLAN 5.2). SSDP first; if that finds nothing, each seed;
  * if that finds nothing, the last known addresses. A speaker counts only once a {@code GetHouseholdID} to its
  * address answers, and an SSDP reply only if the answer is the household it claimed: the header is a claim anyone
- * on the LAN can send, and a spoofed second household would leave every room unresolved.
+ * on the LAN can send, and a spoofed second household would leave every room unresolved. "Finds nothing" means no
+ * wanted household: another household that answers first does not stop the seeds and the last known speakers being
+ * tried.
  *
  * <p>Every distinct SSDP claim is confirmed, all at once, within one total budget of {@code confirmTimeout} (so a
  * flood of claims naming dead hosts costs one timeout, not one each), and only the first confirmed claim of each
@@ -88,16 +92,40 @@ final class HouseholdFinder {
         this.householdOf = householdOf;
     }
 
-    Result find(Collection<InetSocketAddress> lastKnown) {
-        List<SsdpReplies.Found> confirmed = confirm(ssdp.search().found());
-        if (!confirmed.isEmpty()) {
-            return new Result(Discovery.SSDP, confirmed);
+    /**
+     * Looks, stopping at the first way of looking that finds a wanted household. A household that SSDP confirms but
+     * that is not wanted (another household on the LAN answering first, or a pinned one not yet in the answers) does
+     * not end the search: the seeds and then the last known addresses are tried too, and everything confirmed on the
+     * way is returned, so the caller can still report the households it is ignoring.
+     *
+     * @param lastKnown the addresses of the last topology's players
+     * @param wanted says whether a confirmed household (a raw id) is one that may be followed
+     * @return what was found, and how
+     */
+    Result find(Collection<InetSocketAddress> lastKnown, Predicate<String> wanted) {
+        List<SsdpReplies.Found> ssdpFound = confirm(ssdp.search().found());
+        if (anyWanted(ssdpFound, wanted)) {
+            return new Result(Discovery.SSDP, ssdpFound);
         }
-        confirmed = probe(seeds);
-        if (confirmed.isEmpty()) {
-            confirmed = probe(lastKnown);
+        List<SsdpReplies.Found> probed = probe(seeds);
+        if (!anyWanted(probed, wanted)) {
+            probed = Stream.concat(probed.stream(), probe(lastKnown).stream()).toList();
         }
-        return new Result(confirmed.isEmpty() ? Discovery.NONE : Discovery.SEED, confirmed);
+        List<SsdpReplies.Found> found = new ArrayList<>(ssdpFound);
+        probed.stream().filter(seen -> !found.contains(seen)).forEach(found::add);
+        return new Result(methodOf(ssdpFound, probed, wanted), found);
+    }
+
+    private static Discovery methodOf(List<SsdpReplies.Found> ssdpFound, List<SsdpReplies.Found> probed,
+                                      Predicate<String> wanted) {
+        if (anyWanted(probed, wanted) || ssdpFound.isEmpty() && !probed.isEmpty()) {
+            return Discovery.SEED;
+        }
+        return ssdpFound.isEmpty() ? Discovery.NONE : Discovery.SSDP;
+    }
+
+    private static boolean anyWanted(List<SsdpReplies.Found> found, Predicate<String> wanted) {
+        return found.stream().anyMatch(claim -> wanted.test(claim.household()));
     }
 
     private List<SsdpReplies.Found> confirm(List<SsdpReplies.Found> claims) {

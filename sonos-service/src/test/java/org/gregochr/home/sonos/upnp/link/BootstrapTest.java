@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.upnp.link;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -70,10 +71,15 @@ class BootstrapTest {
     }
 
     private Bootstrap bootstrap(String pin, LinkTimings timings, Executor executor) {
+        return bootstrap(pin, timings, executor, List.of());
+    }
+
+    private Bootstrap bootstrap(String pin, LinkTimings timings, Executor executor,
+                                List<InetSocketAddress> seeds) {
         Set<Integer> ports = Set.of(rig.speaker(1).address().getPort(), second.address().getPort());
         HouseholdFinder finder = new HouseholdFinder(new SsdpSearch(channel, searchClock,
             address -> ports.contains(address.getPort()), timings.ssdpSends(), timings.ssdpInterval(),
-            timings.ssdpWindow()), rig.calls, List.of(), address -> ports.contains(address.getPort()), rig.clock,
+            timings.ssdpWindow()), rig.calls, seeds, address -> ports.contains(address.getPort()), rig.clock,
             timings.confirmTimeout());
         return new Bootstrap(finder, state, pin, rig.cache, rig.transport, scheduler, executor, rig.clock, timings,
             changes::incrementAndGet);
@@ -176,6 +182,39 @@ class BootstrapTest {
         }
         assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_2);
         assertThat(rig.cache.addressOf(FakeIds.player(2))).contains(second.address());
+    }
+
+    @Test
+    void aForeignHouseholdThatAnswersFirstDoesNotKeepThePinnedOnesSeedFromBeingTried() {
+        claim(second, FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_2, 100);
+        rig.speaker(1).answer(FakeSpeaker.get(DESCRIPTION), Fixtures.text("device-description.xml"));
+        Bootstrap bootstrap = bootstrap(HouseholdIds.hashed(FakeIds.HOUSEHOLD_1), TestTimings.normal(),
+            Runnable::run, List.of(rig.speaker(1).address()));
+        try (LogCapture log = new LogCapture()) {
+            bootstrap.kick();
+            assertThat(log.messages()).filteredOn(message -> message.startsWith("Another household was found"))
+                .hasSize(1);
+        }
+        assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
+        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.SEED);
+        assertThat(state.status(1, false, false).choice()).isEqualTo(HouseholdChoice.CHOSEN);
+        assertThat(rig.cache.addressOf(FakeIds.player(1))).contains(rig.speaker(1).address());
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void onceAHouseholdIsChosenAForeignOneAnsweringFirstStillLetsTheSeedBeFound() {
+        claim(rig.speaker(1), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
+        rig.speaker(1).answer(FakeSpeaker.get(DESCRIPTION), Fixtures.text("device-description.xml"));
+        Bootstrap bootstrap = bootstrap("", TestTimings.normal(), Runnable::run, List.of(rig.speaker(1).address()));
+        bootstrap.kick();
+        assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
+        // Now only the other household answers SSDP; the chosen one's seed is still asked.
+        claim(second, FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_2, 100);
+        bootstrap.kick();
+        assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
+        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.SEED);
+        assertThat(scheduler.pendingTasks()).isZero();
     }
 
     @Test

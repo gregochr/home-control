@@ -17,8 +17,9 @@ import org.slf4j.LoggerFactory;
  * {@link SerialExecutor} on the link's threads, so the thread that made the change (a command holding a lock, the
  * NOTIFY listener) never runs a listener's work, and listeners hear changes in the order they happened. A listener
  * that throws is logged by class, and the others still run. The queue holds at most {@value #QUEUE_CAPACITY} calls;
- * when it is full a call is dropped and the resynchronisation action (a reconciliation, which re-reads every service
- * through the ordinary path) runs, once at a time, so the listeners that missed a change hear of the state again.
+ * when it is full a call is dropped and the resynchronisation action (an immediate full read of every service,
+ * favourites included, through the ordinary path) runs, once at a time, so the listeners that missed a change hear
+ * of the state again.
  */
 final class ListenerHub implements DeviceListener {
 

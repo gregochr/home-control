@@ -33,7 +33,8 @@ class LinkReactionsTest {
         for (EventService service : EventService.values()) {
             h.speaker.always(FakeSpeaker.subscribe(GenaClient.path(service)), granted("uuid:FAKE-SID-1", 1800));
         }
-        reactions = new LinkReactions(h.health, cache, h.manager, Runnable::run, reads::add, probed::add);
+        reactions = new LinkReactions(h.health, cache, new Anchors(), h.manager, Runnable::run, reads::add,
+            probed::add);
         topology = Topologies.of(1, Map.of(1, h.address().getPort(), 2, h.address().getPort()), 1, 2);
     }
 
@@ -85,11 +86,73 @@ class LinkReactionsTest {
         publish();
         h.health.reachable(SubHarness.PLAYER);
         h.health.reachable(FakeIds.player(2));
-        PlayerId anchor = Anchors.of(topology, id -> true).orElseThrow().id();
+        PlayerId anchor = new Anchors().of(topology, id -> true).orElseThrow().id();
         PlayerId other = anchor.equals(SubHarness.PLAYER) ? FakeIds.player(2) : SubHarness.PLAYER;
         reactions.statusChanged(other);
         assertThat(reads).containsExactlyInAnyOrder(new LinkKey(other, EventService.AV_TRANSPORT),
             new LinkKey(other, EventService.RENDERING_CONTROL));
+    }
+
+    private static PlayerId lowerHashed() {
+        return FakeIds.player(1).hashed().compareTo(FakeIds.player(2).hashed()) < 0 ? FakeIds.player(1)
+            : FakeIds.player(2);
+    }
+
+    private static PlayerId higherHashed() {
+        return lowerHashed().equals(FakeIds.player(1)) ? FakeIds.player(2) : FakeIds.player(1);
+    }
+
+    private long subscribesTo(EventService service) {
+        return h.seen("SUBSCRIBE").stream().filter(request -> request.path().equals(GenaClient.path(service))).count();
+    }
+
+    @Test
+    void theAnchorStaysPutWhenAPlayerWithALowerIdComesOnlineLater() {
+        publish();
+        PlayerId high = higherHashed();
+        PlayerId low = lowerHashed();
+        h.health.reachable(high);
+        reactions.statusChanged(high);
+        assertThat(subscribesTo(EventService.ZONE_GROUP_TOPOLOGY)).isEqualTo(1);
+        reads.clear();
+        h.health.reachable(low);
+        reactions.statusChanged(low);
+        reactions.topologyChanged(topology);
+        assertThat(subscribesTo(EventService.ZONE_GROUP_TOPOLOGY)).isEqualTo(1);
+        assertThat(subscribesTo(EventService.CONTENT_DIRECTORY)).isEqualTo(1);
+        assertThat(h.seen("UNSUBSCRIBE")).isEmpty();
+        assertThat(reads).containsExactlyInAnyOrder(new LinkKey(low, EventService.AV_TRANSPORT),
+            new LinkKey(low, EventService.RENDERING_CONTROL));
+    }
+
+    @Test
+    void whenTheAnchorGoesOfflineTheOldAnchorsTwoSubscriptionsAreUnsubscribedExactlyOnce() {
+        h.speaker.always(FakeSpeaker.unsubscribe(GenaClient.path(EventService.ZONE_GROUP_TOPOLOGY)),
+            new FakeSpeaker.Answer(200, "", Map.of()));
+        h.speaker.always(FakeSpeaker.unsubscribe(GenaClient.path(EventService.CONTENT_DIRECTORY)),
+            new FakeSpeaker.Answer(200, "", Map.of()));
+        publish();
+        PlayerId anchor = lowerHashed();
+        PlayerId other = higherHashed();
+        h.health.reachable(anchor);
+        h.health.reachable(other);
+        reactions.statusChanged(anchor);
+        reactions.statusChanged(other);
+        assertThat(subscribesTo(EventService.ZONE_GROUP_TOPOLOGY)).isEqualTo(1);
+        h.health.hardFailure(anchor);
+        reactions.statusChanged(anchor);
+        reactions.statusChanged(anchor);
+        reactions.topologyChanged(topology);
+        assertThat(h.seen("UNSUBSCRIBE")).extracting(FakeSpeaker.Recorded::path).containsExactlyInAnyOrder(
+            GenaClient.path(EventService.ZONE_GROUP_TOPOLOGY), GenaClient.path(EventService.CONTENT_DIRECTORY));
+        // The player that took over is now the anchor.
+        assertThat(subscribesTo(EventService.ZONE_GROUP_TOPOLOGY)).isEqualTo(2);
+        assertThat(subscribesTo(EventService.CONTENT_DIRECTORY)).isEqualTo(2);
+        // And it stays the anchor when the old one is back.
+        h.health.reachable(anchor);
+        reactions.statusChanged(anchor);
+        assertThat(subscribesTo(EventService.ZONE_GROUP_TOPOLOGY)).isEqualTo(2);
+        assertThat(h.seen("UNSUBSCRIBE")).hasSize(2);
     }
 
     @Test

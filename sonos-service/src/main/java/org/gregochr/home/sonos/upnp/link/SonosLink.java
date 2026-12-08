@@ -49,7 +49,7 @@ public final class SonosLink implements AutoCloseable {
         this.core = new LinkCore(settings, clock, executor, policy, this::householdStatus, this::deviceStatus);
         this.eventing = new Eventing(settings, clock, scheduler, executor, addresses, core.health, core.cache,
             core.hub, core.reads::request, core.applied, core.told);
-        core.hub.add(new LinkReactions(core.health, core.cache, eventing.subscriptions(), executor,
+        core.hub.add(new LinkReactions(core.health, core.cache, core.anchors, eventing.subscriptions(), executor,
             core.reads::request, this::probeNew));
         this.liveness = new LinkLiveness(clock, timings.livenessWindow());
         HouseholdFinder finder = new HouseholdFinder(new SsdpSearch(channel, clock, policy, timings.ssdpSends(),
@@ -57,9 +57,9 @@ public final class SonosLink implements AutoCloseable {
             timings.confirmTimeout());
         this.bootstrap = new Bootstrap(finder, household, settings.householdPin(), core.cache, core.transport,
             scheduler, executor, clock, timings, core.hub::householdChanged);
-        this.recovery = new Recovery(core.transport, core.cache, core.health, core.told, core.reads::request,
-            executor, scheduler, clock, timings);
-        core.hub.onOverflow(recovery::reconcile);
+        this.recovery = new Recovery(core.transport, core.cache, core.health, core.anchors, core.told,
+            core.reads::request, executor, scheduler, clock, timings);
+        core.hub.onOverflow(recovery::resync);
     }
 
     /**
@@ -86,6 +86,11 @@ public final class SonosLink implements AutoCloseable {
      */
     public LinkedTransport transport() {
         return core.transport;
+    }
+
+    /** Tells the listeners the household changed (package-private so a test can overflow the hub's queue). */
+    void householdChanged() {
+        core.hub.householdChanged();
     }
 
     /** Chooses the local address, starts the listener (if eventing can work), schedules the probe, and looks. */
