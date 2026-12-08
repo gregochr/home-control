@@ -61,7 +61,8 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
   a named scene, all-off (`POST /v1/bridge/home/all-off`), and snapshot a room's lights then fade back to that
   snapshot over a long transition (for CineLight's closing credits later; the snapshot lives in memory).
 - `GET /v1/state`, `GET /v1/events`, `GET /v1/commands/{id}` and `/actuator/health` on both services;
-  `/actuator/health` on the adapter.
+  `/actuator/health` and a loopback-only `GET /v1/variables` (variable names and push status, never values) on the
+  adapter.
 - Config via a mounted YAML file (key overrides pinned by device id, allowed Host names, Companion URL, Hue bridge
   IP and ID), plus a compose secrets file for the Hue app key. Rooms, zones, scenes and favourites are discovered.
 - Structured (JSON) logging, and graceful handling when a speaker or the bridge is offline.

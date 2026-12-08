@@ -54,7 +54,7 @@ platform-core/                  Spring-free: identity, problems, command queue a
 platform-spring-boot-starter/   @AutoConfiguration: problem JSON, /v1 state, events and commands endpoints, client-id filter, health
 sonos-service/                  device/ (the SonosTransport seam) upnp/ upnp.link/ (Spring-free UPnP client) room/ command/ api/ config/ (STEP-4)
 hue-service/                    api/ config/ core/ + client/ (Spring-free CLIP v2 client)
-deck-adapter/                   events/ companion/ config/
+deck-adapter/                   events/ deck/ companion/ api/ config/ (STEP-5)
 pacts/                          committed Pact files (written by consumers, verified by providers)
 companion/                      exported Companion config and the generated variable list
 docs/                           PLAN.md, SETUP.md, API.md, DEVELOPMENT.md
@@ -127,8 +127,9 @@ not new conventions.
   action. Units and types: `volume` is an integer 0 to 100; `brightness` is a decimal percentage with two decimal
   places; `mirek` is an integer; `transitionMs` is an integer in milliseconds. A `POST` that takes an optional body
   also accepts **no body and no `Content-Type`**, which is what Companion's Generic HTTP module sends (step 5
-  checks it). An empty body (`Content-Length: 0`) counts as no body whatever its `Content-Type`, so it is never
-  415: optional, it is absent; required, it is 400 `invalid-request`. 429 and 503 carry `Retry-After` in seconds. Request bodies are limited to 16 KB (413
+  checks it). An empty body (`Content-Length: 0`) counts as no body whatever its `Content-Type`, so it never gets
+  415 (STEP-5, 5.1): an optional body is absent, and a required one is 400 `invalid-request`. 429 and 503 carry
+  `Retry-After` in seconds. Request bodies are limited to 16 KB (413
   `payload-too-large`), Jackson's stream constraints are set, `members` has at most 32 entries and `limit` on a
   listing is capped at 200.
 - **Tolerant reader, additive change.** Inside `/v1` a change may add fields, event types, statuses, resource kinds
@@ -382,10 +383,12 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
   Docker publishes no ports, so ufw rules apply.
   - 8781 and 8782 from the LAN subnet and `tailscale0`;
   - 3400/tcp from the speaker subnet only;
-  - 8783 (deck-adapter, health only) is bound to `127.0.0.1` with `server.address`;
+  - 8783 (deck-adapter: `/actuator/health` and `GET /v1/variables`, names and push status, never values) is bound
+    to `127.0.0.1` with `server.address`;
   - SSDP: the M-SEARCH socket binds a fixed source port (`sonos.ssdp-port`, default 1905) and only UDP from the LAN
     to that port is allowed (conntrack doesn't match unicast replies to a multicast query);
-  - Companion's 8000 is **bound to `127.0.0.1`**, so deck-adapter reaches it on `localhost` and the owner reaches its
+  - Companion's 8000 is **bound to `127.0.0.1`**, so deck-adapter reaches it on `127.0.0.1` (never `localhost`,
+    which could resolve to `::1`) and the owner reaches its
     web UI through an SSH tunnel or `tailscale serve` (owner change on the box, below);
   - Tailscale ACLs limit who on the tailnet can reach 8781 and 8782.
 - **Companion** has no auth by default and can press any button. Its admin password is set, but it guards only the
@@ -429,8 +432,9 @@ Short statements for clients, kept with the API rather than argued again here:
 
 One `config.yaml` (kebab-case, Spring's canonical form), mounted read-only into every container. Each service
 binds and validates `home` and its own section, and validates every map key through `ResourceKey`. deck-adapter
-can't check `deck.variables` against the other sections; an unknown key there simply never receives events, and
-`--print-variables` shows it.
+can't check `deck.variables` against the other sections; an unknown key there simply never receives events, the
+adapter logs it once per epoch, and `GET /v1/variables` on the adapter lists every variable name the section
+produces (STEP-5).
 
 > **Superseded in part by the answer to Q3 (§11):** the services discover every room, zone, scene and favourite
 > from the devices. The `rooms`, `zones`, `scenes` and `favourites` maps below become optional overrides that pin
@@ -479,11 +483,13 @@ hue:
 
 deck:
   server-port: 8783            # bound to 127.0.0.1
-  companion-url: http://localhost:8000
-  sonos-url: http://localhost:8781
-  hue-url: http://localhost:8782
-  resync-seconds: 60
-  variables:                   # which resources this deck shows (a Mini has 6 keys)
+  client-id: deck              # sent as X-Client-Id; picks the deck's own failures for deck_last_error
+  companion-url: http://127.0.0.1:8000   # must be loopback (STEP-5)
+  sonos-url: http://127.0.0.1:8781
+  hue-url: http://127.0.0.1:8782
+  resync-period: 60s           # every variable re-pushed from the cache
+  sync-period: 15s             # *_sync_ts and deck_sync_ts pushed (5 s to 30 s)
+  variables:                   # which resources this deck shows (a Mini has 6 keys); pin these keys in the services
     sonos-rooms: [lounge]
     hue-rooms: [lounge]
     hue-zones: []
@@ -920,49 +926,73 @@ fixed stop scene.
 
 ## 7. deck-adapter (port 8783, localhost only)
 
-- Follows `/v1/events` on both services with `X-Client-Id: deck`, resumes with `Last-Event-ID`, and reconnects
-  with backoff.
-- Pushes only changed variables. Every `resync-seconds` it pushes everything again **from its cache**; after a
-  reconnect, the snapshot (or the replay) refreshes the cache first.
-- On a failed command outcome **for the deck's own commands** (`clientId` is `deck`, 3.2) it pushes `deck_last_error`
-  (room and command, short), cleared after 10 s: the one failure signal a deck user sees. Another client's failures
-  never show on the deck.
-- Every Companion push has an overall deadline covering its body (3.3).
-- A 404 from Companion is logged once per variable ("create it in Companion"). Companion down is logged once until
-  it returns.
+Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
+
+- **A client, not a device service.** It follows both services' event streams and pushes what the deck shows into
+  Companion custom variables. Button presses never pass through it (below), and nothing polls. It serves only
+  `/actuator/health` and `GET /v1/variables` (every variable name the configuration produces, with its push status,
+  never a value; it replaces a `--print-variables` flag), both on `127.0.0.1`. It reads the services' wire format
+  with its own tolerant reader, never `platform-core`'s `state`, `codec` or `command` types, and reads no REST
+  endpoint of either service.
+- **Streams.** One connection per service at a time, with its own `X-Client-Id: deck_adapter` (the buttons send
+  `deck`) and HTTP/1.1. It resumes with
+  `Last-Event-ID`; a snapshot (including the one an epoch change brings) replaces that service's mirror; a
+  non-snapshot event of another epoch, or a first event that isn't the snapshot it asked for, is a protocol error and
+  forces a fresh snapshot, as does a malformed or oversized (over 1 MiB) event. Gaps in `seq` are normal (3.4). After
+  45 s with no event or heartbeat it reconnects. Reconnects back off from 1 s to 30 s with jitter, honouring
+  `Retry-After` on a 503 (`subscriber-limit` included); a protocol error never resets the backoff. A resumed stream
+  counts as caught up at its first heartbeat, which the service queues behind the replay.
+- **Pushes.** Only changed values are pushed, coalesced per variable (the latest value wins), one request at a time,
+  at most 20 a second, each with an overall 2 s deadline covering its body (3.3). Every `resync-period` it pushes
+  everything again **from its cache**; after a reconnect, the snapshot (or the replay) refreshes the cache first.
+- **The deck shows intent.** A field that belongs to a command family shows the family's `desired` value when present,
+  else `reported` (3.4), so a press changes its key at once and a failure flips it back.
+- On a failed or `dropped_stale` command outcome **for the deck's own commands** (`clientId` is `deck`, 3.2) that
+  finished within the last 10 s, it pushes `deck_last_error` (`<key> <command>: <reason>`, at most 40 characters),
+  cleared after 10 s: the one failure signal a deck user sees. Another client's failures never show on the deck, and
+  neither does a press the service refused at enqueue (it never reaches the stream).
+- A 404 from Companion is logged once per variable ("create it in Companion") and retried at the next resync; any
+  other 4xx parks that one variable until the resync, so it can't stall the rest. Only a 5xx, a refused connection or
+  a timeout means Companion is down: logged once until it returns; then everything is re-pushed, since Companion may
+  have restarted.
 - **Freshness is tracked per service, not per push.** Resending the cache proves only that the adapter is alive, not
-  that its view is current, so the adapter keeps two kinds of timestamp (Unix seconds):
+  that its view is current, so the adapter keeps two kinds of timestamp (Unix seconds), pushed every `sync-period`
+  (15 s), and a service's also the moment its stream becomes fresh, so an outage of up to about 60 s never greys its
+  keys:
   - `sonos_sync_ts` and `hue_sync_ts` advance only while that service's stream is **fresh**: connected, its
     snapshot or replay fully applied since the last (re)connect, and an event or heartbeat received within the last
     30 s (the services send a heartbeat every 15 s, 3.4). While a stream is disconnected or still catching up, its
     timestamp stops advancing, even though the cache resync keeps running.
-  - `deck_sync_ts` is the adapter's own heartbeat, pushed on every resync whatever the streams' state.
+  - `deck_sync_ts` is the adapter's own heartbeat, pushed every tick whatever the streams' state.
 - A service's buttons use an expression feedback that greys out when that service's `*_sync_ts` is over 90 s old
   (`$(internal:time_unix) - $(custom:hue_sync_ts) > 90` with the internal "Variable: Check boolean expression"
-  feedback, shown working in spike D3). If `deck_sync_ts` is stale too, the adapter
-  itself is down. On graceful shutdown, the adapter pushes `*_online=0`.
-- `--print-variables` prints the exact variable list for the configured `deck.variables`. The list is committed to
-  `companion/` with the exported config.
-- Variables (keys from config):
+  feedback, shown working in spike D3). If `deck_sync_ts` is stale too, the adapter itself is down. While a service is
+  unreachable its keys keep their last values (greyed after 90 s) and `<service>_link` reads `offline` at once. On
+  graceful shutdown, the adapter pushes only `*_link=offline`: `*_online` describes the bridge and the household,
+  which are still online, and the buttons still work.
+- Variables (keys from config; every name is `[a-z0-9_]`, at most 49 characters):
 
 | Variable | Value |
 |---|---|
-| `sonos_<room>_playing`, `_online` | `1` / `0` |
-| `sonos_<room>_grouped` | `1` when the room is in a group with more than one room |
-| `sonos_<room>_track` | `Artist – Title`, cut to 40 characters (already sanitised by the service) |
-| `sonos_<room>_volume` | `0`–`100` |
+| `sonos_room_<room>_playing`, `_online` | `1` / `0`; playing counts `PLAYING` and `TRANSITIONING` |
+| `sonos_room_<room>_grouped` | `1` when the room's (effective) group has more than one room |
+| `sonos_room_<room>_track` | `Artist – Title`, the title alone or the stream title, cut to 40 characters (already sanitised by the service) |
+| `sonos_room_<room>_volume` | `0`–`100`, or empty (offline or fixed volume) |
 | `hue_room_<room>_on`, `hue_zone_<zone>_on` | `1` / `0` |
-| `hue_scene_<scene>_active` | `1` / `0`: the adapter maps each scene to its group from `GET /v1/catalogue` (re-read on `catalogue-changed`) and compares that group's `activeScene` (scenes have no state of their own; a key can't be split into group and scene, because keys contain `_`) |
-| `hue_online` | `1` / `0`, from `bridge/home` |
+| `hue_room_<room>_brightness`, `hue_zone_<zone>_brightness` | `0`–`100`, or empty when unknown |
+| `hue_scene_<scene>_active` | `1` / `0`: `1` when some room or zone that is on has this scene as its `activeScene`. Scene keys are unique per bridge and a scene has one group, so no catalogue read is needed |
+| `hue_online`, `sonos_online` | `1` / `0`, from `bridge/home` and `household/home` |
+| `hue_link`, `sonos_link` | `ok`, `syncing`, `stale` or `offline`: the adapter's own stream to that service |
 | `sonos_sync_ts`, `hue_sync_ts` | Unix seconds, advanced only while that service's stream is fresh |
 | `deck_sync_ts`, `deck_last_error` | Unix seconds (adapter heartbeat); short text or empty |
 
 - Companion layout for the Mini: a home page (Sonos play/pause, Hue room toggle, movie scene, all-off, page keys)
   and one page per service. Designed in step 6 with the owner.
-- Companion buttons call the services directly, so they keep working while the adapter is down; only feedback goes
-  stale, and `deck_sync_ts` shows that.
-- deck-adapter health reports each stream's freshness (connected, caught up, last event age) alongside Companion
-  status (3.6).
+- Companion buttons call the services directly (Generic HTTP: bodyless `POST`, header `X-Client-Id: deck`, which
+  must be a valid key, since the services label anything else `invalid`), so they
+  keep working while the adapter is down; only feedback goes stale, and `deck_sync_ts` shows that.
+- deck-adapter health reports each stream's freshness (link state, last activity age) alongside Companion
+  status (3.6), informational only.
 
 ## 8. Testing
 
@@ -978,7 +1008,9 @@ fixed stop scene.
   XXE payload that must be rejected. **Fixtures, pacts and examples use placeholder names** (`lounge`, `bed1`,
   `guest_room`), never real room, scene or favourite names (the repo is public).
 - **Fake devices, no WireMock:** WireMock 4 is still a beta and its Jetty clashes with Boot's. Instead:
-  - Spring's `MockRestServiceServer` for `RestClient` calls (Companion);
+  - Spring's `MockRestServiceServer` for `RestClient` calls (Companion; the adapter's `RestClient` runs on a
+    request factory backed by `DeadlineExchange`, so a push still has one overall deadline, tested against a stalling
+    JDK `HttpServer`, STEP-5);
   - okhttp `mockwebserver3` (with `okhttp-tls` for a test CA generated at test time, never a committed key) for the
     Hue bridge, including a held-open event stream that pushes on demand;
   - the JDK `HttpServer` as a fake speaker accepting SOAP, SUBSCRIBE, UNSUBSCRIBE and sending NOTIFY.
@@ -991,7 +1023,14 @@ fixed stop scene.
   - **Pact** (owner's choice) checks what each consumer actually relies on. Consumer tests in deck-adapter write to
     the committed `pacts/` folder (`pact.rootDir=${maven.multiModuleProjectDirectory}/pacts`); providers read it
     with `@PactFolder`, and a missing pact fails. CI fails if
-    `pacts/` changed during the build (a stale pact). The provider artifact is `au.com.dius.pact.provider:spring7`.
+    `pacts/` changed during the build (a stale pact). deck-adapter sits before the services in `<modules>`, so one
+    clean build writes the pacts, then verifies them. One consumer test class writes each pact file, and every
+    matcher has a fixed example, so the files are the same bytes on every run; CI deletes `pacts/*.json` before the
+    build, so an orphaned file shows up too. A Pact version bump (Dependabot) changes the files' metadata, so someone
+    regenerates and commits them. The only consumer is `deck-adapter` (event messages); there is no pact for
+    Companion's buttons, which the services' bodyless-request tests and the step 5 hardware checks cover instead
+    (STEP-5, 5c).
+    The provider artifact is `au.com.dius.pact.provider:spring7`.
     REST interactions verify through `MockMvcTestTarget`, event payloads (V4 message interactions) through
     `MessageTestTarget`, chosen per interaction. Pact checks payloads, not stream behaviour, so ordering, snapshot,
     resume and slow-consumer handling have their own tests. A Pact Broker comes when consumers in other repos do.
@@ -1034,7 +1073,8 @@ fixed stop scene.
 - **Compose hardening:** per service `mem_limit: 384m`, `pids_limit: 256`, `cpus: 1`, `read_only: true` with a
   tmpfs `/tmp`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, and `stop_grace_period: 20s`. The
   JVM's `MaxRAMPercentage` then applies to the container limit, not to host RAM shared with goldenhour and Postgres.
-  `depends_on` for deck-adapter uses `condition: service_healthy`. Image references are digests, never tags, from
+  deck-adapter has no `depends_on`: it copes with either service down, and `service_healthy` would only let one
+  failed service keep the other's feedback off the deck (STEP-5, 5d). Image references are digests, never tags, from
   the compose override `compose.images.yaml` that `deploy.sh` writes next to `compose.yaml`
   (`docker compose -f compose.yaml -f compose.images.yaml up -d`). `compose.yaml` itself names a fallback tag that
   does not exist (`…:set-by-deploy-sh`), so `docker compose config` stays valid without the override and a start
@@ -1179,8 +1219,17 @@ fixed stop scene.
      picked separately. The full list, numbered, is in STEP-4 4e.
 5. deck-adapter, with the first pacts, provider verification and the `pacts/` stale check (moved from step 2: until
    a consumer writes a pact there is nothing to verify, and "a missing pact fails" would break step 3).
-   **Hardware check:** Companion's Generic HTTP module sends a bodyless `POST` with no `Content-Type` and no
-   `Origin`, and its `Host` passes the Host check (3.5).
+   Planned in `docs/STEP-5.md` as 5.0 (hue's SSE parser, body subscriber and jittered backoff move into
+   `platform-core`), 5.1 (an empty body is no body, so no bodyless `POST` gets 415), 5a (the module, the SSE client
+   and the per-service mirror), 5b (the variables and the Companion push), 5c (a Pact compatibility spike, then
+   pacts, provider verification and the services' bodyless-request tests) and 5d (operations, the rollback fix for an
+   added module, the first deploy and the hardware checks, after 4e).
+   **Hardware checks (5d, with the owner):** what Companion's Generic HTTP module sends for a bodyless `POST`
+   (expected: no `Content-Type`, no `Origin`, and the configured `X-Client-Id`), and that its `Host` passes the Host
+   check (3.5); every button endpoint answers 202; the longest variable name works in Companion; end-to-end latency;
+   Companion restarted and stopped; a service restarted; the adapter stopped (keys grey within about 95 s); a burst of
+   presses; a failed adapter deploy and its rollback; a variable created late. The full list, numbered, is in STEP-5
+   5d.
 6. `companion/` layout and variables for the Mini, `docs/API.md` (including the statements of 3.7). The public repo
    gets only a **placeholder Companion export template**; the real export stays in the private backup (9).
 7. Alerting timer and heartbeat, backups; real-device smoke tests on `dockermacmini` (needs you). Built after 8 and

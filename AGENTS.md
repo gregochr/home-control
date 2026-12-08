@@ -182,3 +182,34 @@ Focus on:
   (`sun.net.httpserver.maxReqTime`, `maxRspTime`, `jdk.httpserver.maxConnections`), set in the listener's factory
   before the first `HttpServer` exists, each only if unset; there is no handler-armed timeout. It stops as a
   `SmartLifecycle` phase, not a JVM shutdown hook.
+- deck-adapter (STEP-5) is a client, not a device service: it serves only `/actuator/health` and `GET /v1/variables`
+  (names and push status, never values, `Cache-Control: no-store`), both on `127.0.0.1`, has no `--print-variables`
+  flag (ArchUnit bans standard streams) and sends no command. Its event streams send their own fixed
+  `X-Client-Id: deck_adapter`; the buttons send `deck` (`deck.client-id`, a `ResourceKey`). It reads the services'
+  events with its own tolerant reader and never uses `platform-core`'s `state`, `codec` or `command` types, so the
+  pacts test something real.
+- The deck shows intent: a field that belongs to a command family shows `desired` before `reported`, so a key
+  changes on the press and flips back if the command fails.
+- deck-adapter doesn't detect gaps in `seq`: each subscriber's queue keeps only the latest `state` event per
+  resource, so gaps are normal. A resumed stream is caught up at its first heartbeat (queued behind the replay). A
+  protocol error never resets the reconnect backoff, and a join timeout never opens a second connection.
+- deck-adapter reads no catalogue: a scene is active when some lit group's `activeScene` equals its key (scene keys
+  are unique per bridge). A mistyped scene key is not detected; that is accepted.
+- Companion pushes: only changed values, coalesced per variable, one request at a time, at most 20 a second, a full
+  re-push every resync period and after Companion comes back. A 404 is logged once per variable and retried only at the
+  resync; any other 4xx parks that one variable until the resync; only a 5xx, a refused connection or a timeout means
+  Companion is down. A graceful shutdown pushes only `*_link=offline`, never `*_online=0` (the devices are still
+  online). Each `*_sync_ts` is also pushed the moment its stream becomes fresh. `deck_last_error` shows only the deck's
+  own `failed` and `dropped_stale` outcomes finished in the last 10 s, so a replay never shows an old error.
+- The Companion push uses a `RestClient` on a request factory backed by `DeadlineExchange`: the factory gives one
+  overall deadline per push, and the `RestClient` lets `MockRestServiceServer` check the request. Both of the
+  adapter's JDK HTTP clients are pinned to HTTP/1.1 (no `Upgrade: h2c` on plain http).
+- No Pact consumer stands in for Companion's buttons: the only consumer is `deck-adapter` (event messages, one test
+  class per pact file). The buttons are covered by the services' bodyless-request tests and hardware checks.
+  deck-adapter sits before the services in `<modules>`, and CI deletes `pacts/*.json` before the build so an orphaned
+  file fails the stale check. A Pact version bump changes the pact files' metadata, so a Dependabot Pact PR fails the
+  stale check until someone commits the regenerated files; that is intended.
+- A release is one unit: `deploy.sh` waits on every module, so a deck-adapter that fails its startup checks rolls hue
+  and sonos back too. Kept on purpose (a release is one known-good set that `release.json` can describe). A rollback
+  removes the modules the previous release didn't have, and waits only on those it restored. deck-adapter has no
+  `depends_on` in compose.
