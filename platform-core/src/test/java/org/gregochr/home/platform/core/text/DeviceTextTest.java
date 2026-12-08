@@ -115,7 +115,7 @@ class DeviceTextTest {
 
     @Test
     void theSinglePassEqualsTheQuadraticReferenceOnRandomInput() {
-        String[] pieces = {"$", "(", "$(", ")", "a", "b", " ", "\u0000", "\n", "‮", "⁦", "‎",
+        String[] pieces = {"$", "(", "$(", ")", "a", "b", " ", "\u0000", "\n", "\u202e", "\u2066", "\u200e",
             "🎵", "é", "$$", "(("};
         Random random = new Random(20261208L);
         for (int round = 0; round < 20_000; round++) {

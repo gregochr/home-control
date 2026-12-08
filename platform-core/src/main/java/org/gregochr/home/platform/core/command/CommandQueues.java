@@ -302,7 +302,7 @@ public final class CommandQueues {
             long abortEnd = System.nanoTime() + ABORT_BUDGET.toNanos();
             eachQueue(all, queue -> queue.abort(Math.max(0, abortEnd - System.nanoTime())), "abort");
             eachQueue(all, ResourceQueue::interruptWorker, "interrupt the worker of");
-            interrupted |= join(all, nanoTime.getAsLong() + JOIN_BUDGET.toNanos());
+            join(all, nanoTime.getAsLong() + JOIN_BUDGET.toNanos());
         } catch (RuntimeException e) {
             LOG.error("Queue shutdown failed", e);
         } finally {
@@ -349,20 +349,26 @@ public final class CommandQueues {
         }
     }
 
-    /** Joins the workers within the deadline, through any interrupt, and says whether there was one. */
-    private boolean join(List<ResourceQueue> all, long deadline) {
+    /** Joins the workers within the deadline, through any interrupt, and restores the interrupt flag at the end. */
+    private void join(List<ResourceQueue> all, long deadline) {
         boolean interrupted = false;
-        for (ResourceQueue queue : all) {
-            Thread worker = queue.workerThread();
-            long remaining = deadline - nanoTime.getAsLong();
-            while (worker != null && remaining > 0) {
-                try {
-                    worker.join(Duration.ofNanos(remaining));
-                    break;
-                } catch (InterruptedException e) {
-                    interrupted = true;
-                    remaining = deadline - nanoTime.getAsLong();
+        try {
+            for (ResourceQueue queue : all) {
+                Thread worker = queue.workerThread();
+                long remaining = deadline - nanoTime.getAsLong();
+                while (worker != null && remaining > 0) {
+                    try {
+                        worker.join(Duration.ofNanos(remaining));
+                        break;
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                        remaining = deadline - nanoTime.getAsLong();
+                    }
                 }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
             }
         }
         for (ResourceQueue queue : all) {
@@ -375,7 +381,6 @@ public final class CommandQueues {
                 }
             }
         }
-        return interrupted;
     }
 
     private synchronized List<ResourceQueue> allQueues() {
