@@ -189,6 +189,59 @@ class SonosFixtureScannerTest {
     }
 
     @Test
+    void anEmailNeedsALocalPartRunAnAtSignAndADomainWithADotAndAFailedDomainLetsTheNextRunStartOne() {
+        String host = hex(6);
+        assertFinds("<" + "o_w+n%e.r-1@" + host + ".net>", "o_w+n%e.r-1@" + host + ".net");
+        assertFinds("x@y@" + host + ".net", "y@" + host + ".net");
+        assertThat(problems("x@y@" + host + ".net")).as("only the second run is an address").hasSize(1);
+        assertFinds("a@" + host + "-1.b-2.net", "a@" + host + "-1.b-2.net");
+        assertThat(problems("a@b a@ a@.net a@b..net @example.com a@-")).as("no dotted domain").isEmpty();
+        assertThat(problems("A@EXAMPLE.COM a@Example.Org b@c.invalid")).as("documentation hosts").isEmpty();
+        assertThat(problems("a@b.example.com@" + host + ".net")).as("the domain's run is not a local part").isEmpty();
+    }
+
+    @Test
+    void longRunsWithoutADomainAreScannedInOnePass() {
+        String noAtSign = "a".repeat(20_000);
+        String atSigns = "a@".repeat(10_000);
+        String dotted = "a@a.".repeat(5_000);
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(noAtSign))).isEmpty();
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(atSigns))).isEmpty();
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(dotted))).isNotEmpty();
+    }
+
+    @Test
+    void aMusicServiceIdIsZerosAfterAnyLetterGroupsEndedByAColonOrEncodedColon() {
+        String spotify = "spoti" + "fy:";
+        assertThat(problems(spotify + "0 " + spotify + "track:00 " + spotify + "a%3ab:0.mp3 " + spotify + "0.a1"))
+            .isEmpty();
+        assertFinds(spotify + "01", "music-service id");
+        assertFinds(spotify + "0.", "music-service id");
+        assertFinds(spotify + "0.-", "music-service id");
+        assertFinds(spotify + "ab0", "music-service id");
+        assertFinds(spotify + "a:", "music-service id");
+        assertFinds(spotify + "a%3A0", "music-service id");
+        assertFinds(spotify + "1:0", "music-service id");
+        String groups = spotify + "a:".repeat(20_000) + "0";
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(groups))).isEmpty();
+    }
+
+    @Test
+    void aPlaceholderItemIsAKindANumberAndOptionallyASpaceAndPunctuationOrEntities() {
+        for (String name : List.of("Track 7", "Album 3 & < > ] \" ' ", "Artist 2 &amp;&lt;&gt;&quot;&apos;",
+            "Favourite 19 &amp; &lt; ]&gt;", "Track 1 ")) {
+            assertThat(problems(element("dc:title", name))).as(name).isEmpty();
+        }
+        for (String name : List.of("Track", "Track x", "Track 1x", "Track 1 &am", "Track 1  x", "Track 1 &amp",
+            "Tracks 1", "track 1", "Track  1")) {
+            assertFinds(element("dc:title", name), "placeholder list");
+        }
+        String punctuation = "Track 1 " + "&".repeat(20_000);
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10),
+            () -> problems(element("dc:title", punctuation)))).isEmpty();
+    }
+
+    @Test
     void findsAnSnOtherThanOne() {
         assertFinds("?sid=204&flags=8300&sn=" + (2 + random.nextInt(7)), "sn=");
         assertThat(problems("?sid=204&flags=8300&sn=1")).isEmpty();
