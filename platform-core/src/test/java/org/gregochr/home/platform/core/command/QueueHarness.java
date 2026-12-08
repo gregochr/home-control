@@ -1,6 +1,5 @@
 package org.gregochr.home.platform.core.command;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -35,17 +34,21 @@ final class QueueHarness {
     final StateStore store = new StateStore(HUE, clock, scheduler, EPOCH);
     final LivenessRegistry liveness = new LivenessRegistry();
     final Set<ResourceId> offline = ConcurrentHashMap.newKeySet();
-    final List<Seen> seen = new CopyOnWriteArrayList<>();
+    final CopyOnWriteArrayList<Seen> seen = new CopyOnWriteArrayList<>();
     final AtomicLong ids = new AtomicLong();
     volatile CommandExecutor behaviour = (command, context) -> new Outcome.Succeeded(false, null);
     final MapProjection projection = new MapProjection();
     volatile AvailabilityCheck availability = (resource, cached) -> offline.contains(resource);
     final CommandQueues queues;
 
+    /**
+     * Wires the queues on the clock's ticker, which follows the clock until a test calls
+     * {@code clock.tickWith(...)} to give it a ticker of its own.
+     */
     QueueHarness(QueueConfig config, String... rooms) {
         QueueDependencies deps = new QueueDependencies(store, clock, scheduler, this::execute, projection,
             (resource, cached) -> availability.offline(resource, cached), liveness,
-            Thread.ofVirtual().factory(), () -> new UUID(0, ids.incrementAndGet()));
+            Thread.ofVirtual().factory(), () -> new UUID(0, ids.incrementAndGet()), clock.ticker());
         queues = new CommandQueues(deps, config);
         for (String room : rooms) {
             queues.register(room(room));

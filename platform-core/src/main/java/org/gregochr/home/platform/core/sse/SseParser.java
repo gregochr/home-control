@@ -15,7 +15,9 @@ import java.nio.charset.StandardCharsets;
  * events that have none (the SSE spec's "last event ID buffer"); that is what a client sends back as
  * {@code Last-Event-ID}. It is null only until the first {@code id:} line.
  *
- * <p>An event larger than the cap is dropped and reported by size, never by content. Not thread-safe: one
+ * <p>An event larger than the cap is dropped and reported by size, never by content. Comment lines are not part of
+ * an event: their bytes do not count towards the cap (a long heartbeat run never fails the event after it), and a
+ * comment longer than the cap is reported cut to it. Not thread-safe: one
  * connection's bytes arrive in order on one thread.
  */
 public final class SseParser {
@@ -57,7 +59,8 @@ public final class SseParser {
     private boolean hasData;
     private boolean skipLineFeed;
     private boolean discarding;
-    private int lineBytes;
+    private boolean comment;
+    private boolean lineStarted;
     private long eventBytes;
 
     /**
@@ -94,8 +97,15 @@ public final class SseParser {
             endLine();
         } else if (value == '\n') {
             endLine();
+        } else if (!lineStarted && value == ':') {
+            comment = true;
+            lineStarted = true;
+            keepCommentByte(value);
+        } else if (comment) {
+            lineStarted = true;
+            keepCommentByte(value);
         } else {
-            lineBytes++;
+            lineStarted = true;
             eventBytes++;
             if (eventBytes > maxEventBytes) {
                 discarding = true;
@@ -108,9 +118,20 @@ public final class SseParser {
         }
     }
 
+    /**
+     * A comment is not part of any event, so its bytes never count towards the next event's size. The text kept
+     * for the sink is cut at the cap, so one endless comment line cannot grow the buffer.
+     */
+    private void keepCommentByte(byte value) {
+        if (!discarding && line.size() <= maxEventBytes) {
+            line.write(value);
+        }
+    }
+
     private void endLine() {
-        boolean blank = lineBytes == 0;
-        lineBytes = 0;
+        boolean blank = !lineStarted;
+        lineStarted = false;
+        comment = false;
         if (blank) {
             dispatch();
         } else if (!discarding) {

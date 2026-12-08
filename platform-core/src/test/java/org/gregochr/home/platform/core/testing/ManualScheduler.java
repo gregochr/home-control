@@ -89,7 +89,7 @@ public final class ManualScheduler implements Scheduler {
      * @param amount how far to move
      */
     public void advance(Duration amount) {
-        Instant target = clock.instant().plus(amount);
+        Instant target = target(amount);
         Runnable next = takeDue(target);
         while (next != null) {
             try {
@@ -99,19 +99,34 @@ public final class ManualScheduler implements Scheduler {
             }
             next = takeDue(target);
         }
-        clock.advance(Duration.between(clock.instant(), target));
     }
 
+    /** The target is read under the same lock the tasks are taken under, so it can't be stale. */
+    private synchronized Instant target(Duration amount) {
+        return clock.instant().plus(amount);
+    }
+
+    /**
+     * Takes the next task due by the target, or, when there is none, moves the clock to the target. Both happen in
+     * one hold of the lock, so a task scheduled by another thread during the advance is either taken here (if it is
+     * due by the target) or scheduled afterwards, relative to the clock already at the target; it can never be left
+     * behind the clock.
+     */
     private synchronized Runnable takeDue(Instant target) {
         while (!tasks.isEmpty() && tasks.peek().cancelled) {
             tasks.poll();
         }
         Task head = tasks.peek();
         if (head == null || head.due.isAfter(target)) {
+            if (clock.instant().isBefore(target)) {
+                clock.advance(Duration.between(clock.instant(), target));
+            }
             return null;
         }
         tasks.poll();
-        clock.advance(Duration.between(clock.instant(), head.due));
+        if (head.due.isAfter(clock.instant())) {
+            clock.advance(Duration.between(clock.instant(), head.due));
+        }
         if (head.period != null) {
             head.due = head.due.plus(head.period);
             head.order = nextOrder++;

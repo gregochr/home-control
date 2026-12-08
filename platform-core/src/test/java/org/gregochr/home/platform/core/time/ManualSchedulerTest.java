@@ -2,11 +2,18 @@ package org.gregochr.home.platform.core.time;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
@@ -124,5 +131,113 @@ class ManualSchedulerTest {
         assertThat(log).containsExactly("tick", "other", "tick", "tick");
         assertThat(scheduler.failures()).singleElement().isInstanceOf(IllegalStateException.class);
         assertThat(scheduler.clock().instant()).isEqualTo(ManualClock.DEFAULT_START.plusSeconds(3));
+    }
+
+    @Test
+    void aTaskScheduledByAnotherThreadAtTheMomentTheClockMovesToTheTargetIsNeverLeftBehindTheClock()
+            throws Exception {
+        ExecutorService other = Executors.newSingleThreadExecutor();
+        AtomicReference<Future<?>> scheduling = new AtomicReference<>();
+        AtomicReference<Thread> scheduler2 = new AtomicReference<>();
+        scheduler.clock().beforeNextAdvance(() -> {
+            scheduling.set(other.submit(() -> {
+                scheduler2.set(Thread.currentThread());
+                scheduler.schedule(() -> log.add("late"), Duration.ofSeconds(1));
+            }));
+            await().atMost(Duration.ofSeconds(20)).until(() -> scheduling.get().isDone() || isBlocked(scheduler2));
+        });
+
+        scheduler.advance(Duration.ofSeconds(10));
+        scheduling.get().get(20, TimeUnit.SECONDS);
+
+        // Scheduled before the move it would be due at +1 s, behind a clock already at +10 s, and the next advance
+        // would run it at once. Scheduled after it, it is due at +11 s.
+        scheduler.advance(Duration.ofMillis(1));
+        assertThat(log).isEmpty();
+        scheduler.advance(Duration.ofSeconds(1));
+        assertThat(log).containsExactly("late");
+        other.shutdown();
+    }
+
+    private static boolean isBlocked(AtomicReference<Thread> thread) {
+        return thread.get() != null && thread.get().getState() == Thread.State.BLOCKED;
+    }
+
+    @Test
+    void aTaskScheduledByAnotherThreadWhileATaskRunsIsRunInTheSameAdvanceIfItIsDueByTheTarget() throws Exception {
+        CountDownLatch running = new CountDownLatch(1);
+        CountDownLatch scheduled = new CountDownLatch(1);
+        scheduler.schedule(() -> {
+            running.countDown();
+            awaitQuietly(scheduled);
+            log.add("first");
+        }, Duration.ofSeconds(5));
+        ExecutorService other = Executors.newVirtualThreadPerTaskExecutor();
+        Future<?> scheduling = other.submit(() -> {
+            awaitQuietly(running);
+            scheduler.schedule(() -> log.add("second"), Duration.ofSeconds(1));
+            scheduled.countDown();
+        });
+
+        scheduler.advance(Duration.ofSeconds(10));
+        scheduling.get(20, TimeUnit.SECONDS);
+
+        assertThat(log).containsExactly("first", "second");
+        assertThat(scheduler.clock().instant()).isEqualTo(ManualClock.DEFAULT_START.plusSeconds(10));
+        assertThat(scheduler.pendingTasks()).isZero();
+        other.shutdown();
+    }
+
+    @Test
+    void aTaskScheduledDuringAnAdvanceBeyondTheTargetWaitsForALaterAdvance() throws Exception {
+        scheduler.schedule(() -> scheduler.schedule(() -> log.add("later"), Duration.ofSeconds(8)),
+            Duration.ofSeconds(5));
+
+        scheduler.advance(Duration.ofSeconds(10));
+        assertThat(log).isEmpty();
+        scheduler.advance(Duration.ofSeconds(3));
+
+        assertThat(log).containsExactly("later");
+    }
+
+    @Test
+    void twoAdvancesAtOnceNeitherFailNorLetTheClockRunBackwards() throws Exception {
+        CountDownLatch running = new CountDownLatch(1);
+        CountDownLatch otherDone = new CountDownLatch(1);
+        scheduler.schedule(() -> {
+            running.countDown();
+            awaitQuietly(otherDone);
+        }, Duration.ofSeconds(5));
+        ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+        Future<?> first = threads.submit(() -> scheduler.advance(Duration.ofSeconds(10)));
+        assertThat(running.await(20, TimeUnit.SECONDS)).isTrue();
+
+        scheduler.advance(Duration.ofSeconds(20));
+        otherDone.countDown();
+        first.get(20, TimeUnit.SECONDS);
+
+        assertThat(scheduler.failures()).isEmpty();
+        assertThat(scheduler.clock().instant()).isEqualTo(ManualClock.DEFAULT_START.plusSeconds(25));
+        threads.shutdown();
+    }
+
+    @Test
+    void aTaskDueInThePastWhenTakenDoesNotMoveTheClockBackwards() {
+        scheduler.clock().jumpTo(ManualClock.DEFAULT_START.plusSeconds(100));
+        scheduler.schedule(() -> log.add("ran"), Duration.ofSeconds(1));
+        scheduler.clock().jumpTo(ManualClock.DEFAULT_START.plusSeconds(500));
+
+        scheduler.advance(Duration.ofSeconds(1));
+
+        assertThat(log).containsExactly("ran");
+        assertThat(scheduler.clock().instant()).isEqualTo(ManualClock.DEFAULT_START.plusSeconds(501));
+    }
+
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            latch.await(20, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

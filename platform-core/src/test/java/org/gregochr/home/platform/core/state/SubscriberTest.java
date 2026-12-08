@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.platform.core.testing.RecordingSubscriber;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -223,6 +224,41 @@ class SubscriberTest {
         assertThat(subscriber.isClosed()).isTrue();
         assertThat(released).containsExactly(subscriber);
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.closeCalls()).isEqualTo(1));
+    }
+
+    private Subscriber stalledOn(ManualTicker ticker) {
+        sink.hold();
+        Subscriber subscriber = new Subscriber(sink, ticker, scheduler, released::add, List.of());
+        subscriber.start();
+        subscriber.offer(TestData.stateEvent(1, "a"));
+        awaitStarted();
+        return subscriber;
+    }
+
+    @Test
+    void aStallIsTimedOnTheTickerSoAWallClockStepForwardsDoesNotCloseAHealthySubscriber() {
+        ManualTicker ticker = new ManualTicker();
+        Subscriber subscriber = stalledOn(ticker);
+
+        scheduler.clock().jumpTo(scheduler.clock().instant().plus(Duration.ofMinutes(10)));
+        ticker.advance(Duration.ofSeconds(29));
+        scheduler.advance(Duration.ofSeconds(1));
+
+        assertThat(subscriber.isClosed()).isFalse();
+        assertThat(released).isEmpty();
+    }
+
+    @Test
+    void aStallIsTimedOnTheTickerSoAWallClockStepBackwardsCannotKeepAStalledSubscriberOpen() {
+        ManualTicker ticker = new ManualTicker();
+        Subscriber subscriber = stalledOn(ticker);
+
+        scheduler.clock().jumpTo(scheduler.clock().instant().minus(Duration.ofMinutes(10)));
+        ticker.advance(Duration.ofSeconds(30));
+        scheduler.advance(Duration.ofMinutes(10).plusSeconds(1));
+
+        assertThat(subscriber.isClosed()).isTrue();
+        assertThat(released).containsExactly(subscriber);
     }
 
     @Test

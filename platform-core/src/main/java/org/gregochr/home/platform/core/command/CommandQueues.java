@@ -71,7 +71,7 @@ public final class CommandQueues {
         this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
         this.deps = Objects.requireNonNull(deps, "deps");
         this.config = Objects.requireNonNull(config, "config");
-        this.outcomes = new OutcomeStore(deps.clock(), deps.scheduler(), this::live);
+        this.outcomes = new OutcomeStore(deps.ticker(), deps.scheduler(), this::live);
     }
 
     /**
@@ -92,7 +92,7 @@ public final class CommandQueues {
         ResourceQueue queue = new ResourceQueue(resource, deps, outcomes, config, sequence::incrementAndGet);
         Thread worker = started ? deps.threads().newThread(new QueueWorker(queue)) : null;
         deps.store().update(resource, state -> state);
-        QueueLiveness.register(deps.liveness(), queue, deps.clock(), config);
+        QueueLiveness.register(deps.liveness(), queue, deps.ticker(), config);
         if (worker != null) {
             queue.start(worker);
         }

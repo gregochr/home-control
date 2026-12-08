@@ -29,17 +29,25 @@ public final class DeviceText {
             return "";
         }
         StringBuilder kept = new StringBuilder(text.length());
-        text.codePoints().filter(codePoint -> !isStripped(codePoint)).forEach(kept::appendCodePoint);
-        // Removing one "$(" can join the characters around it into a new one ("$$((" becomes "$("), so repeat.
-        int at = kept.indexOf(COMMAND_SUBSTITUTION);
-        while (at >= 0) {
-            kept.delete(at, at + COMMAND_SUBSTITUTION.length());
-            at = kept.indexOf(COMMAND_SUBSTITUTION);
-        }
+        // One pass, with the output as a stack: removing a "$(" can join the characters around it into a new one
+        // ("$$((" becomes "$("), which is just the next "$(" at the end of what has been kept so far.
+        text.codePoints().filter(codePoint -> !isStripped(codePoint)).forEach(codePoint -> {
+            kept.appendCodePoint(codePoint);
+            if (endsWithCommandSubstitution(kept)) {
+                kept.setLength(kept.length() - COMMAND_SUBSTITUTION.length());
+            }
+        });
         if (kept.codePointCount(0, kept.length()) > maxLength) {
             kept.setLength(kept.offsetByCodePoints(0, maxLength));
         }
         return kept.toString();
+    }
+
+    private static boolean endsWithCommandSubstitution(StringBuilder kept) {
+        int length = kept.length();
+        return length >= COMMAND_SUBSTITUTION.length()
+            && kept.charAt(length - 2) == COMMAND_SUBSTITUTION.charAt(0)
+            && kept.charAt(length - 1) == COMMAND_SUBSTITUTION.charAt(1);
     }
 
     private static boolean isStripped(int codePoint) {

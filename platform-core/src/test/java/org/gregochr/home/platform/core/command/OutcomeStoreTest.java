@@ -309,7 +309,7 @@ class OutcomeStoreTest {
     @Test
     void anEntryKeepsTheCallerTheTimesAndTheAcceptanceSequence() {
         Instant enqueued = scheduler.clock().instant();
-        QueuedCommand accepted = command(1).accepted(7);
+        QueuedCommand accepted = command(1).accepted(7, 0L);
         store.record(accepted, new Outcome.Succeeded(false, null), enqueued.plusSeconds(1), enqueued.plusSeconds(2));
 
         assertThat(store.find(id(1))).contains(new CommandStatus(id(1), "cmd1", CommandStatus.Phase.FINAL,
@@ -320,8 +320,8 @@ class OutcomeStoreTest {
 
     @Test
     void aSequenceExpiresWithItsEntryAndSurvivesRedirection() {
-        store.record(command(1).accepted(3), new Outcome.Merged(id(2)), null, scheduler.clock().instant());
-        store.record(command(2).accepted(4), new Outcome.Superseded(id(3)), null, scheduler.clock().instant());
+        store.record(command(1).accepted(3, 0L), new Outcome.Merged(id(2)), null, scheduler.clock().instant());
+        store.record(command(2).accepted(4, 0L), new Outcome.Superseded(id(3)), null, scheduler.clock().instant());
 
         assertThat(store.sequenceOf(id(1))).contains(3L);
         assertThat(store.find(id(1)).orElseThrow().outcome()).isEqualTo(new Outcome.Merged(id(3)));

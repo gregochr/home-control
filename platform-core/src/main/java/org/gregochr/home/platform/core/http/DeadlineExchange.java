@@ -40,10 +40,15 @@ public final class DeadlineExchange {
      * @param client the HTTP client to send with
      * @param clock says how much of a deadline is left
      * @param maxBodyBytes the most body bytes to collect before the exchange is {@link Exchange.TooLarge}
+     * @throws NullPointerException if the client or the clock is null
+     * @throws IllegalArgumentException if {@code maxBodyBytes} is zero or negative
      */
     public DeadlineExchange(HttpClient client, Clock clock, long maxBodyBytes) {
         this.client = Objects.requireNonNull(client, "client");
         this.clock = Objects.requireNonNull(clock, "clock");
+        if (maxBodyBytes <= 0) {
+            throw new IllegalArgumentException("maxBodyBytes must be positive: " + maxBodyBytes);
+        }
         this.maxBodyBytes = maxBodyBytes;
     }
 
@@ -56,7 +61,21 @@ public final class DeadlineExchange {
      * @throws InterruptedException if the thread is interrupted; the exchange is cancelled
      */
     public Exchange send(HttpRequest.Builder request, Instant limit) throws InterruptedException {
-        Duration remaining = Duration.between(clock.instant(), limit);
+        return send(request, Duration.between(clock.instant(), limit));
+    }
+
+    /**
+     * Sends a request and reads the answer, once, within a time budget. The budget is a length of time, not a
+     * moment, so nothing here reads a clock: a caller that measures it on a monotonic source
+     * ({@code ExecutionContext#remaining()}) is immune to a wall-clock step, which {@link #send(HttpRequest.Builder,
+     * Instant)} cannot be, because its limit is a wall-clock instant converted once on entry.
+     *
+     * @param request the request to send
+     * @param remaining how long the exchange may take; if it is zero or negative, nothing is sent
+     * @return what came of it
+     * @throws InterruptedException if the thread is interrupted; the exchange is cancelled
+     */
+    public Exchange send(HttpRequest.Builder request, Duration remaining) throws InterruptedException {
         if (remaining.isZero() || remaining.isNegative()) {
             return new Exchange.TimedOut();
         }

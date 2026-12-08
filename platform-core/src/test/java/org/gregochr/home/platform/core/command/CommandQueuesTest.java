@@ -45,13 +45,14 @@ class CommandQueuesTest {
     @Test
     void anUnknownResourceIsRejectedAs404AndNoQueueIsCreatedOnDemand() {
         ResourceId nowhere = QueueHarness.room("nowhere");
+        long seqBefore = h.store.seq();
 
         assertThat(rejection(() -> h.queues.enqueue(nowhere, TestSpecs.on(), "c")))
             .isEqualTo(ProblemType.UNKNOWN_RESOURCE);
         assertThat(rejection(() -> h.queues.enqueue(nowhere, TestSpecs.on(), "c")))
             .isEqualTo(ProblemType.UNKNOWN_RESOURCE);
         assertThat(h.queues.queueFor(nowhere)).isEmpty();
-        assertThat(h.store.seq()).isZero();
+        assertThat(h.store.seq()).isEqualTo(seqBefore);
     }
 
     @Test

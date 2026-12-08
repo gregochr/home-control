@@ -3,7 +3,6 @@ package org.gregochr.home.platform.core.state;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,9 +11,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,7 +45,7 @@ public final class Subscriber {
     public static final long HEARTBEAT_PERIOD_SECONDS = 15;
 
     private static final Logger LOG = LoggerFactory.getLogger(Subscriber.class);
-    private static final Duration STALL_LIMIT = Duration.ofSeconds(STALL_LIMIT_SECONDS);
+    private static final long STALL_LIMIT_NANOS = Duration.ofSeconds(STALL_LIMIT_SECONDS).toNanos();
     private static final Duration STALL_CHECK_PERIOD = Duration.ofSeconds(1);
     private static final Duration HEARTBEAT_PERIOD = Duration.ofSeconds(HEARTBEAT_PERIOD_SECONDS);
 
@@ -61,7 +62,7 @@ public final class Subscriber {
     }
 
     private final SubscriberSink sink;
-    private final Clock clock;
+    private final LongSupplier ticker;
     private final Scheduler scheduler;
     private final Consumer<Subscriber> onClose;
 
@@ -71,13 +72,14 @@ public final class Subscriber {
     private final ArrayDeque<Entry> queue = new ArrayDeque<>();
     private final List<ScheduledHandle> timers = new ArrayList<>();
     private final AtomicBoolean closed = new AtomicBoolean();
-    private volatile Instant sendStartedAt;
+    private volatile boolean sending;
+    private volatile long sendStartedTick;
 
     /**
      * Creates a subscriber that does nothing until {@link #start()}.
      *
      * @param sink where events are delivered
-     * @param clock the time source for stall detection
+     * @param clock the clock whose ticker times stalls ({@link Ticker#forClock})
      * @param scheduler runs the stall check and the heartbeat
      * @param onClose releases this subscriber's slot; it runs first when the subscriber closes
      * @param opening the events that open the stream (a snapshot or a replay); they are delivered first and do not
@@ -85,8 +87,24 @@ public final class Subscriber {
      */
     Subscriber(SubscriberSink sink, Clock clock, Scheduler scheduler, Consumer<Subscriber> onClose,
             List<Event> opening) {
+        this(sink, Ticker.forClock(clock), scheduler, onClose, opening);
+    }
+
+    /**
+     * Creates a subscriber whose stall check runs on a monotonic ticker, so a step of the wall clock cannot close
+     * a healthy stream or keep a stalled one open.
+     *
+     * @param sink where events are delivered
+     * @param ticker the monotonic source (nanoseconds) for stall detection
+     * @param scheduler runs the stall check and the heartbeat
+     * @param onClose releases this subscriber's slot; it runs first when the subscriber closes
+     * @param opening the events that open the stream; they are delivered first and do not count toward the
+     *     queue's capacity
+     */
+    Subscriber(SubscriberSink sink, LongSupplier ticker, Scheduler scheduler, Consumer<Subscriber> onClose,
+            List<Event> opening) {
         this.sink = Objects.requireNonNull(sink, "sink");
-        this.clock = Objects.requireNonNull(clock, "clock");
+        this.ticker = Objects.requireNonNull(ticker, "ticker");
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
         this.onClose = Objects.requireNonNull(onClose, "onClose");
         opening.forEach(event -> initial.addLast(new EventEntry(event)));
@@ -191,8 +209,7 @@ public final class Subscriber {
     }
 
     private void checkStall() {
-        Instant started = sendStartedAt;
-        if (started != null && Duration.between(started, clock.instant()).compareTo(STALL_LIMIT) >= 0) {
+        if (sending && ticker.getAsLong() - sendStartedTick >= STALL_LIMIT_NANOS) {
             LOG.warn("Closing an event subscriber blocked for {} s", STALL_LIMIT_SECONDS);
             close();
         }
@@ -201,7 +218,8 @@ public final class Subscriber {
     private void runSender() {
         Entry next = take();
         while (next != null) {
-            sendStartedAt = clock.instant();
+            sendStartedTick = ticker.getAsLong();
+            sending = true;
             try {
                 deliver(next);
             } catch (IOException | RuntimeException e) {
@@ -209,7 +227,7 @@ public final class Subscriber {
                 close();
                 return;
             } finally {
-                sendStartedAt = null;
+                sending = false;
             }
             next = take();
         }

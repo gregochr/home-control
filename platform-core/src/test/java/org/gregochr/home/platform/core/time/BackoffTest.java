@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.core.time;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 
@@ -42,6 +43,39 @@ class BackoffTest {
         Backoff backoff = new Backoff(Duration.ofSeconds(10), MAX, new FixedRandom(0.5));
 
         assertThat(backoff.delay(0)).isEqualTo(MAX);
+    }
+
+    @Test
+    void aZeroOrNegativeInitialOrMaximumIsRejected() {
+        FixedRandom random = new FixedRandom(0.5);
+
+        assertThatThrownBy(() -> new Backoff(Duration.ZERO, MAX, random))
+            .isInstanceOf(IllegalArgumentException.class).hasMessage("The initial delay must be positive: PT0S");
+        assertThatThrownBy(() -> new Backoff(Duration.ofMillis(-1), MAX, random))
+            .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("initial");
+        assertThatThrownBy(() -> new Backoff(INITIAL, Duration.ZERO, random))
+            .isInstanceOf(IllegalArgumentException.class).hasMessage("The max delay must be positive: PT0S");
+        assertThatThrownBy(() -> new Backoff(INITIAL, Duration.ofSeconds(-2), random))
+            .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max");
+    }
+
+    @Test
+    void aNullArgumentIsRejectedByName() {
+        FixedRandom random = new FixedRandom(0.5);
+
+        assertThatThrownBy(() -> new Backoff(null, MAX, random)).isInstanceOf(NullPointerException.class)
+            .hasMessage("initial");
+        assertThatThrownBy(() -> new Backoff(INITIAL, null, random)).isInstanceOf(NullPointerException.class)
+            .hasMessage("max");
+        assertThatThrownBy(() -> new Backoff(INITIAL, MAX, null)).isInstanceOf(NullPointerException.class)
+            .hasMessage("random");
+    }
+
+    @Test
+    void theSmallestPositiveDelaysAreAccepted() {
+        Backoff backoff = new Backoff(Duration.ofNanos(1), Duration.ofNanos(1), new FixedRandom(0.5));
+
+        assertThat(backoff.delay(0)).isEqualTo(Duration.ofNanos(1));
     }
 
     @Test
