@@ -1321,7 +1321,7 @@ and cover everything:
        to 0 at the deadline; nothing is ever scheduled after it. Tests cover `from` 60 and 100, and the golden test
        compares those cases with liminal's calculator (a difference goes to the owner). `linear` falling volume: 2-point levels (`from − 2`, `from − 4`, … above 0, then 0), at
        equal gaps of `durationMs / number of levels`.
-     - `wake` (Sonos volume rising, liminal's alarm): `steps = min(to − from, minutes)`, the gap is
+     - `wake` (Sonos volume rising, liminal's alarm): `range = |to − from|`, `steps = min(range, minutes)`, the gap is
        `durationMs / steps`, and the value at step `i` (1 to `steps`) is `from + (range × i + steps / 2) / steps`
        with integer division, so the last step lands exactly on `to`. **The lights glide** (owner O3): a Hue point
        at each of those levels carries a transition equal to the gap, so brightness moves smoothly between the
@@ -1341,8 +1341,40 @@ and cover everything:
        - Rising `linear` has no golden test, since liminal has no such curve. Its tests check the formula: the point
          count, monotonic offsets, the 500 ms floor, the first point's `on: true`, and the last point landing exactly
          on `to` at `durationMs`.
-     - **Direction.** `cubic` and `logarithmic` only fall, `wake` only rises, and `linear` goes either way. A curve
-       asked to go the other way, or a ramp that changes nothing, is 400 `invalid-request`.
+     - **Every curve goes either way, on either device** (owner O22, 2026-12-08). liminal dims lights at night and
+       brightens them at wake, and its alarms raise or lower the volume depending on the alarm type, so a minimal yet
+       complete API gives every curve both directions:
+       - **A general `to`.** Every curve runs from `from` to `to`; the formulas above are the case `to = 0`.
+         Write a curve's falling shape as `f(p)`, with `f(0) = 1`, for example `(1 − p)³` for `cubic` and `e^(−4p)`
+         for `logarithmic`.
+         - Falling: `v(p) = to + (from − to) × f(p)`, and a point for a level `v` is at
+           `p = f⁻¹((v − to) / (from − to))`.
+         - Rising is the falling ramp from `to` down to `from`, played backwards: `v(p) = from + (to − from) ×
+           f(1 − p)`, and a point for a level `v` is at `p = 1 − f⁻¹((v − from) / (to − from))`.
+       - **The end step.**
+         - Where a falling curve's last step is a jump to `to` at `p = 1` (`logarithmic`'s levels past `p = 1`), the
+           rising one's first step is the mirror jump at `p = 0`, to the first level the curve reaches.
+         - `wake` steps the same way downwards, with the same positive `range = |to − from|` and `steps`: the value
+           at step `i` is `from − (range × i + steps / 2) / steps`, so the last step lands exactly on `to`.
+         - `linear` is as above.
+       - **Either device.** Every curve works on Hue brightness and on Sonos volume. The quantum is one step of the
+         bridge's 1–254 scale for Hue and one volume level for Sonos, except `linear` on Sonos, which keeps liminal's
+         2-level steps. The defaults are unchanged: liminal's dusk fade is `cubic` on Hue and its sleep fade is
+         `logarithmic` on Sonos.
+       - **Lights on and off.** A Hue ramp that starts with the group off starts at 0, and its first point sends
+         `on: true`, the only point that does. A Hue ramp falling to 0 ends with the off point as above. `thenOff`
+         still turns off, or pauses, at any `to`.
+       - **Tests.**
+         - Golden tests against liminal's calculators for the cases liminal uses today.
+         - For every curve, in both directions and on both devices: offsets are monotonic, there is the 500 ms floor,
+           the first point turns the lights on, and the last point lands exactly on `to` at `durationMs`.
+         - **Mirror tests**, only for the curves whose points sit where the value crosses each quantum: `cubic`,
+           `logarithmic`, and `linear` on Hue. Between the same two levels, a level's rising offset is `durationMs`
+           minus its falling offset, within 1 ms for the rounding of `round(p × durationMs)`.
+         - `wake` and `linear` on Sonos step at equal time gaps with integer rounding, so their rising and falling
+           levels differ: from 0 to 5 over two minutes, `wake` sends 3 at 60 s going up but 2 at 60 s going down.
+           They are tested against their own formulas, in each direction, and not mirrored.
+       - A ramp that changes nothing is 400 `invalid-request`.
    - **Cancellation.** Any other command in the ramp's family on the same resource **cancels** the ramp, recorded as
      `cancelled` with a `reason` (`replaced` by another ramp, `deleted`, `overridden` by a command, `all-off`,
      `external-change`, `paused`). A ramp's **own** points never cancel it. An all-off, a command on an overlapping
@@ -1493,6 +1525,9 @@ and cover everything:
       one call per light (6.6).
     - **O21** (2026-12-08) `linear` ramps go up as well as down, for Hue brightness and Sonos volume (step 9): a
       straight ramp is standard and part of a minimal yet complete API.
+    - **O22** (2026-12-08) Every curve (`cubic`, `linear`, `logarithmic`, `wake`) runs from `from` to `to` in either
+      direction and on either device; a rising ramp is the falling one played backwards (step 9). liminal dims and
+      brightens lights, and raises or lowers the volume, depending on the alarm.
 
     **Planner defaults the owner may override** (O12 to O19):
     - **O12** Joining an already-playing group: set each target room's volume (capped) before regrouping, then
@@ -1515,8 +1550,8 @@ and cover everything:
 ### API review of the client-needs additions (2026-12-05: six lenses and a refuter)
 
 Lenses: diff review, client contract, semantics and concurrency, ramps, security, evolvability. A refuter checked
-every finding. Decisions O1 to O19 are in §11, question 10; O20 (CineLight's snapshot) and O21 (linear ramps both
-ways) followed it.
+every finding. Decisions O1 to O19 are in §11, question 10; O20 (CineLight's snapshot), O21 (linear ramps both
+ways) and O22 (every curve both ways) followed it.
 
 Accepted, in the sections named: identity and keys (3.1); one household per instance (3.1); tolerant reader
 (3.1); conventions, units and the body limit (3.1); the new problem types (3.1); the real status in a 202, `abandoned`,
