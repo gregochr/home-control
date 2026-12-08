@@ -65,9 +65,49 @@ final class PlayWrites {
         this.work = work;
     }
 
-    Written write(Run run, PlaySpec spec) throws InterruptedException {
+    /**
+     * Before any lock is taken: waits for the older set-volume commands that a worker already took on the rooms the
+     * play will write, as a group volume does, holding no lock, for no longer than ten seconds and the command's
+     * deadline. Nothing queued is removed here: a room the sequence never reaches keeps its queued commands. The
+     * answer is the players of the room's group that the wait covered, which the write phase checks again under T
+     * write; it is empty when there is nothing to check (no volume, named members, or an unreadable group).
+     * A command a worker dequeues after the wait still orders behind T, so it cannot overwrite the play's volume
+     * unless it was already past T read when the wait ended (the same window as a group volume's).
+     */
+    Set<PlayerId> awaitOlderVolumes(Run run, PlaySpec spec) throws InterruptedException {
+        if (spec.volume() == null) {
+            return Set.of();
+        }
+        Catalogue catalogue = states.catalogue();
+        Optional<Group> group = transport.topology().flatMap(topology -> topology.groupOf(run.room().player()))
+            .filter(seen -> seen.coordinator() != null);
+        List<GroupTarget> targets = spec.members() == null
+            ? group.map(seen -> GroupTarget.of(seen, catalogue, states.maxVolume())).orElse(List.of())
+            : named(run, spec, catalogue);
+        CommandQueues commandQueues = queues.get();
+        List<OlderCommands.Older> older = new ArrayList<>();
+        for (GroupTarget target : targets) {
+            target.resource().ifPresent(resource -> commandQueues
+                .runningBefore(resource, SonosKinds.VOLUME, run.command().id())
+                .ifPresent(command -> older.add(new OlderCommands.Older(resource, command))));
+        }
+        OlderCommands.await(commandQueues, older, OlderCommands.limit(run.context().clock(), run.lockDeadline()),
+            run.context().clock());
+        return spec.members() == null && group.isPresent() ? Set.copyOf(group.get().members()) : Set.of();
+    }
+
+    /** This room and each named member that has a key, which is where their commands queue. */
+    private static List<GroupTarget> named(Run run, PlaySpec spec, Catalogue catalogue) {
+        List<GroupTarget> targets = new ArrayList<>(List.of(GroupTarget.keyed(run.room())));
+        for (String key : spec.members()) {
+            catalogue.room(ResourceKey.of(key)).ifPresent(room -> targets.add(GroupTarget.keyed(room)));
+        }
+        return targets;
+    }
+
+    Written write(Run run, PlaySpec spec, Set<PlayerId> waited) throws InterruptedException {
         List<PlayerId> volumeSet = new ArrayList<>();
-        Written written = steps(run, spec, volumeSet);
+        Written written = steps(run, spec, waited, volumeSet);
         if (written.failure() != null && !written.published()) {
             release(volumeSet);
         }
@@ -86,7 +126,8 @@ final class PlayWrites {
         }
     }
 
-    private Written steps(Run run, PlaySpec spec, List<PlayerId> volumeSet) throws InterruptedException {
+    private Written steps(Run run, PlaySpec spec, Set<PlayerId> waited, List<PlayerId> volumeSet)
+        throws InterruptedException {
         PlayerId self = run.room().player();
         TopologyWork.Read first = work.fresh(run);
         if (first.failure() != null) {
@@ -97,7 +138,10 @@ final class PlayWrites {
         if (own.isEmpty()) {
             return Written.failed(DeviceOutcomes.gone());
         }
-        Optional<List<Catalogue.RoomEntry>> target = target(run, spec, before, own.get());
+        if (!waited.isEmpty() && !waited.equals(Set.copyOf(own.get().members()))) {
+            return Written.failed(DeviceOutcomes.groupChanged());
+        }
+        Optional<List<GroupTarget>> target = target(run, spec, before, own.get());
         if (target.isEmpty()) {
             return Written.failed(DeviceOutcomes.unknown("member", "A member is no longer in the household"));
         }
@@ -113,7 +157,7 @@ final class PlayWrites {
         return Written.played(own.get().coordinator());
     }
 
-    private Written regrouped(Run run, Topology before, Group own, List<Catalogue.RoomEntry> target,
+    private Written regrouped(Run run, Topology before, Group own, List<GroupTarget> target,
                               List<PlayerId> volumeSet) throws InterruptedException {
         PlayerId self = run.room().player();
         Set<PlayerId> wanted = new HashSet<>();
@@ -133,15 +177,16 @@ final class PlayWrites {
             : new Written(null, DeviceOutcomes.regroupMismatch(), true);
     }
 
-    /** The rooms of the group the command makes, by key: this room and the members, or this room's group. */
-    private Optional<List<Catalogue.RoomEntry>> target(Run run, PlaySpec spec, Topology before, Group own) {
+    /**
+     * The members of the group the command makes: this room's whole group (every member the topology shows, a member
+     * with no key included, under the global cap), or this room and the named members, by key.
+     */
+    private Optional<List<GroupTarget>> target(Run run, PlaySpec spec, Topology before, Group own) {
+        if (spec.members() == null) {
+            return Optional.of(GroupTarget.of(own, states.catalogue(), states.maxVolume()));
+        }
         Catalogue catalogue = states.catalogue();
         TreeMap<String, Catalogue.RoomEntry> rooms = new TreeMap<>();
-        if (spec.members() == null) {
-            own.members().stream().flatMap(player -> catalogue.roomOf(player).stream())
-                .forEach(room -> rooms.put(room.key().value(), room));
-            return Optional.of(List.copyOf(rooms.values()));
-        }
         rooms.put(run.room().key().value(), run.room());
         for (String key : spec.members()) {
             Optional<Catalogue.RoomEntry> member = catalogue.room(ResourceKey.of(key))
@@ -151,7 +196,7 @@ final class PlayWrites {
             }
             rooms.put(key, member.get());
         }
-        return Optional.of(List.copyOf(rooms.values()));
+        return Optional.of(rooms.values().stream().map(GroupTarget::keyed).toList());
     }
 
     /**
@@ -159,19 +204,20 @@ final class PlayWrites {
      * queued set-volume commands are superseded just before its own write, so a room the sequence never reaches keeps
      * them. The sequence stops at the first failure; the rooms written so far are in {@code volumeSet}.
      */
-    private Optional<Outcome.Executed> volumes(Run run, int volume, List<Catalogue.RoomEntry> target,
+    private Optional<Outcome.Executed> volumes(Run run, int volume, List<GroupTarget> target,
                                                List<PlayerId> volumeSet) {
         CommandQueues commandQueues = queues.get();
-        for (Catalogue.RoomEntry room : target) {
+        for (GroupTarget room : target) {
             if (states.fixedVolume(room.player())) {
-                LOG.info("Play volume skipped a fixed-volume room room={}", room.key());
+                LOG.info("Play volume skipped a fixed-volume room room={}", room.label());
                 continue;
             }
-            commandQueues.supersedeQueued(room.resource(), SonosKinds.VOLUME, run.command().id());
-            CallResult<Void> result = transport.setVolume(room.player(), Math.min(volume, room.volumeCap()),
+            room.resource().ifPresent(resource ->
+                commandQueues.supersedeQueued(resource, SonosKinds.VOLUME, run.command().id()));
+            CallResult<Void> result = transport.setVolume(room.player(), Math.min(volume, room.cap()),
                 run.callDeadline());
             if (result instanceof CallResult.Failure<Void> failure) {
-                return Optional.of(DeviceOutcomes.failed(failure, "volume/" + room.key()));
+                return Optional.of(DeviceOutcomes.failed(failure, "volume/" + room.label()));
             }
             volumeSet.add(room.player());
         }
@@ -183,7 +229,7 @@ final class PlayWrites {
      * then each unlisted member of its group leaves, then each listed room not yet in its group joins it. A listed
      * room that was another group's coordinator leaves that group by joining this one (docs/PLAN.md section 5.4).
      */
-    private Optional<Outcome.Executed> regroup(Run run, Group own, List<Catalogue.RoomEntry> target,
+    private Optional<Outcome.Executed> regroup(Run run, Group own, List<GroupTarget> target,
                                                Set<PlayerId> wanted) {
         PlayerId self = run.room().player();
         Set<PlayerId> inGroup = new HashSet<>(own.members());
@@ -204,11 +250,11 @@ final class PlayWrites {
             }
             inGroup.remove(leaver);
         }
-        for (Catalogue.RoomEntry room : target) {
+        for (GroupTarget room : target) {
             if (!inGroup.contains(room.player())) {
                 CallResult<Void> joined = transport.join(room.player(), self, run.callDeadline());
                 if (joined instanceof CallResult.Failure<Void> failure) {
-                    return Optional.of(DeviceOutcomes.failed(failure, GROUP_STEP + room.key()));
+                    return Optional.of(DeviceOutcomes.failed(failure, GROUP_STEP + room.label()));
                 }
             }
         }

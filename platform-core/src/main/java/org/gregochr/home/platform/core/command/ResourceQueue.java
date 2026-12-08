@@ -360,10 +360,7 @@ final class ResourceQueue {
             for (QueuedCommand command : queued) {
                 (acceptedBefore(command, family, intoSequence) ? removed : kept).add(command);
             }
-            Optional<CommandId> before = Optional.ofNullable(running)
-                .map(RunningCommand::command)
-                .filter(current -> acceptedBefore(current, family, intoSequence))
-                .map(QueuedCommand::id);
+            Optional<CommandId> before = runningBeforeLocked(family, intoSequence);
             if (!removed.isEmpty()) {
                 removed.forEach(command -> settle(command, Outcomes.superseded(into)));
                 queued = kept;
@@ -374,6 +371,27 @@ final class ResourceQueue {
         } finally {
             lock.unlock();
             outcomes.wake();
+        }
+    }
+
+    /** The running command, if it is of the family and was accepted before {@code intoSequence}. Holds the lock. */
+    private Optional<CommandId> runningBeforeLocked(CommandFamily family, long intoSequence) {
+        return Optional.ofNullable(running)
+            .map(RunningCommand::command)
+            .filter(current -> acceptedBefore(current, family, intoSequence))
+            .map(QueuedCommand::id);
+    }
+
+    /**
+     * Names the running command if it is of the family and was accepted before {@code intoSequence}; changes
+     * nothing.
+     */
+    Optional<CommandId> runningBefore(CommandFamily family, long intoSequence) {
+        lock.lock();
+        try {
+            return runningBeforeLocked(family, intoSequence);
+        } finally {
+            lock.unlock();
         }
     }
 

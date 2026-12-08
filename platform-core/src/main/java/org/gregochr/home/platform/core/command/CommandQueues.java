@@ -155,6 +155,27 @@ public final class CommandQueues {
         return queue.supersedeQueued(family, into, intoSequence);
     }
 
+    /**
+     * Names the running command of a family on one resource that was accepted before the command {@code into}, and
+     * changes nothing: nothing queued is removed or settled. It is {@link #supersedeQueued}'s second answer on its own,
+     * for a caller that must wait for such a command before it sweeps, and may then sweep only the queues it reaches.
+     * It takes that one queue's lock and no other.
+     *
+     * @param resource the resource whose queue is read
+     * @param family the family
+     * @param into the later command, which may be queued or running anywhere, or already finished
+     * @return the running command, or empty if the queue is idle or its running command does not qualify
+     * @throws IllegalArgumentException if the resource is not registered or {@code into} is unknown or expired
+     */
+    public Optional<CommandId> runningBefore(ResourceId resource, CommandFamily family, CommandId into) {
+        Objects.requireNonNull(family, "family");
+        Objects.requireNonNull(into, "into");
+        ResourceQueue queue = requireQueue(resource);
+        long intoSequence = sequenceOf(into).orElseThrow(() -> new IllegalArgumentException(
+            "Command is unknown or has expired: " + into));
+        return queue.runningBefore(family, intoSequence);
+    }
+
     /** Finds a command's acceptance sequence: in its queue if it is queued or running, else in the outcome store. */
     private Optional<Long> sequenceOf(CommandId id) {
         for (ResourceQueue queue : allQueues()) {

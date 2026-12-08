@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.command;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.command.Outcome;
@@ -65,9 +66,11 @@ final class PlayRunner {
      */
     private Outcome.Executed afterWrites(Run run, PlaySpec spec) throws InterruptedException,
         HouseholdLocks.LockWaitException {
+        // No lock is held while waiting for older volume commands; see PlayWrites.awaitOlderVolumes.
+        Set<PlayerId> waited = writes.awaitOlderVolumes(run, spec);
         AtomicReference<PlayWrites.Written> written = new AtomicReference<>();
         Optional<CallResult<FavouritePlay>> first = locks.writeThenRead(run.lockDeadline(), () -> {
-            PlayWrites.Written done = writes.write(run, spec);
+            PlayWrites.Written done = writes.write(run, spec, waited);
             written.set(done);
             // A failed write plays nothing, but the lock API still wants a coordinator to lock: this room's own.
             return done.failure() == null ? done.coordinator() : run.room().player();

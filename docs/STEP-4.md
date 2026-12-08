@@ -1243,6 +1243,16 @@ The `openapi-diff` step already loops over `*/openapi.json` and passes when the 
   refusal retry of such a play, when the coordinator moved, runs after that call in a fresh `underTopologyRead`
   bounded by the command deadline, so a writer may run between the first attempt and the retry; that is accepted,
   because the retry re-resolves the coordinator anyway. A play that writes nothing retries inside its own T read.
+- **A play with a volume waits for older set-volumes first, then re-checks its group.** Before it takes T write, and
+  holding no lock, the play finds the older set-volume command a worker already took on each room it will write
+  (`CommandQueues.runningBefore`, a read-only look that removes nothing) and waits for them, as group volume does:
+  at most 10 s and never past the command deadline. Queued commands are still superseded per room just before that
+  room's own write, so a room the sequence never reaches keeps them. With `members` absent the wait covers the
+  group the cached topology showed; under T write the fresh read must show the same members, or the play is a 409
+  `group-changed` and writes nothing. Residual window, as for group volume: a command a worker dequeues after the
+  wait still orders behind T, and one queued behind the older command is dequeued the moment that finishes, so it
+  can run after the play's volume step. Every member of the group is a target, whether or not it has a catalogue
+  key: one with no key is written under the global cap and named by its hashed id only.
 
 ### Grouping (PLAN §5.4)
 
