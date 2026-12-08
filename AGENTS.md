@@ -54,6 +54,9 @@ Focus on:
 - Companion is reached through `POST /api/custom-variable/<name>/value` on its HTTP API, with no auth: the 5.1
   REST API (`/api/v2`, bearer tokens) has no custom-variable route yet. The route is in the main HTTP API, not the
   "Deprecated HTTP API", which stays off. Port 8000 is protected by ufw, not by Companion's admin lock.
+- `EmptyBodyFilter` hides `Content-Type` on a request with `Content-Length: 0`, so an empty body is never 415
+  (Companion may send an empty `text/plain` press). A chunked request is left alone: it can't be known to be
+  empty without reading it.
 - `network_mode: host` in `compose.yaml`: SSDP multicast and Sonos event callbacks need it.
 - No authentication: the services are LAN/Tailscale-only for v1.
 - Three services (Sonos, Hue, the deck adapter), not one app with modules: each client talks to real service
@@ -206,8 +209,6 @@ Focus on:
   deck-adapter sits before the services in `<modules>`, and CI deletes `pacts/*.json` before the build so an orphaned
   file fails the stale check. A Pact version bump changes the pact files' metadata, so a Dependabot Pact PR fails the
   stale check until someone commits the regenerated files; that is intended.
-- An empty request body (`Content-Length: 0`) counts as no body whatever its `Content-Type` (the starter's
-  `EmptyBodyFilter`, STEP-5 5.1), so a bodyless `POST` never gets 415. A chunked empty body is left alone.
 - A release is one unit: `deploy.sh` waits on every module, so a deck-adapter that fails its startup checks rolls hue
   and sonos back too. Kept on purpose (a release is one known-good set that `release.json` can describe). A rollback
   removes the modules the previous release didn't have, and waits only on those it restored. deck-adapter has no

@@ -1,4 +1,4 @@
-package org.gregochr.home.hue.bridge;
+package org.gregochr.home.platform.core.sse;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -27,6 +27,25 @@ class SseParserTest {
             @Override
             public void tooLarge(long bytes) {
                 tooLarge.add(bytes);
+            }
+        });
+    }
+
+    private SseParser commentParser(long cap, List<String> comments) {
+        return new SseParser(cap, new SseParser.Sink() {
+            @Override
+            public void event(String id, String data) {
+                events.add(id + "|" + data);
+            }
+
+            @Override
+            public void tooLarge(long bytes) {
+                tooLarge.add(bytes);
+            }
+
+            @Override
+            public void comment(String text) {
+                comments.add(text);
             }
         });
     }
@@ -179,5 +198,39 @@ class SseParserTest {
         feed(parser, "data: first\ndata: second\n\ndata: next\n\n");
 
         assertThat(events).containsExactly("null|next");
+    }
+
+    @Test
+    void everyCommentLineIsReportedWithoutItsColonAndBetweenEventsToo() {
+        List<String> comments = new ArrayList<>();
+
+        feed(commentParser(CAP, comments), ": hi\n:\n\ndata: x\n: mid\n\n:last\n");
+
+        assertThat(comments).containsExactly(" hi", "", " mid", "last");
+        assertThat(events).containsExactly("null|x");
+    }
+
+    @Test
+    void aCommentInsideAnEventBeingDroppedForSizeIsNotReported() {
+        List<String> comments = new ArrayList<>();
+
+        feed(commentParser(9, comments), "data: abcdefghij\n: hidden\n\n: shown\n");
+
+        assertThat(comments).containsExactly(" shown");
+        assertThat(tooLarge).hasSize(1);
+    }
+
+    @Test
+    void aSinkThatDoesNotOverrideCommentIgnoresCommentsAndStillGetsEvents() {
+        feed(parser(CAP), ": ignored\ndata: x\n\n");
+
+        assertThat(events).containsExactly("null|x");
+    }
+
+    @Test
+    void theLastIdIsReusedByLaterEventsAndNeverResetByAnEventWithoutOne() {
+        feed(parser(CAP), "id: 3-1\ndata: a\n\ndata: b\n\n: beat\n\ndata: c\n\n");
+
+        assertThat(events).containsExactly("3-1|a", "3-1|b", "3-1|c");
     }
 }

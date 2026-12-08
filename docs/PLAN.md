@@ -128,7 +128,8 @@ not new conventions.
   places; `mirek` is an integer; `transitionMs` is an integer in milliseconds. A `POST` that takes an optional body
   also accepts **no body and no `Content-Type`**, which is what Companion's Generic HTTP module sends (step 5
   checks it). An empty body (`Content-Length: 0`) counts as no body whatever its `Content-Type`, so it never gets
-  415 (STEP-5, 5.1). 429 and 503 carry `Retry-After` in seconds. Request bodies are limited to 16 KB (413
+  415 (STEP-5, 5.1): an optional body is absent, and a required one is 400 `invalid-request`. 429 and 503 carry
+  `Retry-After` in seconds. Request bodies are limited to 16 KB (413
   `payload-too-large`), Jackson's stream constraints are set, `members` has at most 32 entries and `limit` on a
   listing is capped at 200.
 - **Tolerant reader, additive change.** Inside `/v1` a change may add fields, event types, statuses, resource kinds

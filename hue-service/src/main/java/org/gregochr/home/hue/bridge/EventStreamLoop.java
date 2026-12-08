@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 
 import org.gregochr.home.platform.core.liveness.Liveness;
+import org.gregochr.home.platform.core.time.Backoff;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,7 +33,7 @@ public final class EventStreamLoop implements AutoCloseable {
     private final StreamSettings settings;
     private final MonitorEnvironment environment;
     private final StreamControl control;
-    private final RateLimitBackoff backoff;
+    private final Backoff backoff;
     private final Clock clock;
     private volatile StreamSession session;
     private Thread thread;
@@ -56,7 +57,7 @@ public final class EventStreamLoop implements AutoCloseable {
         this.environment = environment;
         this.clock = environment.clock();
         this.control = new StreamControl(clock, environment.waiter());
-        this.backoff = new RateLimitBackoff(settings.backoffInitial(), settings.backoffMax(), environment.random());
+        this.backoff = new Backoff(settings.backoffInitial(), settings.backoffMax(), environment.random());
         health.onForcedReconnect(control::force);
         environment.liveness().register(LIVENESS_NAME, this::liveness);
     }
