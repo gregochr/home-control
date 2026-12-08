@@ -31,6 +31,8 @@ import org.gregochr.home.sonos.device.TransportState;
  */
 final class Recovery {
 
+    private static final int RESYNC_DIVISOR = 60;
+
     private final AtomicBoolean probing = new AtomicBoolean();
     private volatile boolean stopped;
 
@@ -48,6 +50,7 @@ final class Recovery {
     private final Scheduler scheduler;
     private final Clock clock;
     private final LinkTimings timings;
+    private final ResyncThrottle throttle;
 
     Recovery(LinkedTransport transport, TopologyCache cache, PlayerHealth health, Anchors anchors, LastTold told,
              Consumer<LinkKey> request, Executor executor, Scheduler scheduler, Clock clock, LinkTimings timings) {
@@ -61,6 +64,17 @@ final class Recovery {
         this.scheduler = scheduler;
         this.clock = clock;
         this.timings = timings;
+        this.throttle = new ResyncThrottle(clock, scheduler, executor,
+            timings.reconcilePeriod().dividedBy(RESYNC_DIVISOR), this::resync);
+    }
+
+    /**
+     * A listener queue overflowed. A resynchronisation's own reads can overflow a stuck queue again, so they are
+     * spaced out: at most one per sixtieth of the reconciliation period (5 s in production), and one trailing one
+     * if more overflows come inside that window.
+     */
+    void onOverflow() {
+        throttle.request();
     }
 
     /** Ends the work: no probe starts and no scheduled reconciliation read is requested after this. */

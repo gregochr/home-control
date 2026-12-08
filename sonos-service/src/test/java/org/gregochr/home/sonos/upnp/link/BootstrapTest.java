@@ -203,6 +203,23 @@ class BootstrapTest {
     }
 
     @Test
+    void withNoPinAndNothingChosenAForeignHouseholdAnsweringSsdpFirstDoesNotHideTheSeededOne() {
+        claim(second, FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_2, 100);
+        rig.speaker(1).answer(FakeSpeaker.get(DESCRIPTION), Fixtures.text("device-description.xml"));
+        bootstrap("", TestTimings.normal(), Runnable::run, List.of(rig.speaker(1).address())).kick();
+        assertThat(state.chosen()).isNull();
+        assertThat(state.status(0, false, false).choice()).isEqualTo(HouseholdChoice.AMBIGUOUS);
+        assertThat(rig.heard.topologies).hasSize(1);
+    }
+
+    @Test
+    void withNoPinAndNoSeedTheHouseholdSsdpFoundIsChosenAsBefore() {
+        claim(second, FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_2, 100);
+        bootstrap("", TestTimings.normal(), Runnable::run).kick();
+        assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_2);
+    }
+
+    @Test
     void onceAHouseholdIsChosenAForeignOneAnsweringFirstStillLetsTheSeedBeFound() {
         claim(rig.speaker(1), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
         rig.speaker(1).answer(FakeSpeaker.get(DESCRIPTION), Fixtures.text("device-description.xml"));

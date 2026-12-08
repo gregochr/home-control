@@ -45,6 +45,18 @@ before the PR that raised them merges.
   microsecond 503 window.
 - [ ] Shutdown step 1 (the link stops scheduling) before step 2 (the queues drain) is untested.
 
+### H3 (link hardening review)
+
+- [ ] A `Renewing` entry that `sync` drops with release sends an UNSUBSCRIBE of the live SID, and the renewal's own
+  late grant of the same SID is unsubscribed again (a stale-generation result): the second is a harmless 412 from
+  the speaker. Comment it in `SubscriptionManager.drop`.
+- [ ] After a held seq-0 event is offered on adopt, the first event of the new SID can reach the lane before it
+  (an out-of-order first event). The full read the adopt requests covers it.
+- [ ] `Anchors.of` changes the current anchor even when called from a read-only path (`LinkCore.anchorId`,
+  `Recovery.sweepKeys`); it converges at the next resync. Say so in its Javadoc.
+- [ ] `HouseholdFinder.find` merges the SSDP and probed results by record equality, so one speaker found at two
+  addresses appears twice (harmless: households are compared by id).
+
 ### Step 3d (operations)
 
 - [ ] `image.yml`: the skipped `publish` and `build` jobs show their names unexpanded (`Publish — ${{ matrix.module

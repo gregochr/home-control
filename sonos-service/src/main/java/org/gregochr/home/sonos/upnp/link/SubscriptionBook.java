@@ -211,10 +211,16 @@ final class SubscriptionBook {
             return Optional.empty();
         }
         Lane lane = entry.lane;
+        LinkKey key = entry.key;
+        long generation = entry.generation;
         Runnable deliver = switch (entry.state) {
             case SubState.Active active -> event.sid().equals(active.sid()) ? () -> lane.offer(event) : null;
             case SubState.Renewing renewing -> event.sid().equals(renewing.sid()) ? () -> lane.offer(event)
-                : () -> lane.hold(event);
+                : () -> {
+                    if (lane.hold(event) && heard(key, generation, event.sid())) {
+                        silenceChanged.run();
+                    }
+                };
             default -> () -> lane.offer(event);
         };
         if (deliver == null) {
@@ -229,6 +235,22 @@ final class SubscriptionBook {
                 silenceChanged.run();
             }
         });
+    }
+
+    /**
+     * An event that was held for a renewal turned out to be the adopted SID's: the subscription has now heard from
+     * the speaker. It counts only if the entry is still the same generation and still active under that SID.
+     *
+     * @return whether the subscription was silent and no longer is
+     */
+    private synchronized boolean heard(LinkKey key, long generation, String sid) {
+        Entry entry = entries.get(key);
+        if (entry == null || entry.generation != generation || !(entry.state instanceof SubState.Active active)
+            || !active.sid().equals(sid)) {
+            return false;
+        }
+        entry.notified = true;
+        return silent.remove(key);
     }
 
     synchronized int activeCount() {

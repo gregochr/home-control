@@ -170,15 +170,16 @@ final class SubscriptionManager {
      * Brings the subscriptions in line with the topology. An entry whose address or boot sequence changed, or whose
      * player has left, is dropped with no UNSUBSCRIBE (the SID died with the reboot, or lives at an address that may
      * now be another device). An entry no longer wanted whose player is still there at the same address (the anchor
-     * moved) is dropped and its SIDs, live and lapsing, are unsubscribed, so the lease does not run out on the
-     * speaker. Then each wanted key whose player is online is ensured.
+     * moved) is dropped and, if that player is online, its SIDs, live and lapsing, are unsubscribed, so the
+     * lease does not run out (an offline player gets no request). Then each wanted online key is ensured.
      *
      * @param wanted every subscription the topology calls for
      * @param online those of them whose player is online
      */
     void sync(Map<LinkKey, Want> wanted, Set<LinkKey> online) {
         Map<PlayerId, InetSocketAddress> present = new HashMap<>();
-        wanted.forEach((key, want) -> present.put(key.player(), want.address()));
+        wanted.entrySet().stream().filter(wanting -> online.contains(wanting.getKey()))
+            .forEach(wanting -> present.put(wanting.getKey().player(), wanting.getValue().address()));
         List<Runnable> after = new ArrayList<>();
         synchronized (book) {
             for (Entry entry : book.all()) {

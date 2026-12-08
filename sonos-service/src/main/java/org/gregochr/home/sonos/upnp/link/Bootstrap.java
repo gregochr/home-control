@@ -98,7 +98,7 @@ final class Bootstrap {
             .map(players -> players.stream().map(Player::address).toList()).orElse(List.of());
         String chosen = state.chosen();
         HouseholdFinder.Result result = finder.find(known,
-            household -> HouseholdSelection.wanted(pin, chosen, household));
+            household -> HouseholdSelection.wanted(pin, chosen, household), HouseholdSelection.open(pin, chosen));
         if (result.confirmed().isEmpty()) {
             state.none();
             return false;

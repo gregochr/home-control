@@ -138,13 +138,14 @@ final class Lane {
      * Keeps an event of an SID that may be the one a renewal in flight will grant, apart from the queue.
      *
      * @param event the event
+     * @return whether the renewal had already been adopted, so the event went to the queue as the new SID's own
      */
-    void hold(Event event) {
+    boolean hold(Event event) {
         boolean overflow;
         boolean adopted;
         synchronized (this) {
             if (closed) {
-                return;
+                return false;
             }
             // The renewal this event waited for may have been adopted after the subscription decided to hold it.
             adopted = event.sid().equals(sid);
@@ -158,6 +159,7 @@ final class Lane {
         } else if (overflow) {
             safeGap();
         }
+        return adopted;
     }
 
     /**

@@ -19,7 +19,8 @@ import org.slf4j.LoggerFactory;
  * that throws is logged by class, and the others still run. The queue holds at most {@value #QUEUE_CAPACITY} calls;
  * when it is full a call is dropped and the resynchronisation action (an immediate full read of every service,
  * favourites included, through the ordinary path) runs, once at a time, so the listeners that missed a change hear
- * of the state again.
+ * of the state again. How often that action may run is its own business: the link spaces the runs out
+ * ({@link ResyncThrottle}).
  */
 final class ListenerHub implements DeviceListener {
 

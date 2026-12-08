@@ -103,12 +103,28 @@ final class HouseholdFinder {
      * @return what was found, and how
      */
     Result find(Collection<InetSocketAddress> lastKnown, Predicate<String> wanted) {
+        return find(lastKnown, wanted, false);
+    }
+
+    /**
+     * As {@link #find(Collection, Predicate)}, but with {@code seedsToo} the configured seeds are probed even when
+     * SSDP has found a wanted household. That is for a search that has nothing to go by (no pin, no household chosen
+     * yet): the first household to answer SSDP would otherwise be chosen, and a neighbour's could answer before the
+     * seeded one, which the caller can only tell apart if it sees both.
+     *
+     * @param lastKnown the addresses of the last topology's players
+     * @param wanted says whether a confirmed household (a raw id) is one that may be followed
+     * @param seedsToo whether to probe the seeds even when SSDP found a wanted household
+     * @return what was found, and how
+     */
+    Result find(Collection<InetSocketAddress> lastKnown, Predicate<String> wanted, boolean seedsToo) {
         List<SsdpReplies.Found> ssdpFound = confirm(ssdp.search().found());
-        if (anyWanted(ssdpFound, wanted)) {
+        boolean ssdpWanted = anyWanted(ssdpFound, wanted);
+        if (ssdpWanted && !(seedsToo && !seeds.isEmpty())) {
             return new Result(Discovery.SSDP, ssdpFound);
         }
         List<SsdpReplies.Found> probed = probe(seeds);
-        if (!anyWanted(probed, wanted)) {
+        if (!ssdpWanted && !anyWanted(probed, wanted)) {
             probed = Stream.concat(probed.stream(), probe(lastKnown).stream()).toList();
         }
         List<SsdpReplies.Found> found = new ArrayList<>(ssdpFound);
@@ -118,6 +134,9 @@ final class HouseholdFinder {
 
     private static Discovery methodOf(List<SsdpReplies.Found> ssdpFound, List<SsdpReplies.Found> probed,
                                       Predicate<String> wanted) {
+        if (anyWanted(ssdpFound, wanted)) {
+            return Discovery.SSDP;
+        }
         if (anyWanted(probed, wanted) || ssdpFound.isEmpty() && !probed.isEmpty()) {
             return Discovery.SEED;
         }

@@ -17,6 +17,10 @@ class HouseholdSelectionTest {
 
     @Test
     void aHouseholdIsWantedWhenItIsTheChosenOneTheOneThePinNamesOrAnyWhenNothingIsSettled() {
+        assertThat(HouseholdSelection.open("", null)).isTrue();
+        assertThat(HouseholdSelection.open(null, null)).isTrue();
+        assertThat(HouseholdSelection.open(PIN_1, null)).isFalse();
+        assertThat(HouseholdSelection.open("", FakeIds.HOUSEHOLD_1)).isFalse();
         assertThat(HouseholdSelection.wanted("", null, FakeIds.HOUSEHOLD_1)).isTrue();
         assertThat(HouseholdSelection.wanted(null, null, FakeIds.HOUSEHOLD_2)).isTrue();
         assertThat(HouseholdSelection.wanted(PIN_1, null, FakeIds.HOUSEHOLD_1)).isTrue();

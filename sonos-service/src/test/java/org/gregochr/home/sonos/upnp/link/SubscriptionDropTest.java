@@ -7,10 +7,17 @@ import static org.gregochr.home.sonos.upnp.link.SubHarness.PLAYER;
 import static org.gregochr.home.sonos.upnp.link.SubHarness.granted;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
@@ -64,6 +71,52 @@ class SubscriptionDropTest {
     }
 
     @Test
+    void anEntryNoLongerWantedWhoseOfflinePlayerIsStillThereGetsNoUnsubscribe() {
+        h.speaker.always(FakeSpeaker.subscribe(PATH), granted(SID_1, 1800));
+        h.speaker.always(FakeSpeaker.subscribe(TOPOLOGY_PATH), granted(SID_2, 1800));
+        h.speaker.always(FakeSpeaker.unsubscribe(TOPOLOGY_PATH), new Answer(200, "", Map.of()));
+        h.manager.sync(Map.of(KEY, here(), TOPOLOGY, here()), Set.of(KEY, TOPOLOGY));
+        assertThat(h.manager.activeCount()).isEqualTo(2);
+        // The anchor moved because the old one went offline: it is not asked to unsubscribe.
+        h.manager.sync(Map.of(KEY, here()), Set.of());
+        assertThat(h.manager.activeCount()).isEqualTo(1);
+        assertThat(h.seen("UNSUBSCRIBE")).isEmpty();
+        assertThat(h.manager.inFlight()).isZero();
+    }
+
+    @Test
+    void anUnsubscribeQueuedByASyncIsStillSentWhenShutdownComesBeforeTheExecutorRunsIt() throws Exception {
+        List<Runnable> held = new CopyOnWriteArrayList<>();
+        AtomicBoolean holding = new AtomicBoolean();
+        h.close();
+        h = new SubHarness(TestTimings.normal(), task -> {
+            if (holding.get()) {
+                held.add(task);
+            } else {
+                task.run();
+            }
+        });
+        h.speaker.always(FakeSpeaker.subscribe(PATH), granted(SID_1, 1800));
+        h.speaker.always(FakeSpeaker.subscribe(TOPOLOGY_PATH), granted(SID_2, 1800));
+        h.speaker.always(FakeSpeaker.unsubscribe(TOPOLOGY_PATH), new Answer(200, "", Map.of()));
+        h.acceptUnsubscribe();
+        h.manager.sync(Map.of(KEY, here(), TOPOLOGY, here()), Set.of(KEY, TOPOLOGY));
+        assertThat(h.manager.activeCount()).isEqualTo(2);
+        holding.set(true);
+        h.manager.sync(Map.of(KEY, here()), Set.of(KEY));
+        assertThat(held).hasSize(1);
+        assertThat(h.seen("UNSUBSCRIBE")).isEmpty();
+        holding.set(false);
+        // Shutdown closes the book before the executor has picked the unsubscribe up, and waits for it.
+        CompletableFuture<Void> shutdown = CompletableFuture.runAsync(h.manager::closeAndUnsubscribe);
+        Eventually.await("the manager to be closed", h.manager::closed);
+        held.forEach(Runnable::run);
+        shutdown.get(TestPatience.NETWORK.toMillis(), TimeUnit.MILLISECONDS);
+        assertThat(h.unsubscribedSids()).containsExactlyInAnyOrder(SID_1, SID_2);
+        assertThat(h.manager.inFlight()).isZero();
+    }
+
+    @Test
     void anEntryWhosePlayerHasLeftTheHouseholdIsForgottenWithoutAnyRequest() {
         h.grant(SID_1, 1800);
         h.manager.sync(Map.of(KEY, here()), Set.of(KEY));
@@ -86,9 +139,9 @@ class SubscriptionDropTest {
     void aLapsingSidOfAnEntryNoLongerWantedIsUnsubscribedAtItsAddress() {
         lapseSid1();
         h.acceptUnsubscribe();
-        h.manager.sync(Map.of(RENDERING, here()), Set.of());
+        h.manager.sync(Map.of(RENDERING, here()), Set.of(RENDERING));
         assertThat(h.unsubscribedSids()).containsExactly(SID_1);
-        h.manager.sync(Map.of(RENDERING, here()), Set.of());
+        h.manager.sync(Map.of(RENDERING, here()), Set.of(RENDERING));
         assertThat(h.unsubscribedSids()).containsExactly(SID_1);
     }
 

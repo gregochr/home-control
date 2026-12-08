@@ -50,7 +50,8 @@ final class Unsubscriber {
     void inBackground(CallRunner calls, List<Lapsing> sids, List<Runnable> after) {
         for (Lapsing sid : sids) {
             CompletableFuture<Void> done = calls.begin();
-            after.add(() -> calls.submit(done, () -> unsubscribe(sid.address(), sid.key().service(), sid.sid())));
+            after.add(() -> calls.submitEvenIfClosed(done,
+                () -> unsubscribe(sid.address(), sid.key().service(), sid.sid())));
         }
     }
 

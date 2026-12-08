@@ -126,7 +126,7 @@ class LinkReactionsTest {
     }
 
     @Test
-    void whenTheAnchorGoesOfflineTheOldAnchorsTwoSubscriptionsAreUnsubscribedExactlyOnce() {
+    void whenTheAnchorGoesOfflineItsSubscriptionsMoveAndTheOfflineSpeakerIsNotAskedToUnsubscribe() {
         h.speaker.always(FakeSpeaker.unsubscribe(GenaClient.path(EventService.ZONE_GROUP_TOPOLOGY)),
             new FakeSpeaker.Answer(200, "", Map.of()));
         h.speaker.always(FakeSpeaker.unsubscribe(GenaClient.path(EventService.CONTENT_DIRECTORY)),
@@ -143,8 +143,7 @@ class LinkReactionsTest {
         reactions.statusChanged(anchor);
         reactions.statusChanged(anchor);
         reactions.topologyChanged(topology);
-        assertThat(h.seen("UNSUBSCRIBE")).extracting(FakeSpeaker.Recorded::path).containsExactlyInAnyOrder(
-            GenaClient.path(EventService.ZONE_GROUP_TOPOLOGY), GenaClient.path(EventService.CONTENT_DIRECTORY));
+        assertThat(h.seen("UNSUBSCRIBE")).isEmpty();
         // The player that took over is now the anchor.
         assertThat(subscribesTo(EventService.ZONE_GROUP_TOPOLOGY)).isEqualTo(2);
         assertThat(subscribesTo(EventService.CONTENT_DIRECTORY)).isEqualTo(2);
@@ -152,7 +151,7 @@ class LinkReactionsTest {
         h.health.reachable(anchor);
         reactions.statusChanged(anchor);
         assertThat(subscribesTo(EventService.ZONE_GROUP_TOPOLOGY)).isEqualTo(2);
-        assertThat(h.seen("UNSUBSCRIBE")).hasSize(2);
+        assertThat(h.seen("UNSUBSCRIBE")).isEmpty();
     }
 
     @Test

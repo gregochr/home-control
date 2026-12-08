@@ -83,6 +83,18 @@ public final class HouseholdSelection {
         return pin == null || pin.isBlank() || HouseholdIds.hashed(household).equals(pin);
     }
 
+    /**
+     * Whether nothing settles the choice yet: no household chosen earlier and no pin. The first household found is
+     * then the one followed, so a search looks everywhere before it is trusted.
+     *
+     * @param pin the configured hashed household id, or blank
+     * @param alreadyChosen the raw id chosen earlier, or null
+     * @return true if any household found would do
+     */
+    public static boolean open(String pin, String alreadyChosen) {
+        return alreadyChosen == null && (pin == null || pin.isBlank());
+    }
+
     private static Set<String> without(Set<String> all, String chosen) {
         Set<String> rest = new TreeSet<>(all);
         rest.remove(chosen);

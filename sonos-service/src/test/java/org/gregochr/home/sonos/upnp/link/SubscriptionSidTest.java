@@ -97,20 +97,28 @@ class SubscriptionSidTest {
     @Test
     void aNotifyOfTheNewSidBeforeTheRenewalAnswersIsHeldAndAppliedOnceTheRenewalAdoptsIt() {
         threaded();
-        CountDownLatch gate = renewalHeld(granted(SID_2, 1800));
+        CountDownLatch gate = h.speaker.gate();
+        h.speaker.once(FakeSpeaker.subscribe(PATH), granted(SID_1, 1800));
+        h.speaker.always(FakeSpeaker.subscribe(PATH), new Held(gate, granted(SID_2, 1800)));
+        h.ensure();
+        Eventually.await("the grant", () -> h.manager.activeCount() == 1);
         String token = h.token(0);
-        h.manager.deliver(token, event(SID_1, 0));
-        Eventually.await("the event of the old SID", () -> h.sink().applied.size() == 1);
+        // No event has come yet, so the first subscription is flagged silent (and read in full).
+        h.manager.checkInitial(KEY, FIRST);
+        assertThat(h.manager.anySilent()).isTrue();
+        h.manager.renew(KEY, FIRST);
+        Eventually.await("the renewal to reach the speaker", () -> h.seen("SUBSCRIBE").size() == 2);
         h.manager.deliver(token, event(SID_2, 0));
-        assertThat(h.sink().applied).hasSize(1);
+        assertThat(h.sink().applied).isEmpty();
+        assertThat(h.manager.anySilent()).isTrue();
         gate.countDown();
         renewalDone();
-        Eventually.await("the held event", () -> h.sink().applied.size() == 2);
-        assertThat(h.fullReads).containsExactly(KEY);
+        Eventually.await("the held event", () -> h.sink().applied.size() == 1);
+        assertThat(h.fullReads).containsExactly(KEY, KEY);
         assertThat(h.manager.anySilent()).isFalse();
         h.manager.checkInitial(KEY, FIRST);
         assertThat(h.manager.anySilent()).isFalse();
-        assertThat(h.fullReads).containsExactly(KEY);
+        assertThat(h.fullReads).containsExactly(KEY, KEY);
     }
 
     @Test

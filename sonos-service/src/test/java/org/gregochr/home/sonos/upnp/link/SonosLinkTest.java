@@ -259,6 +259,39 @@ class SonosLinkTest {
         assertThat(zoneGroupReads()).isGreaterThan(topologyReads);
     }
 
+    @Test
+    void aStuckQueueThatKeepsOverflowingGivesOneResyncAtOnceAndOneTrailingOne() {
+        List<Runnable> held = new ArrayList<>();
+        boolean[] holding = new boolean[1];
+        linkAccepting(task -> {
+            if (holding[0]) {
+                held.add(task);
+            } else {
+                task.run();
+            }
+        }, speaker.address().getPort());
+        link.start();
+        long reads = zoneGroupReads();
+        holding[0] = true;
+        for (int round = 0; round < 3; round++) {
+            for (int i = 0; i <= ListenerHub.QUEUE_CAPACITY; i++) {
+                link.householdChanged();
+            }
+            holding[0] = false;
+            List<Runnable> now = new ArrayList<>(held);
+            held.clear();
+            now.forEach(Runnable::run);
+            holding[0] = true;
+        }
+        holding[0] = false;
+        long afterStorm = zoneGroupReads();
+        // The first overflow resynchronised at once (one read of the topology); the other two are one trailing
+        // resync, not two, and it comes only when the window ends.
+        assertThat(afterStorm - reads).isEqualTo(1);
+        scheduler.advance(Duration.ofSeconds(5));
+        assertThat(zoneGroupReads() - afterStorm).isEqualTo(1);
+    }
+
     private long zoneGroupReads() {
         return speaker.requests().stream().filter(request -> request.soapAction() != null
             && request.soapAction().contains("#GetZoneGroupState")).count();
