@@ -279,9 +279,8 @@ emits the `state` and `command` events.
   - the frozen `before` (never recomputed, so a toggle can't read its own result);
   - the resource ID and the clock;
   - a **deadline** (the command's start + `max-run`, default 30 s; as built in `RunningCommand`). Executors use
-    it for timed lock and limiter waits, and fail the command when it passes. A busy coordinator or the Hue limiter then
-    fails one command instead of
-    tripping the watchdog.
+    it for timed lock and limiter waits, and fail the command when it passes. A busy coordinator or the Hue
+    limiter then fails one command instead of tripping the watchdog.
 - **Liveness, per queue (computed):**
   - the worker thread is alive;
   - the running command has run for less than `max-run` + 30 s;
