@@ -24,8 +24,10 @@ step from a user's press, so a press could not cleanly cancel or rebase a fade.
 - **A ramp is one resource's desired state over time, owned by the service**: `POST …/ramp` on a Hue room or zone
   and on a Sonos room (which sets every room of the group, each at its own cap); `DELETE …/ramp` cancels.
 - **Named curves only** (`cubic`, `linear`, `logarithmic`, `wake`), each specified exactly and golden-tested against
-  liminal's own calculators; no client-supplied point lists. `linear` goes up as well as down (owner O21,
-  2026-12-08), so a straight ramp in either direction needs no scene; its rising form is tested against its formula. Points are placed where the value crosses each
+  liminal's own calculators; no client-supplied point lists. Every curve runs from `from` to `to` in either
+  direction and on either device (owners O21 and O22, 2026-12-08). A rising ramp is the falling one played backwards,
+  so liminal can brighten lights at wake and raise or lower an alarm's volume. Golden tests cover the cases liminal
+  uses today, and formula and mirror tests cover the rest. Points are placed where the value crosses each
   quantum, not at equal time steps.
 - **Cancellation** by any other command in the ramp's family on the resource, by all-off, by a command on an
   overlapping group, or by an outside change; a ramp's own points never cancel it. A volume nudge during a sleep
