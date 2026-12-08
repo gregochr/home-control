@@ -1233,6 +1233,18 @@ the "get it right" bar (CLAUDE.md) that the merged steps were not built to:
      service and the starter, a rule that clients (`deck-adapter` and later ones) use only `platform-core` and the
      services' public API, and `maven-dependency-plugin:analyze-only` with `failOnWarning` in the root pom
      (no used-but-undeclared or declared-but-unused dependencies). Built after H1, which also edits test trees.
+   - **H5:** a design review against the platform's goals (owner, 2026-12-08), because the checks above only
+     test the code against rules we wrote, not whether the rules and the structure are right:
+     1. The decisions taken so far, scattered through PLAN, AGENTS and the STEP files, are written up as ADRs in
+        `docs/adr/` (context, decision, options considered, consequences).
+     2. Independent reviewers each take one quality: extensibility (what adding heating or a doorbell costs),
+        coupling and cohesion, where mutable state lives and how it is guarded, failure handling across the
+        system, testability, and what Apple Home or another client would need. Each answers with evidence from
+        the code and recommends changes.
+     3. A walking skeleton: a throwaway third device service (a simulated thermostat) built on the platform,
+        noting every place it fights the platform. Nothing from it is merged.
+     4. The findings become ADRs and PLAN changes before 5b. A structural change is cheapest now, while only two
+        services and deck-adapter depend on the platform.
    H runs as small PRs in the usual way; 5a's fixes proceed meanwhile, as they touch none of this code.
 5. deck-adapter, with the first pacts, provider verification and the `pacts/` stale check (moved from step 2: until
    a consumer writes a pact there is nothing to verify, and "a missing pact fails" would break step 3).
