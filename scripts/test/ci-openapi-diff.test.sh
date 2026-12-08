@@ -134,6 +134,29 @@ commit_change
 check
 assert_eq "v1.10.0 (clean) is the baseline, not v1.9.0 (already breaking)" 1 "$RC"
 
+echo "release tag: a prerelease tag is never the baseline"
+setup
+release v1.0.0
+echo '{"breaking":true}' > "$CLONE/a/openapi.json"
+commit_change
+release v1.1.0-rc1
+echo '{"breaking":true}' > "$CLONE/a/openapi.json"
+commit_change
+check
+assert_eq "v1.0.0 is the baseline (v1.1.0-rc1 already differs)" 1 "$RC"
+assert_not_contains "it is a release, not advisory" "$OUT" "::notice::"
+assert_file_has "strict diff" "$STUB_LOG" "--fail-on-incompatible"
+
+echo "only a prerelease tag: no release, so advisory"
+setup
+release v1.0.0-rc1
+echo '{"breaking":true}' > "$CLONE/a/openapi.json"
+commit_change
+check
+assert_eq "exits 0" 0 "$RC"
+assert_contains "advisory notice" "$OUT" "::notice::No v* release yet"
+assert_file_lacks "no strict diff" "$STUB_LOG" "--fail-on-incompatible"
+
 echo "release tag: a spec deleted since the release fails"
 setup
 release v1.0.0
