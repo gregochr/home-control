@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -27,8 +28,9 @@ public final class SonosFixtureScanner {
 
     private static final Set<String> PLACEHOLDER_ROOMS = Set.of("Lounge", "Kitchen", "Office", "Bed 1", "Bed 2",
         "Guest Room", "Den");
-    private static final Pattern PLACEHOLDER_ITEM = Pattern.compile(
-        "(?:Favourite|Track|Artist|Album) \\d+(?: (?:[&<>\\]\"' ]|&amp;|&lt;|&gt;|&quot;|&apos;)*)?");
+    private static final List<String> PLACEHOLDER_ITEM_KINDS = List.of("Favourite", "Track", "Artist", "Album");
+    private static final String ITEM_TAIL_CHARACTERS = "&<>]\"' ";
+    private static final List<String> ITEM_TAIL_ENTITIES = List.of("&amp;", "&lt;", "&gt;", "&quot;", "&apos;");
     private static final Pattern PLACEHOLDER_SYSTEM_TEXT = Pattern.compile("ZPSTR_[A-Z_]+");
 
     private static final Pattern PLAYER = Pattern.compile("(?i)RINCON_[0-9a-z]+");
@@ -43,14 +45,11 @@ public final class SonosFixtureScanner {
     private static final Pattern BARE_MAC = Pattern.compile("(?<![0-9A-Za-z%])[0-9A-Fa-f]{12}(?![0-9A-Za-z])");
     private static final Pattern IPV4 = Pattern.compile(
         "(?<![0-9.])(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})(?![0-9.])");
-    private static final Pattern EMAIL = Pattern.compile(
-        "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]++@([A-Za-z0-9-]++(?:\\.[A-Za-z0-9-]++)++)");
     private static final Pattern SERIAL = Pattern.compile("(?<!/)serialNum(?:>|=\\\\?[\"'])([^<\"'\\\\]*)");
     private static final Pattern SN = Pattern.compile("\\bsn=([0-9A-Za-z]+)");
     private static final Pattern SERVICE_TOKEN = Pattern.compile("#Svc\\d+-([^-\\s\"<]*)-Token");
     private static final Pattern ACCOUNT_ID = Pattern.compile(
         "(?i)(?:spoti" + "fy:|\\bra\\.|\\bpl\\.|x-sonos-" + "http:)" + "([^&?\\s\"'<,#)]*)");
-    private static final Pattern ZERO_ID = Pattern.compile("(?:[A-Za-z]+(?:%3a|:))*0+(?:\\.[A-Za-z0-9]+)?");
     private static final Pattern ELEMENT_NAME = Pattern.compile(
         "<(dc:title|dc:creator|upnp:album|r:streamContent|roomName|friendlyName|displayName)(?:\\s[^>]*)?>([^<]*)</");
     private static final Pattern ATTRIBUTE_NAME = Pattern.compile(
@@ -157,10 +156,9 @@ public final class SonosFixtureScanner {
                 problems.add("a URL whose host is not a documentation host: " + url[0]);
             }
         }
-        Matcher email = EMAIL.matcher(text);
-        while (email.find()) {
-            if (!isDocumentationName(email.group(1).toLowerCase(Locale.ROOT))) {
-                problems.add("an email address outside example.com, example.org and .invalid: " + email.group());
+        for (String[] email : emails(text)) {
+            if (!isDocumentationName(email[1].toLowerCase(Locale.ROOT))) {
+                problems.add("an email address outside example.com, example.org and .invalid: " + email[0]);
             }
         }
     }
@@ -202,7 +200,7 @@ public final class SonosFixtureScanner {
         return " \t\n\u000B\f\r".indexOf(c) >= 0 || c == '"' || c == '\'' || c == '<' || c == '>' || c == '\\';
     }
 
-    private static boolean isAsciiLetter(char c) {
+    private static boolean isAsciiLetter(int c) {
         return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z';
     }
 
@@ -225,7 +223,7 @@ public final class SonosFixtureScanner {
         }
         Matcher id = ACCOUNT_ID.matcher(text);
         while (id.find()) {
-            if (!id.group(1).isEmpty() && !id.group(1).startsWith("*") && !ZERO_ID.matcher(id.group(1)).matches()) {
+            if (!id.group(1).isEmpty() && !id.group(1).startsWith("*") && !isZeroId(id.group(1))) {
                 problems.add("a music-service id that is not all zeros: " + id.group());
             }
         }
@@ -258,7 +256,7 @@ public final class SonosFixtureScanner {
     }
 
     private static boolean isPlaceholderName(String name) {
-        return PLACEHOLDER_ROOMS.contains(name) || PLACEHOLDER_ITEM.matcher(name).matches()
+        return PLACEHOLDER_ROOMS.contains(name) || isPlaceholderItem(name)
             || PLACEHOLDER_SYSTEM_TEXT.matcher(name).matches();
     }
 
@@ -320,6 +318,136 @@ public final class SonosFixtureScanner {
 
     private static boolean isAddressNeighbour(char c) {
         return isHexOrColon(c) || c == '.' || isAsciiLetter(c);
+    }
+
+    /**
+     * Finds every email address, as pairs of the whole address and its domain. The local part is a whole run of
+     * local-part characters that nothing of the kind precedes, the domain is one or more dot-separated labels of
+     * letters, digits and hyphens with at least one dot, and a run whose domain does not fit is passed over, so
+     * the characters after its {@code @} can start an address of their own. A walk, not a pattern, so that no
+     * input can make it do more than one pass.
+     */
+    private static List<String[]> emails(String text) {
+        List<String[]> found = new ArrayList<>();
+        int i = 0;
+        while (i < text.length()) {
+            if (!isLocalPartCharacter(text.charAt(i))) {
+                i++;
+                continue;
+            }
+            int atSign = runEnd(text, i, SonosFixtureScanner::isLocalPartCharacter);
+            int domainEnd = atSign < text.length() && text.charAt(atSign) == '@' ? domainEnd(text, atSign + 1) : -1;
+            if (domainEnd < 0) {
+                i = atSign;
+            } else {
+                found.add(new String[] {text.substring(i, domainEnd), text.substring(atSign + 1, domainEnd)});
+                i = runEnd(text, atSign + 1, SonosFixtureScanner::isLocalPartCharacter);
+            }
+        }
+        return found;
+    }
+
+    /** The end of the domain that starts at {@code from}, or -1 if no label, dot and label follow. */
+    private static int domainEnd(String text, int from) {
+        int end = runEnd(text, from, SonosFixtureScanner::isLabelCharacter);
+        if (end == from) {
+            return -1;
+        }
+        boolean dotted = false;
+        while (end + 1 < text.length() && text.charAt(end) == '.' && isLabelCharacter(text.charAt(end + 1))) {
+            end = runEnd(text, end + 1, SonosFixtureScanner::isLabelCharacter);
+            dotted = true;
+        }
+        return dotted ? end : -1;
+    }
+
+    private static int runEnd(String text, int from, IntPredicate member) {
+        int end = from;
+        while (end < text.length() && member.test(text.charAt(end))) {
+            end++;
+        }
+        return end;
+    }
+
+    private static boolean isLocalPartCharacter(int c) {
+        return isLabelCharacter(c) || c == '.' || c == '_' || c == '%' || c == '+';
+    }
+
+    private static boolean isLabelCharacter(int c) {
+        return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-';
+    }
+
+    /**
+     * Tells whether a music-service id is all zeros: any number of letter groups each ended by a colon or
+     * {@code %3a}, then zeros, then optionally a dot and letters or digits.
+     */
+    private static boolean isZeroId(String id) {
+        int at = 0;
+        int letters = runEnd(id, at, SonosFixtureScanner::isAsciiLetter);
+        while (letters > at) {
+            if (id.startsWith(":", letters)) {
+                at = letters + 1;
+            } else if (id.startsWith("%3a", letters)) {
+                at = letters + 3;
+            } else {
+                return false;
+            }
+            letters = runEnd(id, at, SonosFixtureScanner::isAsciiLetter);
+        }
+        int zeros = runEnd(id, at, c -> c == '0');
+        if (zeros == at) {
+            return false;
+        }
+        if (zeros == id.length()) {
+            return true;
+        }
+        int extension = zeros + 1;
+        return id.charAt(zeros) == '.' && extension < id.length()
+            && runEnd(id, extension, c -> isAsciiLetter(c) || c >= '0' && c <= '9') == id.length();
+    }
+
+    /**
+     * Tells whether a name is a placeholder item: a kind, a space and a number, then optionally a space and any
+     * run of the punctuation and entities the fixtures use.
+     */
+    private static boolean isPlaceholderItem(String name) {
+        String kind = PLACEHOLDER_ITEM_KINDS.stream().filter(candidate -> name.startsWith(candidate + " "))
+            .findFirst().orElse(null);
+        if (kind == null) {
+            return false;
+        }
+        int digits = kind.length() + 1;
+        int end = runEnd(name, digits, c -> c >= '0' && c <= '9');
+        if (end == digits) {
+            return false;
+        }
+        if (end == name.length()) {
+            return true;
+        }
+        if (name.charAt(end) != ' ') {
+            return false;
+        }
+        int at = end + 1;
+        while (at < name.length()) {
+            int entityEnd = entityEnd(name, at);
+            if (entityEnd > at) {
+                at = entityEnd;
+            } else if (ITEM_TAIL_CHARACTERS.indexOf(name.charAt(at)) >= 0) {
+                at++;
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int entityEnd(String name, int at) {
+        for (String entity : ITEM_TAIL_ENTITIES) {
+            if (name.startsWith(entity, at)) {
+                return at + entity.length();
+            }
+        }
+        return at;
     }
 
     private static boolean isAllowedIpv4(String address, boolean fixture) {
