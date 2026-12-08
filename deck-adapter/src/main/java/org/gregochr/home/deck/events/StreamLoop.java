@@ -226,7 +226,11 @@ public final class StreamLoop implements AutoCloseable {
     /** Logs how the connection ended, updates the backoff, and returns how long to wait. */
     private Duration afterwards(StreamSession.Result result) {
         Instant now = environment.clock().instant();
-        if (result.caughtUpAt() != null && !now.isBefore(result.caughtUpAt().plus(settings.backoffResetAfter()))) {
+        // A protocol error never resets the backoff, however long the connection was healthy before it (STEP-5): a
+        // service that keeps sending something unreadable is retried at rising intervals, never in a hot loop.
+        boolean healthyLongEnough = result.caughtUpAt() != null
+            && !now.isBefore(result.caughtUpAt().plus(settings.backoffResetAfter()));
+        if (healthyLongEnough && result.end() != StreamSession.End.PROTOCOL_ERROR) {
             attempt = 0;
         }
         if (OPENED.contains(result.end())) {

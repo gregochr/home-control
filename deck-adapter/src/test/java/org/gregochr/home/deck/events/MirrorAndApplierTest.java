@@ -204,6 +204,18 @@ class MirrorAndApplierTest {
     }
 
     @Test
+    void aChangeWithAnExpectedShapeLogsNothingAboutShapes() {
+        long generation = applier.begin(false);
+        applier.apply(generation, snapshot(RUN, 1, "rooms/a"), "run1-1");
+
+        try (LogCapture log = new LogCapture()) {
+            applier.apply(generation, change(RUN, 2, "rooms/a", LIT), "run1-2");
+
+            assertThat(log.messages()).noneMatch(message -> message.contains("unexpected shape"));
+        }
+    }
+
+    @Test
     void anotherClientsFailureNeverBecomesTheDecksCandidateNorReplacesIt() {
         long generation = applier.begin(false);
         applier.apply(generation, snapshot(RUN, 1, "rooms/a"), "run1-1");

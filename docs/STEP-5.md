@@ -239,6 +239,11 @@ What the 5a build had to decide (STEP-4's convention):
   the loop carries on into `stream()` and schedules the idle watch; only a session that was never claimed fails the
   open with `timeout`. A later answer to an unclaimed session finds it ended and is refused. (This was a flake and a
   product bug: an open, delivering stream was torn down and logged as never opened.)
+- **A protocol error never resets the backoff, however long the connection was healthy.** `afterwards` resets
+  `attempt` only if the connection was caught up for 60 s and ended any way other than `PROTOCOL_ERROR` (idle,
+  closed by the service, reset). The other ends never reset: a refused, 403, 503 or failed open has no catch-up, and a
+  stop ends the loop. Tested for malformed JSON, an oversized event and an epoch mismatch (waits the third step, 4 s,
+  not the first).
 - **A snapshot is announced after the connection catches up.** The sink passes `caughtUp` to
   `StreamApplier.apply`, which runs it after the mirror is replaced and before the listener is told, so a listener
   (5b's pusher) never hears of a snapshot while `*_link` still reads `syncing`. (The compatibility test saw that

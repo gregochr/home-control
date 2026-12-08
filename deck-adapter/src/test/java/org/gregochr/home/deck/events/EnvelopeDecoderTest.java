@@ -104,6 +104,19 @@ class EnvelopeDecoderTest {
     }
 
     @Test
+    void numbersAreReadOnlyFromNumbers() {
+        for (String notANumber : new String[] {"\"30\"", "true", "null", "[30]", "{\"v\":30}"}) {
+            assertThat(sonosRoom("{\"volume\":" + notANumber + "}", "null").reportedVolume())
+                .as("volume " + notANumber).isNull();
+            assertThat(hueGroup("{\"brightness\":" + notANumber + "}", "null").reportedBrightness())
+                .as("brightness " + notANumber).isNull();
+        }
+        assertThat(sonosRoom("{\"volume\":30}", "null").reportedVolume()).isEqualTo(30);
+        assertThat(hueGroup("{\"brightness\":30}", "null").reportedBrightness()).isEqualTo(30.0);
+        assertThat(hueGroup("{\"brightness\":30.5}", "null").reportedBrightness()).isEqualTo(30.5);
+    }
+
+    @Test
     void aHouseholdWhoseSpeakersHaveTheApiSwitchedOffIsNotOnline() {
         Envelope.Change disabled = (Envelope.Change) sonos.decode(Envelopes.state("sonos", RUN, 5,
             "household/home", "{\"online\":true,\"apiDisabled\":true}", "null")).orElseThrow();

@@ -12,6 +12,8 @@ import org.gregochr.home.deck.testing.FakeEventServer.Connection;
 import org.gregochr.home.deck.testing.LogCapture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Backoff, reset, and how each answer or failure to open is waited out, on manual time. */
 class StreamBackoffTest {
@@ -104,6 +106,32 @@ class StreamBackoffTest {
 
         rig.reconnect(seconds(4));
         assertThat(rig.server.awaitRequest(4)).isNotNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"malformed", "oversized", "epoch"})
+    void aLongHealthyConnectionThatEndsInAProtocolErrorStillWaitsTheNextBackoffStep(String error) throws Exception {
+        rig = new StreamRig(ServiceName.HUE, StreamRig.settings(Duration.ofMillis(300), 4_096L, 1_000));
+        rig.server.script(FakeEventServer.status(500, null), FakeEventServer.status(500, null));
+        rig.loop.start();
+        rig.reconnect(seconds(1));
+        rig.reconnect(seconds(2));
+        Connection connection = rig.server.awaitConnection(1);
+        connection.send(SNAPSHOT);
+        rig.awaitAnnouncements(1);
+        keepAliveFor(connection, 60);
+
+        connection.send(switch (error) {
+            case "malformed" -> "data: this is not json\n\n";
+            case "oversized" -> "data: " + "x".repeat(5_000) + "\n\n";
+            default -> Envelopes.frame(RUN, 2, Envelopes.state("hue", "run2", 2, "rooms/lounge", Envelopes.HUE_DARK,
+                "null"));
+        });
+
+        // A reset would have waited one second; a protocol error carries on from the third step.
+        rig.reconnect(seconds(4));
+        assertThat(rig.server.awaitRequest(4)).isNotNull();
+        assertThat(rig.loop.protocolErrors()).isEqualTo(1);
     }
 
     /** Moves the clock on in 30-second steps, with a heartbeat each time so the idle timeout never fires. */

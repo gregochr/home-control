@@ -28,8 +28,8 @@ final class Fields {
     static Double decimal(JsonNode parent, String name) {
         JsonNode node = parent.path(name);
         // doubleValue() throws on an integer of hundreds of digits, so only a float, or an integer that fits a long,
-        // is read: anything else is a value this adapter has no use for.
-        if (!node.isFloatingPointNumber() && !(node.isIntegralNumber() && node.canConvertToLong())) {
+        // is read: anything else (a string, a huge integer) is a value this adapter has no use for.
+        if (!node.isFloatingPointNumber() && !node.canConvertToLong()) {
             return null;
         }
         double value = node.doubleValue();
@@ -38,7 +38,7 @@ final class Fields {
 
     static Integer integer(JsonNode parent, String name) {
         JsonNode node = parent.path(name);
-        return node.isNumber() && node.canConvertToInt() ? node.intValue() : null;
+        return node.canConvertToInt() ? node.intValue() : null;
     }
 
     static String text(JsonNode parent, String name) {
