@@ -198,7 +198,24 @@ on it now.
 
 ### Decided in the build (5a)
 
-Empty until 5a is built; Sonnet records here what the build had to decide (STEP-4's convention).
+What the 5a build had to decide (STEP-4's convention):
+
+- **Fake server.** `FakeEventServer` is a raw `ServerSocket`, not the JDK `HttpServer`: it can reset a connection for
+  real and has no response-time limit to race against.
+- **Statuses.** A non-200 answer is discarded without reading its body. 503 uses `Retry-After` (up to six digits);
+  403 means a Host-check configuration error and backs off at the maximum; any other status is an ordinary backoff.
+- **Failure candidate.** The mirror's latest failure is the latest command event with status `failed` or
+  `dropped_stale`.
+- **Health.** `devices` reports counts only (pending and unresolved keys per service), never key names or
+  addresses; names appear only in the once-per-epoch WARN.
+- **Packages.** `events` may use `platform.core.text` (`DeviceText.sanitize`). `DeckLayout`, `UnresolvedKeys` and
+  `DeviceReport` live in `deck` from 5a, with the `deck` config checks; `unresolved` is evaluated on a one-second
+  scheduler tick.
+- **Decoding.** `gone` is true only for a JSON `true`; a `state` event without `resource` is malformed; events of an
+  ignored type still advance `seq` and `Last-Event-ID`; a comment on a resumed connection marks it caught up.
+- **Connections.** `openConnections` drops when the session is cancelled or its body ends; "joined" means no sink
+  callback is running.
+- **Unreachable branch.** `NO_SNAPSHOT_YET` cannot be reached through the loop and is tested at the applier level.
 
 ### The stream loop
 
