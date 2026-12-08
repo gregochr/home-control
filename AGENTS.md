@@ -54,6 +54,9 @@ Focus on:
 - Companion is reached through `POST /api/custom-variable/<name>/value` on its HTTP API, with no auth: the 5.1
   REST API (`/api/v2`, bearer tokens) has no custom-variable route yet. The route is in the main HTTP API, not the
   "Deprecated HTTP API", which stays off. Port 8000 is protected by ufw, not by Companion's admin lock.
+- `EmptyBodyFilter` hides `Content-Type` on a request with `Content-Length: 0`, so an empty body is never 415
+  (Companion may send an empty `text/plain` press). A chunked request is left alone: it can't be known to be
+  empty without reading it.
 - `network_mode: host` in `compose.yaml`: SSDP multicast and Sonos event callbacks need it.
 - No authentication: the services are LAN/Tailscale-only for v1.
 - Three services (Sonos, Hue, the deck adapter), not one app with modules: each client talks to real service
