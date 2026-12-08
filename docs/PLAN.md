@@ -1321,7 +1321,7 @@ and cover everything:
        to 0 at the deadline; nothing is ever scheduled after it. Tests cover `from` 60 and 100, and the golden test
        compares those cases with liminal's calculator (a difference goes to the owner). `linear` falling volume: 2-point levels (`from − 2`, `from − 4`, … above 0, then 0), at
        equal gaps of `durationMs / number of levels`.
-     - `wake` (Sonos volume rising, liminal's alarm): `steps = min(to − from, minutes)`, the gap is
+     - `wake` (Sonos volume rising, liminal's alarm): `range = |to − from|`, `steps = min(range, minutes)`, the gap is
        `durationMs / steps`, and the value at step `i` (1 to `steps`) is `from + (range × i + steps / 2) / steps`
        with integer division, so the last step lands exactly on `to`. **The lights glide** (owner O3): a Hue point
        at each of those levels carries a transition equal to the gap, so brightness moves smoothly between the
@@ -1354,7 +1354,8 @@ and cover everything:
        - **The end step.**
          - Where a falling curve's last step is a jump to `to` at `p = 1` (`logarithmic`'s levels past `p = 1`), the
            rising one's first step is the mirror jump at `p = 0`, to the first level the curve reaches.
-         - `wake` steps the same way downwards: the value at step `i` is `from − (range × i + steps / 2) / steps`.
+         - `wake` steps the same way downwards, with the same positive `range = |to − from|` and `steps`: the value
+           at step `i` is `from − (range × i + steps / 2) / steps`, so the last step lands exactly on `to`.
          - `linear` is as above.
        - **Either device.** Every curve works on Hue brightness and on Sonos volume. The quantum is one step of the
          bridge's 1–254 scale for Hue and one volume level for Sonos, except `linear` on Sonos, which keeps liminal's
