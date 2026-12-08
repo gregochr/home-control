@@ -120,7 +120,7 @@ class SonosCommandsTest {
         try (SonosRig rig = SonosRig.planning(1, 2)) {
             Topology visible = Topologies.of(2, 1);
             rig.sonos.publish(new Topology(visible.players(), visible.groups(), List.of(), List.of(
-                new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING)), 2));
+                new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING_REASON)), 2));
 
             assertThat(rejected(() -> rig.commands.transport("room_2", Action.PLAY, "a")))
                 .isEqualTo(ProblemType.DEVICE_OFFLINE);

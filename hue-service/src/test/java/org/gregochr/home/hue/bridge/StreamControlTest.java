@@ -90,10 +90,13 @@ class StreamControlTest {
             return null;
         });
         parking.awaitUntilRecorded(until);
+        assertThat(paused).as("the pause holds until the moment").isNotDone();
 
         clock.advance(Duration.ofSeconds(3));
 
         paused.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+        assertThat(paused.state()).isEqualTo(Future.State.SUCCESS);
+        assertThat(clock.instant()).as("it ended because the clock reached the moment").isEqualTo(until);
     }
 
     @Test
@@ -143,10 +146,13 @@ class StreamControlTest {
             return null;
         });
         parking.awaitUntilRecorded(until);
+        assertThat(paused).as("the pause holds until something ends it").isNotDone();
 
         control.stop();
 
         paused.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+        assertThat(paused.state()).isEqualTo(Future.State.SUCCESS);
+        assertThat(clock.instant()).as("it ended before its moment").isBefore(until);
     }
 
     @Test

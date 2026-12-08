@@ -1,10 +1,12 @@
 package org.gregochr.home.sonos.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Random;
 
@@ -137,6 +139,24 @@ class SonosFixtureScannerTest {
     void findsAnEmailOutsideTheDocumentationDomains() {
         assertFinds("owner@" + hex(6) + ".net", "email");
         assertThat(problems("a@example.com b@example.org c@x.invalid")).isEmpty();
+    }
+
+    @Test
+    void aUrlSchemeStartsAtItsFirstLetterAndAUrlInsideAnotherUrlIsFound() {
+        assertFinds("see 1http://" + hex(6) + ".net/x", "http://");
+        assertFinds("://a://" + hex(6) + ".net", "a://");
+        assertFinds("x:// then ftp://" + hex(6) + ".net/y", "ftp://");
+        assertThat(problems("1://a.example.com a+b.c-d://x.example.org/p \"://\" ://")).isEmpty();
+        assertThat(problems("http://schemas.xmlsoap.org/soap/envelope/ http://www.w3.org/2001/XInclude")).isEmpty();
+    }
+
+    @Test
+    void anEmailIsReadUpToItsLastDomainLabelAndLongRunsWithoutAnAtSignAreScannedQuickly() {
+        String label = hex(6);
+        assertFinds("owner@mail." + label + ".net.", "owner@mail." + label + ".net");
+        assertThat(problems("a@b.example.com. and a@" + "example.org-x")).hasSize(1);
+        String run = "a.".repeat(5_000);
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(run + "-" + run))).isEmpty();
     }
 
     @Test

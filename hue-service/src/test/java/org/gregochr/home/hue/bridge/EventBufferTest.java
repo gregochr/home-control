@@ -195,15 +195,20 @@ class EventBufferTest {
     @Test
     void aWaiterIsWokenByAWakeUpOfAnotherThread() throws Exception {
         EventBuffer buffer = new EventBuffer(3, parking, clock);
+        Instant until = clock.instant().plusSeconds(10);
         Future<?> waiting = executor.submit(() -> {
-            buffer.awaitChange(clock.instant().plusSeconds(10));
+            buffer.awaitChange(until);
             return null;
         });
         parking.awaitParked(1);
+        assertThat(waiting).as("the waiter is parked until something changes").isNotDone();
 
         buffer.wake();
 
         waiting.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+        assertThat(waiting.state()).isEqualTo(Future.State.SUCCESS);
+        assertThat(clock.instant()).as("it was woken, not timed out").isBefore(until);
+        assertThat(buffer.drain().events()).as("nothing was buffered").isEmpty();
     }
 
     @Test
