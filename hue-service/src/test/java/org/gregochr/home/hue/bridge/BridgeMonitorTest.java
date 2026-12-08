@@ -8,6 +8,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import org.gregochr.home.platform.core.testing.FixedRandom;
 import org.gregochr.home.platform.core.testing.ParkingWaiter;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.ScheduledHandle;

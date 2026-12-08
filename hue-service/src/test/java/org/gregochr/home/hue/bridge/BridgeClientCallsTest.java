@@ -10,6 +10,7 @@ import org.gregochr.home.hue.bridge.BridgeResult.BridgeErrors;
 import org.gregochr.home.hue.bridge.BridgeResult.Ok;
 import org.gregochr.home.hue.bridge.BridgeResult.Reason;
 import org.gregochr.home.hue.bridge.BridgeResult.Unreachable;
+import org.gregochr.home.platform.core.testing.FixedRandom;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

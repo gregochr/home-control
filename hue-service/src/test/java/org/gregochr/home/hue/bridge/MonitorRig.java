@@ -6,6 +6,7 @@ import java.util.concurrent.CountDownLatch;
 
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.testing.AdvancingWaiter;
+import org.gregochr.home.platform.core.testing.FixedRandom;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.ParkingWaiter;
 import tools.jackson.databind.JsonNode;

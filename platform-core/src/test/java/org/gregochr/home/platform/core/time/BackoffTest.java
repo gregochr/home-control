@@ -1,23 +1,24 @@
-package org.gregochr.home.hue.bridge;
+package org.gregochr.home.platform.core.time;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 
+import org.gregochr.home.platform.core.testing.FixedRandom;
 import org.junit.jupiter.api.Test;
 
-class RateLimitBackoffTest {
+class BackoffTest {
 
     private static final Duration INITIAL = Duration.ofMillis(250);
     private static final Duration MAX = Duration.ofSeconds(2);
 
-    private static RateLimitBackoff backoff(double random) {
-        return new RateLimitBackoff(INITIAL, MAX, new FixedRandom(random));
+    private static Backoff backoff(double random) {
+        return new Backoff(INITIAL, MAX, new FixedRandom(random));
     }
 
     @Test
     void theDelaysDoubleFrom250MillisecondsToTwoSecondsAndStayThere() {
-        RateLimitBackoff backoff = backoff(0.5);
+        Backoff backoff = backoff(0.5);
 
         assertThat(backoff.delay(0)).isEqualTo(Duration.ofMillis(250));
         assertThat(backoff.delay(1)).isEqualTo(Duration.ofMillis(500));
@@ -38,14 +39,14 @@ class RateLimitBackoffTest {
 
     @Test
     void anInitialDelayLongerThanTheMaximumIsCappedAtTheMaximum() {
-        RateLimitBackoff backoff = new RateLimitBackoff(Duration.ofSeconds(10), MAX, new FixedRandom(0.5));
+        Backoff backoff = new Backoff(Duration.ofSeconds(10), MAX, new FixedRandom(0.5));
 
         assertThat(backoff.delay(0)).isEqualTo(MAX);
     }
 
     @Test
     void aHugeInitialDelayNeverOverflows() {
-        RateLimitBackoff backoff = new RateLimitBackoff(Duration.ofDays(60_000), Duration.ofDays(106_000),
+        Backoff backoff = new Backoff(Duration.ofDays(60_000), Duration.ofDays(106_000),
             new FixedRandom(0.5));
 
         assertThat(backoff.delay(1)).isEqualTo(Duration.ofDays(106_000));
