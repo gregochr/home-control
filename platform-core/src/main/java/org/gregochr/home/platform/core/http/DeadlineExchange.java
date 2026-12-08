@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.core.http;
 
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
@@ -72,10 +73,21 @@ public final class DeadlineExchange {
             future.cancel(true);
             return new Exchange.TimedOut();
         } catch (ExecutionException e) {
-            return FailureClassifier.classify(e, responseStarted.get());
+            return deadlineEndedTheConnect(e, remaining) ? new Exchange.TimedOut()
+                : FailureClassifier.classify(e, responseStarted.get());
         } catch (InterruptedException e) {
             future.cancel(true);
             throw e;
         }
+    }
+
+    /**
+     * The request's own timeout is the time left, and the JDK reports it as a connect timeout if it fires before the
+     * connection is up. That is the caller's deadline passing, not an unreachable device, unless the client has a
+     * connect timeout of its own that is shorter than the time left (then it was the one that fired).
+     */
+    private boolean deadlineEndedTheConnect(ExecutionException failure, Duration remaining) {
+        return Causes.chain(failure).stream().anyMatch(HttpConnectTimeoutException.class::isInstance)
+            && client.connectTimeout().map(own -> remaining.compareTo(own) <= 0).orElse(true);
     }
 }

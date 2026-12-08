@@ -40,6 +40,7 @@ public final class CommandQueues {
     private final QueueConfig config;
     private final Map<ResourceId, ResourceQueue> queues = new LinkedHashMap<>();
     private final OutcomeStore outcomes;
+    private final AppliedLog applied = new AppliedLog();
     private final LongSupplier nanoTime;
     private final AtomicLong sequence = new AtomicLong();
     private volatile boolean accepting = true;
@@ -174,6 +175,42 @@ public final class CommandQueues {
         long intoSequence = sequenceOf(into).orElseThrow(() -> new IllegalArgumentException(
             "Command is unknown or has expired: " + into));
         return queue.runningBefore(family, intoSequence);
+    }
+
+    /**
+     * Notes that a command applied something of a family to a resource, so an older command of the family that
+     * reaches the device later can tell (see {@link #newerApplied}). Call it only once the device has been written.
+     *
+     * @param resource the resource
+     * @param family the family
+     * @param by the command that applied, which may be queued or running anywhere, or already finished; a command
+     *     that is unknown or has expired has no sequence to record, and nothing is recorded
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    public void recordApplied(ResourceId resource, CommandFamily family, CommandId by) {
+        Objects.requireNonNull(family, "family");
+        Objects.requireNonNull(by, "by");
+        requireQueue(resource);
+        sequenceOf(by).ifPresent(sequence -> applied.record(resource, family, sequence));
+    }
+
+    /**
+     * Tells whether a command accepted after {@code command} has already applied something of the family to the
+     * resource. A command that holds its locks and finds this true should end as {@code dropped_stale} without
+     * writing: a newer command's intent is already on the device. It reads one number and takes no queue lock.
+     *
+     * @param resource the resource
+     * @param family the family
+     * @param command the command asking, which may be queued or running anywhere, or already finished; a command
+     *     that is unknown or has expired is never found stale
+     * @return true if a newer command applied
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    public boolean newerApplied(ResourceId resource, CommandFamily family, CommandId command) {
+        Objects.requireNonNull(family, "family");
+        Objects.requireNonNull(command, "command");
+        requireQueue(resource);
+        return sequenceOf(command).map(sequence -> applied.newerApplied(resource, family, sequence)).orElse(false);
     }
 
     /** Finds a command's acceptance sequence: in its queue if it is queued or running, else in the outcome store. */

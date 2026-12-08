@@ -212,6 +212,11 @@ final class PlayWrites {
                 LOG.info("Play volume skipped a fixed-volume room room={}", room.label());
                 continue;
             }
+            if (room.resource().map(resource -> commandQueues.newerApplied(resource, SonosKinds.VOLUME,
+                run.command().id())).orElse(false)) {
+                LOG.info("Play volume skipped a room a newer command already wrote room={}", room.label());
+                continue;
+            }
             room.resource().ifPresent(resource ->
                 commandQueues.supersedeQueued(resource, SonosKinds.VOLUME, run.command().id()));
             CallResult<Void> result = transport.setVolume(room.player(), Math.min(volume, room.cap()),
@@ -219,6 +224,8 @@ final class PlayWrites {
             if (result instanceof CallResult.Failure<Void> failure) {
                 return Optional.of(DeviceOutcomes.failed(failure, "volume/" + room.label()));
             }
+            room.resource().ifPresent(resource ->
+                commandQueues.recordApplied(resource, SonosKinds.VOLUME, run.command().id()));
             volumeSet.add(room.player());
         }
         return Optional.empty();

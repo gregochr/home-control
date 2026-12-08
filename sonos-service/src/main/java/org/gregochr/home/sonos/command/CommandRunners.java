@@ -22,7 +22,7 @@ final class CommandRunners {
                    Supplier<CommandQueues> queues, Runnable refreshFavourites, Waiter waiter, Duration verifyCap) {
         TopologyWork work = new TopologyWork(transport, states, queues, waiter, verifyCap);
         this.transports = new TransportRunner(transport, locks);
-        this.volumes = new VolumeRunner(transport, states, locks);
+        this.volumes = new VolumeRunner(transport, states, locks, queues);
         this.groupVolumes = new GroupVolumeRunner(transport, states, locks, queues);
         this.groupings = new GroupRunner(transport, states, locks, work);
         this.plays = new PlayRunner(transport, states, locks, new PlayWrites(transport, states, queues, work),

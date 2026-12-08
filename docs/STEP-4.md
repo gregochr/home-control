@@ -1249,10 +1249,19 @@ The `openapi-diff` step already loops over `*/openapi.json` and passes when the 
   at most 10 s and never past the command deadline. Queued commands are still superseded per room just before that
   room's own write, so a room the sequence never reaches keeps them. With `members` absent the wait covers the
   group the cached topology showed; under T write the fresh read must show the same members, or the play is a 409
-  `group-changed` and writes nothing. Residual window, as for group volume: a command a worker dequeues after the
-  wait still orders behind T, and one queued behind the older command is dequeued the moment that finishes, so it
-  can run after the play's volume step. Every member of the group is a target, whether or not it has a catalogue
+  `group-changed` and writes nothing. Every member of the group is a target, whether or not it has a catalogue
   key: one with no key is written under the global cap and named by its hashed id only.
+- **An older volume command never overwrites a newer one's write (`dropped_stale`).** The wait cannot cover a
+  command a worker dequeues after it (one queued behind the older running command, say, which is taken the moment
+  that finishes), and such a command would otherwise land after the play's volume and undo it. So platform-core
+  keeps, per resource and family, the acceptance sequence of the newest command that applied
+  (`CommandQueues.recordApplied`, `newerApplied`; `Outcome.DroppedStale` may now be returned by an executor). The play's
+  volume write, a group volume's member write and a set-volume or step write each record themselves on the room.
+  A set-volume or step that holds its locks and finds a newer command already recorded ends `dropped_stale` without
+  writing (409 `stale`); a group volume skips such a member (and is `dropped_stale` if every member was skipped), and
+  a play skips the volume step of such a room and plays on. A command accepted after the play is never swept or
+  dropped by it: it applies normally and has the last word. A command that is unknown to the queues (a test running
+  an executor directly) is never found stale.
 
 ### Grouping (PLAN §5.4)
 
