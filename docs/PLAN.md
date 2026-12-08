@@ -790,7 +790,7 @@ bridge (the platform never unregisters a resource, so it stays until restart and
 temperature isn't reported, because the bridge returns none for groups. Bridge state (resource `bridge/home`): `id`,
 `online`, `on` (the `bridge_home` group), `unresolved` (pins and resources with no usable key), `tlsFailed` (the
 bridge's certificate didn't verify, 6.5), `keyRejected` (the bridge refused the app key with 401 or 403, so it may
-have been revoked; STEP-3 "Status seam"). **Scenes are catalogue entries, not resources:** they have no state of
+have been revoked; STEP-3 "Status seam"; like `snapshotAt`, it goes into `docs/API.md` in step 6). **Scenes are catalogue entries, not resources:** they have no state of
 their own; a recall is queued, and its outcome recorded, on the scene's group (STEP-3). A group's `reported` state also carries
 `snapshotAt`, the time of its snapshot or null (6.6), so a client can tell that a restart lost it.
 
@@ -918,13 +918,19 @@ fixed stop scene.
   call's** first attempt, not after enqueue. If a light call fails, the restore still sends the rest (the earlier
   lights are already fading); the outcome is `failed` with the first problem and `failedStep: light/<key>`, and
   settling on the group is cleared. On success it clears settling on overlapping groups (6.2).
+  A **snapshot** is whole or not kept: if the light read lacks a light of the group, or a light of the group does
+  not parse or does not say whether it is on (a missing `on` is not "off"), the command ends `failed` with type
+  `device-error` and `failedStep: light/<key>`, and the group keeps its earlier snapshot. A light that is absent
+  from the read also starts a topology reconciliation, to heal a lost delete event.
 - Tests: snapshot then restore sends each light its own values with durations that end together; `on`,
   snapshot, recall queued → the snapshot sees on; a restore queued behind other commands supersedes none of them,
   and a recall after it covers it; both body forms give the same end time; both or neither is 400, and so is a
   position past the duration; a restore delayed in the queue ends at the same time, and one run after its end
   time applies at once; a light that was off ends off; xy, mirek, gradient and effect are restored as captured; a
   light no longer in the group is skipped; a mid-list light failure still sends the rest and fails with
-  `failedStep`; restore without a snapshot fails `no-snapshot`; the snapshot survives a restore; the limiter keeps
+  `failedStep`; restore without a snapshot fails `no-snapshot`; a snapshot whose read lacks, cannot parse or has no `on` for a
+  light of the group fails `device-error` with `failedStep: light/<key>` and keeps the earlier snapshot, and an
+  absent light also starts a topology reconciliation; the snapshot survives a restore; the limiter keeps
   light calls at 10/s and group calls at 1/s in one mix, and a group command waits at most about 1 s behind a
   restore.
 

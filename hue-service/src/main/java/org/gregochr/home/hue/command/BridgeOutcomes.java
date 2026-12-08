@@ -60,6 +60,11 @@ final class BridgeOutcomes {
         };
     }
 
+    /** Starts the reconciliation a 404 starts: a command found that the cache holds something the bridge lacks. */
+    void cacheIsStale() {
+        refreshCache.run();
+    }
+
     private static Problem timedOut(BridgeResult.TimedOut<JsonNode> timedOut) {
         Map<String, String> extensions = timedOut.stage() == BridgeResult.Stage.LIMITER
             ? Map.of("failedStep", "limiter") : Map.of();
@@ -70,7 +75,7 @@ final class BridgeOutcomes {
     private Outcome.Executed failed(BridgeResult.BridgeErrors<JsonNode> errors) {
         return switch (errors.status()) {
             case NOT_FOUND -> {
-                refreshCache.run();
+                cacheIsStale();
                 yield failed(HueProblems.unknown("The bridge no longer has this resource"));
             }
             case BAD_REQUEST -> failed(new Problem(ProblemType.INVALID_REQUEST, "Invalid request",

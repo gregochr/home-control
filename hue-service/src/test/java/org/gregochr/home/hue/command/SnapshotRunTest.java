@@ -102,8 +102,17 @@ class SnapshotRunTest extends RestoreTestBase {
     }
 
     @Test
-    void aLightOfTheGroupThatTheReadLacksFailsTheSnapshotAndKeepsNone() throws Exception {
+    void aLightOfTheGroupThatTheReadLacksFailsTheSnapshotKeepsNoneAndAsksForOneReconciliation() throws Exception {
         assertNotKept(snapshotRoom1(Fx.remove(101)), "light/light_2");
+
+        assertThat(rig.refreshes).as("the cache holds a light the bridge no longer has").hasValue(1);
+    }
+
+    @Test
+    void severalMissingLightsAskForOnlyOneReconciliation() throws Exception {
+        assertNotKept(snapshotRoom1(Fx.remove(101, 102)), "light/light_2");
+
+        assertThat(rig.refreshes).hasValue(1);
     }
 
     @Test
@@ -111,17 +120,21 @@ class SnapshotRunTest extends RestoreTestBase {
         Outcome outcome = snapshotRoom1(data -> Fx.find(data, 101).putArray("dimming").add(1));
 
         assertNotKept(outcome, "light/light_2");
+        assertThat(rig.refreshes).as("the light is listed, only unreadable: the cache is not stale").hasValue(0);
     }
 
     @Test
     void aLightOfTheGroupWithNoOnStateFailsTheSnapshotInsteadOfCountingAsOff() throws Exception {
         assertNotKept(snapshotRoom1(data -> Fx.find(data, 101).remove("on")), "light/light_2");
         assertNotKept(snapshotRoom1(data -> Fx.find(data, 101).putObject("on").putNull("on")), "light/light_2");
+        assertThat(rig.refreshes).as("a light without an on state is listed, so the cache is not stale").hasValue(0);
     }
 
     @Test
-    void whenSeveralLightsCannotBeReadTheFailedStepNamesTheFirstByKey() throws Exception {
-        assertNotKept(snapshotRoom1(Fx.remove(103, 101)), "light/light_2");
+    void whenSeveralLightsCannotBeReadTheFailedStepNamesTheFirstByKeyNotByHueId() throws Exception {
+        rig.service.cacheChanged(Fx.changed(Fx.rename(101, "Zed")));
+
+        assertNotKept(snapshotRoom1(Fx.remove(103, 101)), "light/light_4");
     }
 
     @Test

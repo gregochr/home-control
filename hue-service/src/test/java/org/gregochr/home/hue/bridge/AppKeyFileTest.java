@@ -37,7 +37,8 @@ class AppKeyFileTest {
         Path file = directory.resolve("missing");
 
         assertThatIllegalStateException().isThrownBy(() -> AppKeyFile.read(file))
-            .withMessageContaining("does not exist").withMessageContaining("docs/SETUP.md");
+            .withMessageContaining("does not exist").withMessageContaining("docs/SETUP.md")
+            .withMessageContaining("Making a new key, or revoking the old one");
     }
 
     @Test

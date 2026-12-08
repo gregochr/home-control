@@ -180,7 +180,8 @@ the only per-light code and the only multi-call command. 3d needs the owner.
     207 or 4xx), or a 4xx or 5xx without a body. The executor maps them:
     - 404 → `unknown-resource`, and the cache is refreshed;
     - 400 → `invalid-request`;
-    - 401 or 403 → `device-error`, logged as an error that points to SETUP.md's key steps (the key was revoked);
+    - 401 or 403 → `device-error` (the key was revoked); `BridgeHealth` logs it once per change of state, pointing
+      to SETUP.md §4 "Making a new key, or revoking the old one";
     - anything else → `device-error`.
     Descriptions pass through `DeviceText` before they enter a problem's `detail`.
   - `RateLimited`, for a 429;
@@ -295,11 +296,14 @@ The names may change if Checkstyle's metrics demand it, but the split may not.
 fake. It receives:
 - `online(boolean)`;
 - `tlsFailed(boolean)`;
-- `keyRejected(boolean)`: the bridge answered a call 401 or 403, or answered one that was authenticated after that.
-  It is told on a change only. Each change to rejected logs **one** ERROR that points to `docs/SETUP.md`
-  ("Create the Hue app key") and never repeats while the key stays refused, whichever call meets it (the stream
-  open, the full read, the probe or a command). `bridge/home.keyRejected` shows it. Any other answer from the
-  bridge (a 2xx, a 429 or any other HTTP error) or a catch-up clears it, and a later refusal logs again;
+- `keyRejected(boolean)`: the bridge answered a call 401 or 403. It is a flag, not offline: a refused key never
+  takes the bridge offline. It is told on a change only. Each change to rejected logs **one** ERROR that points to
+  `docs/SETUP.md` ("Making a new key, or revoking the old one") and never repeats while the key stays refused,
+  whichever call meets it (the stream open, the full read, the probe or a command). `bridge/home.keyRejected`
+  shows it. **Only a success (a 2xx or 207 answer) or a catch-up clears it.** A 429, a 404, a 503 (`BOOTING`), any
+  other HTTP error, a timeout and an unreachable bridge are neutral: they neither set nor clear it, so a refused
+  key interleaved with 429s does not flap, and 401, 429, 401 logs exactly one ERROR. A later refusal after a
+  clearing logs again;
 - `cacheChanged(CacheView)`.
 
 **Online** means the stream has caught up (below) and no hard failure has happened since. A hard failure is:
@@ -312,10 +316,15 @@ fake. It receives:
 A single timeout doesn't take the bridge offline.
 
 **A 503 (`BOOTING`) while the bridge is believed online** also takes it offline and forces the stream to reconnect:
-the bridge restarted, the old stream died with it, and a reboot can fit inside the 30 s between probes, so a 503 is
-not proof that the stream is live. Once the bridge is offline a 503 forces nothing more (the loop's backoff paces
-the retries), and before the first catch-up it forces nothing. A reconciliation that finds a difference also forces
-a reconnect: the stream missed something, and the new connection resyncs with a full read.
+a call that lands while the bridge is booting sees the 503, and the old stream died with the bridge, so a 503 is not
+proof that the stream is live. A reboot that falls wholly inside the 30 s between probes is never seen by a probe
+and is left to reconciliation. Once the bridge is offline a 503 forces nothing more (the loop's backoff paces the
+retries), and before the first catch-up it forces nothing. A **periodic** reconciliation forces a reconnect only
+when a difference **persists**: a resource type that differed on the previous periodic run differs again on this
+one. A single difference is normally an event still in flight when the read was made (a command, a scene recall or
+an automation), and forcing on it would tear the stream down every period in a busy house. The topology run a 404
+or a missing snapshot light starts forces at once, because something has already said the cache is wrong. Each
+forced reconnect resyncs with a full read.
 
 **Any hard failure, whatever its source** (a command, the probe or the stream), reports `online(false)` and forces
 the stream to reconnect at once (no backoff for the first attempt). `online(true)` comes **only** from the next
@@ -352,7 +361,8 @@ stuck offline.
   probe is what notices a dead stream.
 - **Reconciliation** every 5 minutes: `GET /clip/v2/resource/grouped_light` and `GET /clip/v2/resource/scene`,
   merged into the cache. Any difference is logged at INFO with the resource type and count, never names or ids, and
-  forces the stream to reconnect (it missed an event).
+  forces the stream to reconnect only if the same resource type differed on the previous run too (a lone
+  difference is usually an event in flight).
 - **Shutdown.** The loop, probe and reconciliation stop before the queues drain, since they only feed state. The
   stream is closed by cancelling its body subscription.
 - **Tests** run against `FakeBridge`, an in-process JDK `HttpsServer` with a BouncyCastle certificate. It serves the
@@ -492,7 +502,8 @@ no remove). So:
   - from 3c, `snapshotAt`.
 - **`bridge/home`** reports `id`, `online`, `tlsFailed`, `keyRejected`, `on` (from the `bridge_home` grouped_light),
   and `unresolved`, a sorted list of `"<kind>/<id>"` and pin keys. `keyRejected` is true while the bridge refuses
-  the app key (HTTP 401 or 403): the key may have been revoked, and the owner makes a new one (SETUP.md).
+  the app key (HTTP 401 or 403): the key may have been revoked, and the owner makes a new one (SETUP.md §4,
+  "Making a new key, or revoking the old one"). Like `snapshotAt`, it goes into `docs/API.md` in step 6.
 - **Scenes are not resources.** They aren't registered and have no state. A scene appears in the catalogue and as
   a group's `activeScene`. Its recall URL is routed to its group's queue. This is a narrowing of PLAN §6.1, which
   is updated to match.
@@ -691,7 +702,10 @@ As PLAN §6.6, with these build details and two corrections.
   - **A snapshot is whole or it is not kept.** If the read lacks a light of the group, or a light of the group
     doesn't parse, or doesn't say whether it is on (a missing `on` is not "off"), the command fails
     `device-error` with `failedStep: light/<key>` (the first such light by key, or `light/<hashed id>` if it has
-    none) and the group keeps its **earlier** snapshot, so a restore never "succeeds" over a partial one.
+    none) and the group keeps its **earlier** snapshot, so a restore never "succeeds" over a partial one. If a
+    light of the group is **absent** from the read (not merely malformed or lacking `on`), the cache holds a light
+    the bridge no longer has, so the command also starts a topology reconciliation (the path a 404 takes) to heal a
+    lost delete event.
   - The snapshots are a `ConcurrentHashMap` keyed by the group's **Hue id**, not its key, so a rename keeps the
     snapshot. A snapshot is replaced wholesale, kept after a restore, and lost on restart.
   - The group's reported state carries `snapshotAt` (ISO-8601, or null); it is documented in PLAN §6.1 and, in step 6, `docs/API.md`, because `reported` is untyped in `openapi.json`.

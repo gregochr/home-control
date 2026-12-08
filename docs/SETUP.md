@@ -126,6 +126,10 @@ key (`POST https://<bridge IP>/api` with `{"devicetype":"home-control#hue-servic
 the `username` it returns straight into the key file without echoing it. To revoke a key, remove it from the bridge's
 authorised applications (the Hue app lists them, or use the bridge's `DELETE /api/<key>/config/whitelist/<key>`).
 
+If the bridge refuses the key (it was revoked, or the file holds a wrong one), `hue-service` logs one ERROR that
+points here, and `bridge/home` shows `keyRejected: true` until the bridge accepts a call again. Make a new key as
+above, write it into the key file and restart `hue-service`.
+
 ## 5. The firewall (ufw)
 
 ufw is not on yet, and enabling it in the wrong order locks the owner out of SSH. Do it in this order, all as the

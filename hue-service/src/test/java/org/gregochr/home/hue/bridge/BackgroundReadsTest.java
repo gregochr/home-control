@@ -177,17 +177,85 @@ class BackgroundReadsTest {
             .containsExactly(MonitorRig.GROUPED_LIGHT, MonitorRig.SCENE);
     }
 
-    @Test
-    void aReconciliationThatFindsADifferenceForcesTheStreamToReconnectOnce() {
-        cache.replace(Fixtures.json(Fixtures.RESOURCES));
-        rig.fake.serveAlways(MonitorRig.GROUPED_LIGHT,
-            FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)));
+    private void serveGroupedLights(double... brightness) {
+        rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT, java.util.Arrays.stream(brightness)
+            .mapToObj(value -> FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, value)))
+            .toArray(FakeBridge.Reply[]::new));
         rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
+    }
+
+    @Test
+    void aSingleDifferenceIsMergedAndToldButDoesNotForceAReconnect() {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        serveGroupedLights(10.0);
 
         reconciler().run();
 
         assertThat(listener.log()).containsExactly("cache");
-        assertThat(reconnects).as("the stream missed an event, so it starts over").hasValue(1);
+        assertThat(cache.current().groupedLight(FakeIds.ROOM_1).orElseThrow().dimming().brightness()).isEqualTo(10.0);
+        assertThat(reconnects).as("an event may simply have been in flight when the read was made").hasValue(0);
+    }
+
+    @Test
+    void anEventThatLandsJustAfterTheReadLeavesTheNextRunWithNothingToFindAndNoReconnect() throws Exception {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        serveGroupedLights(10.0, 10.0);
+        Reconciler reconciler = reconciler();
+        reconciler.run();
+
+        cache.apply(java.util.List.of(new CacheEvent(CacheEvent.Kind.UPDATE, BridgeJson.mapper().readTree(
+            "{\"id\":\"" + FakeIds.GROUPED_ROOM_1 + "\",\"type\":\"grouped_light\","
+                + "\"dimming\":{\"brightness\":10.0}}"))));
+        reconciler.run();
+
+        assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
+    void aDifferenceThatPersistsOnTheNextRunForcesTheStreamToReconnectOnce() {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        serveGroupedLights(10.0, 20.0, 30.0);
+        Reconciler reconciler = reconciler();
+
+        reconciler.run();
+        reconciler.run();
+
+        assertThat(listener.log()).containsExactly("cache", "cache");
+        assertThat(reconnects).as("the stream missed an event on two runs in a row, so it starts over").hasValue(1);
+
+        reconciler.run();
+
+        assertThat(reconnects).as("a forced reconnect starts the count again").hasValue(1);
+    }
+
+    @Test
+    void aRunWithNoDifferenceBetweenTwoDifferingRunsStartsTheCountAgain() {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        serveGroupedLights(10.0, 10.0, 30.0);
+        Reconciler reconciler = reconciler();
+
+        reconciler.run();
+        reconciler.run();
+        reconciler.run();
+
+        assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
+    void aDifferenceInAnotherTypeDoesNotCountTowardsPersistence() {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT,
+            FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)),
+            FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)));
+        rig.fake.enqueueAt(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")),
+            FakeBridge.json(200, MonitorRig.OK));
+        Reconciler reconciler = reconciler();
+
+        reconciler.run();
+        reconciler.run();
+
+        assertThat(listener.log()).containsExactly("cache", "cache");
+        assertThat(reconnects).as("grouped lights differed once, scenes once").hasValue(0);
     }
 
     @Test
@@ -251,7 +319,7 @@ class BackgroundReadsTest {
         assertThat(cache.current().groupedLight(FakeIds.ROOM_1)).isPresent();
         assertThat(cache.current().scenes()).isEmpty();
         assertThat(listener.log()).containsExactly("cache");
-        assertThat(reconnects).as("the scenes differed, so the stream starts over").hasValue(1);
+        assertThat(reconnects).as("the scenes differed once, which is not yet persistent").hasValue(0);
     }
 
     @Test

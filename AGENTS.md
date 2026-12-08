@@ -53,6 +53,12 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - A PR merges only with zero open SonarCloud issues, code smells included, not just a passing quality gate
   (owner, 2026-12-08). A Sonar issue is never a nit and never suppressed.
   [ADR-0020](docs/adr/0020-nits-ledger-and-get-it-right.md)
+- Hue bridge health (STEP-3 "Status seam"): a 503 while the stream is believed online forces a reconnect; a
+  periodic reconciliation forces one only on a persistent difference (the same resource type differed on the
+  previous run too), because a lone difference is usually an event in flight. `keyRejected` is a flag, not
+  offline: it is logged once per change at ERROR and cleared only by a success or a catch-up, never by a 429 or
+  another error. A light with no `on` state is unreadable, not off, and a snapshot that cannot read every light
+  fails and keeps the earlier one.
 - The local Sonos UPnP API is used, not the Sonos cloud API, and the client is written here rather than taken
   from a library (no maintained Java library exists). [ADR-0010](docs/adr/0010-local-sonos-upnp-in-house-client.md)
 - Hue and Sonos are separate services even though both are small: each owns its devices' connections.

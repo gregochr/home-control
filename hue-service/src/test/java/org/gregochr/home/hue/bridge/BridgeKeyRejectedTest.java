@@ -46,7 +46,7 @@ class BridgeKeyRejectedTest {
             assertThat(listener.log()).containsExactly("key:true");
             assertThat(errors(log)).hasSize(1);
             assertThat(errors(log).get(0).getFormattedMessage()).contains("HTTP " + status).contains("app key")
-                .contains("docs/SETUP.md");
+                .contains("docs/SETUP.md").contains("Making a new key, or revoking the old one");
         }
     }
 
@@ -76,13 +76,37 @@ class BridgeKeyRejectedTest {
     }
 
     @Test
-    void aRateLimitAndAnotherHttpErrorAreAnsweredCallsSoTheyClearIt() {
+    void aRefusalThatAlternatesWithARateLimitIsLoggedOnceAndNeverFlips() {
+        try (LogCapture log = LogCapture.of(BridgeHealth.class)) {
+            health.record(refused(401));
+            health.record(new RateLimited<>());
+            health.record(refused(401));
+
+            assertThat(listener.log()).containsExactly("key:true");
+            assertThat(errors(log)).hasSize(1);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 404, 500, 502, 503})
+    void anotherHttpErrorIsNeutralSoItDoesNotClearARefusedKey(int status) {
+        health.record(refused(403));
+
+        health.record(new BridgeErrors<>(status, List.of()));
+        health.record(refused(403));
+
+        assertThat(listener.log()).containsExactly("key:true");
+    }
+
+    @Test
+    void onlyASuccessClearsARefusedKeyAfterNeutralAnswers() {
         health.record(refused(401));
         health.record(new RateLimited<>());
-        health.record(refused(401));
-        health.record(new BridgeErrors<>(404, List.of()));
+        health.record(new BridgeErrors<>(500, List.of()));
+        health.record(new Unreachable<>(Reason.BOOTING));
+        health.record(ok());
 
-        assertThat(listener.log()).containsExactly("key:true", "key:false", "key:true", "key:false");
+        assertThat(listener.log()).containsExactly("key:true", "key:false");
     }
 
     @Test

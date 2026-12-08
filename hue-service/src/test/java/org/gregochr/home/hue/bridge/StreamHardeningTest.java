@@ -45,24 +45,48 @@ class StreamHardeningTest {
     }
 
     @Test
-    void aReconciliationThatFindsADifferenceForcesTheStreamToReconnectAndResync() throws Exception {
+    void aDifferenceThatPersistsForTwoReconciliationsForcesTheStreamToReconnectAndResync() throws Exception {
         m = MonitorRig.create(1_000);
         FakeStream second = new FakeStream();
         FakeStream first = m.startOnline(MonitorRig.snapshot(), second);
         m.rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
-        m.rig.fake.serveAlways(MonitorRig.GROUPED_LIGHT,
-            FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)));
+        m.rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT,
+            FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)),
+            FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 20.0)));
         m.rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
+
+        Ticks.advanceAndAwait(m, Duration.ofMinutes(5));
+
+        assertThat(m.rig.fake.requestsTo(FakeStream.PATH)).as("one difference is not enough").hasSize(1);
 
         Ticks.advanceAndAwait(m, Duration.ofMinutes(5));
 
         first.awaitClientGone();
         second.awaitConnected();
-        m.listener.awaitCount("cache", 3);
-        assertThat(m.listener.log()).as("reconciled, then resynced by the new connection")
-            .containsExactly("cache", "online:true", "cache", "cache");
+        m.listener.awaitCount("cache", 4);
+        assertThat(m.listener.log()).as("reconciled twice, then resynced by the new connection")
+            .containsExactly("cache", "online:true", "cache", "cache", "cache");
         assertThat(m.cache.current().groupedLight(FakeIds.ROOM_1).orElseThrow().dimming().brightness())
-            .as("the resync replaced the reconciled 10 with the full read's 60").isEqualTo(60.0);
+            .as("the resync replaced the reconciled 20 with the full read's 60").isEqualTo(60.0);
+    }
+
+    @Test
+    void aSingleReconciliationDifferenceLeavesTheStreamAloneAndTheNextCleanRunForgetsIt() throws Exception {
+        m = MonitorRig.create(1_000);
+        m.startOnline(MonitorRig.snapshot());
+        m.rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
+        m.rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT,
+            FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)),
+            FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)),
+            FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 30.0)));
+        m.rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
+
+        Ticks.advanceAndAwait(m, Duration.ofMinutes(5));
+        Ticks.advanceAndAwait(m, Duration.ofMinutes(5));
+        Ticks.advanceAndAwait(m, Duration.ofMinutes(5));
+
+        assertThat(m.rig.fake.requestsTo(FakeStream.PATH)).as("the stream was never torn down").hasSize(1);
+        assertThat(m.listener.log()).containsExactly("cache", "online:true", "cache", "cache");
     }
 
     @Test

@@ -1,8 +1,10 @@
 package org.gregochr.home.hue.command;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.gregochr.home.hue.bridge.BridgeClient;
 import org.gregochr.home.hue.bridge.BridgeResult;
@@ -25,7 +27,9 @@ import tools.jackson.databind.JsonNode;
  * what each light of the group is doing. It writes nothing to the bridge. A light of the group that the read lacks,
  * could not be parsed or does not say whether it is on fails the command, {@code device-error} with
  * {@code failedStep: light/<key>}, and the group keeps its earlier snapshot: a partial snapshot would make a later
- * restore succeed while leaving lights as they are.
+ * restore succeed while leaving lights as they are. When the read does not list a light of the group at all (as
+ * opposed to listing it unreadably), the cache holds a light the bridge no longer has, so a reconciliation starts
+ * to heal a lost delete event.
  */
 final class SnapshotRunner {
 
@@ -50,10 +54,20 @@ final class SnapshotRunner {
         }
         Snapshot.Capture capture = Snapshot.capture(context.clock().instant(), group.lightIds(), Lights.read(body));
         if (!capture.complete()) {
+            if (!listed(body).containsAll(group.lightIds())) {
+                outcomes.cacheIsStale();
+            }
             return unreadable(current, capture.unreadable());
         }
         catalogue.snapshotTaken(group, capture.snapshot());
         return settled;
+    }
+
+    /** The ids of every entry of the read, whether or not it could be parsed. */
+    private static Set<String> listed(JsonNode body) {
+        Set<String> ids = new HashSet<>();
+        body.path("data").forEach(entry -> ids.add(entry.path("id").asString("")));
+        return ids;
     }
 
     /** A snapshot that lacks a light is no use for a restore, so it is not kept and the earlier one stays. */

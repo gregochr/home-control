@@ -38,6 +38,7 @@ public final class BridgeHealth {
     private static final int HARD_AFTER = 2;
     private static final int UNAUTHORIZED = 401;
     private static final int FORBIDDEN = 403;
+    private static final int TOO_MANY = 429;
 
     private final BridgeStatusListener listener;
     private final Queue<Consumer<BridgeStatusListener>> pending = new ConcurrentLinkedQueue<>();
@@ -92,10 +93,9 @@ public final class BridgeHealth {
         boolean force;
         synchronized (this) {
             force = switch (result) {
-                case BridgeResult.Ok<?> ok -> answered(false, 0);
-                case BridgeResult.RateLimited<?> limited -> answered(false, 0);
-                case BridgeErrors<?> errors -> errors.status() > 0
-                    && answered(errors.status() == UNAUTHORIZED || errors.status() == FORBIDDEN, errors.status());
+                case BridgeResult.Ok<?> ok -> succeeded();
+                case BridgeResult.RateLimited<?> limited -> answered(TOO_MANY);
+                case BridgeErrors<?> errors -> errors.status() > 0 && answered(errors.status());
                 case Unreachable<?> unreachable -> unreachable(unreachable.reason());
                 case TimedOut<?> timedOut -> timedOut(timedOut);
             };
@@ -221,21 +221,32 @@ public final class BridgeHealth {
         reportTls();
     }
 
-    /**
-     * The bridge answered a call with an HTTP status, so the handshake worked and, unless it refused the app key
-     * (401 or 403), the key is good. Never a hard failure.
-     */
-    private boolean answered(boolean keyRefused, int status) {
+    /** The bridge answered with a success, so the key is good: the only call result that clears a refused key. */
+    private boolean succeeded() {
         handshakeWorked();
-        setKeyRejected(keyRefused, status);
+        setKeyRejected(false, 0);
         return false;
     }
 
     /**
-     * The bridge answered a call with the 503 it gives while it starts, so it restarted. If the stream was believed
-     * live, it died with the bridge, and a probe gap can be longer than the reboot: the bridge goes offline and the
-     * stream is forced to reconnect. The next 503 finds it offline and so forces nothing more; the loop's backoff
-     * paces the retries until a catch-up.
+     * The bridge answered a call with an HTTP status, so the handshake worked and both streaks are over. A 401 or 403
+     * says it refused the app key. Any other status (a 429, a 404, a 5xx) says nothing about the key either way, so
+     * it neither sets nor clears the flag. Never a hard failure.
+     */
+    private boolean answered(int status) {
+        handshakeWorked();
+        if (status == UNAUTHORIZED || status == FORBIDDEN) {
+            setKeyRejected(true, status);
+        }
+        return false;
+    }
+
+    /**
+     * The bridge answered a call with the 503 it gives while it starts. A probe that lands mid-boot sees it. If the
+     * stream was believed live, it died with the bridge: the bridge goes offline and the stream is forced to
+     * reconnect. A reboot that falls wholly inside the probe gap is never seen here, and is left to reconciliation.
+     * The next 503 finds the bridge offline and so forces nothing more; the loop's backoff paces the retries until a
+     * catch-up. A 503 says nothing about the app key.
      */
     private boolean booting() {
         handshakeWorked();
@@ -293,7 +304,7 @@ public final class BridgeHealth {
         keyRejected = now;
         if (now) {
             LOG.error("The Hue bridge refused the app key (HTTP {}): it may have been revoked or is not valid. "
-                + "See docs/SETUP.md, \"Create the Hue app key\".", status);
+                + "See docs/SETUP.md, \"Making a new key, or revoking the old one\".", status);
         } else {
             LOG.info("The Hue bridge accepts the app key again");
         }
