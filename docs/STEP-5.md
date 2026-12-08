@@ -188,8 +188,8 @@ on it now.
   not 415. A non-empty body with an unreadable `Content-Type` is still 415.
 - **Tests** (tagged `spring`): the starter's filter test; and in each service, against the real starter and
   controllers, an empty body with `Content-Type: text/plain` and one with no `Content-Type` on every hue endpoint
-  that takes an optional body (on, off, toggle, light, recall, all-off, restore) → 202 (`light` with an empty body
-  → its existing 400), and on Sonos `PUT …/volume` and `…/group-volume` → 400 `invalid-request`, never 415.
+  that takes an optional body (on, off, toggle, recall, all-off) → 202; `light` and `snapshot/restore`, which need a
+  body, → their existing 400, and on Sonos `PUT …/volume` and `…/group-volume` → 400 `invalid-request`, never 415.
 - PLAN §3.1's convention gains one sentence; AGENTS.md records it.
 
 **Done:** no bodyless request to either service gets 415, whatever its `Content-Type`; every gate is green.
