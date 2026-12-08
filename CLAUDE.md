@@ -119,8 +119,11 @@ even a one-line fix. Docs-only edits such as plans and this file may be written 
 ## How every change is made
 Follow `docs/DEVELOPMENT.md` ("How a change is made"): a feature branch, `./mvnw clean verify` green, a
 `changelog.d/` entry, a ready PR, then fix what CI and Codex find. Squash-merge only when CI is green, SonarCloud
-shows zero open issues on the PR, and Codex has given 👍 on the exact head commit. Review rules for Codex and everyone else are in `AGENTS.md`; keep its
-"deliberate decisions" list current when a decision is taken.
+shows zero open issues on the PR, and Codex has given 👍 on the exact head commit. Review rules for Codex and
+everyone else are in `AGENTS.md`; keep its "deliberate decisions" list current when a decision is taken.
+
+**Architecture decisions** are recorded in `docs/adr/` (index and template in its README): a new one gets an ADR
+in the same PR, and `AGENTS.md`'s deliberate-decisions entry links to the ADR where one exists.
 
 **Nits don't block** (owner, 2026-12-07): a review finding rated "nit" goes into `docs/NITS.md` under its step,
 in the same PR, and is fixed in the nit sweep before v1 is tagged (PLAN §10, 7a). Must-fix and should-fix findings
