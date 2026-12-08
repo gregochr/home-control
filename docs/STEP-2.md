@@ -278,7 +278,7 @@ emits the `state` and `command` events.
 - **`ExecutionContext`** gives:
   - the frozen `before` (never recomputed, so a toggle can't read its own result);
   - the resource ID and the clock;
-  - a **deadline** (enqueue start + `max-run`, default 30 s). Executors use it for timed lock and limiter waits,
+  - a **deadline** (the command's start + `max-run`, default 30 s; as built in `RunningCommand`). Executors use it for timed lock and limiter waits,
     and fail the command when it passes. A busy coordinator or the Hue limiter then fails one command instead of
     tripping the watchdog.
 - **Liveness, per queue (computed):**
@@ -439,8 +439,8 @@ Discovery adds rooms, zones and scenes after start, so queues can't be fixed at 
   worker at once through the `ThreadFactory` seam, and registers its liveness check. The checks in `register` that
   forbid a call after start go. Registering a resource twice still throws, and registering during or after shutdown
   throws `IllegalStateException`.
-- **No deregistration in v1.** A resource that vanishes stays registered and the service marks it `online:false`
-  until the next restart.
+- **No deregistration in v1.** A resource that vanishes stays registered and the service marks it `gone: true`
+  until the next restart (as built in steps 3 and 4).
 - Classes: `CommandQueues`, `QueueWorker` (start on demand), `QueueLiveness` (a late queue joins the registry).
 - Tests: register after start runs a command on the new worker; register during shutdown throws; shutdown drains and
   joins a late-registered queue within the same drain and 2 s budgets; the new queue appears in the liveness
