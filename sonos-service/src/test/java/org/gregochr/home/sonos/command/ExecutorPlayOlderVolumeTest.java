@@ -166,8 +166,16 @@ class ExecutorPlayOlderVolumeTest {
             CommandId play = rig.queues.enqueue(rig.room(1), favourite(null, 30), SonosRig.CLIENT);
             Eventually.await("the play to wait for the older command", () -> rig.scheduler.pendingTasks() > waiting);
             CheckedExecutor.Parked second = rig.checks.parkNextOn(rig.room(2).path());
-            first.release();
-            second.awaitEntered();
+            // The play must not reach its per-room supersede before a worker has taken the queued command, or the
+            // command would be superseded instead of dropped (the worker and the play race once the running command
+            // ends). T read is held here, so the play, which needs T write, cannot get past the wait until the
+            // queued command is parked as the running one, holding no lock. The running command needs T read too,
+            // which is shared, and no writer can be queued yet: the play only queues for T after it has waited.
+            rig.locks.underTopologyRead(rig.clock.instant().plusSeconds(60), () -> {
+                first.release();
+                second.awaitEntered();
+                return null;
+            });
 
             assertThat(rig.await(play).outcome()).isEqualTo(DONE);
             second.release();
