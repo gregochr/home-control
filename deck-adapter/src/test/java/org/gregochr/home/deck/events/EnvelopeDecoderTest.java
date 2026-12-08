@@ -104,6 +104,35 @@ class EnvelopeDecoderTest {
     }
 
     @Test
+    void aHouseholdWhoseSpeakersHaveTheApiSwitchedOffIsNotOnline() {
+        Envelope.Change disabled = (Envelope.Change) sonos.decode(Envelopes.state("sonos", RUN, 5,
+            "household/home", "{\"online\":true,\"apiDisabled\":true}", "null")).orElseThrow();
+        Envelope.Change enabled = (Envelope.Change) sonos.decode(Envelopes.state("sonos", RUN, 5,
+            "household/home", "{\"online\":true,\"apiDisabled\":false}", "null")).orElseThrow();
+        Envelope.Change unknown = (Envelope.Change) sonos.decode(Envelopes.state("sonos", RUN, 5,
+            "household/home", "{\"apiDisabled\":true}", "null")).orElseThrow();
+
+        assertThat(disabled.view()).isEqualTo(new SonosHomeView(false));
+        assertThat(enabled.view()).isEqualTo(new SonosHomeView(true));
+        assertThat(unknown.view()).isEqualTo(new SonosHomeView(false));
+    }
+
+    @Test
+    void anIntegerOfHundredsOfDigitsIsNotANumberTheAdapterCanUse() {
+        String huge = "9".repeat(400);
+        SonosRoomView room = sonosRoom("{\"online\":true,\"volume\":" + huge + "}", "null");
+        HueGroupView group = hueGroup("{\"online\":true,\"on\":true,\"brightness\":" + huge + "}",
+            "{\"lighting\":{\"brightness\":" + huge + "}}");
+        HueGroupView plain = hueGroup("{\"online\":true,\"on\":true,\"brightness\":40}", "null");
+
+        assertThat(room.reportedVolume()).isNull();
+        assertThat(group.reportedBrightness()).isNull();
+        assertThat(group.desiredBrightness()).isNull();
+        assertThat(group.reportedOn()).isTrue();
+        assertThat(plain.reportedBrightness()).isEqualTo(40.0);
+    }
+
+    @Test
     void aSonosRoomReadsEveryReportedAndDesiredField() {
         SonosRoomView view = sonosRoom("{\"online\":true,\"playback\":\"PLAYING\",\"volume\":20,"
             + "\"fixedVolume\":false,\"members\":[\"bed1\",\"lounge\"],\"track\":{\"title\":\"Song\","

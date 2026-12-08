@@ -61,6 +61,7 @@ final class StreamApplier {
 
     private final ServiceName service;
     private final Mirror mirror;
+    private final String clientId;
     private final Set<String> loggedThisEpoch = new HashSet<>();
     private final AtomicInteger epochChanges = new AtomicInteger();
     private final AtomicInteger protocolErrors = new AtomicInteger();
@@ -70,9 +71,10 @@ final class StreamApplier {
     private boolean resumed;
     private boolean first;
 
-    StreamApplier(ServiceName service, Mirror mirror) {
+    StreamApplier(ServiceName service, Mirror mirror, String clientId) {
         this.service = service;
         this.mirror = mirror;
+        this.clientId = clientId;
     }
 
     /** The id to send as {@code Last-Event-ID}, or null if the next connection must start from a snapshot. */
@@ -128,7 +130,24 @@ final class StreamApplier {
      * @return what became of it
      */
     Result apply(long forGeneration, Envelope envelope, String id) {
+        return apply(forGeneration, envelope, id, () -> { });
+    }
+
+    /**
+     * Applies one event, running {@code afterSnapshot} (after the mirror is replaced, before the listener is told)
+     * if it was a snapshot, so a listener never hears of a snapshot while the connection still reads as syncing.
+     *
+     * @param forGeneration the connection that delivered it
+     * @param envelope the decoded event
+     * @param id the last {@code id:} seen on the stream
+     * @param afterSnapshot what to do once a snapshot has been applied
+     * @return what became of it
+     */
+    Result apply(long forGeneration, Envelope envelope, String id, Runnable afterSnapshot) {
         Result result = mirror.locked(() -> applyLocked(forGeneration, envelope, id));
+        if (result == Result.SNAPSHOT) {
+            afterSnapshot.run();
+        }
         if (result.announces) {
             mirror.announce();
         }
@@ -205,7 +224,9 @@ final class StreamApplier {
 
     private Result command(Envelope.CommandEvent command) {
         CommandOutcome outcome = command.outcome();
-        if ("failed".equals(outcome.status()) || "dropped_stale".equals(outcome.status())) {
+        // Only the deck's own commands count: another client's failure (CineLight's, say) is not the deck's to show.
+        boolean mine = clientId.equals(outcome.clientId());
+        if (mine && ("failed".equals(outcome.status()) || "dropped_stale".equals(outcome.status()))) {
             mirror.failure(outcome);
             return Result.COMMAND;
         }

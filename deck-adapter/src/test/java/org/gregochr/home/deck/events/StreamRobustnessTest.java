@@ -3,7 +3,6 @@ package org.gregochr.home.deck.events;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
-import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -90,6 +89,29 @@ class StreamRobustnessTest {
             roomWithVolume("30"), "null")));
         rig.awaitAnnouncements(1);
         assertThat(sonosLounge().reportedVolume()).isEqualTo(30);
+        assertThat(rig.loop.protocolErrors()).isZero();
+        assertThat(rig.loop.openConnections()).isEqualTo(1);
+        assertThat(rig.server.requests()).hasSize(1);
+    }
+
+    @Test
+    void aSnapshotWithAnIntegerOfFourHundredDigitsStillSyncsAndKeepsTheStreamHealthy() throws Exception {
+        String huge = "7".repeat(400);
+        rig = StreamRig.hue();
+        rig.loop.start();
+        Connection connection = rig.server.awaitConnection(1);
+
+        connection.send(Envelopes.frame(RUN, 1, Envelopes.snapshot("hue", RUN, 1,
+            Envelopes.resource("bridge/home", Envelopes.HUE_HOME, "null"),
+            Envelopes.resource("rooms/lounge", "{\"online\":true,\"on\":true,\"brightness\":" + huge + "}",
+                "{\"lighting\":{\"on\":true,\"brightness\":" + huge + "}}"))));
+        rig.awaitAnnouncements(1);
+
+        HueGroupView lounge = (HueGroupView) rig.mirror.view("rooms/lounge").orElseThrow();
+        assertThat(lounge.reportedBrightness()).isNull();
+        assertThat(lounge.desiredBrightness()).isNull();
+        assertThat(lounge.reportedOn()).isTrue();
+        assertThat(rig.mirror.view("bridge/home")).isPresent();
         assertThat(rig.loop.protocolErrors()).isZero();
         assertThat(rig.loop.openConnections()).isEqualTo(1);
         assertThat(rig.server.requests()).hasSize(1);
@@ -391,75 +413,6 @@ class StreamRobustnessTest {
             rig.reconnect(seconds(2));
             rig.waiter.awaitUntilRecorded(rig.clock.instant().plus(seconds(2)));
             assertThat(rig.liveness.evaluate().healthy()).as("after slice " + slice).isTrue();
-        }
-    }
-
-    @Test
-    void closingALoopWaitsForItsThreadAndDoesNotCallItAFailure() throws Exception {
-        try (LogCapture log = new LogCapture()) {
-            online(StreamRig.hue());
-
-            rig.loop.close();
-
-            assertThat(Thread.getAllStackTraces().keySet()).noneMatch(thread -> thread.isAlive()
-                && thread.getName().equals("deck-events-hue"));
-            assertThat(log.messages()).noneMatch(message -> message.contains("is down"));
-            assertThat(log.messages()).noneMatch(message -> message.contains("something other than a close"));
-            assertThat(log.messages()).noneMatch(message -> message.contains("did not stop"));
-        }
-    }
-
-    @Test
-    void theLoopThreadIsADaemonSoItNeverKeepsTheProcessAlive() throws Exception {
-        online(StreamRig.hue());
-
-        assertThat(Thread.getAllStackTraces().keySet().stream()
-            .filter(thread -> thread.getName().equals("deck-events-hue") && thread.isAlive()))
-            .isNotEmpty().allMatch(Thread::isDaemon);
-    }
-
-    @Test
-    void closingInterruptsALoopThatIsWaitingForResponseHeaders() throws Exception {
-        CountDownLatch release = new CountDownLatch(1);
-        try (LogCapture log = new LogCapture()) {
-            StreamSettings patient = new StreamSettings(Duration.ofMillis(300), seconds(30), Duration.ofMillis(300),
-                seconds(45), seconds(1), seconds(30), seconds(1), seconds(30), seconds(60), seconds(10),
-                seconds(120), 1_048_576L, 1_000);
-            rig = new StreamRig(ServiceName.HUE, patient);
-            rig.server.script(rig.server.holdHeaders(release));
-            rig.loop.start();
-            rig.server.awaitRequest(1);
-
-            rig.loop.close();
-
-            assertThat(log.messages()).noneMatch(message -> message.contains("did not stop within"));
-        } finally {
-            release.countDown();
-        }
-    }
-
-    @Test
-    void aThreadThatWillNotStopIsReportedByTheCloseThatCouldNotWaitForIt() throws Exception {
-        CountDownLatch entered = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        Runnable stuck = () -> {
-            entered.countDown();
-            while (release.getCount() > 0) {
-                LockSupport.parkNanos(1_000_000L);
-            }
-        };
-        try (LogCapture log = new LogCapture()) {
-            rig = new StreamRig(ServiceName.HUE, StreamRig.settings(Duration.ofMillis(300), 1_048_576L, 1_000),
-                uri -> uri, null, stuck);
-            rig.server.script(FakeEventServer.status(500, null));
-            rig.loop.start();
-            assertThat(entered.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
-
-            rig.loop.close();
-
-            assertThat(log.messages()).anyMatch(message -> message.contains("stream thread did not stop within"));
-        } finally {
-            release.countDown();
         }
     }
 }

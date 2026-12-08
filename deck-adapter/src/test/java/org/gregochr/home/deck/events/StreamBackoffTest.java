@@ -108,6 +108,9 @@ class StreamBackoffTest {
 
     /** Moves the clock on in 30-second steps, with a heartbeat each time so the idle timeout never fires. */
     private void keepAliveFor(Connection connection, long total) throws InterruptedException {
+        // The idle watch is scheduled by the loop thread just after the headers: move the clock only once it exists,
+        // or a task added mid-advance can land behind the clock (ManualScheduler's advance is not atomic).
+        StreamRig.until("the idle watch to be scheduled", () -> rig.scheduler.pendingTasks() > 0);
         long done = 0;
         while (done < total) {
             long step = Math.min(30, total - done);
@@ -213,7 +216,7 @@ class StreamBackoffTest {
 
     @Test
     void headersHeldPastTheTimeoutBackOff() throws Exception {
-        rig = StreamRig.hue();
+        rig = StreamRig.hueShortHeaders();
         rig.server.script(rig.server.holdHeaders(release));
         rig.loop.start();
 
@@ -252,6 +255,9 @@ class StreamBackoffTest {
         rig.server.awaitConnection(2);
 
         StreamRig.until("the second connection to count", () -> rig.loop.openConnections() == 1);
+        // This holds because the JDK client closes the first socket as soon as the body subscription is cancelled,
+        // and over loopback the server reads that EOF before the second connection is even accepted; the loop's join
+        // is what guarantees the cancel came first. On a network with delay the server could briefly see both.
         assertThat(rig.server.peakOpenStreams()).as("the server never held two streams at once").isEqualTo(1);
     }
 
@@ -269,8 +275,13 @@ class StreamBackoffTest {
             rig.scheduler.advance(seconds(45));
             StreamRig.until("the join to give up once",
                 () -> log.messages().stream().anyMatch(message -> message.contains("did not stop within")));
+            int waitsWhenStuck = rig.waiter.entries();
+            // A second round of waiting proves the loop is still inside the join, not on its way to a new connection.
+            StreamRig.until("the join to wait a second time",
+                () -> log.messages().stream().anyMatch(message -> message.contains("has still not stopped")));
             rig.scheduler.advance(seconds(80));
 
+            assertThat(rig.waiter.entries()).as("the loop has not reached its backoff").isEqualTo(waitsWhenStuck);
             assertThat(rig.server.requests()).as("no second connection while the first is stuck").hasSize(1);
             assertThat(rig.liveness.evaluate().healthy()).as("no progress for over 120 s").isFalse();
 

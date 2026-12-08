@@ -45,9 +45,15 @@ final class ViewReader {
             case HUE_GROUP -> hueGroup(reported, desired);
             case HUE_HOME -> new HueHomeView(Fields.bool(reported, "online"));
             case SONOS_ROOM -> sonosRoom(reported, desired);
-            case SONOS_HOME -> new SonosHomeView(Fields.bool(reported, "online"));
+            case SONOS_HOME -> sonosHome(reported);
         };
         return Optional.of(new Read(view, unexpected));
+    }
+
+    /** A household whose speakers' API is switched off is not a working one, whatever else it reports. */
+    private static SonosHomeView sonosHome(JsonNode reported) {
+        Boolean online = Fields.bool(reported, "online");
+        return new SonosHomeView(Fields.isTrue(reported, "apiDisabled") ? Boolean.FALSE : online);
     }
 
     private enum Kind { HUE_GROUP, HUE_HOME, SONOS_ROOM, SONOS_HOME }

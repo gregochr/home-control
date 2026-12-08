@@ -13,9 +13,13 @@ import org.gregochr.home.deck.events.ServiceName;
 import org.gregochr.home.deck.events.StreamEnvironment;
 import org.gregochr.home.deck.events.StreamLoop;
 import org.gregochr.home.deck.events.StreamSettings;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** The two services' mirrors, freshness states and stream loops, built from the layout and the settings. */
 final class DeckStreams {
+
+    private static final Logger LOG = LoggerFactory.getLogger(DeckStreams.class);
 
     private final Map<ServiceName, Mirror> mirrors = new EnumMap<>(ServiceName.class);
     private final Map<ServiceName, Freshness> freshness = new EnumMap<>(ServiceName.class);
@@ -29,7 +33,7 @@ final class DeckStreams {
             mirrors.put(service, mirror);
             freshness.put(service, state);
             loops.put(service, new StreamLoop(service, layout.eventsUri(service), settings, environment, mirror,
-                state));
+                state, layout.clientId()));
         }
     }
 
@@ -38,8 +42,16 @@ final class DeckStreams {
         listeners.add(listener);
     }
 
-    private void announce(ServiceName service) {
-        listeners.forEach(listener -> listener.changed(service));
+    /** Tells every listener on its own: one that throws is logged (never with a payload), the rest still hear. */
+    void announce(ServiceName service) {
+        for (MirrorListener listener : listeners) {
+            try {
+                listener.changed(service);
+            } catch (RuntimeException e) {
+                LOG.warn("A listener of the {} mirror threw {}; the others are still told", service.wire(),
+                    e.getClass().getSimpleName());
+            }
+        }
     }
 
     Mirror mirror(ServiceName service) {

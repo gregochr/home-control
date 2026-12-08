@@ -65,10 +65,11 @@ public final class StreamLoop implements AutoCloseable {
      * @param environment the clock, scheduler, waiter, jitter source and liveness registry
      * @param mirror the mirror it keeps
      * @param freshness the freshness state it feeds
+     * @param clientId the {@code X-Client-Id} of the deck's buttons: only that client's failed commands are kept
      */
     public StreamLoop(ServiceName service, URI eventsUri, StreamSettings settings, StreamEnvironment environment,
-            Mirror mirror, Freshness freshness) {
-        this(service, eventsUri, settings, environment, mirror, freshness, () -> { });
+            Mirror mirror, Freshness freshness, String clientId) {
+        this(service, eventsUri, settings, environment, mirror, freshness, clientId, () -> { });
     }
 
     /**
@@ -76,12 +77,12 @@ public final class StreamLoop implements AutoCloseable {
      * connection, after the connection is marked ended and before it is closed, so a test can hold that thread.
      */
     StreamLoop(ServiceName service, URI eventsUri, StreamSettings settings, StreamEnvironment environment,
-            Mirror mirror, Freshness freshness, Runnable beforeTail) {
+            Mirror mirror, Freshness freshness, String clientId, Runnable beforeTail) {
         this.service = service;
         this.settings = settings;
         this.environment = environment;
         this.freshness = freshness;
-        this.applier = new StreamApplier(service, mirror);
+        this.applier = new StreamApplier(service, mirror, clientId);
         this.backoff = new Backoff(settings.backoffInitial(), settings.backoffMax(), environment.random());
         this.http = new LoopHttp(service, settings);
         this.progress = new LoopProgress(environment, settings.livenessLimit(), service.wire());
@@ -128,12 +129,7 @@ public final class StreamLoop implements AutoCloseable {
      * caller with several loops asks them all before it waits for any, so they stop together.
      */
     public void requestStop() {
-        stopped = true;
-        StreamSession running = current;
-        if (running != null) {
-            running.finish(StreamSession.End.STOPPED, "stopped");
-        }
-        signal();
+        markStopped();
         Thread stopping;
         synchronized (this) {
             stopping = thread;
@@ -164,6 +160,16 @@ public final class StreamLoop implements AutoCloseable {
      */
     public int protocolErrors() {
         return applier.protocolErrors();
+    }
+
+    /** The stop without the interrupt: the flag every wait and join checks, and the end of the current connection. */
+    void markStopped() {
+        stopped = true;
+        StreamSession running = current;
+        if (running != null) {
+            running.finish(StreamSession.End.STOPPED, "stopped");
+        }
+        signal();
     }
 
     private void run() {
@@ -205,11 +211,13 @@ public final class StreamLoop implements AutoCloseable {
 
     private void join(StreamSession session) throws InterruptedException {
         boolean warned = false;
-        while (!session.awaitQuiescent(settings.joinTimeout())) {
+        while (!stopped && !session.awaitQuiescent(settings.joinTimeout())) {
             if (!warned) {
                 LOG.warn("The old {} connection did not stop within {}; no new one is opened until it does",
                     service.wire(), settings.joinTimeout());
                 warned = true;
+            } else {
+                LOG.debug("The old {} connection has still not stopped", service.wire());
             }
             session.cancel();
         }

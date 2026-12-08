@@ -42,10 +42,8 @@ final class StreamSink implements SseBodySubscriber.Handler {
                 broken("a payload of " + data.getBytes(StandardCharsets.UTF_8).length + " bytes could not be read");
                 return;
             }
-            StreamApplier.Result result = applier.apply(generation, envelope.get(), id);
-            if (result == StreamApplier.Result.SNAPSHOT) {
-                session.caughtUp();
-            } else if (result.protocolError()) {
+            StreamApplier.Result result = applier.apply(generation, envelope.get(), id, session::caughtUp);
+            if (result.protocolError()) {
                 session.finish(StreamSession.End.PROTOCOL_ERROR, "protocol-error");
                 LOG.warn("The {} stream broke its sequence: {}", service.wire(), result);
             }

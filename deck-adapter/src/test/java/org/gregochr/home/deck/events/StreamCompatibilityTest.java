@@ -78,7 +78,7 @@ class StreamCompatibilityTest {
         ParkingWaiter waiter = new ParkingWaiter(scheduler.clock());
         loop = new StreamLoop(ServiceName.HUE, URI.create("http://127.0.0.1:" + port + "/v1/events"), settings,
             new StreamEnvironment(scheduler.clock(), scheduler, waiter, new FixedRandom(0.5),
-                new LivenessRegistry()), mirror, freshness);
+                new LivenessRegistry()), mirror, freshness, "deck");
         loop.start();
 
         awaitAnnouncement();

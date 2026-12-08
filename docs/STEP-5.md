@@ -204,8 +204,8 @@ What the 5a build had to decide (STEP-4's convention):
   real and has no response-time limit to race against.
 - **Statuses.** A non-200 answer is discarded without reading its body. 503 uses `Retry-After` (up to six digits);
   403 means a Host-check configuration error and backs off at the maximum; any other status is an ordinary backoff.
-- **Failure candidate.** The mirror's latest failure is the latest command event with status `failed` or
-  `dropped_stale`.
+- **Failure candidate.** The mirror's latest failure is the latest command event of the deck's own client
+  (`deck.client-id`) with status `failed` or `dropped_stale`.
 - **Health.** `devices` reports counts only (pending and unresolved keys per service), never key names or
   addresses; names appear only in the once-per-epoch WARN.
 - **Packages.** `events` may use `platform.core.text` (`DeviceText.sanitize`). `DeckLayout`, `UnresolvedKeys` and
@@ -234,6 +234,33 @@ What the 5a build had to decide (STEP-4's convention):
   in health is now `pendingKeys`.
 - **Removed as unreachable or duplicate:** `Json.object`, duplicate progress touches after `connect()` and `pause`,
   and the `released` flag. The 503 wait is `min(max(base, Retry-After), backoffMax)`.
+- **The claim decides, not the headers clock.** If `future.get(headersTimeout)` times out but the session was
+  already claimed (the headers arrived on the HTTP thread, the connection was counted and the snapshot is flowing),
+  the loop carries on into `stream()` and schedules the idle watch; only a session that was never claimed fails the
+  open with `timeout`. A later answer to an unclaimed session finds it ended and is refused. (This was a flake and a
+  product bug: an open, delivering stream was torn down and logged as never opened.)
+- **A snapshot is announced after the connection catches up.** The sink passes `caughtUp` to
+  `StreamApplier.apply`, which runs it after the mirror is replaced and before the listener is told, so a listener
+  (5b's pusher) never hears of a snapshot while `*_link` still reads `syncing`. (The compatibility test saw that
+  race under load.)
+- **Decimals are read like integers.** `Fields.decimal` takes a floating-point number or an integer that fits a
+  `long`; an integer of hundreds of digits makes that view unknown instead of throwing out of the decoder.
+- **A stop ends a stuck join.** The join loop is `while (!stopped && !awaitQuiescent(...))`, so a stop whose
+  interrupt was swallowed still ends the loop; a connection that stays stuck is logged once at WARN and then at
+  DEBUG each round.
+- **Only the deck's own failures count.** `StreamApplier` is given `deck.client-id` and keeps a failed or
+  `dropped_stale` command only if its `clientId` is that one, so a CineLight failure never becomes
+  `deck_last_error` and never replaces the deck's own.
+- **`apiDisabled` is not online** for `household/home` (see the view table).
+- **Listeners are told one by one.** `DeckStreams.announce` catches each listener's exception, logs its class only,
+  and goes on to the next.
+- **A restart after a stop is a logged no-op.** The loops are one-way (closing one shuts its client down and
+  `start()` refuses a second call), so `StreamLifecycle.start()` after a stop logs a WARN and starts nothing; the
+  adapter process is restarted to follow the services again. Tested.
+- **Test rules.** The ArchUnit rules for tests also ban `@MockitoSettings(strictness = LENIENT)`, `@Mock(lenient =
+  true)` or `@Mock(strictness = LENIENT)`, and `withSettings().strictness(..)` or `.lenient()`; a test runs each rule
+  against fixture classes that break it. The test rig's connect and headers timeouts are `TestPatience.NETWORK`;
+  only the tests that wait the timeout out use 300 ms.
 - **PIT (deck-adapter): 94 %** (581 of 620). The survivors that remain change nothing visible: the redundant
   `signal()` and `signalAll()` calls that the interrupt from `requestStop` already covers, `HttpClient.shutdownNow` in
   `LoopHttp` (resource hygiene), the idle-watch cancel race, and defensive equality checks on already-validated
@@ -362,7 +389,7 @@ current immutable map without locking. Views (field names are the services' wire
 | Hue `rooms/<key>`, `zones/<key>` | `HueGroupView(online, gone, reportedOn, reportedBrightness, reportedActiveScene, desiredOn, desiredBrightness, desiredActiveScene, desiredLighting)` from `reported` and `desired.lighting` |
 | Hue `bridge/home` | `HueHomeView(online)` |
 | Sonos `rooms/<key>` | `SonosRoomView(online, gone, playback, reportedVolume, fixedVolume, reportedMembers, trackTitle, trackArtist, streamTitle, desiredVolume, desiredMembers)` from `reported`, `desired.volume.volume` and `desired.grouping.members` |
-| Sonos `household/home` | `SonosHomeView(online)` |
+| Sonos `household/home` | `SonosHomeView(online)`, where `online` reads `false` whenever `reported.apiDisabled` is `true` (a household whose speakers refuse the API is not a working one, so `sonos_online` shows `0`) |
 | Anything else | not kept |
 
 A missing or `null` field is `null` in the view ("unknown"); `gone` is `true` only when the service says so. A view

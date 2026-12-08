@@ -119,6 +119,12 @@ final class StreamSession {
                 TimeUnit.NANOSECONDS);
             return answered(response);
         } catch (TimeoutException e) {
+            // The claim decides, not the clock: headers that arrived (and so claimed the session and started the
+            // snapshot flowing) just as the wait ran out mean the connection is open. Only an unclaimed session fails;
+            // a headers answer that comes later finds the session ended and is refused.
+            if (isClaimed()) {
+                return stream();
+            }
             future.cancel(true);
             return failed(End.OPEN_FAILED, "timeout");
         } catch (ExecutionException e) {

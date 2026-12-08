@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -230,7 +231,7 @@ class StreamEdgesTest {
     @Test
     void eventsThatArriveAfterTheConnectionEndedAreDropped() throws Exception {
         Mirror mirror = new Mirror(ServiceName.HUE, 10, changed -> { });
-        StreamApplier applier = new StreamApplier(ServiceName.HUE, mirror);
+        StreamApplier applier = new StreamApplier(ServiceName.HUE, mirror, "deck");
         StreamSession session = session(applier, new Freshness(seconds(30)), new AtomicInteger());
         StreamSink sink = new StreamSink(ServiceName.HUE, 1, false, applier, new EnvelopeDecoder(ServiceName.HUE),
             session);
@@ -247,7 +248,7 @@ class StreamEdgesTest {
     void aLateEventOfAnOldConnectionNeverReachesTheMirror() throws Exception {
         List<ServiceName> told = new CopyOnWriteArrayList<>();
         Mirror mirror = new Mirror(ServiceName.HUE, 10, told::add);
-        StreamApplier applier = new StreamApplier(ServiceName.HUE, mirror);
+        StreamApplier applier = new StreamApplier(ServiceName.HUE, mirror, "deck");
         long old = applier.begin(false);
         StreamSink oldSink = new StreamSink(ServiceName.HUE, old, false, applier,
             new EnvelopeDecoder(ServiceName.HUE), session(applier, old, new Freshness(seconds(30)),
@@ -267,14 +268,17 @@ class StreamEdgesTest {
     void catchingUpTwiceKeepsTheFirstTime() throws Exception {
         Freshness freshness = new Freshness(seconds(30));
         StreamSession session = session(new StreamApplier(ServiceName.HUE,
-            new Mirror(ServiceName.HUE, 10, changed -> { })), freshness, new AtomicInteger());
+            new Mirror(ServiceName.HUE, 10, changed -> { }), "deck"), freshness, new AtomicInteger());
 
         freshness.opened(rig.clock.instant());
+        Instant first = rig.clock.instant();
         session.caughtUp();
         rig.clock.advance(seconds(5));
         session.caughtUp();
-
         assertThat(freshness.link(rig.clock.instant())).isNotEqualTo(LinkState.OFFLINE);
+        session.finish(StreamSession.End.STOPPED, "stopped");
+
+        assertThat(session.run().caughtUpAt()).as("the session keeps the first moment").isEqualTo(first);
     }
 
     @Test

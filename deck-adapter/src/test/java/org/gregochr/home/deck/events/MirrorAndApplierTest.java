@@ -23,7 +23,7 @@ class MirrorAndApplierTest {
 
     private final List<ServiceName> announced = new ArrayList<>();
     private final Mirror mirror = new Mirror(ServiceName.HUE, 3, announced::add);
-    private final StreamApplier applier = new StreamApplier(ServiceName.HUE, mirror);
+    private final StreamApplier applier = new StreamApplier(ServiceName.HUE, mirror, "deck");
 
     private static Envelope.Snapshot snapshot(String epoch, long seq, String... paths) {
         Map<String, View> views = new LinkedHashMap<>();
@@ -79,7 +79,7 @@ class MirrorAndApplierTest {
         Mirror throwing = new Mirror(ServiceName.HUE, 3, service -> {
             throw new IllegalStateException("broken listener");
         });
-        StreamApplier own = new StreamApplier(ServiceName.HUE, throwing);
+        StreamApplier own = new StreamApplier(ServiceName.HUE, throwing, "deck");
         long generation = own.begin(false);
 
         try (LogCapture log = new LogCapture()) {
@@ -204,6 +204,26 @@ class MirrorAndApplierTest {
     }
 
     @Test
+    void anotherClientsFailureNeverBecomesTheDecksCandidateNorReplacesIt() {
+        long generation = applier.begin(false);
+        applier.apply(generation, snapshot(RUN, 1, "rooms/a"), "run1-1");
+        CommandOutcome mine = new CommandOutcome("rooms/a", "on", "failed", "t", "deck", null);
+        CommandOutcome theirs = new CommandOutcome("rooms/a", "on", "failed", "t", "cinelight", null);
+        CommandOutcome nobody = new CommandOutcome("rooms/a", "on", "dropped_stale", null, null, null);
+
+        assertThat(applier.apply(generation, new Envelope.CommandEvent(RUN, 2, theirs), "run1-2"))
+            .isEqualTo(Result.IGNORED);
+        assertThat(mirror.latestFailure()).isNull();
+        applier.apply(generation, new Envelope.CommandEvent(RUN, 3, mine), "run1-3");
+        assertThat(applier.apply(generation, new Envelope.CommandEvent(RUN, 4, theirs), "run1-4"))
+            .isEqualTo(Result.IGNORED);
+        assertThat(applier.apply(generation, new Envelope.CommandEvent(RUN, 5, nobody), "run1-5"))
+            .isEqualTo(Result.IGNORED);
+
+        assertThat(mirror.latestFailure()).isEqualTo(mine);
+    }
+
+    @Test
     void aNonSnapshotFirstOnAFreshConnectionIsAProtocolErrorThatClearsTheResumePoint() {
         long generation = applier.begin(false);
 
@@ -303,7 +323,8 @@ class MirrorAndApplierTest {
 
     @Test
     void eachConnectionGetsAGenerationLaterThanTheLast() {
-        StreamApplier applier = new StreamApplier(ServiceName.HUE, new Mirror(ServiceName.HUE, 10, changed -> { }));
+        StreamApplier applier = new StreamApplier(ServiceName.HUE,
+            new Mirror(ServiceName.HUE, 10, changed -> { }), "deck");
 
         long first = applier.begin(false);
         long second = applier.begin(true);
@@ -317,7 +338,7 @@ class MirrorAndApplierTest {
     void unexpectedShapesAreLoggedForTheFirstTwoThousandPathsOfAnEpochOnly() {
         try (LogCapture log = new LogCapture()) {
             StreamApplier applier = new StreamApplier(ServiceName.HUE,
-                new Mirror(ServiceName.HUE, 10, changed -> { }));
+                new Mirror(ServiceName.HUE, 10, changed -> { }), "deck");
             List<String> paths = new ArrayList<>();
             for (int index = 0; index < 2_001; index++) {
                 paths.add("rooms/room" + index);

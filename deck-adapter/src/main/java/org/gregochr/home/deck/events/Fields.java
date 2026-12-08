@@ -27,7 +27,9 @@ final class Fields {
 
     static Double decimal(JsonNode parent, String name) {
         JsonNode node = parent.path(name);
-        if (!node.isNumber()) {
+        // doubleValue() throws on an integer of hundreds of digits, so only a float, or an integer that fits a long,
+        // is read: anything else is a value this adapter has no use for.
+        if (!node.isFloatingPointNumber() && !(node.isIntegralNumber() && node.canConvertToLong())) {
             return null;
         }
         double value = node.doubleValue();

@@ -29,6 +29,8 @@ import org.gregochr.home.platform.core.time.Waiter;
 final class StreamRig implements AutoCloseable {
 
     static final Duration SECOND = Duration.ofSeconds(1);
+    /** The deck buttons' client id: the only one whose failed commands the mirror keeps. */
+    static final String CLIENT_ID = "deck";
 
     final FakeEventServer server;
     final ManualScheduler scheduler = new ManualScheduler();
@@ -44,15 +46,33 @@ final class StreamRig implements AutoCloseable {
     /** When set, the mirror's listener blocks on it, as a listener that breaks the "must not block" rule would. */
     volatile CountDownLatch hold;
 
-    /** Settings with real-time timeouts of a few hundred milliseconds and the production manual-time ones. */
-    static StreamSettings settings(Duration realTimeouts, long maxEventBytes, int maxResources) {
-        return new StreamSettings(realTimeouts, realTimeouts, realTimeouts, Duration.ofSeconds(45), SECOND,
+    /**
+     * Settings whose connect and headers timeouts are as patient as any network wait in a test, so a loaded machine
+     * never turns a slow answer into a failed connection; only the join timeout is {@code join} (it is waited out in
+     * real time). The production manual-time settings are used for everything else.
+     */
+    static StreamSettings settings(Duration join, long maxEventBytes, int maxResources) {
+        return build(TestPatience.NETWORK, join, maxEventBytes, maxResources);
+    }
+
+    /** As {@link #settings} but with {@code short} connect and headers timeouts, for the tests that exercise them. */
+    static StreamSettings shortTimeouts(Duration shortTimeout, long maxEventBytes, int maxResources) {
+        return build(shortTimeout, shortTimeout, maxEventBytes, maxResources);
+    }
+
+    private static StreamSettings build(Duration network, Duration join, long maxEventBytes, int maxResources) {
+        return new StreamSettings(network, network, join, Duration.ofSeconds(45), SECOND,
             Duration.ofSeconds(30), SECOND, Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofHours(1),
             Duration.ofSeconds(120), maxEventBytes, maxResources);
     }
 
     static StreamRig hue() throws IOException {
         return new StreamRig(ServiceName.HUE, settings(Duration.ofMillis(300), 1_048_576L, 1_000));
+    }
+
+    /** A Hue rig whose headers timeout is 300 ms real time, for the tests that wait it out. */
+    static StreamRig hueShortHeaders() throws IOException {
+        return new StreamRig(ServiceName.HUE, shortTimeouts(Duration.ofMillis(300), 1_048_576L, 1_000));
     }
 
     static StreamRig sonos() throws IOException {
@@ -85,7 +105,7 @@ final class StreamRig implements AutoCloseable {
         StreamEnvironment environment = new StreamEnvironment(clock, scheduler, custom == null ? waiter : custom,
             new FixedRandom(0.5), liveness);
         this.loop = new StreamLoop(service, target.apply(server.eventsUri()), settings, environment, mirror,
-            freshness, beforeTail);
+            freshness, CLIENT_ID, beforeTail);
     }
 
     private void holdIfAsked() {

@@ -35,6 +35,7 @@ class StreamSessionDirectTest {
     private StreamApplier applier;
     private StreamSession session;
     private Runnable beforeTail = () -> { };
+    private MirrorListener mirrorListener = changed -> { };
 
     @AfterEach
     void stop() throws Exception {
@@ -46,7 +47,8 @@ class StreamSessionDirectTest {
 
     private StreamSession newSession(boolean resumed) throws Exception {
         rig = StreamRig.hue();
-        applier = new StreamApplier(ServiceName.HUE, new Mirror(ServiceName.HUE, 10, changed -> { }));
+        Mirror mirror = new Mirror(ServiceName.HUE, 10, changed -> mirrorListener.changed(changed));
+        applier = new StreamApplier(ServiceName.HUE, mirror, "deck");
         StreamSession.Parts parts = new StreamSession.Parts(client, rig.server.eventsUri(),
             StreamSettings.defaults(), new StreamEnvironment(rig.clock, rig.scheduler, rig.waiter,
                 new FixedRandom(0.5), rig.liveness), applier, new EnvelopeDecoder(ServiceName.HUE), freshness,
@@ -165,6 +167,21 @@ class StreamSessionDirectTest {
         session.finish(StreamSession.End.STOPPED, "stopped");
 
         assertThat(sink.shouldContinue()).isFalse();
+    }
+
+    @Test
+    void aListenerToldOfASnapshotAlreadySeesTheConnectionAsCaughtUp() throws Exception {
+        AtomicReference<String> seen = new AtomicReference<>("");
+        mirrorListener = changed -> seen.updateAndGet(links -> links + freshness.link(rig.clock.instant()) + " ");
+        newSession(false);
+        freshness.opened(rig.clock.instant());
+
+        sink(false).event(RUN + "-1", Envelopes.snapshot("hue", RUN, 1,
+            Envelopes.resource("rooms/lounge", Envelopes.HUE_LIT, "null")));
+        sink(false).event(RUN + "-2", Envelopes.state("hue", RUN, 2, "rooms/lounge", Envelopes.HUE_DARK, "null"));
+
+        assertThat(seen.get()).as("the snapshot and the change were announced, both after catching up")
+            .isEqualTo("OK OK ");
     }
 
     @Test

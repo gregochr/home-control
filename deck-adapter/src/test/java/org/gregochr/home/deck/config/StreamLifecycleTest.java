@@ -9,6 +9,7 @@ import org.gregochr.home.deck.deck.DeckLayout;
 import org.gregochr.home.deck.deck.UnresolvedKeys;
 import org.gregochr.home.deck.events.StreamEnvironment;
 import org.gregochr.home.deck.events.StreamSettings;
+import org.gregochr.home.deck.testing.LogCapture;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.testing.FixedRandom;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
@@ -39,6 +40,32 @@ class StreamLifecycleTest {
         lifecycle.stop();
 
         assertThat(lifecycle.isRunning()).isFalse();
+    }
+
+    @Test
+    void startingAgainAfterAStopIsALoggedNoOpNotAnException() {
+        StreamLifecycle lifecycle = lifecycle();
+        lifecycle.start();
+        lifecycle.stop();
+
+        try (LogCapture log = new LogCapture()) {
+            lifecycle.start();
+
+            assertThat(lifecycle.isRunning()).isFalse();
+            assertThat(scheduler.pendingTasks()).as("no check was scheduled").isZero();
+            assertThat(log.messages()).anyMatch(message -> message.contains("not started again"));
+        }
+    }
+
+    @Test
+    void startingAfterAStopThatNeverFollowedAStartStillStarts() {
+        StreamLifecycle lifecycle = lifecycle();
+        lifecycle.stop();
+
+        lifecycle.start();
+
+        assertThat(lifecycle.isRunning()).isTrue();
+        lifecycle.stop();
     }
 
     @Test
