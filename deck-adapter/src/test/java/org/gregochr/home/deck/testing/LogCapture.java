@@ -1,0 +1,73 @@
+package org.gregochr.home.deck.testing;
+
+import java.util.List;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.IThrowableProxy;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Captures every log event of this project's own loggers ({@code org.gregochr}) with the root logger at TRACE, and
+ * everything an event carries. Only the project's loggers: with the root at TRACE the JDK's own loggers (its HTTP
+ * server logs each request line) would join in, and whether they do depends on what an earlier test left in the
+ * JVM, so a test could not tell what its own code logged.
+ */
+public final class LogCapture implements AutoCloseable {
+
+    private static final String OWN = "org.gregochr.";
+
+    private final Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+    private final Level previous = root.getLevel();
+    private final ListAppender<ILoggingEvent> appender = new ListAppender<>() {
+        @Override
+        protected void append(ILoggingEvent event) {
+            if (event.getLoggerName().startsWith(OWN)) {
+                super.append(event);
+            }
+        }
+    };
+
+    public LogCapture() {
+        appender.start();
+        root.addAppender(appender);
+        root.setLevel(Level.TRACE);
+    }
+
+    /** Each event as one string: its message with arguments filled in, its arguments and its throwable chain. */
+    public List<String> everything() {
+        return List.copyOf(appender.list).stream().map(LogCapture::describe).toList();
+    }
+
+    /** The captured events themselves, for a test that needs levels. */
+    public List<ILoggingEvent> events() {
+        return List.copyOf(appender.list);
+    }
+
+    /** The formatted messages only. */
+    public List<String> messages() {
+        return List.copyOf(appender.list).stream().map(ILoggingEvent::getFormattedMessage).toList();
+    }
+
+    private static String describe(ILoggingEvent event) {
+        StringBuilder text = new StringBuilder(event.getFormattedMessage());
+        if (event.getArgumentArray() != null) {
+            for (Object argument : event.getArgumentArray()) {
+                text.append(' ').append(argument);
+            }
+        }
+        for (IThrowableProxy proxy = event.getThrowableProxy(); proxy != null; proxy = proxy.getCause()) {
+            text.append(' ').append(proxy.getClassName()).append(' ').append(proxy.getMessage());
+        }
+        return text.toString();
+    }
+
+    @Override
+    public void close() {
+        root.detachAppender(appender);
+        root.setLevel(previous);
+        appender.stop();
+    }
+}

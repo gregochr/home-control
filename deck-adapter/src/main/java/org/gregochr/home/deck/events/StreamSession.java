@@ -1,0 +1,335 @@
+package org.gregochr.home.deck.events;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
+
+import org.gregochr.home.platform.core.sse.SseBodySubscriber;
+import org.gregochr.home.platform.core.time.ScheduledHandle;
+
+/**
+ * One connection to one service's {@code GET /v1/events}, from request to close (STEP-5, "The stream loop"): it sends
+ * the request, reads the answer, and for a 200 event stream follows the body until something ends it. {@link #run()}
+ * blocks until then and says why.
+ *
+ * <p>Whoever ends the connection first (the body, the idle check, a protocol error, the loop's stop) wins
+ * {@link #finish}; that cancels the body subscription, which closes the connection, and the later ones do nothing.
+ * Callbacks of the body are counted while they run, so {@link #awaitQuiescent} can tell when a cancelled connection
+ * has really stopped delivering.
+ */
+final class StreamSession {
+
+    /** Why a connection ended. */
+    enum End {
+        /** The service closed the stream cleanly. */
+        SERVER_CLOSED,
+        /** The stream failed (a reset, a read error). */
+        FAILED,
+        /** Nothing was heard for the idle timeout. */
+        IDLE_TIMEOUT,
+        /** A payload broke the sequence. */
+        PROTOCOL_ERROR,
+        /** The loop was stopped. */
+        STOPPED,
+        /** The service answered 503. */
+        REFUSED,
+        /** The service answered 403: the Host check refused this URL. */
+        FORBIDDEN,
+        /** Any other failure to open: another status, a refused or reset connection, a timeout. */
+        OPEN_FAILED
+    }
+
+    /**
+     * How the connection ended.
+     *
+     * @param end why
+     * @param reason a short word or exception class name, never a body
+     * @param retryAfter the {@code Retry-After} of a 503, or zero
+     * @param caughtUpAt when the connection caught up, or null if it never did
+     */
+    record Result(End end, String reason, Duration retryAfter, Instant caughtUpAt) {
+    }
+
+    /** What every connection of a loop shares. */
+    record Parts(HttpClient client, URI uri, StreamSettings settings, StreamEnvironment environment,
+            StreamApplier applier, EnvelopeDecoder decoder, Freshness freshness, Runnable progress,
+            AtomicInteger openConnections, ServiceName service) {
+    }
+
+    private static final int OK = 200;
+    private static final int FORBIDDEN_STATUS = 403;
+    private static final int UNAVAILABLE = 503;
+    private static final int RETRY_AFTER_DIGITS = 6;
+
+    private final Parts parts;
+    private final String resumeFrom;
+    private final SseBodySubscriber subscriber;
+    private final ReentrantLock lock = new ReentrantLock();
+    private final Condition done = lock.newCondition();
+    private final Condition quiet = lock.newCondition();
+    private End end;
+    private String reason;
+    private Duration retryAfter = Duration.ZERO;
+    private Instant caughtUpAt;
+    private ScheduledHandle idle;
+    private boolean claimed;
+    private int delivering;
+
+    StreamSession(Parts parts, long generation, String resumeFrom) {
+        this.parts = parts;
+        this.resumeFrom = resumeFrom;
+        this.subscriber = new SseBodySubscriber(parts.settings().maxEventBytes(),
+            new StreamSink(parts.service(), generation, resumeFrom != null, parts.applier(), parts.decoder(), this));
+    }
+
+    /**
+     * Opens the connection and follows it until it ends.
+     *
+     * @return how it ended
+     * @throws InterruptedException if the thread is interrupted; the connection is ended as stopped
+     */
+    Result run() throws InterruptedException {
+        HttpRequest.Builder request = HttpRequest.newBuilder(parts.uri())
+            .header("Accept", "text/event-stream")
+            .header("X-Client-Id", "deck_adapter")
+            .timeout(parts.settings().headersTimeout())
+            .GET();
+        if (resumeFrom != null) {
+            request.header("Last-Event-ID", resumeFrom);
+        }
+        CompletableFuture<HttpResponse<Void>> future = parts.client().sendAsync(request.build(), this::handle);
+        try {
+            HttpResponse<Void> response = future.get(parts.settings().headersTimeout().toNanos(),
+                TimeUnit.NANOSECONDS);
+            return answered(response);
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            return failed(End.OPEN_FAILED, "timeout");
+        } catch (ExecutionException e) {
+            return failed(End.OPEN_FAILED, kind(e.getCause()));
+        } catch (InterruptedException e) {
+            future.cancel(true);
+            finish(End.STOPPED, "stopped");
+            throw e;
+        }
+    }
+
+    private Result answered(HttpResponse<Void> response) throws InterruptedException {
+        int status = response.statusCode();
+        if (status == OK) {
+            return isClaimed() ? stream() : failed(End.OPEN_FAILED, "not-event-stream");
+        }
+        if (status == UNAVAILABLE) {
+            retryAfter = retryAfter(response.headers());
+            return failed(End.REFUSED, "status-503");
+        }
+        if (status == FORBIDDEN_STATUS) {
+            return failed(End.FORBIDDEN, "status-403");
+        }
+        return failed(End.OPEN_FAILED, "status-" + status);
+    }
+
+    private Result stream() throws InterruptedException {
+        ScheduledHandle watch = new IdleWatch(parts.environment(), parts.freshness(), parts.settings())
+            .start(() -> finish(End.IDLE_TIMEOUT, "idle"));
+        lock.lock();
+        try {
+            idle = watch;
+            if (end != null) {
+                watch.cancel();
+            }
+            while (end == null) {
+                parts.environment().waiter().awaitUntil(done,
+                    parts.environment().clock().instant().plus(parts.settings().progressSlice()));
+            }
+        } finally {
+            lock.unlock();
+        }
+        return result();
+    }
+
+    private HttpResponse.BodySubscriber<Void> handle(HttpResponse.ResponseInfo info) {
+        if (info.statusCode() == OK && isEventStream(info.headers()) && claim()) {
+            parts.openConnections().incrementAndGet();
+            parts.freshness().opened(parts.environment().clock().instant());
+            parts.progress().run();
+            return subscriber;
+        }
+        return HttpResponse.BodySubscribers.discarding();
+    }
+
+    private static boolean isEventStream(HttpHeaders headers) {
+        return headers.firstValue("Content-Type").map(type -> type.startsWith("text/event-stream")).orElse(false);
+    }
+
+    private boolean claim() {
+        lock.lock();
+        try {
+            if (end != null) {
+                return false;
+            }
+            claimed = true;
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private boolean isClaimed() {
+        lock.lock();
+        try {
+            return claimed;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private static Duration retryAfter(HttpHeaders headers) {
+        String value = headers.firstValue("Retry-After").orElse("").trim();
+        if (value.isEmpty() || value.length() > RETRY_AFTER_DIGITS || !value.chars().allMatch(Character::isDigit)) {
+            return Duration.ZERO;
+        }
+        return Duration.ofSeconds(Long.parseLong(value));
+    }
+
+    static String kind(Throwable failure) {
+        return failure == null ? "unknown" : failure.getClass().getSimpleName();
+    }
+
+    private Result failed(End why, String what) {
+        finish(why, what);
+        return result();
+    }
+
+    private Result result() {
+        lock.lock();
+        try {
+            return new Result(end, reason, retryAfter, caughtUpAt);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Ends the connection, if nothing has yet: records why, wakes the loop, cancels the body and stops the idle
+     * check.
+     *
+     * @param why the reason
+     * @param what a short word or class name
+     * @return true if this call was the one that ended it
+     */
+    boolean finish(End why, String what) {
+        ScheduledHandle watch;
+        boolean release;
+        lock.lock();
+        try {
+            if (end != null) {
+                return false;
+            }
+            end = why;
+            reason = what;
+            watch = idle;
+            release = claimed;
+            done.signalAll();
+        } finally {
+            lock.unlock();
+        }
+        subscriber.cancel();
+        if (watch != null) {
+            watch.cancel();
+        }
+        parts.freshness().closed();
+        if (release) {
+            parts.openConnections().decrementAndGet();
+        }
+        return true;
+    }
+
+    boolean finished() {
+        lock.lock();
+        try {
+            return end != null;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Cancels the body again; the loop does this when a join times out. */
+    void cancel() {
+        subscriber.cancel();
+    }
+
+    /** A callback of the body begins. Returns false if the connection has already ended, so the event is dropped. */
+    boolean enter() {
+        lock.lock();
+        try {
+            delivering++;
+            return end == null;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** A callback of the body is over. */
+    void exit() {
+        lock.lock();
+        try {
+            delivering--;
+            quiet.signalAll();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    void activity() {
+        parts.freshness().activity(parts.environment().clock().instant());
+        parts.progress().run();
+    }
+
+    void caughtUp() {
+        Instant now = parts.environment().clock().instant();
+        lock.lock();
+        try {
+            if (caughtUpAt == null) {
+                caughtUpAt = now;
+            }
+        } finally {
+            lock.unlock();
+        }
+        parts.freshness().caughtUp();
+    }
+
+    /**
+     * Waits, in real time, until no callback of the body is running.
+     *
+     * @param patience how long to wait at most
+     * @return true if the connection is quiet, false if a callback was still running when the time ran out
+     * @throws InterruptedException if the thread is interrupted
+     */
+    boolean awaitQuiescent(Duration patience) throws InterruptedException {
+        long nanos = patience.toNanos();
+        lock.lock();
+        try {
+            while (delivering > 0) {
+                if (nanos <= 0) {
+                    return false;
+                }
+                nanos = quiet.awaitNanos(nanos);
+            }
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+}

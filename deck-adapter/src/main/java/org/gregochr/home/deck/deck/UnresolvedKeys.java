@@ -1,0 +1,121 @@
+package org.gregochr.home.deck.deck;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+import org.gregochr.home.deck.events.HueHomeView;
+import org.gregochr.home.deck.events.Mirror;
+import org.gregochr.home.deck.events.ServiceName;
+import org.gregochr.home.deck.events.SonosHomeView;
+import org.gregochr.home.deck.events.View;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Tracks the configured keys that a service's snapshot lacks (STEP-5, "Configuration"). A service that has just
+ * started registers its rooms as discovery finds them, so a missing key is only <em>pending</em> until the service's
+ * home resource has been online for the grace period; after that it is <em>unresolved</em>, and logged at WARN once
+ * per epoch. The deck shows such a key as unknown; startup never fails because of it.
+ */
+public final class UnresolvedKeys {
+
+    private static final Logger LOG = LoggerFactory.getLogger(UnresolvedKeys.class);
+
+    private final Function<ServiceName, Mirror> mirrors;
+    private final Function<ServiceName, List<String>> configured;
+    private final Clock clock;
+    private final Duration grace;
+    private final Map<ServiceName, Instant> onlineSince = new EnumMap<>(ServiceName.class);
+    private final Map<ServiceName, String> warnedEpoch = new EnumMap<>(ServiceName.class);
+
+    /**
+     * Creates the tracker.
+     *
+     * @param mirrors finds a service's mirror
+     * @param configured lists the resource paths the deck relies on for a service
+     * @param clock the time source
+     * @param grace how long the home resource must have been online before a missing key counts as unresolved
+     */
+    public UnresolvedKeys(Function<ServiceName, Mirror> mirrors, Function<ServiceName, List<String>> configured,
+            Clock clock, Duration grace) {
+        this.mirrors = mirrors;
+        this.configured = configured;
+        this.clock = clock;
+        this.grace = grace;
+    }
+
+    /**
+     * Notes a change to a service's mirror: starts or stops the clock on the home resource being online.
+     *
+     * @param service the service whose mirror changed
+     */
+    public synchronized void observe(ServiceName service) {
+        if (homeOnline(service)) {
+            onlineSince.putIfAbsent(service, clock.instant());
+        } else {
+            onlineSince.remove(service);
+        }
+    }
+
+    /**
+     * Logs, once per epoch, the configured keys a service's state lacks, once its home resource has been online for
+     * the grace period. Called every second or so.
+     */
+    public synchronized void evaluate() {
+        for (ServiceName service : ServiceName.values()) {
+            List<String> missing = missing(service);
+            String epoch = mirrors.apply(service).epoch();
+            if (!missing.isEmpty() && pastGrace(service) && epoch != null && !epoch.equals(warnedEpoch.get(service))) {
+                warnedEpoch.put(service, epoch);
+                LOG.warn("The {} service's state lacks {} configured key(s): {}", service.wire(), missing.size(),
+                    missing);
+            }
+        }
+    }
+
+    /**
+     * Counts the configured keys the state lacks while the service may still be discovering them.
+     *
+     * @param service the service
+     * @return the count
+     */
+    public synchronized int pending(ServiceName service) {
+        return pastGrace(service) ? 0 : missing(service).size();
+    }
+
+    /**
+     * Counts the configured keys the state lacks although the service's home resource has been online for the
+     * grace period.
+     *
+     * @param service the service
+     * @return the count
+     */
+    public synchronized int unresolved(ServiceName service) {
+        return pastGrace(service) ? missing(service).size() : 0;
+    }
+
+    private boolean pastGrace(ServiceName service) {
+        Instant since = onlineSince.get(service);
+        return since != null && Duration.between(since, clock.instant()).compareTo(grace) >= 0;
+    }
+
+    private List<String> missing(ServiceName service) {
+        Map<String, View> views = mirrors.apply(service).views();
+        return configured.apply(service).stream().filter(path -> !views.containsKey(path)).toList();
+    }
+
+    private boolean homeOnline(ServiceName service) {
+        View home = mirrors.apply(service).views().get(service == ServiceName.HUE ? "bridge/home"
+            : "household/home");
+        return switch (home) {
+            case HueHomeView hue -> Boolean.TRUE.equals(hue.online());
+            case SonosHomeView sonos -> Boolean.TRUE.equals(sonos.online());
+            case null, default -> false;
+        };
+    }
+}

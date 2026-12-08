@@ -63,6 +63,8 @@ jobs:
             port: "8781"
           - module: hue-service
             port: "8782"
+          - module: deck-adapter
+            port: "8783"
     steps:
       - uses: actions/checkout@v4
         if: env.DOCS_ONLY != 'true'
