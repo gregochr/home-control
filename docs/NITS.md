@@ -30,6 +30,11 @@ before the PR that raised them merges.
 - [ ] `HueIds` is kept as a thin wrapper over `DeviceIds.of("hue:", …)` (4.0, #37). Decide whether to inline it at
   its call sites.
 
+#### H3 (hue-service hardening)
+
+- [ ] The `Reconciler`'s INFO line should say that it is reconnecting.
+- [ ] `SnapshotRunner.unreadable` builds a key map instead of using a `Catalogue` lookup.
+
 ### Step 4 (sonos-service)
 
 - [ ] `KeyResolver` and `CatalogueDiff` (sonos `room`) near-duplicate hue's key and diff logic. Promote the shared

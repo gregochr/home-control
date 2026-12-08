@@ -128,6 +128,10 @@ authorised applications in the Hue app, which lists them. Don't use the bridge's
 call: it puts the key in the URL, where it lands in shell history, process listings and logs. A key must never
 appear on a command line.
 
+If the bridge refuses the key (it was revoked, or the file holds a wrong one), `hue-service` logs one ERROR that
+points here, and `bridge/home` shows `keyRejected: true` until the bridge accepts a call again. Make a new key as
+above, write it into the key file and restart `hue-service`.
+
 ## 5. The firewall (ufw)
 
 ufw is not on yet, and enabling it in the wrong order locks the owner out of SSH. Do it in this order, all as the

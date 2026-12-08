@@ -29,20 +29,51 @@ public record Snapshot(Instant at, Map<String, LightSnapshot> lights) {
     }
 
     /**
+     * What a read of the bridge's lights made of a group: the snapshot of the lights that could be read, and the
+     * Hue ids of the group's lights that could not (the read lacked them, or they did not say whether they were
+     * on). A snapshot is only worth keeping when none are unreadable.
+     *
+     * @param snapshot the lights that could be read
+     * @param unreadable the Hue ids of the group's lights that could not, sorted; empty when the snapshot is whole
+     */
+    public record Capture(Snapshot snapshot, List<String> unreadable) {
+
+        /**
+         * Copies the ids.
+         *
+         * @param snapshot the lights that could be read
+         * @param unreadable the ids of the lights that could not
+         */
+        public Capture {
+            unreadable = List.copyOf(unreadable);
+        }
+
+        /**
+         * Tells whether every light of the group could be read.
+         *
+         * @return true if none is unreadable
+         */
+        public boolean complete() {
+            return unreadable.isEmpty();
+        }
+    }
+
+    /**
      * Takes a snapshot of the lights a group holds now.
      *
      * @param at when the lights were read
      * @param groupLightIds the bridge's ids of the group's lights
      * @param read every light the bridge reported
-     * @return the snapshot; it holds only the group's lights the read included
+     * @return the lights of the group that could be read, and the ones that could not
      */
-    public static Snapshot of(Instant at, Set<String> groupLightIds, List<Light> read) {
+    public static Capture capture(Instant at, Set<String> groupLightIds, List<Light> read) {
         Map<String, LightSnapshot> kept = new LinkedHashMap<>();
         for (Light light : read) {
             if (groupLightIds.contains(light.id())) {
-                kept.put(light.id(), LightSnapshot.of(light));
+                LightSnapshot.of(light).ifPresent(snapshot -> kept.put(light.id(), snapshot));
             }
         }
-        return new Snapshot(at, kept);
+        List<String> unreadable = groupLightIds.stream().filter(id -> !kept.containsKey(id)).sorted().toList();
+        return new Capture(new Snapshot(at, kept), unreadable);
     }
 }

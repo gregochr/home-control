@@ -120,14 +120,137 @@ class BridgeHealthTest {
     }
 
     @Test
-    void aBootingBridgeIsNotAHardFailureAndItBreaksTheStreaks() {
+    void aBootingAnswerBreaksTheStreaksWhileTheBridgeIsOffline() {
+        health.onForcedReconnect(reconnects::incrementAndGet);
+        health.record(unreachable(Reason.TLS));
+        health.record(ok());
+        assertThat(listener.log()).containsExactly("tls:true", "tls:false");
+
+        health.record(unreachable(Reason.TLS));
+        health.record(unreachable(Reason.BOOTING));
+
+        assertThat(listener.log()).as("a 503 means the handshake worked, so the TLS failure is over")
+            .containsExactly("tls:true", "tls:false", "tls:true", "tls:false");
+        assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
+    void a503WhileTheStreamIsBelievedLiveTakesTheBridgeOfflineAndForcesAReconnect() {
         online();
 
-        health.record(unreachable(Reason.RESET));
         health.record(unreachable(Reason.BOOTING));
-        health.record(unreachable(Reason.RESET));
+
+        assertThat(listener.log()).containsExactly("online:true", "online:false");
+        assertThat(reconnects).hasValue(1);
+    }
+
+    @Test
+    void a503RecordedInTheGenerationItBeganInStillTakesTheBridgeOfflineAndForcesAReconnect() {
+        online();
+        long since = health.generation();
+
+        health.record(unreachable(Reason.BOOTING), since);
+
+        assertThat(listener.log()).containsExactly("online:true", "online:false");
+        assertThat(reconnects).hasValue(1);
+    }
+
+    @Test
+    void a503RecordedAfterAReplacementStreamHasCaughtUpIsIgnored() {
+        online();
+        long since = health.generation();
+        health.caughtUp();
+
+        health.record(unreachable(Reason.BOOTING), since);
+
+        assertThat(listener.log()).as("the recovered bridge stays online").containsExactly("online:true");
+        assertThat(reconnects).as("the healthy stream is left alone").hasValue(0);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Reason.class, names = {"CONNECT_REFUSED", "NO_ROUTE", "TLS"})
+    void aLateHardFailureRecordedAfterACatchUpIsIgnoredToo(Reason reason) {
+        online();
+        long since = health.generation();
+        health.caughtUp();
+
+        health.record(unreachable(reason), since);
 
         assertThat(listener.log()).containsExactly("online:true");
+        assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
+    void lateResetsAndTimeoutsAfterACatchUpDoNotCountTowardsAHardFailure() {
+        online();
+        long since = health.generation();
+        health.caughtUp();
+
+        health.record(unreachable(Reason.RESET), since);
+        health.record(unreachable(Reason.RESET), since);
+        health.record(timeout(Stage.REQUEST, true), since);
+        health.record(timeout(Stage.REQUEST, true), since);
+        health.record(unreachable(Reason.RESET));
+
+        assertThat(listener.log()).as("only one current reset has happened").containsExactly("online:true");
+        assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
+    void anAnswerThatArrivesLateIsStillRecorded() {
+        online();
+        long since = health.generation();
+        health.caughtUp();
+
+        health.record(new BridgeErrors<>(401, List.of()), since);
+
+        assertThat(listener.log()).containsExactly("online:true", "key:true");
+    }
+
+    @Test
+    void a503WhileAlreadyOfflineForcesNothingSoTheRetriesKeepTheirBackoff() {
+        online();
+        health.record(unreachable(Reason.BOOTING));
+
+        health.record(unreachable(Reason.BOOTING));
+        health.record(unreachable(Reason.BOOTING));
+
+        assertThat(listener.log()).containsExactly("online:true", "online:false");
+        assertThat(reconnects).hasValue(1);
+    }
+
+    @Test
+    void a503BeforeTheFirstCatchUpForcesNothing() {
+        health.onForcedReconnect(reconnects::incrementAndGet);
+
+        health.record(unreachable(Reason.BOOTING));
+
+        assertThat(listener.log()).isEmpty();
+        assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
+    void a503ThatFollowsACatchUpAgainForcesAReconnectAgain() {
+        online();
+        health.record(unreachable(Reason.BOOTING));
+        health.caughtUp();
+
+        health.record(unreachable(Reason.BOOTING));
+
+        assertThat(listener.log()).containsExactly("online:true", "online:false", "online:true", "online:false");
+        assertThat(reconnects).hasValue(2);
+    }
+
+    @Test
+    void aForcedReconnectRunsTheHookAndIsDroppedOnceClosed() {
+        online();
+
+        health.forceReconnect();
+        assertThat(reconnects).hasValue(1);
+
+        health.close();
+        health.forceReconnect();
+        assertThat(reconnects).hasValue(1);
     }
 
     @Test

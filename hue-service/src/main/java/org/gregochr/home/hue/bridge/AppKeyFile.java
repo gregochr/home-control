@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 public final class AppKeyFile {
 
     private static final Pattern VISIBLE_ASCII = Pattern.compile("[\\x21-\\x7E]+");
-    private static final String SEE_SETUP = " See docs/SETUP.md, \"Create the Hue app key\".";
+    private static final String SEE_SETUP = " See docs/SETUP.md, \"Making a new key, or revoking the old one\".";
 
     private AppKeyFile() {
     }

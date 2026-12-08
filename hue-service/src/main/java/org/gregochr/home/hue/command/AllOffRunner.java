@@ -77,9 +77,10 @@ final class AllOffRunner {
             return new Outcome.Failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
                 "The bridge has no group for the whole home", Map.of()));
         }
+        long since = outcomes.mark();
         BridgeResult<JsonNode> result = client.putGroupedLight(catalogue.homeGroupedLightId(),
             PutBodies.groupedLight(spec, null), context.deadline());
-        Outcome.Executed outcome = outcomes.settle(result);
+        Outcome.Executed outcome = outcomes.settle(result, since);
         if (outcome instanceof Outcome.Succeeded) {
             catalogue.groups().forEach(group -> commandQueues.clearSettling(group.resource()));
         }

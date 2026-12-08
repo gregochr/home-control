@@ -12,8 +12,8 @@ import java.util.function.Predicate;
 import org.gregochr.home.platform.core.testing.TestPatience;
 
 /**
- * A {@link BridgeStatusListener} that records what it is told, in order, as {@code online:true}, {@code tls:false}
- * and {@code cache}, and lets a test wait, in real time, for what it expects.
+ * A {@link BridgeStatusListener} that records what it is told, in order, as {@code online:true}, {@code tls:false},
+ * {@code key:true} and {@code cache}, and lets a test wait, in real time, for what it expects.
  */
 final class RecordingListener implements BridgeStatusListener {
 
@@ -33,6 +33,11 @@ final class RecordingListener implements BridgeStatusListener {
     @Override
     public void tlsFailed(boolean failed) {
         add("tls:" + failed);
+    }
+
+    @Override
+    public void keyRejected(boolean rejected) {
+        add("key:" + rejected);
     }
 
     @Override

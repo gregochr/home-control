@@ -10,14 +10,14 @@ import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.text.DeviceText;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import tools.jackson.databind.JsonNode;
 
 /**
  * Turns what a bridge call came to into a command's outcome (STEP-3, "The executor"), after telling
  * {@link BridgeHealth} about it, since a command's result counts towards the bridge's online rules like any other.
+ *
+ * <p>A refused app key (401 or 403) is logged once per change of state by {@link BridgeHealth}, not here.
  *
  * <p>Nothing here puts an exception message, a header or the app key into a problem. The bridge's own error text
  * goes through {@link DeviceText}.
@@ -27,7 +27,6 @@ final class BridgeOutcomes {
     /** The longest bridge error text shown in a problem's detail, in code points. */
     static final int DESCRIPTION_LENGTH = 200;
 
-    private static final Logger LOG = LoggerFactory.getLogger(BridgeOutcomes.class);
     private static final int NOT_FOUND = 404;
     private static final int BAD_REQUEST = 400;
     private static final int UNAUTHORIZED = 401;
@@ -47,8 +46,20 @@ final class BridgeOutcomes {
         this.refreshCache = refreshCache;
     }
 
-    Outcome.Executed settle(BridgeResult<JsonNode> result) {
-        health.record(result);
+    /** Notes the health generation before a bridge call, to pass to {@link #settle} with its result. */
+    long mark() {
+        return health.generation();
+    }
+
+    /**
+     * Tells the health rules the result, and maps it to an outcome.
+     *
+     * @param result what the call came to
+     * @param since {@link #mark()} as it was before the call began: a result that arrives after the stream has
+     *     caught up again is not allowed to take the recovered bridge offline
+     */
+    Outcome.Executed settle(BridgeResult<JsonNode> result, long since) {
+        health.record(result, since);
         return switch (result) {
             case BridgeResult.Ok<JsonNode> _ -> new Outcome.Succeeded(false, null);
             case BridgeResult.BridgeErrors<JsonNode> errors -> failed(errors);
@@ -61,6 +72,11 @@ final class BridgeOutcomes {
         };
     }
 
+    /** Starts the reconciliation a 404 starts: a command found that the cache holds something the bridge lacks. */
+    void cacheIsStale() {
+        refreshCache.run();
+    }
+
     private static Problem timedOut(BridgeResult.TimedOut<JsonNode> timedOut) {
         Map<String, String> extensions = timedOut.stage() == BridgeResult.Stage.LIMITER
             ? Map.of("failedStep", "limiter") : Map.of();
@@ -71,17 +87,13 @@ final class BridgeOutcomes {
     private Outcome.Executed failed(BridgeResult.BridgeErrors<JsonNode> errors) {
         return switch (errors.status()) {
             case NOT_FOUND -> {
-                refreshCache.run();
+                cacheIsStale();
                 yield failed(HueProblems.unknown("The bridge no longer has this resource"));
             }
             case BAD_REQUEST -> failed(new Problem(ProblemType.INVALID_REQUEST, "Invalid request",
                 "The bridge rejected the request" + described(errors), Map.of()));
-            case UNAUTHORIZED, FORBIDDEN -> {
-                LOG.error("The bridge refused the app key (HTTP {}): it may have been revoked. See docs/SETUP.md, "
-                    + "\"Create the Hue app key\".", errors.status());
-                yield failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
-                    "The bridge refused the service's app key", Map.of()));
-            }
+            case UNAUTHORIZED, FORBIDDEN -> failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
+                "The bridge refused the service's app key", Map.of()));
             default -> failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
                 "The bridge answered with an error" + described(errors), Map.of()));
         };

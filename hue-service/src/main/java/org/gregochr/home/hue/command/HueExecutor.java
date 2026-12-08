@@ -82,8 +82,9 @@ public final class HueExecutor implements CommandExecutor {
         if (group.get().groupedLightId() == null) {
             return gone();
         }
+        long since = outcomes.mark();
         return finish(client.putGroupedLight(group.get().groupedLightId(), PutBodies.groupedLight(spec,
-            context.target()), context.deadline()), current.get(), context.resource());
+            context.target()), context.deadline()), since, current.get(), context.resource());
     }
 
     private Outcome.Executed recall(RecallSpec spec, Catalogue.Group group, Catalogue current,
@@ -92,12 +93,14 @@ public final class HueExecutor implements CommandExecutor {
         if (scene.isEmpty() || !scene.get().group().equals(group.resource())) {
             return gone();
         }
-        return finish(client.recallScene(scene.get().hueId(), PutBodies.recall(spec), context.deadline()), current,
-            context.resource());
+        long since = outcomes.mark();
+        return finish(client.recallScene(scene.get().hueId(), PutBodies.recall(spec), context.deadline()), since,
+            current, context.resource());
     }
 
-    private Outcome.Executed finish(BridgeResult<JsonNode> result, Catalogue current, ResourceId resource) {
-        Outcome.Executed outcome = outcomes.settle(result);
+    private Outcome.Executed finish(BridgeResult<JsonNode> result, long since, Catalogue current,
+            ResourceId resource) {
+        Outcome.Executed outcome = outcomes.settle(result, since);
         if (outcome instanceof Outcome.Succeeded) {
             CommandQueues commandQueues = queues.get();
             current.overlap().of(resource).forEach(commandQueues::clearSettling);
