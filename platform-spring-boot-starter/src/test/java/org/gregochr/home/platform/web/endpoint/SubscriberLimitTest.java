@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.web.endpoint;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -23,6 +24,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** At most 8 event streams per remote address and 32 in all; a refused client gets 503 problem JSON. */
@@ -47,10 +49,11 @@ class SubscriberLimitTest {
     }
 
     private static MockHttpServletRequestBuilder stream(String address) {
-        return get("/v1/events").accept(MediaType.TEXT_EVENT_STREAM).with(request -> {
-            request.setRemoteAddr(address);
-            return request;
-        });
+        return get("/v1/events").accept(MediaType.TEXT_EVENT_STREAM).header("X-Client-Id", "test_client")
+            .with(request -> {
+                request.setRemoteAddr(address);
+                return request;
+            });
     }
 
     @Test
@@ -76,5 +79,27 @@ class SubscriberLimitTest {
             .andExpect(jsonPath("$.type").value("urn:home-control:problem:subscriber-limit"));
         assertThat(slots.held("10.2.99.1")).isZero();
         assertThat(sessions.count()).isEqualTo(32);
+    }
+
+    @Test
+    void closingOneStreamOfAFullHouseFreesAGlobalSlot() throws Exception {
+        MvcResult first = mvc.perform(stream("10.3.1.1")).andExpect(request().asyncStarted()).andReturn();
+        for (int i = 2; i <= 32; i++) {
+            mvc.perform(stream("10.3." + i + ".1")).andExpect(request().asyncStarted());
+        }
+        assertThat(sessions.count()).isEqualTo(32);
+        mvc.perform(stream("10.3.99.1")).andExpect(status().isServiceUnavailable());
+
+        first.getRequest().getAsyncContext().complete();
+
+        // the subscriber closes the session on its own thread
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            assertThat(sessions.count()).isEqualTo(31);
+            assertThat(slots.held("10.3.1.1")).isZero();
+        });
+        mvc.perform(stream("10.3.99.1")).andExpect(request().asyncStarted());
+        assertThat(sessions.count()).isEqualTo(32);
+        mvc.perform(stream("10.3.99.2")).andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.type").value("urn:home-control:problem:subscriber-limit"));
     }
 }

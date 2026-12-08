@@ -43,7 +43,7 @@ public final class SseClient implements AutoCloseable {
 
     private SseClient(int port, String lastEventId, String path) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
-            .header("Accept", "text/event-stream");
+            .header("Accept", "text/event-stream").header("X-Client-Id", "test_client");
         if (lastEventId != null) {
             builder.header("Last-Event-ID", lastEventId);
         }

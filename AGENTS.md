@@ -76,6 +76,20 @@ Focus on:
   or a CORS filter "for a dashboard"; that is a design change.
 - No self-hosted runner is registered to this repository (it is public, and a fork PR could run on it). v1
   deploys by `scripts/deploy.sh` over Tailscale SSH.
+- `X-Client-Id` is required on `GET /v1/events` and optional everywhere else (owner, 2026-12-08). A web page in a LAN
+  browser can open the stream as a no-cors GET (`<img src=...>`): it sends no `Origin` and the Host is an IP literal,
+  so the gate lets it in, and the open tab holds a subscriber slot until enough of them lock out deck-adapter. A
+  custom header forces a CORS preflight, whose `Origin` the gate refuses with 403. A missing, blank or invalid ID is
+  400 `invalid-request` before any slot is taken. Curl needs `-H "X-Client-Id: debug"`. Do not make it required
+  elsewhere (Companion buttons and curl send it optionally) and do not drop it from the stream.
+- `HEAD /v1/events` is mapped on its own and answers 200 `text/event-stream` with no body, never opening a stream or
+  taking a slot. Like every `@GetMapping` endpoint it answers HEAD as GET would answer its headers (405 would be the
+  one endpoint that differs). Left to `@GetMapping`, the container discards a HEAD body, so no write ever fails, the
+  client leaving is never noticed and the slot is held for good.
+- A request that throws is logged once, by the error dispatch, with the status actually sent (413 from
+  `HomeErrorController`, not a guessed 500). `ClientIdFilter` therefore runs on error dispatches and marks a request
+  it has already logged. A wait that outlives its `DeferredResult` is 202 with `Location` (the documented "wait ran
+  out" answer), never 503 `shutting-down`.
 - Problem `type` URIs are `urn:home-control:problem:<slug>` and resolve nowhere; RFC 9457 allows it.
 - `max-run` is a liveness signal only. The platform never interrupts a running command; executors use the
   command's deadline for timed waits instead.

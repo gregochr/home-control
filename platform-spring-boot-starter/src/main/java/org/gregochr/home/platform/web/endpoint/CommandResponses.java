@@ -150,12 +150,20 @@ public final class CommandResponses {
         }
         PendingWait waiting = new PendingWait(id, future);
         pending.add(waiting);
-        DeferredResult<Object> deferred = new DeferredResult<>(wait.plus(ASYNC_SLACK).toMillis());
+        DeferredResult<Object> deferred = new DeferredResult<>(wait.plus(ASYNC_SLACK).toMillis(),
+            () -> timedOut(id, waiting));
         future.whenComplete((status, failure) -> {
             pending.remove(waiting);
             deferred.setResult(answer(id, future));
         });
         return deferred;
+    }
+
+    /** The wait outlived even its slack: answer "the wait ran out" rather than let the container call it a shutdown. */
+    private Object timedOut(CommandId id, PendingWait waiting) {
+        pending.remove(waiting);
+        return queues.status(id).<ResponseEntity<?>>map(status -> accepted(status))
+            .orElseGet(() -> ProblemResponses.entity(unknownCommand().problem()));
     }
 
     /** Turns a finished wait into the response the table above gives; an unknown command is a thrown 404. */
