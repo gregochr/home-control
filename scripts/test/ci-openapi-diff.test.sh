@@ -157,6 +157,29 @@ assert_eq "exits 0" 0 "$RC"
 assert_contains "advisory notice" "$OUT" "::notice::No v* release yet"
 assert_file_lacks "no strict diff" "$STUB_LOG" "--fail-on-incompatible"
 
+echo "ls-remote fails: the check fails rather than dropping to advisory"
+setup
+echo '{"breaking":true}' > "$CLONE/a/openapi.json"
+commit_change
+mkdir "$ROOT/fakebin"
+REAL_GIT="$(command -v git)"
+cat > "$ROOT/fakebin/git" <<GITSTUB
+#!/bin/bash
+if [ "\${1:-}" = "ls-remote" ]; then
+    echo "fatal: unable to access origin" >&2
+    exit 1
+fi
+exec "$REAL_GIT" "\$@"
+GITSTUB
+chmod +x "$ROOT/fakebin/git"
+OUT=$(cd "$CLONE" && PATH="$ROOT/fakebin:$PATH" bash "$SCRIPT" main 2>&1)
+RC=$?
+rm -rf "$ROOT/fakebin"
+assert_eq "exits 1" 1 "$RC"
+assert_contains "the ls-remote error is shown" "$OUT" "unable to access origin"
+assert_not_contains "no advisory notice" "$OUT" "::notice::"
+assert_file_lacks "nothing was diffed" "$STUB_LOG" "openapi.json"
+
 echo "release tag: a spec deleted since the release fails"
 setup
 release v1.0.0

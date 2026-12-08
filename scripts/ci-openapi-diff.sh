@@ -40,8 +40,10 @@ run_diff() { # BASE.json MODULE [FLAG]
 # ls-remote sorts in version order and, unlike a glob refspec in `git fetch` (which exits 1 when nothing matches),
 # is quiet when there is no tag. Only the newest tag is then fetched, shallowly.
 # Only final releases (vMAJOR.MINOR.PATCH) count: a prerelease such as v1.0.0-rc1 is not a contract callers hold.
-tag="$( (git ls-remote --tags --refs --sort=-v:refname origin 'v*' | sed 's|.*refs/tags/||' \
-    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true) | sed -n 1p)"
+# ls-remote runs on its own so that a network or auth failure stops the script (set -e) instead of looking like
+# "no release yet"; only the grep, which exits 1 when nothing matches, is allowed to fail.
+tags="$(git ls-remote --tags --refs --sort=-v:refname origin 'v*')"
+tag="$(printf '%s\n' "$tags" | sed 's|.*refs/tags/||' | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sed -n 1p)"
 if [ -n "$tag" ]; then
     git fetch --no-tags --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
     baseline="refs/tags/$tag"
