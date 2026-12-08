@@ -147,7 +147,7 @@ class CatalogueBuilderTest {
         Catalogue before = build(inputs(rooms("Kitchen", "Move"), List.of(), Map.of(), FOUND, Catalogue.EMPTY));
         Topology visible = rooms("Kitchen");
         Topology asleep = new Topology(visible.players(), List.of(), List.of(), List.of(
-            new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING)), 2);
+            new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING_REASON)), 2);
 
         Catalogue after = build(inputs(asleep, List.of(), Map.of(), FOUND, before));
 
@@ -172,7 +172,7 @@ class CatalogueBuilderTest {
     void aSleepingRoomThatIsVisibleAgainIsAwakeAndNotDuplicated() {
         Catalogue before = build(inputs(rooms("Kitchen", "Move"), List.of(), Map.of(), FOUND, Catalogue.EMPTY));
         Topology both = new Topology(rooms("Kitchen", "Move").players(), List.of(), List.of(), List.of(
-            new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING)), 3);
+            new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING_REASON)), 3);
 
         Catalogue after = build(inputs(both, List.of(), Map.of(), FOUND, before));
 

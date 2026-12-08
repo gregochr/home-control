@@ -31,6 +31,7 @@ Gate on Maven's exit code, never on grepping its output. Reports land in each mo
 | Dependency-Check | fails at CVSS 7 | root `pom.xml`, `security-scan.yml` |
 | CodeQL | Java and Actions, default queries | `codeql.yml` |
 | Lint | actionlint, hadolint, yamllint (strict), ShellCheck | `ci.yml` "Lint" job |
+| OpenAPI contract | `openapi-diff` of each `*/openapi.json` against the newest `v*` release: a breaking change or a deleted spec fails. Before the first `v*` tag it is advisory (the change log against the base branch is printed), but a deleted spec still fails | `scripts/ci-openapi-diff.sh`, run by the `ci.yml` "Lint" job |
 
 **Never lower a threshold, or add an exclusion or suppression, to make a build pass without the owner's say-so.**
 

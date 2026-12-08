@@ -115,6 +115,6 @@ class ExecutorFailureTableTest {
     private static Topology sleeping(int asleep, int awake) {
         Topology visible = Topologies.of(2, awake);
         return new Topology(visible.players(), visible.groups(), List.of(), List.of(
-            new VanishedDevice(FakeIds.player(asleep), VanishedDevice.SLEEPING)), 2);
+            new VanishedDevice(FakeIds.player(asleep), VanishedDevice.SLEEPING_REASON)), 2);
     }
 }

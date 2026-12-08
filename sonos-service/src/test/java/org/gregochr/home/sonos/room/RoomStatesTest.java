@@ -159,7 +159,7 @@ class RoomStatesTest {
         Topology visible = Topologies.of(2, 1);
 
         sonos.publish(new Topology(visible.players(), visible.groups(), List.of(), List.of(
-            new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING)), 2));
+            new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING_REASON)), 2));
 
         assertThat(sink.latest().get(ROOM_2)).isEqualTo(RoomState.asleep(FakeIds.player(2).hashed()));
         assertThat(states.catalogue().room(ResourceKey.of("room_2")).orElseThrow().sleeping()).isTrue();

@@ -162,13 +162,17 @@ Where a decision has an architecture decision record, the entry links to it (`do
   A pin that matches nothing is listed as unresolved (`pin-unmatched`) and in `bridge/home.unresolved`; it is never
   silently dropped. The first catalogue emits `catalogue-changed` too, so a client after a restart learns it is available; later
   changes emit one each.
+- Breaking OpenAPI changes are judged against the latest `v*` release, not the PR's base branch (owner, 2026-12-08;
+  nobody consumes the API yet). Before the first `v*` tag `openapi-diff` is advisory: it prints the full change log
+  against the base branch and a `::notice`, and fails nothing. From the first tag a breaking change fails. Deleting a
+  spec that exists in the baseline (the release, or the base branch before v1) always fails.
 - A scene's `level` is the mean brightness of its actions (off counts as 0; actions with no brightness are skipped;
   two decimals, half up; null when none has one). `activeScene` is the single non-inactive scene that has a key.
 - The all-off settling value on `bridge/home` is `lighting: {on: false}`; it settles when the bridge's home group
   reports off. A command that finds its resource gone (404 from the bridge) asks the monitor for one reconcile.
 - The OpenAPI document is generated only in tests (springdoc is a test dependency) and committed as
-  `hue-service/openapi.json`; the running service serves none. The `openapi-diff` step compares it with the PR's
-  base branch and passes when the base has no file. The starter's ArchUnit rule lets only its OpenAPI customiser
+  `hue-service/openapi.json`; the running service serves none. The `openapi-diff` step compares each service's file
+  with the latest `v*` release (see the next bullet) and passes when the baseline has no such file. The starter's ArchUnit rule lets only its OpenAPI customiser
   depend on springdoc and swagger types.
 - A snapshot restore sends a light without dimming `{on}` only, even if it was off (it can't fade). An unkeyed
   light shows as `light/<hashed id>` in a restore's `failedStep`. A lit light gets exactly one of colour

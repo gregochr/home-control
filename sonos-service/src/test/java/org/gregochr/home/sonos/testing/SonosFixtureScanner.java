@@ -45,10 +45,8 @@ public final class SonosFixtureScanner {
         "(?<![0-9.])(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})(?![0-9.])");
     private static final Pattern IPV6 = Pattern.compile(
         "(?<![0-9A-Za-z:.])(?:[0-9A-Fa-f]{0,4}:){2,}[0-9A-Fa-f]{0,4}(?![0-9A-Za-z:.])");
-    private static final Pattern URL = Pattern.compile(
-        "(?:[A-Za-z][A-Za-z0-9+.-]*)" + ":" + "//([^\\s\"'<>\\\\]*)");
     private static final Pattern EMAIL = Pattern.compile(
-        "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+)");
+        "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]++@([A-Za-z0-9-]++(?:\\.[A-Za-z0-9-]++)++)");
     private static final Pattern SERIAL = Pattern.compile("(?<!/)serialNum(?:>|=\\\\?[\"'])([^<\"'\\\\]*)");
     private static final Pattern SN = Pattern.compile("\\bsn=([0-9A-Za-z]+)");
     private static final Pattern SERVICE_TOKEN = Pattern.compile("#Svc\\d+-([^-\\s\"<]*)-Token");
@@ -151,11 +149,10 @@ public final class SonosFixtureScanner {
             problems);
         found(IPV6, text, SonosFixtureScanner::isForbiddenIpv6, "an IPv6 address other than ::1 and 2001:db8::/32: ",
             problems);
-        Matcher url = URL.matcher(text);
-        while (url.find()) {
-            String host = hostOf(url.group(1));
-            if (!host.isEmpty() && !isAllowedHost(host, fixture) && !isNamespace(url.group())) {
-                problems.add("a URL whose host is not a documentation host: " + url.group());
+        for (String[] url : urls(text)) {
+            String host = hostOf(url[1]);
+            if (!host.isEmpty() && !isAllowedHost(host, fixture) && !isNamespace(url[0])) {
+                problems.add("a URL whose host is not a documentation host: " + url[0]);
             }
         }
         Matcher email = EMAIL.matcher(text);
@@ -164,6 +161,51 @@ public final class SonosFixtureScanner {
                 problems.add("an email address outside example.com, example.org and .invalid: " + email.group());
             }
         }
+    }
+
+    /**
+     * Finds every URL, as pairs of the whole URL and what follows the slashes. The scheme is the
+     * run of scheme characters before the colon, from its first letter. It is found by walking back from each
+     * {@code ://} rather than by one pattern, because a pattern that starts at every letter of a long run of
+     * scheme characters is quadratic.
+     */
+    private static List<String[]> urls(String text) {
+        List<String[]> found = new ArrayList<>();
+        int consumed = 0;
+        int colon = text.indexOf("://");
+        while (colon >= 0) {
+            int start = colon;
+            while (start > consumed && isSchemeCharacter(text.charAt(start - 1))) {
+                start--;
+            }
+            while (start < colon && !isAsciiLetter(text.charAt(start))) {
+                start++;
+            }
+            int next = colon + 1;
+            if (start < colon) {
+                int end = colon + 3;
+                while (end < text.length() && !isUrlEnd(text.charAt(end))) {
+                    end++;
+                }
+                found.add(new String[] {text.substring(start, end), text.substring(colon + 3, end)});
+                consumed = end;
+                next = end;
+            }
+            colon = text.indexOf("://", next);
+        }
+        return found;
+    }
+
+    private static boolean isUrlEnd(char c) {
+        return " \t\n\u000B\f\r".indexOf(c) >= 0 || c == '"' || c == '\'' || c == '<' || c == '>' || c == '\\';
+    }
+
+    private static boolean isAsciiLetter(char c) {
+        return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z';
+    }
+
+    private static boolean isSchemeCharacter(char c) {
+        return isAsciiLetter(c) || c >= '0' && c <= '9' || c == '+' || c == '.' || c == '-';
     }
 
     private static void accountProblems(String text, List<String> problems) {

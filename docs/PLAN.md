@@ -1021,8 +1021,9 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
 - **SSDP** is behind an interface; the parser is tested from fixtures, and the one real-socket test is tagged.
 - **Contracts:**
   - **OpenAPI is the published contract.** Each service's generated `openapi.json` is committed, a test fails when
-    the running service drifts from it, and CI runs `openapi-diff` against `main` and fails on a breaking `/v1`
-    change.
+    the running service drifts from it, and CI runs `openapi-diff` against the latest `v*` release and fails on a breaking `/v1`
+    change or a deleted spec (owner, 2026-12-08). Until the first `v*` tag it is advisory: it diffs against the base
+    branch and prints the change log, failing only on a deleted spec.
   - **Pact** (owner's choice) checks what each consumer actually relies on. Consumer tests in deck-adapter write to
     the committed `pacts/` folder (`pact.rootDir=${maven.multiModuleProjectDirectory}/pacts`); providers read it
     with `@PactFolder`, and a missing pact fails. CI fails if
@@ -1178,7 +1179,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
      endpoints and SSE (including a per-address cap), health, lifecycle, defaults.
 3. hue-service, planned in `docs/STEP-3.md` as five PRs (3a.1 bridge client: TLS, HTTP, limiter, model, cache;
    3a.2 event stream, probe, reconciliation; 3b the service; 3c snapshot and restore; 3d operations and the first
-   deploy), with the OpenAPI drift test, `openapi-diff` in CI and the starter's springdoc metadata (moved from
+   deploy), with the OpenAPI drift test, `openapi-diff` in CI (since 2026-12-08 against the latest `v*` release) and the starter's springdoc metadata (moved from
    step 2: they need a service's `openapi.json`). Then `docs/SETUP.md` (app key as a secret, ufw, Companion password, compose) and the first real
    deploy with `scripts/deploy.sh`. `docs/SETUP.md` also covers binding Companion to `127.0.0.1` (3.5), as an owner
    follow-up.
@@ -1281,7 +1282,7 @@ and cover everything:
    overrides from the UI would need a config write API; until then it shows YAML to copy. The admin UI proxies
    server-side, and any write API needs authentication first.
    - **In v1 the admin app is read-only and stays inside the LAN/Tailscale boundary** (default taken 2026-12-07,
-     for the owner to confirm): no config write API, listening only on loopback or the Tailscale address, so it
+     confirmed by the owner 2026-12-08): no config write API, listening only on loopback or the Tailscale address, so it
      needs no auth beyond the boundary the services already rely on. A write API, and the auth it needs, stay
      after v1.
    - **Artwork proxy.** `GET /v1/favourites/{key}/art` and `GET /v1/rooms/{room}/art` on
