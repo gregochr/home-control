@@ -1,0 +1,33 @@
+package org.gregochr.home.deck.events;
+
+import java.util.List;
+
+/**
+ * A Sonos room, from its {@code reported} state, {@code desired.volume.volume} and {@code desired.grouping.members}.
+ *
+ * @param online whether the room's speaker answers, or null if unknown
+ * @param gone true only when the service says the player left the household
+ * @param playback {@code PLAYING}, {@code PAUSED}, {@code STOPPED}, {@code TRANSITIONING} or {@code NO_MEDIA}
+ * @param reportedVolume the room's own reported volume
+ * @param fixedVolume whether the room's output is fixed
+ * @param reportedMembers the reported group members, or null if unknown
+ * @param trackTitle the track's title
+ * @param trackArtist the track's artist
+ * @param streamTitle the title of a stream started through the service
+ * @param desiredVolume the volume asked for, if a volume command is pending or settling
+ * @param desiredMembers the group members asked for, or null if no grouping command is pending
+ */
+public record SonosRoomView(Boolean online, boolean gone, String playback, Integer reportedVolume,
+        Boolean fixedVolume, List<String> reportedMembers, String trackTitle, String trackArtist,
+        String streamTitle, Integer desiredVolume, List<String> desiredMembers) implements View {
+
+    /** A room about which nothing is known. */
+    public static final SonosRoomView UNKNOWN = new SonosRoomView(null, false, null, null, null, null, null, null,
+        null, null, null);
+
+    /** Copies the member lists, which stay null when unknown. */
+    public SonosRoomView {
+        reportedMembers = reportedMembers == null ? null : List.copyOf(reportedMembers);
+        desiredMembers = desiredMembers == null ? null : List.copyOf(desiredMembers);
+    }
+}
