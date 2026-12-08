@@ -1326,6 +1326,23 @@ and cover everything:
        with integer division, so the last step lands exactly on `to`. **The lights glide** (owner O3): a Hue point
        at each of those levels carries a transition equal to the gap, so brightness moves smoothly between the
        same levels instead of stepping. The first point sends `on: true`; it is the only point that ever does.
+     - `linear` **goes either way** (owner O21, 2026-12-08: a straight ramp up as well as down belongs in a minimal
+       yet complete API; CineLight or the deck can bring a room up over minutes without a scene). `v(p) = from +
+       p × (to − from)`, so the point for each level strictly between `from` and `to`, and `to` itself, is at
+       `p = (v − from) / (to − from)`, at `offset = round(p × durationMs)`. Falling keeps the rules above, for Hue
+       and for Sonos. Rising mirrors them:
+       - **Hue brightness** steps by one quantum of the 1–254 scale, with each point's transition the gap to the
+         next (at least 500 ms) and the bridge-wide ramp budget resampling as for every Hue ramp. When the group
+         is off, `from` defaults to 0 and the first point sends `on: true`, the only point that does. Colour
+         temperature follows the mirek rule above. A linear ramp with `from` equal to `to` and a mirek change is a
+         colour-only ramp, with a point at each whole mirek.
+       - **Sonos volume** steps by 2 levels (`from + 2`, `from + 4`, …, then exactly `to`) at equal gaps of
+         `durationMs / number of levels`, each room capped at its own maximum.
+       - Rising `linear` has no golden test, since liminal has no such curve. Its tests check the formula: the point
+         count, monotonic offsets, the 500 ms floor, the first point's `on: true`, and the last point landing exactly
+         on `to` at `durationMs`.
+     - **Direction.** `cubic` and `logarithmic` only fall, `wake` only rises, and `linear` goes either way. A curve
+       asked to go the other way, or a ramp that changes nothing, is 400 `invalid-request`.
    - **Cancellation.** Any other command in the ramp's family on the same resource **cancels** the ramp, recorded as
      `cancelled` with a `reason` (`replaced` by another ramp, `deleted`, `overridden` by a command, `all-off`,
      `external-change`, `paused`). A ramp's **own** points never cancel it. An all-off, a command on an overlapping
@@ -1474,6 +1491,8 @@ and cover everything:
     - **O20** CineLight's "before the film" snapshot is kept in hue-service memory, not as a scene on the bridge:
       nothing shows in the Hue app, a restart loses it (CineLight falls back to its stop scene), and the restore is
       one call per light (6.6).
+    - **O21** (2026-12-08) `linear` ramps go up as well as down, for Hue brightness and Sonos volume (step 9): a
+      straight ramp is standard and part of a minimal yet complete API.
 
     **Planner defaults the owner may override** (O12 to O19):
     - **O12** Joining an already-playing group: set each target room's volume (capped) before regrouping, then
@@ -1496,7 +1515,8 @@ and cover everything:
 ### API review of the client-needs additions (2026-12-05: six lenses and a refuter)
 
 Lenses: diff review, client contract, semantics and concurrency, ramps, security, evolvability. A refuter checked
-every finding. Decisions O1 to O19 are in §11, question 10; O20 (CineLight's snapshot) followed it.
+every finding. Decisions O1 to O19 are in §11, question 10; O20 (CineLight's snapshot) and O21 (linear ramps both
+ways) followed it.
 
 Accepted, in the sections named: identity and keys (3.1); one household per instance (3.1); tolerant reader
 (3.1); conventions, units and the body limit (3.1); the new problem types (3.1); the real status in a 202, `abandoned`,
