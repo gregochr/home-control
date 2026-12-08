@@ -43,8 +43,6 @@ public final class SonosFixtureScanner {
     private static final Pattern BARE_MAC = Pattern.compile("(?<![0-9A-Za-z%])[0-9A-Fa-f]{12}(?![0-9A-Za-z])");
     private static final Pattern IPV4 = Pattern.compile(
         "(?<![0-9.])(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})(?![0-9.])");
-    private static final Pattern IPV6 = Pattern.compile(
-        "(?<![0-9A-Za-z:.])(?:[0-9A-Fa-f]{0,4}:){2,}[0-9A-Fa-f]{0,4}(?![0-9A-Za-z:.])");
     private static final Pattern EMAIL = Pattern.compile(
         "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]++@([A-Za-z0-9-]++(?:\\.[A-Za-z0-9-]++)++)");
     private static final Pattern SERIAL = Pattern.compile("(?<!/)serialNum(?:>|=\\\\?[\"'])([^<\"'\\\\]*)");
@@ -62,6 +60,7 @@ public final class SonosFixtureScanner {
     private static final List<String> NAMESPACE_URLS = List.of("http://schemas.xmlsoap.org/soap/",
         "http://purl.org/dc/elements/1.1/", "http://www.w3.org/2001/XInclude");
     private static final String DOCUMENTATION_IPV6 = "2001:db8:";
+    private static final int IPV6_GROUP_DIGITS = 4;
 
     private SonosFixtureScanner() {
     }
@@ -147,8 +146,11 @@ public final class SonosFixtureScanner {
     private static void addressProblems(String text, boolean fixture, List<String> problems) {
         found(IPV4, text, address -> !isAllowedIpv4(address, fixture), "an IPv4 address outside RFC 5737: ",
             problems);
-        found(IPV6, text, SonosFixtureScanner::isForbiddenIpv6, "an IPv6 address other than ::1 and 2001:db8::/32: ",
-            problems);
+        for (String address : ipv6Candidates(text)) {
+            if (isForbiddenIpv6(address)) {
+                problems.add("an IPv6 address other than ::1 and 2001:db8::/32: " + address);
+            }
+        }
         for (String[] url : urls(text)) {
             String host = hostOf(url[1]);
             if (!host.isEmpty() && !isAllowedHost(host, fixture) && !isNamespace(url[0])) {
@@ -268,6 +270,56 @@ public final class SonosFixtureScanner {
                 problems.add(message + matcher.group());
             }
         }
+    }
+
+    /**
+     * Finds every run of hex digits and colons that looks like an IPv6 address: it has at least two colons, no group
+     * of more than four hex digits, and no letter, digit, colon or dot on either side. A walk over each run, not a
+     * pattern, because the pattern that said the same thing recursed once per group and overflowed the stack on a
+     * run of a few thousand colons.
+     */
+    private static List<String> ipv6Candidates(String text) {
+        List<String> found = new ArrayList<>();
+        int i = 0;
+        while (i < text.length()) {
+            if (!isHexOrColon(text.charAt(i))) {
+                i++;
+                continue;
+            }
+            int end = i;
+            while (end < text.length() && isHexOrColon(text.charAt(end))) {
+                end++;
+            }
+            boolean opened = i == 0 || !isAddressNeighbour(text.charAt(i - 1));
+            boolean closed = end == text.length() || !isAddressNeighbour(text.charAt(end));
+            if (opened && closed && isGroups(text, i, end)) {
+                found.add(text.substring(i, end));
+            }
+            i = end;
+        }
+        return found;
+    }
+
+    private static boolean isGroups(String text, int from, int to) {
+        int colons = 0;
+        int group = 0;
+        for (int at = from; at < to; at++) {
+            if (text.charAt(at) == ':') {
+                colons++;
+                group = 0;
+            } else if (++group > IPV6_GROUP_DIGITS) {
+                return false;
+            }
+        }
+        return colons >= 2;
+    }
+
+    private static boolean isHexOrColon(char c) {
+        return c == ':' || c >= '0' && c <= '9' || c >= 'A' && c <= 'F' || c >= 'a' && c <= 'f';
+    }
+
+    private static boolean isAddressNeighbour(char c) {
+        return isHexOrColon(c) || c == '.' || isAsciiLetter(c);
     }
 
     private static boolean isAllowedIpv4(String address, boolean fixture) {

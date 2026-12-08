@@ -119,6 +119,35 @@ class SonosFixtureScannerTest {
     }
 
     @Test
+    void anIpv6AddressIsARunOfGroupsOfUpToFourHexDigitsWithTwoColonsAndNothingAlphanumericOrDottedBesideIt() {
+        String loopback = "::" + "1";
+        assertFinds("(" + "fe80" + "::" + "1" + ")", "IPv6");
+        assertFinds("[" + "1234" + "::" + "1" + "]", "IPv6");
+        assertFinds("a=" + "::" + "2" + ";", "IPv6");
+        assertFinds("0:".repeat(7) + "9", "IPv6");
+        assertThat(problems("(" + loopback + ")")).isEmpty();
+        assertThat(problems("2001:DB8::" + "1 2001:db8:" + ":2")).isEmpty();
+        assertThat(problems("fe80" + "::" + "1.")).as("a dot beside it").isEmpty();
+        assertThat(problems(".fe80" + "::" + "1")).as("a dot before it").isEmpty();
+        assertThat(problems("g" + "fe80" + "::" + "1")).as("a letter before it").isEmpty();
+        assertThat(problems("fe80" + "::" + "1g")).as("a letter after it").isEmpty();
+        assertThat(problems("12345" + "::" + "1")).as("a group of five digits").isEmpty();
+        assertThat(problems("12:34 a:b a :: b ::: Foo::bar")).as("one colon, no digits or letters around").isEmpty();
+    }
+
+    @Test
+    void aLongRunOfGroupsOrColonsIsScannedInLinearTimeAndWithoutOverflowingTheStack() {
+        String colons = ":".repeat(20_000);
+        String endedByALetter = "a:".repeat(10_000) + "g";
+        String endedByADot = "1234:".repeat(4_000) + ".";
+        String longAddress = "1234:".repeat(4_000) + "1234";
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(colons))).isEmpty();
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(endedByALetter))).isEmpty();
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(endedByADot))).isEmpty();
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(longAddress))).hasSize(1);
+    }
+
+    @Test
     void findsAUrlWhoseHostIsNotADocumentationHost() {
         assertFinds("http://" + hex(6) + ".example.net/stream", "URL");
         assertFinds("x-rincon-mp3radio://" + hex(6) + ".test/live", "URL");
