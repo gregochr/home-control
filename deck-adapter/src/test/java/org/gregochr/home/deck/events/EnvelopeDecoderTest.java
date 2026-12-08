@@ -165,10 +165,10 @@ class EnvelopeDecoderTest {
 
     @Test
     void textFromADeviceIsCleanedAndBounded() {
-        String title = "Song $(rm) ‮" + "x".repeat(300);
+        String title = "Song $(rm) \u202E" + "x".repeat(300);
         SonosRoomView view = sonosRoom("{\"track\":{\"title\":\"" + title + "\"}}", "null");
 
-        assertThat(view.trackTitle()).doesNotContain("$(").doesNotContain("‮").hasSize(200);
+        assertThat(view.trackTitle()).doesNotContain("$(").doesNotContain("\u202E").hasSize(200);
         assertThat(sonosRoom("{\"track\":\"none\"}", "null").trackTitle()).isNull();
     }
 
