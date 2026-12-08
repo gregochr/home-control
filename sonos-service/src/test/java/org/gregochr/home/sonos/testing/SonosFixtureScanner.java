@@ -43,8 +43,6 @@ public final class SonosFixtureScanner {
     private static final Pattern EUI_64 = Pattern.compile(
         "(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}[:.-]){7}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])");
     private static final Pattern BARE_MAC = Pattern.compile("(?<![0-9A-Za-z%])[0-9A-Fa-f]{12}(?![0-9A-Za-z])");
-    private static final Pattern IPV4 = Pattern.compile(
-        "(?<![0-9.])(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})(?![0-9.])");
     private static final Pattern SERIAL = Pattern.compile("(?<!/)serialNum(?:>|=\\\\?[\"'])([^<\"'\\\\]*)");
     private static final Pattern SN = Pattern.compile("\\bsn=([0-9A-Za-z]+)");
     private static final Pattern SERVICE_TOKEN = Pattern.compile("#Svc\\d+-([^-\\s\"<]*)-Token");
@@ -143,8 +141,11 @@ public final class SonosFixtureScanner {
     }
 
     private static void addressProblems(String text, boolean fixture, List<String> problems) {
-        found(IPV4, text, address -> !isAllowedIpv4(address, fixture), "an IPv4 address outside RFC 5737: ",
-            problems);
+        for (String address : Ipv4Addresses.in(text)) {
+            if (!isAllowedIpv4(address, fixture)) {
+                problems.add("an IPv4 address outside RFC 5737: " + address);
+            }
+        }
         for (String address : ipv6Candidates(text)) {
             if (isForbiddenIpv6(address)) {
                 problems.add("an IPv6 address other than ::1 and 2001:db8::/32: " + address);
