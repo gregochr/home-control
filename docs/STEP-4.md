@@ -1262,6 +1262,13 @@ The `openapi-diff` step already loops over `*/openapi.json` and passes when the 
   a play skips the volume step of such a room and plays on. A command accepted after the play is never swept or
   dropped by it: it applies normally and has the last word. A command that is unknown to the queues (a test running
   an executor directly) is never found stale.
+- **A play records what it played while it still holds C**, in `sequence()`, on every path (read-only, the read part
+  of `writeThenRead`, and the refusal retry). Two plays that share a coordinator therefore leave their markers in
+  the order of their device calls; recorded after C was released, the earlier play could be descheduled and overwrite
+  the later one's marker.
+- **A group with no usable coordinator is offline, not missing.** Every play path, and a join whose target room's group
+  has none, keeps the group and asks `DeviceOutcomes.unusable`: 503 `device-offline` with reason `no-coordinator`. Only
+  a room that is not in the topology at all is 404.
 
 ### Grouping (PLAN §5.4)
 

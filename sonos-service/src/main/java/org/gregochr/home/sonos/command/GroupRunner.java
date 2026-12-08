@@ -77,6 +77,9 @@ final class GroupRunner {
         if (group.members().contains(self)) {
             return finish(run, before, before, true);
         }
+        if (group.coordinator() == null) {
+            return DeviceOutcomes.noCoordinator();
+        }
         CallResult<Void> joined = transport.join(self, group.coordinator(), run.callDeadline());
         if (joined instanceof CallResult.Failure<Void> failure) {
             return DeviceOutcomes.failed(failure);
@@ -116,10 +119,10 @@ final class GroupRunner {
         return new Outcome.Succeeded(noop, applied);
     }
 
-    /** The room the command joins the group of: in the catalogue, in the topology, and with a coordinator. */
+    /** The room the command joins the group of: in the catalogue and in the topology. */
     private Optional<Catalogue.RoomEntry> target(String key, Topology topology) {
         return states.catalogue().room(ResourceKey.of(key))
-            .filter(room -> topology.groupOf(room.player()).map(Group::coordinator).isPresent());
+            .filter(room -> topology.groupOf(room.player()).isPresent());
     }
 
     private static Outcome.Executed targetGone() {

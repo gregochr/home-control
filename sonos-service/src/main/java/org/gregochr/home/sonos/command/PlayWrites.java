@@ -134,14 +134,16 @@ final class PlayWrites {
             return Written.failed(first.failure());
         }
         Topology before = first.topology();
-        Optional<Group> own = before.groupOf(self).filter(group -> group.coordinator() != null);
-        if (own.isEmpty()) {
-            return Written.failed(DeviceOutcomes.gone());
+        Optional<Group> seen = before.groupOf(self);
+        Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(seen);
+        if (unusable.isPresent()) {
+            return Written.failed(unusable.get());
         }
-        if (!waited.isEmpty() && !waited.equals(Set.copyOf(own.get().members()))) {
+        Group own = seen.get();
+        if (!waited.isEmpty() && !waited.equals(Set.copyOf(own.members()))) {
             return Written.failed(DeviceOutcomes.groupChanged());
         }
-        Optional<List<GroupTarget>> target = target(run, spec, before, own.get());
+        Optional<List<GroupTarget>> target = target(run, spec, before, own);
         if (target.isEmpty()) {
             return Written.failed(DeviceOutcomes.unknown("member", "A member is no longer in the household"));
         }
@@ -151,10 +153,10 @@ final class PlayWrites {
             return Written.failed(failure.get());
         }
         if (spec.members() != null) {
-            return regrouped(run, before, own.get(), target.get(), volumeSet);
+            return regrouped(run, before, own, target.get(), volumeSet);
         }
         work.publish(run, before, before, volumeSet);
-        return Written.played(own.get().coordinator());
+        return Written.played(own.coordinator());
     }
 
     private Written regrouped(Run run, Topology before, Group own, List<GroupTarget> target,

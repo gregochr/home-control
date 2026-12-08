@@ -356,6 +356,17 @@ public final class HouseholdLocks {
     }
 
     /**
+     * Tells whether the calling thread holds a player's coordinator lock. For tests.
+     *
+     * @param player the coordinator
+     * @return true if this thread holds that player's C
+     */
+    public boolean holdsCoordinator(PlayerId player) {
+        Held held = holds.get();
+        return held != null && player.equals(held.coordinator);
+    }
+
+    /**
      * Tells whether a thread is queued for T. For tests, which wait on it instead of sleeping.
      *
      * @param thread the thread

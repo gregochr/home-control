@@ -48,14 +48,16 @@ final class PlayRunner {
     private Outcome.Executed readOnly(Run run, PlaySpec spec) throws InterruptedException,
         HouseholdLocks.LockWaitException {
         return locks.underTopologyRead(run.lockDeadline(), () -> {
-            Optional<PlayerId> coordinator = transport.topology()
-                .flatMap(topology -> topology.groupOf(run.room().player())).map(Group::coordinator);
-            if (coordinator.isEmpty()) {
-                return DeviceOutcomes.gone();
+            Optional<Group> group = transport.topology()
+                .flatMap(topology -> topology.groupOf(run.room().player()));
+            Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
+            if (unusable.isPresent()) {
+                return unusable.get();
             }
-            CallResult<FavouritePlay> first = locks.underCoordinator(coordinator.get(), run.lockDeadline(),
-                () -> sequence(run, spec, coordinator.get()));
-            return afterFirst(run, spec, coordinator.get(), first);
+            PlayerId coordinator = group.get().coordinator();
+            CallResult<FavouritePlay> first = locks.underCoordinator(coordinator, run.lockDeadline(),
+                () -> sequence(run, spec, coordinator));
+            return afterFirst(run, spec, coordinator, first);
         });
     }
 
@@ -81,7 +83,7 @@ final class PlayRunner {
         }
         PlayerId coordinator = written.get().coordinator();
         if (!(first.get() instanceof CallResult.Refused<FavouritePlay>)) {
-            return outcome(spec, run, coordinator, first.get());
+            return outcome(spec, run, first.get());
         }
         return locks.underTopologyRead(run.commandDeadline(), () -> afterFirst(run, spec, coordinator, first.get()));
     }
@@ -91,15 +93,15 @@ final class PlayRunner {
                                         CallResult<FavouritePlay> first) throws InterruptedException,
         HouseholdLocks.LockWaitException {
         if (!(first instanceof CallResult.Refused<FavouritePlay>)) {
-            return outcome(spec, run, coordinator, first);
+            return outcome(spec, run, first);
         }
         Optional<PlayerId> moved = movedCoordinator(run, coordinator);
         if (moved.isEmpty()) {
-            return outcome(spec, run, coordinator, first);
+            return outcome(spec, run, first);
         }
         CallResult<FavouritePlay> retry = locks.underCoordinator(moved.get(), run.commandDeadline(),
             () -> sequence(run, spec, moved.get()));
-        return outcome(spec, run, moved.get(), retry);
+        return outcome(spec, run, retry);
     }
 
     /** After a refusal: the room's coordinator as a fresh read has it, if that is not the one that refused. */
@@ -110,21 +112,37 @@ final class PlayRunner {
             : Optional.empty();
     }
 
+    /**
+     * The device calls of a play, under the coordinator's lock. A play that started is recorded here, while the lock is
+     * still held, so two plays that share a coordinator record in the order their device calls were made: a play that
+     * recorded after releasing the lock could be overtaken by the next one and overwrite its marker.
+     */
     private CallResult<FavouritePlay> sequence(Run run, PlaySpec spec, PlayerId coordinator) {
-        return switch (spec) {
+        CallResult<FavouritePlay> result = switch (spec) {
             case FavouriteSpec favourite ->
                 transport.playFavourite(coordinator, favourite.favouriteId(), run::callDeadline);
             case StreamSpec stream -> transport.playStream(coordinator, stream.stream(), run::callDeadline)
                 .map(started -> FavouritePlay.played(stream.stream().uri()));
         };
+        if (result instanceof CallResult.Ok<FavouritePlay> ok && ok.value().kind() == FavouritePlay.Kind.PLAYED) {
+            mark(spec, coordinator, ok.value().uri());
+        }
+        return result;
     }
 
-    private Outcome.Executed outcome(PlaySpec spec, Run run, PlayerId coordinator, CallResult<FavouritePlay> result) {
+    private void mark(PlaySpec spec, PlayerId coordinator, String uri) {
+        switch (spec) {
+            case FavouriteSpec favourite -> states.playedFavourite(coordinator, favourite.alias(), uri);
+            case StreamSpec stream -> states.playedStream(coordinator, stream.stream().title(), uri);
+        }
+    }
+
+    private Outcome.Executed outcome(PlaySpec spec, Run run, CallResult<FavouritePlay> result) {
         Map<String, String> context = context(spec, run);
         return switch (result) {
             case CallResult.Failure<FavouritePlay> failure -> DeviceOutcomes.failed(failure, context);
             case CallResult.Ok<FavouritePlay> ok -> switch (ok.value().kind()) {
-                case PLAYED -> played(spec, coordinator, ok.value().uri());
+                case PLAYED -> new Outcome.Succeeded(false, null);
                 case GONE -> {
                     refreshFavourites.run();
                     yield DeviceOutcomes.favouriteGone(context);
@@ -132,14 +150,6 @@ final class PlayRunner {
                 case NO_PLAYABLE_URI -> DeviceOutcomes.noPlayableUri(context);
             };
         };
-    }
-
-    private Outcome.Executed played(PlaySpec spec, PlayerId coordinator, String uri) {
-        switch (spec) {
-            case FavouriteSpec favourite -> states.playedFavourite(coordinator, favourite.alias(), uri);
-            case StreamSpec stream -> states.playedStream(coordinator, stream.stream().title(), uri);
-        }
-        return new Outcome.Succeeded(false, null);
     }
 
     /** The room and the favourite a play's problem names; a stream's problem names the room only. */

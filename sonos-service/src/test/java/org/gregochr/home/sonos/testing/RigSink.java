@@ -12,8 +12,10 @@ final class RigSink implements DeviceSink {
 
     private final StateStore store;
     private final Supplier<CommandQueues> queues;
+    private final Runnable onReport;
 
-    RigSink(StateStore store, Supplier<CommandQueues> queues) {
+    RigSink(StateStore store, Supplier<CommandQueues> queues, Runnable onReport) {
+        this.onReport = onReport;
         this.store = store;
         this.queues = queues;
     }
@@ -25,6 +27,7 @@ final class RigSink implements DeviceSink {
 
     @Override
     public void report(ResourceId resource, Object reported) {
+        onReport.run();
         queues.get().updateReported(resource, reported);
     }
 

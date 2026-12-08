@@ -48,7 +48,7 @@ public final class SonosRig implements AutoCloseable {
 
     private SonosRig(SonosSettings settings, boolean working, Duration relativeLockWait) {
         this.settings = settings;
-        this.states = new RoomStates(sonos, new RigSink(store, wiring.queues()), settings, locks.stateLock());
+        this.states = new RoomStates(sonos, wiring.sink(store), settings, locks.stateLock());
         this.executor = wiring.executor(sonos, states, locks, clock, relativeLockWait);
         this.checks = new CheckedExecutor(executor, locks);
         this.queues = RigQueues.of(store, clock, scheduler, checks);
@@ -128,6 +128,11 @@ public final class SonosRig implements AutoCloseable {
     /** How many times a favourites refresh was asked for. */
     public int refreshCount() {
         return wiring.refreshCount();
+    }
+
+    /** Runs an action on the publishing thread for every state report, so a test can see what that thread holds. */
+    public void onReport(Runnable action) {
+        wiring.onReport(action);
     }
 
     /** The resource of a numbered player's room. */
