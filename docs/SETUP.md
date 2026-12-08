@@ -124,7 +124,9 @@ sudo rm -rf <spike folder>
 A new key takes a minute. Press the bridge's link button, then within 30 seconds ask the bridge for a new application
 key (`POST https://<bridge IP>/api` with `{"devicetype":"home-control#hue-service"}`) from a trusted shell, and write
 the `username` it returns straight into the key file without echoing it. To revoke a key, remove it from the bridge's
-authorised applications (the Hue app lists them, or use the bridge's `DELETE /api/<key>/config/whitelist/<key>`).
+authorised applications in the Hue app, which lists them. Don't use the bridge's old `DELETE …/config/whitelist/…`
+call: it puts the key in the URL, where it lands in shell history, process listings and logs. A key must never
+appear on a command line.
 
 ## 5. The firewall (ufw)
 
