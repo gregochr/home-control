@@ -1180,7 +1180,8 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
    deploy with `scripts/deploy.sh`. `docs/SETUP.md` also covers binding Companion to `127.0.0.1` (3.5), as an owner
    follow-up.
    - **Step 3 must** (from the API review): scene keys `<groupkey>_<scenekey>` (6.4); the overlap map and
-     settling clear (6.2); `bridge/home` with `tlsFailed`, the legacy Signify `root-bridge` (the only root shipped; 6.5), and `catalogue-changed` (6.5, 3.4);
+     settling clear (6.2); `bridge/home` with `tlsFailed`, the legacy Signify `root-bridge` (the only root
+     shipped; 6.5), and `catalogue-changed` (6.5, 3.4);
      all-off at `POST /v1/bridge/home/all-off` calling `supersedeQueued` per group (3.3); decimal brightness (6.1);
      one overall deadline per bridge call (3.3); snapshot and restore with the spacing limiter (6.6, 6.2).
    - **Hardware checks (step 3, Hue):** the bridge's maximum `dynamics.duration`; decimal brightness accepted and how
