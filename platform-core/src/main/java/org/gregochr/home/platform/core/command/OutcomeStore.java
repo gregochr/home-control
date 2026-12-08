@@ -186,27 +186,6 @@ public final class OutcomeStore {
     }
 
     /**
-     * Records a final outcome unless the command already has one, in one step, so that of two paths that may both
-     * settle a command (a lock holder and the shutdown fallback that gave up waiting for it) the first wins and the
-     * other changes nothing.
-     *
-     * @param command the command
-     * @param outcome how it ended
-     * @param startedAt when it started running, or null if it never did
-     * @param finishedAt when it ended
-     * @return true if this call recorded the outcome, false if the command already had one
-     */
-    public synchronized boolean recordIfAbsent(QueuedCommand command, Outcome outcome, Instant startedAt,
-            Instant finishedAt) {
-        purge(ticker.getAsLong());
-        if (entries.containsKey(command.id())) {
-            return false;
-        }
-        record(command, outcome, startedAt, finishedAt);
-        return true;
-    }
-
-    /**
      * Returns a command's final status, if it has one and it hasn't expired.
      *
      * @param id the command

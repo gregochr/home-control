@@ -5,9 +5,11 @@ import java.time.Instant;
 import org.gregochr.home.platform.core.ResourceId;
 
 /**
- * Gives a command its one final outcome and emits its {@code command} event. The first settle of a command wins;
- * any later one (the shutdown fallback and a lock holder that was stalled in a hook, both settling the same
- * command) does nothing, so a real result is never overwritten by an abandoned one and no event is sent twice.
+ * Gives a command its one final outcome and emits its {@code command} event. The first settle of a command wins,
+ * decided by the command's own {@link QueuedCommand.Settlement} marker, which no eviction or expiry of the bounded
+ * outcome history can reset; any later one (the shutdown fallback and a lock holder that was stalled in a hook,
+ * both settling the same command) does nothing, so a real result is never overwritten by an abandoned one and no
+ * event is sent twice.
  */
 final class Settler {
 
@@ -23,11 +25,13 @@ final class Settler {
 
     /** Records the outcome and emits the event, both carrying the caller and the same times, unless settled. */
     void settle(QueuedCommand command, Outcome outcome, Instant startedAt) {
-        Instant finishedAt = deps.clock().instant();
-        if (outcomes.recordIfAbsent(command, outcome, startedAt, finishedAt)) {
-            deps.store().publishCommand(resource, outcome.event(command.id(), command.spec().name())
-                .withCaller(command.clientId(), command.enqueuedAt(), startedAt, finishedAt));
+        if (!command.settlement().claim()) {
+            return;
         }
+        Instant finishedAt = deps.clock().instant();
+        outcomes.record(command, outcome, startedAt, finishedAt);
+        deps.store().publishCommand(resource, outcome.event(command.id(), command.spec().name())
+            .withCaller(command.clientId(), command.enqueuedAt(), startedAt, finishedAt));
     }
 
     /**
