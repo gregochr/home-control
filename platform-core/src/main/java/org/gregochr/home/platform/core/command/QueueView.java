@@ -16,6 +16,12 @@ record QueueView(RunningCommand running, List<QueuedCommand> queued) {
     /** A queue with nothing in it. */
     static final QueueView EMPTY = new QueueView(null, List.of());
 
+    /**
+     * The terminal value of a queue whose lock shutdown gave up on: it reads as empty, and no holder can publish
+     * over it (compared by identity, so it is never equal to a view that merely is empty).
+     */
+    static final QueueView ABANDONED = new QueueView(null, List.of());
+
     /** When the running command started, on the ticker, if one is running. */
     OptionalLong runningSince() {
         return running == null ? OptionalLong.empty() : OptionalLong.of(running.startedTick());

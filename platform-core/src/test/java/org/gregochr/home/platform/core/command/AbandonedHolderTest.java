@@ -192,4 +192,33 @@ class AbandonedHolderTest {
         assertThat(ofFirst).as("one command event, and it is the success")
             .containsExactly(CommandEventStatus.SUCCEEDED);
     }
+
+    @Test
+    void aHolderThatPublishesAfterTheSwapCannotMakeTheAbandonedQueueLookLive() throws Exception {
+        armed.set(true);
+        CompletableFuture<CommandId> holder =
+            CompletableFuture.supplyAsync(() -> h.enqueue("lounge", blocker()), threads);
+        awaitParked();
+        ResourceQueue queue = h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow();
+
+        shutdownThenResume(holder);
+
+        CommandId id = holder.get();
+        assertThat(queue.live(id)).as("the sentinel was not overwritten by the resumed holder").isEmpty();
+        assertThat(queue.sequenceOf(id)).isEmpty();
+        assertDropped(id);
+    }
+
+    @Test
+    void aHolderThatPublishedBeforeTheSwapIsInTheSnapshotTheFallbackSettles() throws Exception {
+        CommandId id = h.enqueue("lounge", TestSpecs.on());
+        ResourceQueue queue = h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow();
+        assertThat(queue.live(id)).as("published before the swap").isPresent();
+
+        queue.settleWithoutLock();
+
+        assertDropped(id);
+        assertThat(queue.live(id)).isEmpty();
+        assertThat(h.state("lounge").pendingCommandId()).isNull();
+    }
 }
