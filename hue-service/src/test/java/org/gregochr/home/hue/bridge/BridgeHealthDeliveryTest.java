@@ -53,6 +53,10 @@ class BridgeHealthDeliveryTest {
             }
 
             @Override
+            public void keyRejected(boolean rejected) {
+            }
+
+            @Override
             public void cacheChanged(CacheView view) {
             }
         };
@@ -74,6 +78,10 @@ class BridgeHealthDeliveryTest {
 
             @Override
             public void tlsFailed(boolean failed) {
+            }
+
+            @Override
+            public void keyRejected(boolean rejected) {
             }
 
             @Override
@@ -127,6 +135,10 @@ class BridgeHealthDeliveryTest {
             }
 
             @Override
+            public void keyRejected(boolean rejected) {
+            }
+
+            @Override
             public void cacheChanged(CacheView view) {
                 log.add("delivered");
                 if (first.getAndSet(false)) {
@@ -174,6 +186,10 @@ class BridgeHealthDeliveryTest {
             @Override
             public void tlsFailed(boolean failed) {
                 seen.add("tls:" + failed);
+            }
+
+            @Override
+            public void keyRejected(boolean rejected) {
             }
 
             @Override

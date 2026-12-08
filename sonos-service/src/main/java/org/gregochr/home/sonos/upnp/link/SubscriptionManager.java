@@ -4,6 +4,7 @@ import java.net.InetSocketAddress;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +14,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
+import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.upnp.link.SubscriptionBook.Entry;
 import org.gregochr.home.sonos.upnp.link.SubscriptionBook.Lapsing;
 
@@ -121,7 +123,7 @@ final class SubscriptionManager {
                     return;
                 }
                 if (!entry.absent()) {
-                    drop(entry, after);
+                    drop(entry, false, after);
                 }
             }
             generation = book.begin(key, address, bootSeq, token,
@@ -165,20 +167,27 @@ final class SubscriptionManager {
     }
 
     /**
-     * Brings the subscriptions in line with the topology: an entry for a key that is no longer wanted, or whose
-     * address or boot sequence changed, is dropped locally (no UNSUBSCRIBE: the old SID died with the reboot, or
-     * lives at an address that may now be another device); then each wanted key whose player is online is ensured.
+     * Brings the subscriptions in line with the topology. An entry whose address or boot sequence changed, or whose
+     * player has left, is dropped with no UNSUBSCRIBE (the SID died with the reboot, or lives at an address that may
+     * now be another device). An entry no longer wanted whose player is still there at the same address (the anchor
+     * moved) is dropped and, if that player is online, its SIDs, live and lapsing, are unsubscribed, so the
+     * lease does not run out (an offline player gets no request). Then each wanted online key is ensured.
      *
      * @param wanted every subscription the topology calls for
      * @param online those of them whose player is online
      */
     void sync(Map<LinkKey, Want> wanted, Set<LinkKey> online) {
+        Map<PlayerId, InetSocketAddress> present = new HashMap<>();
+        wanted.entrySet().stream().filter(wanting -> online.contains(wanting.getKey()))
+            .forEach(wanting -> present.put(wanting.getKey().player(), wanting.getValue().address()));
         List<Runnable> after = new ArrayList<>();
         synchronized (book) {
             for (Entry entry : book.all()) {
                 Want want = wanted.get(entry.key);
-                if (want == null || !want.address().equals(entry.address) || want.bootSeq() != entry.bootSeq) {
-                    drop(entry, after);
+                if (want == null) {
+                    drop(entry, entry.address.equals(present.get(entry.key.player())), after);
+                } else if (!want.address().equals(entry.address) || want.bootSeq() != entry.bootSeq) {
+                    drop(entry, false, after);
                 }
             }
         }
@@ -345,21 +354,6 @@ final class SubscriptionManager {
         }
     }
 
-    private void markNotified(LinkKey key, long generation) {
-        boolean cleared;
-        synchronized (book) {
-            Entry entry = book.get(key);
-            if (entry == null || entry.generation != generation) {
-                return;
-            }
-            entry.notified = true;
-            cleared = book.removeSilent(key);
-        }
-        if (cleared) {
-            owner.silenceChanged();
-        }
-    }
-
     /** The retry timer's entry point (package-private so a test can fire a timer whose entry has moved on). */
     void retry(LinkKey key, long generation) {
         restart(key, generation);
@@ -433,15 +427,7 @@ final class SubscriptionManager {
                 if (granted.sid().equals(renewing.sid())) {
                     after.add(lane::releaseHeld);
                 } else {
-                    long generation = entry.generation;
-                    entry.notified = false;
-                    entry.initialTimer = later(timings.initialEventWait(), () -> checkInitial(key, generation));
-                    after.add(() -> {
-                        if (lane.adopt(granted.sid())) {
-                            markNotified(key, generation);
-                        }
-                    });
-                    after.add(() -> owner.fullRead(key));
+                    adopted(entry, lane, granted.sid(), after);
                 }
             }
             case PRECONDITION_FAILED -> {
@@ -471,6 +457,22 @@ final class SubscriptionManager {
         }
     }
 
+    /** A renewal moved to a new SID: the lane adopts it under the lock, as {@code activate} made it the active one. */
+    private void adopted(Entry entry, Lane lane, String sid, List<Runnable> after) {
+        LinkKey key = entry.key;
+        long generation = entry.generation;
+        entry.notified = false;
+        entry.initialTimer = later(timings.initialEventWait(), () -> checkInitial(key, generation));
+        if (lane.adopt(sid)) {
+            entry.notified = true;
+            if (book.removeSilent(key)) {
+                after.add(owner::silenceChanged);
+            }
+        }
+        after.add(lane::resume);
+        after.add(() -> owner.fullRead(key));
+    }
+
     /** A renewal failed for good: its SID may still hold a lease, so it is kept as lapsing. */
     private void lapse(Entry entry, SubState.Renewing renewing, boolean retry, List<Runnable> after) {
         book.addLapsing(new Lapsing(entry.key, entry.address, renewing.sid(), renewing.expiresAt()));
@@ -479,9 +481,14 @@ final class SubscriptionManager {
 
     // ---- unsubscribing and bookkeeping ----
 
-    private void drop(Entry entry, List<Runnable> after) {
+    /** Drops an entry; with {@code release} its SIDs (live and lapsing) are unsubscribed, else forgotten. */
+    private void drop(Entry entry, boolean release, List<Runnable> after) {
+        List<Lapsing> held = book.takeSids(entry);
         if (book.drop(entry)) {
             after.add(owner::silenceChanged);
+        }
+        if (release) {
+            unsubscriber.inBackground(calls, held, after);
         }
     }
 

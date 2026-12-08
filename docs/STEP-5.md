@@ -198,7 +198,78 @@ on it now.
 
 ### Decided in the build (5a)
 
-Empty until 5a is built; Sonnet records here what the build had to decide (STEP-4's convention).
+What the 5a build had to decide (STEP-4's convention):
+
+- **Fake server.** `FakeEventServer` is a raw `ServerSocket`, not the JDK `HttpServer`: it can reset a connection for
+  real and has no response-time limit to race against.
+- **Statuses.** A non-200 answer is discarded without reading its body. 503 uses `Retry-After` (up to six digits);
+  403 means a Host-check configuration error and backs off at the maximum; any other status is an ordinary backoff.
+- **Failure candidate.** The mirror's latest failure is the latest command event of the deck's own client
+  (`deck.client-id`) with status `failed` or `dropped_stale`.
+- **Health.** `devices` reports counts only (pending and unresolved keys per service), never key names or
+  addresses; names appear only in the once-per-epoch WARN.
+- **Packages.** `events` may use `platform.core.text` (`DeviceText.sanitize`). `DeckLayout`, `UnresolvedKeys` and
+  `DeviceReport` live in `deck` from 5a, with the `deck` config checks; `unresolved` is evaluated on a one-second
+  scheduler tick.
+- **Decoding.** `gone` is true only for a JSON `true`; a `state` event without `resource` is malformed; events of an
+  ignored type still advance `seq` and `Last-Event-ID`; a comment on a resumed connection marks it caught up.
+- **Connections.** `openConnections` drops when the session is cancelled or its body ends; "joined" means no sink
+  callback is running.
+- **Unreachable branch.** `NO_SNAPSHOT_YET` cannot be reached through the loop and is tested at the applier level.
+- **Numbers are read tolerantly.** Jackson 3's `intValue()` and `longValue()` throw on `3.7`, `3000000000` as an int
+  and `1e400`; the fields helper returns null unless `canConvertToInt()`, `seq` needs `canConvertToLong()`, and the whole
+  decode is wrapped in `catch (JacksonException)`. A bad number makes that one view unknown or the event a protocol
+  error; it never ends the session with the same event waiting to replay.
+- **A session's tail is awaited.** `finish` marks `finishing` until its cancel, `freshness.closed()` and count
+  decrement have run, and `awaitQuiescent` waits for it as well as for running callbacks, so the next connection can
+  never open before the old one is fully closed (a test seam stalls the tail to prove it). The open count and
+  `freshness.opened()` happen inside `claim()` under the session lock.
+- **One immutable mirror.** `Mirror` publishes epoch, views and latest failure as one `Contents` record through one
+  volatile, so a reader never sees a new epoch with old views.
+- **Refused answers are cancelled.** A non-event-stream 200, a non-200, or a session that lost its claim gets a
+  subscriber that cancels in `onSubscribe`, so the connection closes at once and the body is never read.
+- **A waiter that throws** is logged and the loop reconnects. `StreamLoop.requestStop()` signals and interrupts;
+  `StreamLifecycle.stop()` requests every stop before it joins any, so the loops stop in parallel.
+- **Unresolved grace restarts** on an epoch change (a restarted service gets a fresh grace period), and `pending`
+  in health is now `pendingKeys`.
+- **Removed as unreachable or duplicate:** `Json.object`, duplicate progress touches after `connect()` and `pause`,
+  and the `released` flag. The 503 wait is `min(max(base, Retry-After), backoffMax)`.
+- **The claim decides, not the headers clock.** If `future.get(headersTimeout)` times out but the session was
+  already claimed (the headers arrived on the HTTP thread, the connection was counted and the snapshot is flowing),
+  the loop carries on into `stream()` and schedules the idle watch; only a session that was never claimed fails the
+  open with `timeout`. A later answer to an unclaimed session finds it ended and is refused. (This was a flake and a
+  product bug: an open, delivering stream was torn down and logged as never opened.)
+- **A protocol error never resets the backoff, however long the connection was healthy.** `afterwards` resets
+  `attempt` only if the connection was caught up for 60 s and ended any way other than `PROTOCOL_ERROR` (idle,
+  closed by the service, reset). The other ends never reset: a refused, 403, 503 or failed open has no catch-up, and a
+  stop ends the loop. Tested for malformed JSON, an oversized event and an epoch mismatch (waits the third step, 4 s,
+  not the first).
+- **A snapshot is announced after the connection catches up.** The sink passes `caughtUp` to
+  `StreamApplier.apply`, which runs it after the mirror is replaced and before the listener is told, so a listener
+  (5b's pusher) never hears of a snapshot while `*_link` still reads `syncing`. (The compatibility test saw that
+  race under load.)
+- **Decimals are read like integers.** `Fields.decimal` takes a floating-point number or an integer that fits a
+  `long`; an integer of hundreds of digits makes that view unknown instead of throwing out of the decoder.
+- **A stop ends a stuck join.** The join loop is `while (!stopped && !awaitQuiescent(...))`, so a stop whose
+  interrupt was swallowed still ends the loop; a connection that stays stuck is logged once at WARN and then at
+  DEBUG each round.
+- **Only the deck's own failures count.** `StreamApplier` is given `deck.client-id` and keeps a failed or
+  `dropped_stale` command only if its `clientId` is that one, so a CineLight failure never becomes
+  `deck_last_error` and never replaces the deck's own.
+- **`apiDisabled` is not online** for `household/home` (see the view table).
+- **Listeners are told one by one.** `DeckStreams.announce` catches each listener's exception, logs its class only,
+  and goes on to the next.
+- **A restart after a stop is a logged no-op.** The loops are one-way (closing one shuts its client down and
+  `start()` refuses a second call), so `StreamLifecycle.start()` after a stop logs a WARN and starts nothing; the
+  adapter process is restarted to follow the services again. Tested.
+- **Test rules.** The ArchUnit rules for tests also ban `@MockitoSettings(strictness = LENIENT)`, `@Mock(lenient =
+  true)` or `@Mock(strictness = LENIENT)`, and `withSettings().strictness(..)` or `.lenient()`; a test runs each rule
+  against fixture classes that break it. The test rig's connect and headers timeouts are `TestPatience.NETWORK`;
+  only the tests that wait the timeout out use 300 ms.
+- **PIT (deck-adapter): 94 %** (581 of 620). The survivors that remain change nothing visible: the redundant
+  `signal()` and `signalAll()` calls that the interrupt from `requestStop` already covers, `HttpClient.shutdownNow` in
+  `LoopHttp` (resource hygiene), the idle-watch cancel race, and defensive equality checks on already-validated
+  values.
 
 ### The stream loop
 
@@ -323,7 +394,7 @@ current immutable map without locking. Views (field names are the services' wire
 | Hue `rooms/<key>`, `zones/<key>` | `HueGroupView(online, gone, reportedOn, reportedBrightness, reportedActiveScene, desiredOn, desiredBrightness, desiredActiveScene, desiredLighting)` from `reported` and `desired.lighting` |
 | Hue `bridge/home` | `HueHomeView(online)` |
 | Sonos `rooms/<key>` | `SonosRoomView(online, gone, playback, reportedVolume, fixedVolume, reportedMembers, trackTitle, trackArtist, streamTitle, desiredVolume, desiredMembers)` from `reported`, `desired.volume.volume` and `desired.grouping.members` |
-| Sonos `household/home` | `SonosHomeView(online)` |
+| Sonos `household/home` | `SonosHomeView(online)`, where `online` reads `false` whenever `reported.apiDisabled` is `true` (a household whose speakers refuse the API is not a working one, so `sonos_online` shows `0`) |
 | Anything else | not kept |
 
 A missing or `null` field is `null` in the view ("unknown"); `gone` is `true` only when the service says so. A view
@@ -347,8 +418,9 @@ with `reported: null` (a resource registered before its first report) is all unk
   45 s idle timeout followed by a join (up to 5 s) and a jittered backoff (up to 36 s), about 86 s; a join that keeps
   timing out records no progress on purpose (above). The watchdog halts a process failing for 60 s (PLAN §3.6).
 - **The `devices` component** (always UP, details off by default): per service `{link, lastActivityAgeSeconds,
-  epochChanges, protocolErrors}`, and from 5b `companion: {reachable, pending, missing}` and `unresolved` (configured
-  keys a snapshot lacks). No URL, address, key value or variable value.
+  epochChanges, protocolErrors, pendingKeys, unresolved}` (the last two are counts of configured keys a snapshot lacks,
+  never their names), and from 5b `companion: {reachable, pending, missing}`. No URL, address, key name, key value or
+  variable value.
 
 ### Configuration (PLAN §4)
 
@@ -381,11 +453,11 @@ deck:
   feedback is 90 s, so at least three ticks fit);
 - the configuration would produce more than **256** variables.
 
-**Startup never fails** because of a service: a key that no snapshot contains is listed in health's `unresolved`,
+**Startup never fails** because of a service: a key that no snapshot contains is counted in health's `unresolved`,
 and its variables carry the "unknown" values (5b). It is logged at WARN once per epoch, but only once the service's
 home resource (`bridge/home`, `household/home`) has reported `online` for **60 s**: a service that has just started
-registers its rooms as discovery finds them, so earlier warnings would be noise (until then health lists the key as
-`pending`). Keys the deck relies on should be pinned in their service (PLAN §3.1, SETUP), so a rename in the Hue or
+registers its rooms as discovery finds them, so earlier warnings would be noise (until then health counts the key in
+`pendingKeys`). Keys the deck relies on should be pinned in their service (PLAN §3.1, SETUP), so a rename in the Hue or
 Sonos app doesn't break a button; the adapter has **no key overrides of its own**, because a key is the service's to
 fix.
 
@@ -430,7 +502,7 @@ display 10 s.
   lines, comment heartbeats) matches what the platform writes; Pact can't check streams (PLAN §8).
 - **Config**: every startup failure above, each with its message (and no URL in it); `::1` and `localhost` are
   refused for Companion; `client-id: deck_adapter` and a hyphenated id are refused; a valid example config loads.
-- **Unresolved keys**: listed as `pending` until the home resource has been online for 60 s, then WARN once per
+- **Unresolved keys**: counted in `pendingKeys` until the home resource has been online for 60 s, then WARN once per
   epoch.
 - **Health and liveness**: progress recorded on each transition; failing after 120 s without progress; the
   `devices` map has no URL or address.

@@ -206,7 +206,7 @@ class LinkedTransportTest {
                         // not of interest
                     }
                 });
-            LinkReactions reactions = new LinkReactions(rig.health, rig.cache, manager, pool, key -> { },
+            LinkReactions reactions = new LinkReactions(rig.health, rig.cache, new Anchors(), manager, pool, key -> { },
                 player -> { });
             Topology topology = rig.cache.current().orElseThrow();
             rig.health.reachable(rig.player(1));

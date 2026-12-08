@@ -1,6 +1,7 @@
 package org.gregochr.home.hue.catalogue;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.gregochr.home.hue.bridge.Light;
 
@@ -60,18 +61,22 @@ public record LightSnapshot(boolean on, Double brightness, Colour colour, List<X
     }
 
     /**
-     * Captures a light as the bridge reports it now.
+     * Captures a light as the bridge reports it now. A light that does not say whether it is on cannot be put back
+     * (a missing {@code on} is not "off"), so it is not captured.
      *
      * @param light the light
-     * @return what a restore needs to put it back
+     * @return what a restore needs to put it back, or empty if the light's on state could not be read
      */
-    public static LightSnapshot of(Light light) {
-        boolean on = light.on() != null && Boolean.TRUE.equals(light.on().on());
+    public static Optional<LightSnapshot> of(Light light) {
+        if (light.on() == null || light.on().on() == null) {
+            return Optional.empty();
+        }
+        boolean on = light.on().on();
         Double brightness = light.dimming() == null ? null : light.dimming().brightness();
         List<Xy> points = light.gradient() == null ? List.of() : points(light.gradient().points());
         boolean gradient = !points.isEmpty();
-        return new LightSnapshot(on, brightness, colour(light), gradient ? points : null,
-            gradient ? light.gradient().mode() : null, effect(light));
+        return Optional.of(new LightSnapshot(on, brightness, colour(light), gradient ? points : null,
+            gradient ? light.gradient().mode() : null, effect(light)));
     }
 
     /** Only the xy of each point is kept, so nothing else the bridge sent for a point can be written back. */

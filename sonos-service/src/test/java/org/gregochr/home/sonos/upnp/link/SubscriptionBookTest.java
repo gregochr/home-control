@@ -128,6 +128,40 @@ class SubscriptionBookTest {
     }
 
     @Test
+    void aHeldEventWhoseRenewalIsAdoptedBeforeItReachesTheLaneEndsTheSilenceOfTheAdoptedSid() {
+        SubscriptionBook.Entry entry = withLane(new SubState.Renewing("s", "t", NOW, false));
+        book.addSilent(entry.key);
+        entry.notified = false;
+        // The subscription decides to hold the new SID's first event...
+        Runnable delivery = deliver("new", 0).orElseThrow();
+        assertThat(entry.notified).isFalse();
+        // ...and before it runs, the renewal is adopted with nothing held: the event is not counted by adopt.
+        entry.state = new SubState.Active("new", "t", NOW, NOW);
+        assertThat(entry.lane.adopt("new")).isFalse();
+        delivery.run();
+        assertThat(sink.applied).containsExactly(0L);
+        assertThat(entry.notified).isTrue();
+        assertThat(book.anySilent()).isFalse();
+        assertThat(silenceChanges.get()).isEqualTo(1);
+    }
+
+    @Test
+    void aHeldEventOfAnEntryThatMovedOnBeforeItReachedTheLaneEndsNoSilence() {
+        SubscriptionBook.Entry entry = withLane(new SubState.Renewing("s", "t", NOW, false));
+        Runnable delivery = deliver("new", 0).orElseThrow();
+        // The entry is begun again (a new generation) and the lane of the old one adopts the SID regardless.
+        Lane old = entry.lane;
+        old.adopt("new");
+        SubscriptionBook.Entry again = book.begin(key(1), ADDRESS, 1, "t2", null, Duration.ofSeconds(1));
+        again.state = new SubState.Active("new", "t2", NOW, NOW);
+        book.addSilent(key(1));
+        delivery.run();
+        assertThat(again.notified).isFalse();
+        assertThat(book.anySilent()).isTrue();
+        assertThat(silenceChanges.get()).isZero();
+    }
+
+    @Test
     void aSubscribingSubscriptionQueuesAnySid() {
         withLane(new SubState.Subscribing("t"));
         deliver("anything", 0).orElseThrow().run();

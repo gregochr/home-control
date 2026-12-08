@@ -7,11 +7,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The scanner finds what it should and passes what it should. Every positive sample is built at run time from
@@ -189,6 +194,59 @@ class SonosFixtureScannerTest {
     }
 
     @Test
+    void anEmailNeedsALocalPartRunAnAtSignAndADomainWithADotAndAFailedDomainLetsTheNextRunStartOne() {
+        String host = hex(6);
+        assertFinds("<" + "o_w+n%e.r-1@" + host + ".net>", "o_w+n%e.r-1@" + host + ".net");
+        assertFinds("x@y@" + host + ".net", "y@" + host + ".net");
+        assertThat(problems("x@y@" + host + ".net")).as("only the second run is an address").hasSize(1);
+        assertFinds("a@" + host + "-1.b-2.net", "a@" + host + "-1.b-2.net");
+        assertThat(problems("a@b a@ a@.net a@b..net @example.com a@-")).as("no dotted domain").isEmpty();
+        assertThat(problems("A@EXAMPLE.COM a@Example.Org b@c.invalid")).as("documentation hosts").isEmpty();
+        assertThat(problems("a@b.example.com@" + host + ".net")).as("the domain's run is not a local part").isEmpty();
+    }
+
+    @Test
+    void longRunsWithoutADomainAreScannedInOnePass() {
+        String noAtSign = "a".repeat(20_000);
+        String atSigns = "a@".repeat(10_000);
+        String dotted = "a@a.".repeat(5_000);
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(noAtSign))).isEmpty();
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(atSigns))).isEmpty();
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(dotted))).isNotEmpty();
+    }
+
+    @Test
+    void aMusicServiceIdIsZerosAfterAnyLetterGroupsEndedByAColonOrEncodedColon() {
+        String spotify = "spoti" + "fy:";
+        assertThat(problems(spotify + "0 " + spotify + "track:00 " + spotify + "a%3ab:0.mp3 " + spotify + "0.a1"))
+            .isEmpty();
+        assertFinds(spotify + "01", "music-service id");
+        assertFinds(spotify + "0.", "music-service id");
+        assertFinds(spotify + "0.-", "music-service id");
+        assertFinds(spotify + "ab0", "music-service id");
+        assertFinds(spotify + "a:", "music-service id");
+        assertFinds(spotify + "a%3A0", "music-service id");
+        assertFinds(spotify + "1:0", "music-service id");
+        String groups = spotify + "a:".repeat(20_000) + "0";
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(groups))).isEmpty();
+    }
+
+    @Test
+    void aPlaceholderItemIsAKindANumberAndOptionallyASpaceAndPunctuationOrEntities() {
+        for (String name : List.of("Track 7", "Album 3 & < > ] \" ' ", "Artist 2 &amp;&lt;&gt;&quot;&apos;",
+            "Favourite 19 &amp; &lt; ]&gt;", "Track 1 ")) {
+            assertThat(problems(element("dc:title", name))).as(name).isEmpty();
+        }
+        for (String name : List.of("Track", "Track x", "Track 1x", "Track 1 &am", "Track 1  x", "Track 1 &amp",
+            "Tracks 1", "track 1", "Track  1")) {
+            assertFinds(element("dc:title", name), "placeholder list");
+        }
+        String punctuation = "Track 1 " + "&".repeat(20_000);
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10),
+            () -> problems(element("dc:title", punctuation)))).isEmpty();
+    }
+
+    @Test
     void findsAnSnOtherThanOne() {
         assertFinds("?sid=204&flags=8300&sn=" + (2 + random.nextInt(7)), "sn=");
         assertThat(problems("?sid=204&flags=8300&sn=1")).isEmpty();
@@ -245,5 +303,75 @@ class SonosFixtureScannerTest {
     @Test
     void anEmptyNameIsNotAProblem() {
         assertThat(problems("<dc:title></dc:title>")).isEmpty();
+    }
+
+    /** The pattern the walk replaced, kept here only as the oracle the walk is compared with. */
+    private static final Pattern IPV4_ORACLE = Pattern.compile(
+        "(?<![0-9.])(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})(?![0-9.])");
+
+    private static List<String> oracleIpv4(String text) {
+        List<String> found = new ArrayList<>();
+        Matcher matcher = IPV4_ORACLE.matcher(text);
+        while (matcher.find()) {
+            found.add(matcher.group(1));
+        }
+        return found;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "192.0.2.1",
+        "192.0.2.1 and more",
+        "text 198.51.100.7",
+        "ip=192.0.2.1\"",
+        "<a>203.0.113.9</a>",
+        "192.0.2.1 198.51.100.2",
+        "192.0.2.1,198.51.100.2;203.0.113.3",
+        ".192.0.2.1",
+        "192.0.2.1.",
+        "1192.0.2.1",
+        "192.0.2.12345",
+        "1234.0.2.1",
+        "192.0.2.1234",
+        "192.0.2.1.5",
+        "1.2.3.4.5",
+        "1.2.3",
+        "1..2.3.4",
+        "1.2.3.",
+        "a192.0.2.1b",
+        "127.0.0.1:8080",
+        "1.2.3.4.5 192.0.2.1",
+        "9.9.9.9.9.9 203.0.113.1 7.7.7.7.",
+        "",
+        "..."})
+    void theIpv4WalkFindsExactlyWhatTheOldPatternFound(String text) {
+        assertThat(Ipv4Addresses.in(text)).as(text).isEqualTo(oracleIpv4(text));
+    }
+
+    @Test
+    void theIpv4WalkFindsAnAddressWhereverItSits() {
+        assertThat(Ipv4Addresses.in("192.0.2.1")).containsExactly("192.0.2.1");
+        assertThat(Ipv4Addresses.in("ip=192.0.2.1\"")).containsExactly("192.0.2.1");
+        assertThat(Ipv4Addresses.in("192.0.2.1 198.51.100.2"))
+            .containsExactly("192.0.2.1", "198.51.100.2");
+        assertThat(Ipv4Addresses.in("1.2.3.4.5")).isEmpty();
+        assertThat(Ipv4Addresses.in("1234.0.2.1")).isEmpty();
+        assertThat(Ipv4Addresses.in("192.0.2.1.")).isEmpty();
+        assertThat(Ipv4Addresses.in(".192.0.2.1")).isEmpty();
+        assertThat(Ipv4Addresses.in("1192.0.2.1")).isEmpty();
+    }
+
+    @Test
+    void aLongRunOfDottedDigitsIsScannedInLinearTime() {
+        String dotted = "1.".repeat(50_000) + "1";
+        String spaced = "192.0.2.1 ".repeat(20_000);
+        String longRuns = "1.".repeat(10_000) + "192.0.2.1";
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10),
+            () -> Ipv4Addresses.in(dotted))).isEmpty();
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10),
+            () -> Ipv4Addresses.in(spaced))).hasSize(20_000);
+        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10),
+            () -> Ipv4Addresses.in(longRuns))).isEmpty();
+        assertThat(Ipv4Addresses.in(dotted)).isEqualTo(oracleIpv4(dotted.substring(0, 200)));
     }
 }

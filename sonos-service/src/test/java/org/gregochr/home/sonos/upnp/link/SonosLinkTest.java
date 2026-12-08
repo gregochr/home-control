@@ -6,11 +6,13 @@ import static org.gregochr.home.sonos.upnp.link.SubHarness.granted;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Executor;
 import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.liveness.Liveness;
@@ -70,13 +72,17 @@ class SonosLinkTest {
 
     /** A link that treats speakers on these ports as speakers; the one in use is replaced. */
     private void linkAccepting(int... ports) {
+        linkAccepting(Runnable::run, ports);
+    }
+
+    private void linkAccepting(Executor executor, int... ports) {
         if (link != null) {
             link.close();
         }
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
             new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
-        link = SonosLink.create(settings, clock, scheduler, Runnable::run, channel, new SpeakerAddresses(),
+        link = SonosLink.create(settings, clock, scheduler, executor, channel, new SpeakerAddresses(),
             address -> Arrays.stream(ports).anyMatch(port -> port == address.getPort()));
         link.transport().addListener(heard);
     }
@@ -224,6 +230,71 @@ class SonosLinkTest {
             fake.always(FakeSpeaker.subscribe(GenaClient.path(service)), granted("uuid:FAKE-SID-1", 1800));
             fake.always(FakeSpeaker.unsubscribe(GenaClient.path(service)), new FakeSpeaker.Answer(200, ""));
         }
+    }
+
+    @Test
+    void anOverflowOfTheListenerQueueReadsEverythingAtOnceFavouritesIncluded() {
+        List<Runnable> held = new ArrayList<>();
+        boolean[] holding = new boolean[1];
+        linkAccepting(task -> {
+            if (holding[0]) {
+                held.add(task);
+            } else {
+                task.run();
+            }
+        }, speaker.address().getPort());
+        link.start();
+        assertThat(link.transport().status().online()).isEqualTo(1);
+        int favourites = heard.favourites.get();
+        long topologyReads = zoneGroupReads();
+        holding[0] = true;
+        for (int i = 0; i <= ListenerHub.QUEUE_CAPACITY; i++) {
+            link.householdChanged();
+        }
+        holding[0] = false;
+        // Nothing has been read yet: the overflow only asked for a resynchronisation.
+        assertThat(zoneGroupReads()).isEqualTo(topologyReads);
+        held.forEach(Runnable::run);
+        assertThat(heard.favourites.get()).isGreaterThan(favourites);
+        assertThat(zoneGroupReads()).isGreaterThan(topologyReads);
+    }
+
+    @Test
+    void aStuckQueueThatKeepsOverflowingGivesOneResyncAtOnceAndOneTrailingOne() {
+        List<Runnable> held = new ArrayList<>();
+        boolean[] holding = new boolean[1];
+        linkAccepting(task -> {
+            if (holding[0]) {
+                held.add(task);
+            } else {
+                task.run();
+            }
+        }, speaker.address().getPort());
+        link.start();
+        long reads = zoneGroupReads();
+        holding[0] = true;
+        for (int round = 0; round < 3; round++) {
+            for (int i = 0; i <= ListenerHub.QUEUE_CAPACITY; i++) {
+                link.householdChanged();
+            }
+            holding[0] = false;
+            List<Runnable> now = new ArrayList<>(held);
+            held.clear();
+            now.forEach(Runnable::run);
+            holding[0] = true;
+        }
+        holding[0] = false;
+        long afterStorm = zoneGroupReads();
+        // The first overflow resynchronised at once (one read of the topology); the other two are one trailing
+        // resync, not two, and it comes only when the window ends.
+        assertThat(afterStorm - reads).isEqualTo(1);
+        scheduler.advance(Duration.ofSeconds(5));
+        assertThat(zoneGroupReads() - afterStorm).isEqualTo(1);
+    }
+
+    private long zoneGroupReads() {
+        return speaker.requests().stream().filter(request -> request.soapAction() != null
+            && request.soapAction().contains("#GetZoneGroupState")).count();
     }
 
     @Test

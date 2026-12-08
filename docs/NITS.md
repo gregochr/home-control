@@ -30,6 +30,11 @@ before the PR that raised them merges.
 - [ ] `HueIds` is kept as a thin wrapper over `DeviceIds.of("hue:", …)` (4.0, #37). Decide whether to inline it at
   its call sites.
 
+#### H3 (hue-service hardening)
+
+- [ ] The `Reconciler`'s INFO line should say that it is reconnecting.
+- [ ] `SnapshotRunner.unreadable` builds a key map instead of using a `Catalogue` lookup.
+
 ### Step 4 (sonos-service)
 
 - [ ] `KeyResolver` and `CatalogueDiff` (sonos `room`) near-duplicate hue's key and diff logic. Promote the shared
@@ -45,7 +50,7 @@ before the PR that raised them merges.
   microsecond 503 window.
 - [ ] Shutdown step 1 (the link stops scheduling) before step 2 (the queues drain) is untested.
 
-### H3 (platform-core hardening)
+### H3 (platform-core hardening, #63)
 
 - [ ] `Subscriber.checkStall` reads two volatiles (last-progress tick and a flag); use one `long` with a sentinel
   so the check is a single read.
@@ -55,6 +60,18 @@ before the PR that raised them merges.
   equivalence and the timeout test proves linearity (or count the work done instead of timing it).
 - [ ] `TickerTest`: the name of the system-ticker test claims it "is nanoTime"; it only checks it never runs back.
 - [ ] `StuckLockTest` uses a fully qualified `java.util.concurrent.atomic.AtomicBoolean`; import it.
+
+### H3 (link hardening review)
+
+- [ ] A `Renewing` entry that `sync` drops with release sends an UNSUBSCRIBE of the live SID, and the renewal's own
+  late grant of the same SID is unsubscribed again (a stale-generation result): the second is a harmless 412 from
+  the speaker. Comment it in `SubscriptionManager.drop`.
+- [ ] After a held seq-0 event is offered on adopt, the first event of the new SID can reach the lane before it
+  (an out-of-order first event). The full read the adopt requests covers it.
+- [ ] `Anchors.of` changes the current anchor even when called from a read-only path (`LinkCore.anchorId`,
+  `Recovery.sweepKeys`); it converges at the next resync. Say so in its Javadoc.
+- [ ] `HouseholdFinder.find` merges the SSDP and probed results by record equality, so one speaker found at two
+  addresses appears twice (harmless: households are compared by id).
 
 ### Step 3d (operations)
 

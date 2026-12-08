@@ -109,6 +109,11 @@ final class SubscriptionBook {
     synchronized Entry begin(LinkKey key, InetSocketAddress address, long bootSeq, String token, Lane lane,
                              Duration firstBackoff) {
         Entry entry = entries.computeIfAbsent(key, k -> new Entry(k, firstBackoff));
+        if (entry.address != null && !entry.address.equals(address)) {
+            // A lapsing SID belongs to the address that granted it; the speaker has moved, and an UNSUBSCRIBE sent
+            // there would reach whatever now has that address.
+            lapsing.removeIf(lapse -> lapse.key().equals(key));
+        }
         entry.cancelTimers();
         entry.address = address;
         entry.bootSeq = bootSeq;
@@ -164,6 +169,19 @@ final class SubscriptionBook {
         return mine;
     }
 
+    /**
+     * Takes every SID an entry may still hold at its address: its live one, and the lapsing ones, which leave the
+     * book.
+     */
+    synchronized List<Lapsing> takeSids(Entry entry) {
+        List<Lapsing> sids = new ArrayList<>(takeLapsing(entry.key));
+        String live = liveSid(entry);
+        if (live != null) {
+            sids.add(new Lapsing(entry.key, entry.address, live, expiry(entry)));
+        }
+        return sids;
+    }
+
     synchronized Optional<TokenInfo> lookup(String token) {
         Entry entry = byToken.get(token);
         if (entry == null) {
@@ -193,10 +211,16 @@ final class SubscriptionBook {
             return Optional.empty();
         }
         Lane lane = entry.lane;
+        LinkKey key = entry.key;
+        long generation = entry.generation;
         Runnable deliver = switch (entry.state) {
             case SubState.Active active -> event.sid().equals(active.sid()) ? () -> lane.offer(event) : null;
             case SubState.Renewing renewing -> event.sid().equals(renewing.sid()) ? () -> lane.offer(event)
-                : () -> lane.hold(event);
+                : () -> {
+                    if (lane.hold(event) && heard(key, generation, event.sid())) {
+                        silenceChanged.run();
+                    }
+                };
             default -> () -> lane.offer(event);
         };
         if (deliver == null) {
@@ -211,6 +235,22 @@ final class SubscriptionBook {
                 silenceChanged.run();
             }
         });
+    }
+
+    /**
+     * An event that was held for a renewal turned out to be the adopted SID's: the subscription has now heard from
+     * the speaker. It counts only if the entry is still the same generation and still active under that SID.
+     *
+     * @return whether the subscription was silent and no longer is
+     */
+    private synchronized boolean heard(LinkKey key, long generation, String sid) {
+        Entry entry = entries.get(key);
+        if (entry == null || entry.generation != generation || !(entry.state instanceof SubState.Active active)
+            || !active.sid().equals(sid)) {
+            return false;
+        }
+        entry.notified = true;
+        return silent.remove(key);
     }
 
     synchronized int activeCount() {
@@ -240,13 +280,8 @@ final class SubscriptionBook {
             if (entry.lane != null) {
                 entry.lane.close();
             }
-            String sid = switch (entry.state) {
-                case SubState.Active active -> active.sid();
-                case SubState.Renewing renewing -> renewing.sid();
-                default -> null;
-            };
-            if (sid != null) {
-                targets.add(new Lapsing(entry.key, entry.address, sid, expiry(entry)));
+            if (liveSid(entry) != null) {
+                targets.add(new Lapsing(entry.key, entry.address, liveSid(entry), expiry(entry)));
             }
         }
         lapsing.stream().filter(lapse -> lapse.expiresAt().isAfter(now)).forEach(targets::add);
@@ -255,6 +290,14 @@ final class SubscriptionBook {
         lapsing.clear();
         silent.clear();
         return targets;
+    }
+
+    private static String liveSid(Entry entry) {
+        return switch (entry.state) {
+            case SubState.Active active -> active.sid();
+            case SubState.Renewing renewing -> renewing.sid();
+            default -> null;
+        };
     }
 
     static Instant expiry(Entry entry) {

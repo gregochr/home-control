@@ -63,7 +63,7 @@ class SmallRulesTest {
         assertThat(initial.on()).isNull();
         assertThat(initial.unresolved()).isEmpty();
         List<String> source = new java.util.ArrayList<>(List.of("a"));
-        HomeState copy = new HomeState("id", true, false, true, source);
+        HomeState copy = new HomeState("id", true, false, false, true, source);
         source.add("b");
         assertThat(copy.unresolved()).containsExactly("a");
     }

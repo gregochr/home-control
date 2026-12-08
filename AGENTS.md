@@ -53,6 +53,12 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - A PR merges only with zero open SonarCloud issues, code smells included, not just a passing quality gate
   (owner, 2026-12-08). A Sonar issue is never a nit and never suppressed.
   [ADR-0020](docs/adr/0020-nits-ledger-and-get-it-right.md)
+- Hue bridge health (STEP-3 "Status seam"): a 503 while the stream is believed online forces a reconnect; a
+  periodic reconciliation forces one only on a persistent difference (the same resource type differed on the
+  previous run too), because a lone difference is usually an event in flight. `keyRejected` is a flag, not
+  offline: it is logged once per change at ERROR and cleared only by a success or a catch-up, never by a 429 or
+  another error. A light with no `on` state is unreadable, not off, and a snapshot that cannot read every light
+  fails and keeps the earlier one.
 - The local Sonos UPnP API is used, not the Sonos cloud API, and the client is written here rather than taken
   from a library (no maintained Java library exists). [ADR-0010](docs/adr/0010-local-sonos-upnp-in-house-client.md)
 - Hue and Sonos are separate services even though both are small: each owns its devices' connections.
@@ -250,3 +256,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   and sonos back too. Kept on purpose (a release is one known-good set that `release.json` can describe). A rollback
   removes the modules the previous release didn't have, and waits only on those it restored. deck-adapter has no
   `depends_on` in compose. [ADR-0023](docs/adr/0023-release-as-one-unit.md)
+- A SUBSCRIBE that is granted after its entry's address changed still has its SID unsubscribed, at the old address:
+  the grant came from that address, only the SID is sent, and skipping it would leave a lease on the speaker.
+  (A lapsing SID, which no request is known to have reached, is discarded on an address change instead.)
+- The Sonos anchor (the player ZoneGroupTopology and ContentDirectory are subscribed on) is sticky: it stays while it
+  is in the household and online, and moves only when it is gone or offline. It is not "always the lowest hashed
+  id": a lower id appearing does not move it, because each move costs two SUBSCRIBEs and two UNSUBSCRIBEs.

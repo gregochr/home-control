@@ -1,0 +1,3 @@
+### Quality — the email pattern goes (hardening H1, second follow-up)
+
+The Sonos fixture scanner (test code) no longer uses a pattern for email addresses: it walks each run of local-part characters, then the domain labels, so one pass is enough whatever the input. Two more patterns in the same file are replaced for the same reason: the music-service zero-id check overflowed the stack on about 2,000 `a:` groups, and the placeholder-item check recurses once per punctuation character. Each replacement was compared with its old pattern on 2 million random strings with no differences (the email walk against both the original and the possessive form), and new tests pin the edges and run 20,000-character adversarial inputs under a timeout.

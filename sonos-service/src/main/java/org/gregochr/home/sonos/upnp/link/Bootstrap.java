@@ -96,7 +96,9 @@ final class Bootstrap {
     private boolean search() {
         List<InetSocketAddress> known = cache.current().map(Topology::players)
             .map(players -> players.stream().map(Player::address).toList()).orElse(List.of());
-        HouseholdFinder.Result result = finder.find(known);
+        String chosen = state.chosen();
+        HouseholdFinder.Result result = finder.find(known,
+            household -> HouseholdSelection.wanted(pin, chosen, household), HouseholdSelection.open(pin, chosen));
         if (result.confirmed().isEmpty()) {
             state.none();
             return false;

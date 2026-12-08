@@ -460,8 +460,12 @@ description GET. Each maps to a `CallResult` with its `Step`.
   spread reads it queued, the rediscovery and the sweep of expired leases. Subscription timers (renewals, retries,
   the initial-event check) run on until `unsubscribeAll`, which fences them.
 - **Hub overflow**: `ListenerHub` and its `SerialExecutor` hold at most 1024 queued calls. When full, a call is
-  dropped, a WARN is logged once per overflow episode, and a reconciliation is requested (one at a time), which
-  re-reads every service so the listeners that missed a change hear the state again.
+  dropped, a WARN is logged once per overflow episode, and an immediate resynchronisation is requested (one at a
+  time): a full read of the topology and the favourites (ContentDirectory) on the anchor, every coordinator's
+  AVTransport and every visible player's RenderingControl, so the listeners that missed a change hear the state
+  again at once instead of after the next spread reconciliation. The reads can overflow a stuck queue again, so
+  resynchronisations are spaced out: at most one per sixtieth of the reconciliation period (5 s), and one trailing
+  resynchronisation when more overflows land inside that window.
 - **Local address**: when neither `advertise-ip` nor a seed chose it, the choice is made again, once, against the
   first speaker of the first topology, before the first SUBSCRIBE; if that route gives nothing usable the first
   choice stays, with a WARN.
@@ -498,8 +502,12 @@ description GET. Each maps to a `CallResult` with its `Step`.
 - **The address check** (`SpeakerAddresses`, pure, used for SSDP replies, seeds and every `ZoneGroupState`
   `Location`): reject loopback, `0.0.0.0/8`, `169.254.0.0/16`, `224.0.0.0/4`, the limited broadcast address, and
   the service's own advertise address. Each has a test.
-- **Seeds**: if a round finds nothing, each `seed-ips` entry (an IP literal, speaker port implied) is asked for
-  `GetHouseholdID` and the device description.
+- **Seeds**: if a round finds no *wanted* household, each `seed-ips` entry (an IP literal, speaker port implied) is
+  asked for `GetHouseholdID` and the device description. A household is wanted if it is the one already chosen, else
+  the pinned one, else any; so another household answering SSDP first, or SSDP confirming only households that are
+  not the pinned one, does not stop the seeds (and then the last known addresses) being tried. With **no pin and
+  no household chosen yet**, the seeds are probed even when SSDP found a household, so a neighbour's household that
+  answers first is seen next to the seeded one and the choice is `AMBIGUOUS` rather than the neighbour.
 - **Household choice** (PLAN §5.3): `sonos.household` is blank or a **hashed household id** (the `id` shown in
   `GET /v1/catalogue`'s `households`). Blank and exactly one household found: that one. Blank and several: none is
   chosen; every room is unresolved, `household/home.unresolved` has `household`, and the catalogue lists the
@@ -565,8 +573,10 @@ included (as hue's `BridgeHealth`):
 ### Subscriptions (GENA, PLAN §5.7)
 
 - **What is subscribed**: AVTransport and RenderingControl on **every visible player**; ZoneGroupTopology and
-  ContentDirectory on **one anchor player**: the online visible player with the lowest hashed id. The anchor moves
-  when it goes offline or leaves the topology, and both its subscriptions move with it. Event paths:
+  ContentDirectory on **one anchor player**: the online visible player with the lowest hashed id when the anchor is
+  first chosen. **The anchor is sticky**: it stays the anchor for as long as it is in the topology and online (a
+  lower id appearing, or a resync, never moves it); it moves only when it goes offline or leaves the topology, and
+  both its subscriptions move with it. Event paths:
   `/MediaRenderer/AVTransport/Event`, `/MediaRenderer/RenderingControl/Event`, `/ZoneGroupTopology/Event`,
   `/MediaServer/ContentDirectory/Event`.
 - **SUBSCRIBE** sends `CALLBACK: <http://<advertise>:<event-port>/notify/<token>>`, `NT: upnp:event` and
@@ -580,7 +590,7 @@ included (as hue's `BridgeHealth`):
   | `Absent` | nothing held | SUBSCRIBE with a new token → `Subscribing` | |
   | `Subscribing(token)` | SUBSCRIBE in flight | nothing | 200 → `Active`; 401/403 → `Absent` + apiDisabled; connect failure → `Absent` + hard failure; other → `Absent`, retried with backoff 1 s doubling to 5 minutes |
   | `Active(sid, token, renewAt, expiresAt)` | live | nothing | at `renewAt` → `Renewing` |
-  | `Renewing(sid, token)` | renewal in flight; a NOTIFY of the old SID is queued, one of **another** SID is **held** (as in `Subscribing`) | nothing | 200 → `Active` (same SID: held events are discarded; a different SID is adopted: the lane follows it, held events of it are applied and the rest dropped, the initial-event check is armed again, and a full read is made); **412 → `Absent`, then SUBSCRIBE at once**; connect failure → `Absent` + hard failure; timeout → one retry after 10 s, then `Absent`. **Every `Renewing` → `Absent` move except 412 keeps the old SID as a *lapsing* SID** (below) |
+  | `Renewing(sid, token)` | renewal in flight; a NOTIFY of the old SID is queued, one of **another** SID is **held** (as in `Subscribing`) | nothing | 200 → `Active` (same SID: held events are discarded; a different SID is adopted: in the same step, under the lock, as the entry becomes `Active` under it, the lane follows it and the held events of it are queued (the rest dropped), the initial-event check is armed again and the subscription counts as heard from if a held event carried the SID; then the lane's processing is resumed and a full read is made); **412 → `Absent`, then SUBSCRIBE at once**; connect failure → `Absent` + hard failure; timeout → one retry after 10 s, then `Absent`. **Every `Renewing` → `Absent` move except 412 keeps the old SID as a *lapsing* SID** (below) |
 
   - Transitions happen under the manager's lock, which is never held during I/O. Each entry carries a generation;
     a result for an older generation is discarded (and its SID unsubscribed, best effort).
@@ -588,16 +598,26 @@ included (as hue's `BridgeHealth`):
     renewal fails (connect failure, or the timeout retry exhausted) the old `(sid, expiresAt)` is kept in the
     manager's lapsing set until `expiresAt` passes. When the entry's next SUBSCRIBE succeeds, the lapsing SID for
     that key is unsubscribed, best effort, and removed; a 412 answer or `expiresAt` passing removes it silently. A
-    NOTIFY to a lapsing SID's token is answered 412, so the speaker drops it.
+    NOTIFY to a lapsing SID's token is answered 412, so the speaker drops it. **A lapsing SID belongs to the
+    address that granted it**: when its entry's address changes (re-subscribed or synced to a new address) the
+    lapsing SIDs are discarded with no request, since an UNSUBSCRIBE would reach whatever now has the old address.
+    When its entry is dropped because it is no longer wanted while the player is still there at the same address
+    and online, they are unsubscribed with the live SID.
   - **Re-subscribe triggers** (PLAN §5.7): a renewal's 412; `expiresAt` passing without a successful renewal; a
     player's address or `BootSeq` changing in the topology (the entry is dropped locally and re-created: the old SID
     died with the reboot, or lives at an address that may now be another device); the anchor moving.
   - A player that leaves the topology has its entries dropped locally, with no UNSUBSCRIBE.
+  - **An anchor move drops the old anchor's ZoneGroupTopology and ContentDirectory entries with an UNSUBSCRIBE** of
+    each live and lapsing SID, as calls the shutdown waits for (so a moving anchor leaks no lease on the speaker),
+    but only if the old anchor is still in the topology at the same address **and online**: an offline former
+    anchor gets no request (it would only cost time).
   - **Shutdown** (PLAN §3.3 step 5): under the lock the manager is marked closed and every entry's generation is
     bumped, so no `ensure`, renewal or re-subscribe starts and a late result from a SUBSCRIBE or renewal already in
     flight can't reactivate an entry. Every SID held by an `Active` **or `Renewing`** entry, and every unexpired
     **lapsing** SID, is then unsubscribed in parallel, best effort, within **2 s in total**. A SUBSCRIBE or renewal that answers inside that 2 s with a SID
-    is a stale-generation result, so that SID is unsubscribed too; one that answers later is left to expire.
+    is a stale-generation result, so that SID is unsubscribed too; one that answers later is left to expire. An
+    UNSUBSCRIBE queued by a drop before shutdown but not yet started when the book closes is still sent, within what
+    is left of the 2 s.
 - **The SUBSCRIBE/initial-NOTIFY race.** The speaker sends its first NOTIFY (SEQ 0, the full state) at once, on
   another connection, so it can arrive **before** the SUBSCRIBE response is parsed (spike C4: within 0.5 s). With
   SID-only matching that NOTIFY would get 412 and the speaker would drop the brand-new subscription. The token
@@ -708,7 +728,7 @@ counts or flags; never addresses or ids.
 
 On `ManualClock`/`ManualScheduler` with fakes, except where a socket is the point:
 - **SSDP**: the parser from fixtures; `LOCATION` host mismatch and wrong port dropped; three sends; the 3.5 s
-  receive window; two households; seeds when SSDP finds nothing; the production channel covered by a unicast
+  receive window; two households; seeds when SSDP finds nothing or only households that are not wanted, and with no pin and nothing chosen; the production channel covered by a unicast
   loopback test.
 - **Address check**: each rejected range and the own advertise address, for SSDP and for `ZoneGroupState`.
 - **Household choice**: one, several, a pinned id, an unknown pinned id, a second household appearing later, and a
@@ -1585,7 +1605,8 @@ PR.
    that change transport state or volume are recovered within 60 s; reconciliation every 5 minutes re-reads
    topology and every player's AVTransport and RenderingControl state, so a lost metadata-, source- or mute-only
    NOTIFY is repaired within 5 minutes; a player comes back online only on our own
-   successful call, never from a NOTIFY; the anchor is the online player with the lowest hashed id. Favourites are
+   successful call, never from a NOTIFY; the anchor is sticky (the online player with the lowest hashed id when it is first chosen, and
+   kept while it is online and in the household). Favourites are
    matched by id at play time, not by name (PLAN §5.5).
 9. **The NOTIFY callback carries a random per-SUBSCRIBE token** (PLAN §5.8 refined): NOTIFYs are matched by token
    and SID, which also closes the race in which the initial NOTIFY arrives before the SUBSCRIBE response. Unknown

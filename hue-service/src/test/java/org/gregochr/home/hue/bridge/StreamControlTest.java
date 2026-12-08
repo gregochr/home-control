@@ -22,8 +22,12 @@ class StreamControlTest {
 
     private static final Duration SLICE = Duration.ofSeconds(10);
 
+    /** Waits that have begun by the time a pause has surely gone round its loop again, with the clock unmoved. */
+    private static final int WENT_ROUND_AGAIN = 3;
+
     private final ManualClock clock = new ManualClock();
     private final ParkingWaiter parking = new ParkingWaiter(clock);
+    private final CountingWaiter waiter = new CountingWaiter(parking);
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     @AfterEach
@@ -31,9 +35,31 @@ class StreamControlTest {
         executor.shutdownNow();
     }
 
+    /** Runs a pause on its own thread and tells the waiter when it ends, so that an early end is seen at once. */
+    private Future<?> pausing(StreamControl control, Instant until, Duration slice) {
+        return executor.submit(() -> {
+            try {
+                control.pause(until, slice);
+            } finally {
+                waiter.finished();
+            }
+            return null;
+        });
+    }
+
+    /**
+     * Waits until the pause has been round its loop again with the clock where it was, which only a pause that is
+     * still waiting for its moment does: one that returned early ends the thread first, and this fails, every time.
+     */
+    private void awaitStillWaiting(Future<?> paused) throws InterruptedException {
+        assertThat(waiter.awaitCalls(WENT_ROUND_AGAIN)).as("the pause went round again before its moment")
+            .isGreaterThanOrEqualTo(WENT_ROUND_AGAIN);
+        assertThat(paused.isDone()).as("the pause holds until something ends it").isFalse();
+    }
+
     @Test
     void idleCountsFromTheLastProgress() {
-        StreamControl control = new StreamControl(clock, parking);
+        StreamControl control = new StreamControl(clock, waiter);
         assertThat(control.idle()).isZero();
 
         clock.advance(Duration.ofSeconds(61));
@@ -45,7 +71,7 @@ class StreamControlTest {
 
     @Test
     void aForcedReconnectIsTakenOnceAndRunsTheAttachedAbort() {
-        StreamControl control = new StreamControl(clock, parking);
+        StreamControl control = new StreamControl(clock, waiter);
         AtomicInteger aborts = new AtomicInteger();
         control.attach(aborts::incrementAndGet);
 
@@ -58,7 +84,7 @@ class StreamControlTest {
 
     @Test
     void aStopRunsTheAttachedAbortAndIsSticky() {
-        StreamControl control = new StreamControl(clock, parking);
+        StreamControl control = new StreamControl(clock, waiter);
         AtomicInteger aborts = new AtomicInteger();
         control.attach(aborts::incrementAndGet);
 
@@ -70,7 +96,7 @@ class StreamControlTest {
 
     @Test
     void aDetachedAbortIsNotRun() {
-        StreamControl control = new StreamControl(clock, parking);
+        StreamControl control = new StreamControl(clock, waiter);
         AtomicInteger aborts = new AtomicInteger();
         control.attach(aborts::incrementAndGet);
         control.detach();
@@ -83,14 +109,11 @@ class StreamControlTest {
 
     @Test
     void aPauseEndsWhenTheClockReachesItsMoment() throws Exception {
-        StreamControl control = new StreamControl(clock, parking);
+        StreamControl control = new StreamControl(clock, waiter);
         Instant until = clock.instant().plusSeconds(3);
-        Future<?> paused = executor.submit(() -> {
-            control.pause(until, SLICE);
-            return null;
-        });
+        Future<?> paused = pausing(control, until, SLICE);
         parking.awaitUntilRecorded(until);
-        assertThat(paused).as("the pause holds until the moment").isNotDone();
+        awaitStillWaiting(paused);
 
         clock.advance(Duration.ofSeconds(3));
 
@@ -101,13 +124,11 @@ class StreamControlTest {
 
     @Test
     void aPauseRecordsProgressEverySliceAndWaitsNoLongerThanTheSlice() throws Exception {
-        StreamControl control = new StreamControl(clock, parking);
+        StreamControl control = new StreamControl(clock, waiter);
         Instant start = clock.instant();
-        Future<?> paused = executor.submit(() -> {
-            control.pause(start.plusSeconds(25), SLICE);
-            return null;
-        });
+        Future<?> paused = pausing(control, start.plusSeconds(25), SLICE);
         parking.awaitUntilRecorded(start.plusSeconds(10));
+        awaitStillWaiting(paused);
         assertThat(control.idle()).isZero();
 
         clock.advance(Duration.ofSeconds(10));
@@ -123,13 +144,11 @@ class StreamControlTest {
 
     @Test
     void aPauseEndsAtOnceOnAForcedReconnect() throws Exception {
-        StreamControl control = new StreamControl(clock, parking);
+        StreamControl control = new StreamControl(clock, waiter);
         Instant until = clock.instant().plusSeconds(3);
-        Future<?> paused = executor.submit(() -> {
-            control.pause(until, SLICE);
-            return null;
-        });
+        Future<?> paused = pausing(control, until, SLICE);
         parking.awaitUntilRecorded(until);
+        awaitStillWaiting(paused);
 
         control.force();
 
@@ -139,14 +158,11 @@ class StreamControlTest {
 
     @Test
     void aPauseEndsAtOnceOnAStop() throws Exception {
-        StreamControl control = new StreamControl(clock, parking);
+        StreamControl control = new StreamControl(clock, waiter);
         Instant until = clock.instant().plusSeconds(3);
-        Future<?> paused = executor.submit(() -> {
-            control.pause(until, SLICE);
-            return null;
-        });
+        Future<?> paused = pausing(control, until, SLICE);
         parking.awaitUntilRecorded(until);
-        assertThat(paused).as("the pause holds until something ends it").isNotDone();
+        awaitStillWaiting(paused);
 
         control.stop();
 
@@ -157,9 +173,9 @@ class StreamControlTest {
 
     @Test
     void aPauseDoesNotStartWhenAlreadyStoppedOrForced() throws Exception {
-        StreamControl stopped = new StreamControl(clock, parking);
+        StreamControl stopped = new StreamControl(clock, waiter);
         stopped.stop();
-        StreamControl forced = new StreamControl(clock, parking);
+        StreamControl forced = new StreamControl(clock, waiter);
         forced.force();
 
         stopped.pause(clock.instant().plusSeconds(3), SLICE);
@@ -177,7 +193,7 @@ class StreamControlTest {
 
     @Test
     void theStaleTimerIsArmedOnceAndALaterArmKeepsTheFirst() {
-        StreamControl control = new StreamControl(clock, parking);
+        StreamControl control = new StreamControl(clock, waiter);
         AtomicInteger starts = new AtomicInteger();
         AtomicInteger cancels = new AtomicInteger();
 
@@ -190,7 +206,7 @@ class StreamControlTest {
 
     @Test
     void disarmingCancelsTheTimerOnceAndAllowsAnotherToBeArmed() {
-        StreamControl control = new StreamControl(clock, parking);
+        StreamControl control = new StreamControl(clock, waiter);
         AtomicInteger starts = new AtomicInteger();
         AtomicInteger cancels = new AtomicInteger();
         control.armStale(() -> counting(starts, cancels));
@@ -205,7 +221,7 @@ class StreamControlTest {
 
     @Test
     void aStopCancelsTheStaleTimerAndNoneIsArmedAfterIt() {
-        StreamControl control = new StreamControl(clock, parking);
+        StreamControl control = new StreamControl(clock, waiter);
         AtomicInteger starts = new AtomicInteger();
         AtomicInteger cancels = new AtomicInteger();
         control.armStale(() -> counting(starts, cancels));

@@ -61,7 +61,7 @@ class HouseholdFinderClaimsTest {
         claim(Ip.doc(10), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
         claim(Ip.doc(11), FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_1, 3000);
         HouseholdFinder.Result result = finder(TestPatience.NETWORK, address -> Optional.of(FakeIds.HOUSEHOLD_1))
-            .find(List.of());
+            .find(List.of(), HouseholdFinderTest.ANY);
         assertThat(result.method()).isEqualTo(Discovery.SSDP);
         assertThat(result.confirmed()).extracting(SsdpReplies.Found::id).containsExactly(FakeIds.player(1));
     }
@@ -72,7 +72,7 @@ class HouseholdFinderClaimsTest {
         claim(Ip.doc(10), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 200);
         HouseholdFinder.Result result = finder(TestPatience.NETWORK,
             address -> address.getAddress().equals(Ip.doc(10)) ? Optional.of(FakeIds.HOUSEHOLD_1) : Optional.empty())
-            .find(List.of());
+            .find(List.of(), HouseholdFinderTest.ANY);
         assertThat(result.confirmed()).extracting(SsdpReplies.Found::id).containsExactly(FakeIds.player(1));
     }
 
@@ -89,7 +89,7 @@ class HouseholdFinderClaimsTest {
                 Thread.currentThread().interrupt();
             }
             return Optional.empty();
-        }).find(List.of());
+        }).find(List.of(), HouseholdFinderTest.ANY);
         never.countDown();
         assertThat(result.method()).isEqualTo(Discovery.NONE);
         assertThat(result.confirmed()).isEmpty();

@@ -7,6 +7,7 @@ import java.util.OptionalInt;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
@@ -101,6 +102,19 @@ class TopologyReconcileTest {
 
         assertThat(cache.current().rooms()).hasSize(rooms - 1).noneMatch(room -> room.id().equals(deleted));
         assertThat(cache.current().zones()).hasSize(zones);
+    }
+
+    @Test
+    void aTopologyReadThatFindsALostDeleteForcesTheStreamToReconnectAndOneThatFindsNothingDoesNot() {
+        AtomicInteger reconnects = new AtomicInteger();
+        health.onForcedReconnect(reconnects::incrementAndGet);
+
+        reconciler.runTopology();
+        assertThat(reconnects).as("nothing differed").hasValue(0);
+
+        serveEveryType(cache.current().rooms().get(0).id());
+        reconciler.runTopology();
+        assertThat(reconnects).as("the stream missed a delete").hasValue(1);
     }
 
     @Test

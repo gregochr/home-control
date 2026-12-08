@@ -25,17 +25,17 @@ class ProjectionTest {
 
     @Test
     void allOffIsReadFromTheHomeStateWhenItsOnIsKnown() {
-        assertThat(PROJECTION.reported(new HomeState("id", true, false, false, List.of()),
+        assertThat(PROJECTION.reported(new HomeState("id", true, false, false, false, List.of()),
             HueFamilyProjection.ALL_OFF)).isEqualTo(Lighting.ofOn(false));
-        assertThat(PROJECTION.reported(new HomeState("id", true, false, true, List.of()),
+        assertThat(PROJECTION.reported(new HomeState("id", true, false, false, true, List.of()),
             HueFamilyProjection.ALL_OFF)).isEqualTo(Lighting.ofOn(true));
-        assertThat(PROJECTION.reported(new HomeState("id", true, false, null, List.of()),
+        assertThat(PROJECTION.reported(new HomeState("id", true, false, false, null, List.of()),
             HueFamilyProjection.ALL_OFF)).isNull();
     }
 
     @Test
     void aFamilyReadsOnlyItsOwnKindOfState() {
-        assertThat(PROJECTION.reported(new HomeState("id", true, false, true, List.of()),
+        assertThat(PROJECTION.reported(new HomeState("id", true, false, false, true, List.of()),
             HueFamilyProjection.LIGHTING)).isNull();
         assertThat(PROJECTION.reported(new GroupState("id", true, true, 1.0, null, null), HueFamilyProjection.ALL_OFF))
             .isNull();
@@ -184,7 +184,7 @@ class ProjectionTest {
             Fx.rename(302, "!!!").accept(data);
         });
         Catalogue catalogue = CatalogueBuilder.build(view, Pins.NONE);
-        HomeState home = StateProjector.home(catalogue, view, true, true);
+        HomeState home = StateProjector.home(catalogue, view, true, true, false);
         assertThat(home.id()).isEqualTo(HueIds.of(Fx.id(1)));
         assertThat(home.online()).isTrue();
         assertThat(home.tlsFailed()).isTrue();
@@ -194,8 +194,19 @@ class ProjectionTest {
     }
 
     @Test
+    void theHomeStateCarriesTheKeyRejectedFlagApartFromTheTlsFlag() {
+        HomeState refused = StateProjector.home(Catalogue.EMPTY, CacheView.empty(), true, false, true);
+        assertThat(refused.keyRejected()).isTrue();
+        assertThat(refused.tlsFailed()).isFalse();
+        HomeState failed = StateProjector.home(Catalogue.EMPTY, CacheView.empty(), true, true, false);
+        assertThat(failed.keyRejected()).isFalse();
+        assertThat(failed.tlsFailed()).isTrue();
+        assertThat(HomeState.initial().keyRejected()).isFalse();
+    }
+
+    @Test
     void theHomeStateOfAnEmptyViewHasNoIdOrOn() {
-        HomeState home = StateProjector.home(Catalogue.EMPTY, CacheView.empty(), false, false);
+        HomeState home = StateProjector.home(Catalogue.EMPTY, CacheView.empty(), false, false, false);
         assertThat(home.id()).isNull();
         assertThat(home.on()).isNull();
         assertThat(home.unresolved()).isEmpty();
@@ -206,7 +217,7 @@ class ProjectionTest {
         Catalogue catalogue = new Catalogue(List.of(), List.of(), List.of(), List.of(), List.of(
             new Catalogue.Unresolved("rooms", "a", "collision", null),
             new Catalogue.Unresolved("rooms", "a", "no-key", null)), OverlapMap.NONE, null);
-        assertThat(StateProjector.home(catalogue, CacheView.empty(), true, false).unresolved())
+        assertThat(StateProjector.home(catalogue, CacheView.empty(), true, false, false).unresolved())
             .containsExactly("rooms/a");
     }
 

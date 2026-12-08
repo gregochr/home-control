@@ -179,6 +179,7 @@ class WholeAppTest {
             .andExpect(jsonPath("$.service").value("hue"))
             .andExpect(jsonPath("$.resources['bridge/home'].reported.online").value(true))
             .andExpect(jsonPath("$.resources['bridge/home'].reported.tlsFailed").value(false))
+            .andExpect(jsonPath("$.resources['bridge/home'].reported.keyRejected").value(false))
             .andExpect(jsonPath("$.resources['rooms/room_1'].reported.online").value(true))
             .andExpect(jsonPath("$.resources['rooms/room_1'].reported.on").value(true))
             .andExpect(jsonPath("$.resources['rooms/room_1'].reported.brightness").value(60.0))
@@ -237,7 +238,7 @@ class WholeAppTest {
         JsonNode before = reportedOf("zones/zone_c");
         assertThat(before.has("snapshotAt")).as("present, not left out").isTrue();
         assertThat(before.get("snapshotAt").isNull()).isTrue();
-        kit.fake().enqueueAt("/clip/v2/resource/light", FakeBridge.json(200, "{\"errors\":[],\"data\":[]}"));
+        kit.fake().enqueueAt("/clip/v2/resource/light", FakeBridge.json(200, BridgeKit.fixtureText()));
 
         MockHttpServletResponse response = performAndWait(post("/v1/zones/zone_c/snapshot")
             .header("Prefer", "wait=10"));

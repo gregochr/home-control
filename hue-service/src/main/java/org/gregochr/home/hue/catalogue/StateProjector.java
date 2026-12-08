@@ -32,12 +32,13 @@ final class StateProjector {
         return new GroupState(group.id(), online, on, brightness, activeScene(group, catalogue, view), snapshotAt);
     }
 
-    static HomeState home(Catalogue catalogue, CacheView view, boolean online, boolean tlsFailed) {
+    static HomeState home(Catalogue catalogue, CacheView view, boolean online, boolean tlsFailed,
+            boolean keyRejected) {
         String id = view.bridge().map(bridge -> HueIds.of(bridge.id())).orElse(null);
         Boolean on = view.homeGroupedLight().map(GroupedLight::on).map(state -> state.on()).orElse(null);
         List<String> unresolved = catalogue.unresolved().stream().map(Catalogue.Unresolved::label).distinct().sorted()
             .toList();
-        return new HomeState(id, online, tlsFailed, on, unresolved);
+        return new HomeState(id, online, tlsFailed, keyRejected, on, unresolved);
     }
 
     /**

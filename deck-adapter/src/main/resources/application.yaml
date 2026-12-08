@@ -1,0 +1,26 @@
+# deck-adapter. Everything the owner sets is in config.yaml (docs/PLAN.md section 4), imported below.
+spring:
+  application:
+    name: deck-adapter
+
+server:
+  # The adapter serves health (and, from 5b, the variable list) to this machine only.
+  address: 127.0.0.1
+  port: ${deck.server-port:8783}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Only health: /actuator/env and /actuator/configprops must stay 404.
+        include: health
+
+---
+# A missing or unreadable config.yaml stops the adapter: this import is not optional. Tests run with the "test"
+# profile, which has no such file.
+spring:
+  config:
+    activate:
+      on-profile: "!test"
+    # The location can be moved with deck.config-file (a context test points it at a temporary file).
+    import: file:${deck.config-file:/config/config.yaml}
