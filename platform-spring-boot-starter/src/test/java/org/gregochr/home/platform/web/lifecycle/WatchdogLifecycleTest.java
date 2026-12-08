@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.liveness.Watchdog;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -14,7 +15,7 @@ class WatchdogLifecycleTest {
 
     private final ManualScheduler scheduler = new ManualScheduler();
     private final WatchdogLifecycle lifecycle = new WatchdogLifecycle(
-        new Watchdog(new LivenessRegistry(), scheduler.clock(), scheduler, status -> { }));
+        Watchdog.withTicker(new LivenessRegistry(), Ticker.forClock(scheduler.clock()), scheduler, status -> { }));
 
     @Test
     void startingSchedulesTheWatchdogOnceAndStoppingCancelsIt() {

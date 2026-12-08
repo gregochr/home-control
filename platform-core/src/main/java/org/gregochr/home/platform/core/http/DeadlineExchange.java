@@ -55,6 +55,10 @@ public final class DeadlineExchange {
     /**
      * Sends a request and reads the answer, once. The request's own timeout is set to the time left.
      *
+     * <p>New code should use {@link #send(HttpRequest.Builder, Duration)} with
+     * {@code ExecutionContext#remaining()}. The limit here is a wall-clock instant, converted to a length of time
+     * once on entry, so a step of the wall clock before the call (not during it) still moves the deadline.
+     *
      * @param request the request to send
      * @param limit the moment the exchange must be over; if it has passed, nothing is sent
      * @return what came of it

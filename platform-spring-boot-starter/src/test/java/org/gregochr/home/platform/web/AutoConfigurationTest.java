@@ -8,11 +8,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.QueueDependencies;
 import org.gregochr.home.platform.core.command.FamilyProjection;
 import org.gregochr.home.platform.core.liveness.Halter;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
@@ -152,6 +154,25 @@ class AutoConfigurationTest {
             HomePlatformProperties properties = context.getBean(HomePlatformProperties.class);
             assertThat(properties.shutdownDrain()).isEqualTo(Duration.ofSeconds(8));
             assertThat(properties.allowedHosts()).isEmpty();
+        });
+    }
+
+    @Test
+    void theTickerDefaultsToTheSystemMonotonicSourceWhateverTheClockIs() {
+        Clock offset = Clock.offset(Clock.systemUTC(), Duration.ofDays(400));
+        service().withBean(Clock.class, () -> offset).run(context -> {
+            LongSupplier ticker = context.getBean(HomePlatformWebAutoConfiguration.TICKER, LongSupplier.class);
+            assertThat(Math.abs(ticker.getAsLong() - System.nanoTime())).isLessThan(Duration.ofSeconds(5).toNanos());
+            assertThat(context.getBean(QueueDependencies.class).ticker()).isSameAs(ticker);
+        });
+    }
+
+    @Test
+    void aServiceMayReplaceTheTickerAndTheQueuesUseIt() {
+        LongSupplier mine = () -> 42L;
+        service().withBean(HomePlatformWebAutoConfiguration.TICKER, LongSupplier.class, () -> mine).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(QueueDependencies.class).ticker()).isSameAs(mine);
         });
     }
 }

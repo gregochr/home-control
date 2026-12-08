@@ -59,7 +59,7 @@ public final class Watchdog {
      * @param scheduler runs the periodic evaluation; nothing else should be able to block it
      * @param halter stops the process
      */
-    public Watchdog(LivenessRegistry registry, Clock clock, Scheduler scheduler, Halter halter) {
+    Watchdog(LivenessRegistry registry, Clock clock, Scheduler scheduler, Halter halter) {
         this(registry, Ticker.forClock(Objects.requireNonNull(clock, "clock")), scheduler, halter, null);
     }
 

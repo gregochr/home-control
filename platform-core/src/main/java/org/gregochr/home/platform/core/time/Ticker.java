@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.time;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Objects;
 import java.util.function.LongSupplier;
@@ -48,6 +49,11 @@ public final class Ticker {
      * only notion of time its owner has, so the ticker follows it: moving that clock moves the ticker, which keeps
      * a test that drives time through the clock working. Tests that need the two to disagree pass their own ticker.
      *
+     * <p><b>For tests and for the constructors that take only a clock.</b> A service that supplies a clock of its
+     * own (one that is offset or ticks in steps) must also supply a ticker: a ticker that follows such a clock is
+     * wall-clock time again. The starter wires one bean for it. Readings that do not fit in a {@code long} saturate
+     * (at about 146 years either side of the epoch) instead of throwing.
+     *
      * @param clock the platform's clock
      * @return a ticker for it
      */
@@ -56,9 +62,16 @@ public final class Ticker {
         if (clock.withZone(ZoneOffset.UTC).equals(Clock.systemUTC())) {
             return system();
         }
-        return () -> {
-            var now = clock.instant();
-            return Math.addExact(Math.multiplyExact(now.getEpochSecond(), 1_000_000_000L), now.getNano());
-        };
+        return () -> followed(clock.instant());
+    }
+
+    private static long followed(Instant now) {
+        long half = Long.MAX_VALUE / 2;
+        try {
+            long nanos = Math.addExact(Math.multiplyExact(now.getEpochSecond(), 1_000_000_000L), now.getNano());
+            return Math.max(-half, Math.min(half, nanos));
+        } catch (ArithmeticException e) {
+            return now.getEpochSecond() < 0 ? -half : half;
+        }
     }
 }

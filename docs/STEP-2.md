@@ -100,11 +100,20 @@ SLF4J and Jackson 3.
 
 - `Clock`, plus a `Scheduler` interface (`schedule`, `scheduleAtFixedRate`, cancellable handles). The production
   version wraps a `ScheduledExecutorService`.
+- **`Ticker`, the monotonic seam** (`LongSupplier` of nanoseconds, `Ticker.system()` is `System::nanoTime`). The
+  rule: **wall time (`Clock`) is for display and for timestamps people read; ticker time is for elapsed time and
+  deadlines** (how long a command has waited or run, an outcome's age, a failing check's age, a subscriber's
+  idle time, the run deadline `ExecutionContext.remaining()`). The wall clock jumps (NTP, a VM resume); the
+  ticker never does. `Ticker.forClock(clock)` is for tests and for the constructors that take only a clock: it
+  is `System::nanoTime` for the system clock and follows any other clock. The starter wires one `homeTicker`
+  bean (`Ticker.system()`, replaceable), so a service with a clock of its own gets monotonic durations anyway.
 - **The test-fixtures jar** (`platform-core` `test-jar`):
   - it contains only the package `org.gregochr.home.platform.core.testing`, using `<includes>`, so no test classes
     ship to services;
-  - `ManualScheduler` owns a `ManualClock`; `advance(Duration)` moves the clock and runs due tasks in time order,
-    including any tasks those tasks schedule;
+  - `ManualScheduler` owns a `ManualClock`; `advance(Duration)` moves the clock and runs every task due up to
+    the target in time order, including tasks those tasks (or another thread) schedule, atomically;
+  - `ManualTicker`, a ticker a test advances by hand, and `ManualClock.tickWith(...)`, which gives the clock's
+    ticker a source of its own so a test can step the wall clock either way while durations stay put;
   - `RecordingSubscriber`;
   - a `FakeCommandSpec` builder, added in 2b.
 - **Dockerfile:** `-Dmaven.test.skip=true` becomes `-DskipTests`. A service's test-scoped dependency on the
@@ -133,7 +142,9 @@ cuts the text on a code-point boundary.
 - **`StateStore`** holds one global lock. Its update methods are package-private, and the queue (2b) and
   `onReported` call them per the concurrency rules.
   - An update emits a `state` event only if the new `ResourceState` differs from the stored one. That is the
-    radio-metadata rule from the spike (C4).
+    radio-metadata rule from the spike (C4). The exception: a resource's **first appearance is always
+    announced**, even as `ResourceState.EMPTY`, so a client already following the stream learns of a resource
+    registered later, and a resumed replay includes it. A second empty update changes nothing and emits nothing.
 - **`EventLog`**, under that lock:
   - `seq` per service, and `epoch`, a random UUID at start;
   - a ring of 1,000 events;
@@ -344,14 +355,18 @@ succeeds (spike B6), and a second toggle in that window would otherwise read the
    `DroppedStale`.
 4. Workers are interrupted. A running command still running at the deadline is recorded `Abandoned` (it may have
    been applied), and its later result is ignored. Queued leftovers stay `DroppedStale`.
-5. Workers are joined within **one shared 2 s budget**, not a timeout per worker (Codex, PR #14). An executor that
+5. Workers are joined within **one shared 2 s budget** (`JOIN_BUDGET`), not a timeout per worker (Codex, PR
+   #14), and the queue locks are taken within **one shared 1 s budget** (`ABORT_BUDGET`) for steps 3 and 4. A
+   queue whose lock cannot be had in that time (a hook holds it for ever) is logged as stuck and its commands
+   are settled without the lock (queued: `DroppedStale`, running: `Abandoned`), so no command is left without
+   an outcome. Both waits go through an interrupt of the calling thread, which is put back at the end. An executor that
    ignores interruption can't hold shutdown: any worker still alive when the budget runs out is logged at WARN
    with its resource and abandoned. Virtual threads don't keep the JVM alive. Its command already has its
    `Abandoned` outcome from step 4, and its late result is ignored.
 
-`shutdown` always returns within drain + 2 s, and never throws, so the caller's clean-up still runs. The whole
-stop fits inside compose's 20 s: 8 s of drain, 2 s of joins, then the starter's clean-up and Spring's 5 s web
-phase.
+`shutdown` always returns within drain + 1 s + 2 s (lock budget, join budget), however many queues are stuck,
+and never throws, so the caller's clean-up still runs. The whole stop fits inside compose's 20 s: 8 s of drain,
+up to 1 s of lock waits, 2 s of joins, then the starter's clean-up and Spring's 5 s web phase.
 
 ### 2b tests
 
@@ -419,9 +434,13 @@ All use `runNext()` and `ManualScheduler`; Awaitility only in the one real-worke
   - drains within the deadline, and leftovers become `DroppedStale`;
   - the interrupted running command gets `Abandoned`;
   - a head taken at the deadline is either run or dropped, never both;
-  - **an executor that ignores interruption:** `shutdown` returns within drain + 2 s, its command is
+  - **an executor that ignores interruption:** `shutdown` returns within drain + 1 s + 2 s, its command is
     `Abandoned`, and the WARN names the resource. The join budget is shared: two stuck workers still return
-    within 2 s, not 4.
+    within 2 s, not 4. So is the lock budget: four stuck queues cost 1 s, not 4.
+  - **a queue lock held for ever:** every queued command ends `DroppedStale` and the running one `Abandoned`,
+    an enqueue that was planning at the time is refused, and a late release of the lock settles nothing twice.
+  - **an interrupted caller:** a briefly busy lock is waited out (the queue is not called stuck), a join is
+    not cut short, and the interrupt flag is put back.
   - enqueue then answers 503.
 - **Lock-order stress test:** see "Concurrency rules".
 - **`AvailabilityCheck`** is not called under the queue lock: the test holds the lock from another thread and
@@ -542,8 +561,11 @@ Both are registered in `AutoConfiguration.imports`.
 - **`HomePlatformWebAutoConfiguration`**, always on, with `@AutoConfiguration(before = {WebMvcAutoConfiguration.class, ErrorMvcAutoConfiguration.class})`:
   - problem JSON, the error controller and the filters;
   - the `LivenessRegistry` and its availability bridge;
-  - the watchdog, with the `Halter` as `Runtime.getRuntime()::halt`;
-  - `Clock` and `Scheduler`, both `@ConditionalOnMissingBean`.
+  - the watchdog, with the `Halter` as `Runtime.getRuntime()::halt`, **on a thread of its own** (`home-watchdog`,
+    `Watchdog.onOwnThread`), never on the shared scheduler: a timer task that blocks on a queue lock held for
+    ever would otherwise starve the one thing that notices. `WatchdogLifecycle` cancels its handle, which ends
+    the thread;
+  - `Clock`, `Scheduler` and the `homeTicker` bean, all `@ConditionalOnMissingBean`.
 
   deck-adapter uses this one. It is also listed in
   `META-INF/spring/org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureWebMvc.imports`, so services'
@@ -688,7 +710,7 @@ Two `SmartLifecycle`s at phase `Integer.MAX_VALUE`: `WatchdogLifecycle` (the web
 gets it too) and `ServiceLifecycle` (the service one, which starts the workers). They stop **before** the web
 server's graceful-shutdown phase, in this order (`ServiceLifecycle` stops the watchdog itself):
 1. stop the watchdog;
-2. run the queue shutdown (8 s drain, plus at most 2 s of worker joins);
+2. run the queue shutdown (8 s drain, plus at most 1 s of lock waits and 2 s of worker joins);
 3. complete every `DeferredResult` with its latest status;
 4. complete every emitter and release its subscriber.
 
@@ -714,7 +736,8 @@ Tomcat's graceful shutdown then has no open async requests to wait for. Boot 4.1
   - the web configuration alone, with no `ServiceDescriptor`;
   - default beans present;
   - fail-fast without a `CommandExecutor`;
-  - overrides for `Clock` and `Scheduler`.
+  - overrides for `Clock`, `Scheduler` and the ticker (the queues use the ticker given);
+  - the watchdog ticks on `home-watchdog` while every thread of the shared scheduler is blocked.
 - **Problems:** every type, with status and content type, and no trace. Unknown path, 405, 415, malformed UUID, and
   `/error`.
 - **Origin:**

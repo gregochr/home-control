@@ -148,6 +148,20 @@ class LockOrderStressTest {
         return FakeCommandSpec.named("all-off").payload(allOff).build();
     }
 
+    /**
+     * The clock steps once per accepted command ({@code ROUNDS} from the enqueuer, {@code ROUNDS / 3} from the
+     * sweeper) and once per {@code STALL} of no progress, at most {@code 2 * LIMIT / STALL} times across the run and
+     * the final wait. If that can reach the outcome store's TTL, outcomes could expire before they are read, so a
+     * change to any of the constants that breaks the budget fails here, at once, instead of flaking.
+     */
+    @Test
+    void theSteppedClockCannotReachTheOutcomeTtl() {
+        long accepted = ROUNDS + ROUNDS / 3;
+        long nudges = 2 * LIMIT.toMillis() / STALL.toMillis();
+
+        assertThat(STEP.multipliedBy(accepted + nudges)).isLessThan(OutcomeStore.TTL);
+    }
+
     @Test
     void enqueueReportAndSettleTimeoutsTogetherNeitherDeadlockNorLoseCommands() {
         h.behaviour = (command, context) -> {

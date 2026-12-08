@@ -83,4 +83,14 @@ class TickerTest {
         assertThat(Ticker.nanos(Duration.ofSeconds(Long.MAX_VALUE))).isEqualTo(half);
         assertThat(Ticker.nanos(Duration.ofSeconds(Long.MIN_VALUE))).isEqualTo(-half);
     }
+
+    @Test
+    void aTickerFollowingAClockSaturatesInsteadOfThrowingAtTheEndsOfTime() {
+        long half = Long.MAX_VALUE / 2;
+
+        assertThat(Ticker.forClock(Clock.fixed(Instant.MAX, ZoneId.of("UTC"))).getAsLong()).isEqualTo(half);
+        assertThat(Ticker.forClock(Clock.fixed(Instant.MIN, ZoneId.of("UTC"))).getAsLong()).isEqualTo(-half);
+        assertThat(Ticker.forClock(Clock.fixed(Instant.parse("2300-01-01T00:00:00Z"), ZoneId.of("UTC")))
+            .getAsLong()).isEqualTo(half);
+    }
 }

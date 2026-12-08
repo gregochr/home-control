@@ -2,6 +2,7 @@ package org.gregochr.home.platform.web;
 
 import java.time.Clock;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.codec.EventCodec;
@@ -56,7 +57,8 @@ public class HomePlatformServiceAutoConfiguration {
     public static final String COMMAND_ID_SUPPLIER = "homeCommandIdSupplier";
 
     /** The shared collaborators of the queues, bundled to keep the bean methods short. */
-    record Seams(StateStore store, Clock clock, Scheduler scheduler, LivenessRegistry liveness) {
+    record Seams(StateStore store, Clock clock, LongSupplier ticker, Scheduler scheduler,
+            LivenessRegistry liveness) {
     }
 
     /** The state store, the command queues and what they are built from. */
@@ -64,8 +66,9 @@ public class HomePlatformServiceAutoConfiguration {
     static class QueueConfiguration {
 
         @Bean
-        StateStore stateStore(ServiceDescriptor descriptor, Clock clock, Scheduler scheduler) {
-            return new StateStore(descriptor.service(), clock, scheduler);
+        StateStore stateStore(ServiceDescriptor descriptor, Clock clock,
+                @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker, Scheduler scheduler) {
+            return new StateStore(descriptor.service(), clock, ticker, scheduler, UUID.randomUUID());
         }
 
         @Bean
@@ -87,15 +90,18 @@ public class HomePlatformServiceAutoConfiguration {
         }
 
         @Bean
-        Seams queueSeams(StateStore store, Clock clock, Scheduler scheduler, LivenessRegistry liveness) {
-            return new Seams(store, clock, scheduler, liveness);
+        Seams queueSeams(StateStore store, Clock clock,
+                @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker, Scheduler scheduler,
+                LivenessRegistry liveness) {
+            return new Seams(store, clock, ticker, scheduler, liveness);
         }
 
         @Bean
         QueueDependencies queueDependencies(Seams seams, CommandExecutor executor, FamilyProjection projection,
                 AvailabilityCheck availability, @Qualifier(COMMAND_ID_SUPPLIER) Supplier<UUID> ids) {
             return new QueueDependencies(seams.store(), seams.clock(), seams.scheduler(), executor, projection,
-                availability, seams.liveness(), Thread.ofVirtual().name("command-worker-", 0).factory(), ids);
+                availability, seams.liveness(), Thread.ofVirtual().name("command-worker-", 0).factory(), ids,
+                seams.ticker());
         }
 
         @Bean

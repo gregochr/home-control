@@ -44,6 +44,35 @@ final class TrackedLock {
         return false;
     }
 
+    /**
+     * Takes the lock within the time given, in real time. A free lock is taken at once, even by an interrupted
+     * thread; a busy one is waited for through any interrupt, which is put back when this ends. Used where the caller
+     * may already be interrupted (shutdown) and still has to wait out a lock that is only briefly busy.
+     */
+    boolean tryLockThroughInterrupts(long nanos) {
+        if (tryLock()) {
+            return true;
+        }
+        boolean interrupted = false;
+        try {
+            long end = System.nanoTime() + nanos;
+            long left = nanos;
+            while (left > 0) {
+                try {
+                    return tryLock(left);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                    left = end - System.nanoTime();
+                }
+            }
+            return tryLock();
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
     void unlock() {
         if (lock.getHoldCount() == 1) {
             held = false;

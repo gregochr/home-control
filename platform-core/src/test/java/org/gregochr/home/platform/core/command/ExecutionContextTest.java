@@ -67,4 +67,55 @@ class ExecutionContextTest {
         assertThatNullPointerException().isThrownBy(() ->
             new ExecutionContext(null, null, LOUNGE, clock, deadline, null, 0L)).withMessage("ticker");
     }
+
+    @Test
+    void theFactoryDerivesTheTickDeadlineFromTheWallDeadlineOnTheTickerGiven() {
+        ManualTicker ticker = new ManualTicker(1_000L);
+
+        ExecutionContext context = ExecutionContext.of(null, null, LOUNGE, clock,
+            clock.instant().plusSeconds(30), ticker);
+
+        assertThat(context.deadlineTick()).isEqualTo(1_000L + Duration.ofSeconds(30).toNanos());
+        assertThat(context.remaining()).isEqualTo(Duration.ofSeconds(30));
+        ticker.advance(Duration.ofSeconds(31));
+        assertThat(context.remaining()).isEqualTo(Duration.ofSeconds(-1));
+    }
+
+    @Test
+    void theFactoryRejectsANullTicker() {
+        assertThatNullPointerException().isThrownBy(() -> ExecutionContext.of(null, null, LOUNGE, clock,
+            clock.instant(), null)).withMessage("ticker");
+    }
+
+    @Test
+    void equalityIgnoresWhichTickerReadsTheDeadlineButNotTheDeadlines() {
+        Instant deadline = clock.instant().plusSeconds(30);
+        ExecutionContext a = ExecutionContext.of("b", "t", LOUNGE, clock, deadline, new ManualTicker(5L));
+        ExecutionContext sameOnAnotherTicker = ExecutionContext.of("b", "t", LOUNGE, clock, deadline,
+            new ManualTicker(5L));
+        ExecutionContext laterTick = ExecutionContext.of("b", "t", LOUNGE, clock, deadline, new ManualTicker(6L));
+        ExecutionContext laterWall = ExecutionContext.of("b", "t", LOUNGE, clock, deadline.plusSeconds(1),
+            new ManualTicker(5L));
+
+        assertThat(a).isEqualTo(sameOnAnotherTicker).hasSameHashCodeAs(sameOnAnotherTicker);
+        assertThat(a).isNotEqualTo(laterTick).isNotEqualTo(laterWall).isNotEqualTo("not a context");
+    }
+
+    @Test
+    void anyOneComponentThatDiffersMakesTwoContextsUnequal() {
+        Instant deadline = clock.instant().plusSeconds(30);
+        ManualTicker ticker = new ManualTicker(5L);
+        ExecutionContext base = ExecutionContext.of("b", "t", LOUNGE, clock, deadline, ticker);
+
+        assertThat(base).isEqualTo(base).isEqualTo(ExecutionContext.of("b", "t", LOUNGE, clock, deadline, ticker));
+        assertThat(base).isNotEqualTo(ExecutionContext.of("other", "t", LOUNGE, clock, deadline, ticker));
+        assertThat(base).isNotEqualTo(ExecutionContext.of("b", "other", LOUNGE, clock, deadline, ticker));
+        assertThat(base).isNotEqualTo(ExecutionContext.of("b", "t", QueueHarness.room("kitchen"), clock, deadline,
+            ticker));
+        assertThat(base).isNotEqualTo(ExecutionContext.of("b", "t", LOUNGE, new ManualClock(), deadline, ticker));
+        assertThat(base).isNotEqualTo(null);
+        assertThat(ExecutionContext.of(null, null, LOUNGE, clock, deadline, ticker))
+            .isEqualTo(ExecutionContext.of(null, null, LOUNGE, clock, deadline, ticker))
+            .isNotEqualTo(base);
+    }
 }

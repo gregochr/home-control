@@ -263,7 +263,8 @@ class ShutdownTest {
     }
 
     @Test
-    void anInterruptedCallerStopsJoiningAtOnceAndLogsTheStuckWorker() throws InterruptedException {
+    void anInterruptedCallerStillWaitsOutTheJoinBudgetForAStuckWorkerAndKeepsItsInterruptFlag()
+            throws InterruptedException {
         h.behaviour = this::stuck;
         h.enqueue("lounge", TestSpecs.on());
         h.queues.start();
@@ -273,10 +274,36 @@ class ShutdownTest {
         long millis = elapsedMillis(() -> h.queues.shutdown(Duration.ofMillis(100)));
 
         assertThat(Thread.interrupted()).isTrue();
-        assertThat(millis).isLessThan(1500);
+        assertThat(millis).as("the join was not cut short by the interrupt")
+            .isGreaterThanOrEqualTo(CommandQueues.JOIN_BUDGET.toMillis() - 100).isLessThan(5000);
         assertThat(h.queues.abandonedWorkers()).contains(QueueHarness.room("lounge"));
         assertThat(logs.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
-            .isEqualTo("Interrupted while joining the workers"));
+            .startsWith("The worker for hue:rooms/lounge did not stop"));
+    }
+
+    @Test
+    void anInterruptDuringTheJoinDoesNotEndItEarlyAndIsPutBack() throws InterruptedException {
+        h.behaviour = this::stuck;
+        h.enqueue("lounge", TestSpecs.on());
+        h.queues.start();
+        assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
+        long[] took = new long[1];
+        boolean[] flagKept = new boolean[1];
+        Thread caller = new Thread(() -> {
+            took[0] = elapsedMillis(() -> h.queues.shutdown(Duration.ZERO));
+            flagKept[0] = Thread.currentThread().isInterrupted();
+        });
+        caller.start();
+        await().atMost(Duration.ofSeconds(20)).until(() -> caller.getState() == Thread.State.TIMED_WAITING);
+
+        caller.interrupt();
+        caller.join(20_000);
+
+        assertThat(caller.isAlive()).isFalse();
+        assertThat(flagKept[0]).isTrue();
+        assertThat(took[0]).as("the join carried on to the end of its budget")
+            .isGreaterThanOrEqualTo(CommandQueues.JOIN_BUDGET.toMillis() - 100);
+        assertThat(h.queues.abandonedWorkers()).contains(QueueHarness.room("lounge"));
     }
 
     @Test

@@ -32,6 +32,12 @@ public final class CommandQueues {
     /** The one budget, shared by all workers, that shutdown spends joining them. */
     public static final Duration JOIN_BUDGET = Duration.ofSeconds(2);
 
+    /**
+     * The one budget, shared by every queue, for taking the queue locks to drop what is left at shutdown. A lock that
+     * cannot be had in that time is stuck for ever: its queue is logged and its commands settled without it.
+     */
+    public static final Duration ABORT_BUDGET = Duration.ofSeconds(1);
+
     private static final Logger LOG = LoggerFactory.getLogger(CommandQueues.class);
     private static final long DRAIN_SLICE_NANOS = 50_000_000L;
     private static final String UNKNOWN_CLIENT = "unknown";
@@ -278,21 +284,31 @@ public final class CommandQueues {
     /**
      * Stops the queues: refuses new commands, lets the queues drain for up to {@code drain}, drops what is left
      * (queued commands as dropped, the running command as abandoned, whose late result is ignored), interrupts the
-     * workers and joins them within one shared 2 s budget, logging and abandoning any that are stuck. It returns
-     * within {@code drain} + 2 s and never throws, so the caller's clean-up still runs.
+     * workers and joins them, logging and abandoning any that are stuck. Every command ends with an outcome, even in
+     * a queue whose lock is stuck. The waits for the locks share one {@link #ABORT_BUDGET} and the joins one
+     * {@link #JOIN_BUDGET}, however many queues there are, so it returns within {@code drain} + 1 s + 2 s and never
+     * throws, so the caller's clean-up still runs. An interrupt of the calling thread ends the drain early but not
+     * the waits that follow: it is put back when this returns.
      *
      * @param drain how long to let the queues drain
      */
     public void shutdown(Duration drain) {
+        boolean interrupted = false;
         try {
             accepting = false;
             drain(nanoTime.getAsLong() + drain.toNanos());
+            interrupted = Thread.interrupted();
             List<ResourceQueue> all = allQueues();
-            eachQueue(all, ResourceQueue::abort, "abort");
+            long abortEnd = System.nanoTime() + ABORT_BUDGET.toNanos();
+            eachQueue(all, queue -> queue.abort(Math.max(0, abortEnd - System.nanoTime())), "abort");
             eachQueue(all, ResourceQueue::interruptWorker, "interrupt the worker of");
-            join(all, nanoTime.getAsLong() + JOIN_BUDGET.toNanos());
+            interrupted |= join(all, nanoTime.getAsLong() + JOIN_BUDGET.toNanos());
         } catch (RuntimeException e) {
             LOG.error("Queue shutdown failed", e);
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -333,18 +349,21 @@ public final class CommandQueues {
         }
     }
 
-    private void join(List<ResourceQueue> all, long deadline) {
-        try {
-            for (ResourceQueue queue : all) {
-                Thread worker = queue.workerThread();
-                long remaining = deadline - nanoTime.getAsLong();
-                if (worker != null && remaining > 0) {
+    /** Joins the workers within the deadline, through any interrupt, and says whether there was one. */
+    private boolean join(List<ResourceQueue> all, long deadline) {
+        boolean interrupted = false;
+        for (ResourceQueue queue : all) {
+            Thread worker = queue.workerThread();
+            long remaining = deadline - nanoTime.getAsLong();
+            while (worker != null && remaining > 0) {
+                try {
                     worker.join(Duration.ofNanos(remaining));
+                    break;
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                    remaining = deadline - nanoTime.getAsLong();
                 }
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            LOG.warn("Interrupted while joining the workers");
         }
         for (ResourceQueue queue : all) {
             Thread worker = queue.workerThread();
@@ -356,6 +375,7 @@ public final class CommandQueues {
                 }
             }
         }
+        return interrupted;
     }
 
     private synchronized List<ResourceQueue> allQueues() {
