@@ -789,7 +789,8 @@ in that group whose `status.active` isn't `inactive`, else null), `snapshotAt` (
 bridge (the platform never unregisters a resource, so it stays until restart and its commands get 404). Colour
 temperature isn't reported, because the bridge returns none for groups. Bridge state (resource `bridge/home`): `id`,
 `online`, `on` (the `bridge_home` group), `unresolved` (pins and resources with no usable key), `tlsFailed` (the
-bridge's certificate didn't verify, 6.5). **Scenes are catalogue entries, not resources:** they have no state of
+bridge's certificate didn't verify, 6.5), `keyRejected` (the bridge refused the app key with 401 or 403, so it may
+have been revoked; STEP-3 "Status seam"). **Scenes are catalogue entries, not resources:** they have no state of
 their own; a recall is queued, and its outcome recorded, on the scene's group (STEP-3). A group's `reported` state also carries
 `snapshotAt`, the time of its snapshot or null (6.6), so a client can tell that a restart lost it.
 

@@ -48,6 +48,15 @@ class BridgeStatusFlowTest {
         return m.client.getType("bridge", m.rig.clock.instant().plusMillis(50));
     }
 
+    /**
+     * A reconciliation that finds a difference forces the stream to reconnect. This parks that reconnection's
+     * stream open until the test ends, so the cache stays as the reconciliation left it and nothing else is
+     * reported meanwhile.
+     */
+    private void holdTheReconnect() {
+        m.rig.fake.enqueueAt(FakeStream.PATH, FakeBridge.holdUntil(release, FakeBridge.json(503, "")));
+    }
+
     // ---- the probe ----
 
     @Test
@@ -241,12 +250,14 @@ class BridgeStatusFlowTest {
     void reconciliationFixesAValueTheStreamNeverDeliveredAndLogsTheTypeAndCountOnly() throws Exception {
         m = MonitorRig.create(1_000);
         m.startOnline(MonitorRig.snapshot());
+        holdTheReconnect();
         m.rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
         m.rig.fake.serveAlways(MonitorRig.GROUPED_LIGHT,
             FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)));
         m.rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
         try (LogCapture log = LogCapture.of(Reconciler.class)) {
             Ticks.advanceAndAwait(m, Duration.ofMinutes(5));
+            m.rig.fake.awaitRequestsTo(FakeStream.PATH, 2);
 
             assertThat(log.everything()).hasSize(1).first().asString().contains("1 difference(s) in grouped_light")
                 .doesNotContain("Room").doesNotContain("000000");
@@ -262,11 +273,13 @@ class BridgeStatusFlowTest {
     void reconciliationOfSceneChangesIsLoggedToo() throws Exception {
         m = MonitorRig.create(1_000);
         m.startOnline(MonitorRig.snapshot());
+        holdTheReconnect();
         m.rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
         m.rig.fake.serveAlways(MonitorRig.GROUPED_LIGHT, FakeBridge.json(200, MonitorRig.read("grouped_light")));
         m.rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.OK));
         try (LogCapture log = LogCapture.of(Reconciler.class)) {
             Ticks.advanceAndAwait(m, Duration.ofMinutes(5));
+            m.rig.fake.awaitRequestsTo(FakeStream.PATH, 2);
 
             assertThat(log.everything()).hasSize(1).first().asString().contains("19 difference(s) in scene");
         }

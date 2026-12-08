@@ -295,6 +295,11 @@ The names may change if Checkstyle's metrics demand it, but the split may not.
 fake. It receives:
 - `online(boolean)`;
 - `tlsFailed(boolean)`;
+- `keyRejected(boolean)`: the bridge answered a call 401 or 403, or answered one that was authenticated after that.
+  It is told on a change only. Each change to rejected logs **one** ERROR that points to `docs/SETUP.md`
+  ("Create the Hue app key") and never repeats while the key stays refused, whichever call meets it (the stream
+  open, the full read, the probe or a command). `bridge/home.keyRejected` shows it. Any other answer from the
+  bridge (a 2xx, a 429 or any other HTTP error) or a catch-up clears it, and a later refusal logs again;
 - `cacheChanged(CacheView)`.
 
 **Online** means the stream has caught up (below) and no hard failure has happened since. A hard failure is:
@@ -305,6 +310,12 @@ fake. It receives:
   failure (`failedStep: limiter`), so queue pressure never takes a healthy bridge offline.
 
 A single timeout doesn't take the bridge offline.
+
+**A 503 (`BOOTING`) while the bridge is believed online** also takes it offline and forces the stream to reconnect:
+the bridge restarted, the old stream died with it, and a reboot can fit inside the 30 s between probes, so a 503 is
+not proof that the stream is live. Once the bridge is offline a 503 forces nothing more (the loop's backoff paces
+the retries), and before the first catch-up it forces nothing. A reconciliation that finds a difference also forces
+a reconnect: the stream missed something, and the new connection resyncs with a full read.
 
 **Any hard failure, whatever its source** (a command, the probe or the stream), reports `online(false)` and forces
 the stream to reconnect at once (no backoff for the first attempt). `online(true)` comes **only** from the next
@@ -340,7 +351,8 @@ stuck offline.
   results feed the hard-failure rules above, like any call's: the bridge sends no keep-alive (spike B5), so the
   probe is what notices a dead stream.
 - **Reconciliation** every 5 minutes: `GET /clip/v2/resource/grouped_light` and `GET /clip/v2/resource/scene`,
-  merged into the cache. Any difference is logged at INFO with the resource type and count, never names or ids.
+  merged into the cache. Any difference is logged at INFO with the resource type and count, never names or ids, and
+  forces the stream to reconnect (it missed an event).
 - **Shutdown.** The loop, probe and reconciliation stop before the queues drain, since they only feed state. The
   stream is closed by cancelling its body subscription.
 - **Tests** run against `FakeBridge`, an in-process JDK `HttpsServer` with a BouncyCastle certificate. It serves the
@@ -478,8 +490,9 @@ no remove). So:
   - `activeScene`: the key of the one scene in the group whose `status.active` isn't `inactive`, or null if there
     is none or more than one;
   - from 3c, `snapshotAt`.
-- **`bridge/home`** reports `id`, `online`, `tlsFailed`, `on` (from the `bridge_home` grouped_light), and
-  `unresolved`, a sorted list of `"<kind>/<id>"` and pin keys.
+- **`bridge/home`** reports `id`, `online`, `tlsFailed`, `keyRejected`, `on` (from the `bridge_home` grouped_light),
+  and `unresolved`, a sorted list of `"<kind>/<id>"` and pin keys. `keyRejected` is true while the bridge refuses
+  the app key (HTTP 401 or 403): the key may have been revoked, and the owner makes a new one (SETUP.md).
 - **Scenes are not resources.** They aren't registered and have no state. A scene appears in the catalogue and as
   a group's `activeScene`. Its recall URL is routed to its group's queue. This is a narrowing of PLAN §6.1, which
   is updated to match.
@@ -675,6 +688,10 @@ As PLAN §6.6, with these build details and two corrections.
     - its colour: `Mirek(int)` when `mirek_valid` is true, else `Xy(x, y)` if it has colour, else none;
     - `gradient.points` and `gradient.mode`, if present;
     - `effects.status`, if present. A GET returns `status`, not `effect`.
+  - **A snapshot is whole or it is not kept.** If the read lacks a light of the group, or a light of the group
+    doesn't parse, or doesn't say whether it is on (a missing `on` is not "off"), the command fails
+    `device-error` with `failedStep: light/<key>` (the first such light by key, or `light/<hashed id>` if it has
+    none) and the group keeps its **earlier** snapshot, so a restore never "succeeds" over a partial one.
   - The snapshots are a `ConcurrentHashMap` keyed by the group's **Hue id**, not its key, so a rename keeps the
     snapshot. A snapshot is replaced wholesale, kept after a restore, and lost on restart.
   - The group's reported state carries `snapshotAt` (ISO-8601, or null); it is documented in PLAN §6.1 and, in step 6, `docs/API.md`, because `reported` is untyped in `openapi.json`.

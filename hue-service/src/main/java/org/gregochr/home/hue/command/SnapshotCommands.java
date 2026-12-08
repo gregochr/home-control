@@ -32,6 +32,6 @@ final class SnapshotCommands {
         if (command.spec() instanceof RestoreSpec spec) {
             return restore.run(command, spec, context, current, group);
         }
-        return snapshot.run(context, group);
+        return snapshot.run(context, current, group);
     }
 }

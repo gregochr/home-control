@@ -110,6 +110,24 @@ class CatalogueServiceTest {
     }
 
     @Test
+    void aRefusedAppKeyIsReportedOnTheHomeOnlyAndKeepsTheOtherFlagsApart() {
+        service.start();
+        assertThat(((HomeState) sink.lastReport(HueKinds.HOME)).keyRejected()).isFalse();
+
+        service.keyRejected(true);
+        HomeState refused = (HomeState) sink.lastReport(HueKinds.HOME);
+        assertThat(refused.keyRejected()).isTrue();
+        assertThat(refused.tlsFailed()).isFalse();
+        assertThat(refused.online()).isFalse();
+
+        service.tlsFailed(true);
+        service.keyRejected(false);
+        HomeState accepted = (HomeState) sink.lastReport(HueKinds.HOME);
+        assertThat(accepted.keyRejected()).isFalse();
+        assertThat(accepted.tlsFailed()).isTrue();
+    }
+
+    @Test
     void theFirstCatalogueEmitsOneCatalogueChanged() {
         service.start();
         service.cacheChanged(Fx.view());

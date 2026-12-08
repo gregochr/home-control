@@ -74,6 +74,40 @@ class BackgroundReadsTest {
     }
 
     @Test
+    void aProbeThatMeetsTheBridgeBootingWhileTheStreamIsBelievedLiveForcesAReconnectOnce() {
+        health.caughtUp();
+        rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(503, ""));
+        BridgeProbe probe = new BridgeProbe(client, health);
+
+        probe.run();
+        probe.run();
+
+        assertThat(listener.log()).containsExactly("online:true", "online:false");
+        assertThat(reconnects).as("the second 503 finds the bridge already offline").hasValue(1);
+    }
+
+    @Test
+    void aProbeThatMeetsTheBridgeBootingBeforeAnyCatchUpForcesNothing() {
+        rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(503, ""));
+
+        new BridgeProbe(client, health).run();
+
+        assertThat(listener.log()).isEmpty();
+        assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
+    void aProbeThatIsRefusedTellsTheListenerTheKeyWasRefused() {
+        rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(403, "{\"errors\":[],\"data\":[]}"));
+        BridgeProbe probe = new BridgeProbe(client, health);
+
+        probe.run();
+        probe.run();
+
+        assertThat(listener.log()).containsExactly("key:true");
+    }
+
+    @Test
     void aProbeThatBeginsWhileTheLastIsStillGoingIsSkipped() throws Exception {
         BridgeProbe probe = new BridgeProbe(client, health);
         rig.fake.enqueueAt(MonitorRig.BRIDGE, held(MonitorRig.OK));
@@ -144,6 +178,42 @@ class BackgroundReadsTest {
     }
 
     @Test
+    void aReconciliationThatFindsADifferenceForcesTheStreamToReconnectOnce() {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        rig.fake.serveAlways(MonitorRig.GROUPED_LIGHT,
+            FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)));
+        rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
+
+        reconciler().run();
+
+        assertThat(listener.log()).containsExactly("cache");
+        assertThat(reconnects).as("the stream missed an event, so it starts over").hasValue(1);
+    }
+
+    @Test
+    void aReconciliationThatFindsNothingForcesNothing() {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        serveReads();
+
+        reconciler().run();
+
+        assertThat(listener.log()).isEmpty();
+        assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
+    void aReconciliationThatCouldNotReadAnythingForcesNothing() {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        rig.fake.serveAlways(MonitorRig.GROUPED_LIGHT, FakeBridge.json(500, ""));
+        rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(500, ""));
+
+        reconciler().run();
+
+        assertThat(listener.log()).isEmpty();
+        assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
     void aReadOvertakenByABatchIsDroppedAndNothingIsReported() throws Exception {
         cache.replace(Fixtures.json(Fixtures.RESOURCES));
         rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT,
@@ -167,6 +237,7 @@ class BackgroundReadsTest {
         assertThat(cache.current().groupedLight(FakeIds.ROOM_1).orElseThrow().dimming().brightness())
             .isEqualTo(60.0);
         assertThat(listener.log()).isEmpty();
+        assertThat(reconnects).as("a dropped read says nothing about the stream").hasValue(0);
     }
 
     @Test
@@ -180,6 +251,7 @@ class BackgroundReadsTest {
         assertThat(cache.current().groupedLight(FakeIds.ROOM_1)).isPresent();
         assertThat(cache.current().scenes()).isEmpty();
         assertThat(listener.log()).containsExactly("cache");
+        assertThat(reconnects).as("the scenes differed, so the stream starts over").hasValue(1);
     }
 
     @Test

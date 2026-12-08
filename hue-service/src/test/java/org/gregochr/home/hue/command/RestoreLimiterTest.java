@@ -70,8 +70,8 @@ class RestoreLimiterTest extends RestoreTestBase {
     /** Puts a snapshot of the group in place without a read, so that the limiter has not been used yet. */
     private void snapshotWithoutARead(ResourceId group) {
         Catalogue.Group found = rig.service.catalogue().orElseThrow().group(group).orElseThrow();
-        rig.service.snapshotTaken(found, Snapshot.of(rig.kit.clock().instant(), found.lightIds(),
-            Lights.read(JsonMapper.builder().build().readTree(lightsRead(AS_IS)))));
+        rig.service.snapshotTaken(found, Snapshot.capture(rig.kit.clock().instant(), found.lightIds(),
+            Lights.read(JsonMapper.builder().build().readTree(lightsRead(AS_IS)))).snapshot());
     }
 
     /** Lets the caller waiting for {@code moment} go: waits until it is waiting, then moves the clock there. */

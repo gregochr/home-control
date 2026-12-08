@@ -41,6 +41,7 @@ public final class CatalogueService implements BridgeStatusListener {
     private final Snapshots snapshots = new Snapshots();
     private CacheView view = CacheView.empty();
     private boolean tlsFailed;
+    private boolean keyRejected;
     private volatile Catalogue catalogue;
     private volatile boolean online;
 
@@ -74,6 +75,12 @@ public final class CatalogueService implements BridgeStatusListener {
     @Override
     public synchronized void tlsFailed(boolean failed) {
         this.tlsFailed = failed;
+        publish();
+    }
+
+    @Override
+    public synchronized void keyRejected(boolean rejected) {
+        this.keyRejected = rejected;
         publish();
     }
 
@@ -163,7 +170,7 @@ public final class CatalogueService implements BridgeStatusListener {
 
     private void publish() {
         Catalogue current = catalogue == null ? Catalogue.EMPTY : catalogue;
-        sink.report(HueKinds.HOME, StateProjector.home(current, view, online, tlsFailed));
+        sink.report(HueKinds.HOME, StateProjector.home(current, view, online, tlsFailed, keyRejected));
         Set<ResourceId> live = new HashSet<>();
         for (Catalogue.Group group : current.groups()) {
             live.add(group.resource());

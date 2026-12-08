@@ -36,6 +36,8 @@ public final class BridgeHealth {
 
     private static final Logger LOG = LoggerFactory.getLogger(BridgeHealth.class);
     private static final int HARD_AFTER = 2;
+    private static final int UNAUTHORIZED = 401;
+    private static final int FORBIDDEN = 403;
 
     private final BridgeStatusListener listener;
     private final Queue<Consumer<BridgeStatusListener>> pending = new ConcurrentLinkedQueue<>();
@@ -46,6 +48,7 @@ public final class BridgeHealth {
     private boolean tlsRejected;
     private boolean identityMismatch;
     private boolean tlsReported;
+    private boolean keyRejected;
     private int resets;
     private int timeouts;
     private long generation;
@@ -89,9 +92,10 @@ public final class BridgeHealth {
         boolean force;
         synchronized (this) {
             force = switch (result) {
-                case BridgeResult.Ok<?> ok -> answered();
-                case BridgeResult.RateLimited<?> limited -> answered();
-                case BridgeErrors<?> errors -> errors.status() > 0 && answered();
+                case BridgeResult.Ok<?> ok -> answered(false, 0);
+                case BridgeResult.RateLimited<?> limited -> answered(false, 0);
+                case BridgeErrors<?> errors -> errors.status() > 0
+                    && answered(errors.status() == UNAUTHORIZED || errors.status() == FORBIDDEN, errors.status());
                 case Unreachable<?> unreachable -> unreachable(unreachable.reason());
                 case TimedOut<?> timedOut -> timedOut(timedOut);
             };
@@ -108,6 +112,7 @@ public final class BridgeHealth {
             tlsRejected = false;
             identityMismatch = false;
             reportTls();
+            setKeyRejected(false, 0);
             setOnline(true);
         }
         finish(false);
@@ -167,6 +172,16 @@ public final class BridgeHealth {
         deliver();
     }
 
+    /**
+     * Forces the event stream to reconnect now, because something showed that it has missed events or is dead. It
+     * does nothing once the health has been closed. The caller must not hold this object's lock.
+     */
+    void forceReconnect() {
+        if (!closed) {
+            reconnect.run();
+        }
+    }
+
     private void finish(boolean force) {
         deliver();
         if (force && !closed) {
@@ -198,18 +213,43 @@ public final class BridgeHealth {
         }
     }
 
-    /** The bridge answered, so the handshake worked and both streaks are over. Never a hard failure. */
-    private boolean answered() {
+    /** The bridge answered, so the handshake worked and both streaks are over. */
+    private void handshakeWorked() {
         resets = 0;
         timeouts = 0;
         tlsRejected = false;
         reportTls();
+    }
+
+    /**
+     * The bridge answered a call with an HTTP status, so the handshake worked and, unless it refused the app key
+     * (401 or 403), the key is good. Never a hard failure.
+     */
+    private boolean answered(boolean keyRefused, int status) {
+        handshakeWorked();
+        setKeyRejected(keyRefused, status);
         return false;
+    }
+
+    /**
+     * The bridge answered a call with the 503 it gives while it starts, so it restarted. If the stream was believed
+     * live, it died with the bridge, and a probe gap can be longer than the reboot: the bridge goes offline and the
+     * stream is forced to reconnect. The next 503 finds it offline and so forces nothing more; the loop's backoff
+     * paces the retries until a catch-up.
+     */
+    private boolean booting() {
+        handshakeWorked();
+        if (!online) {
+            return false;
+        }
+        setOnline(false);
+        LOG.warn("The Hue bridge answered that it is starting while the event stream was live; reconnecting");
+        return true;
     }
 
     private boolean unreachable(Reason reason) {
         return switch (reason) {
-            case BOOTING -> answered();
+            case BOOTING -> booting();
             case CONNECT_REFUSED, NO_ROUTE -> hardFailure();
             case TLS -> {
                 tlsRejected = true;
@@ -244,6 +284,20 @@ public final class BridgeHealth {
             online = now;
             pending.add(l -> l.online(now));
         }
+    }
+
+    private void setKeyRejected(boolean now, int status) {
+        if (keyRejected == now) {
+            return;
+        }
+        keyRejected = now;
+        if (now) {
+            LOG.error("The Hue bridge refused the app key (HTTP {}): it may have been revoked or is not valid. "
+                + "See docs/SETUP.md, \"Create the Hue app key\".", status);
+        } else {
+            LOG.info("The Hue bridge accepts the app key again");
+        }
+        pending.add(l -> l.keyRejected(now));
     }
 
     private void reportTls() {

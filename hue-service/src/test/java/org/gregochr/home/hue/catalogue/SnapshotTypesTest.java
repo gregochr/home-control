@@ -29,6 +29,10 @@ class SnapshotTypesTest {
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     private static final Instant AT = Instant.parse("2026-12-07T20:00:00Z");
 
+    private static LightSnapshot readable(Light light) {
+        return LightSnapshot.of(light).orElseThrow();
+    }
+
     private static Light light(String id, OnState on, Dimming dimming, ColorTemperature temperature, Color color,
             Gradient gradient, Effects effects) {
         return new Light(id, null, null, on, dimming, temperature, color, gradient, effects);
@@ -44,7 +48,7 @@ class SnapshotTypesTest {
 
     @Test
     void aLightThatIsOnAndDimmableKeepsOnAndBrightness() {
-        LightSnapshot kept = LightSnapshot.of(plain("a"));
+        LightSnapshot kept = readable(plain("a"));
         assertThat(kept.on()).isTrue();
         assertThat(kept.brightness()).isEqualTo(50.0);
         assertThat(kept.dimmable()).isTrue();
@@ -55,17 +59,21 @@ class SnapshotTypesTest {
     }
 
     @Test
-    void aLightWithNoOnStateOrAnUnknownOneCountsAsOff() {
-        assertThat(LightSnapshot.of(light("a", null, null, null, null, null, null)).on()).isFalse();
-        assertThat(LightSnapshot.of(light("a", new OnState(null), null, null, null, null, null)).on()).isFalse();
-        assertThat(LightSnapshot.of(light("a", new OnState(false), null, null, null, null, null)).on()).isFalse();
+    void aLightThatIsOffIsKeptAsOff() {
+        assertThat(readable(light("a", new OnState(false), null, null, null, null, null)).on()).isFalse();
+    }
+
+    @Test
+    void aLightWithNoOnStateOrAnUnknownOneCannotBeReadAndIsNotCapturedAsOff() {
+        assertThat(LightSnapshot.of(light("a", null, null, null, null, null, null))).isEmpty();
+        assertThat(LightSnapshot.of(light("a", new OnState(null), null, null, null, null, null))).isEmpty();
     }
 
     @Test
     void aLightWithNoDimmingOrNoBrightnessCannotFade() {
-        assertThat(LightSnapshot.of(light("a", new OnState(true), null, null, null, null, null)).dimmable())
+        assertThat(readable(light("a", new OnState(true), null, null, null, null, null)).dimmable())
             .isFalse();
-        assertThat(LightSnapshot.of(light("a", new OnState(true), new Dimming(null), null, null, null, null))
+        assertThat(readable(light("a", new OnState(true), new Dimming(null), null, null, null, null))
             .dimmable()).isFalse();
     }
 
@@ -73,29 +81,29 @@ class SnapshotTypesTest {
     void aValidMirekIsKeptAsMirekEvenWhenAnXyColourIsAlsoReported() {
         Light both = light("a", new OnState(true), new Dimming(50.0), new ColorTemperature(300, true, null),
             new Color(new Xy(0.3, 0.3)), null, null);
-        assertThat(LightSnapshot.of(both).colour()).isEqualTo(new LightSnapshot.Mirek(300));
+        assertThat(readable(both).colour()).isEqualTo(new LightSnapshot.Mirek(300));
     }
 
     @Test
     void anInvalidMirekFallsBackToTheXyColour() {
         Light showingColour = light("a", new OnState(true), new Dimming(50.0),
             new ColorTemperature(null, false, null), new Color(new Xy(0.3, 0.32)), null, null);
-        assertThat(LightSnapshot.of(showingColour).colour()).isEqualTo(new LightSnapshot.Xy(0.3, 0.32));
+        assertThat(readable(showingColour).colour()).isEqualTo(new LightSnapshot.Xy(0.3, 0.32));
     }
 
     @Test
     void aValidFlagWithNoMirekAlsoFallsBackToTheXyColour() {
         Light odd = light("a", new OnState(true), new Dimming(50.0), new ColorTemperature(null, true, null),
             new Color(new Xy(0.1, 0.2)), null, null);
-        assertThat(LightSnapshot.of(odd).colour()).isEqualTo(new LightSnapshot.Xy(0.1, 0.2));
+        assertThat(readable(odd).colour()).isEqualTo(new LightSnapshot.Xy(0.1, 0.2));
     }
 
     @Test
     void aLightWithNeitherAValidMirekNorAnXyColourKeepsNoColour() {
         Light none = light("a", new OnState(true), new Dimming(50.0), new ColorTemperature(null, false, null),
             new Color(null), null, null);
-        assertThat(LightSnapshot.of(none).colour()).isNull();
-        assertThat(LightSnapshot.of(light("a", new OnState(true), new Dimming(50.0), null, new Color(null), null,
+        assertThat(readable(none).colour()).isNull();
+        assertThat(readable(light("a", new OnState(true), new Dimming(50.0), null, new Color(null), null,
             null)).colour()).isNull();
     }
 
@@ -103,7 +111,7 @@ class SnapshotTypesTest {
     void aGradientKeepsItsPointsAndModeAndNothingElse() {
         Light gradient = light("a", new OnState(true), new Dimming(50.0), null, null, new Gradient(points(),
             "interpolated_palette"), null);
-        LightSnapshot kept = LightSnapshot.of(gradient);
+        LightSnapshot kept = readable(gradient);
         assertThat(kept.gradientPoints()).containsExactly(new LightSnapshot.Xy(0.1, 0.2));
         assertThat(kept.gradientMode()).isEqualTo("interpolated_palette");
     }
@@ -115,14 +123,14 @@ class SnapshotTypesTest {
             MAPPER.readTree("{\"color\":{}}"),
             MAPPER.readTree("{\"color\":{\"xy\":{\"x\":0.3}}}"),
             MAPPER.readTree("{\"color\":{\"xy\":{\"y\":0.3}}}"));
-        LightSnapshot kept = LightSnapshot.of(light("a", new OnState(true), new Dimming(50.0), null, null,
+        LightSnapshot kept = readable(light("a", new OnState(true), new Dimming(50.0), null, null,
             new Gradient(read, "interpolated_palette"), null));
         assertThat(kept.gradientPoints()).containsExactly(new LightSnapshot.Xy(0.1, 0.2));
     }
 
     @Test
     void aGradientWhosePointsAllLackAnXyIsNotKept() {
-        LightSnapshot kept = LightSnapshot.of(light("a", new OnState(true), new Dimming(50.0), null, null,
+        LightSnapshot kept = readable(light("a", new OnState(true), new Dimming(50.0), null, null,
             new Gradient(List.of(MAPPER.readTree("{}")), "interpolated_palette"), null));
         assertThat(kept.gradientPoints()).isNull();
         assertThat(kept.gradientMode()).isNull();
@@ -130,17 +138,17 @@ class SnapshotTypesTest {
 
     @Test
     void aGradientWithNoPointsIsNotKept() {
-        assertThat(LightSnapshot.of(light("a", new OnState(true), new Dimming(50.0), null, null,
+        assertThat(readable(light("a", new OnState(true), new Dimming(50.0), null, null,
             new Gradient(List.of(), "interpolated_palette"), null)).gradientPoints()).isNull();
-        assertThat(LightSnapshot.of(light("a", new OnState(true), new Dimming(50.0), null, null,
+        assertThat(readable(light("a", new OnState(true), new Dimming(50.0), null, null,
             new Gradient(null, "interpolated_palette"), null)).gradientMode()).isNull();
     }
 
     @Test
     void anEffectsStatusIsKeptAndAnEffectsObjectWithNoStatusCountsAsNoEffect() {
-        assertThat(LightSnapshot.of(light("a", new OnState(true), new Dimming(50.0), null, null, null,
+        assertThat(readable(light("a", new OnState(true), new Dimming(50.0), null, null, null,
             new Effects("candle", List.of("candle")))).effect()).isEqualTo("candle");
-        assertThat(LightSnapshot.of(light("a", new OnState(true), new Dimming(50.0), null, null, null,
+        assertThat(readable(light("a", new OnState(true), new Dimming(50.0), null, null, null,
             new Effects(null, List.of("candle")))).effect()).isEqualTo(LightSnapshot.NO_EFFECT);
     }
 
@@ -154,17 +162,58 @@ class SnapshotTypesTest {
 
     @Test
     void aSnapshotHoldsOnlyTheGroupsLightsThatTheReadIncluded() {
-        Snapshot snapshot = Snapshot.of(AT, Set.of("a", "b", "missing"), List.of(plain("a"), plain("b"), plain("c")));
+        Snapshot snapshot = Snapshot.capture(AT, Set.of("a", "b"), List.of(plain("a"), plain("b"), plain("c")))
+            .snapshot();
         assertThat(snapshot.at()).isEqualTo(AT);
         assertThat(snapshot.lights()).containsOnlyKeys("a", "b");
-        assertThat(snapshot.lights().get("a")).isEqualTo(LightSnapshot.of(plain("a")));
+        assertThat(snapshot.lights().get("a")).isEqualTo(readable(plain("a")));
+    }
+
+    @Test
+    void aCaptureOfAWholeGroupIsCompleteAndHasNoUnreadableLights() {
+        Snapshot.Capture capture = Snapshot.capture(AT, Set.of("a", "b"), List.of(plain("a"), plain("b")));
+
+        assertThat(capture.complete()).isTrue();
+        assertThat(capture.unreadable()).isEmpty();
+        assertThat(capture.snapshot().lights()).containsOnlyKeys("a", "b");
+    }
+
+    @Test
+    void aGroupLightThatTheReadLacksIsUnreadableAndTheCaptureIsIncomplete() {
+        Snapshot.Capture capture = Snapshot.capture(AT, Set.of("a", "b", "c"), List.of(plain("a"), plain("c")));
+
+        assertThat(capture.complete()).isFalse();
+        assertThat(capture.unreadable()).containsExactly("b");
+        assertThat(capture.snapshot().lights()).containsOnlyKeys("a", "c");
+    }
+
+    @Test
+    void aGroupLightThatDoesNotSayWhetherItIsOnIsUnreadableNotOff() {
+        Light unknown = light("b", new OnState(null), new Dimming(50.0), null, null, null, null);
+        Light missing = light("c", null, new Dimming(50.0), null, null, null, null);
+
+        Snapshot.Capture capture = Snapshot.capture(AT, Set.of("a", "b", "c"),
+            List.of(plain("a"), unknown, missing));
+
+        assertThat(capture.unreadable()).containsExactly("b", "c");
+        assertThat(capture.snapshot().lights()).containsOnlyKeys("a");
+    }
+
+    @Test
+    void theUnreadableIdsAreCopiedAndSorted() {
+        List<String> source = new ArrayList<>(List.of("x"));
+        Snapshot.Capture capture = new Snapshot.Capture(new Snapshot(AT, Map.of()), source);
+        source.clear();
+        assertThat(capture.unreadable()).containsExactly("x");
+        assertThat(Snapshot.capture(AT, Set.of("z", "m", "a"), List.of()).unreadable())
+            .containsExactly("a", "m", "z");
     }
 
     @Test
     void aSnapshotNeedsATimeAndCopiesItsLights() {
         assertThatNullPointerException().isThrownBy(() -> new Snapshot(null, Map.of()));
         HashMap<String, LightSnapshot> lights = new HashMap<>();
-        lights.put("a", LightSnapshot.of(plain("a")));
+        lights.put("a", readable(plain("a")));
         Snapshot snapshot = new Snapshot(AT, lights);
         lights.clear();
         assertThat(snapshot.lights()).hasSize(1);
@@ -176,8 +225,8 @@ class SnapshotTypesTest {
         assertThat(store.get("g")).isEmpty();
         assertThat(store.at("g")).isNull();
 
-        Snapshot first = Snapshot.of(AT, Set.of("a"), List.of(plain("a")));
-        Snapshot second = Snapshot.of(AT.plusSeconds(60), Set.of("b"), List.of(plain("b")));
+        Snapshot first = Snapshot.capture(AT, Set.of("a"), List.of(plain("a"))).snapshot();
+        Snapshot second = Snapshot.capture(AT.plusSeconds(60), Set.of("b"), List.of(plain("b"))).snapshot();
         store.put("g", first);
         store.put("other", second);
         assertThat(store.get("g")).contains(first);
@@ -194,7 +243,7 @@ class SnapshotTypesTest {
         CatalogueService service = new CatalogueService(Pins.NONE, new RecordingSink());
         service.cacheChanged(Fx.view());
         Catalogue.Group room = service.catalogue().orElseThrow().group(Fx.ROOM_1).orElseThrow();
-        service.snapshotTaken(room, Snapshot.of(AT, room.lightIds(), List.of(plain(Fx.id(100)))));
+        service.snapshotTaken(room, Snapshot.capture(AT, Set.of(Fx.id(100)), List.of(plain(Fx.id(100)))).snapshot());
         assertThat(service.snapshot(room)).isPresent();
 
         CatalogueService restarted = new CatalogueService(Pins.NONE, new RecordingSink());
@@ -211,7 +260,7 @@ class SnapshotTypesTest {
         service.cacheChanged(Fx.view());
         Catalogue.Group room = service.catalogue().orElseThrow().group(Fx.ROOM_1).orElseThrow();
 
-        service.snapshotTaken(room, Snapshot.of(AT, room.lightIds(), List.of(plain(Fx.id(100)))));
+        service.snapshotTaken(room, Snapshot.capture(AT, Set.of(Fx.id(100)), List.of(plain(Fx.id(100)))).snapshot());
 
         assertThat(((GroupState) sink.lastReport(Fx.ROOM_1)).snapshotAt()).isEqualTo(AT);
         assertThat(((GroupState) sink.lastReport(Fx.ZONE_A)).snapshotAt()).isNull();

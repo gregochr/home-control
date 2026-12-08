@@ -24,6 +24,14 @@ public interface BridgeStatusListener {
     void tlsFailed(boolean failed);
 
     /**
+     * The bridge refused the app key (HTTP 401 or 403) on some call, or accepted it again. It is reported only when
+     * it changes.
+     *
+     * @param rejected the new state
+     */
+    void keyRejected(boolean rejected);
+
+    /**
      * The cache changed: a full read, a batch of events or a reconciliation.
      *
      * @param view the new view

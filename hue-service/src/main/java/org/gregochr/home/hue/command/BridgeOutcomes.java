@@ -10,14 +10,14 @@ import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.text.DeviceText;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import tools.jackson.databind.JsonNode;
 
 /**
  * Turns what a bridge call came to into a command's outcome (STEP-3, "The executor"), after telling
  * {@link BridgeHealth} about it, since a command's result counts towards the bridge's online rules like any other.
+ *
+ * <p>A refused app key (401 or 403) is logged once per change of state by {@link BridgeHealth}, not here.
  *
  * <p>Nothing here puts an exception message, a header or the app key into a problem. The bridge's own error text
  * goes through {@link DeviceText}.
@@ -27,7 +27,6 @@ final class BridgeOutcomes {
     /** The longest bridge error text shown in a problem's detail, in code points. */
     static final int DESCRIPTION_LENGTH = 200;
 
-    private static final Logger LOG = LoggerFactory.getLogger(BridgeOutcomes.class);
     private static final int NOT_FOUND = 404;
     private static final int BAD_REQUEST = 400;
     private static final int UNAUTHORIZED = 401;
@@ -76,12 +75,8 @@ final class BridgeOutcomes {
             }
             case BAD_REQUEST -> failed(new Problem(ProblemType.INVALID_REQUEST, "Invalid request",
                 "The bridge rejected the request" + described(errors), Map.of()));
-            case UNAUTHORIZED, FORBIDDEN -> {
-                LOG.error("The bridge refused the app key (HTTP {}): it may have been revoked. See docs/SETUP.md, "
-                    + "\"Create the Hue app key\".", errors.status());
-                yield failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
-                    "The bridge refused the service's app key", Map.of()));
-            }
+            case UNAUTHORIZED, FORBIDDEN -> failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
+                "The bridge refused the service's app key", Map.of()));
             default -> failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
                 "The bridge answered with an error" + described(errors), Map.of()));
         };
