@@ -31,6 +31,16 @@ record GroupTarget(PlayerId player, Catalogue.RoomEntry room, String label, int 
     }
 
     /**
+     * A member that has a key: its own cap, and its key as its label.
+     *
+     * @param room the member's room
+     * @return the target
+     */
+    static GroupTarget keyed(Catalogue.RoomEntry room) {
+        return new GroupTarget(room.player(), room, room.key().value(), room.volumeCap());
+    }
+
+    /**
      * Every member of a group, in write order.
      *
      * @param group the group
@@ -40,7 +50,7 @@ record GroupTarget(PlayerId player, Catalogue.RoomEntry room, String label, int 
      */
     static List<GroupTarget> of(Group group, Catalogue catalogue, int maxVolume) {
         return group.members().stream().map(player -> catalogue.roomOf(player)
-                .map(room -> new GroupTarget(player, room, room.key().value(), room.volumeCap()))
+                .map(GroupTarget::keyed)
                 .orElseGet(() -> new GroupTarget(player, null, player.hashed(), maxVolume)))
             .sorted(ORDER).toList();
     }

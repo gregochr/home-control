@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.room;
 
+import java.util.Optional;
+
 import org.gregochr.home.platform.core.ResourceKey;
 
 /** The one-room lookup behind every room endpoint: a key to the catalogue's entry, or 404. */
@@ -29,5 +31,32 @@ public final class RoomLookup {
             throw SonosProblems.unknownRoom();
         }
         return states.catalogue().room(ResourceKey.of(key)).orElseThrow(SonosProblems::unknownRoom);
+    }
+
+    /**
+     * Finds a room without raising, for a key inside a body.
+     *
+     * @param key a key that may be malformed or unknown
+     * @return the room's entry, or empty
+     */
+    public Optional<Catalogue.RoomEntry> findOptional(String key) {
+        if (!ResourceKey.isValid(key)) {
+            return Optional.empty();
+        }
+        return states.catalogue().room(ResourceKey.of(key));
+    }
+
+    /**
+     * Finds a favourite in the cached list.
+     *
+     * @param alias the favourite's key from the path
+     * @return the favourite's catalogue entry, or empty
+     */
+    public Optional<Catalogue.FavouriteEntry> favourite(String alias) {
+        if (!ResourceKey.isValid(alias)) {
+            return Optional.empty();
+        }
+        return states.catalogue().favourites().stream()
+            .filter(favourite -> favourite.key().value().equals(alias)).findFirst();
     }
 }

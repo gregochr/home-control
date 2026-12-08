@@ -207,6 +207,61 @@ class SupersedeTest {
         assertThat(sweepWhileRunning(into, "lounge")).isEqualTo(new Sweep(0, Optional.empty()));
     }
 
+    // The running command, read alone
+
+    private Optional<CommandId> runningBeforeWhileRunning(CommandId into, String room) {
+        AtomicReference<Optional<CommandId>> during = new AtomicReference<>();
+        h.behaviour = (command, context) -> {
+            during.set(h.queues.runningBefore(QueueHarness.room(room), LIGHTING, into));
+            return ok();
+        };
+        h.runNext(room);
+        return during.get();
+    }
+
+    @Test
+    void runningBeforeNamesTheOlderRunningCommandAndRemovesNothing() {
+        CommandId running = h.enqueue("lounge", TestSpecs.toggle());
+        CommandId queued = h.enqueue("lounge", TestSpecs.recall());
+        CommandId into = h.enqueue("home", TestSpecs.off());
+
+        assertThat(runningBeforeWhileRunning(into, "lounge")).contains(running);
+        assertThat(h.queues.status(queued).orElseThrow().phase()).isEqualTo(CommandStatus.Phase.QUEUED);
+    }
+
+    @Test
+    void runningBeforeIgnoresACommandAcceptedAfterIntoOfAnotherFamilyOrOfNone() {
+        CommandId into = h.enqueue("home", TestSpecs.off());
+        h.enqueue("lounge", TestSpecs.toggle());
+        assertThat(runningBeforeWhileRunning(into, "lounge")).isEmpty();
+
+        CommandId otherInto = h.enqueue("home", TestSpecs.off());
+        h.enqueue("kitchen", TestSpecs.group());
+        assertThat(runningBeforeWhileRunning(otherInto, "kitchen")).isEmpty();
+    }
+
+    @Test
+    void runningBeforeOfAnIdleQueueIsEmpty() {
+        CommandId into = h.enqueue("home", TestSpecs.off());
+
+        assertThat(h.queues.runningBefore(QueueHarness.room("lounge"), LIGHTING, into)).isEmpty();
+    }
+
+    @Test
+    void runningBeforeValidatesItsParts() {
+        CommandId into = h.enqueue("home", TestSpecs.off());
+        CommandId unknown = new CommandId(new UUID(9, 9));
+
+        assertThatIllegalArgumentException().isThrownBy(() -> h.queues.runningBefore(
+            QueueHarness.room("nowhere"), LIGHTING, into)).withMessageContaining("hue:rooms/nowhere");
+        assertThatIllegalArgumentException().isThrownBy(() -> h.queues.runningBefore(
+            QueueHarness.room("lounge"), LIGHTING, unknown)).withMessageContaining(unknown.toString());
+        assertThatNullPointerException().isThrownBy(() -> h.queues.runningBefore(
+            QueueHarness.room("lounge"), null, into)).withMessage("family");
+        assertThatNullPointerException().isThrownBy(() -> h.queues.runningBefore(
+            QueueHarness.room("lounge"), LIGHTING, null)).withMessage("into");
+    }
+
     // Finding into
 
     @Test

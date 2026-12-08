@@ -59,8 +59,17 @@ class DidlTest {
             Arguments.of("Favourite 7", "x-rincon-stream:RINCON_00000000000201400", FavouriteType.INSTANT_PLAY),
             Arguments.of("Favourite 8", "x-sonos-htastream:RINCON_00000000000301400:spdif",
                 FavouriteType.INSTANT_PLAY),
-            Arguments.of("Favourite 11", "file:///jffs/settings/savedqueues.rsq#3", FavouriteType.INSTANT_PLAY),
-            Arguments.of("Favourite 15", "x-unknown-scheme:0000", FavouriteType.INSTANT_PLAY));
+            Arguments.of("Favourite 11", "file:///jffs/settings/savedqueues.rsq#3", FavouriteType.INSTANT_PLAY));
+    }
+
+    @Test
+    void aFavouriteWithAnUnknownSchemeKeepsItsUriButIsNotPlayable() throws Exception {
+        Favourite favourite = all().favourites().stream().filter(f -> f.title().equals("Favourite 15")).findFirst()
+            .orElseThrow();
+
+        assertThat(favourite.uri()).isEqualTo("x-unknown-scheme:0000");
+        assertThat(favourite.playable()).isFalse();
+        assertThat(favourite.unplayableReason()).contains("no-playable-uri");
     }
 
     @ParameterizedTest

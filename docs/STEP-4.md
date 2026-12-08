@@ -1196,6 +1196,84 @@ The `openapi-diff` step already loops over `*/openapi.json` and passes when the 
 
 ## 4d: topology and play
 
+### Decided in the build (4d)
+
+- **`FavouriteRouting` is in `device`, not `upnp`.** The catalogue's `playable` (built in `room`) has to agree with
+  the route, and neither `room` nor `command` may see `upnp`. `Favourite.playable()` is now route-based: a bare or
+  unknown scheme is not playable. `Favourite` gained `metadataItemId` (the id of the item inside `r:resMD`), set by
+  `BrowseParser`, with a six-argument constructor kept for callers that have none.
+- **Compound plays live on the seam.** `DeviceCalls.playFavourite` and `playStream` do their browse, route and calls
+  inside `upnp` (`FavouritePlays`), so the executor holds C for the whole sequence and the `command` package never
+  sees a URI or a DIDL document. A favourite is found by `FavouriteIds.of(item id)`, so a rename does not matter.
+- **Verify polls** are offsets from the join: 250, 500 and 1000 ms, then 2000, 3000 and so on, each only if it is
+  within the verify cap (default 2 s, a constructor parameter through `SonosExecutor.Timing`) and before the
+  command deadline. A room that never settles takes six reads in all at the default cap.
+- **With `members` absent no regroup is verified**: the write phase publishes the topology it read first and plays
+  on that group's coordinator.
+- **A fixed-volume room is skipped** in a play's volume step (logged at INFO by key), as `group-volume` does.
+- **A play that names `members` skips the coordinator-offline check at enqueue**, because its write phase decides
+  who the coordinator is. The room itself, and every member, still must be online.
+- **`invalidMembers`** lists the valid-format keys that are not rooms, sorted; a key that is not even a valid key
+  appears as `<invalid>`, so a request body is never echoed.
+- **The alias and the room are resolved before the body** (404 before 400), and an unknown alias asks the favourites
+  cache for one coalesced read.
+- **A favourite with `playable: false` is still enqueued**; it fails when it runs with `no-playable-uri`, naming
+  `room` and `favourite`, and nothing is sent.
+- **A failed regroup call is not followed by a topology publish**: the speakers' own events cover it.
+- **`GONE`** (the favourite is no longer listed when the play browses) fails `unknown-resource` with `failedStep:
+  browse` and asks the favourites cache for a refresh.
+- **Refusal mapping** at the new steps: 800 at `set-uri` or `add-to-queue` is `unplayable`; 800 anywhere else is
+  `not-available`. A play's problems carry `room`, and `favourite` for a favourite
+  (a stream's carry the room only), on every failure path, including the write phase.
+- **`SonosExecutor`** takes the favourites refresh as a `Runnable` and a `Waiter`, with a `Timing` record for tests.
+  `SonosCommands` takes the same `Runnable`.
+- **A stream URL is printable ASCII** (0x21 to 0x7E) with a port from 1 to 65535 if it has one; anything else is a
+  400 at enqueue, so a caller must percent-encode an IRI. Bidi, zero-width, control and non-ASCII characters never
+  reach DIDL or SOAP.
+- **A room's track text never shows a stream address**: a title, artist or album that contains the URI this service
+  played (or its part after `://`), or that looks like a URL with a scheme, is dropped from state and events.
+- **Each device call of a compound play has its own deadline**, `min(now + 5 s, command deadline)`, worked out just
+  before the call (`Deadlines`): each browse page, `AddURIToQueue`, `SetAVTransportURI`, `Seek` and `Play`.
+- **The volume step of a play** supersedes a room's queued set-volume commands just before that room's own write, so
+  a room the sequence never reaches keeps them. It stops at the first failed write (nothing is rolled back); the
+  rooms already written have their settling cleared and their volume read again on every ending, success or failure.
+- **An absent `to` with a default coordinator that is not a room** is 400 `no-default-coordinator`; a named `to` that
+  is not a room is `unknown-target`.
+- **Stream titles** lose characters XML 1.0 cannot carry (lone surrogates, U+FFFE and U+FFFF) after `DeviceText`
+  cleans them, then are cut and stripped; a title that ends up blank is a 400.
+- **A play that writes first runs inside one `writeThenRead`**: the regroup and volume writes under T write, then
+  the play under T read and C with no writer let in between. If the write phase fails, the write part names the
+  room's own player (its C is always free under T write) and the read part returns without playing. The one
+  refusal retry of such a play, when the coordinator moved, runs after that call in a fresh `underTopologyRead`
+  bounded by the command deadline, so a writer may run between the first attempt and the retry; that is accepted,
+  because the retry re-resolves the coordinator anyway. A play that writes nothing retries inside its own T read.
+- **A play with a volume waits for older set-volumes first, then re-checks its group.** Before it takes T write, and
+  holding no lock, the play finds the older set-volume command a worker already took on each room it will write
+  (`CommandQueues.runningBefore`, a read-only look that removes nothing) and waits for them, as group volume does:
+  at most 10 s and never past the command deadline. Queued commands are still superseded per room just before that
+  room's own write, so a room the sequence never reaches keeps them. With `members` absent the wait covers the
+  group the cached topology showed; under T write the fresh read must show the same members, or the play is a 409
+  `group-changed` and writes nothing. Every member of the group is a target, whether or not it has a catalogue
+  key: one with no key is written under the global cap and named by its hashed id only.
+- **An older volume command never overwrites a newer one's write (`dropped_stale`).** The wait cannot cover a
+  command a worker dequeues after it (one queued behind the older running command, say, which is taken the moment
+  that finishes), and such a command would otherwise land after the play's volume and undo it. So platform-core
+  keeps, per resource and family, the acceptance sequence of the newest command that applied
+  (`CommandQueues.recordApplied`, `newerApplied`; `Outcome.DroppedStale` may now be returned by an executor). The play's
+  volume write, a group volume's member write and a set-volume or step write each record themselves on the room.
+  A set-volume or step that holds its locks and finds a newer command already recorded ends `dropped_stale` without
+  writing (409 `stale`); a group volume skips such a member (and is `dropped_stale` if every member was skipped), and
+  a play skips the volume step of such a room and plays on. A command accepted after the play is never swept or
+  dropped by it: it applies normally and has the last word. A command that is unknown to the queues (a test running
+  an executor directly) is never found stale.
+- **A play records what it played while it still holds C**, in `sequence()`, on every path (read-only, the read part
+  of `writeThenRead`, and the refusal retry). Two plays that share a coordinator therefore leave their markers in
+  the order of their device calls; recorded after C was released, the earlier play could be descheduled and overwrite
+  the later one's marker.
+- **A group with no usable coordinator is offline, not missing.** Every play path, and a join whose target room's group
+  has none, keeps the group and asks `DeviceOutcomes.unusable`: 503 `device-offline` with reason `no-coordinator`. Only
+  a room that is not in the topology at all is 404.
+
 ### Grouping (PLAN §5.4)
 
 - **Validation** (enqueue):

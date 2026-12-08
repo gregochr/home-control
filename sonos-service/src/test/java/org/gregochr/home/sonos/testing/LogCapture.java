@@ -41,6 +41,12 @@ public final class LogCapture implements AutoCloseable {
         return List.copyOf(appender.list).stream().map(LogCapture::describe).toList();
     }
 
+    /** As {@link #everything()}, for the events of the loggers under the prefix only. */
+    public List<String> everythingFrom(String loggerPrefix) {
+        return List.copyOf(appender.list).stream().filter(event -> event.getLoggerName().startsWith(loggerPrefix))
+            .map(LogCapture::describe).toList();
+    }
+
     /** The formatted messages only. */
     public List<String> messages() {
         return List.copyOf(appender.list).stream().map(ILoggingEvent::getFormattedMessage).toList();

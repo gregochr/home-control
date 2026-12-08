@@ -58,3 +58,21 @@ before the PR that raised them merges.
 ## Done
 
 (Items move here with the sweep PR that fixed or closed them.)
+
+
+### Step 4 (4d)
+
+- [ ] `PlayWrites` and `GroupRunner` each build the same "unknown member or target" outcome with their own wording;
+  one helper in `DeviceOutcomes` would keep them in step.
+- [ ] `SonosCommands.members` looks each member up twice (once to find the unknown ones, once for the offline
+  check); one pass would do.
+- [ ] A malformed or unknown favourite alias asks the favourites cache for a re-read: coalesced, but not
+  rate-limited.
+- [ ] The AirPlay test covers only favourites; group, stream, ungroup and the volume step are untested against an
+  AirPlay source.
+- [ ] The OpenAPI request bodies of the new endpoints are `JsonNode` with no field schemas (as the existing ones).
+- [ ] `ExecutorPlayTest.aWriteSlowerThanFiveSecondsStillTakesTheCoordinatorAndPlays` cannot fail on the thing it
+  names: C under T write ignores the deadline.
+- [ ] A lock-wait timeout of a play does not name the room or the favourite (it is raised before the runner can add
+  context).
+- [ ] `FakeSonos.regroup` rebuilds a topology by hand; `Topologies` could own that so other tests reuse it.

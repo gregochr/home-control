@@ -102,7 +102,18 @@ public final class DidlParser {
      * @throws XmlRejectedException if the document is rejected or is not DIDL-Lite
      */
     static Optional<String> classOf(String didl) throws XmlRejectedException {
-        return items(didl).stream().findFirst().map(DidlItem::upnpClass);
+        return firstItem(didl).map(DidlItem::upnpClass);
+    }
+
+    /**
+     * Reads the first item or container of a DIDL-Lite document.
+     *
+     * @param didl a DIDL-Lite document, such as a favourite's {@code r:resMD}
+     * @return the item, or empty if the document has none
+     * @throws XmlRejectedException if the document is rejected or is not DIDL-Lite
+     */
+    static Optional<DidlItem> firstItem(String didl) throws XmlRejectedException {
+        return items(didl).stream().findFirst();
     }
 
     /**

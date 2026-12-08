@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -35,6 +36,63 @@ class SettlingTest {
 
         assertThat(h.seen).extracting(QueueHarness.Seen::target).containsExactly("on", "off");
         assertThat(h.desired("lounge", "lighting")).isEqualTo("off");
+    }
+
+    private static FakeCommandSpec appliedRegroup() {
+        return FakeCommandSpec.named("regroup").family(TestSpecs.GROUPING).desired(before -> "grouped")
+            .settlesOnApply().build();
+    }
+
+    // Settling on apply
+
+    @Test
+    void aSpecThatSettlesOnApplyLeavesNoSettlingAfterSuccess() {
+        h.enqueue("lounge", appliedRegroup());
+
+        h.runNext("lounge");
+
+        assertThat(h.state("lounge").desired()).isNull();
+        assertThat(h.scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aSettlesOnApplySuccessStillClearsTheSettlingOfTheFamiliesItDependsOn() {
+        h.enqueue("lounge", TestSpecs.group());
+        h.runNext("lounge");
+        assertThat(h.desired("lounge", "grouping")).isEqualTo("grouped");
+
+        h.enqueue("lounge", FakeCommandSpec.named("regroup").family(TestSpecs.GROUPING).dependsOn(TestSpecs.GROUPING)
+            .desired(before -> "grouped").settlesOnApply().build());
+        h.runNext("lounge");
+
+        assertThat(h.state("lounge").desired()).isNull();
+        assertThat(h.scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aRegroupAndAClearFromAnotherRoomBetweenTheRunAndTheSuccessLeaveNothingSettling() {
+        h.behaviour = (command, context) -> {
+            h.report("lounge", Map.of("grouping", "grouped"));
+            h.queues.clearSettling(QueueHarness.room("kitchen"));
+            h.queues.clearSettling(QueueHarness.room("lounge"));
+            return new Outcome.Succeeded(false, "grouped");
+        };
+        h.enqueue("lounge", appliedRegroup());
+
+        h.runNext("lounge");
+
+        assertThat(h.state("lounge").desired()).isNull();
+        assertThat(h.scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aSpecThatDoesNotSettleOnApplyStillSettles() {
+        h.enqueue("lounge", TestSpecs.group());
+
+        h.runNext("lounge");
+
+        assertThat(h.desired("lounge", "grouping")).isEqualTo("grouped");
+        assertThat(h.scheduler.pendingTasks()).isEqualTo(1);
     }
 
     @Test
@@ -319,5 +377,10 @@ class SettlingTest {
         h.report("lounge", Map.of("other", "x"));
 
         assertThat(h.desired("lounge", "lighting")).isEqualTo("on");
+    }
+
+    @Test
+    void aSpecThatDoesNotSayOtherwiseSettlesAfterTheLocksAreReleased() {
+        assertThat(new ExplodingSpec(new AtomicBoolean()).settlesOnApply()).isFalse();
     }
 }

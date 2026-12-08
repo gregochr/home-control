@@ -485,6 +485,125 @@
         "tags" : [ "room-controller" ]
       }
     },
+    "/v1/rooms/{room}/favourites/{alias}" : {
+      "post" : {
+        "operationId" : "favourite",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "alias",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Play a favourite, optionally on a set of rooms at a volume set before audio starts",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/group" : {
+      "post" : {
+        "operationId" : "group",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Join another room's group (the default coordinator's when no room is named)",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
     "/v1/rooms/{room}/group-volume" : {
       "put" : {
         "operationId" : "groupVolume",
@@ -538,6 +657,53 @@
           }
         },
         "summary" : "Set every room of the room's group to one volume, each capped at its own maximum; rooms with a fixed output are skipped",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/group/toggle" : {
+      "post" : {
+        "operationId" : "groupToggle",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Join the default coordinator's group, or leave it if already in it, judged when the command runs",
         "tags" : [ "sonos-command-controller" ]
       }
     },
@@ -773,6 +939,109 @@
           }
         },
         "summary" : "Go back to the previous track",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/stream" : {
+      "post" : {
+        "operationId" : "stream",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Play a stream URL, optionally on a set of rooms at a volume set before audio starts",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/ungroup" : {
+      "post" : {
+        "operationId" : "ungroup",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Leave the room's group to be on its own",
         "tags" : [ "sonos-command-controller" ]
       }
     },

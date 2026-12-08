@@ -25,6 +25,7 @@ public final class FakeCommandSpec implements CommandSpec {
     private final Set<CommandFamily> dependsOn;
     private final boolean readsAtRunTime;
     private final Duration staleAfter;
+    private final boolean settlesOnApply;
     private final Predicate<CommandSpec> covers;
     private final Function<CommandSpec, Optional<Combination>> combine;
     private final UnaryOperator<Object> desired;
@@ -36,6 +37,7 @@ public final class FakeCommandSpec implements CommandSpec {
         this.dependsOn = Set.copyOf(builder.dependsOn);
         this.readsAtRunTime = builder.readsAtRunTime;
         this.staleAfter = builder.staleAfter;
+        this.settlesOnApply = builder.settlesOnApply;
         this.covers = builder.covers;
         this.combine = builder.combine;
         this.desired = builder.desired;
@@ -87,6 +89,11 @@ public final class FakeCommandSpec implements CommandSpec {
     }
 
     @Override
+    public boolean settlesOnApply() {
+        return settlesOnApply;
+    }
+
+    @Override
     public boolean covers(CommandSpec earlier) {
         return covers.test(earlier);
     }
@@ -113,6 +120,7 @@ public final class FakeCommandSpec implements CommandSpec {
         private final Set<CommandFamily> dependsOn = new LinkedHashSet<>();
         private boolean readsAtRunTime;
         private Duration staleAfter;
+        private boolean settlesOnApply;
         private Predicate<CommandSpec> covers = earlier -> false;
         private Function<CommandSpec, Optional<Combination>> combine = earlier -> Optional.empty();
         private UnaryOperator<Object> desired = before -> before;
@@ -162,6 +170,16 @@ public final class FakeCommandSpec implements CommandSpec {
          */
         public Builder staleAfter(Duration limit) {
             this.staleAfter = limit;
+            return this;
+        }
+
+        /**
+         * Marks the command as having applied its result itself, so nothing settles after it.
+         *
+         * @return this
+         */
+        public Builder settlesOnApply() {
+            this.settlesOnApply = true;
             return this;
         }
 

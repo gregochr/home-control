@@ -110,21 +110,44 @@ final class GroupVolumeRunner {
     private Outcome.Executed setAll(Run run, GroupVolumeSpec spec, List<GroupTarget> targets) {
         Outcome.Executed first = null;
         int attempted = 0;
+        int stale = 0;
         for (GroupTarget target : targets) {
             if (states.fixedVolume(target.player())) {
                 LOG.info("Group volume skipped a fixed-volume room room={}", target.label());
-                continue;
-            }
-            attempted++;
-            CallResult<Void> result = transport.setVolume(target.player(), Math.min(spec.requested(), target.cap()),
-                run.callDeadline());
-            if (first == null && result instanceof CallResult.Failure<Void> failure) {
-                first = DeviceOutcomes.failed(failure, "volume/" + target.label());
+            } else if (newerApplied(run, target)) {
+                LOG.info("Group volume skipped a room a newer command already wrote room={}", target.label());
+                stale++;
+            } else {
+                attempted++;
+                CallResult<Void> result = write(run, spec, target);
+                if (first == null && result instanceof CallResult.Failure<Void> failure) {
+                    first = DeviceOutcomes.failed(failure, "volume/" + target.label());
+                }
             }
         }
         if (first != null) {
             return first;
         }
-        return attempted == 0 ? DeviceOutcomes.fixedVolume() : new Outcome.Succeeded(false, null);
+        if (attempted == 0) {
+            return stale > 0 ? new Outcome.DroppedStale() : DeviceOutcomes.fixedVolume();
+        }
+        return new Outcome.Succeeded(false, null);
+    }
+
+    /** A newer command (a play's volume, say) has already written this member, so this older one must not. */
+    private boolean newerApplied(Run run, GroupTarget target) {
+        return target.resource().map(resource -> queues.get().newerApplied(resource, SonosKinds.VOLUME,
+            run.command().id())).orElse(false);
+    }
+
+    /** Writes one member and notes the write against the command, so older volume commands behind it drop. */
+    private CallResult<Void> write(Run run, GroupVolumeSpec spec, GroupTarget target) {
+        CallResult<Void> result = transport.setVolume(target.player(), Math.min(spec.requested(), target.cap()),
+            run.callDeadline());
+        if (!(result instanceof CallResult.Failure<Void>)) {
+            target.resource().ifPresent(resource -> queues.get().recordApplied(resource, SonosKinds.VOLUME,
+                run.command().id()));
+        }
+        return result;
     }
 }

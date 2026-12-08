@@ -72,6 +72,47 @@ public final class SonosProblems {
     }
 
     /**
+     * A body that does not meet the rules, with a machine-readable reason.
+     *
+     * @param detail what is wrong
+     * @param reason the reason, such as {@code unknown-target}
+     * @return the rejection, 400 {@code invalid-request}
+     */
+    public static CommandRejectedException invalid(String detail, String reason) {
+        return new CommandRejectedException(new Problem(ProblemType.INVALID_REQUEST, "Invalid request", detail,
+            Map.of(REASON, reason)));
+    }
+
+    /**
+     * Members that name no room.
+     *
+     * @param invalidMembers the keys that match no room, sorted and comma-separated
+     * @return the rejection, 400 {@code invalid-request} with {@code invalidMembers}
+     */
+    public static CommandRejectedException invalidMembers(String invalidMembers) {
+        return new CommandRejectedException(new Problem(ProblemType.INVALID_REQUEST, "Invalid request",
+            "Some members are not rooms of this household", Map.of("invalidMembers", invalidMembers)));
+    }
+
+    /**
+     * A room asked to join its own group, which the request alone shows.
+     *
+     * @return the rejection, 409 {@code conflict} with {@code reason: self-join}
+     */
+    public static CommandRejectedException selfJoin() {
+        return new CommandRejectedException(conflict("A room cannot join itself", "self-join"));
+    }
+
+    /**
+     * A favourite that is not in the cached list.
+     *
+     * @return the rejection, 404 {@code unknown-resource}
+     */
+    public static CommandRejectedException unknownFavourite() {
+        return new CommandRejectedException(unknown("No such favourite"));
+    }
+
+    /**
      * A resource that is not (or no longer) there.
      *
      * @param detail what is missing

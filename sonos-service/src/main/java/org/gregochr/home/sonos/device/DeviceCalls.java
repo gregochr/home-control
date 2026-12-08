@@ -102,4 +102,44 @@ public interface DeviceCalls {
      * @return the model name, such as the speaker's product name
      */
     CallResult<String> model(PlayerId player, Instant deadline);
+
+    /**
+     * Joins a player to another's group: {@code SetAVTransportURI x-rincon:<coordinator>} sent to the joiner.
+     *
+     * @param player the player that joins
+     * @param coordinator the coordinator of the group it joins
+     * @param deadline when the call must be over
+     * @return nothing, or why it failed (at {@link Step#JOIN})
+     */
+    CallResult<Void> join(PlayerId player, PlayerId coordinator, Instant deadline);
+
+    /**
+     * Takes a player out of its group: {@code BecomeCoordinatorOfStandaloneGroup} sent to the leaver.
+     *
+     * @param player the player that leaves
+     * @param deadline when the call must be over
+     * @return nothing, or why it failed (at {@link Step#LEAVE})
+     */
+    CallResult<Void> leave(PlayerId player, Instant deadline);
+
+    /**
+     * Plays a favourite on a coordinator: browses {@code FV:2} again, finds the favourite by its hashed id, and
+     * plays it by its route ({@link FavouriteRouting}). Nothing is cached, and an empty URI is never sent.
+     *
+     * @param coordinator the group's coordinator
+     * @param favouriteId the favourite's hashed id ({@link FavouriteIds})
+     * @param deadlines gives each device call of the sequence its own deadline, just before the call
+     * @return what came of it, or why a call failed
+     */
+    CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Deadlines deadlines);
+
+    /**
+     * Plays a stream on a coordinator: {@code SetAVTransportURI} with DIDL metadata, then {@code Play}.
+     *
+     * @param coordinator the group's coordinator
+     * @param stream the stream
+     * @param deadlines gives each device call of the sequence its own deadline, just before the call
+     * @return nothing, or why a call failed
+     */
+    CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines);
 }

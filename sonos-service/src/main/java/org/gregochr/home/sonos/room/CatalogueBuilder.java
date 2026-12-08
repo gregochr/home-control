@@ -10,10 +10,10 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.gregochr.home.platform.core.ResourceKey;
-import org.gregochr.home.platform.core.naming.DeviceIds;
 import org.gregochr.home.platform.core.naming.KeyDerivation;
 import org.gregochr.home.platform.core.text.DeviceText;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.HouseholdChoice;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Player;
@@ -26,7 +26,6 @@ public final class CatalogueBuilder {
 
     static final int NAME_LENGTH = 64;
     static final String NO_ROOM = "no-room";
-    private static final String FAVOURITE_ID_PREFIX = "sonos:fv:";
 
     /**
      * What the catalogue is built from.
@@ -126,7 +125,7 @@ public final class CatalogueBuilder {
     }
 
     private static String favouriteId(Favourite favourite) {
-        return DeviceIds.of(FAVOURITE_ID_PREFIX, favourite.id());
+        return FavouriteIds.of(favourite.id());
     }
 
     private static List<Catalogue.Unresolved> configuration(List<Catalogue.RoomEntry> rooms, SonosSettings settings,

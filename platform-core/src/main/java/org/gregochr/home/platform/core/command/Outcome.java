@@ -51,7 +51,7 @@ public sealed interface Outcome {
     }
 
     /** What an executor may return. */
-    sealed interface Executed extends Outcome permits Succeeded, Failed {
+    sealed interface Executed extends Outcome permits Succeeded, Failed, DroppedStale {
     }
 
     /**
@@ -91,8 +91,11 @@ public sealed interface Outcome {
         }
     }
 
-    /** The command waited too long, or the service shut down first. */
-    record DroppedStale() implements Outcome {
+    /**
+     * The command did not run: it waited too long, the service shut down first, or (when an executor returns it) a
+     * newer command of its family had already applied, so running it now would undo that one.
+     */
+    record DroppedStale() implements Executed {
 
         @Override
         public CommandEventData event(CommandId id, String command) {

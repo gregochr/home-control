@@ -9,8 +9,10 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.DeviceStatus;
 import org.gregochr.home.sonos.device.DeviceStatusProvider;
+import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
@@ -18,6 +20,7 @@ import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.upnp.SonosCalls;
@@ -110,6 +113,26 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
     @Override
     public CallResult<String> model(PlayerId player, Instant deadline) {
         return tracked(player, calls.model(player, deadline));
+    }
+
+    @Override
+    public CallResult<Void> join(PlayerId player, PlayerId coordinator, Instant deadline) {
+        return tracked(player, calls.join(player, coordinator, deadline));
+    }
+
+    @Override
+    public CallResult<Void> leave(PlayerId player, Instant deadline) {
+        return tracked(player, calls.leave(player, deadline));
+    }
+
+    @Override
+    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, Deadlines deadlines) {
+        return tracked(coordinator, calls.playFavourite(coordinator, favouriteId, deadlines));
+    }
+
+    @Override
+    public CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines) {
+        return tracked(coordinator, calls.playStream(coordinator, stream, deadlines));
     }
 
     @Override

@@ -25,6 +25,15 @@ final class SonosApiSummaries {
             Map.entry("PUT " + ROOM + "/volume", "Set the room's volume (0 to 100), clamped to its cap"),
             Map.entry("PUT " + ROOM + "/group-volume", "Set every room of the room's group to one volume, each "
                 + "capped at its own maximum; rooms with a fixed output are skipped"),
+            Map.entry("POST " + ROOM + "/group", "Join another room's group (the default coordinator's when no "
+                + "room is named)"),
+            Map.entry("POST " + ROOM + "/ungroup", "Leave the room's group to be on its own"),
+            Map.entry("POST " + ROOM + "/group/toggle", "Join the default coordinator's group, or leave it if "
+                + "already in it, judged when the command runs"),
+            Map.entry("POST " + ROOM + "/favourites/{alias}", "Play a favourite, optionally on a set of rooms at "
+                + "a volume set before audio starts"),
+            Map.entry("POST " + ROOM + "/stream", "Play a stream URL, optionally on a set of rooms at a volume "
+                + "set before audio starts"),
             Map.entry("GET " + ROOM, "One room's reported and desired state"),
             Map.entry("GET /v1/catalogue", "The rooms, favourites and households, with their keys, ids and "
                 + "names")));

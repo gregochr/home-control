@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.upnp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
@@ -69,16 +70,19 @@ public final class BrowseParser {
     private static Favourite favourite(DidlItem item) throws XmlRejectedException {
         FavouriteType type = SHORTCUT.equals(item.type()) ? FavouriteType.SHORTCUT : FavouriteType.INSTANT_PLAY;
         String metadataClass = null;
+        String metadataItemId = null;
         if (item.resMd() != null) {
             try {
-                metadataClass = DidlParser.classOf(item.resMd()).orElse(null);
+                Optional<DidlItem> inner = DidlParser.firstItem(item.resMd());
+                metadataClass = inner.map(DidlItem::upnpClass).orElse(null);
+                metadataItemId = inner.map(DidlItem::id).filter(id -> !id.isBlank()).orElse(null);
             } catch (XmlRejectedException e) {
                 // A resMD that cannot be read costs only this favourite; an attack still rejects the page.
                 DidlParser.rethrowIfAttack(e);
             }
         }
         String title = item.title() == null ? "" : item.title();
-        return new Favourite(item.id(), title, type, item.res(), item.resMd(), metadataClass);
+        return new Favourite(item.id(), title, type, item.res(), item.resMd(), metadataClass, metadataItemId);
     }
 
     private static int count(String text) throws XmlRejectedException {
