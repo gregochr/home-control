@@ -215,6 +215,21 @@ class LaneTest {
     }
 
     @Test
+    void adoptingQueuesOnlyTheEventsOfTheAdoptedSidAndForgetsTheOthersForGood() {
+        Queued executor = new Queued();
+        Lane lane = new Lane(16, executor, sink, false);
+        lane.resolve(SID);
+        lane.hold(event(OTHER, 0));
+        lane.hold(event("uuid:FAKE-SID-3", 0));
+        lane.hold(event(OTHER, 1));
+        assertThat(lane.adopt(OTHER)).isTrue();
+        assertThat(lane.size()).isEqualTo(2);
+        // The event held for the third SID went with the others: a later renewal finds nothing held.
+        assertThat(lane.adopt("uuid:FAKE-SID-3")).isFalse();
+        assertThat(lane.size()).isZero();
+    }
+
+    @Test
     void resumingWithNothingQueuedStartsNothing() {
         Queued executor = new Queued();
         Lane lane = new Lane(16, executor, sink, false);

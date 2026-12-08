@@ -168,7 +168,7 @@ final class Recovery {
         if (stopped || topology == null) {
             return;
         }
-        sweepKeys(topology, true).forEach(this::requestUnlessStopped);
+        sweepKeys(topology, true).forEach(request);
     }
 
     private List<LinkKey> sweepKeys(Topology topology, boolean withFavourites) {
