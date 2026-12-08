@@ -25,9 +25,12 @@ import org.junit.jupiter.api.Test;
  * of every accepted command proves that none is lost: each one ends with exactly one final outcome, and exactly the
  * commands that succeeded for real were executed, once.
  *
- * <p>The stepped clock stays far inside the outcome store's TTL (300 s of 600 s), and the ledger reads each outcome
- * before 400 newer ones are accepted, so nothing is aged out or evicted before it is read. An earlier version
- * stepped the clock 3,000 s, past the TTL, so the last command's outcome could expire before the assertion read it.
+ * <p>The clock is stepped once per accepted command, so a command's settle timeout (30 steps) always passes within 30
+ * newer acceptances however slowly the machine runs: a fixed number of steps could end early on a loaded machine and
+ * leave commands unsettled while the store, which keeps the newest 1,000 outcomes, evicted them. The ledger also
+ * reads each outcome before 400 newer ones are accepted and keeps what it read, and the stepped clock stays inside
+ * the outcome store's TTL. An earlier version stepped the clock 3,000 s, past the TTL, so the last command's outcome
+ * could expire before the assertion read it.
  */
 class LockOrderStressTest {
 
@@ -35,11 +38,12 @@ class LockOrderStressTest {
     private static final int ROUNDS = 3000;
     private static final Duration STEP = Duration.ofMillis(100);
     private static final int IN_FLIGHT = 400;
-    private static final Duration STALL = Duration.ofMillis(20);
+    private static final Duration STALL = Duration.ofMillis(100);
 
     private final QueueHarness h = new QueueHarness("lounge", "kitchen", "home");
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     private final Ledger ledger = new Ledger(h);
+    private final Instant origin = h.clock.instant();
     private final AtomicInteger sweeps = new AtomicInteger();
 
     /** The all-off stand-in: it says when it is running, then stays running until the test releases it. */
@@ -115,6 +119,25 @@ class LockOrderStressTest {
             }
         }
 
+        /**
+         * Whether a command has a final outcome on the ledger. The ledger keeps what it has read, so this holds
+         * after the outcome store has aged the outcome out or evicted it, which a direct status read would not.
+         */
+        boolean settled(CommandId id) {
+            if (!finals.containsKey(id) && !lost.contains(id)) {
+                var status = harness.queues.status(id);
+                if (status.isEmpty()) {
+                    lost.add(id);
+                    pending.remove(id);
+                } else if (status.get().phase() == CommandStatus.Phase.FINAL) {
+                    finals.putIfAbsent(id, status.get().outcome());
+                    activity.incrementAndGet();
+                    pending.remove(id);
+                }
+            }
+            return finals.containsKey(id) || lost.contains(id);
+        }
+
         int executedCount(CommandId id) {
             AtomicInteger count = executions.get(id);
             return count == null ? 0 : count.get();
@@ -138,29 +161,10 @@ class LockOrderStressTest {
         Instant start = h.clock.instant();
         h.queues.start();
 
-        CompletableFuture<Void> enqueuer = CompletableFuture.runAsync(() -> {
-            for (int i = 0; i < ROUNDS; i++) {
-                ledger.throttle();
-                try {
-                    ledger.track(h.enqueue("lounge", i % 3 == 0 ? TestSpecs.off() : i % 3 == 1 ? TestSpecs.on()
-                        : TestSpecs.toggle()));
-                } catch (CommandRejectedException full) {
-                    assertThat(full.problem().status()).isEqualTo(429);
-                }
-            }
-        }, threads);
-        CompletableFuture<Void> reporter = CompletableFuture.runAsync(() -> {
-            for (int i = 0; i < ROUNDS; i++) {
-                h.report("lounge", Map.of("lighting", i % 2 == 0 ? "on" : "off"));
-            }
-        }, threads);
-        CompletableFuture<Void> timeouts = CompletableFuture.runAsync(() -> {
-            for (int i = 0; i < ROUNDS; i++) {
-                h.scheduler.advance(STEP);
-                h.queues.clearSettling(QueueHarness.room("lounge"));
-            }
-        }, threads);
+        CompletableFuture<Void> enqueuer = CompletableFuture.runAsync(this::enqueueRounds, threads);
+        CompletableFuture<Void> reporter = CompletableFuture.runAsync(this::reportRounds, threads);
         CompletableFuture<Void> sweeper = CompletableFuture.runAsync(this::sweepAcrossQueues, threads);
+        CompletableFuture<Void> timeouts = CompletableFuture.runAsync(() -> stepTheClock(enqueuer, sweeper), threads);
 
         CompletableFuture.allOf(enqueuer, reporter, timeouts, sweeper).orTimeout(LIMIT.toSeconds(),
             TimeUnit.SECONDS).join();
@@ -170,6 +174,45 @@ class LockOrderStressTest {
             ledger.nudge();
             return ledger.pending.isEmpty();
         });
+        assertQuiet(start);
+        threads.shutdown();
+        h.queues.shutdown(Duration.ofSeconds(2));
+    }
+
+    private void enqueueRounds() {
+        for (int i = 0; i < ROUNDS; i++) {
+            ledger.throttle();
+            try {
+                ledger.track(h.enqueue("lounge", i % 3 == 0 ? TestSpecs.off() : i % 3 == 1 ? TestSpecs.on()
+                    : TestSpecs.toggle()));
+            } catch (CommandRejectedException full) {
+                assertThat(full.problem().status()).isEqualTo(429);
+            }
+        }
+    }
+
+    private void reportRounds() {
+        for (int i = 0; i < ROUNDS; i++) {
+            h.report("lounge", Map.of("lighting", i % 2 == 0 ? "on" : "off"));
+        }
+    }
+
+    /** Steps the clock once per newly accepted command until both producers are done. */
+    private void stepTheClock(CompletableFuture<Void> enqueuer, CompletableFuture<Void> sweeper) {
+        int stepped = 0;
+        while (!(enqueuer.isDone() && sweeper.isDone())) {
+            int accepted = ledger.accepted.get();
+            if (accepted == stepped) {
+                Thread.yield();
+            } else {
+                stepped = accepted;
+                h.scheduler.advance(STEP);
+                h.queues.clearSettling(QueueHarness.room("lounge"));
+            }
+        }
+    }
+
+    private void assertQuiet(Instant start) {
         assertThat(h.state("lounge").pendingCommandId()).isNull();
         assertThat(h.state("kitchen").pendingCommandId()).isNull();
         assertThat(h.state("home").pendingCommandId()).isNull();
@@ -178,12 +221,11 @@ class LockOrderStressTest {
         assertThat(sweeps.get()).isEqualTo(ROUNDS / 3);
         assertEveryCommandHasOneFinalOutcome();
         assertThat(h.scheduler.failures()).isEmpty();
-        threads.shutdown();
-        h.queues.shutdown(Duration.ofSeconds(2));
     }
 
     private void assertEveryCommandHasOneFinalOutcome() {
-        assertThat(ledger.lost).as("commands that were accepted and then went unknown").isEmpty();
+        assertThat(ledger.lost).as("commands that were accepted and then went unknown, clock +%s",
+            Duration.between(origin, h.clock.instant())).isEmpty();
         assertThat(ledger.finals).as("one final outcome for each of the accepted commands")
             .hasSize(ledger.accepted.get());
         ledger.finals.forEach((id, outcome) -> {
@@ -199,14 +241,16 @@ class LockOrderStressTest {
     /**
      * Sweeps two rooms on behalf of a command on a third queue, one round at a time: the stand-in is enqueued, the
      * sweeper waits until it is running (as the real all-off sweeps from inside its executor, so it is live), sweeps
-     * both rooms, releases it and waits for it to finish. At most one is in flight, so {@code home}'s queue never
-     * fills and every round sweeps. The rooms are enqueued to, reported to and run meanwhile: one queue lock at a
-     * time, so no lock order to get wrong.
+     * both rooms, releases it and waits for it to finish. Every round also reads what the ledger has not yet read,
+     * so that no outcome waits for 1,000 newer ones, which would evict it. At most one is in flight, so
+     * {@code home}'s queue never fills and every round sweeps. The rooms are enqueued to, reported to and run
+     * meanwhile: one queue lock at a time, so no lock order to get wrong.
      */
     private void sweepAcrossQueues() {
         CommandFamily lighting = CommandFamily.of(TestSpecs.LIGHTING);
         for (int i = 0; i < ROUNDS / 3; i++) {
             AllOff allOff = new AllOff(new CountDownLatch(1), new CountDownLatch(1));
+            ledger.observe();
             ledger.throttle();
             CommandId into = ledger.track(h.enqueue("home", allOff(allOff)));
             try {
@@ -220,13 +264,9 @@ class LockOrderStressTest {
             await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(1)).atMost(LIMIT)
                 .until(() -> {
                     ledger.nudge();
-                    return finished(into);
+                    return ledger.settled(into);
                 });
         }
-    }
-
-    private boolean finished(CommandId id) {
-        return h.queues.status(id).map(status -> status.phase() == CommandStatus.Phase.FINAL).orElse(false);
     }
 
     private static boolean awaitStarted(AllOff allOff) {
