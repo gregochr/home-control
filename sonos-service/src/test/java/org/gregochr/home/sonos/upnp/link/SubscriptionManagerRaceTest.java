@@ -207,6 +207,8 @@ class SubscriptionManagerRaceTest {
         gate.countDown();
         closing.orTimeout(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS).join();
         Eventually.await("both SIDs to be unsubscribed", () -> h.unsubscribedSids().containsAll(List.of(SID_1, SID_2)));
+        assertThat(h.unsubscribedSids()).contains(SID_1, SID_2);
+        assertThat(h.manager.activeCount()).isZero();
     }
 
     @Test

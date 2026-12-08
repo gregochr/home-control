@@ -300,6 +300,10 @@ class EventStreamLoopTest {
         m.loopWaiter.awaitUntilRecorded(start.plus(SECOND).plus(SECOND.multipliedBy(2)));
         m.rig.clock.advance(SECOND.multipliedBy(2));
         third.awaitConnected();
+
+        assertThat(m.rig.fake.requestsTo(FakeStream.PATH)).as("three connections").hasSize(3);
+        assertThat(m.loopWaiter.untils()).as("the second wait was 2 s, not the first backoff again")
+            .doesNotContain(start.plus(SECOND).plus(SECOND));
     }
 
     @Test
@@ -322,6 +326,10 @@ class EventStreamLoopTest {
         m.loopWaiter.awaitUntilRecorded(secondDropped.plus(SECOND));
         m.rig.clock.advance(SECOND);
         third.awaitConnected();
+
+        assertThat(m.rig.fake.requestsTo(FakeStream.PATH)).as("three connections").hasSize(3);
+        assertThat(m.loopWaiter.untils()).as("the wait went back to the first backoff, not the doubled one")
+            .doesNotContain(secondDropped.plus(SECOND.multipliedBy(2)));
     }
 
     @Test
@@ -344,6 +352,10 @@ class EventStreamLoopTest {
         m.loopWaiter.awaitUntilRecorded(secondDropped.plus(SECOND.multipliedBy(2)));
         m.rig.clock.advance(SECOND.multipliedBy(2));
         third.awaitConnected();
+
+        assertThat(m.rig.fake.requestsTo(FakeStream.PATH)).as("three connections").hasSize(3);
+        assertThat(m.loopWaiter.untils()).as("the backoff was not reset")
+            .doesNotContain(secondDropped.plus(SECOND));
     }
 
     @Test

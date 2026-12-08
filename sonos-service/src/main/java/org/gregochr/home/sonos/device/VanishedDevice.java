@@ -11,7 +11,7 @@ import java.util.Objects;
 public record VanishedDevice(PlayerId id, String reason) {
 
     /** The reason a sleeping portable speaker gives. */
-    public static final String SLEEPING = "sleeping";
+    public static final String SLEEPING_REASON = "sleeping";
 
     /**
      * Checks the parts.
@@ -26,9 +26,9 @@ public record VanishedDevice(PlayerId id, String reason) {
     /**
      * Tells whether this is a portable speaker that is asleep, which stays registered and offline.
      *
-     * @return true for the reason {@link #SLEEPING}
+     * @return true for the reason {@link #SLEEPING_REASON}
      */
     public boolean sleeping() {
-        return SLEEPING.equals(reason);
+        return SLEEPING_REASON.equals(reason);
     }
 }
