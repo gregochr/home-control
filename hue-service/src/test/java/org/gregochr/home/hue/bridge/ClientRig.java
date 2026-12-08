@@ -10,6 +10,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
+import org.gregochr.home.platform.core.testing.FixedRandom;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ParkingWaiter;
 import org.gregochr.home.platform.core.testing.TestPatience;

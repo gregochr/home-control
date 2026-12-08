@@ -1,0 +1,3 @@
+### Changed — SSE parsing and backoff move into platform-core (step 5.0)
+
+hue-service's server-sent events parser and jittered backoff move into `platform-core` as `sse.SseParser` and `time.Backoff` (was `RateLimitBackoff`), and the body-subscriber half of its event stream reader becomes `sse.SseBodySubscriber`, so the deck-adapter can reuse them instead of copying them. The parser gains `Sink.comment`, a default no-op called for every comment line, so a client can count a heartbeat as activity, and its Javadoc now says that the `id` passed with an event is the last `id:` seen on the stream. hue-service behaves exactly as before.

@@ -1,13 +1,13 @@
-package org.gregochr.home.hue.bridge;
+package org.gregochr.home.platform.core.time;
 
 import java.time.Duration;
 import java.util.random.RandomGenerator;
 
 /**
- * How long to wait after the bridge answers 429: the first delay, then double each time up to the longest, each
- * jittered by plus or minus 20% with the injected random source.
+ * How long to wait before a retry: the first delay, then double each time up to the longest, each jittered by
+ * plus or minus 20% with the injected random source.
  */
-final class RateLimitBackoff {
+public final class Backoff {
 
     private static final double JITTER = 0.2;
 
@@ -15,7 +15,14 @@ final class RateLimitBackoff {
     private final Duration max;
     private final RandomGenerator random;
 
-    RateLimitBackoff(Duration initial, Duration max, RandomGenerator random) {
+    /**
+     * Creates a backoff.
+     *
+     * @param initial the first delay
+     * @param max the longest delay before jitter
+     * @param random the jitter's source
+     */
+    public Backoff(Duration initial, Duration max, RandomGenerator random) {
         this.initial = initial;
         this.max = max;
         this.random = random;
@@ -27,7 +34,7 @@ final class RateLimitBackoff {
      * @param attempt zero for the first retry
      * @return the jittered delay
      */
-    Duration delay(int attempt) {
+    public Duration delay(int attempt) {
         long ceiling = max.toNanos();
         long base = Math.min(initial.toNanos(), ceiling);
         for (int doubling = 0; doubling < attempt && base < ceiling; doubling++) {

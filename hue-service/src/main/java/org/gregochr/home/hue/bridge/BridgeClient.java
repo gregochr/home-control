@@ -11,6 +11,7 @@ import java.util.random.RandomGenerator;
 import org.gregochr.home.hue.bridge.BridgeResult.RateLimited;
 import org.gregochr.home.hue.bridge.BridgeResult.Stage;
 import org.gregochr.home.hue.bridge.BridgeResult.TimedOut;
+import org.gregochr.home.platform.core.time.Backoff;
 import org.gregochr.home.platform.core.time.Waiter;
 import tools.jackson.databind.JsonNode;
 
@@ -33,7 +34,7 @@ public final class BridgeClient implements AutoCloseable {
     private final Waiter waiter;
     private final Clock clock;
     private final BridgeTimings timings;
-    private final RateLimitBackoff backoff;
+    private final Backoff backoff;
     private final ReentrantLock pauseLock = new ReentrantLock();
     private final Condition neverSignalled = pauseLock.newCondition();
 
@@ -75,7 +76,7 @@ public final class BridgeClient implements AutoCloseable {
         this.waiter = Objects.requireNonNull(waiter, "waiter");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.timings = Objects.requireNonNull(timings, "timings");
-        this.backoff = new RateLimitBackoff(timings.backoffInitial(), timings.backoffMax(), random);
+        this.backoff = new Backoff(timings.backoffInitial(), timings.backoffMax(), random);
     }
 
     /**

@@ -1,13 +1,18 @@
-package org.gregochr.home.hue.bridge;
+package org.gregochr.home.platform.core.testing;
 
 import java.util.random.RandomGenerator;
 
 /** A random source that always answers the same double, so jitter is exact. */
-final class FixedRandom implements RandomGenerator {
+public final class FixedRandom implements RandomGenerator {
 
     private final double value;
 
-    FixedRandom(double value) {
+    /**
+     * Creates the source.
+     *
+     * @param value what every {@code nextDouble} answers
+     */
+    public FixedRandom(double value) {
         this.value = value;
     }
 

@@ -1,4 +1,4 @@
-package org.gregochr.home.hue.bridge;
+package org.gregochr.home.platform.core.sse;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
@@ -6,17 +6,22 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * A server-sent events parser, fed raw bytes as they arrive. It splits lines on {@code \n}, {@code \r\n} or a
- * lone {@code \r} (a line end may be split between two chunks), ignores comments and every field but {@code data}
- * and {@code id}, joins multi-line {@code data}, and dispatches an event at each blank line. Lines are split on
+ * lone {@code \r} (a line end may be split between two chunks), reports comment lines to the sink, ignores every
+ * field but {@code data} and {@code id}, joins multi-line {@code data}, and dispatches an event at each blank
+ * line. Lines are split on
  * bytes and decoded one at a time, which is safe because a line-end byte never occurs inside a UTF-8 sequence.
+ *
+ * <p>The {@code id} passed with each event is the <b>last {@code id:} seen on the stream</b>, reused by later
+ * events that have none (the SSE spec's "last event ID buffer"); that is what a client sends back as
+ * {@code Last-Event-ID}. It is null only until the first {@code id:} line.
  *
  * <p>An event larger than the cap is dropped and reported by size, never by content. Not thread-safe: one
  * connection's bytes arrive in order on one thread.
  */
-final class SseParser {
+public final class SseParser {
 
     /** Where dispatched events go. */
-    interface Sink {
+    public interface Sink {
 
         /**
          * One event.
@@ -32,6 +37,16 @@ final class SseParser {
          * @param bytes how many bytes it took
          */
         void tooLarge(long bytes);
+
+        /**
+         * A comment line (one starting with {@code :}) arrived, so a client can count a heartbeat as activity.
+         * Called as the line ends, also between events. The default does nothing. A comment inside an event that
+         * is being dropped for its size is not reported.
+         *
+         * @param text the comment, without its leading colon
+         */
+        default void comment(String text) {
+        }
     }
 
     private final long maxEventBytes;
@@ -45,12 +60,23 @@ final class SseParser {
     private int lineBytes;
     private long eventBytes;
 
-    SseParser(long maxEventBytes, Sink sink) {
+    /**
+     * Creates a parser.
+     *
+     * @param maxEventBytes the most bytes one event may take, lines and their ends together
+     * @param sink where events, comments and oversize reports go
+     */
+    public SseParser(long maxEventBytes, Sink sink) {
         this.maxEventBytes = maxEventBytes;
         this.sink = sink;
     }
 
-    void feed(ByteBuffer chunk) {
+    /**
+     * Reads the next bytes of the stream.
+     *
+     * @param chunk the bytes, consumed whole
+     */
+    public void feed(ByteBuffer chunk) {
         while (chunk.hasRemaining()) {
             accept(chunk.get());
         }
@@ -95,6 +121,7 @@ final class SseParser {
 
     private void field(String text) {
         if (text.charAt(0) == ':') {
+            sink.comment(text.substring(1));
             return;
         }
         int colon = text.indexOf(':');
