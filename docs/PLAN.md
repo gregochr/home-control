@@ -1066,7 +1066,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   both current. Workflow `pip install`s use `--only-binary :all:` with pinned versions (SonarCloud rule S8541).
 - **Dockerfile:** poms first, then dependency resolution for layer caching. `dependency:go-offline` fails on the
   reactor's own SNAPSHOT modules, so the cache layer runs `-pl $MODULE -am dependency:resolve
-  dependency:resolve-plugins` with `-DexcludeGroupIds=org.gregochr.home`. Then `-Dmaven.test.skip=true`, a fixed
+  dependency:resolve-plugins` with `-DexcludeGroupIds=org.gregochr.home`. Then `-DskipTests` (see above), a fixed
   `finalName`, Spring Boot's layered `jarmode=tools extract`, `-XX:+ExitOnOutOfMemoryError`, `USER 10001`, and a
   `HEALTHCHECK` on `/actuator/health/liveness` with `--start-period=60s --interval=10s --retries=3` (a small Java
   probe if the JRE image has no `curl`).
@@ -1180,7 +1180,8 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
    deploy with `scripts/deploy.sh`. `docs/SETUP.md` also covers binding Companion to `127.0.0.1` (3.5), as an owner
    follow-up.
    - **Step 3 must** (from the API review): scene keys `<groupkey>_<scenekey>` (6.4); the overlap map and
-     settling clear (6.2); `bridge/home` with `tlsFailed`, both Signify roots, and `catalogue-changed` (6.5, 3.4);
+     settling clear (6.2); `bridge/home` with `tlsFailed`, the legacy Signify `root-bridge` (the only root
+     shipped; 6.5), and `catalogue-changed` (6.5, 3.4);
      all-off at `POST /v1/bridge/home/all-off` calling `supersedeQueued` per group (3.3); decimal brightness (6.1);
      one overall deadline per bridge call (3.3); snapshot and restore with the spacing limiter (6.6, 6.2).
    - **Hardware checks (step 3, Hue):** the bridge's maximum `dynamics.duration`; decimal brightness accepted and how
@@ -1377,7 +1378,6 @@ and cover everything:
      1% (owner: a bug, they should turn off); one speaker plays into its existing group (fixed by `members`, 5.4a);
      pausing in the Sonos app during a sleep ramp is undone as if it were a drop (fixed by O4 above).
 
-, and lands as its own PR with every gate green.
 
 ## 11. Open questions
 
