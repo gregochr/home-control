@@ -11,6 +11,7 @@ import org.gregochr.home.platform.core.liveness.Watchdog;
 import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.platform.web.filter.BodyLimitFilter;
 import org.gregochr.home.platform.web.filter.ClientIdFilter;
+import org.gregochr.home.platform.web.filter.EmptyBodyFilter;
 import org.gregochr.home.platform.web.filter.OriginRejectingFilter;
 import org.gregochr.home.platform.web.filter.ProblemWriter;
 import org.gregochr.home.platform.web.health.DevicesHealthIndicator;
@@ -82,7 +83,7 @@ public class HomePlatformWebAutoConfiguration {
         }
     }
 
-    /** The three filters, registered for every path, with the Origin and Host gate first. */
+    /** The four filters, registered for every path, with the Origin and Host gate first. */
     @Configuration(proxyBeanMethods = false)
     static class FilterConfiguration {
 
@@ -109,6 +110,14 @@ public class HomePlatformWebAutoConfiguration {
             FilterRegistrationBean<BodyLimitFilter> registration = new FilterRegistrationBean<>(
                 new BodyLimitFilter(writer));
             registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
+            return registration;
+        }
+
+        @Bean
+        FilterRegistrationBean<EmptyBodyFilter> emptyBodyFilter() {
+            FilterRegistrationBean<EmptyBodyFilter> registration = new FilterRegistrationBean<>(
+                new EmptyBodyFilter());
+            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 3);
             return registration;
         }
     }
