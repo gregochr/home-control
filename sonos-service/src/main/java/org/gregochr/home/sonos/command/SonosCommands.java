@@ -145,7 +145,7 @@ public final class SonosCommands {
             throw SonosProblems.selfJoin();
         }
         available(entry, topology, false);
-        available(target, topology, false);
+        available(target, topology, true);
         return queues.enqueue(SonosKinds.room(entry.key()), new GroupSpec(entry.key().value(), to), clientId);
     }
 
@@ -181,7 +181,7 @@ public final class SonosCommands {
             throw SonosProblems.selfJoin();
         }
         available(entry, topology, false);
-        available(target, topology, false);
+        available(target, topology, !together(entry, target, topology));
         return queues.enqueue(SonosKinds.room(entry.key()), new GroupToggleSpec(entry.key().value(), to), clientId);
     }
 
@@ -276,6 +276,12 @@ public final class SonosCommands {
             throw SonosProblems.householdApiDisabled();
         }
         return topology;
+    }
+
+    /** Whether the two rooms are in one group now, so that a toggle would leave it rather than join. */
+    private static boolean together(Catalogue.RoomEntry entry, Catalogue.RoomEntry target, Topology topology) {
+        Optional<PlayerId> own = topology.groupOf(entry.player()).map(Group::coordinator);
+        return own.isPresent() && own.equals(topology.groupOf(target.player()).map(Group::coordinator));
     }
 
     private void available(Catalogue.RoomEntry entry, Topology topology, boolean needsCoordinator) {

@@ -70,8 +70,12 @@ class SonosWriteCallsTest {
     }
 
     private List<String> actions() {
-        return speaker.requests().stream().map(request -> request.soapAction().replaceAll(".*#(.*)\"", "$1"))
-            .toList();
+        return speaker.requests().stream().map(request -> action(request.soapAction())).toList();
+    }
+
+    /** The action name in a SOAPACTION header such as {@code "urn:...:1#Play"}. */
+    private static String action(String header) {
+        return header.substring(header.lastIndexOf('#') + 1, header.lastIndexOf('"'));
     }
 
     private void browseAll() {

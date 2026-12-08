@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import org.gregochr.home.platform.core.state.Subscriber;
 import org.gregochr.home.platform.core.testing.RecordingSubscriber;
@@ -106,6 +107,71 @@ class StreamSecretsTest extends SonosApiTestBase {
             assertThat(response.getStatus()).isEqualTo(400);
             assertThat(response.getContentAsString()).doesNotContain(TOKEN).doesNotContain(HOST);
             assertNothingShows(log.everythingFrom("org.gregochr"));
+        }
+    }
+
+    private static final String OTHER_BODY = "{\"url\":\"http://other.example.com/next?token=n3xt-s3cr3t\","
+        + "\"title\":\"Other\"}";
+    private static final String PLAYED = "x-rincon-mp3radio://" + HOST + "/live?token=" + TOKEN;
+
+    private void assertStateHides(List<String> texts) throws Exception {
+        for (String text : texts) {
+            sonos.report(1, playingWithTitle(PLAYED, text));
+            String state = mvc.perform(get("/v1/state")).andReturn().getResponse().getContentAsString();
+            assertThat(state).doesNotContain(TOKEN).doesNotContain(HOST).doesNotContain("/live");
+        }
+    }
+
+    @Test
+    void aReportBetweenTheStreamBeingLoadedAndItsPlayShowsNoPartOfTheAddress() throws Exception {
+        RecordingSubscriber events = new RecordingSubscriber();
+        Subscriber subscriber = store.subscribe(null, events);
+        sonos.onCall(call -> {
+            if (call.startsWith("playStream")) {
+                sonos.report(1, playingWithTitle(PLAYED, HOST + "/live?token=" + TOKEN));
+                sonos.report(1, playingWithTitle(PLAYED, "live?token=" + TOKEN));
+            }
+        });
+        try (LogCapture log = new LogCapture()) {
+            MockHttpServletResponse response = performAndWait(json(post("/v1/rooms/room_1/stream"), BODY));
+
+            assertNothingShows(everythingVisible(events, log, response.getContentAsString()));
+        } finally {
+            subscriber.close();
+        }
+    }
+
+    @Test
+    void aReportAfterAFailedPlayShowsNoPartOfTheAddress() throws Exception {
+        sonos.failNext(Step.PLAY, 1, new CallResult.Refused<>(Refusal.UNPLAYABLE, 714, Step.PLAY));
+        RecordingSubscriber events = new RecordingSubscriber();
+        Subscriber subscriber = store.subscribe(null, events);
+        try (LogCapture log = new LogCapture()) {
+            MockHttpServletResponse response = performAndWait(json(post("/v1/rooms/room_1/stream"), BODY));
+            sonos.report(1, playingWithTitle(PLAYED, PLAYED));
+            assertStateHides(List.of(HOST + "/live?token=" + TOKEN, "/live?token=" + TOKEN, "token=" + TOKEN,
+                "Live: " + HOST.toUpperCase(Locale.ROOT) + "/LIVE?TOKEN=" + TOKEN));
+
+            assertNothingShows(everythingVisible(events, log, response.getContentAsString()));
+        } finally {
+            subscriber.close();
+        }
+    }
+
+    @Test
+    void aReportWhileThePreviousStreamsMarkerIsStillInstalledShowsNoPartOfTheNewAddress() throws Exception {
+        performAndWait(json(post("/v1/rooms/room_1/stream"), OTHER_BODY));
+        sonos.failNext(Step.PLAY, 1, new CallResult.Refused<>(Refusal.UNPLAYABLE, 714, Step.PLAY));
+        RecordingSubscriber events = new RecordingSubscriber();
+        Subscriber subscriber = store.subscribe(null, events);
+        try (LogCapture log = new LogCapture()) {
+            MockHttpServletResponse response = performAndWait(json(post("/v1/rooms/room_1/stream"), BODY));
+            assertStateHides(List.of(HOST + "/live?token=" + TOKEN, "not-a-scheme " + HOST,
+                "live?token=" + TOKEN));
+
+            assertNothingShows(everythingVisible(events, log, response.getContentAsString()));
+        } finally {
+            subscriber.close();
         }
     }
 }
