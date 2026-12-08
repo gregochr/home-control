@@ -1,16 +1,16 @@
 package org.gregochr.home.deck.events;
 
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
-import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.time.Backoff;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +32,9 @@ public final class StreamLoop implements AutoCloseable {
 
     private static final Logger LOG = LoggerFactory.getLogger(StreamLoop.class);
     private static final int LONGEST_ATTEMPT = 64;
+    /** The ends that mean a stream had been open, so the next failure starts a new outage in the log. */
+    private static final Set<StreamSession.End> OPENED = EnumSet.of(StreamSession.End.SERVER_CLOSED,
+        StreamSession.End.FAILED, StreamSession.End.IDLE_TIMEOUT, StreamSession.End.PROTOCOL_ERROR);
 
     private final ServiceName service;
     private final StreamSettings settings;
@@ -39,15 +42,14 @@ public final class StreamLoop implements AutoCloseable {
     private final Freshness freshness;
     private final StreamApplier applier;
     private final Backoff backoff;
-    private final HttpClient client;
-    private final ExecutorService executor;
+    private final LoopHttp http;
     private final StreamSession.Parts parts;
     private final AtomicInteger openConnections = new AtomicInteger();
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition wake = lock.newCondition();
     private volatile boolean stopped;
     private volatile boolean started;
-    private volatile Instant progress;
+    private final LoopProgress progress;
     private volatile StreamSession current;
     private Thread thread;
     private int attempt;
@@ -66,20 +68,26 @@ public final class StreamLoop implements AutoCloseable {
      */
     public StreamLoop(ServiceName service, URI eventsUri, StreamSettings settings, StreamEnvironment environment,
             Mirror mirror, Freshness freshness) {
+        this(service, eventsUri, settings, environment, mirror, freshness, () -> { });
+    }
+
+    /**
+     * As the public constructor, with a seam for tests: {@code beforeTail} runs in whichever thread ends a
+     * connection, after the connection is marked ended and before it is closed, so a test can hold that thread.
+     */
+    StreamLoop(ServiceName service, URI eventsUri, StreamSettings settings, StreamEnvironment environment,
+            Mirror mirror, Freshness freshness, Runnable beforeTail) {
         this.service = service;
         this.settings = settings;
         this.environment = environment;
         this.freshness = freshness;
         this.applier = new StreamApplier(service, mirror);
         this.backoff = new Backoff(settings.backoffInitial(), settings.backoffMax(), environment.random());
-        this.executor = Executors.newThreadPerTaskExecutor(
-            Thread.ofVirtual().name("deck-http-" + service.wire() + "-", 0).factory());
-        this.client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(settings.connectTimeout()).executor(executor).build();
-        this.progress = environment.clock().instant();
-        this.parts = new StreamSession.Parts(client, eventsUri, settings, environment, applier,
-            new EnvelopeDecoder(service), freshness, this::touch, openConnections, service);
-        environment.liveness().register("deck-events-" + service.wire(), this::liveness);
+        this.http = new LoopHttp(service, settings);
+        this.progress = new LoopProgress(environment, settings.livenessLimit(), service.wire());
+        this.parts = new StreamSession.Parts(http.client(), eventsUri, settings, environment, applier,
+            new EnvelopeDecoder(service), freshness, progress::touch, openConnections, service, beforeTail);
+        environment.liveness().register("deck-events-" + service.wire(), () -> progress.check(started && !stopped));
     }
 
     /** Starts the {@code deck-events-<service>} thread. */
@@ -87,7 +95,7 @@ public final class StreamLoop implements AutoCloseable {
         if (thread != null) {
             throw new IllegalStateException("The " + service.wire() + " stream loop was already started");
         }
-        touch();
+        progress.touch();
         started = true;
         thread = new Thread(this::run, "deck-events-" + service.wire());
         thread.setDaemon(true);
@@ -97,18 +105,12 @@ public final class StreamLoop implements AutoCloseable {
     /** Stops the loop: ends the connection, wakes the thread and waits for it, up to the join timeout. */
     @Override
     public void close() {
-        stopped = true;
-        StreamSession running = current;
-        if (running != null) {
-            running.finish(StreamSession.End.STOPPED, "stopped");
-        }
-        signal();
+        requestStop();
         Thread joining;
         synchronized (this) {
             joining = thread;
         }
         if (joining != null) {
-            joining.interrupt();
             try {
                 joining.join(settings.joinTimeout());
             } catch (InterruptedException e) {
@@ -118,8 +120,27 @@ public final class StreamLoop implements AutoCloseable {
                 LOG.warn("The {} stream thread did not stop within {}", service.wire(), settings.joinTimeout());
             }
         }
-        client.shutdownNow();
-        executor.shutdownNow();
+        http.shutdown();
+    }
+
+    /**
+     * Asks the loop to stop without waiting for it: ends the connection, wakes the thread and interrupts it. A
+     * caller with several loops asks them all before it waits for any, so they stop together.
+     */
+    public void requestStop() {
+        stopped = true;
+        StreamSession running = current;
+        if (running != null) {
+            running.finish(StreamSession.End.STOPPED, "stopped");
+        }
+        signal();
+        Thread stopping;
+        synchronized (this) {
+            stopping = thread;
+        }
+        if (stopping != null) {
+            stopping.interrupt();
+        }
     }
 
     /** How many connections to the service are open now: at most one. */
@@ -145,22 +166,6 @@ public final class StreamLoop implements AutoCloseable {
         return applier.protocolErrors();
     }
 
-    private void touch() {
-        progress = environment.clock().instant();
-    }
-
-    private Liveness liveness() {
-        if (!started || stopped) {
-            return Liveness.OK;
-        }
-        Duration idle = Duration.between(progress, environment.clock().instant());
-        if (idle.compareTo(settings.livenessLimit()) <= 0) {
-            return Liveness.OK;
-        }
-        return Liveness.failing("the " + service.wire() + " stream loop has made no progress for "
-            + idle.toSeconds() + " s");
-    }
-
     private void run() {
         try {
             while (!stopped) {
@@ -168,9 +173,11 @@ public final class StreamLoop implements AutoCloseable {
                 if (stopped) {
                     return;
                 }
-                pause(afterwards(result));
+                waitOut(afterwards(result));
             }
         } catch (InterruptedException e) {
+            // An interrupt in connect() has already ended the connection as stopped (StreamSession.run), and the
+            // loop is ending, so there is no next connection to protect and no join to do.
             Thread.currentThread().interrupt();
             if (!stopped) {
                 LOG.warn("The {} stream loop was interrupted by something other than a close; it ends",
@@ -184,7 +191,6 @@ public final class StreamLoop implements AutoCloseable {
         long generation = applier.begin(resumeFrom != null);
         StreamSession session = new StreamSession(parts, generation, resumeFrom);
         current = session;
-        touch();
         StreamSession.Result result;
         try {
             result = session.run();
@@ -215,7 +221,7 @@ public final class StreamLoop implements AutoCloseable {
         if (result.caughtUpAt() != null && !now.isBefore(result.caughtUpAt().plus(settings.backoffResetAfter()))) {
             attempt = 0;
         }
-        if (opened(result.end())) {
+        if (OPENED.contains(result.end())) {
             failureLogged = false;
             forbiddenLogged = false;
         }
@@ -223,16 +229,8 @@ public final class StreamLoop implements AutoCloseable {
         Duration base = result.end() == StreamSession.End.FORBIDDEN ? backoff.delay(LONGEST_ATTEMPT)
             : backoff.delay(attempt);
         attempt = Math.min(attempt + 1, LONGEST_ATTEMPT);
-        if (result.end() == StreamSession.End.REFUSED) {
-            Duration wanted = base.compareTo(result.retryAfter()) >= 0 ? base : result.retryAfter();
-            return wanted.compareTo(settings.backoffMax()) > 0 ? settings.backoffMax() : wanted;
-        }
-        return base;
-    }
-
-    private static boolean opened(StreamSession.End end) {
-        return end == StreamSession.End.SERVER_CLOSED || end == StreamSession.End.FAILED
-            || end == StreamSession.End.IDLE_TIMEOUT || end == StreamSession.End.PROTOCOL_ERROR;
+        // retryAfter is zero unless the service answered 503 with one
+        return Collections.min(List.of(Collections.max(List.of(base, result.retryAfter())), settings.backoffMax()));
     }
 
     private void logEnd(StreamSession.Result result) {
@@ -250,19 +248,28 @@ public final class StreamLoop implements AutoCloseable {
         }
     }
 
+    /** The backoff wait. A waiter that fails is logged and the wait ends early, so the loop is never lost to it. */
+    private void waitOut(Duration delay) throws InterruptedException {
+        try {
+            pause(delay);
+        } catch (RuntimeException e) {
+            LOG.warn("The {} stream loop's wait failed with {}; it reconnects now", service.wire(),
+                e.getClass().getSimpleName());
+        }
+    }
+
     private void pause(Duration delay) throws InterruptedException {
         Instant until = environment.clock().instant().plus(delay);
         lock.lock();
         try {
             while (!stopped && environment.clock().instant().isBefore(until)) {
-                touch();
+                progress.touch();
                 Instant next = environment.clock().instant().plus(settings.progressSlice());
                 environment.waiter().awaitUntil(wake, next.isBefore(until) ? next : until);
             }
         } finally {
             lock.unlock();
         }
-        touch();
     }
 
     private void signal() {

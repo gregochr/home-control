@@ -194,14 +194,20 @@ class StreamBackoffTest {
     }
 
     @Test
-    void aRefusedConnectionBacksOff() throws Exception {
+    void aConnectionResetBeforeAnyAnswerBacksOff() throws Exception {
         rig = StreamRig.hue();
-        rig.server.close();
+        // the JDK client may retry a reset GET itself, so each attempt may use more than one reset
+        for (int index = 0; index < 12; index++) {
+            rig.server.script(FakeEventServer.reset());
+        }
         rig.loop.start();
 
         rig.reconnect(seconds(1));
         rig.reconnect(seconds(2));
+        rig.waiter.awaitUntilRecorded(rig.clock.instant().plus(seconds(4)));
 
+        assertThat(rig.server.requests().size()).as("each attempt failed, and none opened a stream")
+            .isGreaterThanOrEqualTo(3);
         assertThat(rig.loop.openConnections()).isZero();
     }
 
@@ -232,21 +238,21 @@ class StreamBackoffTest {
     }
 
     @Test
-    void atMostOneConnectionIsOpenAndTheOldOneIsGoneBeforeTheNewOneOpens() throws Exception {
+    void atMostOneConnectionIsEverOpenAtOnce() throws Exception {
         start();
         Connection first = rig.server.awaitConnection(1);
+        StreamRig.until("the idle watch to be scheduled", () -> rig.scheduler.pendingTasks() > 0);
         first.send(SNAPSHOT);
         rig.awaitAnnouncements(1);
         assertThat(rig.loop.openConnections()).isEqualTo(1);
 
-        StreamRig.until("the idle watch to be scheduled", () -> rig.scheduler.pendingTasks() > 0);
         rig.scheduler.advance(seconds(45));
-        first.awaitClientGone();
         assertThat(rig.loop.openConnections()).as("while it backs off").isZero();
         rig.reconnect(seconds(1));
         rig.server.awaitConnection(2);
 
         StreamRig.until("the second connection to count", () -> rig.loop.openConnections() == 1);
+        assertThat(rig.server.peakOpenStreams()).as("the server never held two streams at once").isEqualTo(1);
     }
 
     @Test

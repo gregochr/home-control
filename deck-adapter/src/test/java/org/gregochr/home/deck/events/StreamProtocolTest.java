@@ -40,14 +40,21 @@ class StreamProtocolTest {
 
     @Test
     void aStreamThatOpensWithoutAResumeButNotWithASnapshotIsAProtocolError() throws Exception {
-        rig = StreamRig.hue();
-        rig.loop.start();
-        Connection connection = rig.server.awaitConnection(1);
+        try (LogCapture log = new LogCapture()) {
+            rig = StreamRig.hue();
+            rig.loop.start();
+            Connection connection = rig.server.awaitConnection(1);
 
-        connection.send(Envelopes.frame(RUN, 5, Envelopes.state("hue", RUN, 5, "rooms/lounge", Envelopes.HUE_LIT,
-            "null")));
-        rig.reconnect(StreamRig.SECOND);
+            connection.send(Envelopes.frame(RUN, 5, Envelopes.state("hue", RUN, 5, "rooms/lounge",
+                Envelopes.HUE_LIT, "null")));
+            rig.reconnect(StreamRig.SECOND);
 
+            assertThat(log.messages()).anyMatch(message -> message.contains("NOT_SNAPSHOT_FIRST"));
+            assertOpeningRejected();
+        }
+    }
+
+    private void assertOpeningRejected() throws Exception {
         assertThat(rig.server.awaitRequest(2).headers()).doesNotContainKey("last-event-id");
         assertThat(rig.mirror.views()).isEmpty();
         assertThat(rig.loop.protocolErrors()).isEqualTo(1);
@@ -107,23 +114,5 @@ class StreamProtocolTest {
             assertThat(log.messages()).anyMatch(message -> message.contains("over the size limit"));
             assertThat(log.everything()).noneMatch(text -> text.contains("xxxxxxxx"));
         }
-    }
-
-    @Test
-    void anEventFromAnOldConnectionNeverReachesTheMirror() throws Exception {
-        Connection first = online(StreamRig.hue());
-        first.end();
-        rig.reconnect(StreamRig.SECOND);
-        Connection second = rig.server.awaitConnection(2);
-
-        first.send(Envelopes.frame(RUN, 2, Envelopes.state("hue", RUN, 2, "rooms/lounge", Envelopes.HUE_DARK,
-            "null")));
-        second.send(Envelopes.frame(RUN, 3, Envelopes.state("hue", RUN, 3, "rooms/lounge",
-            "{\"online\":true,\"on\":true,\"brightness\":11.0}", "null")));
-        rig.awaitAnnouncements(1);
-
-        assertThat(((HueGroupView) rig.mirror.view("rooms/lounge").orElseThrow()).reportedBrightness())
-            .isEqualTo(11.0);
-        assertThat(rig.announced).hasSize(2);
     }
 }

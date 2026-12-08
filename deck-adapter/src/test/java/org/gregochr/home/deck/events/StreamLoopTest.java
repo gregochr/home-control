@@ -49,6 +49,7 @@ class StreamLoopTest {
     private Connection online() throws Exception {
         start();
         Connection connection = rig.server.awaitConnection(1);
+        StreamRig.until("the idle watch to be scheduled", () -> rig.scheduler.pendingTasks() > 0);
         connection.send(snapshot(1));
         rig.awaitAnnouncements(1);
         return connection;

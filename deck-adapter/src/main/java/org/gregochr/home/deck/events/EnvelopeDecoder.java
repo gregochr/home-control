@@ -39,17 +39,19 @@ public final class EnvelopeDecoder {
      * @return the event, or empty if the payload cannot be read
      */
     public Optional<Envelope> decode(String payload) {
-        JsonNode root;
         try {
-            root = Json.mapper().readTree(payload);
+            return read(Json.mapper().readTree(payload));
         } catch (JacksonException e) {
             return Optional.empty();
         }
+    }
+
+    private Optional<Envelope> read(JsonNode root) {
         JsonNode epoch = root.path("epoch");
         JsonNode seq = root.path("seq");
         JsonNode type = root.path("type");
         if (!root.isObject() || !epoch.isString() || epoch.stringValue().isEmpty() || !seq.isIntegralNumber()
-            || seq.longValue() < 0 || !type.isString()) {
+            || !seq.canConvertToLong() || seq.longValue() < 0 || !type.isString()) {
             return Optional.empty();
         }
         String epochText = epoch.stringValue();
@@ -92,8 +94,8 @@ public final class EnvelopeDecoder {
     }
 
     private static Optional<Envelope> command(String epoch, long seq, JsonNode root) {
-        JsonNode data = Json.object(root.path("data"));
-        JsonNode problem = Json.object(data.path("problem"));
+        JsonNode data = root.path("data");
+        JsonNode problem = data.path("problem");
         CommandOutcome outcome = new CommandOutcome(Fields.text(root, "resource"), Fields.text(data, "command"),
             Fields.text(data, "status"), Fields.text(problem, "type"), Fields.text(data, "clientId"),
             instant(data, "finishedAt"));

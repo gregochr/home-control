@@ -8,6 +8,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -20,7 +21,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 
 import org.gregochr.home.platform.core.testing.TestPatience;
 
@@ -30,9 +32,12 @@ import org.gregochr.home.platform.core.testing.TestPatience;
  * {@code Retry-After}, to hold the response headers, and to reset a connection for real. It records every request's
  * headers, and offers latches for "request N received" and "connection N open".
  *
- * <p>A server that writes to a closed socket only notices on the second write, so a test that needs the client to
- * be gone calls {@link Connection#awaitClientGone()}, which probes with comment lines until a write fails. A plain
- * socket, rather than the JDK's {@code HttpServer}, has no response-time limit to race against.
+ * <p>A test that needs the client to be gone calls {@link Connection#awaitClientGone()}, which reads the socket
+ * until it sees the client's end of file (or a reset): it writes nothing, so a silent connection stays silent. The
+ * server counts how many streams it held open at once ({@link #peakOpenStreams()}), judging each earlier stream by
+ * that same read at the moment a new one opens, so a client that opens a second connection before it has closed the
+ * first is caught however quickly it all happens. A plain socket, rather than the JDK's {@code HttpServer}, has no
+ * response-time limit to race against.
  */
 public final class FakeEventServer implements AutoCloseable {
 
@@ -47,6 +52,8 @@ public final class FakeEventServer implements AutoCloseable {
         void serve(Socket socket, Connection connection) throws IOException, InterruptedException;
     }
 
+    private static final int POLL_MILLIS = 5;
+    private static final long POLL_NANOS = 5_000_000L;
     private static final String CLOSE = "\0close";
     private static final String RESET = "\0reset";
 
@@ -58,6 +65,7 @@ public final class FakeEventServer implements AutoCloseable {
     private final Map<Integer, CountDownLatch> connectionLatches = new ConcurrentHashMap<>();
     private final List<Socket> sockets = new CopyOnWriteArrayList<>();
     private final Thread acceptor;
+    private final AtomicInteger peak = new AtomicInteger();
 
     /** Starts listening. */
     public FakeEventServer() throws IOException {
@@ -75,6 +83,11 @@ public final class FakeEventServer implements AutoCloseable {
     /** Queues what the next connection gets. Connections after the script is used up get an open stream. */
     public void script(Reply... replies) {
         script.addAll(List.of(replies));
+    }
+
+    /** The most streams this server ever held open at the same moment, judged as the class comment says. */
+    public int peakOpenStreams() {
+        return peak.get();
     }
 
     /** The requests received so far, in order. */
@@ -133,7 +146,7 @@ public final class FakeEventServer implements AutoCloseable {
             Reply reply = script.poll();
             (reply == null ? stream() : reply).serve(socket, connection);
         } catch (IOException e) {
-            connection.gone.countDown();
+            // a connection that fails while it is being answered is the client's business
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -152,11 +165,37 @@ public final class FakeEventServer implements AutoCloseable {
 
     /** An open event stream: 200, {@code text/event-stream}, chunked, held until a test ends it. */
     public Reply stream() {
+        return streamOf("text/event-stream", null);
+    }
+
+    /**
+     * Answers 200 with the given content type and sends {@code body} at once, then holds the connection open: with
+     * {@code text/html} and an event in the body, it is a page that merely looks like a stream.
+     */
+    public Reply streamOf(String contentType, String body) {
         return (socket, connection) -> {
-            streamHeaders(socket.getOutputStream());
+            streamHeaders(socket.getOutputStream(), contentType);
+            int open = 1;
+            for (Connection earlier : connections) {
+                if (!earlier.isClientGone()) {
+                    open++;
+                }
+            }
+            peak.accumulateAndGet(open, Math::max);
             connections.add(connection);
+            if (body != null) {
+                connection.send(body);
+            }
             latch(connectionLatches, connections.size()).countDown();
             connection.pump();
+        };
+    }
+
+    /** Closes the connection with a TCP reset as soon as the request is read, before any answer. */
+    public static Reply reset() {
+        return (socket, connection) -> {
+            socket.setSoLinger(true, 0);
+            socket.close();
         };
     }
 
@@ -186,6 +225,19 @@ public final class FakeEventServer implements AutoCloseable {
         };
     }
 
+    /** Answers any status with the given content type and body, then closes. */
+    public static Reply answer(int code, String contentType, String body) {
+        return (socket, connection) -> {
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            OutputStream out = socket.getOutputStream();
+            out.write(("HTTP/1.1 " + code + " Test\r\nContent-Type: " + contentType + "\r\nContent-Length: "
+                + bytes.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            out.write(bytes);
+            out.flush();
+            socket.close();
+        };
+    }
+
     /** Answers 200 with a content type that is not an event stream. */
     public static Reply notAStream() {
         return (socket, connection) -> {
@@ -197,8 +249,8 @@ public final class FakeEventServer implements AutoCloseable {
         };
     }
 
-    private static void streamHeaders(OutputStream out) throws IOException {
-        out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n"
+    private static void streamHeaders(OutputStream out, String contentType) throws IOException {
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: " + contentType + "\r\nTransfer-Encoding: chunked\r\n"
             + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         out.flush();
     }
@@ -208,8 +260,7 @@ public final class FakeEventServer implements AutoCloseable {
 
         private final Socket socket;
         private final BlockingQueue<String> chunks = new LinkedBlockingQueue<>();
-        private final CountDownLatch gone = new CountDownLatch(1);
-        private final AtomicBoolean probing = new AtomicBoolean();
+        private boolean gone;
 
         Connection(Socket socket) {
             this.socket = socket;
@@ -230,12 +281,36 @@ public final class FakeEventServer implements AutoCloseable {
             chunks.add(RESET);
         }
 
-        /** Blocks until a write to the client failed, which is when the client has closed its end. */
-        public void awaitClientGone() throws InterruptedException {
-            probing.set(true);
-            if (!gone.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)) {
-                throw new AssertionError("The client never closed the stream");
+        /**
+         * Blocks until the client has closed its end (or reset the connection), which it learns by reading the
+         * socket; nothing is written to the client meanwhile.
+         */
+        public void awaitClientGone() {
+            long limit = System.nanoTime() + TestPatience.NETWORK.toNanos();
+            while (!isClientGone()) {
+                if (System.nanoTime() > limit) {
+                    throw new AssertionError("The client never closed the stream");
+                }
+                LockSupport.parkNanos(POLL_NANOS);
             }
+        }
+
+        /** Whether the client's end is closed: a read sees end of file or an error, and a quiet socket is open. */
+        synchronized boolean isClientGone() {
+            if (gone) {
+                return true;
+            }
+            try {
+                socket.setSoTimeout(POLL_MILLIS);
+                if (socket.getInputStream().read() < 0) {
+                    gone = true;
+                }
+            } catch (SocketTimeoutException e) {
+                return false;
+            } catch (IOException e) {
+                gone = true;
+            }
+            return gone;
         }
 
         private void pump() throws IOException, InterruptedException {
@@ -256,12 +331,10 @@ public final class FakeEventServer implements AutoCloseable {
                     }
                     if (chunk != null) {
                         write(out, chunk);
-                    } else if (probing.get()) {
-                        write(out, ": probe\n\n");
                     }
                 }
             } catch (IOException e) {
-                gone.countDown();
+                // the client is gone; isClientGone() learns it by reading
             }
         }
 

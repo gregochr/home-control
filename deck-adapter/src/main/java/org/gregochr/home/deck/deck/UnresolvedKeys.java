@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 
 import org.gregochr.home.deck.events.HueHomeView;
@@ -31,6 +32,7 @@ public final class UnresolvedKeys {
     private final Clock clock;
     private final Duration grace;
     private final Map<ServiceName, Instant> onlineSince = new EnumMap<>(ServiceName.class);
+    private final Map<ServiceName, String> onlineEpoch = new EnumMap<>(ServiceName.class);
     private final Map<ServiceName, String> warnedEpoch = new EnumMap<>(ServiceName.class);
 
     /**
@@ -50,15 +52,22 @@ public final class UnresolvedKeys {
     }
 
     /**
-     * Notes a change to a service's mirror: starts or stops the clock on the home resource being online.
+     * Notes a change to a service's mirror: starts or stops the clock on the home resource being online, and
+     * restarts it when the service has restarted (a new epoch), since it is discovering its rooms again.
      *
      * @param service the service whose mirror changed
      */
     public synchronized void observe(ServiceName service) {
         if (homeOnline(service)) {
+            String epoch = mirrors.apply(service).epoch();
+            if (!Objects.equals(epoch, onlineEpoch.get(service))) {
+                onlineEpoch.put(service, epoch);
+                onlineSince.put(service, clock.instant());
+            }
             onlineSince.putIfAbsent(service, clock.instant());
         } else {
             onlineSince.remove(service);
+            onlineEpoch.remove(service);
         }
     }
 

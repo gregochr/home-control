@@ -128,15 +128,19 @@ class StartupTest {
     @Test
     void theStreamsStartWithTheApplicationAndStopWithIt() throws Exception {
         try (FakeEventServer sonos = new FakeEventServer(); FakeEventServer hue = new FakeEventServer()) {
+            FakeEventServer.Connection sonosStream;
+            FakeEventServer.Connection hueStream;
             try (ConfigurableApplicationContext context = builder("test").run(servicesArguments(sonos, hue))) {
                 FakeEventServer.Request first = sonos.awaitRequest(1);
                 assertThat(first.line()).startsWith("GET /v1/events");
                 assertThat(first.headers()).containsEntry("x-client-id", "deck_adapter");
                 assertThat(hue.awaitRequest(1).headers()).containsEntry("x-client-id", "deck_adapter");
                 assertThat(context.getBean(StreamLifecycle.class).isRunning()).isTrue();
-                sonos.awaitConnection(1);
-                hue.awaitConnection(1);
+                sonosStream = sonos.awaitConnection(1);
+                hueStream = hue.awaitConnection(1);
             }
+            sonosStream.awaitClientGone();
+            hueStream.awaitClientGone();
             assertThat(sonos.requests()).hasSize(1);
             assertThat(hue.requests()).hasSize(1);
         }
@@ -153,6 +157,23 @@ class StartupTest {
                 () -> "run1".equals(context.getBean(DeckStreams.class).mirror(ServiceName.SONOS).epoch()));
 
             assertThat(context.getBean(DeckStreams.class).mirror(ServiceName.HUE).epoch()).isNull();
+        }
+    }
+
+    @Test
+    void onlyHealthIsExposed() throws Exception {
+        try (FakeEventServer sonos = new FakeEventServer(); FakeEventServer hue = new FakeEventServer();
+            ConfigurableApplicationContext context = builder("test").run(servicesArguments(sonos, hue))) {
+            String port = context.getEnvironment().getProperty("local.server.port");
+            HttpClient client = HttpClient.newHttpClient();
+
+            for (String path : List.of("/actuator/env", "/actuator/configprops", "/actuator/beans",
+                "/actuator/mappings", "/actuator/loggers", "/actuator/heapdump")) {
+                HttpResponse<String> response = client.send(HttpRequest.newBuilder(
+                    URI.create("http://127.0.0.1:" + port + path)).timeout(Duration.ofSeconds(10)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+                assertThat(response.statusCode()).as(path).isEqualTo(404);
+            }
         }
     }
 

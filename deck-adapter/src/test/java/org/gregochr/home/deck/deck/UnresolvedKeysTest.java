@@ -28,7 +28,7 @@ class UnresolvedKeysTest {
     private final Map<ServiceName, Mirror> mirrors = new EnumMap<>(Map.of(ServiceName.HUE, hue,
         ServiceName.SONOS, sonos));
     private final UnresolvedKeys keys = new UnresolvedKeys(mirrors::get,
-        service -> service == ServiceName.HUE ? List.of("rooms/lounge", "zones/desk") : List.of("rooms/lounge"),
+        service -> service == ServiceName.HUE ? List.of("rooms/lounge", "zones/bed1") : List.of("rooms/lounge"),
         clock, Duration.ofSeconds(60));
 
     private static void snapshot(Mirror mirror, String epoch, Map<String, View> views) {
@@ -79,6 +79,45 @@ class UnresolvedKeysTest {
     }
 
     @Test
+    void aServiceThatRestartsGetsTheGraceAgainAndIsNotWarnedAboutAtOnce() {
+        try (LogCapture log = new LogCapture()) {
+            snapshot(hue, "run1", Map.of("bridge/home", new HueHomeView(true)));
+            keys.observe(ServiceName.HUE);
+            clock.advance(Duration.ofSeconds(60));
+            keys.evaluate();
+            assertThat(keys.unresolved(ServiceName.HUE)).isEqualTo(2);
+            assertThat(warnings(log)).hasSize(1);
+
+            snapshot(hue, "run2", Map.of("bridge/home", new HueHomeView(true)));
+            keys.observe(ServiceName.HUE);
+            keys.evaluate();
+            assertThat(keys.unresolved(ServiceName.HUE)).as("discovering again").isZero();
+            assertThat(keys.pending(ServiceName.HUE)).isEqualTo(2);
+            assertThat(warnings(log)).as("no warning for the new run yet").hasSize(1);
+
+            clock.advance(Duration.ofSeconds(59));
+            keys.evaluate();
+            assertThat(warnings(log)).hasSize(1);
+            clock.advance(Duration.ofSeconds(1));
+            keys.evaluate();
+            assertThat(warnings(log)).as("the new run's grace is over").hasSize(2);
+        }
+    }
+
+    @Test
+    void aMirrorWithoutAnEpochIsNeverWarnedAbout() {
+        try (LogCapture log = new LogCapture()) {
+            snapshot(hue, null, Map.of("bridge/home", new HueHomeView(true)));
+            keys.observe(ServiceName.HUE);
+            clock.advance(Duration.ofSeconds(120));
+
+            keys.evaluate();
+
+            assertThat(warnings(log)).isEmpty();
+        }
+    }
+
+    @Test
     void theSonosHomeResourceCountsToo() {
         snapshot(sonos, "run1", Map.of("household/home", new SonosHomeView(true)));
         keys.observe(ServiceName.SONOS);
@@ -111,7 +150,7 @@ class UnresolvedKeysTest {
             keys.evaluate();
             keys.evaluate();
             assertThat(warnings(log)).hasSize(1);
-            assertThat(warnings(log).getFirst()).contains("rooms/lounge", "zones/desk", "hue");
+            assertThat(warnings(log).getFirst()).contains("rooms/lounge", "zones/bed1", "hue");
 
             snapshot(hue, "run2", Map.of("bridge/home", new HueHomeView(true)));
             keys.evaluate();

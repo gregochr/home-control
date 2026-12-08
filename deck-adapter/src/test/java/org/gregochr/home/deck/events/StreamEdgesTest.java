@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -45,12 +47,27 @@ class StreamEdgesTest {
     @Test
     void aLoopThatNeverStartedIsHealthyAndClosesQuietly() throws Exception {
         rig = StreamRig.hue();
+        rig.clock.advance(seconds(600));
 
         assertThat(rig.liveness.evaluate().healthy()).isTrue();
         rig.loop.close();
         rig.loop.close();
         assertThat(rig.liveness.evaluate().healthy()).isTrue();
         assertThat(rig.server.requests()).isEmpty();
+    }
+
+    @Test
+    void askingForAStopEndsTheConnectionAndTheThreadWithoutWaitingForThem() throws Exception {
+        rig = StreamRig.hue();
+        rig.loop.start();
+        FakeEventServer.Connection first = rig.server.awaitConnection(1);
+
+        rig.loop.requestStop();
+
+        first.awaitClientGone();
+        StreamRig.until("the loop thread to end", () -> Thread.getAllStackTraces().keySet().stream()
+            .noneMatch(thread -> thread.getName().equals("deck-events-hue") && thread.isAlive()));
+        assertThat(rig.loop.openConnections()).isZero();
     }
 
     @Test
@@ -132,15 +149,61 @@ class StreamEdgesTest {
     }
 
     @Test
-    void aRetryAfterThatIsNotAShortNumberIsIgnored() throws Exception {
+    void aRetryAfterThatIsNotAShortNumberIsIgnoredAndTheRefusalIsStillKnownAsOne() throws Exception {
+        try (LogCapture log = new LogCapture()) {
+            rig = StreamRig.hue();
+            rig.server.script(FakeEventServer.status(503, "tomorrow"), FakeEventServer.status(503, "1000000"),
+                FakeEventServer.status(503, "-5"), FakeEventServer.status(503, ""));
+            rig.loop.start();
+
+            rig.reconnect(seconds(1));
+            rig.reconnect(seconds(2));
+            rig.reconnect(seconds(4));
+            rig.reconnect(seconds(8));
+
+            assertThat(rig.server.awaitRequest(5)).isNotNull();
+            assertThat(log.messages()).filteredOn(message -> message.contains("status-503")).as("each is a refusal")
+                .hasSize(4);
+        }
+    }
+
+    @Test
+    void aRetryAfterOfUpToSixDigitsIsHonouredAndHeldToTheLongestBackoff() throws Exception {
         rig = StreamRig.hue();
-        rig.server.script(FakeEventServer.status(503, "tomorrow"), FakeEventServer.status(503, "1234567"));
+        rig.server.script(FakeEventServer.status(503, "7"), FakeEventServer.status(503, "999999"),
+            FakeEventServer.status(500, null));
         rig.loop.start();
 
-        rig.reconnect(seconds(1));
-        rig.reconnect(seconds(2));
+        rig.reconnect(seconds(7));
+        rig.reconnect(seconds(30));
+        rig.reconnect(seconds(4));
 
-        assertThat(rig.server.awaitRequest(3)).isNotNull();
+        assertThat(rig.server.awaitRequest(4)).isNotNull();
+    }
+
+    @Test
+    void aRefusedBodyCancelsAtOnceAndIsAlreadyDone() throws Exception {
+        StreamSession.Refusal refusal = new StreamSession.Refusal();
+        AtomicBoolean cancelled = new AtomicBoolean();
+
+        refusal.onSubscribe(new java.util.concurrent.Flow.Subscription() {
+            @Override
+            public void request(long n) {
+                throw new AssertionError("a refused body asks for nothing");
+            }
+
+            @Override
+            public void cancel() {
+                cancelled.set(true);
+            }
+        });
+        refusal.onNext(List.of());
+        refusal.onError(new IllegalStateException("late"));
+        refusal.onComplete();
+
+        assertThat(cancelled).isTrue();
+        assertThat(refusal.getBody().toCompletableFuture().isDone()).isTrue();
+        assertThat(refusal.getBody().toCompletableFuture().get()).isNull();
     }
 
     @Test
@@ -151,12 +214,17 @@ class StreamEdgesTest {
 
     private StreamSession session(StreamApplier applier, Freshness freshness, AtomicInteger open)
             throws Exception {
+        return session(applier, applier.begin(false), freshness, open);
+    }
+
+    private StreamSession session(StreamApplier applier, long generation, Freshness freshness, AtomicInteger open)
+            throws Exception {
         rig = StreamRig.hue();
         StreamSession.Parts parts = new StreamSession.Parts(java.net.http.HttpClient.newHttpClient(),
             rig.server.eventsUri(), StreamSettings.defaults(),
             new StreamEnvironment(rig.clock, rig.scheduler, rig.waiter, new FixedRandom(0.5), rig.liveness),
-            applier, new EnvelopeDecoder(ServiceName.HUE), freshness, () -> { }, open, ServiceName.HUE);
-        return new StreamSession(parts, applier.begin(false), null);
+            applier, new EnvelopeDecoder(ServiceName.HUE), freshness, () -> { }, open, ServiceName.HUE, () -> { });
+        return new StreamSession(parts, generation, null);
     }
 
     @Test
@@ -173,6 +241,26 @@ class StreamEdgesTest {
 
         assertThat(mirror.epoch()).as("nothing was applied").isNull();
         assertThat(session.finished()).isTrue();
+    }
+
+    @Test
+    void aLateEventOfAnOldConnectionNeverReachesTheMirror() throws Exception {
+        List<ServiceName> told = new CopyOnWriteArrayList<>();
+        Mirror mirror = new Mirror(ServiceName.HUE, 10, told::add);
+        StreamApplier applier = new StreamApplier(ServiceName.HUE, mirror);
+        long old = applier.begin(false);
+        StreamSink oldSink = new StreamSink(ServiceName.HUE, old, false, applier,
+            new EnvelopeDecoder(ServiceName.HUE), session(applier, old, new Freshness(seconds(30)),
+                new AtomicInteger()));
+        oldSink.event(RUN + "-1", Envelopes.snapshot("hue", RUN, 1,
+            Envelopes.resource("rooms/lounge", Envelopes.HUE_LIT, "null")));
+        applier.begin(true);
+
+        oldSink.event(RUN + "-2", Envelopes.state("hue", RUN, 2, "rooms/lounge", Envelopes.HUE_DARK, "null"));
+
+        assertThat(((HueGroupView) mirror.view("rooms/lounge").orElseThrow()).reportedOn()).isTrue();
+        assertThat(told).as("only the snapshot was announced").hasSize(1);
+        assertThat(applier.lastEventId()).isEqualTo(RUN + "-1");
     }
 
     @Test

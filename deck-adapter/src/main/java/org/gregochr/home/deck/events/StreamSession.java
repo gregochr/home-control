@@ -5,10 +5,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -64,7 +68,7 @@ final class StreamSession {
     /** What every connection of a loop shares. */
     record Parts(HttpClient client, URI uri, StreamSettings settings, StreamEnvironment environment,
             StreamApplier applier, EnvelopeDecoder decoder, Freshness freshness, Runnable progress,
-            AtomicInteger openConnections, ServiceName service) {
+            AtomicInteger openConnections, ServiceName service, Runnable beforeTail) {
     }
 
     private static final int OK = 200;
@@ -85,6 +89,7 @@ final class StreamSession {
     private ScheduledHandle idle;
     private boolean claimed;
     private int delivering;
+    private boolean finishing;
 
     StreamSession(Parts parts, long generation, String resumeFrom) {
         this.parts = parts;
@@ -161,12 +166,41 @@ final class StreamSession {
 
     private HttpResponse.BodySubscriber<Void> handle(HttpResponse.ResponseInfo info) {
         if (info.statusCode() == OK && isEventStream(info.headers()) && claim()) {
-            parts.openConnections().incrementAndGet();
-            parts.freshness().opened(parts.environment().clock().instant());
-            parts.progress().run();
             return subscriber;
         }
-        return HttpResponse.BodySubscribers.discarding();
+        return new Refusal();
+    }
+
+    /**
+     * A body nobody wants: it cancels the moment it is offered the stream, so an endless body is never read and the
+     * connection closes at once, whatever the service sends.
+     */
+    static final class Refusal implements HttpResponse.BodySubscriber<Void> {
+
+        @Override
+        public CompletionStage<Void> getBody() {
+            return CompletableFuture.completedFuture(null);
+        }
+
+        @Override
+        public void onSubscribe(Flow.Subscription subscription) {
+            subscription.cancel();
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> item) {
+            // never called: the subscription is cancelled first
+        }
+
+        @Override
+        public void onError(Throwable throwable) {
+            // the answer is already known from its headers
+        }
+
+        @Override
+        public void onComplete() {
+            // nothing was read
+        }
     }
 
     private static boolean isEventStream(HttpHeaders headers) {
@@ -180,6 +214,9 @@ final class StreamSession {
                 return false;
             }
             claimed = true;
+            parts.openConnections().incrementAndGet();
+            parts.freshness().opened(parts.environment().clock().instant());
+            parts.progress().run();
             return true;
         } finally {
             lock.unlock();
@@ -241,19 +278,35 @@ final class StreamSession {
             reason = what;
             watch = idle;
             release = claimed;
+            finishing = true;
             done.signalAll();
         } finally {
             lock.unlock();
         }
-        subscriber.cancel();
-        if (watch != null) {
-            watch.cancel();
-        }
-        parts.freshness().closed();
-        if (release) {
-            parts.openConnections().decrementAndGet();
+        try {
+            parts.beforeTail().run();
+            subscriber.cancel();
+            if (watch != null) {
+                watch.cancel();
+            }
+            parts.freshness().closed();
+            if (release) {
+                parts.openConnections().decrementAndGet();
+            }
+        } finally {
+            tailDone();
         }
         return true;
+    }
+
+    private void tailDone() {
+        lock.lock();
+        try {
+            finishing = false;
+            quiet.signalAll();
+        } finally {
+            lock.unlock();
+        }
     }
 
     boolean finished() {
@@ -311,7 +364,8 @@ final class StreamSession {
     }
 
     /**
-     * Waits, in real time, until no callback of the body is running.
+     * Waits, in real time, until no callback of the body is running and the tail of {@link #finish} (which closes the
+     * connection and its bookkeeping) has run, whichever thread is running it.
      *
      * @param patience how long to wait at most
      * @return true if the connection is quiet, false if a callback was still running when the time ran out
@@ -321,7 +375,7 @@ final class StreamSession {
         long nanos = patience.toNanos();
         lock.lock();
         try {
-            while (delivering > 0) {
+            while (delivering > 0 || finishing) {
                 if (nanos <= 0) {
                     return false;
                 }

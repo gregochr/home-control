@@ -15,10 +15,10 @@ class DeviceReportTest {
     void aStreamIsDescribedByItsLinkAgeAndCounters() {
         assertThat(DeviceReport.describe(LinkState.OK, Duration.ofMillis(12_900), 2, 3, 4, 5))
             .containsEntry("link", "ok").containsEntry("lastActivityAgeSeconds", 12L)
-            .containsEntry("epochChanges", 2).containsEntry("protocolErrors", 3).containsEntry("pending", 4)
+            .containsEntry("epochChanges", 2).containsEntry("protocolErrors", 3).containsEntry("pendingKeys", 4)
             .containsEntry("unresolved", 5);
         assertThat(DeviceReport.describe(LinkState.OFFLINE, null, 0, 0, 0, 0).keySet()).containsExactly("link",
-            "lastActivityAgeSeconds", "epochChanges", "protocolErrors", "pending", "unresolved");
+            "lastActivityAgeSeconds", "epochChanges", "protocolErrors", "pendingKeys", "unresolved");
         assertThat(DeviceReport.describe(LinkState.OFFLINE, null, 0, 0, 0, 0)).containsEntry(
             "lastActivityAgeSeconds", null);
         assertThat(List.of(DeviceReport.describe(LinkState.STALE, Duration.ZERO, 0, 0, 0, 0).get("link")))

@@ -11,9 +11,10 @@ import org.slf4j.LoggerFactory;
 
 /**
  * One service's resources as the adapter last heard them: an immutable map from resource path to {@link View},
- * replaced copy-on-write under one lock (the applier holds it for its epoch, {@code seq} and generation checks too).
- * Readers take the current map without locking. It keeps at most {@code maxResources} views, nothing else about the
- * stream, and the latest failed or stale command as the candidate for the deck's error display.
+ * replaced copy-on-write, as one immutable {@link Contents}, under one lock (the applier holds it for its epoch,
+ * {@code seq} and generation checks too). Readers take the current map without locking. It keeps at most
+ * {@code maxResources} views, nothing else about the stream, and the latest failed or stale command as the
+ * candidate for the deck's error display.
  *
  * <p>It is kept while the service is unreachable, so the deck shows the last known values.
  */
@@ -25,9 +26,17 @@ public final class Mirror {
     private final int maxResources;
     private final MirrorListener listener;
     private final ReentrantLock lock = new ReentrantLock();
-    private volatile Map<String, View> views = Map.of();
-    private volatile String epoch;
-    private volatile CommandOutcome latestFailure;
+    private volatile Contents contents = new Contents(null, Map.of(), null);
+
+    /**
+     * Everything the mirror holds at one moment: what a reader that needs the epoch and the views to agree takes.
+     *
+     * @param epoch the run of the service the views come from, or null before the first snapshot
+     * @param views the views by resource path, immutable
+     * @param latestFailure the latest failed or stale command, or null
+     */
+    public record Contents(String epoch, Map<String, View> views, CommandOutcome latestFailure) {
+    }
 
     /**
      * Creates an empty mirror.
@@ -57,7 +66,17 @@ public final class Mirror {
      * @return the views by resource path
      */
     public Map<String, View> views() {
-        return views;
+        return contents.views();
+    }
+
+    /**
+     * Returns the epoch, the views and the failure candidate as they were at one moment, never a mixture of two
+     * snapshots.
+     *
+     * @return the contents
+     */
+    public Contents current() {
+        return contents;
     }
 
     /**
@@ -67,7 +86,7 @@ public final class Mirror {
      * @return the view, or empty if the mirror has none
      */
     public Optional<View> view(String path) {
-        return Optional.ofNullable(views.get(path));
+        return Optional.ofNullable(contents.views().get(path));
     }
 
     /**
@@ -76,7 +95,7 @@ public final class Mirror {
      * @return the epoch, or null before the first snapshot
      */
     public String epoch() {
-        return epoch;
+        return contents.epoch();
     }
 
     /**
@@ -85,7 +104,7 @@ public final class Mirror {
      * @return the outcome, or null if none has been seen
      */
     public CommandOutcome latestFailure() {
-        return latestFailure;
+        return contents.latestFailure();
     }
 
     <T> T locked(Supplier<T> body) {
@@ -108,25 +127,26 @@ public final class Mirror {
                 dropped++;
             }
         }
-        views = Map.copyOf(kept);
-        epoch = newEpoch;
+        contents = new Contents(newEpoch, Map.copyOf(kept), contents.latestFailure());
         return dropped;
     }
 
     /** Sets one view. The caller holds the lock. Returns false if the mirror is full and the path is new. */
     boolean put(String path, View view) {
-        if (!views.containsKey(path) && views.size() >= maxResources) {
+        Contents now = contents;
+        if (!now.views().containsKey(path) && now.views().size() >= maxResources) {
             return false;
         }
-        Map<String, View> next = new HashMap<>(views);
+        Map<String, View> next = new HashMap<>(now.views());
         next.put(path, view);
-        views = Map.copyOf(next);
+        contents = new Contents(now.epoch(), Map.copyOf(next), now.latestFailure());
         return true;
     }
 
     /** Remembers a failure candidate. The caller holds the lock. */
     void failure(CommandOutcome outcome) {
-        latestFailure = outcome;
+        Contents now = contents;
+        contents = new Contents(now.epoch(), now.views(), outcome);
     }
 
     /** Tells the listener, which the caller must do outside the lock. A listener that throws is logged. */

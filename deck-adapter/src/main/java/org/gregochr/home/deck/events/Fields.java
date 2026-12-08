@@ -27,12 +27,16 @@ final class Fields {
 
     static Double decimal(JsonNode parent, String name) {
         JsonNode node = parent.path(name);
-        return node.isNumber() ? node.doubleValue() : null;
+        if (!node.isNumber()) {
+            return null;
+        }
+        double value = node.doubleValue();
+        return Double.isFinite(value) ? value : null;
     }
 
     static Integer integer(JsonNode parent, String name) {
         JsonNode node = parent.path(name);
-        return node.isNumber() ? node.intValue() : null;
+        return node.isNumber() && node.canConvertToInt() ? node.intValue() : null;
     }
 
     static String text(JsonNode parent, String name) {

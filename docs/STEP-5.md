@@ -216,6 +216,28 @@ What the 5a build had to decide (STEP-4's convention):
 - **Connections.** `openConnections` drops when the session is cancelled or its body ends; "joined" means no sink
   callback is running.
 - **Unreachable branch.** `NO_SNAPSHOT_YET` cannot be reached through the loop and is tested at the applier level.
+- **Numbers are read tolerantly.** Jackson 3's `intValue()` and `longValue()` throw on `3.7`, `3000000000` as an int
+  and `1e400`; the fields helper returns null unless `canConvertToInt()`, `seq` needs `canConvertToLong()`, and the whole
+  decode is wrapped in `catch (JacksonException)`. A bad number makes that one view unknown or the event a protocol
+  error; it never ends the session with the same event waiting to replay.
+- **A session's tail is awaited.** `finish` marks `finishing` until its cancel, `freshness.closed()` and count
+  decrement have run, and `awaitQuiescent` waits for it as well as for running callbacks, so the next connection can
+  never open before the old one is fully closed (a test seam stalls the tail to prove it). The open count and
+  `freshness.opened()` happen inside `claim()` under the session lock.
+- **One immutable mirror.** `Mirror` publishes epoch, views and latest failure as one `Contents` record through one
+  volatile, so a reader never sees a new epoch with old views.
+- **Refused answers are cancelled.** A non-event-stream 200, a non-200, or a session that lost its claim gets a
+  subscriber that cancels in `onSubscribe`, so the connection closes at once and the body is never read.
+- **A waiter that throws** is logged and the loop reconnects. `StreamLoop.requestStop()` signals and interrupts;
+  `StreamLifecycle.stop()` requests every stop before it joins any, so the loops stop in parallel.
+- **Unresolved grace restarts** on an epoch change (a restarted service gets a fresh grace period), and `pending`
+  in health is now `pendingKeys`.
+- **Removed as unreachable or duplicate:** `Json.object`, duplicate progress touches after `connect()` and `pause`,
+  and the `released` flag. The 503 wait is `min(max(base, Retry-After), backoffMax)`.
+- **PIT (deck-adapter): 94 %** (581 of 620). The survivors that remain change nothing visible: the redundant
+  `signal()` and `signalAll()` calls that the interrupt from `requestStop` already covers, `HttpClient.shutdownNow` in
+  `LoopHttp` (resource hygiene), the idle-watch cancel race, and defensive equality checks on already-validated
+  values.
 
 ### The stream loop
 
@@ -364,8 +386,9 @@ with `reported: null` (a resource registered before its first report) is all unk
   45 s idle timeout followed by a join (up to 5 s) and a jittered backoff (up to 36 s), about 86 s; a join that keeps
   timing out records no progress on purpose (above). The watchdog halts a process failing for 60 s (PLAN §3.6).
 - **The `devices` component** (always UP, details off by default): per service `{link, lastActivityAgeSeconds,
-  epochChanges, protocolErrors}`, and from 5b `companion: {reachable, pending, missing}` and `unresolved` (configured
-  keys a snapshot lacks). No URL, address, key value or variable value.
+  epochChanges, protocolErrors, pendingKeys, unresolved}` (the last two are counts of configured keys a snapshot lacks,
+  never their names), and from 5b `companion: {reachable, pending, missing}`. No URL, address, key name, key value or
+  variable value.
 
 ### Configuration (PLAN §4)
 
@@ -398,11 +421,11 @@ deck:
   feedback is 90 s, so at least three ticks fit);
 - the configuration would produce more than **256** variables.
 
-**Startup never fails** because of a service: a key that no snapshot contains is listed in health's `unresolved`,
+**Startup never fails** because of a service: a key that no snapshot contains is counted in health's `unresolved`,
 and its variables carry the "unknown" values (5b). It is logged at WARN once per epoch, but only once the service's
 home resource (`bridge/home`, `household/home`) has reported `online` for **60 s**: a service that has just started
-registers its rooms as discovery finds them, so earlier warnings would be noise (until then health lists the key as
-`pending`). Keys the deck relies on should be pinned in their service (PLAN §3.1, SETUP), so a rename in the Hue or
+registers its rooms as discovery finds them, so earlier warnings would be noise (until then health counts the key in
+`pendingKeys`). Keys the deck relies on should be pinned in their service (PLAN §3.1, SETUP), so a rename in the Hue or
 Sonos app doesn't break a button; the adapter has **no key overrides of its own**, because a key is the service's to
 fix.
 
@@ -447,7 +470,7 @@ display 10 s.
   lines, comment heartbeats) matches what the platform writes; Pact can't check streams (PLAN §8).
 - **Config**: every startup failure above, each with its message (and no URL in it); `::1` and `localhost` are
   refused for Companion; `client-id: deck_adapter` and a hyphenated id are refused; a valid example config loads.
-- **Unresolved keys**: listed as `pending` until the home resource has been online for 60 s, then WARN once per
+- **Unresolved keys**: counted in `pendingKeys` until the home resource has been online for 60 s, then WARN once per
   epoch.
 - **Health and liveness**: progress recorded on each transition; failing after 120 s without progress; the
   `devices` map has no URL or address.

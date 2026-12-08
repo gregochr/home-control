@@ -33,7 +33,7 @@ public final class DeviceReport {
         report.put("lastActivityAgeSeconds", activityAge == null ? null : activityAge.toSeconds());
         report.put("epochChanges", epochChanges);
         report.put("protocolErrors", protocolErrors);
-        report.put("pending", pending);
+        report.put("pendingKeys", pending);
         report.put("unresolved", unresolved);
         return report;
     }

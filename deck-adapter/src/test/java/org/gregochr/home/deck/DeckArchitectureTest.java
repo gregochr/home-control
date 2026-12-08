@@ -1,6 +1,10 @@
 package org.gregochr.home.deck;
 
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS;
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
@@ -10,6 +14,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.gregochr.home.platform.core.ResourceKey;
 
 /**
  * Layering rules for deck-adapter (STEP-5, "Module layout"). Rules about packages that arrive in 5b (the Companion
@@ -61,6 +66,21 @@ class DeckArchitectureTest {
         .should().dependOnClassesThat().resideInAnyPackage("org.gregochr.home.platform.core.state..",
             "org.gregochr.home.platform.core.codec..", "org.gregochr.home.platform.core.command..")
         .because("the adapter is a client: it reads the wire shape itself and owns no device state or commands")
+        .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule EVENTS_USE_ONLY_THE_JDK_JACKSON_SLF4J_AND_FOUR_PARTS_OF_PLATFORM_CORE = classes()
+        .that().resideInAPackage("org.gregochr.home.deck.events..")
+        .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.events..", "java..",
+            "tools.jackson..", "org.slf4j..", "org.gregochr.home.platform.core.time..",
+            "org.gregochr.home.platform.core.sse..", "org.gregochr.home.platform.core.liveness..",
+            "org.gregochr.home.platform.core.text..").or(equivalentTo(ResourceKey.class)))
+        .because("the stream client is a plain reader of the wire; the module table lists exactly these")
+        .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule THE_PACKAGES_HAVE_NO_CYCLES = slices().matching("org.gregochr.home.deck.(*)..")
+        .should().beFreeOfCycles()
         .allowEmptyShould(true);
 
     @ArchTest

@@ -46,6 +46,9 @@ final class StreamLifecycle implements SmartLifecycle {
             check.cancel();
         }
         for (ServiceName service : ServiceName.values()) {
+            streams.loop(service).requestStop();
+        }
+        for (ServiceName service : ServiceName.values()) {
             streams.loop(service).close();
         }
     }

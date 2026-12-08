@@ -165,4 +165,42 @@ class DeckLayoutTest {
     void theStreamsOwnClientIdIsAFixedKey() {
         assertThat(DeckLayout.STREAM_CLIENT_ID).isEqualTo("deck_adapter");
     }
+
+    @Test
+    void exactlyTheMostVariablesIsAcceptedAndOneMoreIsNot() {
+        List<String> sonos = new ArrayList<>();
+        for (int index = 0; index < 48; index++) {
+            sonos.add("room" + index);
+        }
+        List<String> hue = List.of("a", "b", "c", "d");
+
+        DeckLayout atTheLimit = DeckLayout.parse(keys(sonos, hue, List.of(), List.of()));
+
+        assertThat(atTheLimit.variableCount()).isEqualTo(DeckLayout.MAX_VARIABLES);
+        rejects(keys(sonos, hue, List.of(), List.of("a_b")), "deck.variables", "257");
+    }
+
+    @Test
+    void aBaseUrlMayEndInASlashButHasNoOtherPath() {
+        DeckLayout layout = DeckLayout.parse(with("http://127.0.0.1:8000/", "http://127.0.0.1:8781/",
+            "http://127.0.0.1:8782/", "deck"));
+
+        assertThat(layout.eventsUri(ServiceName.SONOS)).hasToString("http://127.0.0.1:8781/v1/events");
+        assertThat(layout.eventsUri(ServiceName.HUE)).hasToString("http://127.0.0.1:8782/v1/events");
+        assertThat(layout.companionUrl()).hasToString("http://127.0.0.1:8000");
+        rejects(with("http://127.0.0.1:8000", "http://127.0.0.1:8781/v1", "http://127.0.0.1:8782", "deck"),
+            "deck.sonos-url");
+        rejects(with("http://127.0.0.1:8000", "http://127.0.0.1:8781", "http://127.0.0.1:8782//", "deck"),
+            "deck.hue-url");
+    }
+
+    @Test
+    void aMissingClientIdOrUrlIsRejectedByName() {
+        rejects(with("http://127.0.0.1:8000", "http://127.0.0.1:8781", "http://127.0.0.1:8782", null),
+            "deck.client-id");
+        rejects(with(null, "http://127.0.0.1:8781", "http://127.0.0.1:8782", "deck"), "deck.companion-url");
+        rejects(with("http://127.0.0.1:8000", null, "http://127.0.0.1:8782", "deck"), "deck.sonos-url");
+        rejects(with("http://127.0.0.1:8000", "http://127.0.0.1:8781", null, "deck"), "deck.hue-url");
+        rejects(periods(null, Duration.ofSeconds(15)), "deck.resync-period");
+    }
 }

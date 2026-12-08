@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import ch.qos.logback.classic.Level;
 import org.gregochr.home.deck.events.StreamApplier.Result;
@@ -269,5 +270,63 @@ class MirrorAndApplierTest {
         }
         applier.apply(generation, snapshot(RUN, 1, "rooms/a"), "6f1c-0000-4000-123456789012345678");
         assertThat(applier.lastEventId()).isEqualTo("6f1c-0000-4000-123456789012345678");
+    }
+
+    @Test
+    void aReaderNeverSeesTheEpochOfOneSnapshotWithTheViewsOfAnother() throws Exception {
+        Mirror mirror = new Mirror(ServiceName.HUE, 10, changed -> { });
+        AtomicBoolean writing = new AtomicBoolean(true);
+        Thread writer = new Thread(() -> {
+            for (int round = 0; round < 50_000; round++) {
+                boolean even = round % 2 == 0;
+                MirrorKit.snapshot(mirror, even ? "even" : "odd",
+                    Map.of("rooms/lounge", new HueGroupView(even, false, null, null, null, null, null, null,
+                        false)));
+            }
+            writing.set(false);
+        }, "mirror-writer");
+        writer.start();
+
+        int reads = 0;
+        while (writing.get()) {
+            Mirror.Contents contents = mirror.current();
+            if (contents.epoch() != null) {
+                HueGroupView view = (HueGroupView) contents.views().get("rooms/lounge");
+                assertThat(view.online()).as("epoch " + contents.epoch()).isEqualTo("even".equals(contents.epoch()));
+                reads++;
+            }
+        }
+        writer.join();
+
+        assertThat(reads).isPositive();
+    }
+
+    @Test
+    void eachConnectionGetsAGenerationLaterThanTheLast() {
+        StreamApplier applier = new StreamApplier(ServiceName.HUE, new Mirror(ServiceName.HUE, 10, changed -> { }));
+
+        long first = applier.begin(false);
+        long second = applier.begin(true);
+        long third = applier.begin(true);
+
+        assertThat(first).isLessThan(second);
+        assertThat(second).isLessThan(third);
+    }
+
+    @Test
+    void unexpectedShapesAreLoggedForTheFirstTwoThousandPathsOfAnEpochOnly() {
+        try (LogCapture log = new LogCapture()) {
+            StreamApplier applier = new StreamApplier(ServiceName.HUE,
+                new Mirror(ServiceName.HUE, 10, changed -> { }));
+            List<String> paths = new ArrayList<>();
+            for (int index = 0; index < 2_001; index++) {
+                paths.add("rooms/room" + index);
+            }
+
+            applier.apply(applier.begin(false), new Envelope.Snapshot(RUN, 1, Map.of(), paths), RUN + "-1");
+
+            assertThat(log.messages().stream().filter(message -> message.contains("unexpected shape")).count())
+                .isEqualTo(2_000);
+        }
     }
 }

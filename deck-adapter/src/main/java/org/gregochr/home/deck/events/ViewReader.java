@@ -40,13 +40,12 @@ final class ViewReader {
         JsonNode reported = state.path("reported");
         boolean unexpected = !state.isObject() || !(reported.isObject() || reported.isNull()
             || reported.isMissingNode());
-        JsonNode safeReported = Json.object(reported);
-        JsonNode desired = Json.object(state.path("desired"));
+        JsonNode desired = state.path("desired");
         View view = switch (kind) {
-            case HUE_GROUP -> hueGroup(safeReported, desired);
-            case HUE_HOME -> new HueHomeView(Fields.bool(safeReported, "online"));
-            case SONOS_ROOM -> sonosRoom(safeReported, desired);
-            case SONOS_HOME -> new SonosHomeView(Fields.bool(safeReported, "online"));
+            case HUE_GROUP -> hueGroup(reported, desired);
+            case HUE_HOME -> new HueHomeView(Fields.bool(reported, "online"));
+            case SONOS_ROOM -> sonosRoom(reported, desired);
+            case SONOS_HOME -> new SonosHomeView(Fields.bool(reported, "online"));
         };
         return Optional.of(new Read(view, unexpected));
     }
@@ -84,7 +83,7 @@ final class ViewReader {
     private static View hueGroup(JsonNode reported, JsonNode desired) {
         JsonNode lighting = desired.path("lighting");
         boolean present = lighting.isObject();
-        JsonNode wanted = Json.object(lighting);
+        JsonNode wanted = lighting;
         return new HueGroupView(Fields.bool(reported, "online"), Fields.isTrue(reported, "gone"),
             Fields.bool(reported, "on"), Fields.decimal(reported, "brightness"),
             Fields.text(reported, "activeScene"), Fields.bool(wanted, "on"), Fields.decimal(wanted, "brightness"),
@@ -92,9 +91,9 @@ final class ViewReader {
     }
 
     private static View sonosRoom(JsonNode reported, JsonNode desired) {
-        JsonNode track = Json.object(reported.path("track"));
-        JsonNode volume = Json.object(desired.path("volume"));
-        JsonNode grouping = Json.object(desired.path("grouping"));
+        JsonNode track = reported.path("track");
+        JsonNode volume = desired.path("volume");
+        JsonNode grouping = desired.path("grouping");
         return new SonosRoomView(Fields.bool(reported, "online"), Fields.isTrue(reported, "gone"),
             Fields.text(reported, "playback"), Fields.integer(reported, "volume"),
             Fields.bool(reported, "fixedVolume"), Fields.strings(reported, "members"),

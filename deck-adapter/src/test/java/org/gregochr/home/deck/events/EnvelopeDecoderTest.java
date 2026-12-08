@@ -147,7 +147,7 @@ class EnvelopeDecoderTest {
     void aSnapshotKeepsOnlyKnownKindsInTheOrderItListedThem() {
         String json = Envelopes.snapshot("hue", RUN, 3,
             Envelopes.resource("rooms/lounge", Envelopes.HUE_LIT, "null"),
-            Envelopes.resource("zones/desk", Envelopes.HUE_DARK, "null"),
+            Envelopes.resource("zones/bed1", Envelopes.HUE_DARK, "null"),
             Envelopes.resource("bridge/home", Envelopes.HUE_HOME, "null"),
             Envelopes.resource("scenes/relax", "{}", "null"),
             Envelopes.resource("rooms/Bad-Key", "{}", "null"),
@@ -159,7 +159,7 @@ class EnvelopeDecoderTest {
 
         assertThat(snapshot.epoch()).isEqualTo(RUN);
         assertThat(snapshot.seq()).isEqualTo(3);
-        assertThat(snapshot.views()).containsOnlyKeys("rooms/lounge", "zones/desk", "bridge/home");
+        assertThat(snapshot.views()).containsOnlyKeys("rooms/lounge", "zones/bed1", "bridge/home");
         assertThat(snapshot.unexpected()).isEmpty();
     }
 
@@ -178,7 +178,7 @@ class EnvelopeDecoderTest {
     void sonosKindsAreNotHuesKinds() {
         String json = Envelopes.snapshot("sonos", RUN, 3,
             Envelopes.resource("rooms/lounge", Envelopes.SONOS_PLAYING, "null"),
-            Envelopes.resource("zones/desk", "{}", "null"),
+            Envelopes.resource("zones/bed1", "{}", "null"),
             Envelopes.resource("bridge/home", "{}", "null"),
             Envelopes.resource("household/home", Envelopes.SONOS_HOME, "null"),
             Envelopes.resource("household/other", "{}", "null"));
@@ -277,5 +277,139 @@ class EnvelopeDecoderTest {
 
         assertThat(hue.decode(deep)).isEmpty();
         assertThat(hue.decode(longText)).isEmpty();
+    }
+    @Test
+    void aVolumeThatIsNotAnIntegerInRangeIsUnknownAndNeverAnError() {
+        String[] unusable = {"3.7", "3000000000", "-3000000000", "1e400", "123456789012345678901234567890"};
+        for (String volume : unusable) {
+            SonosRoomView view = sonosRoom("{\"online\":true,\"volume\":" + volume + ",\"playback\":\"PLAYING\"}",
+                "null");
+
+            assertThat(view.reportedVolume()).as(volume).isNull();
+            assertThat(view.online()).as(volume).isTrue();
+            assertThat(view.playback()).as(volume).isEqualTo("PLAYING");
+        }
+        assertThat(sonosRoom("{\"online\":true,\"volume\":20}", "null").reportedVolume()).isEqualTo(20);
+    }
+
+    @Test
+    void aBrightnessThatIsNotFiniteIsUnknownAndNeverAnError() {
+        assertThat(hueGroup("{\"online\":true,\"brightness\":1e400}", "null").reportedBrightness()).isNull();
+        assertThat(hueGroup("{\"online\":true,\"brightness\":12}", "null").reportedBrightness()).isEqualTo(12.0);
+    }
+
+    @Test
+    void aSequenceBeyondTheLongRangeIsUnreadableNotAnError() {
+        for (String seq : new String[] {"9223372036854775808", "1e400", "99999999999999999999999", "1.5", "-1"}) {
+            String raw = "{\"type\":\"occurrence\",\"service\":\"hue\",\"seq\":" + seq
+                + ",\"epoch\":\"run1\",\"data\":{}}";
+
+            assertThat(hue.decode(raw)).as(seq).isEmpty();
+        }
+        String largest = "{\"type\":\"occurrence\",\"service\":\"hue\",\"seq\":9223372036854775807,"
+            + "\"epoch\":\"run1\",\"data\":{}}";
+        assertThat(hue.decode(largest)).contains(new Envelope.Other("run1", Long.MAX_VALUE));
+    }
+
+    @Test
+    void anEmptyEpochAndAZeroSequenceAreTheEdgesOfAValidEnvelope() {
+        String emptyEpoch = "{\"type\":\"occurrence\",\"seq\":1,\"epoch\":\"\",\"data\":{}}";
+        String zero = "{\"type\":\"occurrence\",\"seq\":0,\"epoch\":\"run1\",\"data\":{}}";
+        String below = "{\"type\":\"occurrence\",\"seq\":-1,\"epoch\":\"run1\",\"data\":{}}";
+
+        assertThat(hue.decode(emptyEpoch)).isEmpty();
+        assertThat(hue.decode(zero)).contains(new Envelope.Other("run1", 0));
+        assertThat(hue.decode(below)).isEmpty();
+    }
+
+    @Test
+    void everyRequiredFieldIsRequiredOnItsOwn() {
+        String[] unreadable = {
+            "{\"type\":\"occurrence\",\"seq\":1}",
+            "{\"type\":\"occurrence\",\"seq\":1,\"epoch\":5}",
+            "{\"type\":\"occurrence\",\"seq\":1,\"epoch\":\"\"}",
+            "{\"type\":\"occurrence\",\"epoch\":\"run1\"}",
+            "{\"type\":\"occurrence\",\"seq\":\"1\",\"epoch\":\"run1\"}",
+            "{\"type\":\"occurrence\",\"seq\":1.5,\"epoch\":\"run1\"}",
+            "{\"seq\":1,\"epoch\":\"run1\"}",
+            "{\"type\":5,\"seq\":1,\"epoch\":\"run1\"}",
+            "[{\"type\":\"occurrence\",\"seq\":1,\"epoch\":\"run1\"}]",
+            "\"text\"", "null", "42", "", "{"};
+
+        for (String payload : unreadable) {
+            assertThat(hue.decode(payload)).as(payload).isEmpty();
+        }
+        assertThat(hue.decode("{\"type\":\"occurrence\",\"seq\":1,\"epoch\":\"run1\"}"))
+            .contains(new Envelope.Other("run1", 1));
+    }
+
+    @Test
+    void aStateEventNeedsAResourceThatIsText() {
+        assertThat(hue.decode("{\"type\":\"state\",\"seq\":1,\"epoch\":\"run1\",\"data\":{}}")).isEmpty();
+        assertThat(hue.decode("{\"type\":\"state\",\"resource\":7,\"seq\":1,\"epoch\":\"run1\",\"data\":{}}"))
+            .isEmpty();
+    }
+
+    private Envelope.Change hueChange(String path, String data) {
+        return (Envelope.Change) hue.decode(Envelopes.envelope("state", "hue", path, RUN, 1, data)).orElseThrow();
+    }
+
+    private Envelope.Change sonosChange(String path, String data) {
+        return (Envelope.Change) sonos.decode(Envelopes.envelope("state", "sonos", path, RUN, 1, data))
+            .orElseThrow();
+    }
+
+    @Test
+    void onlyThePathsTheDeckKnowGetAView() {
+        String data = Envelopes.stateJson("{\"online\":true}", "null");
+
+        for (String path : new String[] {"/lounge", "lounge", "rooms/", "rooms/BAD", "rooms/a-b", "lights/lounge",
+            "bridge/other", "household/home", "bridge/", "rooms"}) {
+            assertThat(hueChange(path, data).view()).as("hue " + path).isNull();
+        }
+        for (String path : new String[] {"rooms/lounge", "zones/bed1", "bridge/home"}) {
+            assertThat(hueChange(path, data).view()).as("hue " + path).isNotNull();
+        }
+        for (String path : new String[] {"/lounge", "zones/bed1", "bridge/home", "household/other", "rooms/BAD",
+            "household/"}) {
+            assertThat(sonosChange(path, data).view()).as("sonos " + path).isNull();
+        }
+        for (String path : new String[] {"rooms/lounge", "household/home"}) {
+            assertThat(sonosChange(path, data).view()).as("sonos " + path).isNotNull();
+        }
+    }
+
+    @Test
+    void aShapeIsUnexpectedUnlessTheStateIsAnObjectWhoseReportedIsAnObjectNullOrAbsent() {
+        for (String data : new String[] {"\"text\"", "5", "[]", "{\"reported\":5}", "{\"reported\":[]}",
+            "{\"reported\":\"text\"}", "{\"reported\":true}"}) {
+            assertThat(hueChange("rooms/lounge", data).unexpectedShape()).as(data).isTrue();
+            assertThat(hueChange("rooms/lounge", data).view()).as(data).isNotNull();
+        }
+        for (String data : new String[] {"{}", "{\"reported\":null}", "{\"reported\":{}}",
+            "{\"reported\":{\"online\":true}}"}) {
+            assertThat(hueChange("rooms/lounge", data).unexpectedShape()).as(data).isFalse();
+        }
+    }
+
+    @Test
+    void aMemberListIsKeptUpToSixtyFourAndUnknownBeyond() {
+        String sixtyFour = "[" + "\"a\",".repeat(63) + "\"a\"]";
+        String sixtyFive = "[" + "\"a\",".repeat(64) + "\"a\"]";
+
+        assertThat(sonosRoom("{\"members\":" + sixtyFour + "}", "null").reportedMembers()).hasSize(64);
+        assertThat(sonosRoom("{\"members\":" + sixtyFive + "}", "null").reportedMembers()).isNull();
+        assertThat(sonosRoom("{\"members\":[\"a\",5]}", "null").reportedMembers()).isNull();
+        assertThat(sonosRoom("{\"members\":\"a\"}", "null").reportedMembers()).isNull();
+    }
+
+    @Test
+    void aDesiredGroupingIsKeptAndCopied() {
+        SonosRoomView view = sonosRoom("{\"online\":true}", "{\"grouping\":{\"members\":[\"lounge\",\"bed1\"]},"
+            + "\"volume\":{\"volume\":12}}");
+
+        assertThat(view.desiredMembers()).containsExactly("lounge", "bed1");
+        assertThat(view.desiredVolume()).isEqualTo(12);
+        assertThat(sonosRoom("{}", "null").desiredMembers()).isNull();
     }
 }

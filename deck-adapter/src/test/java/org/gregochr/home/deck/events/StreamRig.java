@@ -3,7 +3,6 @@ package org.gregochr.home.deck.events;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -20,6 +19,7 @@ import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.ParkingWaiter;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Waiter;
 
 /**
  * A stream loop against a {@link FakeEventServer} on manual time. Jitter is fixed at zero, so the backoff is exactly
@@ -65,6 +65,15 @@ final class StreamRig implements AutoCloseable {
 
     /** As above, but the loop is pointed at the server's address as changed by {@code target}. */
     StreamRig(ServiceName service, StreamSettings settings, UnaryOperator<URI> target) throws IOException {
+        this(service, settings, target, null, () -> { });
+    }
+
+    /**
+     * The general form: {@code custom}, if not null, replaces the polling waiter (so a test can use one that never
+     * times out), and {@code beforeTail} is the loop's test seam for holding the thread that ends a connection.
+     */
+    StreamRig(ServiceName service, StreamSettings settings, UnaryOperator<URI> target, Waiter custom,
+            Runnable beforeTail) throws IOException {
         this.service = service;
         this.server = new FakeEventServer();
         this.mirror = new Mirror(service, settings.maxResources(), changed -> {
@@ -73,9 +82,10 @@ final class StreamRig implements AutoCloseable {
             holdIfAsked();
         });
         this.freshness = new Freshness(settings.freshWindow());
-        StreamEnvironment environment = new StreamEnvironment(clock, scheduler, waiter, new FixedRandom(0.5),
-            liveness);
-        this.loop = new StreamLoop(service, target.apply(server.eventsUri()), settings, environment, mirror, freshness);
+        StreamEnvironment environment = new StreamEnvironment(clock, scheduler, custom == null ? waiter : custom,
+            new FixedRandom(0.5), liveness);
+        this.loop = new StreamLoop(service, target.apply(server.eventsUri()), settings, environment, mirror,
+            freshness, beforeTail);
     }
 
     private void holdIfAsked() {
@@ -98,8 +108,7 @@ final class StreamRig implements AutoCloseable {
 
     /** Waits until the loop is parked on a backoff of {@code delay}, then moves the clock that far. */
     void reconnect(Duration delay) throws InterruptedException {
-        Instant until = clock.instant().plus(delay);
-        waiter.awaitUntilRecorded(until);
+        waiter.awaitUntilRecorded(clock.instant().plus(delay));
         scheduler.advance(delay);
     }
 
