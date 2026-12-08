@@ -1228,6 +1228,11 @@ the "get it right" bar (CLAUDE.md) that the merged steps were not built to:
    - **H3:** independent multi-lens reviews of the merged core (platform-core's command queues and HTTP
      exchange, the starter's filters, hue's bridge client and event loop, sonos's locks and link). Every
      behaviour finding is fixed, each with a test that fails without the fix.
+   - **H4:** architecture checks that fail the build (owner, 2026-12-08), so the shape holds as services are
+     added: ArchUnit `beFreeOfCycles` on every module's packages, an explicit `layeredArchitecture` for each
+     service and the starter, a rule that clients (`deck-adapter` and later ones) use only `platform-core` and the
+     services' public API, and `maven-dependency-plugin:analyze-only` with `failOnWarning` in the root pom
+     (no used-but-undeclared or declared-but-unused dependencies). Built after H1, which also edits test trees.
    H runs as small PRs in the usual way; 5a's fixes proceed meanwhile, as they touch none of this code.
 5. deck-adapter, with the first pacts, provider verification and the `pacts/` stale check (moved from step 2: until
    a consumer writes a pact there is nothing to verify, and "a missing pact fails" would break step 3).

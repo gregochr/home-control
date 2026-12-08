@@ -82,7 +82,8 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
 Build it properly: the codebase starts clean, so every gate is a hard failure from the first commit, with no
 budgets or allowlists to pay down. `./mvnw verify` runs the same gates locally as CI. The detail is in
 `docs/PLAN.md` §8 (testing) and §9 (operations).
-- Checkstyle (goldenhour's style rules plus its metrics limits), SpotBugs with FindSecBugs, ArchUnit layering rules.
+- Checkstyle (goldenhour's style rules plus its metrics limits), SpotBugs with FindSecBugs, ArchUnit layering rules,
+  package-cycle checks and Maven dependency analysis (from hardening step H4).
 - JaCoCo per class: 95% lines, 90% branches. Changed lines in a PR: 90%.
 - PIT mutation testing on every PR, with a threshold.
 - SonarCloud with its quality gate on new code. The GitHub repo is public (owner, 2026-12-05), as goldenhour is.
