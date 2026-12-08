@@ -151,9 +151,9 @@ jobs:
   # shard uses the `pit` profile (same STRONGER mutators, threshold, exclusions and threads) and checks the
   # mutationThreshold on its own, which is at least as strict as one check over everything. One shard per module
   # covers exactly what one run over the reactor covers. Upstream modules are only built (`install -DskipTests`,
-  # no PIT). deck-adapter is one shard. hue-service is two shards, `bridge` and rest, and sonos-service is three, `upnp`, `link` and rest, split
-  # with the root-pom properties `pit.targetClasses` and `pit.excludedClasses.extra` (docs/DEVELOPMENT.md, "PIT
-  # shards"). A docs-only change skips the work, like the build job.
+  # no PIT). deck-adapter is one shard. hue-service is two shards, `bridge` and rest, and sonos-service is three,
+  # `upnp`, `link` and rest, split with the root-pom properties `pit.targetClasses` and `pit.excludedClasses.extra`
+  # (docs/DEVELOPMENT.md, "PIT shards"). A docs-only change skips the work, like the build job.
   mutation-shard:
     needs: changes
     name: PIT — ${{ matrix.shard }}
