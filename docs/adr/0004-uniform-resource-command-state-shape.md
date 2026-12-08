@@ -1,0 +1,65 @@
+# ADR-0004: One resource, command and state shape for every service
+
+## Status
+
+Accepted, 2026-12-05, by the owner and planning (`CLAUDE.md`, "Architecture": "Every device service has the same
+shape"; `docs/PLAN.md` §3.1, §3.2 and §3.4; `docs/STEP-2.md`).
+
+Notes: built in `platform-core` and the starter, and used by hue-service and sonos-service. A succeeded command's
+`desired` is held for at most 3 s (`QueueConfig.DEFAULT`). Grouping commands that publish their re-read before
+success (`settlesOnApply`, recorded in `AGENTS.md`) are step 4d and not in the code yet.
+
+## Context
+
+Clients are many and varied: the deck through Companion's bodyless HTTP buttons, CineLight from a Plex webhook,
+liminal's ramps, a future Apple Home bridge, an admin screen. Devices are slow and unreliable: Hue reports a
+change about a second after it accepts it, a speaker can vanish mid-call, and the Hue bridge throttles. Clients
+need a fast answer to a press, a way to learn the result when they care, and a view of state that doesn't flicker
+back to the old value between a press and the device's report.
+
+## Decision
+
+- **Resources** are `/v1/{kind}/{key}` (`rooms/lounge`, `zones/cinema`, `bridge/home`, `household/home`), and
+  actions are `/v1/{kind}/{key}/{action}`. A resource's identity includes its service (`hue:rooms/lounge`), used in
+  events and by combining clients. `/v1` is versioned; a breaking change is `/v2` beside it. Inside `/v1` changes are
+  additive and clients are tolerant readers.
+- **Commands** validate, enqueue and return **202** with `{"commandId","status"}` and `Location:
+  /v1/commands/{id}`; `status` is the real status at that moment. The outcome (`succeeded`, `failed` with a
+  problem, `dropped_stale`, `superseded`, `merged`, `abandoned`) is kept in a 10-minute ring, served at
+  `GET /v1/commands/{id}` and emitted as a `command` event. `Prefer: wait=N` (at most 10 s) waits for the final
+  outcome.
+- **State** per resource is `{"reported","desired","pendingCommandId"}`: `reported` from the device, `desired` the
+  optimistic intent per command family, from queued and running commands and from **settling** (a succeeded
+  result stays until the device reports it, 3 s pass, or a later dependent command succeeds).
+- Synchronous rejection is only for what the request alone shows: 400, 404, 429 (queue full), 503 when the device is
+  already known offline, and 409 for a self-join. Everything the device decides is a `failed` outcome.
+- Conventions: `PUT` sets a property and is idempotent, `POST` performs an action; a `POST` with an optional body
+  also accepts no body and no `Content-Type`, and an empty body counts as none (STEP-5, 5.1).
+
+## Options considered
+
+- **202 with command ids, outcomes and desired state (chosen).** A press never blocks on a device, the deck can show
+  intent at once, and a client that cares can wait or follow events. Cost: the platform's largest piece of logic
+  (planner, outcome store, settling), and clients must understand an asynchronous result.
+- **Synchronous calls** (200 when the device answers). Simple for clients, but a slow or offline device blocks the
+  caller (CineLight's Plex webhook hangs today for that reason), and a burst of presses cannot be merged.
+- **Fire-and-forget 202 with no outcome.** Cheaper, but no client could learn a failure; the deck's error display
+  and CineLight's fallback scene both need outcomes.
+- **Reported state only, no `desired`.** Honest, but a second toggle within Hue's one-second report delay reads
+  the old value and undoes the first.
+- **Proportionality's proposal** (2026-12-05) to defer outcomes, SSE replay and desired state behind unchanged
+  shapes; the owner kept the full scope.
+
+## Consequences
+
+- Good: a new device type adds kinds and commands, not conventions; every client reads every service the same way.
+- Good: a family's `desired` makes two quick presses behave (toggle, then toggle back).
+- Bad: settling hides an outside change (from the Hue or Sonos app) for up to 3 s after one of ours. Accepted and
+  documented.
+- Bad: 503 at enqueue is best effort; the outcome is the authority, so clients must handle both.
+- Risk accepted: `status` and outcome values may grow; clients must tolerate unknown values.
+
+## Related
+
+- `docs/PLAN.md` §3.1 to §3.4 and §3.7; `docs/STEP-2.md` 2b and 2c; `AGENTS.md` ("Settling", "API contract").
+- ADR-0005 (queues), ADR-0008 (events), ADR-0009 (problems), ADR-0015 (keys).

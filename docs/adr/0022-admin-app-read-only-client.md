@@ -1,0 +1,57 @@
+# ADR-0022: The admin app is a separate, read-only client
+
+## Status
+
+Accepted, 2026-12-08, by the owner ("read only admin app is fine for now"), confirming the default planning took
+on 2026-12-07 (`docs/PLAN.md` §10 step 8;
+`CLAUDE.md`, "Scope for v1": "read-only, inside the LAN/Tailscale boundary"). Admin screens as a separate client
+date from the API review of 2026-12-05; rolled into v1 by the owner on 2026-12-07.
+
+Notes: nothing is built yet (step 8). Four screens exist as mockups (devices, discovery and keys, commands and
+health, favourites and scenes). The artwork proxy on sonos-service, which the admin app needs, is part of step 8.
+The owner confirmed the read-only default on 2026-12-08, "for now": editing can be revisited after v1.
+
+## Context
+
+The owner wants admin screens: what each service has discovered, its keys and pins, recent command outcomes and
+health, favourites and scenes with artwork. The services reject every browser origin (ADR-0014), have no
+authentication, and keep their configuration in a read-only mounted YAML file. Editing pins from a UI would need a
+config write API, which in turn needs authentication. The screens also want album art, which lives on the speakers
+behind URIs that must never leave sonos-service.
+
+## Decision
+
+- **The admin app is a separate client**, never part of a service: it reads `GET /v1/catalogue`, `GET /v1/state`
+  and `GET /v1/commands` like any other client and proxies server-side, so the browser never calls a service.
+- **In v1 it is read-only**: no config write API. To change a pin it shows the YAML to copy into `config.yaml`.
+- **It stays inside the LAN and Tailscale boundary**, listening only on loopback or the Tailscale address, so it
+  needs no authentication beyond what the services already rely on.
+- **Artwork comes through sonos-service**: `GET /v1/favourites/{key}/art` and `GET /v1/rooms/{room}/art` fetch the
+  image from a known speaker only (no SSRF), with a bounded cache, a size limit, a content-type allowlist checked on
+  the bytes, and a deadline, so no speaker address or media URI leaves the service.
+- A write API, and the authentication it needs, stay after v1.
+
+## Options considered
+
+- **Separate, read-only, boundary-only client (chosen).** No new trust boundary in v1, and the services stay free
+  of UI concerns. Cost: pins are still edited by hand in YAML.
+- **Admin endpoints and pages inside each service.** No extra app, but a UI in every device service, and browser
+  access would need CORS or same-origin pages, against ADR-0014.
+- **A read-write admin app with authentication.** The real end state, but it needs a config write API, a store for
+  changes the services can reload, and auth everywhere; too much for v1.
+- **No admin app; curl and logs.** Free, but the owner wants the screens, and discovery and pinning are hard to
+  follow without them.
+
+## Consequences
+
+- Good: the app is a second real client of the API (after deck-adapter), which tests it from another angle.
+- Good: the artwork proxy keeps the "nothing replayable leaves the service" rule.
+- Bad: a fourth process to build, deploy and keep within the release unit (ADR-0023).
+- Bad: the artwork proxy is the first endpoint where a service fetches on a client's behalf, and its SSRF rules must
+  hold.
+- Risk accepted: if the owner later wants editing, it needs a config write API and authentication first.
+
+## Related
+
+- `docs/PLAN.md` §10 step 8 and §3.5; `CLAUDE.md`, "Scope for v1" and "Out of scope for v1".
+- ADR-0001, ADR-0014, ADR-0015.

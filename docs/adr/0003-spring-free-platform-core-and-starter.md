@@ -1,0 +1,66 @@
+# ADR-0003: A Spring-free platform-core plus a Spring Boot starter
+
+## Status
+
+Accepted, 2026-12-05, by the owner and planning (`CLAUDE.md`, "Architecture"; `docs/PLAN.md` §2; `docs/STEP-2.md`).
+
+Notes: matches the code. `PlatformArchitectureTest` allows `platform-core` only its own packages, `java..`,
+`org.slf4j..` and Jackson 3, and forbids any service package. The starter's ArchUnit rule lets only its OpenAPI
+customiser touch springdoc types. Shared pieces moved into `platform-core` in steps 4.0 (HTTP deadline exchange,
+key derivation, hashed ids, pin checks, test waiters) and 5.0 (SSE parser, body subscriber, backoff).
+
+## Context
+
+Every device service must look the same to clients (ADR-0004): the same queues, outcomes, state store, event
+envelope, problem JSON, filters and health. Writing those once is the point of the platform. Two forces pull on
+where that code lives:
+- the hardest parts (the enqueue planner, supersession, settling, the event ring and resume) are pure logic that
+  must be tested exhaustively, including by PIT, which works best on plain classes without a Spring context;
+- the web parts (controllers, filters, SSE emitters, health, lifecycle) are Spring by nature, and each service
+  should get them by adding one dependency, not by copying configuration.
+
+Device clients (the Hue bridge client, the Sonos UPnP client) must also stay free of Spring, so they can be tested
+fast and replaced if a vendor changes its API.
+
+## Decision
+
+- **`platform-core`** (`org.gregochr.home.platform.core`) is plain Java: identity, problem types, the command
+  specs, planner, queues and outcome store, the state store and event log, the event codec and its JSON Schema,
+  time and liveness seams, the watchdog, and shared HTTP, naming and SSE pieces. It depends only on the JDK, SLF4J
+  and Jackson 3, enforced by ArchUnit. It ships a test-fixtures jar (`…platform.core.testing`: manual clock and
+  scheduler, recording subscriber, test waiters) for the services' tests.
+- **`platform-spring-boot-starter`** (`org.gregochr.home.platform.web`) holds two auto-configurations: a web one
+  for any servlet app (problem JSON, filters, liveness bridge, watchdog, clock and scheduler) and a service one,
+  switched on by a `ServiceDescriptor` bean (queues, stores, the `/v1` endpoints, SSE, lifecycle).
+- Only what at least two modules use goes into the platform, with no device-domain types and no per-service DTOs.
+- Inside each service, the device client package (`hue.bridge`, `sonos.upnp`, `sonos.upnp.link`) imports no Spring.
+
+## Options considered
+
+- **Spring-free core plus a starter (chosen).** The logic is tested and mutated as plain Java; services opt in with
+  one dependency; a non-Spring consumer of the core is possible. Cost: two modules and the discipline of keeping
+  every rule out of the Spring packages, which PIT does not mutate.
+- **One Spring-based platform library.** Simpler wiring, but core logic would need Spring tests to exercise it, PIT
+  would be slower and weaker, and nothing could reuse the logic without Spring.
+- **Copying the shared code into each service.** No coupling, but the shapes would drift, and Sonar's duplication
+  gate fails copies.
+- **A framework-agnostic core with hand-written wiring per service.** Possible, but it repeats in each service what
+  Boot auto-configuration does once.
+
+## Consequences
+
+- Good: the planner and event log are the main PIT targets and carry most of the concurrency rules (STEP-2's lock
+  order: a queue lock, then the state-store lock; nothing calls out under the state-store lock).
+- Good: deck-adapter can take only the web auto-configuration (no `ServiceDescriptor`), so it gets the filters,
+  problem JSON and watchdog without serving `/v1` service endpoints.
+- Bad: the starter is excluded from PIT entirely (`platform.web`, with `failWhenNoMutations=false`) and is covered
+  by JaCoCo through `spring`-tagged tests only. "Rules live in plain classes, `api` and `config` only delegate" is
+  enforced by review, not by a tool.
+- Bad: the "two users before it moves into the platform" rule means some near-duplicates wait for a third service
+  (`docs/NITS.md` lists Sonos's `KeyResolver` and `CatalogueDiff`).
+
+## Related
+
+- `docs/PLAN.md` §2 ("What goes in platform modules") and §8 (PIT scope); `docs/STEP-2.md` ("Concurrency rules",
+  2c "Two auto-configurations"); `docs/STEP-4.md` 4.0; `docs/STEP-5.md` 5.0.
+- ADR-0004, ADR-0005, ADR-0008, ADR-0017.

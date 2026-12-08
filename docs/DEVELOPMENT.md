@@ -27,7 +27,7 @@ Gate on Maven's exit code, never on grepping its output. Reports land in each mo
 | Changed-lines coverage | 90% of changed `src/main` lines (PRs only) | `.github/workflows/ci.yml` |
 | PIT (`-Ppit`) | `STRONGER` mutators, 85% mutation score, 4 threads, no separate coverage threshold (JaCoCo owns that); excludes `*Application`, `config`, `api` and `org.gregochr.home.platform.web` classes, tests tagged `spring`, `pact` and `real-device`, and ArchUnit tests | `pit` profile in the root `pom.xml`; parallel CI shards, gathered by the required `Mutation testing (PIT)` job |
 | SpotBugs | effort Max, threshold High, FindSecBugs; every exclusion needs a written reason | `build-config/spotbugs-exclude.xml` |
-| SonarCloud | "Sonar way" quality gate on new code; the job waits for the result | `.github/workflows/ci.yml` |
+| SonarCloud | "Sonar way" quality gate on new code; the job waits for the result. A PR also merges only with **zero open Sonar issues**, code smells included, even when the gate passes | `.github/workflows/ci.yml` |
 | Dependency-Check | fails at CVSS 7 | root `pom.xml`, `security-scan.yml` |
 | CodeQL | Java and Actions, default queries | `codeql.yml` |
 | Lint | actionlint, hadolint, yamllint (strict), ShellCheck | `ci.yml` "Lint" job |
@@ -78,8 +78,9 @@ writes the code and runs the gates (`CLAUDE.md`, "Opus plans, Sonnet implements"
 4. **CI and Codex review every PR.** Codex reacts 👀 while it is reviewing and 👍 when it finds nothing; anything
    else arrives as review comments. Fix findings and push again. On a later round, judge only comments on the
    current head commit; ask for another round with an `@codex review` comment.
-5. **Squash-merge only when CI is green and Codex has given 👍 on the exact head commit.** Re-check both just
-   before merging.
+5. **Squash-merge only when CI is green, SonarCloud shows zero open issues on the PR, and Codex has given 👍 on
+   the exact head commit.** The quality gate passes some code smells; they still block. Fix every Sonar issue,
+   never suppress it (owner, 2026-12-08). Re-check all three just before merging.
 
 ## One-off repository setup
 
