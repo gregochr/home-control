@@ -106,11 +106,18 @@ class StreamEdgesTest {
             rig.loop.start();
             rig.waiter.awaitUntilRecorded(rig.clock.instant().plus(seconds(1)));
 
-            Thread.getAllStackTraces().keySet().stream()
-                .filter(thread -> thread.getName().equals("deck-events-hue")).forEach(Thread::interrupt);
+            var loopThread = Thread.getAllStackTraces().keySet().stream()
+                .filter(thread -> thread.isAlive() && thread.getName().equals("deck-events-hue")).findFirst()
+                .orElseThrow();
 
-            StreamRig.until("the warning", () -> log.messages().stream()
-                .anyMatch(message -> message.contains("interrupted by something other than a close")));
+            loopThread.interrupt();
+            loopThread.join(seconds(5)); // it ends the moment it is interrupted
+
+            assertThat(loopThread.isAlive()).as("the loop ends on an interrupt that is not a close").isFalse();
+            assertThat(log.events()).anySatisfy(event -> {
+                assertThat(event.getLevel().toString()).isEqualTo("WARN");
+                assertThat(event.getFormattedMessage()).contains("interrupted by something other than a close");
+            });
         }
     }
 

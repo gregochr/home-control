@@ -145,7 +145,7 @@ class StreamSessionDirectTest {
     }
 
     @Test
-    void cancellingTheBodyClosesTheConnectionWithoutEndingTheSession() throws Exception {
+    void cancellingTheBodyClosesTheConnectionAndTheSessionEndsCleanly() throws Exception {
         newSession(false);
         Thread runner = running();
         Connection connection = rig.server.awaitConnection(1);
@@ -154,8 +154,14 @@ class StreamSessionDirectTest {
         session.cancel();
 
         connection.awaitClientGone();
+        // The client reports the cancelled body as a failure and the finish below is a stop: whichever comes first
+        // ends the session, and either way it ends once, with nothing left counted open.
         session.finish(StreamSession.End.STOPPED, "stopped");
         awaitEnded(runner);
+        assertThat(session.awaitQuiescent(TestPatience.NETWORK)).as("the closing is over").isTrue();
+        assertThat(result.get().end()).isIn(StreamSession.End.STOPPED, StreamSession.End.FAILED);
+        assertThat(open).hasValue(0);
+        assertThat(freshness.connected()).isFalse();
     }
 
     @Test

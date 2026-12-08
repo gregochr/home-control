@@ -3,6 +3,7 @@ package org.gregochr.home.deck.events;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -17,6 +18,7 @@ import org.gregochr.home.platform.core.testing.BlockingWaiter;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Waiter;
 import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
 import org.gregochr.home.deck.testing.FakeEventServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -243,6 +245,9 @@ class StreamRobustnessTest {
         first.end();
 
         blocking.awaitWaits(2);
+        assertThat(rig.loop.openConnections()).as("the ended connection is no longer counted").isZero();
+        assertThat(rig.link()).as("woken into the backoff, so the link reads down").isNotEqualTo(LinkState.OK);
+        assertThat(rig.server.requests()).as("parked in the backoff, not yet reconnected").hasSize(1);
     }
 
     @Test
@@ -343,6 +348,18 @@ class StreamRobustnessTest {
             }
 
             StreamRig.until("the second outage to be logged as a warning", () -> outageWarnings(log) == 2);
+
+            List<String> outages = log.events().stream().filter(event -> event.getLevel() == Level.WARN
+                && event.getFormattedMessage().contains("event stream is down"))
+                .map(ILoggingEvent::getFormattedMessage).toList();
+            assertThat(outages).hasSize(2);
+            assertThat(outages.get(0)).endsWith("status-500");
+            assertThat(outages.get(1)).matches(".* event stream is down: " + switch (how) {
+                case "end" -> "closed-by-service";
+                case "reset" -> "\\w*Exception";
+                case "idle" -> "idle";
+                default -> "protocol-error";
+            });
         }
     }
 
