@@ -1217,6 +1217,18 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
      The STEP-4 review added: regroup settle time and cross-player lag; two SUBSCRIBEs with different callback
      tokens; a queued favourite with shuffle on and a full queue; the largest NOTIFY; and AirPlay 2 to two rooms
      picked separately. The full list, numbered, is in STEP-4 4e.
+**H. Hardening** (owner, 2026-12-08), after 4d merges and before 5b, so deck-adapter builds on code that meets
+the "get it right" bar (CLAUDE.md) that the merged steps were not built to:
+   - **H1:** zero open SonarCloud issues on `main` (nine when this was planned: seven S2699 tests without an
+     assertion Sonar can see, one S1845 and one S8786).
+   - **H2:** the open items in `docs/NITS.md` that concern behaviour are fixed, not swept: the `RoomStates.refresh`
+     publish order, the unnamed null per-room cap, the untested shutdown order, the problem-type assertions, and
+     the PIT survivors that point at untested behaviour; also more headroom where a shard sits close to its
+     threshold (sonos-service `link`). Pure style stays for 7a.
+   - **H3:** independent multi-lens reviews of the merged core (platform-core's command queues and HTTP
+     exchange, the starter's filters, hue's bridge client and event loop, sonos's locks and link). Every
+     behaviour finding is fixed, each with a test that fails without the fix.
+   H runs as small PRs in the usual way; 5a's fixes proceed meanwhile, as they touch none of this code.
 5. deck-adapter, with the first pacts, provider verification and the `pacts/` stale check (moved from step 2: until
    a consumer writes a pact there is nothing to verify, and "a missing pact fails" would break step 3).
    Planned in `docs/STEP-5.md` as 5.0 (hue's SSE parser, body subscriber and jittered backoff move into

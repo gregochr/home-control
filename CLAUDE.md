@@ -75,7 +75,8 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
   key.
 - **Rolled into v1 (owner, 2026-12-07):** the admin screens with the artwork proxy (`docs/PLAN.md` step 8;
   read-only, inside the LAN/Tailscale boundary), and curved ramps in the services followed by moving liminal and
-  CineLight onto them (step 9). Build order: 4, 5, 6, 8, 9, then 7 and the nit sweep 7a last.
+  CineLight onto them (step 9). Build order: 4, the hardening phase H (after 4d, before 5b), 5, 6, 8, 9, then 7
+  and the nit sweep 7a last.
 
 ## Engineering standards (the goldenhour bar, from day one)
 Build it properly: the codebase starts clean, so every gate is a hard failure from the first commit, with no
@@ -88,6 +89,16 @@ budgets or allowlists to pay down. `./mvnw verify` runs the same gates locally a
 - Pact for service APIs, OWASP Dependency-Check, CodeQL, Dependabot, and linting for workflows, Dockerfiles and
   shell scripts.
 - Never lower a threshold or add a suppression to make a build pass without asking.
+- **Get it right, not fast** (owner, 2026-12-08): this code becomes the core of the smart home, so correctness
+  comes before delivery speed.
+  - Every review finding about behaviour is fixed in its PR, including a speculative race, a torn read or an
+    ordering edge. Only pure style or naming may be a nit.
+  - Tests prove their claims deterministically: a test that can pass by luck of the schedule is a should-fix.
+  - A PIT score at the threshold is not enough: kill the survivors that point at untested behaviour.
+  - Foundational PRs (a new module, a concurrency core, shared infrastructure) get at least two independent
+    review lenses before the PR opens, as well as Codex.
+  - A PR merges only with **zero open SonarCloud issues**, code smells included, even when the quality gate
+    passes. Sonar issues are fixed, never suppressed and never nits.
 
 ## ⚠️ Opus plans, Sonnet implements (owner rule, 2026-12-05)
 An Opus (or Fable) session plans and reviews; it never edits source, tests, build files or workflows itself, not
@@ -106,13 +117,14 @@ even a one-line fix. Docs-only edits such as plans and this file may be written 
 
 ## How every change is made
 Follow `docs/DEVELOPMENT.md` ("How a change is made"): a feature branch, `./mvnw clean verify` green, a
-`changelog.d/` entry, a ready PR, then fix what CI and Codex find. Squash-merge only when CI is green and Codex has
-given 👍 on the exact head commit. Review rules for Codex and everyone else are in `AGENTS.md`; keep its
+`changelog.d/` entry, a ready PR, then fix what CI and Codex find. Squash-merge only when CI is green, SonarCloud
+shows zero open issues on the PR, and Codex has given 👍 on the exact head commit. Review rules for Codex and everyone else are in `AGENTS.md`; keep its
 "deliberate decisions" list current when a decision is taken.
 
 **Nits don't block** (owner, 2026-12-07): a review finding rated "nit" goes into `docs/NITS.md` under its step,
 in the same PR, and is fixed in the nit sweep before v1 is tagged (PLAN §10, 7a). Must-fix and should-fix findings
-are fixed before the PR merges. Anything that can lose state, leak an identifier or flake a build is never a nit.
+are fixed before the PR merges. Anything that can lose state, leak an identifier or flake a build is never a nit,
+and since 2026-12-08 nothing about behaviour is a nit (see "Get it right, not fast").
 
 ## Out of scope for v1
 An Apple Home bridge, heating and doorbell services, auth beyond the LAN/Tailscale boundary (and so any config
