@@ -145,6 +145,69 @@ class BridgeHealthTest {
     }
 
     @Test
+    void a503RecordedInTheGenerationItBeganInStillTakesTheBridgeOfflineAndForcesAReconnect() {
+        online();
+        long since = health.generation();
+
+        health.record(unreachable(Reason.BOOTING), since);
+
+        assertThat(listener.log()).containsExactly("online:true", "online:false");
+        assertThat(reconnects).hasValue(1);
+    }
+
+    @Test
+    void a503RecordedAfterAReplacementStreamHasCaughtUpIsIgnored() {
+        online();
+        long since = health.generation();
+        health.caughtUp();
+
+        health.record(unreachable(Reason.BOOTING), since);
+
+        assertThat(listener.log()).as("the recovered bridge stays online").containsExactly("online:true");
+        assertThat(reconnects).as("the healthy stream is left alone").hasValue(0);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Reason.class, names = {"CONNECT_REFUSED", "NO_ROUTE", "TLS"})
+    void aLateHardFailureRecordedAfterACatchUpIsIgnoredToo(Reason reason) {
+        online();
+        long since = health.generation();
+        health.caughtUp();
+
+        health.record(unreachable(reason), since);
+
+        assertThat(listener.log()).containsExactly("online:true");
+        assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
+    void lateResetsAndTimeoutsAfterACatchUpDoNotCountTowardsAHardFailure() {
+        online();
+        long since = health.generation();
+        health.caughtUp();
+
+        health.record(unreachable(Reason.RESET), since);
+        health.record(unreachable(Reason.RESET), since);
+        health.record(timeout(Stage.REQUEST, true), since);
+        health.record(timeout(Stage.REQUEST, true), since);
+        health.record(unreachable(Reason.RESET));
+
+        assertThat(listener.log()).as("only one current reset has happened").containsExactly("online:true");
+        assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
+    void anAnswerThatArrivesLateIsStillRecorded() {
+        online();
+        long since = health.generation();
+        health.caughtUp();
+
+        health.record(new BridgeErrors<>(401, List.of()), since);
+
+        assertThat(listener.log()).containsExactly("online:true", "key:true");
+    }
+
+    @Test
     void a503WhileAlreadyOfflineForcesNothingSoTheRetriesKeepTheirBackoff() {
         online();
         health.record(unreachable(Reason.BOOTING));

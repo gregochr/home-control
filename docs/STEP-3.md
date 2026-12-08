@@ -326,6 +326,14 @@ an automation), and forcing on it would tear the stream down every period in a b
 or a missing snapshot light starts forces at once, because something has already said the cache is wrong. Each
 forced reconnect resyncs with a full read.
 
+**A late result is ignored.** Every call that can feed the rules (the probe, a reconciliation read and a command's
+call) notes `BridgeHealth.generation()` (the catch-up count) before it starts and passes it with its result to
+`record(result, since)`. If a catch-up has happened since, the stream has recovered while the call was in flight,
+so a result that would take the bridge offline or force a reconnect (a 503, `CONNECT_REFUSED`, `NO_ROUTE`, `TLS`,
+`RESET` or a timeout) is dropped: it describes the bridge as it was before the recovery, and acting on it would
+abort a healthy stream and make commands 503 until the next catch-up. An answer the bridge did give (a success or an
+HTTP error) is still recorded. The stream's own calls are sequential with its catch-up and need no check.
+
 **Any hard failure, whatever its source** (a command, the probe or the stream), reports `online(false)` and forces
 the stream to reconnect at once (no backoff for the first attempt). `online(true)` comes **only** from the next
 catch-up. That is the only way back to online, and it never needs a command to succeed, so the bridge can't stay

@@ -46,8 +46,20 @@ final class BridgeOutcomes {
         this.refreshCache = refreshCache;
     }
 
-    Outcome.Executed settle(BridgeResult<JsonNode> result) {
-        health.record(result);
+    /** Notes the health generation before a bridge call, to pass to {@link #settle} with its result. */
+    long mark() {
+        return health.generation();
+    }
+
+    /**
+     * Tells the health rules the result, and maps it to an outcome.
+     *
+     * @param result what the call came to
+     * @param since {@link #mark()} as it was before the call began: a result that arrives after the stream has
+     *     caught up again is not allowed to take the recovered bridge offline
+     */
+    Outcome.Executed settle(BridgeResult<JsonNode> result, long since) {
+        health.record(result, since);
         return switch (result) {
             case BridgeResult.Ok<JsonNode> _ -> new Outcome.Succeeded(false, null);
             case BridgeResult.BridgeErrors<JsonNode> errors -> failed(errors);

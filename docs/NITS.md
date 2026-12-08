@@ -32,8 +32,6 @@ before the PR that raised them merges.
 
 #### H3 (hue-service hardening)
 
-- [ ] A late 503 recorded after a fresh caught-up stream causes one extra reconnect. Fix later with the
-  stream generation.
 - [ ] The `Reconciler`'s INFO line should say that it is reconnecting.
 - [ ] `SnapshotRunner.unreadable` builds a key map instead of using a `Catalogue` lookup.
 

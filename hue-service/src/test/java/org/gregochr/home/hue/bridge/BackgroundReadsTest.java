@@ -87,6 +87,46 @@ class BackgroundReadsTest {
     }
 
     @Test
+    void aProbeWhose503ArrivesAfterAReplacementStreamHasCaughtUpLeavesTheBridgeOnline() throws Exception {
+        health.caughtUp();
+        BridgeProbe probe = new BridgeProbe(client, health);
+        rig.fake.enqueueAt(MonitorRig.BRIDGE, FakeBridge.holdUntil(release, FakeBridge.json(503, "")));
+        Future<?> running = rig.async(() -> {
+            probe.run();
+            return null;
+        });
+        rig.fake.awaitRequestsTo(MonitorRig.BRIDGE, 1);
+
+        health.caughtUp();
+        release.countDown();
+        running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+
+        assertThat(listener.log()).as("no offline report for the recovered bridge")
+            .containsExactly("online:true");
+        assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
+    void aReconciliationRead503ThatArrivesAfterACatchUpLeavesTheBridgeOnline() throws Exception {
+        cache.replace(Fixtures.json(Fixtures.RESOURCES));
+        health.caughtUp();
+        rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT, FakeBridge.holdUntil(release, FakeBridge.json(503, "")));
+        rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
+        Future<?> running = rig.async(() -> {
+            reconciler().run();
+            return null;
+        });
+        rig.fake.awaitRequestsTo(MonitorRig.GROUPED_LIGHT, 1);
+
+        health.caughtUp();
+        release.countDown();
+        running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+
+        assertThat(reconnects).hasValue(0);
+        assertThat(listener.log()).doesNotContain("online:false");
+    }
+
+    @Test
     void aProbeThatMeetsTheBridgeBootingBeforeAnyCatchUpForcesNothing() {
         rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(503, ""));
 

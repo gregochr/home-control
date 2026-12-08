@@ -87,11 +87,34 @@ public final class BridgeHealth {
      * @param result what the call came to
      */
     public void record(BridgeResult<?> result) {
+        accept(result, false, 0);
+    }
+
+    /**
+     * Feeds the rules with the result of a bridge call that began when {@link #generation()} was
+     * {@code sinceGeneration}. If a catch-up has happened since, the stream has recovered while the call was in
+     * flight, so a result that would take the bridge offline or force a reconnect (an unreachable bridge, a 503, a
+     * timeout) describes the bridge as it was before the recovery and is ignored. An answer the bridge did give (a
+     * success or an HTTP error) is still recorded.
+     *
+     * @param result what the call came to
+     * @param sinceGeneration {@link #generation()} as it was before the call began
+     */
+    public void record(BridgeResult<?> result, long sinceGeneration) {
+        accept(result, true, sinceGeneration);
+    }
+
+    private void accept(BridgeResult<?> result, boolean checkGeneration, long sinceGeneration) {
         if (closed) {
             return;
         }
         boolean force;
         synchronized (this) {
+            if (checkGeneration && generation != sinceGeneration && canTakeOffline(result)) {
+                LOG.debug("A late {} result was ignored: the stream has caught up since the call began",
+                    result.getClass().getSimpleName());
+                return;
+            }
             force = switch (result) {
                 case BridgeResult.Ok<?> ok -> succeeded();
                 case BridgeResult.RateLimited<?> limited -> answered(TOO_MANY);
@@ -101,6 +124,10 @@ public final class BridgeHealth {
             };
         }
         finish(force);
+    }
+
+    private static boolean canTakeOffline(BridgeResult<?> result) {
+        return result instanceof Unreachable<?> || result instanceof TimedOut<?>;
     }
 
     /** The event stream has caught up: the bridge is online, and its identity and certificate are good. */
@@ -134,7 +161,7 @@ public final class BridgeHealth {
      *
      * @return the number of catch-ups so far
      */
-    synchronized long generation() {
+    public synchronized long generation() {
         return generation;
     }
 

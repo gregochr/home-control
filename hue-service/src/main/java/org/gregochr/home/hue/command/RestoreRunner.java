@@ -69,9 +69,10 @@ final class RestoreRunner {
         Instant endAt = command.enqueuedAt().plusMillis(spec.lengthMs());
         Outcome.Failed first = null;
         for (Step step : steps(snapshot.get(), group, current)) {
+            long since = outcomes.mark();
             BridgeResult<JsonNode> result = client.putLight(step.hueId(),
                 sentAt -> RestoreBodies.of(step.light(), durationMs(endAt, sentAt)), context.deadline());
-            Outcome.Executed outcome = outcomes.settle(result);
+            Outcome.Executed outcome = outcomes.settle(result, since);
             if (first == null && outcome instanceof Outcome.Failed failed) {
                 first = withStep(failed, step.key());
             }

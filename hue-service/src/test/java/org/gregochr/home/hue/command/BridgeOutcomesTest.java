@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.gregochr.home.hue.bridge.BridgeKit;
 import org.gregochr.home.hue.bridge.BridgeResult;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.problem.Problem;
@@ -38,14 +39,34 @@ class BridgeOutcomesTest {
     }
 
     private Problem failure(BridgeResult<JsonNode> result) {
-        Outcome.Executed outcome = outcomes.settle(result);
+        Outcome.Executed outcome = outcomes.settle(result, outcomes.mark());
         assertThat(outcome).isInstanceOf(Outcome.Failed.class);
         return ((Outcome.Failed) outcome).problem();
     }
 
     @Test
+    void aCommandsBooting503SettledInTheGenerationItBeganInTakesTheBridgeOffline() {
+        outcomes.settle(new BridgeResult.Unreachable<>(BridgeResult.Reason.BOOTING), outcomes.mark());
+
+        assertThat(rig.service.online()).isFalse();
+    }
+
+    @Test
+    void aCommandsBooting503ThatSettlesAfterTheStreamHasCaughtUpAgainLeavesTheBridgeOnline() {
+        long since = outcomes.mark();
+        BridgeKit.caughtUp(rig.health);
+
+        Outcome.Executed outcome =
+            outcomes.settle(new BridgeResult.Unreachable<>(BridgeResult.Reason.BOOTING), since);
+
+        assertThat(outcome).as("the command itself still failed offline").isInstanceOf(Outcome.Failed.class);
+        assertThat(rig.service.online()).as("the recovered bridge stays online").isTrue();
+    }
+
+    @Test
     void anOkAnswerSucceedsWithNothingAppliedAndRefreshesNothing() {
-        assertThat(outcomes.settle(new BridgeResult.Ok<>(null))).isEqualTo(new Outcome.Succeeded(false, null));
+        assertThat(outcomes.settle(new BridgeResult.Ok<>(null), outcomes.mark()))
+            .isEqualTo(new Outcome.Succeeded(false, null));
         assertThat(refreshes).hasValue(0);
     }
 

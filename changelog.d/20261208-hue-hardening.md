@@ -12,3 +12,6 @@ counts as off) fails `device-error` with `failedStep: light/<key>` and keeps the
 restore can no longer succeed over a partial one. A light missing from the read also starts a topology
 reconciliation. Tests: the `StreamControl` pause tests count the waits instead of
 racing a poll, so a pause that returns early always fails them.
+A 503 (or other offline-making failure) from a probe, reconciliation read or command that arrives after a replacement
+stream has caught up is now ignored (each call notes the catch-up count before it starts), so a late result can no
+longer take the recovered bridge offline and abort the healthy stream.
