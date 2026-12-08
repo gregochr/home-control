@@ -97,20 +97,68 @@ class SubscriptionSidTest {
     @Test
     void aNotifyOfTheNewSidBeforeTheRenewalAnswersIsHeldAndAppliedOnceTheRenewalAdoptsIt() {
         threaded();
-        CountDownLatch gate = renewalHeld(granted(SID_2, 1800));
+        CountDownLatch gate = h.speaker.gate();
+        h.speaker.once(FakeSpeaker.subscribe(PATH), granted(SID_1, 1800));
+        h.speaker.always(FakeSpeaker.subscribe(PATH), new Held(gate, granted(SID_2, 1800)));
+        h.ensure();
+        Eventually.await("the grant", () -> h.manager.activeCount() == 1);
         String token = h.token(0);
-        h.manager.deliver(token, event(SID_1, 0));
-        Eventually.await("the event of the old SID", () -> h.sink().applied.size() == 1);
+        // No event has come yet, so the first subscription is flagged silent (and read in full).
+        h.manager.checkInitial(KEY, FIRST);
+        assertThat(h.manager.anySilent()).isTrue();
+        h.manager.renew(KEY, FIRST);
+        Eventually.await("the renewal to reach the speaker", () -> h.seen("SUBSCRIBE").size() == 2);
         h.manager.deliver(token, event(SID_2, 0));
-        assertThat(h.sink().applied).hasSize(1);
+        assertThat(h.sink().applied).isEmpty();
+        assertThat(h.manager.anySilent()).isTrue();
         gate.countDown();
         renewalDone();
-        Eventually.await("the held event", () -> h.sink().applied.size() == 2);
-        assertThat(h.fullReads).containsExactly(KEY);
+        Eventually.await("the held event", () -> h.sink().applied.size() == 1);
+        assertThat(h.fullReads).containsExactly(KEY, KEY);
         assertThat(h.manager.anySilent()).isFalse();
         h.manager.checkInitial(KEY, FIRST);
         assertThat(h.manager.anySilent()).isFalse();
-        assertThat(h.fullReads).containsExactly(KEY);
+        assertThat(h.fullReads).containsExactly(KEY, KEY);
+    }
+
+    @Test
+    void aRenewalThatAdoptsAnSidWhoseEventWasHeldEndsTheSilenceOfASubscriptionThatHadNoEvent() {
+        threaded();
+        CountDownLatch gate = h.speaker.gate();
+        h.speaker.once(FakeSpeaker.subscribe(PATH), granted(SID_1, 1800));
+        h.speaker.always(FakeSpeaker.subscribe(PATH), new Held(gate, granted(SID_2, 1800)));
+        h.ensure();
+        Eventually.await("the grant", () -> h.manager.activeCount() == 1);
+        h.manager.checkInitial(KEY, FIRST);
+        assertThat(h.manager.anySilent()).isTrue();
+        int changes = h.silenceChanges.get();
+        h.manager.renew(KEY, FIRST);
+        Eventually.await("the renewal to reach the speaker", () -> h.seen("SUBSCRIBE").size() == 2);
+        h.manager.deliver(h.token(0), event(SID_2, 0));
+        assertThat(h.manager.anySilent()).isTrue();
+        gate.countDown();
+        renewalDone();
+        assertThat(h.manager.anySilent()).isFalse();
+        assertThat(h.silenceChanges.get()).isEqualTo(changes + 1);
+        Eventually.await("the held event", () -> h.sink().applied.size() == 1);
+    }
+
+    @Test
+    void aNotifyOfTheNewSidThatArrivesRightAfterTheRenewalMadeItActiveIsAppliedNotCleared() {
+        direct();
+        h.speaker.once(FakeSpeaker.subscribe(PATH), granted(SID_1, 1800));
+        h.speaker.always(FakeSpeaker.subscribe(PATH), granted(SID_2, 1800));
+        h.ensure();
+        String token = h.token(0);
+        h.health.hardFailure(SubHarness.PLAYER);
+        // The renewal's own result tells health the player is reachable again: that is the first thing done once
+        // the new SID is active, so the NOTIFY arrives where it would arrive in the middle of the hand-over.
+        h.onHealthChange = () -> h.manager.deliver(token, event(SID_2, 0));
+        h.scheduler.advance(Duration.ofSeconds(1440));
+        assertThat(h.manager.lookup(token).orElseThrow().sid()).isEqualTo(SID_2);
+        assertThat(h.sink().applied).containsExactly(0L);
+        assertThat(h.sink().gaps.get()).isZero();
+        assertThat(h.manager.anySilent()).isFalse();
     }
 
     @Test
@@ -199,8 +247,8 @@ class SubscriptionSidTest {
         }
         TopologyCache cache = new TopologyCache(topology -> { });
         List<LinkKey> reads = new ArrayList<>();
-        LinkReactions reactions = new LinkReactions(h.health, cache, h.manager, Runnable::run, reads::add,
-            player -> { });
+        LinkReactions reactions = new LinkReactions(h.health, cache, new Anchors(), h.manager, Runnable::run,
+            reads::add, player -> { });
         Topology topology = Topologies.of(1, Map.of(1, h.address().getPort()), 1);
         cache.offer(topology);
         h.health.reachable(SubHarness.PLAYER);

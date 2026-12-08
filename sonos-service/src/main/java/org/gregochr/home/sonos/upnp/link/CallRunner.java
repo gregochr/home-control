@@ -12,8 +12,9 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Runs the subscription manager's I/O on the executor and remembers which calls have not come back, so shutdown can
- * wait for them. A call that starts after the book is closed does nothing, and one the executor rejects is let go
- * rather than left in flight for ever.
+ * wait for them. A call that starts after the book is closed does nothing (unless it is an UNSUBSCRIBE, which is
+ * still sent within the shutdown budget), and one the executor rejects is let go rather than left in flight for
+ * ever.
  */
 final class CallRunner {
 
@@ -35,11 +36,24 @@ final class CallRunner {
         return done;
     }
 
+    /** Runs {@code io} on the executor unless the book is closed by the time it starts. */
     void submit(CompletableFuture<Void> done, Runnable io) {
+        submit(done, io, false);
+    }
+
+    /**
+     * Runs {@code io} on the executor even if the book has been closed by the time it starts: an UNSUBSCRIBE
+     * queued before shutdown must still be sent (it bounds itself by what is left of the shutdown budget).
+     */
+    void submitEvenIfClosed(CompletableFuture<Void> done, Runnable io) {
+        submit(done, io, true);
+    }
+
+    private void submit(CompletableFuture<Void> done, Runnable io, boolean evenIfClosed) {
         try {
             executor.execute(() -> {
                 try {
-                    if (!book.closed()) {
+                    if (evenIfClosed || !book.closed()) {
                         io.run();
                     }
                 } finally {

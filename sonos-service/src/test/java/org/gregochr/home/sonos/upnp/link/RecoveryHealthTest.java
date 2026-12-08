@@ -50,7 +50,7 @@ class RecoveryHealthTest {
             () -> new HouseholdStatus(Discovery.NONE, HouseholdChoice.NONE_FOUND, List.of(), null, 0, false, false),
             () -> new DeviceStatus(0, 0, 0, 0, false));
         pool = Executors.newVirtualThreadPerTaskExecutor();
-        recovery = new Recovery(transport, rig.cache, rig.health, rig.told, key -> { }, pool,
+        recovery = new Recovery(transport, rig.cache, rig.health, new Anchors(), rig.told, key -> { }, pool,
             new ManualScheduler(rig.clock), Clock.systemUTC(), TestTimings.probing(LIMIT));
         rig.health.reachable(rig.player(1));
         rig.health.reachable(rig.player(2));
@@ -123,7 +123,7 @@ class RecoveryHealthTest {
 
     @Test
     void aProbeWithTimeToSpareLetsTheClientsOwnDeadlineCountAndIsNotCountedAgain() {
-        Recovery patient = new Recovery(transport, rig.cache, rig.health, rig.told, key -> { }, pool,
+        Recovery patient = new Recovery(transport, rig.cache, rig.health, new Anchors(), rig.told, key -> { }, pool,
             new ManualScheduler(rig.clock), Clock.systemUTC(), TestTimings.probing(Duration.ofSeconds(5)));
         goSilent();
         patient.probe();

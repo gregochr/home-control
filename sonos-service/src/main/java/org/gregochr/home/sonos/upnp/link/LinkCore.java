@@ -27,6 +27,7 @@ final class LinkCore {
     final SonosCalls calls;
     final AppliedCounters applied = new AppliedCounters();
     final LastTold told = new LastTold();
+    final Anchors anchors = new Anchors();
     final CoalescedReads<LinkKey> reads;
     final LinkedTransport transport;
     private final FullReads fullReads;
@@ -54,7 +55,7 @@ final class LinkCore {
     }
 
     private Optional<PlayerId> anchorId() {
-        return cache.current().flatMap(topology -> Anchors.of(topology, health::usable))
+        return cache.current().flatMap(topology -> anchors.of(topology, health::usable))
             .map(Player::id);
     }
 }

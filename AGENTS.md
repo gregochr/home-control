@@ -250,3 +250,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   and sonos back too. Kept on purpose (a release is one known-good set that `release.json` can describe). A rollback
   removes the modules the previous release didn't have, and waits only on those it restored. deck-adapter has no
   `depends_on` in compose. [ADR-0023](docs/adr/0023-release-as-one-unit.md)
+- A SUBSCRIBE that is granted after its entry's address changed still has its SID unsubscribed, at the old address:
+  the grant came from that address, only the SID is sent, and skipping it would leave a lease on the speaker.
+  (A lapsing SID, which no request is known to have reached, is discarded on an address change instead.)
+- The Sonos anchor (the player ZoneGroupTopology and ContentDirectory are subscribed on) is sticky: it stays while it
+  is in the household and online, and moves only when it is gone or offline. It is not "always the lowest hashed
+  id": a lower id appearing does not move it, because each move costs two SUBSCRIBEs and two UNSUBSCRIBEs.

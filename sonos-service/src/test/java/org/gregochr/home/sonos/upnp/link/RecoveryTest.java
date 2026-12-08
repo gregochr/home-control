@@ -17,6 +17,7 @@ import java.util.function.Consumer;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.EventService;
+import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.Eventually;
@@ -39,8 +40,8 @@ class RecoveryTest {
     void start() {
         rig = new LinkRig(true, 1, 2);
         scheduler = new ManualScheduler(rig.clock);
-        recovery = new Recovery(rig.transport, rig.cache, rig.health, rig.told, key -> request.accept(key),
-            Runnable::run, scheduler, rig.clock, TestTimings.normal());
+        recovery = new Recovery(rig.transport, rig.cache, rig.health, new Anchors(), rig.told,
+            key -> request.accept(key), Runnable::run, scheduler, rig.clock, TestTimings.normal());
     }
 
     @AfterEach
@@ -60,8 +61,8 @@ class RecoveryTest {
     @Test
     void probingWithNoTopologyDoesNothing() {
         TopologyCache empty = new TopologyCache(topology -> { });
-        new Recovery(rig.transport, empty, rig.health, rig.told, requested::add, Runnable::run, scheduler,
-            rig.clock, TestTimings.normal()).probe();
+        new Recovery(rig.transport, empty, rig.health, new Anchors(), rig.told, requested::add, Runnable::run,
+            scheduler, rig.clock, TestTimings.normal()).probe();
         assertThat(rig.count("GetTransportInfo")).isZero();
     }
 
@@ -164,6 +165,37 @@ class RecoveryTest {
     }
 
     @Test
+    void aResyncRequestsEveryReadAtOnceIncludingTheAnchorsFavourites() {
+        rig.health.reachable(rig.player(1));
+        rig.health.reachable(rig.player(2));
+        PlayerId anchor = rig.player(1).hashed().compareTo(rig.player(2).hashed()) < 0 ? rig.player(1)
+            : rig.player(2);
+        recovery.resync();
+        assertThat(requested).containsExactlyInAnyOrder(new LinkKey(anchor, EventService.ZONE_GROUP_TOPOLOGY),
+            new LinkKey(anchor, EventService.CONTENT_DIRECTORY), key(1, EventService.AV_TRANSPORT),
+            key(1, EventService.RENDERING_CONTROL), key(2, EventService.RENDERING_CONTROL));
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aResyncWithNoPlayerOnlineAsksForNoTopologyAndNoFavouritesRead() {
+        recovery.resync();
+        assertThat(requested).extracting(LinkKey::service).containsExactlyInAnyOrder(EventService.AV_TRANSPORT,
+            EventService.RENDERING_CONTROL, EventService.RENDERING_CONTROL);
+    }
+
+    @Test
+    void aResyncWithNoTopologyOrAfterStopDoesNothing() {
+        new Recovery(rig.transport, new TopologyCache(topology -> { }), rig.health, new Anchors(), rig.told,
+            requested::add, Runnable::run, scheduler, rig.clock, TestTimings.normal()).resync();
+        assertThat(requested).isEmpty();
+        rig.health.reachable(rig.player(1));
+        recovery.stop();
+        recovery.resync();
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
     void reconciliationWithNoPlayerOnlineLeavesOutTheTopologyRead() {
         recovery.reconcile();
         scheduler.advance(Duration.ofMinutes(5));
@@ -173,8 +205,8 @@ class RecoveryTest {
 
     @Test
     void reconcilingWithNoTopologyDoesNothing() {
-        new Recovery(rig.transport, new TopologyCache(topology -> { }), rig.health, rig.told, requested::add,
-            Runnable::run, scheduler, rig.clock, TestTimings.normal()).reconcile();
+        new Recovery(rig.transport, new TopologyCache(topology -> { }), rig.health, new Anchors(), rig.told,
+            requested::add, Runnable::run, scheduler, rig.clock, TestTimings.normal()).reconcile();
         assertThat(scheduler.pendingTasks()).isZero();
     }
 
@@ -184,8 +216,8 @@ class RecoveryTest {
         rig.speaker(1).always("GetTransportInfo", new Held(gate,
             new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of())));
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            Recovery parallel = new Recovery(rig.transport, rig.cache, rig.health, rig.told, requested::add, pool,
-                scheduler, rig.clock, TestTimings.normal());
+            Recovery parallel = new Recovery(rig.transport, rig.cache, rig.health, new Anchors(), rig.told,
+                requested::add, pool, scheduler, rig.clock, TestTimings.normal());
             CompletableFuture<Void> probing = CompletableFuture.runAsync(parallel::probe, pool);
             // Done one after the other the volume would never be asked for, as the first call is held.
             Eventually.await("the volume to be asked for while the transport state is held",

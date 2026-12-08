@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.Test;
 
 class HouseholdFinderTest {
 
+    static final Predicate<String> ANY = household -> true;
     private static final String DESCRIPTION = "/xml/device_description.xml";
 
     private final ManualClock clock = new ManualClock();
@@ -82,11 +84,108 @@ class HouseholdFinderTest {
         answerAs(speaker, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_1);
         claim(speaker, FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
         finder = finderWith(List.of());
-        HouseholdFinder.Result result = finder.find(List.of());
+        HouseholdFinder.Result result = finder.find(List.of(), ANY);
         assertThat(result.method()).isEqualTo(Discovery.SSDP);
         assertThat(result.confirmed()).hasSize(1);
         assertThat(result.confirmed().get(0).id()).isEqualTo(FakeIds.player(1));
         assertThat(result.confirmed().get(0).address()).isEqualTo(speaker.address());
+    }
+
+    @Test
+    void aForeignHouseholdThatSsdpConfirmsFirstDoesNotKeepTheSeedFromBeingTried() {
+        answerAs(speaker, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_1);
+        answerAs(other, FakeIds.HOUSEHOLD_2, FakeIds.PLAYER_2);
+        claim(other, FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_2, 100);
+        HouseholdFinder.Result result = finderWith(List.of(speaker.address()))
+            .find(List.of(), FakeIds.HOUSEHOLD_1::equals);
+        assertThat(result.method()).isEqualTo(Discovery.SEED);
+        assertThat(result.confirmed()).extracting(SsdpReplies.Found::household)
+            .containsExactlyInAnyOrder(FakeIds.HOUSEHOLD_2, FakeIds.HOUSEHOLD_1);
+    }
+
+    @Test
+    void aForeignHouseholdThatSsdpConfirmsFirstDoesNotKeepTheLastKnownSpeakersFromBeingTried() {
+        answerAs(speaker, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_1);
+        answerAs(other, FakeIds.HOUSEHOLD_2, FakeIds.PLAYER_2);
+        claim(other, FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_2, 100);
+        HouseholdFinder.Result result = finderWith(List.of()).find(List.of(speaker.address()),
+            FakeIds.HOUSEHOLD_1::equals);
+        assertThat(result.method()).isEqualTo(Discovery.SEED);
+        assertThat(result.confirmed()).extracting(SsdpReplies.Found::id)
+            .containsExactlyInAnyOrder(FakeIds.player(2), FakeIds.player(1));
+    }
+
+    @Test
+    void aSeedThatAnswersWithAForeignHouseholdDoesNotKeepTheLastKnownSpeakersFromBeingTried() {
+        answerAs(speaker, FakeIds.HOUSEHOLD_2, FakeIds.PLAYER_1);
+        answerAs(other, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_2);
+        HouseholdFinder.Result result = finderWith(List.of(speaker.address())).find(List.of(other.address()),
+            FakeIds.HOUSEHOLD_1::equals);
+        assertThat(result.method()).isEqualTo(Discovery.SEED);
+        assertThat(result.confirmed()).extracting(SsdpReplies.Found::household)
+            .containsExactlyInAnyOrder(FakeIds.HOUSEHOLD_2, FakeIds.HOUSEHOLD_1);
+    }
+
+    @Test
+    void whenNoWantedHouseholdIsFoundAnywhereTheForeignOnesSsdpConfirmedAreStillReturned() {
+        answerAs(other, FakeIds.HOUSEHOLD_2, FakeIds.PLAYER_2);
+        claim(other, FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_2, 100);
+        HouseholdFinder.Result result = finderWith(List.of(speaker.address())).find(List.of(),
+            FakeIds.HOUSEHOLD_1::equals);
+        assertThat(result.method()).isEqualTo(Discovery.SSDP);
+        assertThat(result.confirmed()).extracting(SsdpReplies.Found::household).containsExactly(FakeIds.HOUSEHOLD_2);
+        assertThat(speaker.requests()).isNotEmpty();
+    }
+
+    @Test
+    void whenNoWantedHouseholdIsFoundAnywhereTheForeignOnesASeedConfirmedAreStillReturned() {
+        answerAs(speaker, FakeIds.HOUSEHOLD_2, FakeIds.PLAYER_1);
+        HouseholdFinder.Result result = finderWith(List.of(speaker.address())).find(List.of(),
+            FakeIds.HOUSEHOLD_1::equals);
+        assertThat(result.method()).isEqualTo(Discovery.SEED);
+        assertThat(result.confirmed()).extracting(SsdpReplies.Found::household).containsExactly(FakeIds.HOUSEHOLD_2);
+    }
+
+    @Test
+    void aWantedHouseholdThatSsdpConfirmsEndsTheSearchWithTheSeedsLeftAlone() {
+        answerAs(speaker, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_1);
+        answerAs(other, FakeIds.HOUSEHOLD_2, FakeIds.PLAYER_2);
+        claim(speaker, FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
+        HouseholdFinder.Result result = finderWith(List.of(other.address())).find(List.of(),
+            FakeIds.HOUSEHOLD_1::equals);
+        assertThat(result.method()).isEqualTo(Discovery.SSDP);
+        assertThat(other.requests()).isEmpty();
+    }
+
+    @Test
+    void aSearchWithNothingToGoByProbesTheSeedsEvenWhenSsdpFoundAHousehold() {
+        answerAs(speaker, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_1);
+        answerAs(other, FakeIds.HOUSEHOLD_2, FakeIds.PLAYER_2);
+        claim(other, FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_2, 100);
+        HouseholdFinder.Result result = finderWith(List.of(speaker.address())).find(List.of(), ANY, true);
+        assertThat(result.method()).isEqualTo(Discovery.SSDP);
+        assertThat(result.confirmed()).extracting(SsdpReplies.Found::household)
+            .containsExactlyInAnyOrder(FakeIds.HOUSEHOLD_2, FakeIds.HOUSEHOLD_1);
+    }
+
+    @Test
+    void aSearchWithNothingToGoByStopsAtSsdpWhenNoSeedIsConfigured() {
+        answerAs(speaker, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_1);
+        answerAs(other, FakeIds.HOUSEHOLD_2, FakeIds.PLAYER_2);
+        claim(other, FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_2, 100);
+        HouseholdFinder.Result result = finderWith(List.of()).find(List.of(speaker.address()), ANY, true);
+        assertThat(result.method()).isEqualTo(Discovery.SSDP);
+        assertThat(result.confirmed()).extracting(SsdpReplies.Found::household).containsExactly(FakeIds.HOUSEHOLD_2);
+        assertThat(speaker.requests()).isEmpty();
+    }
+
+    @Test
+    void aSeedThatIsTheSpeakerSsdpFoundIsReturnedOnce() {
+        answerAs(speaker, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_1);
+        claim(speaker, FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
+        HouseholdFinder.Result result = finderWith(List.of(speaker.address())).find(List.of(), ANY, true);
+        assertThat(result.method()).isEqualTo(Discovery.SSDP);
+        assertThat(result.confirmed()).hasSize(1);
     }
 
     @Test
@@ -95,7 +194,7 @@ class HouseholdFinderTest {
         answerAs(other, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_2);
         claim(speaker, FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
         claim(other, FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_2, 200);
-        HouseholdFinder.Result result = finderWith(List.of()).find(List.of());
+        HouseholdFinder.Result result = finderWith(List.of()).find(List.of(), ANY);
         assertThat(result.method()).isEqualTo(Discovery.SSDP);
         assertThat(result.confirmed()).extracting(SsdpReplies.Found::household)
             .containsExactly(FakeIds.HOUSEHOLD_1);
@@ -104,7 +203,7 @@ class HouseholdFinderTest {
     @Test
     void anSsdpClaimTheSpeakerDoesNotAnswerIsNotConfirmed() {
         claim(speaker, FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
-        HouseholdFinder.Result result = finderWith(List.of()).find(List.of());
+        HouseholdFinder.Result result = finderWith(List.of()).find(List.of(), ANY);
         assertThat(result.method()).isEqualTo(Discovery.NONE);
         assertThat(result.confirmed()).isEmpty();
     }
@@ -112,7 +211,7 @@ class HouseholdFinderTest {
     @Test
     void withNoSsdpASeedThatAnswersIsFound() {
         answerAs(speaker, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_1);
-        HouseholdFinder.Result result = finderWith(List.of(speaker.address())).find(List.of());
+        HouseholdFinder.Result result = finderWith(List.of(speaker.address())).find(List.of(), ANY);
         assertThat(result.method()).isEqualTo(Discovery.SEED);
         assertThat(result.confirmed()).hasSize(1);
         assertThat(result.confirmed().get(0).id()).isEqualTo(FakeIds.player(1));
@@ -123,7 +222,7 @@ class HouseholdFinderTest {
     void aSeedThePolicyRefusesIsNeverCalled() {
         answerAs(speaker, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_1);
         InetSocketAddress refused = new InetSocketAddress(loopback, 1);
-        HouseholdFinder.Result result = finderWith(List.of(refused)).find(List.of());
+        HouseholdFinder.Result result = finderWith(List.of(refused)).find(List.of(), ANY);
         assertThat(result.method()).isEqualTo(Discovery.NONE);
         assertThat(speaker.requests()).isEmpty();
     }
@@ -131,7 +230,7 @@ class HouseholdFinderTest {
     @Test
     void aSeedWhoseDescriptionIsMissingIsNotFound() {
         speaker.answer("GetHouseholdID", Fixtures.text("soap/household-id.xml"));
-        assertThat(finderWith(List.of(speaker.address())).find(List.of()).method()).isEqualTo(Discovery.NONE);
+        assertThat(finderWith(List.of(speaker.address())).find(List.of(), ANY).method()).isEqualTo(Discovery.NONE);
     }
 
     @Test
@@ -139,7 +238,7 @@ class HouseholdFinderTest {
         speaker.answer("GetHouseholdID", Fixtures.text("soap/household-id.xml"));
         speaker.answer(FakeSpeaker.get(DESCRIPTION), Fixtures.text("device-description.xml")
             .replace("uuid:" + FakeIds.PLAYER_1, "uuid:SOMETHING_ELSE"));
-        assertThat(finderWith(List.of(speaker.address())).find(List.of()).method()).isEqualTo(Discovery.NONE);
+        assertThat(finderWith(List.of(speaker.address())).find(List.of(), ANY).method()).isEqualTo(Discovery.NONE);
     }
 
     @Test
@@ -147,13 +246,13 @@ class HouseholdFinderTest {
         speaker.answer("GetHouseholdID", Fixtures.text("soap/household-id.xml"));
         speaker.answer(FakeSpeaker.get(DESCRIPTION), Fixtures.text("device-description.xml")
             .replace("uuid:" + FakeIds.PLAYER_1, FakeIds.PLAYER_1));
-        assertThat(finderWith(List.of(speaker.address())).find(List.of()).method()).isEqualTo(Discovery.NONE);
+        assertThat(finderWith(List.of(speaker.address())).find(List.of(), ANY).method()).isEqualTo(Discovery.NONE);
     }
 
     @Test
     void lastKnownAddressesAreTriedWhenSeedsFindNothing() {
         answerAs(other, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_2);
-        HouseholdFinder.Result result = finderWith(List.of(speaker.address())).find(List.of(other.address()));
+        HouseholdFinder.Result result = finderWith(List.of(speaker.address())).find(List.of(other.address()), ANY);
         assertThat(result.method()).isEqualTo(Discovery.SEED);
         assertThat(result.confirmed()).extracting(SsdpReplies.Found::id).containsExactly(FakeIds.player(2));
     }
@@ -162,7 +261,7 @@ class HouseholdFinderTest {
     void lastKnownAddressesAreNotTriedWhenASeedAnswers() {
         answerAs(speaker, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_1);
         answerAs(other, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_2);
-        HouseholdFinder.Result result = finderWith(List.of(speaker.address())).find(List.of(other.address()));
+        HouseholdFinder.Result result = finderWith(List.of(speaker.address())).find(List.of(other.address()), ANY);
         assertThat(result.confirmed()).extracting(SsdpReplies.Found::id).containsExactly(FakeIds.player(1));
         assertThat(other.requests()).isEmpty();
     }
@@ -172,14 +271,14 @@ class HouseholdFinderTest {
         answerAs(speaker, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_1);
         answerAs(other, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_2);
         claim(speaker, FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
-        HouseholdFinder.Result result = finderWith(List.of(other.address())).find(List.of());
+        HouseholdFinder.Result result = finderWith(List.of(other.address())).find(List.of(), ANY);
         assertThat(result.method()).isEqualTo(Discovery.SSDP);
         assertThat(other.requests()).isEmpty();
     }
 
     @Test
     void nothingAnywhereIsNone() {
-        HouseholdFinder.Result result = finderWith(List.of()).find(List.of());
+        HouseholdFinder.Result result = finderWith(List.of()).find(List.of(), ANY);
         assertThat(result.method()).isEqualTo(Discovery.NONE);
         assertThat(result.confirmed()).isEmpty();
     }

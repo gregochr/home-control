@@ -42,6 +42,19 @@ final class Unsubscriber {
         }
     }
 
+    /**
+     * Unsubscribes each SID as a call of {@code calls}, started once the lock is released, so a slow speaker holds
+     * nobody up and shutdown waits for the call within its budget. Call it under the book's lock: the calls are
+     * registered at once.
+     */
+    void inBackground(CallRunner calls, List<Lapsing> sids, List<Runnable> after) {
+        for (Lapsing sid : sids) {
+            CompletableFuture<Void> done = calls.begin();
+            after.add(() -> calls.submitEvenIfClosed(done,
+                () -> unsubscribe(sid.address(), sid.key().service(), sid.sid())));
+        }
+    }
+
     /** A result for a generation that is gone: an SID it granted is unsubscribed, once the lock is released. */
     void ifGranted(InetSocketAddress address, EventService service, GenaResult result, List<Runnable> after) {
         if (result instanceof GenaResult.Granted granted) {

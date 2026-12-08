@@ -138,46 +138,58 @@ final class Lane {
      * Keeps an event of an SID that may be the one a renewal in flight will grant, apart from the queue.
      *
      * @param event the event
+     * @return whether the renewal had already been adopted, so the event went to the queue as the new SID's own
      */
-    void hold(Event event) {
+    boolean hold(Event event) {
         boolean overflow;
+        boolean adopted;
         synchronized (this) {
             if (closed) {
-                return;
+                return false;
             }
-            overflow = held.size() >= capacity;
-            if (!overflow) {
+            // The renewal this event waited for may have been adopted after the subscription decided to hold it.
+            adopted = event.sid().equals(sid);
+            overflow = !adopted && held.size() >= capacity;
+            if (!adopted && !overflow) {
                 held.add(event);
             }
         }
-        if (overflow) {
+        if (adopted) {
+            offer(event);
+        } else if (overflow) {
             safeGap();
         }
+        return adopted;
     }
 
     /**
      * The renewal granted a new SID: what was queued under the old one is dropped, the new SID starts a new
-     * {@code SEQ} sequence, and the held events that carry it are queued in order (the others are discarded).
+     * {@code SEQ} sequence, and the held events that carry it are queued in order (the others are discarded). It
+     * only changes the lane's state, so the subscription can do it in the same step as it makes the new SID the
+     * active one, with no event of the new SID able to arrive in between and be cleared; {@link #resume} then starts
+     * the processing.
      *
      * @param newSid the SID the speaker granted
      * @return whether any held event carried it, so the subscription has already heard from the speaker
      */
-    boolean adopt(String newSid) {
+    synchronized boolean adopt(String newSid) {
+        queue.clear();
+        tracker = new SeqTracker();
+        sid = newSid;
+        held.stream().filter(event -> event.sid().equals(newSid)).forEach(queue::add);
+        held.clear();
+        return !queue.isEmpty();
+    }
+
+    /** Starts processing what is queued, if it is not being processed already. */
+    void resume() {
         boolean start;
-        boolean heard;
         synchronized (this) {
-            queue.clear();
-            tracker = new SeqTracker();
-            sid = newSid;
-            held.stream().filter(event -> event.sid().equals(newSid)).forEach(queue::add);
-            held.clear();
-            heard = !queue.isEmpty();
-            start = heard && startDrain();
+            start = !queue.isEmpty() && startDrain();
         }
         if (start) {
             executor.execute(this::drain);
         }
-        return heard;
     }
 
     /** The renewal kept the SID: the events held for another one were not from this subscription. */
