@@ -48,40 +48,52 @@ Focus on:
 
 ## Deliberate decisions — do NOT flag these as bugs
 
+Where a decision has an architecture decision record, the entry links to it (`docs/adr/README.md`).
+
 - A PR merges only with zero open SonarCloud issues, code smells included, not just a passing quality gate
   (owner, 2026-12-08). A Sonar issue is never a nit and never suppressed.
+  [ADR-0020](docs/adr/0020-nits-ledger-and-get-it-right.md)
 - The local Sonos UPnP API is used, not the Sonos cloud API, and the client is written here rather than taken
-  from a library (no maintained Java library exists).
+  from a library (no maintained Java library exists). [ADR-0010](docs/adr/0010-local-sonos-upnp-in-house-client.md)
 - Hue and Sonos are separate services even though both are small: each owns its devices' connections.
+  [ADR-0001](docs/adr/0001-one-service-per-device-kind.md)
 - Companion is reached through `POST /api/custom-variable/<name>/value` on its HTTP API, with no auth: the 5.1
   REST API (`/api/v2`, bearer tokens) has no custom-variable route yet. The route is in the main HTTP API, not the
   "Deprecated HTTP API", which stays off. Port 8000 is protected by ufw, not by Companion's admin lock.
+  [ADR-0012](docs/adr/0012-companion-on-host-deck-adapter.md)
 - `EmptyBodyFilter` hides `Content-Type` on a request with `Content-Length: 0`, so an empty body is never 415
   (Companion may send an empty `text/plain` press). A chunked request is left alone: it can't be known to be
   empty without reading it.
 - `network_mode: host` in `compose.yaml`: SSDP multicast and Sonos event callbacks need it.
-- No authentication: the services are LAN/Tailscale-only for v1.
+  [ADR-0013](docs/adr/0013-host-networking.md)
+- No authentication: the services are LAN/Tailscale-only for v1. [ADR-0014](docs/adr/0014-lan-boundary-no-auth.md)
 - Three services (Sonos, Hue, the deck adapter), not one app with modules: each client talks to real service
   boundaries from the start, and the cross-process cost is accepted (owner, 2026-12-05).
+  [ADR-0002](docs/adr/0002-three-apps-one-maven-repo.md)
 - Pact plus a committed OpenAPI document: OpenAPI is the published contract, Pact checks what each consumer
-  relies on. The overlap inside this repo is accepted.
-- PIT runs on every PR in its own parallel job, not weekly only.
+  relies on. The overlap inside this repo is accepted. [ADR-0018](docs/adr/0018-openapi-plus-pact-contracts.md)
+- PIT runs on every PR in its own parallel job, not weekly only. [ADR-0017](docs/adr/0017-hard-gates-from-day-one.md)
 - No WireMock: fakes are `MockRestServiceServer`, okhttp `mockwebserver3` and the JDK `HttpServer` (WireMock 4 is
   a beta and its Jetty clashes with Boot's).
 - Health is about the process only: an unplugged speaker or an offline bridge never makes a container unhealthy.
   Device reachability is state, and an informational health component that always reports UP.
+  [ADR-0016](docs/adr/0016-process-only-health-watchdog.md)
 - `hue-java-client` is a reference for URL and DTO shapes, not code to copy: it trusts every certificate and swallows
   errors. It and `sonos-java-client` are not changed by this project.
+  [ADR-0024](docs/adr/0024-old-libraries-unchanged.md)
 - No CORS, ever, and no browser clients: any request with an `Origin` header gets 403. Do not add `@CrossOrigin`
-  or a CORS filter "for a dashboard"; that is a design change.
+  or a CORS filter "for a dashboard"; that is a design change. [ADR-0014](docs/adr/0014-lan-boundary-no-auth.md)
 - No self-hosted runner is registered to this repository (it is public, and a fork PR could run on it). v1
-  deploys by `scripts/deploy.sh` over Tailscale SSH.
+  deploys by `scripts/deploy.sh` over Tailscale SSH. [ADR-0023](docs/adr/0023-release-as-one-unit.md)
 - Problem `type` URIs are `urn:home-control:problem:<slug>` and resolve nowhere; RFC 9457 allows it.
+  [ADR-0009](docs/adr/0009-rfc-9457-problem-json.md)
 - `max-run` is a liveness signal only. The platform never interrupts a running command; executors use the
   command's deadline for timed waits instead.
 - Settling: a succeeded command's result stays in `desired` until the device reports it or 3 s pass, so an outside
   change can be hidden for up to 3 s. That is the price of a second toggle reading the right value.
+  [ADR-0004](docs/adr/0004-uniform-resource-command-state-shape.md)
 - The Hue bridge limiter is a plain FIFO and merges nothing: merging is the per-resource queue's job.
+  [ADR-0007](docs/adr/0007-hue-bridge-fifo-limiter.md)
 - The starter's PIT `failWhenNoMutations=false`: every starter class is in the PIT-excluded `platform.web` package
   and is covered by JaCoCo through tests tagged `spring`.
 - The Dockerfile builds with `-DskipTests`, not `-Dmaven.test.skip=true`, so platform-core's test-fixtures jar
@@ -114,16 +126,19 @@ Focus on:
   Progress is a `ramp{…}` object in the resource's state (PLAN step 9).
 - Curved ramps belong in the services (PLAN step 9, part of v1 since 2026-12-07). Until step 9 lands, clients may
   step ramps themselves; don't add a ramp to a client of ours as a "fix".
+  [ADR-0021](docs/adr/0021-curved-ramps-in-services.md)
 - `GET /v1/commands` is a debugging and admin view of the outcome buffer, never a source of state.
 - hue-service (STEP-3): a key is pinned to a resource's **hashed** `id` (from `GET /v1/catalogue`), never a raw Hue
   UUID. A resource that leaves the bridge is **never unregistered** (the platform can't): it reports `gone: true`
   and its commands get 404 until restart. Scenes are catalogue entries with no state of their own; a recall is
   recorded on its group. Lights are catalogue entries only in v1.
+  [ADR-0015](docs/adr/0015-discovered-keys-pinned-by-hashed-id.md)
 - A restore's `desired` is the value before it (spec hooks are pure), not a guess from the snapshot.
 - A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
   accepted, since the later `light` turns the room on anyway.
 - Only the legacy `root-bridge` Hue CA ships; the newer Hue root needs an unpublished intermediate. Recovery is an
   SPKI pin. Don't add a CA-bundle override or a way to turn verification off.
+  [ADR-0011](docs/adr/0011-hue-clip-v2-pinned-trust.md)
 - The Hue app key's value is read from a file (`hue.app-key-file`); it never comes from a Spring property or an
   environment variable (the file's path may).
 - No container gets the Docker socket. A wedged process is halted by the in-process watchdog and restarted by
@@ -147,6 +162,7 @@ Focus on:
   queued writer waits for it (bounded by call deadlines; a relative command waits at most 5 s for the locks it
   takes before its first device call, then fails `lock-wait`). That is the price of keeping every volume write and
   transport sequence under the read lock; don't let a nudge skip the topology lock to avoid it.
+  [ADR-0006](docs/adr/0006-sonos-household-lock-layer.md)
 - Sonos volume up and down are `GetVolume` then `SetVolume`, not `SetRelativeVolume`, so the cap is never exceeded
   even briefly; up never lowers a room already above its cap. Up and down never combine with each other.
 - A Sonos transport or play call refused with any fault (800, or 701 from a member) is retried once, after a
@@ -189,7 +205,7 @@ Focus on:
   flag (ArchUnit bans standard streams) and sends no command. Its event streams send their own fixed
   `X-Client-Id: deck_adapter`; the buttons send `deck` (`deck.client-id`, a `ResourceKey`). It reads the services'
   events with its own tolerant reader and never uses `platform-core`'s `state`, `codec` or `command` types, so the
-  pacts test something real.
+  pacts test something real. [ADR-0012](docs/adr/0012-companion-on-host-deck-adapter.md)
 - The deck shows intent: a field that belongs to a command family shows `desired` before `reported`, so a key
   changes on the press and flips back if the command fails.
 - deck-adapter doesn't detect gaps in `seq`: each subscriber's queue keeps only the latest `state` event per
@@ -214,4 +230,4 @@ Focus on:
 - A release is one unit: `deploy.sh` waits on every module, so a deck-adapter that fails its startup checks rolls hue
   and sonos back too. Kept on purpose (a release is one known-good set that `release.json` can describe). A rollback
   removes the modules the previous release didn't have, and waits only on those it restored. deck-adapter has no
-  `depends_on` in compose.
+  `depends_on` in compose. [ADR-0023](docs/adr/0023-release-as-one-unit.md)
