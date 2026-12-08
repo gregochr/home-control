@@ -1,0 +1,3 @@
+### Changed — openapi-diff compares with the latest release
+
+The `openapi-diff` step now compares each service's `openapi.json` with the newest `v*` release instead of the PR's base branch, through `scripts/ci-openapi-diff.sh` (shell-tested with a stubbed tool). With a release, a breaking change or a deleted spec fails and a new service passes. Until the first `v*` tag it is advisory: the change log against the base branch is printed with a notice and nothing fails except a deleted spec. This also fixes the deletion check, whose tree listing used a glob that never matched, so it never ran (owner, 2026-12-08; `AGENTS.md`, `docs/DEVELOPMENT.md`, `docs/PLAN.md`).
