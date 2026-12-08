@@ -2,13 +2,14 @@
 
 ## Status
 
-Accepted as a default, 2026-12-07, by planning, **for the owner to confirm** (`docs/PLAN.md` §10 step 8;
+Accepted, 2026-12-08, by the owner ("read only admin app is fine for now"), confirming the default planning took
+on 2026-12-07 (`docs/PLAN.md` §10 step 8;
 `CLAUDE.md`, "Scope for v1": "read-only, inside the LAN/Tailscale boundary"). Admin screens as a separate client
 date from the API review of 2026-12-05; rolled into v1 by the owner on 2026-12-07.
 
 Notes: nothing is built yet (step 8). Four screens exist as mockups (devices, discovery and keys, commands and
 health, favourites and scenes). The artwork proxy on sonos-service, which the admin app needs, is part of step 8.
-No record shows the owner has confirmed the read-only default yet.
+The owner confirmed the read-only default on 2026-12-08, "for now": editing can be revisited after v1.
 
 ## Context
 
@@ -48,8 +49,7 @@ behind URIs that must never leave sonos-service.
 - Bad: a fourth process to build, deploy and keep within the release unit (ADR-0023).
 - Bad: the artwork proxy is the first endpoint where a service fetches on a client's behalf, and its SSRF rules must
   hold.
-- Risk accepted: the default has not been confirmed; if the owner wants editing in v1, it needs a config write API
-  and authentication first.
+- Risk accepted: if the owner later wants editing, it needs a config write API and authentication first.
 
 ## Related
 

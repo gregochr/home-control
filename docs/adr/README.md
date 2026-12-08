@@ -80,7 +80,7 @@ RINCON, household or bridge ids, serials, tokens or real names).
 | [0019](0019-opus-plans-sonnet-implements.md) | Opus plans, Sonnet implements | Accepted | 2026-12-05 |
 | [0020](0020-nits-ledger-and-get-it-right.md) | The nit ledger, and getting it right over speed | Accepted | 2026-12-07 |
 | [0021](0021-curved-ramps-in-services.md) | Curved ramps belong to the services | Accepted | 2026-12-05 |
-| [0022](0022-admin-app-read-only-client.md) | The admin app is a separate, read-only client | Accepted (default) | 2026-12-07 |
+| [0022](0022-admin-app-read-only-client.md) | The admin app is a separate, read-only client | Accepted | 2026-12-08 |
 | [0023](0023-release-as-one-unit.md) | A release is one unit, deployed by script and rolled back whole | Accepted | 2026-12-05 |
 | [0024](0024-old-libraries-unchanged.md) | The old client libraries stay unchanged | Accepted | 2026-12-05 |
 

@@ -1278,7 +1278,7 @@ and cover everything:
    overrides from the UI would need a config write API; until then it shows YAML to copy. The admin UI proxies
    server-side, and any write API needs authentication first.
    - **In v1 the admin app is read-only and stays inside the LAN/Tailscale boundary** (default taken 2026-12-07,
-     for the owner to confirm): no config write API, listening only on loopback or the Tailscale address, so it
+     confirmed by the owner 2026-12-08): no config write API, listening only on loopback or the Tailscale address, so it
      needs no auth beyond the boundary the services already rely on. A write API, and the auth it needs, stay
      after v1.
    - **Artwork proxy.** `GET /v1/favourites/{key}/art` and `GET /v1/rooms/{room}/art` on
