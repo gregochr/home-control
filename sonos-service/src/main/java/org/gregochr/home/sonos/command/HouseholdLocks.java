@@ -110,6 +110,7 @@ public final class HouseholdLocks {
     private final Map<PlayerId, ReentrantLock> volumes = new ConcurrentHashMap<>();
     private final ReentrantLock state = new ReentrantLock();
     private final ThreadLocal<Held> holds = new ThreadLocal<>();
+    private volatile Runnable betweenReleases = () -> { };
 
     /**
      * Creates the locks.
@@ -218,29 +219,52 @@ public final class HouseholdLocks {
             if (!coordinator.tryLock(0L, TimeUnit.NANOSECONDS)) {
                 throw new IllegalStateException("The coordinator lock was not free under T write");
             }
+            held.coordinator = player;
+            read.lock();
+            write.unlock();
+            writing = false;
+            held.topology = Mode.READ;
             try {
-                held.coordinator = player;
-                read.lock();
-                write.unlock();
-                writing = false;
-                held.topology = Mode.READ;
-                try {
-                    return readPart.run();
-                } finally {
-                    read.unlock();
-                    held.topology = null;
-                }
+                return readPart.run();
             } finally {
-                coordinator.unlock();
-                held.coordinator = null;
+                releaseCoordinatorThenRead(coordinator, read, held);
             }
         } finally {
+            if (held.coordinator != null) {
+                coordinators.get(held.coordinator).unlock();
+                held.coordinator = null;
+            }
             if (writing) {
                 write.unlock();
                 held.topology = null;
             }
             tidy(held);
         }
+    }
+
+    /**
+     * Releases C and then T read, in that order always: once T read is let go another thread can take T write, and
+     * under T write every C and V must be free.
+     */
+    private void releaseCoordinatorThenRead(ReentrantLock coordinator, Lock read, Held held) {
+        try {
+            coordinator.unlock();
+            held.coordinator = null;
+            betweenReleases.run();
+        } finally {
+            read.unlock();
+            held.topology = null;
+        }
+    }
+
+    /**
+     * Sets what runs in {@link #writeThenRead} after C is released and before T read is. For tests, which use it to
+     * stand where a descheduled thread would, and see what another thread can then do.
+     *
+     * @param action what to run there
+     */
+    void betweenReleases(Runnable action) {
+        this.betweenReleases = action;
     }
 
     /**

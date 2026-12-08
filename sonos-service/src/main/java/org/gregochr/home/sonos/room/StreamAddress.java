@@ -51,7 +51,7 @@ record StreamAddress(String uri, String rest, String host, String tail, String q
     }
 
     private boolean containsAny(String lower) {
-        return lower.contains(uri) || has(lower, rest) || hasHost(lower) || hasTail(lower) || has(lower, query);
+        return lower.contains(uri) || has(lower, rest) || hasHost(lower) || hasTail(lower) || hasQuery(lower);
     }
 
     private static boolean has(String lower, String part) {
@@ -65,6 +65,10 @@ record StreamAddress(String uri, String rest, String host, String tail, String q
 
     private boolean hasTail(String lower) {
         return tail.length() >= MIN_FRAGMENT && lower.contains(tail);
+    }
+
+    private boolean hasQuery(String lower) {
+        return query.length() >= MIN_FRAGMENT && lower.contains(query);
     }
 
     private boolean isFragmentOfRest(String stripped) {

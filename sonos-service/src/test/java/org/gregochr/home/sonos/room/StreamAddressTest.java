@@ -72,4 +72,53 @@ class StreamAddressTest {
         assertThat(bare.shownBy("stream.example.com")).isTrue();
         assertThat(bare.shownBy("Radio")).isFalse();
     }
+
+    @Test
+    void aTailOfFourCharactersIsShownAndOneOfThreeIsNot() {
+        assertThat(StreamAddress.of("http://stream.example.com/abc").shownBy("see /abc")).isTrue();
+        assertThat(StreamAddress.of("http://stream.example.com/ab").shownBy("see /ab")).isFalse();
+    }
+
+    @Test
+    void aQueryOfFourCharactersIsShownAndOneOfThreeIsNot() {
+        assertThat(StreamAddress.of("http://stream.example.com/p?t=12").shownBy("x t=12 x")).isTrue();
+        assertThat(StreamAddress.of("http://stream.example.com/p?t=1").shownBy("x t=1 x")).isFalse();
+    }
+
+    @Test
+    void aFragmentOfFourCharactersWithAMarkIsShownAndOneOfThreeIsNot() {
+        StreamAddress address = StreamAddress.of("http://stream.example.com/a?b=1");
+
+        assertThat(address.shownBy("a?b=")).isTrue();
+        assertThat(address.shownBy("?b=")).isFalse();
+        assertThat(address.shownBy("abcd")).isFalse();
+    }
+
+    @Test
+    void onlyAWholeTrailingPartOfTheHostIsShown() {
+        StreamAddress address = StreamAddress.of("http://stream.example.com/x");
+
+        assertThat(address.shownBy("ample.com")).isFalse();
+        assertThat(address.shownBy("other.example.org")).isFalse();
+        assertThat(address.shownBy("example.com")).isTrue();
+    }
+
+    @Test
+    void aUriThatStartsWithTheSeparatorHasARest() {
+        StreamAddress address = StreamAddress.of("://stream.example.com/x?y=1");
+
+        assertThat(address.rest()).isEqualTo("stream.example.com/x?y=1");
+        assertThat(address.host()).isEqualTo("stream.example.com");
+        assertThat(address.query()).isEqualTo("y=1");
+    }
+
+    @Test
+    void aQueryMarkRightAfterTheSchemeIsAnEmptyHostWithAQuery() {
+        StreamAddress address = StreamAddress.of("a:" + "//?token=abc123");
+
+        assertThat(address.host()).isEmpty();
+        assertThat(address.query()).isEqualTo("token=abc123");
+        assertThat(address.shownBy("token=abc123")).isTrue();
+        assertThat(address.shownBy("Radio")).isFalse();
+    }
 }
