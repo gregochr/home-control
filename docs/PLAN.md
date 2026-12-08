@@ -1217,6 +1217,35 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
      The STEP-4 review added: regroup settle time and cross-player lag; two SUBSCRIBEs with different callback
      tokens; a queued favourite with shuffle on and a full queue; the largest NOTIFY; and AirPlay 2 to two rooms
      picked separately. The full list, numbered, is in STEP-4 4e.
+**H. Hardening** (owner, 2026-12-08), after 4d merges and before 5b, so deck-adapter builds on code that meets
+the "get it right" bar (CLAUDE.md) that the merged steps were not built to:
+   - **H1:** zero open SonarCloud issues on `main` (nine when this was planned: seven S2699 tests without an
+     assertion Sonar can see, one S1845 and one S8786).
+   - **H2:** the open items in `docs/NITS.md` that concern behaviour are fixed, not swept: the `RoomStates.refresh`
+     publish order, the unnamed null per-room cap, the untested shutdown order, the problem-type assertions, and
+     the PIT survivors that point at untested behaviour; also more headroom where a shard sits close to its
+     threshold (sonos-service `link`). Pure style stays for 7a.
+   - **H3:** independent multi-lens reviews of the merged core (platform-core's command queues and HTTP
+     exchange, the starter's filters, hue's bridge client and event loop, sonos's locks and link). Every
+     behaviour finding is fixed, each with a test that fails without the fix.
+   - **H4:** architecture checks that fail the build (owner, 2026-12-08), so the shape holds as services are
+     added: ArchUnit `beFreeOfCycles` on every module's packages, an explicit `layeredArchitecture` for each
+     service and the starter, a rule that clients (`deck-adapter` and later ones) use only `platform-core` and the
+     services' public API, and `maven-dependency-plugin:analyze-only` with `failOnWarning` in the root pom
+     (no used-but-undeclared or declared-but-unused dependencies). Built after H1, which also edits test trees.
+   - **H5:** a design review against the platform's goals (owner, 2026-12-08), because the checks above only
+     test the code against rules we wrote, not whether the rules and the structure are right:
+     1. The decisions taken so far, scattered through PLAN, AGENTS and the STEP files, are written up as ADRs in
+        `docs/adr/` (context, decision, options considered, consequences).
+     2. Independent reviewers each take one quality: extensibility (what adding heating or a doorbell costs),
+        coupling and cohesion, where mutable state lives and how it is guarded, failure handling across the
+        system, testability, and what Apple Home or another client would need. Each answers with evidence from
+        the code and recommends changes.
+     3. A walking skeleton: a throwaway third device service (a simulated thermostat) built on the platform,
+        noting every place it fights the platform. Nothing from it is merged.
+     4. The findings become ADRs and PLAN changes before 5b. A structural change is cheapest now, while only two
+        services and deck-adapter depend on the platform.
+   H runs as small PRs in the usual way; 5a's fixes proceed meanwhile, as they touch none of this code.
 5. deck-adapter, with the first pacts, provider verification and the `pacts/` stale check (moved from step 2: until
    a consumer writes a pact there is nothing to verify, and "a missing pact fails" would break step 3).
    Planned in `docs/STEP-5.md` as 5.0 (hue's SSE parser, body subscriber and jittered backoff move into

@@ -48,6 +48,8 @@ Focus on:
 
 ## Deliberate decisions — do NOT flag these as bugs
 
+- A PR merges only with zero open SonarCloud issues, code smells included, not just a passing quality gate
+  (owner, 2026-12-08). A Sonar issue is never a nit and never suppressed.
 - The local Sonos UPnP API is used, not the Sonos cloud API, and the client is written here rather than taken
   from a library (no maintained Java library exists).
 - Hue and Sonos are separate services even though both are small: each owns its devices' connections.
