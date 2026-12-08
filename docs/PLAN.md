@@ -1366,10 +1366,14 @@ and cover everything:
          still turns off, or pauses, at any `to`.
        - **Tests.**
          - Golden tests against liminal's calculators for the cases liminal uses today.
-         - For every curve, in both directions and on both devices: the rising schedule mirrors the falling one
-           between the same levels (each level's rising offset is `durationMs` minus its falling offset). Offsets are
-           monotonic, there is the 500 ms floor, the first point turns the lights on, and the last point lands
-           exactly on `to` at `durationMs`.
+         - For every curve, in both directions and on both devices: offsets are monotonic, there is the 500 ms floor,
+           the first point turns the lights on, and the last point lands exactly on `to` at `durationMs`.
+         - **Mirror tests**, only for the curves whose points sit where the value crosses each quantum: `cubic`,
+           `logarithmic`, and `linear` on Hue. Between the same two levels, a level's rising offset is `durationMs`
+           minus its falling offset, within 1 ms for the rounding of `round(p × durationMs)`.
+         - `wake` and `linear` on Sonos step at equal time gaps with integer rounding, so their rising and falling
+           levels differ: from 0 to 5 over two minutes, `wake` sends 3 at 60 s going up but 2 at 60 s going down.
+           They are tested against their own formulas, in each direction, and not mirrored.
        - A ramp that changes nothing is 400 `invalid-request`.
    - **Cancellation.** Any other command in the ramp's family on the same resource **cancels** the ramp, recorded as
      `cancelled` with a `reason` (`replaced` by another ramp, `deleted`, `overridden` by a command, `all-off`,
