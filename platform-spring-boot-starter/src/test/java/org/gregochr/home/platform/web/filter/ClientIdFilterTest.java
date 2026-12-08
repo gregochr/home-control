@@ -112,18 +112,38 @@ class ClientIdFilterTest {
     }
 
     @Test
-    void aChainThatThrowsIsLoggedAs500AndTheFailureStillPropagates() {
+    void aChainThatThrowsLogsNothingUntilTheErrorDispatchAndTheFailureStillPropagates() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("PUT", "/v1/state");
         MockHttpServletResponse response = new MockHttpServletResponse();
         assertThatThrownBy(() -> new ClientIdFilter().doFilter(request, response, (req, res) -> {
             throw new IllegalStateException("boom");
         })).isInstanceOf(IllegalStateException.class).hasMessage("boom");
+        assertThat(appender.list).isEmpty();
+        assertThat(MDC.get("client")).isNull();
+
+        request.setDispatcherType(DispatcherType.ERROR);
+        MockHttpServletResponse errorResponse = new MockHttpServletResponse();
+        new ClientIdFilter().doFilter(request, errorResponse, (req, res) -> errorResponse.setStatus(413));
+
         assertThat(appender.list).hasSize(1);
         ILoggingEvent event = appender.list.getFirst();
-        assertThat(event.getFormattedMessage()).startsWith("PUT /v1/state 500 client=unknown");
+        assertThat(event.getFormattedMessage()).startsWith("PUT /v1/state 413 client=unknown");
         assertThat(event.getKeyValuePairs()).extracting(pair -> pair.key, pair -> pair.value)
-            .contains(tuple("status", 500));
-        assertThat(MDC.get("client")).isNull();
+            .contains(tuple("status", 413));
+    }
+
+    @Test
+    void aRequestThatWasLoggedIsNotLoggedAgainByItsErrorDispatch() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/v1/nowhere");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        new ClientIdFilter().doFilter(request, response, (req, res) -> response.setStatus(404));
+        assertThat(appender.list).hasSize(1);
+
+        request.setDispatcherType(DispatcherType.ERROR);
+        new ClientIdFilter().doFilter(request, response, (req, res) -> { });
+
+        assertThat(appender.list).hasSize(1);
+        assertThat(appender.list.getFirst().getFormattedMessage()).startsWith("GET /v1/nowhere 404 client=unknown");
     }
 
     @Test

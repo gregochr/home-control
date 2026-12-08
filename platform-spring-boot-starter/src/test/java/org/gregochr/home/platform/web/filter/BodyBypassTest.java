@@ -1,14 +1,21 @@
 package org.gregochr.home.platform.web.filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 import org.gregochr.home.platform.web.fixture.LampTestApplication;
 import org.gregochr.home.platform.web.fixture.ManualTime;
 import org.gregochr.home.platform.web.fixture.RawHttp;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
@@ -70,6 +77,25 @@ class BodyBypassTest {
         RawHttp.Response response = chunked("PUT", "/v1/state", "application/x-www-form-urlencoded", form(20000));
         assertThat(response.status()).isEqualTo(413);
         assertThat(response.text()).contains(PROBLEM_JSON).contains("urn:home-control:problem:payload-too-large");
+    }
+
+    @Test
+    void theRequestLogSaysWhatTheClientGot413NotAnInternalError() throws Exception {
+        Logger filterLog = (Logger) LoggerFactory.getLogger(ClientIdFilter.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        filterLog.addAppender(appender);
+        try {
+            assertThat(chunked("PUT", "/v1/state", "application/x-www-form-urlencoded", form(20000)).status())
+                .isEqualTo(413);
+            // the server logs after it has written the response, so wait for the one line
+            await().atMost(Duration.ofSeconds(10)).until(() -> !appender.list.isEmpty());
+            assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)
+                .singleElement().asString().startsWith("PUT /v1/state 413 client=unknown");
+        } finally {
+            filterLog.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test

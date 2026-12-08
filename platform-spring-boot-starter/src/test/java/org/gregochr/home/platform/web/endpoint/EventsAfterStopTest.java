@@ -46,7 +46,8 @@ class EventsAfterStopTest {
     void aStreamOpenedAfterStopIs503ShuttingDownAndHoldsNoSlot() throws Exception {
         lifecycle.stop();
 
-        mvc.perform(get("/v1/events").accept(MediaType.TEXT_EVENT_STREAM)).andExpect(status().isServiceUnavailable())
+        mvc.perform(get("/v1/events").accept(MediaType.TEXT_EVENT_STREAM).header("X-Client-Id", "test_client"))
+            .andExpect(status().isServiceUnavailable())
             .andExpect(header().string("Retry-After", "5"))
             .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
             .andExpect(jsonPath("$.type").value("urn:home-control:problem:shutting-down"));

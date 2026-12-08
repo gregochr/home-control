@@ -337,7 +337,7 @@ not new conventions.
   - `seq` increases per service; `epoch` changes when the service restarts. Every event of every type gets its
     `seq` and enters the ring buffer under the state-store lock, so `seq` order is delivery order. Ordering is
     guaranteed per service only; clients never need cross-service ordering.
-- `GET /v1/events` (SSE):
+- `GET /v1/events` (SSE; needs an `X-Client-Id`, see 3.5):
   - The subscriber is registered and the snapshot taken under the state-store lock, so no change falls between
     them. The stream opens with one `snapshot` event (all resources, with its `seq`), then events with higher
     `seq`.
@@ -363,7 +363,10 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
 `/actuator/health` and its probes, so it's deny by default, and that's where a token check slots in later.
 
 - **`X-Client-Id`** (e.g. `deck`, `cinelight`) is logged on every request with the remote address, and `unknown` when
-  absent. It is optional, so curl works for debugging. It is a label, **never an input to authorization**: any
+  absent. It is optional, so curl works for debugging, **except on `GET /v1/events`**, where it is required (400
+  `invalid-request` without a valid one, before a slot is taken): the custom header makes a browser preflight, and
+  the preflight's `Origin` is refused, so a web page cannot hold subscriber slots with a no-cors GET. `HEAD
+  /v1/events` answers 200 without opening a stream. It is a label, **never an input to authorization**: any
   client can send any value (AGENTS).
 - **No browsers, and a Host check.** No v1 client is a browser, so any request carrying an `Origin` header,
   including `Origin: null`, gets 403 `forbidden-origin`. That stops cross-site POSTs and DNS-rebinding POSTs (the
@@ -1568,7 +1571,7 @@ Changed:
   remove it. It is removed: rejecting every `Origin` covers the browser attacks it was for, and it would break on
   a DHCP change.
 - **Missing `X-Client-Id` (consistency 15)** asked for 400; it is optional and logged as `unknown` instead, so curl
-  works.
+  works. Since 2026-12-08 it is required on `GET /v1/events` only (3.5).
 - **Dependabot and auto-deploy (security 2).** With deploys manual, a merged update no longer reaches production
   by itself; auto-merge is narrowed anyway.
 

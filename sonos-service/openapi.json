@@ -394,6 +394,13 @@
           "schema" : {
             "type" : "string"
           }
+        }, {
+          "in" : "header",
+          "name" : "X-Client-Id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -404,6 +411,26 @@
                 }
               }
             },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "A server-sent event stream: a snapshot, then changes, resumable with Last-Event-ID",
+        "tags" : [ "events-controller" ]
+      },
+      "head" : {
+        "operationId" : "eventsHead",
+        "responses" : {
+          "200" : {
             "description" : "OK"
           },
           "default" : {

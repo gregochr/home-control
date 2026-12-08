@@ -58,5 +58,6 @@ class ErrorDispatchTest {
         assertThat(origin.shouldNotFilterAsyncDispatch()).isFalse();
         assertThat(origin.shouldNotFilterErrorDispatch()).isFalse();
         assertThat(new ClientIdFilter().shouldNotFilterAsyncDispatch()).isFalse();
+        assertThat(new ClientIdFilter().shouldNotFilterErrorDispatch()).isFalse();
     }
 }
