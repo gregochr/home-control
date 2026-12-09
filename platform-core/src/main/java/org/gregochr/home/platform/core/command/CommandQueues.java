@@ -13,6 +13,8 @@ import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,6 +42,7 @@ public final class CommandQueues {
 
     private static final Logger LOG = LoggerFactory.getLogger(CommandQueues.class);
     private static final long DRAIN_SLICE_NANOS = 50_000_000L;
+    private static final long JOIN_SLICE_NANOS = 1_000_000L;
     private static final String UNKNOWN_CLIENT = "unknown";
 
     private final QueueDependencies deps;
@@ -69,10 +72,15 @@ public final class CommandQueues {
      * @param config the timings
      */
     public CommandQueues(QueueDependencies deps, QueueConfig config) {
-        this(deps, config, System::nanoTime);
+        this(deps, config, Ticker.system());
     }
 
-    /** Tests control the drain and join deadlines through the time source. */
+    /**
+     * Tests control every shutdown budget (the drain, the lock waits of the abort and the joins) through the time
+     * source. The public constructors give it the real monotonic source and not {@code deps.ticker()}: shutdown
+     * budgets are real waits and always run on the system monotonic source, and a ticker that a test freezes would
+     * never end them.
+     */
     CommandQueues(QueueDependencies deps, QueueConfig config, LongSupplier nanoTime) {
         this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
         this.deps = Objects.requireNonNull(deps, "deps");
@@ -296,13 +304,13 @@ public final class CommandQueues {
         boolean interrupted = false;
         try {
             accepting = false;
-            drain(nanoTime.getAsLong() + drain.toNanos());
+            drain(Deadline.after(nanoTime, drain));
             interrupted = Thread.interrupted();
             List<ResourceQueue> all = allQueues();
-            long abortEnd = System.nanoTime() + ABORT_BUDGET.toNanos();
-            eachQueue(all, queue -> queue.abort(Math.max(0, abortEnd - System.nanoTime())), "abort");
+            Deadline abortBy = Deadline.after(nanoTime, ABORT_BUDGET);
+            eachQueue(all, queue -> queue.abort(abortBy), "abort");
             eachQueue(all, ResourceQueue::interruptWorker, "interrupt the worker of");
-            join(all, nanoTime.getAsLong() + JOIN_BUDGET.toNanos());
+            join(all, Deadline.after(nanoTime, JOIN_BUDGET));
         } catch (RuntimeException e) {
             LOG.error("Queue shutdown failed", e);
         } finally {
@@ -323,7 +331,7 @@ public final class CommandQueues {
         }
     }
 
-    private void drain(long deadline) {
+    private void drain(Deadline deadline) {
         try {
             for (ResourceQueue queue : allQueues()) {
                 if (!drained(queue, deadline)) {
@@ -337,9 +345,9 @@ public final class CommandQueues {
     }
 
     /** Waits in short slices, so the deadline is re-read from the time source each time. */
-    private boolean drained(ResourceQueue queue, long deadline) throws InterruptedException {
+    private boolean drained(ResourceQueue queue, Deadline deadline) throws InterruptedException {
         while (true) {
-            long remaining = deadline - nanoTime.getAsLong();
+            long remaining = deadline.remainingNanos();
             if (remaining <= 0) {
                 return false;
             }
@@ -349,21 +357,24 @@ public final class CommandQueues {
         }
     }
 
-    /** Joins the workers within the deadline, through any interrupt, and restores the interrupt flag at the end. */
-    private void join(List<ResourceQueue> all, long deadline) {
+    /**
+     * Joins the workers before the deadline, through any interrupt, and restores the interrupt flag at the end. A
+     * join goes round in slices of {@value #JOIN_SLICE_NANOS} ns of real time and reads the deadline's ticker
+     * between them, so what ends it is that ticker.
+     */
+    private void join(List<ResourceQueue> all, Deadline deadline) {
         boolean interrupted = false;
         try {
             for (ResourceQueue queue : all) {
                 Thread worker = queue.workerThread();
-                long remaining = deadline - nanoTime.getAsLong();
-                while (worker != null && remaining > 0) {
+                long remaining = deadline.remainingNanos();
+                while (worker != null && worker.isAlive() && remaining > 0) {
                     try {
-                        worker.join(Duration.ofNanos(remaining));
-                        break;
+                        worker.join(Duration.ofNanos(Math.min(remaining, JOIN_SLICE_NANOS)));
                     } catch (InterruptedException e) {
                         interrupted = true;
-                        remaining = deadline - nanoTime.getAsLong();
                     }
+                    remaining = deadline.remainingNanos();
                 }
             }
         } finally {
@@ -383,7 +394,7 @@ public final class CommandQueues {
         }
     }
 
-    private synchronized List<ResourceQueue> allQueues() {
+    synchronized List<ResourceQueue> allQueues() {
         return List.copyOf(queues.values());
     }
 

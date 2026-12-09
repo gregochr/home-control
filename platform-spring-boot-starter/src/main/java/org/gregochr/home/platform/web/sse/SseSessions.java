@@ -5,11 +5,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.codec.EventCodec;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,9 +24,27 @@ public final class SseSessions {
 
     private static final Logger LOG = LoggerFactory.getLogger(SseSessions.class);
 
+    /** How long one wait for a stream to close lasts before the deadline's ticker is read again. */
+    private static final long SLICE_NANOS = 1_000_000L;
+
+    private final LongSupplier ticker;
     private final Set<SseSession> open = ConcurrentHashMap.newKeySet();
     private final Object lock = new Object();
     private volatile boolean closing;
+
+    /** Creates the registry with its shutdown budget on the system monotonic clock. */
+    public SseSessions() {
+        this(Ticker.system());
+    }
+
+    /**
+     * Creates the registry.
+     *
+     * @param ticker the time source of the shutdown budget; a test moves one to decide when the budget ends
+     */
+    SseSessions(LongSupplier ticker) {
+        this.ticker = ticker;
+    }
 
     /**
      * Opens a session for a client.
@@ -83,15 +104,15 @@ public final class SseSessions {
      * @param budget the longest to wait in total
      */
     public void closeAll(Duration budget) {
-        long deadline = System.nanoTime() + budget.toNanos();
+        Deadline deadline = Deadline.after(ticker, budget);
         List<SseSession> sessions;
         synchronized (lock) {
             sessions = List.copyOf(open);
         }
         try {
             for (SseSession session : sessions) {
-                long remaining = Math.max(0, deadline - System.nanoTime());
-                if (!session.shutdown(Duration.ofNanos(remaining))) {
+                session.beginShutdown();
+                if (!awaitClosed(session, deadline)) {
                     LOG.warn("An event stream did not close within the shutdown budget");
                 }
             }
@@ -101,6 +122,18 @@ public final class SseSessions {
         } catch (RuntimeException e) {
             LOG.error("Closing the event streams failed", e);
         }
+    }
+
+    /** Waits in slices of real time, reading the deadline's ticker between them, so that ticker ends the wait. */
+    private static boolean awaitClosed(SseSession session, Deadline deadline) throws InterruptedException {
+        long left = deadline.remainingNanos();
+        while (left > 0) {
+            if (session.awaitClosed(Duration.ofNanos(Math.min(left, SLICE_NANOS)))) {
+                return true;
+            }
+            left = deadline.remainingNanos();
+        }
+        return session.awaitClosed(Duration.ZERO);
     }
 
     private void closed(SseSession session) {

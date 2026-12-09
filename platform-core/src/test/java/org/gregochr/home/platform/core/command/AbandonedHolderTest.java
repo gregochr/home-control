@@ -24,6 +24,7 @@ import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.state.EventType;
 import org.gregochr.home.platform.core.state.SubscriberSink;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
+import org.gregochr.home.platform.core.testing.PolledTicker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -35,9 +36,13 @@ import org.junit.jupiter.api.Test;
 class AbandonedHolderTest {
 
     private static final Duration PATIENCE = Duration.ofSeconds(20);
+    /** A guard against a hang, not a bound on the speed of anything: it is far above what these tests need. */
     private static final Duration BUDGET = Duration.ofSeconds(10);
+    private static final int FLUSH_EVERY = 50;
 
-    private final QueueHarness h = new QueueHarness("lounge", "kitchen");
+    /** Shutdown reads this ticker, which moves 100 ms on every read, so giving up on a stuck lock takes ten reads. */
+    private final QueueHarness h = new QueueHarness(QueueConfig.DEFAULT, new PolledTicker(Duration.ofMillis(100)),
+        "lounge", "kitchen");
     private final AtomicBoolean armed = new AtomicBoolean();
     private final CountDownLatch parked = new CountDownLatch(1);
     private final CountDownLatch release = new CountDownLatch(1);
@@ -74,6 +79,18 @@ class AbandonedHolderTest {
         assertTimeoutPreemptively(BUDGET, () -> h.queues.shutdown(Duration.ZERO));
         release.countDown();
         holder.get(PATIENCE.toSeconds(), TimeUnit.SECONDS);
+    }
+
+    /**
+     * Waits until the subscriber's sender has delivered the command event of {@code id}. The sender is FIFO, so
+     * everything before it has been delivered too. The flood of filler commands calls this every
+     * {@link #FLUSH_EVERY}, so the subscriber's queue (256 entries) cannot overflow and close the subscriber
+     * however long the sender thread is starved of CPU.
+     */
+    private static void awaitDelivered(List<Event> events, CommandId id) {
+        String wanted = id.value().toString();
+        await().atMost(PATIENCE).until(() -> events.stream().anyMatch(event -> event.type() == EventType.COMMAND
+            && ((CommandEventData) event.data()).commandId().equals(wanted)));
     }
 
     private void assertDropped(CommandId id) {
@@ -175,8 +192,11 @@ class AbandonedHolderTest {
         awaitParked();
         armed.set(false);
         for (int i = 0; i <= OutcomeStore.CAPACITY; i++) {
-            h.enqueue("kitchen", TestSpecs.on());
+            CommandId filler = h.enqueue("kitchen", TestSpecs.on());
             h.runNext("kitchen");
+            if (i % FLUSH_EVERY == 0) {
+                awaitDelivered(events, filler);
+            }
         }
         assertThat(h.queues.outcomes().find(first)).as("the success was evicted from the history").isEmpty();
 

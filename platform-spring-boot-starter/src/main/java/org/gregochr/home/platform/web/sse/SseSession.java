@@ -77,12 +77,28 @@ public final class SseSession implements SubscriberSink {
      * @throws InterruptedException if the waiting thread is interrupted
      */
     public boolean shutdown(Duration patience) throws InterruptedException {
+        beginShutdown();
+        return awaitClosed(patience);
+    }
+
+    /** Closes the subscriber (or this sink, if it has none), without waiting. */
+    void beginShutdown() {
         Subscriber current = subscriber.get();
         if (current == null) {
             close();
         } else {
             current.close();
         }
+    }
+
+    /**
+     * Waits for this sink to close.
+     *
+     * @param patience the longest to wait
+     * @return true if it is closed
+     * @throws InterruptedException if the waiting thread is interrupted
+     */
+    boolean awaitClosed(Duration patience) throws InterruptedException {
         return closed.await(patience.toNanos(), TimeUnit.NANOSECONDS);
     }
 

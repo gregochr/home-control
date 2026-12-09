@@ -70,7 +70,7 @@ class ResourceQueueEdgeTest {
 
     @Test
     void anAbortedQueueRefusesCommandsAndRunsNothing() {
-        queue().abort();
+        QueueAborts.abort(h, "lounge");
 
         assertThatThrownBy(() -> queue().enqueue(new QueuedCommand(TestSpecs.on(), new CommandId(new UUID(7, 7)),
             QueueHarness.room("lounge"), h.clock.instant(), "c"))).isInstanceOfSatisfying(

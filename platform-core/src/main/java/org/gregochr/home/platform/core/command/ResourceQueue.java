@@ -1,15 +1,14 @@
 package org.gregochr.home.platform.core.command;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -26,9 +25,6 @@ import org.slf4j.LoggerFactory;
  * {@link TrackedLock} notes when it was taken. A hook that holds the lock for ever stalls only this queue.
  */
 final class ResourceQueue {
-
-    /** How long {@link #abort()} waits for the lock before it gives the queue up as stuck. */
-    static final long ABORT_LOCK_WAIT_NANOS = TimeUnit.SECONDS.toNanos(1);
 
     private static final Logger LOG = LoggerFactory.getLogger(ResourceQueue.class);
 
@@ -184,19 +180,14 @@ final class ResourceQueue {
         }
     }
 
-    /** Stops the queue, waiting up to {@value #ABORT_LOCK_WAIT_NANOS} ns for its lock; see {@link #abort(long)}. */
-    void abort() {
-        abort(ABORT_LOCK_WAIT_NANOS);
-    }
-
     /**
      * Closes the queue (first, without the lock), drops what is queued and abandons the running command (it may
-     * have been applied; its late result is ignored). If the lock is not had within {@code lockWaitNanos} of real
-     * time, through any interrupt, it is stuck: the commands still get final outcomes ({@link #settleWithoutLock}).
+     * have been applied; its late result is ignored). If the lock is not had before {@code lockBy}, through any
+     * interrupt, it is stuck: the commands still get final outcomes ({@link #settleWithoutLock}).
      */
-    void abort(long lockWaitNanos) {
+    void abort(Deadline lockBy) {
         closed = true;
-        if (!lock.tryLockThroughInterrupts(lockWaitNanos)) {
+        if (!lock.tryLockThroughInterrupts(lockBy)) {
             LOG.error("The queue for {} is stuck: its lock could not be taken to drop its commands", id.identity());
             settleWithoutLock();
             return;
@@ -314,7 +305,7 @@ final class ResourceQueue {
             }
             QueuedCommand head = queued.removeFirst();
             Object reported = reported();
-            Taken taken = begin(head, deps.clock().instant(), ticker.getAsLong(), reported);
+            Taken taken = begin(head, reported);
             publish(reported);
             signalIdle();
             return refreshView() ? Taken.NONE : taken;
@@ -325,7 +316,10 @@ final class ResourceQueue {
     }
 
     /** Starts the head, or ends it: a hook that throws fails that one command and never loses it. */
-    private Taken begin(QueuedCommand head, Instant now, long tick, Object reported) {
+    private Taken begin(QueuedCommand head, Object reported) {
+        // The wall-clock instant is read first and the ticker second, as before the abort deadlines became tickers.
+        var now = deps.clock().instant();
+        long tick = ticker.getAsLong();
         try {
             if (head.staleAt(tick)) {
                 settle(head, Outcomes.droppedStale());
