@@ -62,7 +62,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
   lease, ADR-0025); hue `BridgeTime`, `BridgeTrust`, `ChainPolicy`, `BridgeClient` and `BridgeBeans` (certificate
   validity dates) and `SnapshotRunner` (a snapshot's timestamp); deck `VariableFeed` (`*_sync_ts` and ordering the
   services' failure timestamps) and `CompanionBeans`; the starter's `TimeConfiguration` (the one Clock bean) and
-  the `QueueConfiguration` and `Seams` that hand it to the state store and the queues. Do not add an owner, or
+  the `QueueConfiguration` and `Seams` that hand it to the state store and the queues; and in platform-core
+  `Ticker` (the only reader of `System.nanoTime`), `OutcomeStore`, `Watchdog`, `Subscriber`, `StateStore`,
+  `EventLog`, `QueueDependencies`, `CommandQueues`, `ResourceQueue`, `RunningCommand`, `Settler` and
+  `ExecutionContext` (timestamps, and clock-only constructors that pick a ticker). Do not add an owner, or
   an allowance, to make a build pass: measure on a `Deadline` instead, and add an owner only for a timestamp that
   people read or a calendar judgement, with its reason.
   [ADR-0027](docs/adr/0027-wall-clock-owners.md)

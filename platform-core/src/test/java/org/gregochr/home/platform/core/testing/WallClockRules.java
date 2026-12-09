@@ -47,6 +47,7 @@ import com.tngtech.archunit.lang.CompositeArchRule;
  */
 public final class WallClockRules {
 
+    private static final String TICKER = "org.gregochr.home.platform.core.time.Ticker";
     private static final Set<String> NATIVE_TIME = Set.of("nanoTime", "currentTimeMillis");
     private static final DescribedPredicate<JavaClass> CLOCK = assignableTo(Clock.class);
 
@@ -81,12 +82,13 @@ public final class WallClockRules {
 
     /**
      * Bans reading {@code System.nanoTime()} and {@code System.currentTimeMillis()} directly, anywhere in the
-     * module. The one monotonic source is {@code Ticker}, which lives in platform-core.
+     * module. The one monotonic source is {@code Ticker}, the only class that may read them.
      *
      * @return the rule
      */
     public static ArchRule noDirectSystemTime() {
-        return noClasses().should().accessTargetWhere(DescribedPredicate.<JavaAccess<?>>describe(
+        return noClasses().that().doNotHaveFullyQualifiedName(TICKER)
+            .should().accessTargetWhere(DescribedPredicate.<JavaAccess<?>>describe(
                 "is System.nanoTime or System.currentTimeMillis", access -> access.getTarget().getOwner()
                     .isEquivalentTo(System.class) && NATIVE_TIME.contains(access.getTarget().getName())))
             .as("no class should read System.nanoTime or System.currentTimeMillis directly")
