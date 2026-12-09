@@ -17,11 +17,16 @@ import org.gregochr.home.deck.deck.DeckLayout;
 import org.gregochr.home.deck.events.ServiceName;
 import org.gregochr.home.deck.testing.Envelopes;
 import org.gregochr.home.deck.testing.Eventually;
+import org.gregochr.home.deck.testing.FakeCompanionServer;
 import org.gregochr.home.deck.testing.FakeEventServer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.Environment;
 
@@ -30,6 +35,19 @@ import org.springframework.core.env.Environment;
 class StartupTest {
 
     private static final String PORT = "--server.port=0";
+
+    /** Every context's Companion: a local fake, so no test pushes to a real one or waits for a refused port. */
+    private static FakeCompanionServer companion;
+
+    @BeforeAll
+    static void startTheFakeCompanion() throws IOException {
+        companion = new FakeCompanionServer();
+    }
+
+    @AfterAll
+    static void stopTheFakeCompanion() {
+        companion.close();
+    }
 
     private static SpringApplicationBuilder builder(String profile, String... extra) {
         return new SpringApplicationBuilder(DeckAdapterApplication.class).profiles(profile)
@@ -59,7 +77,7 @@ class StartupTest {
 
     private static List<String> servicesAt(FakeEventServer sonos, FakeEventServer hue, String... extra) {
         List<String> properties = new ArrayList<>(List.of("deck.sonos-url=" + base(sonos),
-            "deck.hue-url=" + base(hue)));
+            "deck.hue-url=" + base(hue), "deck.companion-url=" + companion.base()));
         properties.addAll(List.of(extra));
         return properties;
     }
@@ -105,16 +123,24 @@ class StartupTest {
     }
 
     @Test
-    void theDefaultsAreThoseOfTheDocumentedConfiguration() throws IOException {
+    void theDefaultsAreThoseOfTheDocumentedConfiguration() {
+        DeckLayout layout = new Binder(new MapConfigurationPropertySource(Map.of())).bindOrCreate("deck",
+            DeckProperties.class).layout();
+
+        assertThat(layout.clientId()).isEqualTo("deck");
+        assertThat(layout.companionUrl()).hasToString("http://127.0.0.1:8000");
+        assertThat(layout.resyncPeriod()).isEqualTo(Duration.ofSeconds(60));
+        assertThat(layout.syncPeriod()).isEqualTo(Duration.ofSeconds(15));
+    }
+
+    @Test
+    void theApplicationYamlSetsTheDocumentedServerAndManagementDefaults() throws IOException {
         try (FakeEventServer sonos = new FakeEventServer(); FakeEventServer hue = new FakeEventServer();
             ConfigurableApplicationContext context = builder("test").run(servicesArguments(sonos, hue))) {
             Environment environment = context.getEnvironment();
             assertThat(environment.getProperty("management.endpoints.web.exposure.include")).isEqualTo("health");
             assertThat(environment.getProperty("spring.application.name")).isEqualTo("deck-adapter");
             assertThat(environment.getProperty("server.address")).isEqualTo("127.0.0.1");
-            DeckLayout layout = context.getBean(DeckLayout.class);
-            assertThat(layout.clientId()).isEqualTo("deck");
-            assertThat(layout.companionUrl()).hasToString("http://127.0.0.1:8000");
         }
     }
 

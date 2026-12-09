@@ -79,6 +79,23 @@ class DeckArchitectureTest {
         .allowEmptyShould(true);
 
     @ArchTest
+    static final ArchRule COMPANION_USES_ONLY_THE_JDK_SLF4J_AND_TWO_PARTS_OF_PLATFORM_CORE = classes()
+        .that().resideInAPackage("org.gregochr.home.deck.companion..")
+        .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.companion..", "java..",
+            "org.slf4j..", "org.gregochr.home.platform.core.time..", "org.gregochr.home.platform.core.liveness.."))
+        .because("the pusher is plain Java behind a port; the module table lists exactly these")
+        .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule THE_DECK_PACKAGE_USES_ONLY_THE_JDK_EVENTS_AND_THREE_PARTS_OF_PLATFORM_CORE = classes()
+        .that().resideInAPackage("org.gregochr.home.deck.deck..")
+        .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.deck..",
+            "org.gregochr.home.deck.events..", "java..", "org.slf4j..", "org.gregochr.home.platform.core.text..",
+            "org.gregochr.home.platform.core.time..").or(equivalentTo(ResourceKey.class)))
+        .because("the projection is pure Java over the mirror's read-only views; the module table lists these")
+        .allowEmptyShould(true);
+
+    @ArchTest
     static final ArchRule THE_PACKAGES_HAVE_NO_CYCLES = slices().matching("org.gregochr.home.deck.(*)..")
         .should().beFreeOfCycles()
         .allowEmptyShould(true);

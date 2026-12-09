@@ -73,10 +73,10 @@ and actuator starters; test scope: `platform-core`'s test-fixtures jar, Pact's `
 | Package | PR | Contents | May depend on | PIT |
 |---|---|---|---|---|
 | `events` | 5a | The SSE client (`StreamLoop`, `StreamSession`, the body subscriber), `EnvelopeDecoder`, the per-service `Mirror` and its views, `Freshness`, `StreamSettings` | JDK (including a virtual-thread executor for the HTTP client), Jackson 3, slf4j, `platform-core` (`time`, `sse`, `liveness`, `ResourceKey`) | yes |
-| `deck` | 5a, 5b | `DeckLayout` (the configured keys, validated), `VariableNames`, `VariableProjector`, `Formats`, `LastError`, `VariableList` | `events` (its read-only views), JDK, `platform-core` (`ResourceKey`, `text`) | yes |
-| `companion` | 5b | `Pusher` (dedupe, coalescing, rate limit, backoff, resync), the `CompanionApi` port, `PushResult`, `PushResults` (status to result) | JDK, slf4j, `platform-core` (`time`, `liveness`) | yes |
+| `deck` | 5a, 5b | `DeckLayout` (the configured keys, validated), `VariableNames`, `VariableProjector`, `Formats`, `ErrorText`, `VariableList`, `VariableFeed` (with the `LinkSource` and `VariableSink` ports) | `events` (its read-only views), JDK, `platform-core` (`ResourceKey`, `text`, `time`) | yes |
+| `companion` | 5b | `Pusher` (the worker thread, rate limit, backoff, resync, shutdown push), `PushBook` (what to send next and what each answer means), `PusherSettings`, the `CompanionApi` port, `PushResult`, `PushResults` (status to result), `PushStatus` | JDK, slf4j, `platform-core` (`time`, `liveness`) | yes |
 | `api` | 5b | `VariablesController` (`GET /v1/variables`) | everything, and Spring | excluded by `*.api.*` |
-| `config` | 5a, 5b | `DeckProperties`, wiring, lifecycle, `DeckStatus` (health), `RestCompanionApi`, `DeadlineRequestFactory` | everything, and Spring | excluded by `*.config.*` |
+| `config` | 5a, 5b | `DeckProperties`, wiring, lifecycle, `DeckStatus` (health), `RestCompanionApi`, `DeadlineRequestFactory`, `DeadlineFailure`, `CompanionBeans`, `CompanionStatus`, `VariableLifecycle` | everything, and Spring | excluded by `*.config.*` |
 
 - **`api` and `config` stay thin**, as in STEP-3 and STEP-4: every rule lives in a PIT-mutated class.
   - Property rules (URL shapes, the loopback Companion host, key formats, duplicates, bounds): `deck.DeckLayout` and
@@ -516,7 +516,47 @@ timeouts and protocol errors; it holds one connection per service at most; every
 
 ### Decided in the build (5b)
 
-Empty until 5b is built.
+What the 5b build had to decide (STEP-4's convention). The open questions took their stated defaults (optimistic keys,
+keep and grey, refused presses not shown, all variables, `GET /v1/variables`).
+
+- **Packages.** `deck` may use `platform-core`'s `time` package (the error window is a `Deadline` on the ticker,
+  the feed's ticks run on the `Scheduler`); ArchUnit now says `deck` uses only the JDK, `events` and three parts of
+  `platform-core`, and `companion` only the JDK, slf4j and two parts of `platform-core`.
+- **The port takes a deadline.** `CompanionApi.set(name, value, Deadline)`: the pusher owns the 2 s budget (and the
+  shutdown budget, which is shorter), the HTTP layer only honours it. `RestCompanionApi` carries it as the request
+  attribute `home.deck.deadline`; a request with none gets the factory's own default.
+- **`PushResult` is `Ok(status)`, `Missing`, `Rejected(status)` or `Down(kind)`.** A 2xx is `Ok`, 404 `Missing`, any
+  other 4xx `Rejected`; a 5xx, a 3xx (redirects are never followed) or a failed exchange is `Down`, whose `kind` is
+  one word (`timeout`, `connect-refused`, `reset`, `too-large`, `status-500`, `io`, `error`), never a message, URL or
+  value.
+- **`PushBook` holds every rule about what is sent next** (the pusher only adds the thread, the waiting and the
+  shutdown push), so the rules are tested with no thread. A request that failed after it may have reached Companion
+  makes what Companion holds unknown, so the value is sent again even if unchanged. Any answer at all, even a 404,
+  shows Companion is back and puts everything back to pending.
+- **Waiting.** Every wait is a `Deadline` on the ticker through the `Waiter`; the spacing is 50 ms start to start,
+  the backoff 1 s doubling to 30 s with jitter, reset by any answer. The resync is `Scheduler.scheduleAtFixedRate`.
+  A wall-clock step of an hour either way is tested for the spacing, the deadline, the backoff, the resync, the
+  shutdown budget, the sync tick, the link tick and the error window.
+- **The feed** (`VariableFeed`) pushes the links every second and the sync timestamps every `sync-period`; a stream
+  that becomes fresh has its `*_sync_ts` pushed at once. `*_sync_ts` and nothing else is wall-clock time (a time of
+  day); a value is never a duration.
+- **`deck_last_error`.** The newest failure of the deck's own client across both services, shown for 10 s from when
+  the feed first sees it, then cleared and never shown again. A failure whose `finishedAt` is more than 10 s old, or
+  missing, is a replay after a reconnect and never shows. Text: `<key> <command>: <reason>`, the key the resource's
+  last path segment, the reason the problem-type slug (`stale` for `dropped_stale`, `failed` when none), sanitised
+  as a whole to 40 characters.
+- **Health.** `DeckStatus` is not touched (another change owns the timing classes): `CompanionStatus` wraps it as
+  the `@Primary` `DeviceStatusProvider` and adds `companion: {reachable, pending, missing, parked}`.
+- **Lifecycle.** `VariableLifecycle` has phase `Integer.MAX_VALUE - 2`, so the streams stop first, then the feed
+  stops ticking and the pusher sends its shutdown push. Starting is the pusher, then the feed's first offer.
+- **Liveness.** The worker's check fails only when the thread has died of an `Error` without being stopped; a stop
+  or an interrupt is orderly.
+- **`GET /v1/variables`.** `{"variables":[{"name","status"}]}` sorted by name, `Cache-Control: no-store`; the status
+  words are `ok`, `pending`, `missing`, `parked` and `unpushed`. It lists every name even when nothing has been sent.
+- **Test seams.** `Pusher.running()` and `Pusher.rounds()` are package-private; a test settles by waiting for the
+  worker to go round twice more, so "nothing more was sent" is asserted after the worker has had every chance.
+  `FakeCompanion` (a port fake with gates) and `FakeCompanionServer` (JDK `HttpServer` on loopback) are the two
+  Companion stand-ins; the composed-path test uses the real request factory against the second.
 
 ### Variable names
 
