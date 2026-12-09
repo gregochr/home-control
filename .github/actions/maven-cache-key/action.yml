@@ -1,0 +1,21 @@
+name: Maven cache key
+description: >-
+  The one place the key of the shared Maven repository cache is worked out. It covers the poms, the Maven wrapper
+  and `.mvn` settings (the retry config), and the warm-up recipe itself, so changing any of them refreshes the cache.
+  Run in the `deps` job right after checkout and publish it as a job output; every other job restores that output
+  read-only and skips the restore if it is empty (the deps job failed early), instead of recomputing it.
+
+outputs:
+  key:
+    description: Cache key for ~/.m2/repository.
+    value: ${{ steps.compute.outputs.key }}
+
+runs:
+  using: composite
+  steps:
+    - id: compute
+      shell: bash
+      env:
+        RUNNER_OS_NAME: ${{ runner.os }}
+        HASH: ${{ hashFiles('**/pom.xml', '.mvn/**', '.github/actions/maven-deps/action.yml') }}
+      run: echo "key=maven-repo-${RUNNER_OS_NAME}-${HASH}" >> "$GITHUB_OUTPUT"

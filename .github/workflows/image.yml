@@ -47,9 +47,42 @@ jobs:
           fi
           bash scripts/ci-docs-only.sh "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-  build:
+  # The same shared Maven cache as ci.yml's `deps` job (same key): one download from Central for every build below.
+  # Fail open like ci.yml's: the jobs below run even if it failed (`!cancelled()`) and then download for themselves.
+  deps:
     needs: changes
-    if: github.event_name != 'push'
+    name: Maven dependencies (warm cache)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.DOCS_ONLY != 'true'
+
+      - id: key
+        name: Work out the cache key
+        if: env.DOCS_ONLY != 'true'
+        uses: ./.github/actions/maven-cache-key
+
+      - name: Set up JDK 25
+        if: env.DOCS_ONLY != 'true'
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+
+      - name: Warm the Maven cache
+        if: env.DOCS_ONLY != 'true'
+        uses: ./.github/actions/maven-deps
+        with:
+          key: ${{ steps.key.outputs.key }}
+
+  build:
+    needs: [changes, deps]
+    if: ${{ !cancelled() && github.event_name != 'push' }}
     name: Image — ${{ matrix.module }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -63,19 +96,38 @@ jobs:
             port: "8781"
           - module: hue-service
             port: "8782"
+          # No `m2` build context for this one, deliberately: it proves on every PR that the Dockerfile still builds
+          # with a plain `docker build` (the local path docs/DEVELOPMENT.md promises, empty `m2` stage, Maven
+          # downloading inside the build with the retries in .mvn/maven.config).
           - module: deck-adapter
             port: "8783"
+            plain: true
     steps:
       - uses: actions/checkout@v4
         if: env.DOCS_ONLY != 'true'
 
-      # Plain `docker build`, so there is no third-party action to pin. Nothing is tagged or pushed.
+      - id: m2
+        name: Maven cache as a build context
+        if: env.DOCS_ONLY != 'true' && !matrix.plain
+        uses: ./.github/actions/maven-m2-context
+        with:
+          key: ${{ needs.deps.outputs.key }}
+
+      # Plain `docker build`, so there is no third-party action to pin. Nothing is tagged or pushed. The `m2` build
+      # context holds only the cached repository and wrapper distribution; the image's final stage never has them.
       - name: Build ${{ matrix.module }} (no push)
         if: env.DOCS_ONLY != 'true'
         env:
           MODULE: ${{ matrix.module }}
           PORT: ${{ matrix.port }}
-        run: docker build --build-arg "MODULE=$MODULE" --build-arg "PORT=$PORT" .
+          M2_CONTEXT: ${{ steps.m2.outputs.path }}
+        run: |
+          set -euo pipefail
+          context_args=()
+          if [ -n "$M2_CONTEXT" ]; then
+            context_args=(--build-context "m2=$M2_CONTEXT")
+          fi
+          docker build ${context_args[@]+"${context_args[@]}"} --build-arg "MODULE=$MODULE" --build-arg "PORT=$PORT" .
 
       - name: Documentation-only change — build skipped
         if: env.DOCS_ONLY == 'true'
@@ -85,7 +137,8 @@ jobs:
   # itself, then signs the pushed digest. The GHCR package must be public so the host needs no registry token
   # (docs/SETUP.md). A later service joins by adding a matrix entry.
   publish:
-    if: github.event_name == 'push'
+    needs: deps
+    if: ${{ !cancelled() && github.event_name == 'push' }}
     name: Publish — ${{ matrix.module }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -102,6 +155,12 @@ jobs:
             port: "8782"
     steps:
       - uses: actions/checkout@v4
+
+      - id: m2
+        name: Maven cache as a build context
+        uses: ./.github/actions/maven-m2-context
+        with:
+          key: ${{ needs.deps.outputs.key }}
 
       - id: meta
         name: Work out the image tags
@@ -136,6 +195,8 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          build-contexts: |
+            m2=${{ steps.m2.outputs.path }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           build-args: |
