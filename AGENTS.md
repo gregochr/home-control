@@ -53,6 +53,20 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - A PR merges only with zero open SonarCloud issues, code smells included, not just a passing quality gate
   (owner, 2026-12-08). A Sonar issue is never a nit and never suppressed.
   [ADR-0020](docs/adr/0020-nits-ledger-and-get-it-right.md)
+- Architecture checks fail the build (hardening step H4). Each module has a `*LayersArchitectureTest` with an explicit
+  `layeredArchitecture()` written to the intended design, a rule that every class is in a listed package (so a new
+  package is a failing build until its direction is decided), and `beFreeOfCycles` over one slice per package
+  (`PackageSlices`, which also slices the root package and nested packages). No ArchUnit rule anywhere uses
+  `allowEmptyShould`, freezing or a suppression. A client (`deck-adapter`) may depend only on platform-core and the
+  starter's public wiring (the `spi` types and `HomePlatformWebAutoConfiguration`, by the shared `ClientRules` in
+  platform-core's test fixtures), never on a service's code or the rest of the starter; its pom bans every
+  `org.gregochr.home` module except platform-core and the starter through the enforcer.
+  `maven-dependency-plugin:analyze-only` runs at `verify` with `failOnWarning`: the ignore entries in the poms are
+  exact artifacts, each with its reason, and are reviewed like a threshold. The layers record today's packages as
+  reviewed, not a claim that the design is final (H5 validates it). Don't
+  flag the layers as arbitrary (they follow the packages and PLAN section 3), and don't widen a layer or an ignore list
+  to make a build pass.
+  [ADR-0026](docs/adr/0026-architecture-checks-fail-the-build.md)
 - A Sonos subscription lease counts as ended when **either** its monotonic deadline **or** its wall-clock expiry has
   passed (`Lease`, kept in the `Active`, `Renewing` and lapsing states). The ticker (`CLOCK_MONOTONIC`) stops while the
   host is suspended and the speaker's lease does not, so a lease on the ticker alone would outlive a suspend; a forward

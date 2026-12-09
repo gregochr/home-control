@@ -8,7 +8,7 @@ import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.time.Scheduler;
-import org.gregochr.home.platform.web.DeviceStatusProvider;
+import org.gregochr.home.platform.web.spi.DeviceStatusProvider;
 import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
 import org.gregochr.home.sonos.device.DeviceStatus;
 import org.gregochr.home.sonos.device.LinkThreads;

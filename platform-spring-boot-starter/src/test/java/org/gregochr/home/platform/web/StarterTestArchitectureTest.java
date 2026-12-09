@@ -46,8 +46,7 @@ class StarterTestArchitectureTest {
         .should().callMethodWhere(and(
             target(name("sleep")),
             target(owner(JavaClass.Predicates.equivalentTo(Thread.class)))))
-        .because("tests advance the ManualScheduler or await a condition instead of sleeping")
-        .allowEmptyShould(true);
+        .because("tests advance the ManualScheduler or await a condition instead of sleeping");
 
     @ArchTest
     static final ArchRule SPRING_TESTS_ARE_TAGGED = classes()
@@ -55,6 +54,5 @@ class StarterTestArchitectureTest {
         .or().areAnnotatedWith(WebMvcTest.class)
         .or().areAnnotatedWith(AutoConfigureMockMvc.class)
         .or().areAnnotatedWith(ContextConfiguration.class)
-        .should(TAGGED_SPRING)
-        .allowEmptyShould(true);
+        .should(TAGGED_SPRING);
 }

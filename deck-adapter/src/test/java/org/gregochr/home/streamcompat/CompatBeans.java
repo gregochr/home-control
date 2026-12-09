@@ -13,7 +13,7 @@ import org.gregochr.home.platform.core.command.FamilyProjection;
 import org.gregochr.home.platform.core.liveness.Halter;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
-import org.gregochr.home.platform.web.ServiceDescriptor;
+import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

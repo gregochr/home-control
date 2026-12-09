@@ -3,7 +3,7 @@ package org.gregochr.home.platform.web.fixture;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.FamilyProjection;
-import org.gregochr.home.platform.web.ServiceDescriptor;
+import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

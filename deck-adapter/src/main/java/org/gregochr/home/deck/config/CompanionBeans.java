@@ -16,7 +16,7 @@ import org.gregochr.home.deck.deck.VariableNames;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.time.ClockWaiter;
 import org.gregochr.home.platform.core.time.Scheduler;
-import org.gregochr.home.platform.web.DeviceStatusProvider;
+import org.gregochr.home.platform.web.spi.DeviceStatusProvider;
 import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;

@@ -29,7 +29,7 @@ import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.time.ClockWaiter;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
-import org.gregochr.home.platform.web.DeviceStatusProvider;
+import org.gregochr.home.platform.web.spi.DeviceStatusProvider;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 

@@ -2,11 +2,11 @@ package org.gregochr.home.platform.web.health;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -26,6 +26,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultMatcher;
 
 /** Health, liveness and the watchdog, driven by the manual scheduler. */
 @Tag("spring")
@@ -71,12 +72,18 @@ class HealthTest {
             .andExpect(jsonPath("$.groups[1]").value("readiness"));
     }
 
+    /** The body is exactly one field, {@code status}, with this value. */
+    private static ResultMatcher statusOnly(String status) {
+        return result -> assertThat(JsonPath.<Map<String, Object>>read(result.getResponse().getContentAsString(), "$"))
+            .containsExactly(Map.entry("status", status));
+    }
+
     @Test
     void theProbesAreUpWhenNothingIsWrong() throws Exception {
         mvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk())
-            .andExpect(content().json("{\"status\":\"UP\"}", true));
+            .andExpect(statusOnly("UP"));
         mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk())
-            .andExpect(content().json("{\"status\":\"UP\"}", true));
+            .andExpect(statusOnly("UP"));
     }
 
     @Test
@@ -84,7 +91,7 @@ class HealthTest {
         STUCK.set(true);
         scheduler.advance(PERIOD);
         mvc.perform(get("/actuator/health/liveness")).andExpect(status().isServiceUnavailable())
-            .andExpect(content().json("{\"status\":\"DOWN\"}", true));
+            .andExpect(statusOnly("DOWN"));
         mvc.perform(get("/actuator/health")).andExpect(status().isServiceUnavailable())
             .andExpect(jsonPath("$.status").value("DOWN"));
         mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());

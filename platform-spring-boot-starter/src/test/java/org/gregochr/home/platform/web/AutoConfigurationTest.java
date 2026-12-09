@@ -27,6 +27,7 @@ import org.gregochr.home.platform.web.fixture.LampSpecs;
 import org.gregochr.home.platform.web.health.DevicesHealthIndicator;
 import org.gregochr.home.platform.web.lifecycle.ServiceLifecycle;
 import org.gregochr.home.platform.web.problem.HomeProblemAdvice;
+import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;

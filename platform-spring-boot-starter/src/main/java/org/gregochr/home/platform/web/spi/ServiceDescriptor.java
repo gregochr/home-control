@@ -1,4 +1,4 @@
-package org.gregochr.home.platform.web;
+package org.gregochr.home.platform.web.spi;
 
 import java.util.Objects;
 

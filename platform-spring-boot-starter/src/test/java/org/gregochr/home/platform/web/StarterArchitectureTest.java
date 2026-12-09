@@ -33,8 +33,7 @@ class StarterArchitectureTest {
         .should().onlyDependOnClassesThat()
         .resideInAnyPackage("org.gregochr.home.platform.core..", "org.gregochr.home.platform.web..", "java..",
             "org.slf4j..", "tools.jackson..", "com.fasterxml.jackson.annotation..", "org.springframework..",
-            "jakarta.servlet..")
-        .allowEmptyShould(true);
+            "jakarta.servlet..");
 
     /** Only the OpenAPI customiser (an optional dependency, present in tests and not at run time) may use springdoc. */
     @ArchTest
@@ -44,20 +43,12 @@ class StarterArchitectureTest {
         .should().onlyDependOnClassesThat()
         .resideInAnyPackage("org.gregochr.home.platform.core..", "org.gregochr.home.platform.web..", "java..",
             "org.slf4j..", "tools.jackson..", "com.fasterxml.jackson.annotation..", "org.springframework..",
-            "jakarta.servlet..", "io.swagger.v3.oas.models..", "org.springdoc.core.customizers..")
-        .allowEmptyShould(true);
+            "jakarta.servlet..", "io.swagger.v3.oas.models..", "org.springdoc.core.customizers..");
 
     @ArchTest
     static final ArchRule DEPENDS_ON_NO_SERVICE = noClasses()
         .should().dependOnClassesThat()
-        .resideInAnyPackage("org.gregochr.home.sonos..", "org.gregochr.home.hue..", "org.gregochr.home.deck..")
-        .allowEmptyShould(true);
-
-    @ArchTest
-    static final ArchRule CORE_DOES_NOT_DEPEND_ON_THE_STARTER = noClasses()
-        .that().resideInAPackage("org.gregochr.home.platform.core..")
-        .should().dependOnClassesThat().resideInAPackage("org.gregochr.home.platform.web..")
-        .allowEmptyShould(true);
+        .resideInAnyPackage("org.gregochr.home.sonos..", "org.gregochr.home.hue..", "org.gregochr.home.deck..");
 
     @ArchTest
     static final ArchRule NO_STANDARD_STREAMS = NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
