@@ -1,14 +1,15 @@
 package org.gregochr.home.sonos.config;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.platform.web.DeviceStatusProvider;
+import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
 import org.gregochr.home.sonos.device.DeviceStatus;
 import org.gregochr.home.sonos.device.LinkThreads;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -17,11 +18,13 @@ import org.gregochr.home.sonos.room.ModelReader;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.room.SonosSettings;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
+import org.gregochr.home.sonos.upnp.link.LinkClocks;
 import org.gregochr.home.sonos.upnp.link.LinkSettings;
 import org.gregochr.home.sonos.upnp.link.SonosLink;
 import org.gregochr.home.sonos.upnp.link.SpeakerAddresses;
 import org.gregochr.home.sonos.upnp.link.SsdpChannel;
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
@@ -64,7 +67,7 @@ public class LinkBeans {
      * have stopped it.
      *
      * @param settings the link's configuration
-     * @param clock the platform's clock
+     * @param clocks the wall clock and the monotonic ticker
      * @param scheduler the platform's scheduler
      * @param linkExecutor runs the link's work
      * @param channel the SSDP socket
@@ -73,9 +76,9 @@ public class LinkBeans {
      * @return the link
      */
     @Bean
-    SonosLink sonosLink(LinkSettings settings, Clock clock, Scheduler scheduler, ExecutorService linkExecutor,
+    SonosLink sonosLink(LinkSettings settings, LinkClocks clocks, Scheduler scheduler, ExecutorService linkExecutor,
             SsdpChannel channel, SpeakerAddresses addresses, SpeakerEndpointPolicy policy) {
-        return SonosLink.create(settings, clock, scheduler, linkExecutor, channel, addresses, policy);
+        return SonosLink.create(settings, clocks, scheduler, linkExecutor, channel, addresses, policy);
     }
 
     /**
@@ -94,14 +97,15 @@ public class LinkBeans {
      *
      * @param transport the speakers
      * @param linkExecutor runs the reads
-     * @param clock the platform's clock
+     * @param ticker the platform's monotonic source
      * @param states takes each list
      * @return the cache
      */
     @Bean
-    FavouritesCache favouritesCache(SonosTransport transport, ExecutorService linkExecutor, Clock clock,
+    FavouritesCache favouritesCache(SonosTransport transport, ExecutorService linkExecutor,
+            @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker,
             RoomStates states) {
-        return new FavouritesCache(linkExecutor, transport::favourites, clock, FAVOURITES_TIMEOUT,
+        return new FavouritesCache(linkExecutor, transport::favourites, ticker, FAVOURITES_TIMEOUT,
             states::favouritesLoaded);
     }
 
@@ -110,13 +114,15 @@ public class LinkBeans {
      *
      * @param transport the speakers
      * @param linkExecutor runs the reads
-     * @param clock the platform's clock
+     * @param ticker the platform's monotonic source
      * @param states takes each model
      * @return the reader
      */
     @Bean
-    ModelReader modelReader(SonosTransport transport, ExecutorService linkExecutor, Clock clock, RoomStates states) {
-        return new ModelReader(linkExecutor, transport::model, clock, MODEL_TIMEOUT, states::modelRead);
+    ModelReader modelReader(SonosTransport transport, ExecutorService linkExecutor,
+            @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker,
+            RoomStates states) {
+        return new ModelReader(linkExecutor, transport::model, ticker, MODEL_TIMEOUT, states::modelRead);
     }
 
     /**

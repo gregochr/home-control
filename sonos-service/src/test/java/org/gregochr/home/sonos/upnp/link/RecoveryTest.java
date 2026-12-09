@@ -41,7 +41,7 @@ class RecoveryTest {
         rig = new LinkRig(true, 1, 2);
         scheduler = new ManualScheduler(rig.clock);
         recovery = new Recovery(rig.transport, rig.cache, rig.health, new Anchors(), rig.told,
-            key -> request.accept(key), Runnable::run, scheduler, rig.clock, TestTimings.normal());
+            key -> request.accept(key), Runnable::run, scheduler, rig.clocks, TestTimings.normal());
     }
 
     @AfterEach
@@ -62,7 +62,7 @@ class RecoveryTest {
     void probingWithNoTopologyDoesNothing() {
         TopologyCache empty = new TopologyCache(topology -> { });
         new Recovery(rig.transport, empty, rig.health, new Anchors(), rig.told, requested::add, Runnable::run,
-            scheduler, rig.clock, TestTimings.normal()).probe();
+            scheduler, rig.clocks, TestTimings.normal()).probe();
         assertThat(rig.count("GetTransportInfo")).isZero();
     }
 
@@ -187,7 +187,7 @@ class RecoveryTest {
     @Test
     void aResyncWithNoTopologyOrAfterStopDoesNothing() {
         new Recovery(rig.transport, new TopologyCache(topology -> { }), rig.health, new Anchors(), rig.told,
-            requested::add, Runnable::run, scheduler, rig.clock, TestTimings.normal()).resync();
+            requested::add, Runnable::run, scheduler, rig.clocks, TestTimings.normal()).resync();
         assertThat(requested).isEmpty();
         rig.health.reachable(rig.player(1));
         recovery.stop();
@@ -206,7 +206,7 @@ class RecoveryTest {
     @Test
     void reconcilingWithNoTopologyDoesNothing() {
         new Recovery(rig.transport, new TopologyCache(topology -> { }), rig.health, new Anchors(), rig.told,
-            requested::add, Runnable::run, scheduler, rig.clock, TestTimings.normal()).reconcile();
+            requested::add, Runnable::run, scheduler, rig.clocks, TestTimings.normal()).reconcile();
         assertThat(scheduler.pendingTasks()).isZero();
     }
 
@@ -217,7 +217,7 @@ class RecoveryTest {
             new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of())));
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             Recovery parallel = new Recovery(rig.transport, rig.cache, rig.health, new Anchors(), rig.told,
-                requested::add, pool, scheduler, rig.clock, TestTimings.normal());
+                requested::add, pool, scheduler, rig.clocks, TestTimings.normal());
             CompletableFuture<Void> probing = CompletableFuture.runAsync(parallel::probe, pool);
             // Done one after the other the volume would never be asked for, as the first call is held.
             Eventually.await("the volume to be asked for while the transport state is held",

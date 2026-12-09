@@ -141,7 +141,7 @@ class ExecutorPlayTest {
     @Test
     void aMemberThatCoordinatedAnotherGroupLeavesItByJoining() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2, 3)) {
-            rig.publish(Topologies.groups(2, new int[] {1}, new int[] {2, 3}));
+            rig.sonos.publish(Topologies.groups(2, new int[] {1}, new int[] {2, 3}));
 
             rig.run(1, favourite(List.of("room_2"), null));
 

@@ -13,6 +13,7 @@ import java.util.function.Function;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSsdpChannel;
@@ -33,7 +34,8 @@ class HouseholdFinderClaimsTest {
     private final ManualClock clock = new ManualClock();
     private final FakeSsdpChannel channel = new FakeSsdpChannel(clock);
     private final SpeakerClient client =
-        new SpeakerClient(Clock.systemUTC(), TestPatience.NETWORK, TestPatience.NETWORK, 1_000_000);
+        new SpeakerClient(Clock.systemUTC(), Ticker.system(), TestPatience.NETWORK, TestPatience.NETWORK,
+            1_000_000);
 
     @AfterEach
     void stop() {
@@ -52,7 +54,7 @@ class HouseholdFinderClaimsTest {
             new ZoneGroupStateParser(address -> true), new TransportStates());
         SsdpSearch search = new SsdpSearch(channel, clock, address -> address.getPort() == PORT, 1,
             Duration.ofMillis(500), Duration.ofMillis(3500));
-        return new HouseholdFinder(search, calls, List.of(), address -> true, Clock.systemUTC(), confirmTimeout,
+        return new HouseholdFinder(search, calls, List.of(), address -> true, Ticker.system(), confirmTimeout,
             answers);
     }
 

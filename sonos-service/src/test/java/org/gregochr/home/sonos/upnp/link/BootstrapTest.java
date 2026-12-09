@@ -79,9 +79,9 @@ class BootstrapTest {
         Set<Integer> ports = Set.of(rig.speaker(1).address().getPort(), second.address().getPort());
         HouseholdFinder finder = new HouseholdFinder(new SsdpSearch(channel, searchClock,
             address -> ports.contains(address.getPort()), timings.ssdpSends(), timings.ssdpInterval(),
-            timings.ssdpWindow()), rig.calls, seeds, address -> ports.contains(address.getPort()), rig.clock,
+            timings.ssdpWindow()), rig.calls, seeds, address -> ports.contains(address.getPort()), rig.ticker,
             timings.confirmTimeout());
-        return new Bootstrap(finder, state, pin, rig.cache, rig.transport, scheduler, executor, rig.clock, timings,
+        return new Bootstrap(finder, state, pin, rig.cache, rig.transport, scheduler, executor, rig.ticker, timings,
             changes::incrementAndGet);
     }
 

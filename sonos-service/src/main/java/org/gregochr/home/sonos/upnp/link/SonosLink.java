@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.upnp.link;
 
-import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
@@ -27,7 +26,6 @@ public final class SonosLink implements AutoCloseable {
     public static final String LISTENER_CHECK = "sonos-notify-listener";
 
     private final LinkSettings settings;
-    private final Clock clock;
     private final Scheduler scheduler;
     private final Executor executor;
     private final LinkCore core;
@@ -39,26 +37,25 @@ public final class SonosLink implements AutoCloseable {
     private final List<ScheduledHandle> handles = new CopyOnWriteArrayList<>();
     private volatile boolean stopped;
 
-    private SonosLink(LinkSettings settings, Clock clock, Scheduler scheduler, Executor executor,
+    private SonosLink(LinkSettings settings, LinkClocks clocks, Scheduler scheduler, Executor executor,
                       SsdpChannel channel, SpeakerAddresses addresses, SpeakerEndpointPolicy policy) {
         this.settings = settings;
-        this.clock = clock;
         this.scheduler = scheduler;
         this.executor = executor;
         LinkTimings timings = settings.timings();
-        this.core = new LinkCore(settings, clock, executor, policy, this::householdStatus, this::deviceStatus);
-        this.eventing = new Eventing(settings, clock, scheduler, executor, addresses, core.health, core.cache,
+        this.core = new LinkCore(settings, clocks, executor, policy, this::householdStatus, this::deviceStatus);
+        this.eventing = new Eventing(settings, clocks.clock(), scheduler, executor, addresses, core.health, core.cache,
             core.hub, core.reads::request, core.applied, core.told);
         core.hub.add(new LinkReactions(core.health, core.cache, core.anchors, eventing.subscriptions(), executor,
             core.reads::request, this::probeNew));
-        this.liveness = new LinkLiveness(clock, timings.livenessWindow());
-        HouseholdFinder finder = new HouseholdFinder(new SsdpSearch(channel, clock, policy, timings.ssdpSends(),
-            timings.ssdpInterval(), timings.ssdpWindow()), core.calls, settings.seeds(), policy, clock,
-            timings.confirmTimeout());
+        this.liveness = new LinkLiveness(clocks.clock(), timings.livenessWindow());
+        HouseholdFinder finder = new HouseholdFinder(new SsdpSearch(channel, clocks.clock(), policy,
+            timings.ssdpSends(), timings.ssdpInterval(), timings.ssdpWindow()), core.calls,
+            settings.seeds(), policy, clocks.ticker(), timings.confirmTimeout());
         this.bootstrap = new Bootstrap(finder, household, settings.householdPin(), core.cache, core.transport,
-            scheduler, executor, clock, timings, core.hub::householdChanged);
+            scheduler, executor, clocks.ticker(), timings, core.hub::householdChanged);
         this.recovery = new Recovery(core.transport, core.cache, core.health, core.anchors, core.told,
-            core.reads::request, executor, scheduler, clock, timings);
+            core.reads::request, executor, scheduler, clocks, timings);
         core.hub.onOverflow(recovery::onOverflow);
     }
 
@@ -66,7 +63,7 @@ public final class SonosLink implements AutoCloseable {
      * Builds the link. Nothing runs until {@link #start()}.
      *
      * @param settings the configuration
-     * @param clock the clock every deadline is read from
+     * @param clocks the wall clock and the monotonic ticker every deadline is measured on
      * @param scheduler runs the delayed and repeating work (each task only hands off to the executor)
      * @param executor runs the link's work, on virtual threads in production
      * @param channel the SSDP socket
@@ -74,9 +71,9 @@ public final class SonosLink implements AutoCloseable {
      * @param policy which speaker addresses and ports are accepted ({@code addresses.policy()} in production)
      * @return the link
      */
-    public static SonosLink create(LinkSettings settings, Clock clock, Scheduler scheduler, Executor executor,
+    public static SonosLink create(LinkSettings settings, LinkClocks clocks, Scheduler scheduler, Executor executor,
                                    SsdpChannel channel, SpeakerAddresses addresses, SpeakerEndpointPolicy policy) {
-        return new SonosLink(settings, clock, scheduler, executor, channel, addresses, policy);
+        return new SonosLink(settings, clocks, scheduler, executor, channel, addresses, policy);
     }
 
     /**
@@ -176,7 +173,7 @@ public final class SonosLink implements AutoCloseable {
     }
 
     private void probeNew(PlayerId player) {
-        core.transport.transportInfo(player, clock.instant().plus(settings.timings().probeTimeout()));
+        recovery.probeNew(player);
     }
 
     private HouseholdStatus householdStatus() {

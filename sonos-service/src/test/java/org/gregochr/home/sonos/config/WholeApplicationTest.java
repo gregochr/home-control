@@ -11,11 +11,13 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.liveness.Halter;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.TransportSpec;
 import org.gregochr.home.sonos.device.EventService;
@@ -28,6 +30,7 @@ import org.gregochr.home.sonos.testing.RawHttp;
 import org.gregochr.home.sonos.testing.SoapAnswers;
 import org.gregochr.home.sonos.testing.ZoneXml;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
+import org.gregochr.home.sonos.upnp.link.LinkClocks;
 import org.gregochr.home.sonos.upnp.link.LinkSettings;
 import org.gregochr.home.sonos.upnp.link.SsdpChannel;
 import org.junit.jupiter.api.AfterEach;
@@ -154,6 +157,14 @@ class WholeApplicationTest {
 
         assertThat(status).isEqualTo(200);
         Eventually.await("the state", () -> safeGet("/v1/state").contains("\"playback\":\"PLAYING\""));
+    }
+
+    /** A deadline of the link and one of a command are compared, so they must be on the one ticker instance. */
+    @Test
+    void theLinkIsOnTheSameTickerInstanceAsThePlatformsDeadlines() {
+        LongSupplier platform = context.getBean(HomePlatformWebAutoConfiguration.TICKER, LongSupplier.class);
+
+        assertThat(context.getBean(LinkClocks.class).ticker()).isSameAs(platform);
     }
 
     @Test

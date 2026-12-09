@@ -17,7 +17,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Sends the GENA requests: SUBSCRIBE, a renewal (SUBSCRIBE with a SID) and UNSUBSCRIBE. Each is bounded by a
- * duration the caller gives, counted from the moment the call starts and covering the body. None throws for a
+ * duration the caller gives, counted from the moment the call starts and covering the body. The duration is passed
+ * on as it is, so no clock is read and a step of the wall clock cannot change it. None throws for a
  * device failure, and nothing here logs a SID, a token or a body.
  */
 final class GenaClient implements AutoCloseable {
@@ -36,13 +37,12 @@ final class GenaClient implements AutoCloseable {
 
     private final HttpClient http;
     private final DeadlineExchange exchange;
-    private final Clock clock;
 
+    /** The clock is only the exchange's, for its wall-clock overload, which this client never calls. */
     GenaClient(Clock clock, Duration connectTimeout, long maxBodyBytes) {
         this.http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(connectTimeout)
             .build();
         this.exchange = new DeadlineExchange(http, clock, maxBodyBytes);
-        this.clock = clock;
     }
 
     GenaResult subscribe(InetSocketAddress target, EventService service, String callback, Duration within) {
@@ -87,7 +87,7 @@ final class GenaClient implements AutoCloseable {
 
     private Exchange send(HttpRequest.Builder request, Duration within) {
         try {
-            return exchange.send(request, clock.instant().plus(within));
+            return exchange.send(request, within);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Exchange.TimedOut();

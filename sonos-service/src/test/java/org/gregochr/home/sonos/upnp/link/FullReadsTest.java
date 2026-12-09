@@ -36,7 +36,7 @@ class FullReadsTest {
     @BeforeEach
     void start() {
         rig = new LinkRig(1, 2);
-        reads = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.clock, TestPatience.NETWORK);
+        reads = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.ticker, TestPatience.NETWORK);
         av = new LinkKey(rig.player(1), EventService.AV_TRANSPORT);
         rc = new LinkKey(rig.player(1), EventService.RENDERING_CONTROL);
     }

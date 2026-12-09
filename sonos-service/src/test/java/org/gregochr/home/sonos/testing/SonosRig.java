@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.testing;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandId;
@@ -15,7 +16,6 @@ import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.SonosExecutor;
-import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.room.RoomLookup;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.room.SonosKinds;
@@ -33,10 +33,12 @@ public final class SonosRig implements AutoCloseable {
     public static final String CLIENT = "rig";
 
     public final FakeSonos sonos = new FakeSonos();
-    public final ManualClock clock = new ManualClock();
-    public final ManualScheduler scheduler = new ManualScheduler(clock);
-    public final StateStore store = new StateStore(SonosKinds.SERVICE, clock, scheduler);
-    public final HouseholdLocks locks = new HouseholdLocks(clock);
+    public final ManualClock clock;
+    /** The one ticker every deadline of the rig is measured on, and the clock it belongs to. */
+    public final RigTime time;
+    public final ManualScheduler scheduler;
+    public final StateStore store;
+    public final HouseholdLocks locks = new HouseholdLocks();
     public final RoomStates states;
     public final SonosExecutor executor;
     public final CommandQueues queues;
@@ -47,11 +49,24 @@ public final class SonosRig implements AutoCloseable {
     private final RigWiring wiring = new RigWiring();
 
     private SonosRig(SonosSettings settings, boolean working, Duration relativeLockWait) {
+        this(settings, working, relativeLockWait, new ManualClock());
+    }
+
+    private SonosRig(SonosSettings settings, boolean working, Duration relativeLockWait, ManualClock clock) {
+        this(settings, working, relativeLockWait, clock, RigTime.following(clock));
+    }
+
+    private SonosRig(SonosSettings settings, boolean working, Duration relativeLockWait, ManualClock clock,
+                     RigTime time) {
+        this.clock = clock;
+        this.time = time;
+        this.scheduler = new ManualScheduler(clock);
+        this.store = new StateStore(SonosKinds.SERVICE, clock, time.ticker(), scheduler, UUID.randomUUID());
         this.settings = settings;
         this.states = new RoomStates(sonos, wiring.sink(store), settings, locks.stateLock());
         this.executor = wiring.executor(sonos, states, locks, clock, relativeLockWait);
         this.checks = new CheckedExecutor(executor, locks);
-        this.queues = RigQueues.of(store, clock, scheduler, checks);
+        this.queues = RigQueues.of(store, clock, time.ticker(), scheduler, checks);
         wiring.bind(queues);
         this.commands = new SonosCommands(new RoomLookup(states), sonos, queues, settings, wiring.refresh());
         sonos.addListener(states);
@@ -59,6 +74,13 @@ public final class SonosRig implements AutoCloseable {
             queues.start();
         }
         states.start();
+    }
+
+    /** For {@link RigTime#stepping}: a rig on the given clock and time, the numbered players each alone. */
+    static SonosRig withTime(ManualClock clock, RigTime time, int... players) {
+        SonosRig rig = new SonosRig(TestSettings.defaults(), true, Duration.ofSeconds(5), clock, time);
+        rig.sonos.publish(Topologies.of(1, players));
+        return rig;
     }
 
     /** A rig with the default settings and no topology yet. */
@@ -140,11 +162,6 @@ public final class SonosRig implements AutoCloseable {
         return SonosKinds.room(states.catalogue().roomOf(FakeIds.player(number)).orElseThrow().key());
     }
 
-    /** Publishes another topology. */
-    public void publish(Topology topology) {
-        sonos.publish(topology);
-    }
-
     /** Runs a command through the executor on the calling thread, with a 30 s deadline on manual time. */
     public Outcome.Executed run(int number, CommandSpec spec) throws InterruptedException {
         return runAt(number, spec, clock.instant());
@@ -152,12 +169,13 @@ public final class SonosRig implements AutoCloseable {
 
     /** Runs a command that was accepted at {@code enqueuedAt}. */
     public Outcome.Executed runAt(int number, CommandSpec spec, Instant enqueuedAt) throws InterruptedException {
-        return RigQueues.run(executor, clock, room(number), spec, enqueuedAt, clock.instant().plusSeconds(30));
+        return RigQueues.run(executor, clock, time.ticker(), room(number), spec, enqueuedAt,
+            clock.instant().plusSeconds(30));
     }
 
     /** Runs a command through the executor on the calling thread, with the given command deadline. */
     public Outcome.Executed runUntil(int number, CommandSpec spec, Instant deadline) throws InterruptedException {
-        return RigQueues.run(executor, clock, room(number), spec, clock.instant(), deadline);
+        return RigQueues.run(executor, clock, time.ticker(), room(number), spec, clock.instant(), deadline);
     }
 
     /** Queues a command on a numbered player's room through the real queues and waits for its outcome. */

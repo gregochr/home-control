@@ -10,6 +10,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceStatus;
 import org.gregochr.home.sonos.device.Discovery;
@@ -32,6 +34,7 @@ import org.junit.jupiter.api.Test;
 class RecoveryHealthTest {
 
     private static final Duration LIMIT = Duration.ofMillis(300);
+    private static final LinkClocks REAL_TIME = new LinkClocks(Clock.systemUTC(), Ticker.system());
 
     private LinkRig rig;
     private SpeakerClient client;
@@ -42,7 +45,7 @@ class RecoveryHealthTest {
     @BeforeEach
     void start() {
         rig = new LinkRig(true, 1, 2);
-        client = new SpeakerClient(Clock.systemUTC(), LIMIT, LIMIT, 1_000_000);
+        client = new SpeakerClient(Clock.systemUTC(), Ticker.system(), LIMIT, LIMIT, 1_000_000);
         SonosCalls calls = new SonosCalls(client, rig.cache, new ZoneGroupStateParser(address -> true),
             new TransportStates());
         transport = new LinkedTransport(calls, rig.health, rig.cache, rig.hub, key -> { }, () -> { },
@@ -51,7 +54,7 @@ class RecoveryHealthTest {
             () -> new DeviceStatus(0, 0, 0, 0, false));
         pool = Executors.newVirtualThreadPerTaskExecutor();
         recovery = new Recovery(transport, rig.cache, rig.health, new Anchors(), rig.told, key -> { }, pool,
-            new ManualScheduler(rig.clock), Clock.systemUTC(), TestTimings.probing(LIMIT));
+            new ManualScheduler(rig.clock), REAL_TIME, TestTimings.probing(LIMIT));
         rig.health.reachable(rig.player(1));
         rig.health.reachable(rig.player(2));
     }
@@ -95,7 +98,7 @@ class RecoveryHealthTest {
         goSilent();
         for (int i = 0; i < 3; i++) {
             CallResult<?> result = transport.transportInfo(rig.player(1),
-                Clock.systemUTC().instant().plus(Duration.ofMillis(100)));
+                Deadline.after(Ticker.system(), Duration.ofMillis(100)));
             assertThat(result).isInstanceOf(CallResult.TimedOut.class);
         }
         assertThat(rig.health.status(rig.player(1)).online()).isTrue();
@@ -124,7 +127,7 @@ class RecoveryHealthTest {
     @Test
     void aProbeWithTimeToSpareLetsTheClientsOwnDeadlineCountAndIsNotCountedAgain() {
         Recovery patient = new Recovery(transport, rig.cache, rig.health, new Anchors(), rig.told, key -> { }, pool,
-            new ManualScheduler(rig.clock), Clock.systemUTC(), TestTimings.probing(Duration.ofSeconds(5)));
+            new ManualScheduler(rig.clock), REAL_TIME, TestTimings.probing(Duration.ofSeconds(5)));
         goSilent();
         patient.probe();
         // Both calls ran the client's own deadline, and each was counted by health on its own: two in a row.

@@ -3,12 +3,13 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Instant;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.testing.FakeIds;
@@ -23,9 +24,9 @@ class HouseholdLocksReleaseOrderTest {
     private static final PlayerId P1 = FakeIds.player(1);
 
     private final ManualClock clock = new ManualClock();
-    private final HouseholdLocks locks = new HouseholdLocks(clock);
-    private final Instant far = clock.instant().plusSeconds(60);
-    private final Instant now = clock.instant();
+    private final HouseholdLocks locks = new HouseholdLocks();
+    private final Deadline far = Deadline.after(clock.ticker(), Duration.ofSeconds(60));
+    private final Deadline now = Deadline.after(clock.ticker(), Duration.ZERO);
 
     /** What a second thread finds: it takes T write if it can, and runs a coordinator sequence under it. */
     private Throwable secondThreadUnderTWrite() throws Exception {

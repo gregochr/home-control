@@ -1,8 +1,5 @@
 package org.gregochr.home.sonos.command;
 
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -11,7 +8,9 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.LinkThreads;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.room.StateLock;
@@ -44,7 +43,9 @@ import org.gregochr.home.sonos.room.StateLock;
  *       a lock taken under T write is always free and uses {@code tryLock(0)}, and failing it is a bug;
  *   <li>an interrupted wait rethrows, leaves nothing held, and every hold is released in a {@code finally}.
  * </ol>
- * Link threads (rule 8) may not take T, C or V at all: they are marked by {@link LinkThreads}.
+ * Every wait is timed on the monotonic ticker its {@link Deadline} carries, so a step of the wall clock neither
+ * shortens nor lengthens one. Link threads (rule 8) may not take T, C or V at all: they are marked by
+ * {@link LinkThreads}.
  */
 public final class HouseholdLocks {
 
@@ -104,22 +105,13 @@ public final class HouseholdLocks {
         }
     }
 
-    private final Clock clock;
     private final ReentrantReadWriteLock topology = new ReentrantReadWriteLock(true);
     private final Map<PlayerId, ReentrantLock> coordinators = new ConcurrentHashMap<>();
     private final Map<PlayerId, ReentrantLock> volumes = new ConcurrentHashMap<>();
     private final ReentrantLock state = new ReentrantLock();
     private final ThreadLocal<Held> holds = new ThreadLocal<>();
     private volatile Runnable betweenReleases = () -> { };
-
-    /**
-     * Creates the locks.
-     *
-     * @param clock the clock every deadline is measured on
-     */
-    public HouseholdLocks(Clock clock) {
-        this.clock = clock;
-    }
+    private volatile LongConsumer waited = nanos -> { };
 
     /**
      * Runs a body holding T for reading.
@@ -131,7 +123,7 @@ public final class HouseholdLocks {
      * @throws LockWaitException if the deadline passed first, or a lock the body takes timed out
      * @throws InterruptedException if interrupted while waiting
      */
-    public <R> R underTopologyRead(Instant deadline, Body<R> body) throws LockWaitException, InterruptedException {
+    public <R> R underTopologyRead(Deadline deadline, Body<R> body) throws LockWaitException, InterruptedException {
         return underTopology(Mode.READ, deadline, body);
     }
 
@@ -145,11 +137,11 @@ public final class HouseholdLocks {
      * @throws LockWaitException if the deadline passed first
      * @throws InterruptedException if interrupted while waiting
      */
-    public <R> R underTopologyWrite(Instant deadline, Body<R> body) throws LockWaitException, InterruptedException {
+    public <R> R underTopologyWrite(Deadline deadline, Body<R> body) throws LockWaitException, InterruptedException {
         return underTopology(Mode.WRITE, deadline, body);
     }
 
-    private <R> R underTopology(Mode mode, Instant deadline, Body<R> body) throws LockWaitException,
+    private <R> R underTopology(Mode mode, Deadline deadline, Body<R> body) throws LockWaitException,
         InterruptedException {
         Held held = begin("T");
         checkTopologyFree(held, mode);
@@ -193,7 +185,7 @@ public final class HouseholdLocks {
      * @throws LockWaitException if the deadline passed first
      * @throws InterruptedException if interrupted while waiting
      */
-    public <R> R writeThenRead(Instant deadline, WriteStep writePart, Body<R> readPart) throws LockWaitException,
+    public <R> R writeThenRead(Deadline deadline, WriteStep writePart, Body<R> readPart) throws LockWaitException,
         InterruptedException {
         Held held = begin("T");
         checkTopologyFree(held, Mode.WRITE);
@@ -278,7 +270,7 @@ public final class HouseholdLocks {
      * @throws LockWaitException if the deadline passed first
      * @throws InterruptedException if interrupted while waiting
      */
-    public <R> R underCoordinator(PlayerId player, Instant deadline, Body<R> body) throws LockWaitException,
+    public <R> R underCoordinator(PlayerId player, Deadline deadline, Body<R> body) throws LockWaitException,
         InterruptedException {
         Held held = begin("C");
         ReentrantLock lock = coordinators.computeIfAbsent(player, key -> new ReentrantLock(true));
@@ -298,7 +290,7 @@ public final class HouseholdLocks {
      * @throws LockWaitException if the deadline passed first
      * @throws InterruptedException if interrupted while waiting
      */
-    public <R> R underVolume(PlayerId player, Instant deadline, Body<R> body) throws LockWaitException,
+    public <R> R underVolume(PlayerId player, Deadline deadline, Body<R> body) throws LockWaitException,
         InterruptedException {
         Held held = begin("V");
         ReentrantLock lock = volumes.computeIfAbsent(player, key -> new ReentrantLock(true));
@@ -311,7 +303,7 @@ public final class HouseholdLocks {
      * The one place a T, C or V lock is taken and released: it waits for the lock (timed and fair, or at once when
      * the lock is free by construction under T write), runs the body, and releases the lock in a {@code finally}.
      */
-    private <R> R locked(Lock lock, Held held, Instant deadline, boolean free, String name,
+    private <R> R locked(Lock lock, Held held, Deadline deadline, boolean free, String name,
                          Consumer<Boolean> mark, Body<R> body) throws LockWaitException, InterruptedException {
         boolean acquired = false;
         try {
@@ -337,8 +329,16 @@ public final class HouseholdLocks {
         }
     }
 
-    private long untilDeadline(Instant deadline) {
-        return Math.max(0L, Duration.between(clock.instant(), deadline).toNanos());
+    /** The nanoseconds left on the deadline's own (monotonic) ticker, never negative: a lock wait is timed on it. */
+    private long untilDeadline(Deadline deadline) {
+        long nanos = Math.max(0L, deadline.remainingNanos());
+        waited.accept(nanos);
+        return nanos;
+    }
+
+    /** For tests: sees how long each timed lock wait is allowed to take, in nanoseconds. */
+    void onWait(LongConsumer action) {
+        this.waited = action;
     }
 
     /**

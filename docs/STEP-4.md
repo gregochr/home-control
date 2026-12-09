@@ -184,7 +184,8 @@ hue ids in its fixtures are byte-for-byte the same.
 record, lands in the PR that first uses it, so no stub or unused type ever sits below the per-class coverage gate.
 The listing below is the end state; the comments say which PR adds what (4a: the records and calls its parsers and
 single calls need; 4b: status, listener, refresh and the implementing class; 4c: nothing new; 4d: grouping and
-plays). Every call takes an `Instant deadline` and returns a `CallResult<T>`; none throws for a device failure.
+plays). Every call takes a `Deadline` (the platform's monotonic `time.Deadline`, see "Monotonic deadlines" below) and
+returns a `CallResult<T>`; none throws for a device failure. The listing keeps `Instant` where it was first drawn.
 
 ```java
 public interface SonosTransport {
@@ -256,7 +257,9 @@ public interface SonosTransport {
   `BecomeCoordinatorOfStandaloneGroup` (a room already alone stays alone). **Never retried**: `Next`, `Previous` and
   `AddURIToQueue`, which would act twice. For those a first reset fails the call as `BadAnswer(step)` with reason
   `connection-reset` and doesn't count as a hard failure, because the speaker may have acted. The retry loop lives
-  in the Sonos client; 4.0's `DeadlineExchange` makes one attempt.
+  in the Sonos client; 4.0's `DeadlineExchange` makes one attempt. The call's limit is one `Deadline` (the earlier of
+  `now + 5 s` and the command's deadline, a tie going to the call's own limit, which is what `ownDeadline` reports),
+  and the retry is sent with that same deadline, so it gets only the time that is left of it, never a fresh 5 s.
 - **Fault parsing**: an HTTP 500 whose body is a SOAP `Fault` with `UPnPError/errorCode` becomes `Refused` through
   `UpnpFaults`:
 
@@ -476,7 +479,8 @@ description GET. Each maps to a `CallResult` with its `Step`.
 - **Backoff is not bypassed.** An `ensure` for an absent entry whose SUBSCRIBE retry is pending and whose address
   and boot sequence are unchanged does nothing; only the retry timer (or a changed address or boot sequence)
   sends the next SUBSCRIBE.
-- **`GenaClient`** takes `Duration`s rather than deadlines.
+- **`GenaClient`** takes `Duration`s rather than deadlines, and hands the duration to the exchange as it is, so no
+  clock is read for a call's limit (the clock it is given is only the exchange's, for its wall-clock overload).
 - **Test seams** (package-private): `UdpRoute.Opener`, `SubscriptionManager.inFlight()`, `GenaClient.failure`.
 - **Surefire and PIT** pass `-Dsun.net.httpserver.maxReqTime=5 -Dsun.net.httpserver.maxRspTime=5
   -Djdk.httpserver.maxConnections=64`, because the JDK reads them once and a test fake may create a server first.
@@ -943,8 +947,9 @@ command on the same worker starts clean.
    platform queue lock (4, through `updateReported` or `clearSettling`) → the state-store lock (5). Levels 3–5 are
    held briefly and never across I/O; levels 4 and 5 are taken one at a time by the platform.
 6. **Timed waits.** Every T, C and V acquisition is `tryLock(remaining, NANOSECONDS)`, where `remaining` is
-   measured on the injected clock up to the lock deadline; a deadline already passed becomes `tryLock(0,
-   NANOSECONDS)`, which honours fairness. **Never plain `tryLock()`**, which barges. The lock deadline is the
+   `deadline.remainingNanos()`, measured on the monotonic ticker the deadline carries (a step of the wall clock
+   neither cuts nor stretches a wait; `HouseholdLocks` holds no clock); a deadline already passed becomes
+   `tryLock(0, NANOSECONDS)`, which honours fairness. **Never plain `tryLock()`**, which barges. The lock deadline is the
    command's deadline (`max-run`), except that a **relative command** (one with a `staleAfter`) waits at most **5 s**
    from its start **for the locks it takes before its first device call**: a nudge that has waited 5 s behind someone
    else's sequence is as stale as one that waited in its queue (interpretation 1). Once a command has made a device
@@ -1202,6 +1207,16 @@ The `openapi-diff` step already loops over `*/openapi.json` and passes when the 
      behind it: the queued one is superseded and never runs;
   8. an 800 retry whose C(new) wait starts more than 5 s after a relative command began still waits on the command
      deadline and plays.
+- **Monotonic deadlines (H3 follow-up C1).** Every call, command and lock deadline in the command path is a
+  `Deadline` on the platform's ticker bean (`ExecutionContext.runDeadline()` and `atMost`; `Deadline.after(ticker,
+  timeout)` for the link's own reads and probes, through `LinkClocks(clock, ticker)`), so a step of the wall clock
+  (NTP, a VM resume) cannot time a command out, hang a lock wait or lengthen a retry. `HouseholdLocks`, `ModelReader`
+  and `FavouritesCache` hold no clock. The wall clock stays only for what is a time of day or a lease: the
+  subscription leases, the resync throttle, link liveness, the NOTIFY exhaustion window and the SSDP window (PR C2).
+  The step tests (`HouseholdLocksWallClockStepTest`, `RunDeadlinesStepTest`, `TopologyVerifyStepTest`,
+  `SpeakerClientRetryDeadlineTest`, `ExecutorWallClockStepTest`) couple a `ManualTicker` to the `ManualClock`
+  (`advance` moves both, `jumpTo` only the wall clock), step the wall clock by plus and minus an hour, and read each
+  boundary one nanosecond before and exactly at it.
 - **How lock tests wait.** Lock waits park on real time (`ReentrantReadWriteLock` has no injectable clock, and its
   read lock has no `Condition`), so tests never sleep and never advance a clock to end a wait. `HouseholdLocks`
   exposes `hasQueuedThread` and `getQueueLength` for T, C and V; a test waits, with `TestPatience`, until the thread
@@ -1227,7 +1242,9 @@ The `openapi-diff` step already loops over `*/openapi.json` and passes when the 
   sees a URI or a DIDL document. A favourite is found by `FavouriteIds.of(item id)`, so a rename does not matter.
 - **Verify polls** are offsets from the join: 250, 500 and 1000 ms, then 2000, 3000 and so on, each only if it is
   within the verify cap (default 2 s, a constructor parameter through `SonosExecutor.Timing`) and before the
-  command deadline. A room that never settles takes six reads in all at the default cap.
+  command deadline. A room that never settles takes six reads in all at the default cap. The offsets are measured
+  from a reading of the ticker taken just before the first verifying read, each pause waits for the time that is left
+  to its poll on that ticker, and a poll that falls exactly on the command deadline is not made.
 - **With `members` absent no regroup is verified**: the write phase publishes the topology it read first and plays
   on that group's coordinator.
 - **A fixed-volume room is skipped** in a play's volume step (logged at INFO by key), as `group-volume` does.
@@ -1252,8 +1269,8 @@ The `openapi-diff` step already loops over `*/openapi.json` and passes when the 
   reach DIDL or SOAP.
 - **A room's track text never shows a stream address**: a title, artist or album that contains the URI this service
   played (or its part after `://`), or that looks like a URL with a scheme, is dropped from state and events.
-- **Each device call of a compound play has its own deadline**, `min(now + 5 s, command deadline)`, worked out just
-  before the call (`Deadlines`): each browse page, `AddURIToQueue`, `SetAVTransportURI`, `Seek` and `Play`.
+- **Each device call of a compound play has its own deadline**, `min(now + 5 s, command deadline)` on the ticker
+  (`runDeadline().atMost(5 s)`), worked out just before the call (`Deadlines`): each browse page, `AddURIToQueue`, `SetAVTransportURI`, `Seek` and `Play`.
 - **The volume step of a play** supersedes a room's queued set-volume commands just before that room's own write, so
   a room the sequence never reaches keeps them. It stops at the first failed write (nothing is rolled back); the
   rooms already written have their settling cleared and their volume read again on every ending, success or failure.

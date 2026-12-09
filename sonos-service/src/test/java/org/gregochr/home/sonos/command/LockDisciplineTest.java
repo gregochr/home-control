@@ -189,7 +189,7 @@ class LockDisciplineTest {
             CountDownLatch release = new CountDownLatch(1);
             Thread holder = Thread.ofVirtual().start(() -> {
                 try {
-                    rig.locks.underCoordinator(FakeIds.player(2), rig.clock.instant().plusSeconds(60), () -> {
+                    rig.locks.underCoordinator(FakeIds.player(2), rig.time.after(Duration.ofSeconds(60)), () -> {
                         held.countDown();
                         release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
                         return null;
@@ -222,12 +222,12 @@ class LockDisciplineTest {
     @Test
     void aSeededStressLeavesEveryCommandFinalAndNoRuleBroken() throws Exception {
         try (SonosRig rig = SonosRig.empty()) {
-            rig.publish(twoGroupsAt(1));
+            rig.sonos.publish(twoGroupsAt(1));
             Random random = new Random(20261207L);
             List<CommandId> ids = new ArrayList<>();
             Thread churn = Thread.ofVirtual().start(() -> {
                 for (int seq = 2; seq < 60; seq++) {
-                    rig.publish(seq % 2 == 0 ? twoGroupsAt(seq) : otherGroupsAt(seq));
+                    rig.sonos.publish(seq % 2 == 0 ? twoGroupsAt(seq) : otherGroupsAt(seq));
                 }
             });
             int finished = 0;

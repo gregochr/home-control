@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.testing;
 
-import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
@@ -13,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
@@ -58,7 +58,7 @@ public final class FakeSonos implements SonosTransport {
     }
 
     /** One call the fake received. */
-    public record Call(String text, Instant deadline) {
+    public record Call(String text, Deadline deadline) {
     }
 
     private final List<DeviceListener> listeners = new CopyOnWriteArrayList<>();
@@ -232,7 +232,7 @@ public final class FakeSonos implements SonosTransport {
         listeners.forEach(DeviceListener::favouritesChanged);
     }
 
-    private <T> CallResult<T> run(Step step, PlayerId player, Instant deadline, String text,
+    private <T> CallResult<T> run(Step step, PlayerId player, Deadline deadline, String text,
                                   Supplier<CallResult<T>> work) {
         int number = number(player);
         calls.add(new Call(text, deadline));
@@ -263,7 +263,7 @@ public final class FakeSonos implements SonosTransport {
     }
 
     @Override
-    public CallResult<Topology> readTopology(PlayerId from, Instant deadline) {
+    public CallResult<Topology> readTopology(PlayerId from, Deadline deadline) {
         return run(Step.READ_TOPOLOGY, from, deadline, "readTopology(" + number(from) + ")", () -> {
             synchronized (this) {
                 CallResult<Topology> scripted = reads.poll();
@@ -278,37 +278,37 @@ public final class FakeSonos implements SonosTransport {
     }
 
     @Override
-    public CallResult<TransportState> transportInfo(PlayerId player, Instant deadline) {
+    public CallResult<TransportState> transportInfo(PlayerId player, Deadline deadline) {
         return run(Step.TRANSPORT_INFO, player, deadline, "transportInfo(" + number(player) + ")",
             () -> new CallResult.Ok<>(transports.getOrDefault(player, TransportState.STOPPED)));
     }
 
     @Override
-    public CallResult<Void> play(PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> play(PlayerId coordinator, Deadline deadline) {
         return run(Step.PLAY, coordinator, deadline, "play(" + number(coordinator) + ")",
             () -> new CallResult.Ok<>(null));
     }
 
     @Override
-    public CallResult<Void> pause(PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> pause(PlayerId coordinator, Deadline deadline) {
         return run(Step.PAUSE, coordinator, deadline, "pause(" + number(coordinator) + ")",
             () -> new CallResult.Ok<>(null));
     }
 
     @Override
-    public CallResult<Void> next(PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> next(PlayerId coordinator, Deadline deadline) {
         return run(Step.NEXT, coordinator, deadline, "next(" + number(coordinator) + ")",
             () -> new CallResult.Ok<>(null));
     }
 
     @Override
-    public CallResult<Void> previous(PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> previous(PlayerId coordinator, Deadline deadline) {
         return run(Step.PREVIOUS, coordinator, deadline, "previous(" + number(coordinator) + ")",
             () -> new CallResult.Ok<>(null));
     }
 
     @Override
-    public CallResult<Void> join(PlayerId player, PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> join(PlayerId player, PlayerId coordinator, Deadline deadline) {
         return run(Step.JOIN, player, deadline, "join(" + number(player) + "," + number(coordinator) + ")", () -> {
             if (regroupsApply) {
                 edit(player, coordinator);
@@ -318,7 +318,7 @@ public final class FakeSonos implements SonosTransport {
     }
 
     @Override
-    public CallResult<Void> leave(PlayerId player, Instant deadline) {
+    public CallResult<Void> leave(PlayerId player, Deadline deadline) {
         return run(Step.LEAVE, player, deadline, "leave(" + number(player) + ")", () -> {
             if (regroupsApply) {
                 edit(player, null);
@@ -347,13 +347,13 @@ public final class FakeSonos implements SonosTransport {
     }
 
     @Override
-    public CallResult<Integer> volume(PlayerId player, Instant deadline) {
+    public CallResult<Integer> volume(PlayerId player, Deadline deadline) {
         return run(Step.GET_VOLUME, player, deadline, "volume(" + number(player) + ")",
             () -> new CallResult.Ok<>(volumes.getOrDefault(player, DEFAULT_VOLUME)));
     }
 
     @Override
-    public CallResult<Void> setVolume(PlayerId player, int volume, Instant deadline) {
+    public CallResult<Void> setVolume(PlayerId player, int volume, Deadline deadline) {
         return run(Step.SET_VOLUME, player, deadline, "setVolume(" + number(player) + "," + volume + ")", () -> {
             volumes.put(player, volume);
             return new CallResult.Ok<>(null);
@@ -361,12 +361,12 @@ public final class FakeSonos implements SonosTransport {
     }
 
     @Override
-    public CallResult<List<Favourite>> favourites(PlayerId from, Instant deadline) {
+    public CallResult<List<Favourite>> favourites(PlayerId from, Deadline deadline) {
         return run(Step.BROWSE, from, deadline, "favourites(" + number(from) + ")", () -> favourites);
     }
 
     @Override
-    public CallResult<String> model(PlayerId player, Instant deadline) {
+    public CallResult<String> model(PlayerId player, Deadline deadline) {
         return run(Step.DEVICE_DESCRIPTION, player, deadline, "model(" + number(player) + ")",
             () -> new CallResult.Ok<>(models.getOrDefault(player, "Model " + number(player))));
     }
@@ -377,7 +377,7 @@ public final class FakeSonos implements SonosTransport {
     }
 
     @Override
-    public CallResult<List<Favourite>> favourites(Instant deadline) {
+    public CallResult<List<Favourite>> favourites(Deadline deadline) {
         calls.add(new Call("favourites", deadline));
         return favourites;
     }

@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.EventService;
@@ -42,6 +43,7 @@ class SonosLinkTest {
 
     private FakeSpeaker speaker;
     private final ManualClock clock = new ManualClock();
+    private final LinkClocks clocks = new LinkClocks(clock, clock.ticker());
     private ManualScheduler scheduler;
     private FakeSsdpChannel channel;
     private SonosLink link;
@@ -82,7 +84,7 @@ class SonosLinkTest {
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
             new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
-        link = SonosLink.create(settings, clock, scheduler, executor, channel, new SpeakerAddresses(),
+        link = SonosLink.create(settings, clocks, scheduler, executor, channel, new SpeakerAddresses(),
             address -> Arrays.stream(ports).anyMatch(port -> port == address.getPort()));
         link.transport().addListener(heard);
     }
@@ -138,7 +140,7 @@ class SonosLinkTest {
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
             new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
         FakeSsdpChannel silent = new FakeSsdpChannel(clock);
-        link = SonosLink.create(settings, clock, scheduler, Runnable::run, silent, new SpeakerAddresses(),
+        link = SonosLink.create(settings, clocks, scheduler, Runnable::run, silent, new SpeakerAddresses(),
             address -> false);
         link.stopScheduling();
         link.start();
@@ -169,7 +171,7 @@ class SonosLinkTest {
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
             new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
-        link = SonosLink.create(settings, clock, scheduler, Runnable::run, new FakeSsdpChannel(clock),
+        link = SonosLink.create(settings, clocks, scheduler, Runnable::run, new FakeSsdpChannel(clock),
             new SpeakerAddresses(), address -> false);
         link.start();
         assertThat(heard.topologies).isEmpty();
@@ -205,7 +207,8 @@ class SonosLinkTest {
                 .min(Comparator.comparing(PlayerId::hashed)).orElseThrow();
             FakeSpeaker anchorSpeaker = anchor.equals(FakeIds.player(1)) ? speaker : other;
             FakeSpeaker bystander = anchorSpeaker == speaker ? other : speaker;
-            CallResult<List<Favourite>> result = link.transport().favourites(clock.instant().plusSeconds(5));
+            CallResult<List<Favourite>> result =
+                link.transport().favourites(Deadline.after(clock.ticker(), Duration.ofSeconds(5)));
             assertThat(result).isInstanceOf(CallResult.Ok.class);
             assertThat(((CallResult.Ok<List<Favourite>>) result).value()).extracting(Favourite::title)
                 .containsExactly("Favourite 1", "Favourite 2");
@@ -301,7 +304,8 @@ class SonosLinkTest {
     void aCallThatCannotReachTheSpeakerAsksForTheTopologyToBeReadAgain() {
         link.start();
         speaker.close();
-        CallResult<?> result = link.transport().transportInfo(FakeIds.player(1), clock.instant().plusSeconds(5));
+        CallResult<?> result = link.transport().transportInfo(FakeIds.player(1),
+            Deadline.after(clock.ticker(), Duration.ofSeconds(5)));
         assertThat(result).isInstanceOf(CallResult.Unreachable.class);
         assertThat(((CallResult.Unreachable<?>) result).step()).isEqualTo(Step.TRANSPORT_INFO);
     }

@@ -1,13 +1,13 @@
 package org.gregochr.home.sonos.room;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
+import java.util.function.LongSupplier;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Player;
@@ -32,12 +32,12 @@ public final class ModelReader implements DeviceListener {
          * @param deadline when the call must be over
          * @return the model name
          */
-        CallResult<String> read(PlayerId player, Instant deadline);
+        CallResult<String> read(PlayerId player, Deadline deadline);
     }
 
     private final Executor executor;
     private final Source source;
-    private final Clock clock;
+    private final LongSupplier ticker;
     private final Duration timeout;
     private final BiConsumer<PlayerId, String> sink;
     private final Set<PlayerId> asked = ConcurrentHashMap.newKeySet();
@@ -47,15 +47,15 @@ public final class ModelReader implements DeviceListener {
      *
      * @param executor runs the reads, off the caller's thread
      * @param source reads a model from a speaker
-     * @param clock the clock the deadlines are read from
+     * @param ticker the monotonic source the read's deadline is measured on
      * @param timeout how long one read may take
      * @param sink takes each model that was read
      */
-    public ModelReader(Executor executor, Source source, Clock clock, Duration timeout,
+    public ModelReader(Executor executor, Source source, LongSupplier ticker, Duration timeout,
                        BiConsumer<PlayerId, String> sink) {
         this.executor = executor;
         this.source = source;
-        this.clock = clock;
+        this.ticker = ticker;
         this.timeout = timeout;
         this.sink = sink;
     }
@@ -70,7 +70,7 @@ public final class ModelReader implements DeviceListener {
     }
 
     private void read(PlayerId player) {
-        if (source.read(player, clock.instant().plus(timeout)) instanceof CallResult.Ok<String> ok
+        if (source.read(player, Deadline.after(ticker, timeout)) instanceof CallResult.Ok<String> ok
             && ok.value() != null) {
             sink.accept(player, ok.value());
         } else {

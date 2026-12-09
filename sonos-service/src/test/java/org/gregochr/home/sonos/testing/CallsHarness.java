@@ -1,10 +1,11 @@
 package org.gregochr.home.sonos.testing;
 
 import java.time.Clock;
-import java.time.Instant;
 import java.util.Optional;
 
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.upnp.SonosCalls;
 import org.gregochr.home.sonos.upnp.SpeakerClient;
@@ -20,8 +21,8 @@ public final class CallsHarness implements AutoCloseable {
 
     private final Clock clock = Clock.systemUTC();
     private final FakeSpeaker speaker = FakeSpeaker.start();
-    private final SpeakerClient client = new SpeakerClient(clock, TestPatience.NETWORK, TestPatience.NETWORK,
-        1_000_000);
+    private final SpeakerClient client = new SpeakerClient(clock, Ticker.system(), TestPatience.NETWORK,
+        TestPatience.NETWORK, 1_000_000);
     private final SonosCalls calls = new SonosCalls(client,
         player -> player.equals(PLAYER) ? Optional.of(speaker.address()) : Optional.empty(),
         new ZoneGroupStateParser(SpeakerEndpointPolicy.production()), new TransportStates());
@@ -35,8 +36,8 @@ public final class CallsHarness implements AutoCloseable {
     }
 
     /** A deadline far enough away not to matter. */
-    public Instant later() {
-        return clock.instant().plus(TestPatience.NETWORK);
+    public Deadline later() {
+        return Deadline.after(Ticker.system(), TestPatience.NETWORK);
     }
 
     @Override
