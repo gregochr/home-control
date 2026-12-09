@@ -116,7 +116,7 @@ public final class SsdpSearch {
                     reply.filter(r -> found.size() < MAX_CLAIMS).ifPresent(found::add);
                     dropped += reply.isPresent() ? 0 : 1;
                 }
-                if (sendDue && nextSend.hasPassed()) {
+                if (sendDue && nextSend.hasPassed() && !end.hasPassed()) {
                     channel.send(M_SEARCH);
                     sent++;
                     sendOffset += intervalNanos;

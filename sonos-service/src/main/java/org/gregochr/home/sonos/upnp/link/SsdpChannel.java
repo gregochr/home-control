@@ -30,7 +30,7 @@ public interface SsdpChannel extends AutoCloseable {
      * deadline (the caller asks again); it never waits past it by more than the granularity of the socket timeout.
      *
      * @param until the latest moment to wait
-     * @return the datagram, or empty when {@code until} came first
+     * @return the datagram, or empty when the deadline has passed or the channel's wait cap (10 s) elapsed first
      * @throws IOException if the receive failed
      * @throws InterruptedException if the thread is interrupted
      */

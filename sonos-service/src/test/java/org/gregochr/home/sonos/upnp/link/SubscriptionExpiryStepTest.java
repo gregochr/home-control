@@ -7,9 +7,11 @@ import static org.gregochr.home.sonos.upnp.link.SubHarness.granted;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualTicker;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
 import org.junit.jupiter.api.AfterEach;
@@ -25,7 +27,9 @@ import org.junit.jupiter.api.Test;
  *
  * <p>Regression pins, which also pass on the wall-clock code they replaced (they guard the either-clock rule and the
  * boundaries): the lease boundary, the forward step that does not reach the lease, the suspend, the lapsing SID one
- * nanosecond before the ticker passes it, and the lapsing and shutdown cases on the wall clock.
+ * nanosecond before the ticker passes it, and the lapsing and shutdown cases on the wall clock. The "still
+ * unsubscribed" cases (a lapsing SID, a dropped entry and a shutdown one nanosecond before the lease ends) are the
+ * controls for the "never unsubscribed" ones.
  */
 class SubscriptionExpiryStepTest {
 
@@ -157,7 +161,7 @@ class SubscriptionExpiryStepTest {
     }
 
     @Test
-    void aLapsingSidWhoseLeaseTheTickerHasPassedIsNeverUnsubscribedWhateverTheWallClockSays() {
+    void aSweptLapsingSidWhoseLeaseTheTickerHasPassedIsNeverUnsubscribedWhateverTheWallClockSays() {
         lapse();
         stepWallClock(HOUR.negated());
         clock.advance(Duration.ofSeconds(360));
@@ -198,5 +202,102 @@ class SubscriptionExpiryStepTest {
         clock.advance(Duration.ofSeconds(360));
         h.manager.closeAndUnsubscribe();
         assertThat(h.unsubscribedSids()).isEmpty();
+    }
+
+    @Test
+    void aLapsingSidWhoseLeaseTheTickerHasPassedIsNotUnsubscribedByASubscribeThatComesBeforeTheSweep() {
+        lapse();
+        stepWallClock(HOUR.negated());
+        clock.advance(Duration.ofSeconds(360));
+        h.ensure();
+        assertThat(subscribes()).as("the entry subscribed again").isEqualTo(3);
+        assertThat(h.unsubscribedSids()).isEmpty();
+    }
+
+    @Test
+    void aLapsingSidTheTickerHasNotPassedIsStillUnsubscribedByASubscribeWithNoSweep() {
+        lapse();
+        stepWallClock(HOUR.negated());
+        clock.advance(Duration.ofSeconds(360).minus(NANO));
+        h.ensure();
+        assertThat(h.unsubscribedSids()).containsExactly(SID_1);
+    }
+
+    @Test
+    void aSuspendThatPassesALapsingSidsLeaseOnTheWallClockStopsASubscribeBeforeTheSweepUnsubscribingIt() {
+        lapse();
+        stepWallClock(Duration.ofSeconds(360));
+        h.ensure();
+        assertThat(subscribes()).isEqualTo(3);
+        assertThat(h.unsubscribedSids()).isEmpty();
+    }
+
+    /** SID_1 is live on the audio key, and the player is still wanted at the same address under another key. */
+    private void syncAwayFromTheLiveKey() {
+        h.grant(SID_1, 1800);
+        h.acceptUnsubscribe();
+        h.ensure();
+        SubscriptionManager.Want want = new SubscriptionManager.Want(h.address(), 1);
+        LinkKey other = new LinkKey(SubHarness.PLAYER, EventService.RENDERING_CONTROL);
+        h.manager.sync(Map.of(other, want), Set.of(other));
+    }
+
+    @Test
+    void droppingAnEntryWithAReleaseDoesNotUnsubscribeALiveSidWhoseWallClockLeaseHasPassed() {
+        h.grant(SID_1, 1800);
+        h.ensure();
+        stepWallClock(Duration.ofSeconds(1800));
+        syncAwayFromTheLiveKey();
+        assertThat(h.unsubscribedSids()).isEmpty();
+    }
+
+    @Test
+    void droppingAnEntryWithAReleaseDoesNotUnsubscribeALiveSidWhoseLeaseTheTickerHasPassed() {
+        h.grant(SID_1, 1800);
+        h.ensure();
+        stepWallClock(HOUR.negated());
+        clock.advance(Duration.ofSeconds(1800));
+        syncAwayFromTheLiveKey();
+        assertThat(h.unsubscribedSids()).isEmpty();
+    }
+
+    @Test
+    void droppingAnEntryWithAReleaseStillUnsubscribesALiveSidWhoseLeaseHasNotEnded() {
+        h.grant(SID_1, 1800);
+        h.ensure();
+        stepWallClock(Duration.ofSeconds(1800).minus(NANO));
+        syncAwayFromTheLiveKey();
+        assertThat(h.unsubscribedSids()).containsExactly(SID_1);
+    }
+
+    @Test
+    void shutdownLeavesALiveSidWhoseWallClockLeaseHasPassedToExpire() {
+        h.grant(SID_1, 1800);
+        h.acceptUnsubscribe();
+        h.ensure();
+        stepWallClock(Duration.ofSeconds(1800));
+        h.manager.closeAndUnsubscribe();
+        assertThat(h.unsubscribedSids()).isEmpty();
+    }
+
+    @Test
+    void shutdownLeavesALiveSidWhoseLeaseTheTickerHasPassedToExpireWhateverTheWallClockSays() {
+        h.grant(SID_1, 1800);
+        h.acceptUnsubscribe();
+        h.ensure();
+        stepWallClock(HOUR.negated());
+        clock.advance(Duration.ofSeconds(1800));
+        h.manager.closeAndUnsubscribe();
+        assertThat(h.unsubscribedSids()).isEmpty();
+    }
+
+    @Test
+    void shutdownStillUnsubscribesALiveSidOneNanosecondBeforeItsLeaseEnds() {
+        h.grant(SID_1, 1800);
+        h.acceptUnsubscribe();
+        h.ensure();
+        stepWallClock(Duration.ofSeconds(1800).minus(NANO));
+        h.manager.closeAndUnsubscribe();
+        assertThat(h.unsubscribedSids()).containsExactly(SID_1);
     }
 }

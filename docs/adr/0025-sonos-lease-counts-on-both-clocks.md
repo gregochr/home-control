@@ -47,8 +47,16 @@ shutdown unsubscribe all use that one rule.
 - The link reads the wall clock in exactly one place, `Lease`. `LinkClocks` carries both sources for it.
 - A forward step larger than the time left on a lease makes the next sweep resubscribe that entry; a lease of a day
   is untouched by a step of an hour.
-- A lease is started when our response is processed, slightly after the speaker started counting (a nit recorded in
-  `docs/NITS.md`); the 20% renewal margin absorbs it.
+- A lease is counted from the moment the SUBSCRIBE or renewal was sent (both clocks read just before the call), as the
+  speaker starts counting when it answers, so a slow call does not stretch our idea of the lease.
+- A lease that has ended on either clock is never chosen for UNSUBSCRIBE: not a lapsing SID released by a granted
+  SUBSCRIBE, not the SID of a dropped entry, not a shutdown target.
+- Recovery happens at the next link tick (`probePeriod`, which runs the sweep), not at once.
+- After a forward wall step the speaker still holds the old SID until its real lease ends. It is neither unsubscribed
+  (the link believes the lease has ended) nor kept as lapsing, and the speaker's NOTIFYs to the forgotten token are
+  refused. The new subscription takes over.
+- Liveness and every other ticker-only window (backoffs, the resync window, the NOTIFY exhaustion window, the SSDP
+  window) stand still across a suspend, as the ticker does.
 - Timer wakeups after a suspend are late, not wrong: a renewal that fires after the lease ended is a 412 and the
   link resubscribes, as it always did.
 - Tests step the wall clock by an hour either way with a coupled `ManualTicker`, including "the ticker stands still

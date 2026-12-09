@@ -165,20 +165,21 @@ final class SubscriptionBook {
         lapsing.add(lapse);
     }
 
-    synchronized List<Lapsing> takeLapsing(LinkKey key) {
+    /** Takes the lapsing SIDs of a key out of the book; only those whose lease has not ended on either clock return. */
+    synchronized List<Lapsing> takeLapsing(LinkKey key, Clock clock) {
         List<Lapsing> mine = lapsing.stream().filter(lapse -> lapse.key().equals(key)).toList();
         lapsing.removeAll(mine);
-        return mine;
+        return mine.stream().filter(lapse -> !lapse.lease().ended(clock)).toList();
     }
 
     /**
      * Takes every SID an entry may still hold at its address: its live one, and the lapsing ones, which leave the
-     * book.
+     * book. A SID whose lease has ended on either clock is no longer held and is left out.
      */
-    synchronized List<Lapsing> takeSids(Entry entry) {
-        List<Lapsing> sids = new ArrayList<>(takeLapsing(entry.key));
+    synchronized List<Lapsing> takeSids(Entry entry, Clock clock) {
+        List<Lapsing> sids = new ArrayList<>(takeLapsing(entry.key, clock));
         String live = liveSid(entry);
-        if (live != null) {
+        if (live != null && !leaseOf(entry).ended(clock)) {
             sids.add(new Lapsing(entry.key, entry.address, live, leaseOf(entry)));
         }
         return sids;
@@ -270,7 +271,7 @@ final class SubscriptionBook {
 
     /**
      * Closes the book: every generation is bumped, everything is forgotten, and the SIDs that may still hold a
-     * lease (active, renewing, and unexpired lapsing) are returned for unsubscribing.
+     * lease (active, renewing and lapsing, whose lease has not ended on either clock) are returned for unsubscribing.
      */
     synchronized List<Lapsing> close(Clock clock, Deadline budgetEnd) {
         List<Lapsing> targets = new ArrayList<>();
@@ -282,7 +283,7 @@ final class SubscriptionBook {
             if (entry.lane != null) {
                 entry.lane.close();
             }
-            if (liveSid(entry) != null) {
+            if (liveSid(entry) != null && !leaseOf(entry).ended(clock)) {
                 targets.add(new Lapsing(entry.key, entry.address, liveSid(entry), leaseOf(entry)));
             }
         }

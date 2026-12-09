@@ -282,33 +282,33 @@ final class SubscriptionManager {
     // ---- SUBSCRIBE ----
 
     private void subscribe(LinkKey key, long generation, String token, InetSocketAddress address, String callback) {
-        GenaResult result = gena.subscribe(address, key.service(), callback, timings.callTimeout());
+        Sent sent = Sent.of(clocks, () -> gena.subscribe(address, key.service(), callback, timings.callTimeout()));
         List<Runnable> after = new ArrayList<>();
         synchronized (book) {
             Entry entry = book.get(key);
             if (book.closed() || entry == null || entry.generation != generation
                 || !entry.subscribing()) {
-                unsubscriber.ifGranted(address, key.service(), result, after);
+                unsubscriber.ifGranted(address, key.service(), sent.result(), after);
             } else {
-                subscribed(entry, token, result, after);
+                subscribed(entry, token, sent, after);
             }
         }
         after.forEach(Runnable::run);
     }
 
-    private void subscribed(Entry entry, String token, GenaResult result, List<Runnable> after) {
+    private void subscribed(Entry entry, String token, Sent sent, List<Runnable> after) {
         LinkKey key = entry.key;
         long generation = entry.generation;
-        switch (result.kind()) {
+        switch (sent.result().kind()) {
             case GRANTED -> {
-                GenaResult.Granted granted = (GenaResult.Granted) result;
+                GenaResult.Granted granted = (GenaResult.Granted) sent.result();
                 Lane lane = entry.lane;
-                activate(entry, token, granted);
+                activate(entry, token, granted, sent);
                 entry.initialTimer = later(timings.initialEventWait(), () -> checkInitial(key, generation));
                 after.add(() -> health.reachable(key.player()));
                 after.add(() -> lane.resolve(granted.sid()));
-                book.takeLapsing(key).forEach(lapse -> after.add(() -> unsubscriber.unsubscribe(lapse.address(),
-                    lapse.key().service(), lapse.sid())));
+                book.takeLapsing(key, clocks.clock()).forEach(lapse -> after.add(
+                    () -> unsubscriber.unsubscribe(lapse.address(), lapse.key().service(), lapse.sid())));
             }
             case DISABLED -> {
                 fail(entry, false, after);
@@ -326,10 +326,10 @@ final class SubscriptionManager {
         }
     }
 
-    private void activate(Entry entry, String token, GenaResult.Granted granted) {
+    private void activate(Entry entry, String token, GenaResult.Granted granted, Sent sent) {
         Duration lease = Duration.ofSeconds(granted.timeoutSeconds());
         Duration renewAfter = Duration.ofMillis((long) (lease.toMillis() * timings.renewFraction()));
-        entry.state = new SubState.Active(granted.sid(), token, Lease.after(clocks, lease));
+        entry.state = new SubState.Active(granted.sid(), token, sent.lease(lease));
         entry.backoff = timings.subscribeBackoffMin();
         LinkKey key = entry.key;
         long generation = entry.generation;
@@ -398,30 +398,30 @@ final class SubscriptionManager {
             done = calls.begin();
         }
         calls.submit(done, () -> renewed(key, generation, address,
-            gena.renew(address, key.service(), sid, timings.callTimeout())));
+            Sent.of(clocks, () -> gena.renew(address, key.service(), sid, timings.callTimeout()))));
     }
 
-    private void renewed(LinkKey key, long generation, InetSocketAddress address, GenaResult result) {
+    private void renewed(LinkKey key, long generation, InetSocketAddress address, Sent sent) {
         List<Runnable> after = new ArrayList<>();
         synchronized (book) {
             Entry entry = book.get(key);
             if (book.closed() || entry == null || entry.generation != generation
                 || !(entry.state instanceof SubState.Renewing renewing)) {
-                unsubscriber.ifGranted(address, key.service(), result, after);
+                unsubscriber.ifGranted(address, key.service(), sent.result(), after);
             } else {
-                renewal(entry, renewing, result, after);
+                renewal(entry, renewing, sent, after);
             }
         }
         after.forEach(Runnable::run);
     }
 
-    private void renewal(Entry entry, SubState.Renewing renewing, GenaResult result, List<Runnable> after) {
+    private void renewal(Entry entry, SubState.Renewing renewing, Sent sent, List<Runnable> after) {
         LinkKey key = entry.key;
-        switch (result.kind()) {
+        switch (sent.result().kind()) {
             case GRANTED -> {
-                GenaResult.Granted granted = (GenaResult.Granted) result;
+                GenaResult.Granted granted = (GenaResult.Granted) sent.result();
                 Lane lane = entry.lane;
-                activate(entry, renewing.token(), granted);
+                activate(entry, renewing.token(), granted, sent);
                 after.add(() -> health.reachable(key.player()));
                 if (granted.sid().equals(renewing.sid())) {
                     after.add(lane::releaseHeld);
@@ -482,7 +482,7 @@ final class SubscriptionManager {
 
     /** Drops an entry; with {@code release} its SIDs (live and lapsing) are unsubscribed, else forgotten. */
     private void drop(Entry entry, boolean release, List<Runnable> after) {
-        List<Lapsing> held = book.takeSids(entry);
+        List<Lapsing> held = book.takeSids(entry, clocks.clock());
         if (book.drop(entry)) {
             after.add(owner::silenceChanged);
         }

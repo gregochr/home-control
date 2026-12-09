@@ -21,9 +21,8 @@ import org.junit.jupiter.api.Test;
  * is told, and it records every window it was given and every send. The wall clock is stepped by an hour while the
  * ticker only moves with {@code advance}.
  *
- * <p>Regression pins, which also pass on the wall-clock code: the reply that arrives before a send is due, the window
- * that ends before the next send is due, and the wait that overshoots to a whole millisecond. The rounding itself is
- * pinned in {@code MulticastSsdpChannelTest}.
+ * <p>Regression pins, which also pass on the wall-clock code: the reply that arrives before a send is due and the
+ * window that ends before the next send is due. The rounding itself is pinned in {@code MulticastSsdpChannelTest}.
  */
 class SsdpSearchWindowStepTest {
 
@@ -156,14 +155,16 @@ class SsdpSearchWindowStepTest {
     }
 
     @Test
-    void aWaitThatOvershootsToAWholeMillisecondNeitherSpinsNorSkipsTheNextSend() {
+    void aWaitThatOvershootsTheWindowToAWholeMillisecondNeitherSpinsNorSendsAfterTheWindow() {
         long start = clock.ticker().getAsLong();
         // Sends are due at 0, 1.0005 ms and 2.001 ms; the window ends at 2.5 ms. The channel rounds each wait up to a
         // whole millisecond, as the real one does, so every wait ends after the moment it was asked to end at.
         Duration interval = Duration.ofNanos(1_000_500);
         WaitingChannel channel = new WaitingChannel(clock, Duration.ofMillis(1), () -> { });
         search(channel, 3, interval, Duration.ofNanos(2_500_000)).search();
-        assertThat(offsets(channel.sendTicks, start)).containsExactly(0L, 2_000_000L, 3_000_000L);
+        assertThat(offsets(channel.sendTicks, start))
+            .as("the third send was due at 2.001 ms; the wait ended at 3 ms, after the window")
+            .containsExactly(0L, 2_000_000L);
         assertThat(channel.windows).as("one wait per send, never a spin").containsExactly(1_000_500L, 1_000L);
     }
 }

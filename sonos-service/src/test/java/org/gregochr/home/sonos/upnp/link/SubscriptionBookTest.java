@@ -77,7 +77,8 @@ class SubscriptionBookTest {
         assertThat(book.lookup("nope")).isEmpty();
         List<SubscriptionBook.Lapsing> targets = book.close(clock,
             Deadline.after(clock.ticker(), Duration.ofSeconds(5)));
-        assertThat(targets).extracting(SubscriptionBook.Lapsing::sid).containsExactlyInAnyOrder("s2", "s3", "new");
+        assertThat(targets).extracting(SubscriptionBook.Lapsing::sid).containsExactlyInAnyOrder("s3", "new");
+        // "s2" is an Active entry whose lease has ended: the speaker no longer holds it, so it is not unsubscribed.
         assertThat(subscribing.absent()).isFalse();
         assertThat(book.closed()).isTrue();
     }

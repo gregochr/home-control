@@ -4,7 +4,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.function.LongSupplier;
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 
 /**
  * When a speaker's subscription lease ends, kept on both clocks (ADR-0025). The speaker counts the lease in real
@@ -29,14 +31,34 @@ record Lease(Deadline monotonic, Instant wall) {
     }
 
     /**
-     * A lease that ends {@code length} from now on both clocks.
+     * The moment a SUBSCRIBE or renewal was sent, on both clocks. The speaker starts counting its lease when it
+     * answers, so a lease measured from the moment the response is processed would end late by the time the call took.
      *
-     * @param clocks the link's wall clock and ticker
-     * @param length how long the speaker granted
-     * @return the lease
+     * @param ticker the monotonic source
+     * @param tick its reading when the request was sent
+     * @param wall the wall clock when the request was sent
      */
-    static Lease after(LinkClocks clocks, Duration length) {
-        return new Lease(Deadline.after(clocks.ticker(), length), clocks.clock().instant().plus(length));
+    record Start(LongSupplier ticker, long tick, Instant wall) {
+
+        /**
+         * Takes both readings now, back to back.
+         *
+         * @param clocks the link's wall clock and ticker
+         * @return the moment
+         */
+        static Start now(LinkClocks clocks) {
+            return new Start(clocks.ticker(), clocks.ticker().getAsLong(), clocks.clock().instant());
+        }
+
+        /**
+         * The lease the speaker granted, counted from this moment.
+         *
+         * @param length how long the speaker granted
+         * @return the lease
+         */
+        Lease lasting(Duration length) {
+            return new Lease(Deadline.at(ticker, tick + Ticker.nanos(length)), wall.plus(length));
+        }
     }
 
     /**

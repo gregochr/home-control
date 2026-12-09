@@ -115,14 +115,16 @@ class MulticastSsdpChannelTest {
 
     @Test
     @Timeout(30)
-    void aDeadlineExactlyNowGivesEmptyAtOnceInsteadOfWaitingForEver() throws IOException {
+    void aDeadlineThatHasPassedNeverTouchesTheSocket() throws IOException {
         MulticastSsdpChannel channel = new MulticastSsdpChannel(loopback, 0, new InetSocketAddress(loopback, 9));
-        try {
-            // The ticker never moves, so no time is left and none will be: a socket timeout of 0 would wait for ever.
-            assertThat(channel.receive(Deadline.after(new ManualTicker(), Duration.ZERO))).isEmpty();
-        } finally {
-            channel.close();
-        }
+        ManualTicker still = new ManualTicker();
+        channel.close();
+        // A closed socket throws as soon as it is used, so a deadline with no time left that gets an answer at all got
+        // it without the socket: exactly now (a socket timeout of 0 would wait for ever), and already past.
+        assertThat(channel.receive(Deadline.after(still, Duration.ZERO))).isEmpty();
+        assertThat(channel.receive(Deadline.after(still, Duration.ofNanos(-1)))).isEmpty();
+        assertThatThrownBy(() -> channel.receive(Deadline.after(still, Duration.ofNanos(1))))
+            .as("the control: with time left the closed socket is used and throws").isInstanceOf(IOException.class);
     }
 
     @Test
@@ -133,11 +135,7 @@ class MulticastSsdpChannelTest {
             reply(channel, loopback);
             // The ticker never moves, so one nanosecond is left for good: it rounds up to a whole millisecond.
             Deadline nearlyNow = Deadline.after(new ManualTicker(), Duration.ofNanos(1));
-            Optional<SsdpChannel.Packet> packet = Optional.empty();
-            for (int tries = 0; packet.isEmpty() && tries < 100; tries++) {
-                packet = channel.receive(nearlyNow);
-            }
-            assertThat(packet).as("a wait of 1 ns is not rounded down to none").isPresent();
+            assertThat(channel.receive(nearlyNow)).as("a wait of 1 ns is not rounded down to none").isPresent();
         } finally {
             channel.close();
         }

@@ -59,7 +59,11 @@ Where a decision has an architecture decision record, the entry links to it (`do
   wall-clock step or a suspend therefore costs at most an early, harmless resubscribe, and a backward step cannot keep
   a lapsed lease alive. It is the one place the link reads the wall clock: every other link timer (renewal and retry
   timers, the SUBSCRIBE backoff, the shutdown budget, the resync window, link liveness, the NOTIFY exhaustion window,
-  the SSDP window) is on the ticker only. Don't "fix" the lease to one clock.
+  the SSDP window) is on the ticker only, so those windows stand still across a suspend. The lease is counted from
+  the moment the request was sent; a lease that has ended on either clock is never unsubscribed (lapsing SIDs, dropped
+  entries, shutdown). Recovery is at the next link tick (`probePeriod`), and after a forward wall step the speaker
+  keeps the old SID until its real lease ends (neither unsubscribed nor lapsing; its NOTIFYs are refused). Don't "fix"
+  the lease to one clock.
   [ADR-0025](docs/adr/0025-sonos-lease-counts-on-both-clocks.md)
 - Hue bridge health (STEP-3 "Status seam"): a 503 while the stream is believed online forces a reconnect; a
   periodic reconciliation forces one only on a persistent difference (the same resource type differed on the
