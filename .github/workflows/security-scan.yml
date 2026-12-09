@@ -59,7 +59,7 @@ jobs:
 
       - name: Cache the NVD database
         if: steps.key.outputs.present == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.m2/repository/org/owasp/dependency-check-data
           key: nvd-${{ github.run_id }}
