@@ -21,6 +21,7 @@ import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.state.Event;
 import org.gregochr.home.platform.core.state.EventType;
 import org.gregochr.home.platform.core.state.ResourceState;
+import org.gregochr.home.platform.core.testing.PolledTicker;
 import org.gregochr.home.platform.core.testing.RecordingSubscriber;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -30,13 +31,15 @@ class RuntimeRegisterTest {
 
     private static final Duration PATIENCE = Duration.ofSeconds(20);
 
-    private final QueueHarness h = new QueueHarness("lounge");
+    private final PolledTicker ticker = new PolledTicker();
+    private final QueueHarness h = new QueueHarness(QueueConfig.DEFAULT, ticker, "lounge");
     private final AtomicBoolean release = new AtomicBoolean();
     private final CountDownLatch started = new CountDownLatch(1);
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
 
     @AfterEach
     void cleanUp() {
+        ShutdownRun.closeAll();
         release.set(true);
         threads.shutdown();
         h.queues.shutdown(Duration.ofSeconds(1));
@@ -185,11 +188,10 @@ class RuntimeRegisterTest {
         CommandId id = h.enqueue("kitchen", TestSpecs.on());
         assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
 
-        long begin = System.nanoTime();
-        h.queues.shutdown(Duration.ofMillis(200));
-        long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin);
-
-        assertThat(millis).isGreaterThanOrEqualTo(2000).isLessThan(200 + 2000 + 750);
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ofMillis(200), ticker);
+        run.advanceAndExpectRunning(Duration.ofMillis(200));
+        run.advanceAndExpectRunning(CommandQueues.JOIN_BUDGET.minusNanos(1));
+        run.advanceAndExpectDone(Duration.ofNanos(1));
         assertThat(h.outcome(id)).isEqualTo(new Outcome.Abandoned());
         assertThat(h.queues.abandonedWorkers()).containsExactly(QueueHarness.room("kitchen"));
     }

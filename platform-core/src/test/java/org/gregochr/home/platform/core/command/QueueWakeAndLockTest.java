@@ -81,7 +81,7 @@ class QueueWakeAndLockTest {
         CommandId id = h.enqueue("lounge", TestSpecs.on());
         CompletableFuture<CommandStatus> future = h.queues.outcomes().await(id, WAIT);
 
-        queue().abort();
+        QueueAborts.abort(h, "lounge");
 
         assertThat(future.join().outcome()).isEqualTo(new Outcome.DroppedStale());
         assertLockFree();
@@ -93,7 +93,7 @@ class QueueWakeAndLockTest {
         Thread worker = queue().workerThread();
         await().atMost(PATIENCE).until(() -> worker.getState() == Thread.State.WAITING);
 
-        queue().abort();
+        QueueAborts.abort(h, "lounge");
 
         await().atMost(PATIENCE).until(() -> !worker.isAlive());
     }
@@ -122,7 +122,7 @@ class QueueWakeAndLockTest {
         });
         assertThat(queuedWork.orTimeout(10, TimeUnit.SECONDS)).succeedsWithin(Duration.ofSeconds(15));
 
-        queue().abort();
+        QueueAborts.abort(h, "lounge");
         CompletableFuture<Void> closedWork = CompletableFuture.runAsync(() -> {
             try {
                 queue().awaitWork();

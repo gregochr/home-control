@@ -6,6 +6,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
@@ -46,13 +47,30 @@ final class QueueHarness {
      * {@code clock.tickWith(...)} to give it a ticker of its own.
      */
     QueueHarness(QueueConfig config, String... rooms) {
-        QueueDependencies deps = new QueueDependencies(store, clock, scheduler, this::execute, projection,
+        this(config, System::nanoTime, rooms);
+    }
+
+    /**
+     * Wires the queues with a time source of their own for the shutdown budgets (the drain, the lock waits of the
+     * abort and the joins), which a test moves, or steps, instead of waiting for real.
+     */
+    QueueHarness(QueueConfig config, LongSupplier shutdownTicker, String... rooms) {
+        QueueDependencies deps = new QueueDependencies(store, clock, scheduler, (command, context) -> {
+            seen.add(new Seen(command.spec().name(), context.before(), context.target(), context));
+            return behaviour.execute(command, context);
+        }, projection,
             (resource, cached) -> availability.offline(resource, cached), liveness,
             Thread.ofVirtual().factory(), () -> new UUID(0, ids.incrementAndGet()), clock.ticker());
-        queues = new CommandQueues(deps, config);
+        queues = shutdownTicker == null ? new CommandQueues(deps, config)
+            : new CommandQueues(deps, config, shutdownTicker);
         for (String room : rooms) {
             queues.register(room(room));
         }
+    }
+
+    /** Wires the queues through the public constructor, whose shutdown budgets run on the system monotonic clock. */
+    static QueueHarness onTheSystemTicker(QueueConfig config, String... rooms) {
+        return new QueueHarness(config, (LongSupplier) null, rooms);
     }
 
     QueueHarness(String... rooms) {
@@ -61,11 +79,6 @@ final class QueueHarness {
 
     static ResourceId room(String key) {
         return new ResourceId(HUE, ResourceKind.of("rooms"), ResourceKey.of(key));
-    }
-
-    private Outcome.Executed execute(QueuedCommand command, ExecutionContext context) throws InterruptedException {
-        seen.add(new Seen(command.spec().name(), context.before(), context.target(), context));
-        return behaviour.execute(command, context);
     }
 
     CommandId enqueue(String room, CommandSpec spec) {

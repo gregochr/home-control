@@ -7,11 +7,10 @@ import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 
 import ch.qos.logback.classic.Level;
@@ -20,6 +19,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.testing.PolledTicker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,7 +29,8 @@ class ShutdownTest {
 
     private static final Duration PATIENCE = Duration.ofSeconds(20);
 
-    private final QueueHarness h = new QueueHarness("lounge", "kitchen");
+    private final PolledTicker ticker = new PolledTicker();
+    private final QueueHarness h = new QueueHarness(QueueConfig.DEFAULT, ticker, "lounge", "kitchen");
     private final AtomicBoolean release = new AtomicBoolean();
     private final CountDownLatch started = new CountDownLatch(1);
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
@@ -43,6 +44,7 @@ class ShutdownTest {
 
     @AfterEach
     void cleanUp() {
+        ShutdownRun.closeAll();
         release.set(true);
         logger.detachAppender(logs);
         logs.stop();
@@ -56,12 +58,6 @@ class ShutdownTest {
             LockSupport.parkNanos(Duration.ofMillis(5).toNanos());
         }
         return new Outcome.Succeeded(false, null);
-    }
-
-    private static long elapsedMillis(Runnable action) {
-        long start = System.nanoTime();
-        action.run();
-        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
     }
 
     @Test
@@ -94,9 +90,10 @@ class ShutdownTest {
         h.queues.start();
         assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
 
-        long millis = elapsedMillis(() -> h.queues.shutdown(Duration.ofMillis(300)));
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ofMillis(300), ticker);
+        run.advanceAndExpectRunning(Duration.ofMillis(300).minusNanos(1));
+        run.advanceAndExpectDone(Duration.ofNanos(1));
 
-        assertThat(millis).isGreaterThanOrEqualTo(300).isLessThan(300 + 2000);
         for (CommandId id : List.of(queued, other)) {
             assertThat(h.outcome(id)).isEqualTo(new Outcome.DroppedStale());
         }
@@ -115,11 +112,16 @@ class ShutdownTest {
         h.queues.start();
         assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
 
-        long millis = elapsedMillis(() -> h.queues.shutdown(Duration.ofMillis(200)));
-
-        assertThat(millis).isLessThan(200 + 2000 + 750).isGreaterThanOrEqualTo(2000);
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ofMillis(200), ticker);
+        run.advanceAndExpectRunning(Duration.ofMillis(200).minusNanos(1));
+        run.advanceAndExpectRunning(Duration.ofNanos(1));
+        run.advanceAndExpectRunning(CommandQueues.JOIN_BUDGET.minusNanos(1));
+        run.advanceAndExpectDone(Duration.ofNanos(1));
         assertThat(h.outcome(id)).isEqualTo(new Outcome.Abandoned());
-        assertThat(h.queues.abandonedWorkers()).contains(QueueHarness.room("lounge"));
+        // Only the stuck worker is abandoned: the kitchen has no worker at all, and that must not break the join.
+        assertThat(h.queues.abandonedWorkers()).containsExactly(QueueHarness.room("lounge"));
+        assertThat(logs.list).noneMatch(event -> event.getLevel() == Level.ERROR);
+        assertThat(run.interruptFlagKept()).as("a shutdown that was not interrupted leaves no interrupt").isFalse();
         assertThat(logs.list).anySatisfy(event -> {
             assertThat(event.getLevel()).isEqualTo(Level.WARN);
             assertThat(event.getFormattedMessage()).contains("hue:rooms/lounge").contains("abandoned");
@@ -144,9 +146,10 @@ class ShutdownTest {
         h.queues.start();
         assertThat(both.await(20, TimeUnit.SECONDS)).isTrue();
 
-        long millis = elapsedMillis(() -> h.queues.shutdown(Duration.ofMillis(100)));
-
-        assertThat(millis).isGreaterThanOrEqualTo(2000).isLessThan(100 + 2000 + 750);
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ofMillis(100), ticker);
+        run.advanceAndExpectRunning(Duration.ofMillis(100));
+        run.advanceAndExpectRunning(CommandQueues.JOIN_BUDGET.minusNanos(1));
+        run.advanceAndExpectDone(Duration.ofNanos(1));
         assertThat(h.queues.abandonedWorkers()).containsExactlyInAnyOrder(QueueHarness.room("lounge"),
             QueueHarness.room("kitchen"));
     }
@@ -155,7 +158,7 @@ class ShutdownTest {
     void aHeadStillQueuedWhenTheQueueIsAbortedIsDroppedAndNeverRun() {
         CommandId id = h.enqueue("lounge", TestSpecs.favourite());
 
-        h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().abort();
+        QueueAborts.abort(h, "lounge");
 
         assertThat(h.runNext("lounge")).isFalse();
         assertThat(h.outcome(id)).isEqualTo(new Outcome.DroppedStale());
@@ -165,7 +168,7 @@ class ShutdownTest {
     @Test
     void aHeadAlreadyTakenWhenTheQueueIsAbortedRunsButIsRecordedAbandonedAndItsResultIsIgnored() {
         h.behaviour = (command, context) -> {
-            h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().abort();
+            QueueAborts.abort(h, "lounge");
             return new Outcome.Succeeded(false, 5);
         };
         CommandId id = h.enqueue("lounge", TestSpecs.setVolume(3));
@@ -197,44 +200,71 @@ class ShutdownTest {
         }
     }
 
-    private long[] drainWithTimeSource(long... readings) throws InterruptedException {
-        QueueHarness round = new QueueHarness();
-        AtomicInteger calls = new AtomicInteger();
-        QueueDependencies deps = new QueueDependencies(round.store, round.clock, round.scheduler,
-            (command, context) -> {
-                started.countDown();
-                new CountDownLatch(1).await();
-                return new Outcome.Succeeded(false, null);
-            }, round.projection, (resource, cached) -> false, round.liveness, Thread.ofVirtual().factory(),
-            () -> new UUID(3, 3));
-        CommandQueues queues = new CommandQueues(deps, QueueConfig.DEFAULT, () -> {
-            int call = calls.getAndIncrement();
-            return call < readings.length ? readings[call] : 100_000_000_000L;
+    /** The boundary tests read these constants, so the documented budgets are pinned here as literals. */
+    /** A queue that was never started has no worker thread: the join passes it by, and nothing is abandoned. */
+    @Test
+    void queuesThatWereNeverStartedHaveNoWorkerAndShutdownPassesThemByWithoutAnError() throws InterruptedException {
+        CommandId queued = h.enqueue("lounge", TestSpecs.on());
+        assertThat(h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().workerThread()).isNull();
+
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ZERO, ticker);
+        run.awaitDone();
+
+        assertThat(logs.list).noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.WARN));
+        assertThat(h.queues.abandonedWorkers()).isEmpty();
+        assertThat(h.outcome(queued)).isEqualTo(new Outcome.DroppedStale());
+    }
+
+    /**
+     * The run's constructor must not return while the shutdown thread has taken no deadline from the ticker yet: a
+     * move made then would become the deadline's start, not elapsed time. The first read is parked after it is
+     * sampled and before it is counted; the constructor must still be waiting.
+     */
+    @Test
+    void aShutdownRunIsNotHandedBackBeforeTheShutdownHasSampledItsFirstDeadline() throws Exception {
+        CountDownLatch parked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ticker.beforeCounted(() -> {
+            parked.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         });
-        queues.register(QueueHarness.room("lounge"));
-        queues.enqueue(QueueHarness.room("lounge"), TestSpecs.on(), "c");
-        queues.start();
+        CompletableFuture<ShutdownRun> constructing = CompletableFuture
+            .supplyAsync(() -> new ShutdownRun(h.queues, Duration.ofMillis(200), ticker));
+        assertThat(parked.await(20, TimeUnit.SECONDS)).isTrue();
+
+        await().during(Duration.ofMillis(300)).atMost(PATIENCE).until(() -> !constructing.isDone());
+        ticker.beforeCounted(() -> { });
+        release.countDown();
+
+        assertThat(constructing.get(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isNotNull();
+    }
+
+    /** The public constructor wires the real clock: a stuck worker is given up on in real time. */
+    @Test
+    void throughThePublicConstructorAStuckWorkerIsAbandonedWithinThePatienceOfARealShutdown() throws Exception {
+        QueueHarness real = QueueHarness.onTheSystemTicker(QueueConfig.DEFAULT, "lounge");
+        real.behaviour = this::stuck;
+        real.enqueue("lounge", TestSpecs.on());
+        real.queues.start();
         assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
 
-        queues.shutdown(CommandQueues.DEFAULT_DRAIN);
+        Thread shutdown = new Thread(() -> real.queues.shutdown(Duration.ZERO), "test-real-shutdown");
+        shutdown.setDaemon(true);
+        shutdown.start();
+        shutdown.join(PATIENCE.toMillis());
 
-        Thread worker = queues.queueFor(QueueHarness.room("lounge")).orElseThrow().workerThread();
-        await().atMost(PATIENCE).until(() -> !worker.isAlive());
-        return new long[] {calls.get()};
+        assertThat(shutdown.isAlive()).as("a real shutdown ended within its budgets").isFalse();
+        assertThat(real.queues.abandonedWorkers()).containsExactly(QueueHarness.room("lounge"));
     }
 
     @Test
-    void theEightSecondDrainEndsExactlyWhenTheTimeSourceReachesIt() throws InterruptedException {
-        long[] justUnder = drainWithTimeSource(0, 7_999_999_999L, 8_000_000_000L);
-
-        assertThat(justUnder[0]).isEqualTo(5);
-    }
-
-    @Test
-    void theDrainDoesNotWaitOnceTheTimeSourceShowsTheDeadlineHasPassed() throws InterruptedException {
-        long[] exactly = drainWithTimeSource(0, 8_000_000_000L);
-
-        assertThat(exactly[0]).isEqualTo(4);
+    void theAbortAndJoinBudgetsAreOneAndTwoSeconds() {
+        assertThat(CommandQueues.ABORT_BUDGET).isEqualTo(Duration.ofSeconds(1));
+        assertThat(CommandQueues.JOIN_BUDGET).isEqualTo(Duration.ofSeconds(2));
     }
 
     @Test
@@ -251,14 +281,14 @@ class ShutdownTest {
     }
 
     @Test
-    void anInterruptedCallerStopsDrainingAtOnceAndKeepsItsInterruptFlag() {
+    void anInterruptedCallerStopsDrainingAtOnceAndKeepsItsInterruptFlag() throws InterruptedException {
         CommandId id = h.enqueue("lounge", TestSpecs.on());
 
-        Thread.currentThread().interrupt();
-        long millis = elapsedMillis(() -> h.queues.shutdown(Duration.ofSeconds(30)));
+        // The ticker never moves, so a drain that went on to its 30 s deadline would never end.
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ofSeconds(30), ticker, true);
+        run.awaitDone();
 
-        assertThat(Thread.interrupted()).isTrue();
-        assertThat(millis).isLessThan(5000);
+        assertThat(run.interruptFlagKept()).isTrue();
         assertThat(h.outcome(id)).isEqualTo(new Outcome.DroppedStale());
     }
 
@@ -270,12 +300,12 @@ class ShutdownTest {
         h.queues.start();
         assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
 
-        Thread.currentThread().interrupt();
-        long millis = elapsedMillis(() -> h.queues.shutdown(Duration.ofMillis(100)));
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ofMillis(100), ticker, true);
+        run.settle();
+        run.advanceAndExpectRunning(CommandQueues.JOIN_BUDGET.minusNanos(1));
+        run.advanceAndExpectDone(Duration.ofNanos(1));
 
-        assertThat(Thread.interrupted()).isTrue();
-        assertThat(millis).as("the join was not cut short by the interrupt")
-            .isGreaterThanOrEqualTo(CommandQueues.JOIN_BUDGET.toMillis() - 100).isLessThan(5000);
+        assertThat(run.interruptFlagKept()).isTrue();
         assertThat(h.queues.abandonedWorkers()).contains(QueueHarness.room("lounge"));
         assertThat(logs.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
             .startsWith("The worker for hue:rooms/lounge did not stop"));
@@ -287,22 +317,15 @@ class ShutdownTest {
         h.enqueue("lounge", TestSpecs.on());
         h.queues.start();
         assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
-        long[] took = new long[1];
-        boolean[] flagKept = new boolean[1];
-        Thread caller = new Thread(() -> {
-            took[0] = elapsedMillis(() -> h.queues.shutdown(Duration.ZERO));
-            flagKept[0] = Thread.currentThread().isInterrupted();
-        });
-        caller.start();
-        await().atMost(Duration.ofSeconds(20)).until(() -> caller.getState() == Thread.State.TIMED_WAITING);
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ZERO, ticker);
+        run.settle();
 
-        caller.interrupt();
-        caller.join(20_000);
+        run.interrupt();
+        run.advanceAndExpectRunning(Duration.ZERO);
+        run.advanceAndExpectRunning(CommandQueues.JOIN_BUDGET.minusNanos(1));
+        run.advanceAndExpectDone(Duration.ofNanos(1));
 
-        assertThat(caller.isAlive()).isFalse();
-        assertThat(flagKept[0]).isTrue();
-        assertThat(took[0]).as("the join carried on to the end of its budget")
-            .isGreaterThanOrEqualTo(CommandQueues.JOIN_BUDGET.toMillis() - 100);
+        assertThat(run.interruptFlagKept()).isTrue();
         assertThat(h.queues.abandonedWorkers()).contains(QueueHarness.room("lounge"));
     }
 
@@ -318,8 +341,8 @@ class ShutdownTest {
         h.queues.start();
         assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
 
-        long millis = elapsedMillis(() -> h.queues.shutdown(Duration.ofMillis(400)));
-
-        assertThat(millis).isGreaterThanOrEqualTo(400).isLessThan(400 + 600);
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ofMillis(400), ticker);
+        run.advanceAndExpectRunning(Duration.ofMillis(400).minusNanos(1));
+        run.advanceAndExpectDone(Duration.ofNanos(1));
     }
 }

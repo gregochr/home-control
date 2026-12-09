@@ -44,7 +44,7 @@ class AbandonedTest {
     @Test
     void aLateResultAfterAbandonmentChangesNothing() {
         h.behaviour = (command, context) -> {
-            h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().abort();
+            QueueAborts.abort(h, "lounge");
             return new Outcome.Failed(Problems.internal());
         };
         CommandId id = h.enqueue("lounge", TestSpecs.on());

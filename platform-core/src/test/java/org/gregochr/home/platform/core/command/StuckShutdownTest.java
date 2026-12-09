@@ -3,7 +3,6 @@ package org.gregochr.home.platform.core.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -15,10 +14,18 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
+import org.gregochr.home.platform.core.testing.PolledTicker;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 /**
  * Shutdown of queues whose lock is held for ever (a spec's {@code covers} hook, which the planner runs under the
@@ -29,17 +36,44 @@ import org.junit.jupiter.api.Test;
 class StuckShutdownTest {
 
     private static final Duration PATIENCE = Duration.ofSeconds(20);
-    private static final Duration BUDGET = Duration.ofSeconds(10);
 
-    private final QueueHarness h = new QueueHarness("lounge", "kitchen", "hall", "study");
+    private final PolledTicker ticker = new PolledTicker();
+    private final QueueHarness h = new QueueHarness(QueueConfig.DEFAULT, ticker, "lounge", "kitchen", "hall", "study");
+    private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+    private final Logger queueLogger = (Logger) LoggerFactory.getLogger(ResourceQueue.class);
     private final CountDownLatch release = new CountDownLatch(1);
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     private final List<CompletableFuture<CommandId>> stuckEnqueues = new ArrayList<>();
 
+    @BeforeEach
+    void captureLogs() {
+        logs.start();
+        queueLogger.addAppender(logs);
+    }
+
     @AfterEach
     void releaseTheParkedBodies() {
+        ShutdownRun.closeAll();
         release.countDown();
         threads.shutdown();
+        queueLogger.detachAppender(logs);
+        logs.stop();
+    }
+
+    /**
+     * Shuts down with no drain on a ticker the test moves, and shows the abort waits for a stuck lock for exactly
+     * {@link CommandQueues#ABORT_BUDGET}: still waiting 1 ns before it, given up at it.
+     */
+    private void shutDownGivingUpOnTheStuckLocks() throws InterruptedException {
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ZERO, ticker);
+        run.settle();
+        run.advanceAndExpectRunning(CommandQueues.ABORT_BUDGET.minusNanos(1));
+        run.advanceAndExpectDone(Duration.ofNanos(1));
+    }
+
+    private long stuckQueueErrors() {
+        return logs.list.stream().filter(event -> event.getLevel() == Level.ERROR
+            && event.getFormattedMessage().contains("is stuck")).count();
     }
 
     private boolean park(CountDownLatch parked) {
@@ -72,7 +106,7 @@ class StuckShutdownTest {
         CommandId queued = firstOn("lounge");
         holdTheLocks("lounge");
 
-        assertTimeoutPreemptively(BUDGET, () -> h.queues.shutdown(Duration.ZERO));
+        shutDownGivingUpOnTheStuckLocks();
 
         CommandStatus status = h.queues.status(queued).orElseThrow();
         assertThat(status.phase()).isEqualTo(CommandStatus.Phase.FINAL);
@@ -95,7 +129,7 @@ class StuckShutdownTest {
         CommandId queued = firstOn("lounge");
         holdTheLocks("lounge");
 
-        assertTimeoutPreemptively(BUDGET, () -> h.queues.shutdown(Duration.ZERO));
+        shutDownGivingUpOnTheStuckLocks();
         finishBody.countDown();
         release.countDown();
         worker.join(PATIENCE.toMillis());
@@ -109,7 +143,7 @@ class StuckShutdownTest {
     void anEnqueueThatWasPlanningWhenAbortGaveUpIsRefusedAndNeverLeftQueued() throws Exception {
         firstOn("lounge");
         holdTheLocks("lounge");
-        h.queues.shutdown(Duration.ZERO);
+        shutDownGivingUpOnTheStuckLocks();
 
         release.countDown();
 
@@ -127,13 +161,10 @@ class StuckShutdownTest {
         }
         holdTheLocks("lounge", "kitchen", "hall", "study");
 
-        long started = System.nanoTime();
-        assertTimeoutPreemptively(BUDGET, () -> h.queues.shutdown(Duration.ZERO));
-        Duration took = Duration.ofNanos(System.nanoTime() - started);
+        // One shared budget: had each queue its own, the second would still be waiting after the first gave up.
+        shutDownGivingUpOnTheStuckLocks();
 
-        assertThat(took).as("four stuck queues cost the one shared budget, not one each")
-            .isLessThan(Duration.ofMillis(2500));
-        assertThat(took).isGreaterThanOrEqualTo(CommandQueues.ABORT_BUDGET.minusMillis(100));
+        assertThat(stuckQueueErrors()).isEqualTo(4);
         for (String room : List.of("lounge", "kitchen", "hall", "study")) {
             assertThat(h.queues.queueFor(QueueHarness.room(room)).orElseThrow().isClosed()).isTrue();
         }
@@ -143,23 +174,56 @@ class StuckShutdownTest {
     void anInterruptedShutdownWaitsOutABrieflyBusyLockInsteadOfCallingTheQueueStuck() throws Exception {
         CommandId queued = firstOn("lounge");
         holdTheLocks("lounge");
-        AtomicBoolean flagKept = new AtomicBoolean();
-        Thread caller = new Thread(() -> {
-            Thread.currentThread().interrupt();
-            h.queues.shutdown(Duration.ZERO);
-            flagKept.set(Thread.currentThread().isInterrupted());
-        });
-        caller.start();
-        await().atMost(PATIENCE).until(() -> caller.getState() == Thread.State.TIMED_WAITING);
 
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ZERO, ticker, true);
+        run.settle();
+        run.advanceAndExpectRunning(CommandQueues.ABORT_BUDGET.minusNanos(1));
         release.countDown();
-        caller.join(PATIENCE.toMillis());
+        run.awaitDone();
 
-        assertThat(caller.isAlive()).isFalse();
-        assertThat(flagKept).as("the interrupt is put back").isTrue();
+        assertThat(run.interruptFlagKept()).as("the interrupt is put back").isTrue();
+        assertThat(stuckQueueErrors()).as("the lock was had within the budget, so the queue was not given up").isZero();
         assertThat(h.queues.abandonedWorkers()).isEmpty();
-        assertThat(h.state("lounge").pendingCommandId()).as("the queue was aborted under its lock, not given up")
-            .isNull();
+        assertThat(h.state("lounge").pendingCommandId()).isNull();
+        assertThat(h.queues.status(queued).orElseThrow().outcome()).isInstanceOf(Outcome.DroppedStale.class);
+    }
+
+    @Test
+    void anAbortOfABusyQueueKeepsWaitingForItsLockUntilItsDeadlineAndDoesNotGiveUpAtOnce() throws Exception {
+        CommandId queued = firstOn("lounge");
+        holdTheLocks("lounge");
+        ResourceQueue queue = h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow();
+        PolledTicker frozen = new PolledTicker();
+
+        // The ticker is frozen, so the deadline can never be reached: the abort ends only when the lock is let go.
+        // It is released only once the abort thread has read the ticker several times, that is, is really waiting;
+        // a zero budget would have ended it (as stuck) before then.
+        AtomicBoolean ended = new AtomicBoolean();
+        CompletableFuture<Void> aborting = CompletableFuture.runAsync(() -> {
+            queue.abort(Deadline.after(frozen, CommandQueues.ABORT_BUDGET));
+            ended.set(true);
+        }, threads);
+        frozen.awaitReads(6, ended::get);
+        assertThat(ended).as("still waiting for the lock after several reads").isFalse();
+        release.countDown();
+        aborting.get(PATIENCE.toSeconds(), TimeUnit.SECONDS);
+
+        assertThat(stuckQueueErrors()).isZero();
+        assertThat(h.queues.status(queued).orElseThrow().outcome()).isInstanceOf(Outcome.DroppedStale.class);
+    }
+
+    @Test
+    void aLockStillBusyWhenTheBudgetIsReachedMakesAnInterruptedShutdownGiveTheQueueUp() throws Exception {
+        CommandId queued = firstOn("lounge");
+        holdTheLocks("lounge");
+
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ZERO, ticker, true);
+        run.settle();
+        run.advanceAndExpectRunning(CommandQueues.ABORT_BUDGET.minusNanos(1));
+        run.advanceAndExpectDone(Duration.ofNanos(1));
+
+        assertThat(run.interruptFlagKept()).isTrue();
+        assertThat(stuckQueueErrors()).isEqualTo(1);
         assertThat(h.queues.status(queued).orElseThrow().outcome()).isInstanceOf(Outcome.DroppedStale.class);
     }
 
@@ -191,7 +255,7 @@ class StuckShutdownTest {
             .desired(before -> "grouped").build());
         h.runNext("lounge");
         assertThat(h.desired("lounge", TestSpecs.GROUPING)).isEqualTo("grouped");
-        h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().abort();
+        QueueAborts.abort(h, "lounge");
 
         h.scheduler.advance(QueueConfig.DEFAULT.settleTimeout());
 

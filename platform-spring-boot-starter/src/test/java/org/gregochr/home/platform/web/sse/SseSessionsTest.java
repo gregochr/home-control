@@ -2,12 +2,15 @@ package org.gregochr.home.platform.web.sse;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.codec.EventCodec;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
@@ -84,6 +87,66 @@ class SseSessionsTest {
         sessions.closeAll(Duration.ofMillis(20));
         verify(subscriber).close();
         assertThat(sessions.count()).isEqualTo(1);
+    }
+
+    /** A time source a test moves, which counts how often the code under test has read it. */
+    private static final class CountedTicker implements LongSupplier {
+        private final AtomicLong now = new AtomicLong();
+        private final AtomicLong reads = new AtomicLong();
+
+        @Override
+        public long getAsLong() {
+            long sampled = now.get();
+            reads.incrementAndGet();
+            return sampled;
+        }
+
+        void awaitFurtherReads(long more, Thread watched) {
+            long target = reads.get() + more;
+            await().atMost(Duration.ofSeconds(2)).until(() -> reads.get() >= target || !watched.isAlive());
+        }
+    }
+
+    @Test
+    void theShutdownBudgetEndsExactlyWhenTheTickerReachesItAndNotOneNanosecondBefore() throws Exception {
+        CountedTicker ticker = new CountedTicker();
+        SseSessions timed = new SseSessions(ticker);
+        Subscriber subscriber = mock(Subscriber.class);
+        timed.open(codec, () -> { }).bind(subscriber);
+        Duration budget = Duration.ofMillis(50);
+        Thread closing = Thread.ofVirtual().start(() -> timed.closeAll(budget));
+        ticker.awaitFurtherReads(6, closing);
+
+        ticker.now.set(budget.toNanos() - 1);
+        ticker.awaitFurtherReads(6, closing);
+        assertThat(closing.isAlive()).as("1 ns before the budget it is still waiting").isTrue();
+
+        ticker.now.set(budget.toNanos());
+        closing.join(Duration.ofSeconds(20));
+
+        assertThat(closing.isAlive()).as("at the budget it gives up").isFalse();
+        verify(subscriber).close();
+        assertThat(timed.count()).isEqualTo(1);
+    }
+
+    @Test
+    void oneBudgetIsSharedAcrossStreamsSoASecondStuckStreamGetsWhatTheFirstLeftOver() throws Exception {
+        CountedTicker ticker = new CountedTicker();
+        SseSessions timed = new SseSessions(ticker);
+        Subscriber first = mock(Subscriber.class);
+        Subscriber second = mock(Subscriber.class);
+        timed.open(codec, () -> { }).bind(first);
+        timed.open(codec, () -> { }).bind(second);
+        Duration budget = Duration.ofMillis(50);
+        Thread closing = Thread.ofVirtual().start(() -> timed.closeAll(budget));
+        ticker.awaitFurtherReads(6, closing);
+
+        ticker.now.set(budget.toNanos());
+        closing.join(Duration.ofSeconds(20));
+
+        assertThat(closing.isAlive()).isFalse();
+        verify(first).close();
+        verify(second).close();
     }
 
     @Test
