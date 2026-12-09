@@ -96,8 +96,9 @@ class SseSessionsTest {
 
         @Override
         public long getAsLong() {
+            long sampled = now.get();
             reads.incrementAndGet();
-            return now.get();
+            return sampled;
         }
 
         void awaitFurtherReads(long more, Thread watched) {

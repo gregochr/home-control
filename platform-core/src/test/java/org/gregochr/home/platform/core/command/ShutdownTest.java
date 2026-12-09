@@ -7,6 +7,7 @@ import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -212,6 +213,34 @@ class ShutdownTest {
         assertThat(logs.list).noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.WARN));
         assertThat(h.queues.abandonedWorkers()).isEmpty();
         assertThat(h.outcome(queued)).isEqualTo(new Outcome.DroppedStale());
+    }
+
+    /**
+     * The run's constructor must not return while the shutdown thread has taken no deadline from the ticker yet: a
+     * move made then would become the deadline's start, not elapsed time. The first read is parked after it is
+     * sampled and before it is counted; the constructor must still be waiting.
+     */
+    @Test
+    void aShutdownRunIsNotHandedBackBeforeTheShutdownHasSampledItsFirstDeadline() throws Exception {
+        CountDownLatch parked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ticker.beforeCounted(() -> {
+            parked.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        CompletableFuture<ShutdownRun> constructing = CompletableFuture
+            .supplyAsync(() -> new ShutdownRun(h.queues, Duration.ofMillis(200), ticker));
+        assertThat(parked.await(20, TimeUnit.SECONDS)).isTrue();
+
+        await().during(Duration.ofMillis(300)).atMost(PATIENCE).until(() -> !constructing.isDone());
+        ticker.beforeCounted(() -> { });
+        release.countDown();
+
+        assertThat(constructing.get(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isNotNull();
     }
 
     /** The public constructor wires the real clock: a stuck worker is given up on in real time. */

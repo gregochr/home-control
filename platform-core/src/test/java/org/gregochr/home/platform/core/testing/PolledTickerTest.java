@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.Test;
 
@@ -55,6 +58,42 @@ class PolledTickerTest {
         assertThat(ticker.reads()).isGreaterThanOrEqualTo(before + 10);
         stop.set(true);
         reader.interrupt();
+    }
+
+    @Test
+    void aReadIsNotCountedUntilItsValueHasBeenSampled() {
+        PolledTicker ticker = new PolledTicker();
+        AtomicLong countSeenWhileParked = new AtomicLong(-1);
+        ticker.beforeCounted(() -> countSeenWhileParked.set(ticker.reads()));
+
+        ticker.getAsLong();
+
+        assertThat(countSeenWhileParked).as("the count when the sample was taken but the read not yet counted")
+            .hasValue(0);
+        assertThat(ticker.reads()).isEqualTo(1);
+    }
+
+    @Test
+    void aReadParkedBetweenSamplingAndCountingDoesNotLetAWaiterThinkItWasSeen() throws Exception {
+        PolledTicker ticker = new PolledTicker();
+        CountDownLatch parked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ticker.beforeCounted(() -> {
+            parked.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        Thread reader = Thread.ofVirtual().start(ticker::getAsLong);
+        assertThat(parked.await(20, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(ticker.reads()).as("the parked read is not counted").isZero();
+        release.countDown();
+        reader.join();
+
+        assertThat(ticker.reads()).isEqualTo(1);
     }
 
     @Test

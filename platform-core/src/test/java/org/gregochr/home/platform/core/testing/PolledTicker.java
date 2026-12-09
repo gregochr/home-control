@@ -13,6 +13,9 @@ import java.util.function.LongSupplier;
  * when the test says so ({@link #advance}) or, if built with a step, by that step on every read, so a wait that
  * nothing will end ends after a fixed number of reads however long the machine takes over them.
  *
+ * <p>A read is counted only once its value has been taken, so a test that sees the count rise knows that the
+ * reader has sampled the time it will act on, and that moving the ticker now is moving it after that sample.
+ *
  * <p>A test that moves it by an exact amount, and then checks that the waiting thread has read it again without
  * giving up ({@link #awaitReads}), proves the budget to the nanosecond without a single real-time assertion.
  */
@@ -27,6 +30,7 @@ public final class PolledTicker implements LongSupplier {
     private final AtomicLong nanos = new AtomicLong(7_000_000_000L);
     private final AtomicLong reads = new AtomicLong();
     private final long stepNanos;
+    private volatile Runnable beforeCounted = () -> { };
 
     /** Creates a ticker that moves only when the test advances it. */
     public PolledTicker() {
@@ -79,7 +83,19 @@ public final class PolledTicker implements LongSupplier {
 
     @Override
     public long getAsLong() {
+        long sampled = stepNanos == 0 ? nanos.get() : nanos.addAndGet(stepNanos);
+        beforeCounted.run();
         reads.incrementAndGet();
-        return stepNanos == 0 ? nanos.get() : nanos.addAndGet(stepNanos);
+        return sampled;
+    }
+
+    /**
+     * Sets something to run on the reading thread after the reading is taken and before it is counted, which is the
+     * moment a test can park a reader to show that a read is only counted once its value has been sampled.
+     *
+     * @param hook what to run
+     */
+    public void beforeCounted(Runnable hook) {
+        beforeCounted = hook;
     }
 }
