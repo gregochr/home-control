@@ -6,7 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.Map;
 
-import org.gregochr.home.platform.web.DeviceStatusProvider;
+import org.gregochr.home.platform.web.spi.DeviceStatusProvider;
 import org.gregochr.home.platform.web.fixture.LampTestApplication;
 import org.gregochr.home.platform.web.fixture.ManualTime;
 import org.junit.jupiter.api.Tag;

@@ -84,6 +84,7 @@ RINCON, household or bridge ids, serials, tokens or real names).
 | [0023](0023-release-as-one-unit.md) | A release is one unit, deployed by script and rolled back whole | Accepted | 2026-12-05 |
 | [0024](0024-old-libraries-unchanged.md) | The old client libraries stay unchanged | Accepted | 2026-12-05 |
 | [0025](0025-sonos-lease-counts-on-both-clocks.md) | A Sonos subscription lease has ended when either clock says so | Accepted | 2026-12-09 |
+| [0026](0026-architecture-checks-fail-the-build.md) | Layering, cycles, the client rule and dependency analysis fail the build | Accepted | 2026-12-09 |
 
 ## Adding an ADR
 

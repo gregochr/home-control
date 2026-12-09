@@ -11,7 +11,7 @@ import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.Paths;
 import io.swagger.v3.oas.models.responses.ApiResponses;
 import org.gregochr.home.platform.core.ResourceKey;
-import org.gregochr.home.platform.web.ServiceDescriptor;
+import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.junit.jupiter.api.Test;
 
 /** What the platform adds to every service's OpenAPI document. */

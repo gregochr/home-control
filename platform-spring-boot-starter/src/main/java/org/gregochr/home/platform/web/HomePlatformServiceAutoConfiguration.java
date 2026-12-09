@@ -23,6 +23,7 @@ import org.gregochr.home.platform.web.lifecycle.ServiceLifecycle;
 import org.gregochr.home.platform.web.lifecycle.WatchdogLifecycle;
 import org.gregochr.home.platform.web.openapi.ApiSummaries;
 import org.gregochr.home.platform.web.openapi.PlatformOpenApi;
+import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.gregochr.home.platform.web.sse.SseSessions;
 import org.gregochr.home.platform.web.sse.SubscriberSlots;
 import org.springdoc.core.customizers.OpenApiCustomizer;

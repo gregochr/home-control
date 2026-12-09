@@ -6,6 +6,9 @@ package org.gregochr.home.platform.web.problem;
  */
 public class BodyLimitExceededException extends RuntimeException {
 
+    /** The largest request body accepted, in bytes: 16 KB. */
+    public static final long LIMIT_BYTES = 16L * 1024;
+
     private static final long serialVersionUID = 1L;
 
     /**

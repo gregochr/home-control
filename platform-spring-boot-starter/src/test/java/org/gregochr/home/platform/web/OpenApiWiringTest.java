@@ -10,6 +10,7 @@ import org.gregochr.home.platform.web.fixture.FakeLampExecutor;
 import org.gregochr.home.platform.web.fixture.LampSpecs;
 import org.gregochr.home.platform.web.openapi.ApiSummaries;
 import org.gregochr.home.platform.web.openapi.PlatformOpenApi;
+import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;

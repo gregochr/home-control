@@ -4,7 +4,6 @@ import java.util.Map;
 
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
-import org.gregochr.home.platform.web.filter.BodyLimitFilter;
 
 /**
  * Recognises a request body that grew past the limit, however it surfaced: our own counting stream, or the
@@ -41,6 +40,6 @@ final class BodyOverflow {
      */
     static Problem problem() {
         return new Problem(ProblemType.PAYLOAD_TOO_LARGE, "Payload too large",
-            "The request body is over " + BodyLimitFilter.LIMIT_BYTES + " bytes", Map.of());
+            "The request body is over " + BodyLimitExceededException.LIMIT_BYTES + " bytes", Map.of());
     }
 }

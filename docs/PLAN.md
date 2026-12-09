@@ -1059,6 +1059,12 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   variable value; a stalling fake (a body that trickles) fails the call at its overall deadline, for a device call
   and for a Companion push.
 - **Real devices:** `@Tag("real-device")` smoke tests, run by hand on `dockermacmini`, never in CI.
+- **Architecture (H4, ADR-0026):** every module has an explicit `layeredArchitecture()`, a rule that every class sits
+  in a listed package, and `beFreeOfCycles` over one slice per package (`PackageSlices` in platform-core's test
+  fixtures, so the root package and nested packages count). A client may use only platform-core and the starter's
+  public wiring (root and `spi`): an ArchUnit rule in deck-adapter, and an enforcer `bannedDependencies` rule in its
+  pom against `hue-service` and `sonos-service`. `maven-dependency-plugin:analyze-only` with `failOnWarning` runs at
+  `verify`; its ignore lists name exact artifacts, each with a reason beside it.
 - **Coverage:** every class 95% lines and 90% branches. Only `*Application` classes are excluded, with the reason in
   the pom. Prefer sealed types and exhaustive switches to unreachable `default` branches.
 - **Mutation testing:** PIT targets `core`, `upnp`, `client`, `events`, `companion`, `platform-core` and the

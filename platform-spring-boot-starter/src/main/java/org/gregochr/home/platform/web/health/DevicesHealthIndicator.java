@@ -2,7 +2,7 @@ package org.gregochr.home.platform.web.health;
 
 import java.util.function.Supplier;
 
-import org.gregochr.home.platform.web.DeviceStatusProvider;
+import org.gregochr.home.platform.web.spi.DeviceStatusProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.health.contributor.Health;

@@ -4,7 +4,6 @@ import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS;
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
@@ -111,11 +110,6 @@ class DeckArchitectureTest {
             "org.slf4j..", "org.gregochr.home.platform.core.text..", "org.gregochr.home.platform.core.time..")
             .or(READ_ONLY_PARTS_OF_EVENTS).or(equivalentTo(ResourceKey.class)))
         .because("the projection is pure Java over the mirror's read-only views; the module table lists these")
-        .allowEmptyShould(true);
-
-    @ArchTest
-    static final ArchRule THE_PACKAGES_HAVE_NO_CYCLES = slices().matching("org.gregochr.home.deck.(*)..")
-        .should().beFreeOfCycles()
         .allowEmptyShould(true);
 
     @ArchTest
