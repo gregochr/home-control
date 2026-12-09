@@ -48,6 +48,7 @@ jobs:
           bash scripts/ci-docs-only.sh "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
   # The same shared Maven cache as ci.yml's `deps` job (same key): one download from Central for every build below.
+  # Fail open like ci.yml's: the jobs below run even if it failed (`!cancelled()`) and then download for themselves.
   deps:
     needs: changes
     name: Maven dependencies (warm cache)
@@ -55,9 +56,16 @@ jobs:
     timeout-minutes: 20
     env:
       DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+    outputs:
+      key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@v4
         if: env.DOCS_ONLY != 'true'
+
+      - id: key
+        name: Work out the cache key
+        if: env.DOCS_ONLY != 'true'
+        uses: ./.github/actions/maven-cache-key
 
       - name: Set up JDK 25
         if: env.DOCS_ONLY != 'true'
@@ -69,10 +77,12 @@ jobs:
       - name: Warm the Maven cache
         if: env.DOCS_ONLY != 'true'
         uses: ./.github/actions/maven-deps
+        with:
+          key: ${{ steps.key.outputs.key }}
 
   build:
     needs: [changes, deps]
-    if: github.event_name != 'push'
+    if: ${{ !cancelled() && github.event_name != 'push' }}
     name: Image — ${{ matrix.module }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -86,16 +96,22 @@ jobs:
             port: "8781"
           - module: hue-service
             port: "8782"
+          # No `m2` build context for this one, deliberately: it proves on every PR that the Dockerfile still builds
+          # with a plain `docker build` (the local path docs/DEVELOPMENT.md promises, empty `m2` stage, Maven
+          # downloading inside the build with the retries in .mvn/maven.config).
           - module: deck-adapter
             port: "8783"
+            plain: true
     steps:
       - uses: actions/checkout@v4
         if: env.DOCS_ONLY != 'true'
 
       - id: m2
         name: Maven cache as a build context
-        if: env.DOCS_ONLY != 'true'
+        if: env.DOCS_ONLY != 'true' && !matrix.plain
         uses: ./.github/actions/maven-m2-context
+        with:
+          key: ${{ needs.deps.outputs.key }}
 
       # Plain `docker build`, so there is no third-party action to pin. Nothing is tagged or pushed. The `m2` build
       # context holds only the cached repository and wrapper distribution; the image's final stage never has them.
@@ -105,8 +121,13 @@ jobs:
           MODULE: ${{ matrix.module }}
           PORT: ${{ matrix.port }}
           M2_CONTEXT: ${{ steps.m2.outputs.path }}
-        run: >-
-          docker build --build-context "m2=$M2_CONTEXT" --build-arg "MODULE=$MODULE" --build-arg "PORT=$PORT" .
+        run: |
+          set -euo pipefail
+          context_args=()
+          if [ -n "$M2_CONTEXT" ]; then
+            context_args=(--build-context "m2=$M2_CONTEXT")
+          fi
+          docker build ${context_args[@]+"${context_args[@]}"} --build-arg "MODULE=$MODULE" --build-arg "PORT=$PORT" .
 
       - name: Documentation-only change — build skipped
         if: env.DOCS_ONLY == 'true'
@@ -117,7 +138,7 @@ jobs:
   # (docs/SETUP.md). A later service joins by adding a matrix entry.
   publish:
     needs: deps
-    if: github.event_name == 'push'
+    if: ${{ !cancelled() && github.event_name == 'push' }}
     name: Publish — ${{ matrix.module }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -138,6 +159,8 @@ jobs:
       - id: m2
         name: Maven cache as a build context
         uses: ./.github/actions/maven-m2-context
+        with:
+          key: ${{ needs.deps.outputs.key }}
 
       - id: meta
         name: Work out the image tags

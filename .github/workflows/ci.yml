@@ -55,8 +55,10 @@ jobs:
   # Fetches every Maven dependency and plugin from Central once, into one cache, so the build and the PIT shards
   # never hit Central in a burst (it answered HTTP 429 to a dozen cold jobs on 2026-12-09). It is the only job that
   # saves the caches (./.github/actions/maven-deps); every other job restores them read-only (actions/cache/restore)
-  # and `needs:` this one. image.yml has its own copy of this job with the same key. The key hashes every pom and the
-  # wrapper properties, so a pom change refreshes it and a warm key is a no-op.
+  # and `needs:` this one, but fail open (`!cancelled()`): the cache is an optimisation, so a failed deps job must not
+  # skip the build (a skipped job reads as success to branch protection) - those jobs just download, with retries.
+  # An empty `key` output means deps failed before computing it, and the restores are skipped. image.yml has its own
+  # copy of this job with the same key. A warm key is a no-op.
   deps:
     needs: changes
     name: Maven dependencies (warm cache)
@@ -64,9 +66,16 @@ jobs:
     timeout-minutes: 20
     env:
       DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+    outputs:
+      key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@v4
         if: env.DOCS_ONLY != 'true'
+
+      - id: key
+        name: Work out the cache key
+        if: env.DOCS_ONLY != 'true'
+        uses: ./.github/actions/maven-cache-key
 
       # No `cache: maven` here: that would save a second, differently keyed copy of ~/.m2/repository.
       - name: Set up JDK 25
@@ -79,10 +88,13 @@ jobs:
       - name: Warm the Maven cache
         if: env.DOCS_ONLY != 'true'
         uses: ./.github/actions/maven-deps
+        with:
+          key: ${{ steps.key.outputs.key }}
 
   # Required job name: a stable string, read by branch protection and dependabot-auto-merge.yml.
   build:
     needs: [changes, deps]
+    if: ${{ !cancelled() }}
     name: Build — verify, coverage & Sonar
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -108,15 +120,15 @@ jobs:
         with:
           save: 'false'
 
-      # Read-only: the deps job saved it. Same key, so a miss here means the cache was evicted, and Maven downloads.
+      # Read-only: the deps job saved it. A miss, or an empty key because deps failed, means Maven downloads.
       - name: Restore Maven repository
-        if: env.DOCS_ONLY != 'true'
+        if: env.DOCS_ONLY != 'true' && needs.deps.outputs.key != ''
         uses: actions/cache/restore@v4
         with:
           path: |
             ~/.m2/repository
             !~/.m2/repository/org/gregochr
-          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          key: ${{ needs.deps.outputs.key }}
 
       - name: Verify (Checkstyle, tests, ArchUnit, JaCoCo, SpotBugs)
         if: env.DOCS_ONLY != 'true'
@@ -195,6 +207,7 @@ jobs:
   # (docs/DEVELOPMENT.md, "PIT shards"). A docs-only change skips the work, like the build job.
   mutation-shard:
     needs: [changes, deps]
+    if: ${{ !cancelled() }}
     name: PIT — ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -248,15 +261,15 @@ jobs:
         with:
           save: 'false'
 
-      # Read-only: the deps job saved it. Same key, so a miss here means the cache was evicted, and Maven downloads.
+      # Read-only: the deps job saved it. A miss, or an empty key because deps failed, means Maven downloads.
       - name: Restore Maven repository
-        if: env.DOCS_ONLY != 'true'
+        if: env.DOCS_ONLY != 'true' && needs.deps.outputs.key != ''
         uses: actions/cache/restore@v4
         with:
           path: |
             ~/.m2/repository
             !~/.m2/repository/org/gregochr
-          key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          key: ${{ needs.deps.outputs.key }}
 
       # The module and the modules it depends on, built and installed without tests and without PIT.
       - name: Build upstream modules

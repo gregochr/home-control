@@ -5,6 +5,14 @@ description: >-
   `docker build --build-context m2=<dir>`. The Dockerfile's `m2` stage is empty without it, so a cache miss only
   means Maven downloads inside the build, with the retries in .mvn/maven.config. The directory never reaches an image.
 
+inputs:
+  key:
+    description: >-
+      Cache key from the `deps` job output. Empty means that job failed early: nothing is restored and the build
+      context is empty, so Maven downloads inside the build.
+    required: false
+    default: ''
+
 outputs:
   path:
     description: Directory to pass as `--build-context m2=<path>`.
@@ -14,12 +22,13 @@ runs:
   using: composite
   steps:
     - name: Restore Maven repository
+      if: inputs.key != ''
       uses: actions/cache/restore@v4
       with:
         path: |
           ~/.m2/repository
           !~/.m2/repository/org/gregochr
-        key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+        key: ${{ inputs.key }}
 
     - name: Restore Maven wrapper distribution
       uses: actions/cache/restore@v4

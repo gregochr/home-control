@@ -54,9 +54,12 @@ cache)`, in `ci.yml` and in `image.yml`; `.github/actions/maven-deps`) is the on
 pom plus `.mvn/wrapper/maven-wrapper.properties`; a cache hit makes it a no-op. The build, the PIT shards and the image
 builds `needs:` it and only restore (`actions/cache/restore`), so they never race to save. The image builds receive it as
 `--build-context m2=<dir>` (`.github/actions/maven-m2-context`; the Dockerfile's `m2` stage is empty without the flag, so
-a plain local `docker build` still works). `.mvn/maven.config` adds Maven's own HTTP retry settings (also for 429 and
-503). A pom change refreshes the cache on its first run. If a job still has to download something the deps job did not
-resolve, extend the warm-up commands in `.github/actions/maven-deps/action.yml`.
+a plain local `docker build` still works). `.mvn/maven.config` adds Maven's own HTTP retry settings (`aether.transport.http.retryHandler.*`, which also retry a
+429). The cache key (`.github/actions/maven-cache-key`) hashes the poms, `.mvn/` and the warm-up recipe, so changing
+any of them refreshes it on its first run. `deps` fails open: if it fails, the jobs that need it still run and just
+download. If a job still downloads something the deps job did not resolve, extend the warm-up commands in
+`.github/actions/maven-deps/action.yml`. One image build (`deck-adapter`) deliberately gets no `m2` context, so every
+PR proves that a plain `docker build` works.
 
 `pit.targetClasses` and `pit.excludedClasses.extra` (comma-separated globs) are root-pom properties; their defaults
 mutate everything and exclude nothing extra, so a plain `./mvnw -Ppit ...` is unchanged. A new module needs a new

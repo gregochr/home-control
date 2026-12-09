@@ -12,10 +12,10 @@ inputs:
     default: '3'
   save:
     description: >-
-      'true' restores and saves the wrapper cache (the deps job). 'false' only restores it, so the many
-      parallel jobs never race to save it.
+      'true' restores and saves the wrapper cache (the deps jobs, security-scan). 'false' (the default) only restores
+      it, so the many parallel jobs never race to save it.
     required: false
-    default: 'true'
+    default: 'false'
 
 runs:
   using: composite
