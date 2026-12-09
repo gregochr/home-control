@@ -24,6 +24,7 @@ import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.state.EventType;
 import org.gregochr.home.platform.core.state.SubscriberSink;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
+import org.gregochr.home.platform.core.testing.PolledTicker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -38,7 +39,9 @@ class AbandonedHolderTest {
     private static final Duration BUDGET = Duration.ofSeconds(10);
     private static final int FLUSH_EVERY = 50;
 
-    private final QueueHarness h = new QueueHarness("lounge", "kitchen");
+    /** Shutdown reads this ticker, which moves 100 ms on every read, so giving up on a stuck lock takes ten reads. */
+    private final QueueHarness h = new QueueHarness(QueueConfig.DEFAULT, new PolledTicker(Duration.ofMillis(100)),
+        "lounge", "kitchen");
     private final AtomicBoolean armed = new AtomicBoolean();
     private final CountDownLatch parked = new CountDownLatch(1);
     private final CountDownLatch release = new CountDownLatch(1);

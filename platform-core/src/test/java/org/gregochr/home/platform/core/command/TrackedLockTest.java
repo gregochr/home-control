@@ -14,6 +14,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
 
 import org.gregochr.home.platform.core.testing.ManualTicker;
+import org.gregochr.home.platform.core.testing.PolledTicker;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -135,57 +137,8 @@ class TrackedLockTest {
         assertThat(lock.heldSince()).isEmpty();
     }
 
-    @Test
-    void aFreeLockIsTakenAtOnceByAnInterruptedThreadAndItsFlagIsKept() throws Exception {
-        boolean[] result = new boolean[2];
-        Thread caller = new Thread(() -> {
-            Thread.currentThread().interrupt();
-            result[0] = lock.tryLockThroughInterrupts(TimeUnit.SECONDS.toNanos(5));
-            result[1] = Thread.currentThread().isInterrupted();
-            lock.unlock();
-        });
-        caller.start();
-        caller.join(PATIENCE.toMillis());
-
-        assertThat(result).containsExactly(true, true);
-    }
-
-    @Test
-    void aBusyLockIsWaitedForThroughAnInterruptAndTheFlagIsPutBack() throws Exception {
-        CountDownLatch holding = new CountDownLatch(1);
-        CountDownLatch letGo = new CountDownLatch(1);
-        CompletableFuture<Void> holder = CompletableFuture.runAsync(() -> {
-            lock.lock();
-            try {
-                holding.countDown();
-                awaitQuietly(letGo);
-            } finally {
-                lock.unlock();
-            }
-        }, threads);
-        assertThat(holding.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
-        boolean[] result = new boolean[2];
-        Thread caller = new Thread(() -> {
-            Thread.currentThread().interrupt();
-            result[0] = lock.tryLockThroughInterrupts(TimeUnit.SECONDS.toNanos(10));
-            result[1] = Thread.currentThread().isInterrupted();
-            if (result[0]) {
-                lock.unlock();
-            }
-        });
-        caller.start();
-        await().atMost(PATIENCE).until(() -> caller.getState() == Thread.State.TIMED_WAITING);
-
-        letGo.countDown();
-        caller.join(PATIENCE.toMillis());
-        holder.get(PATIENCE.toSeconds(), TimeUnit.SECONDS);
-
-        assertThat(result).as("taken once the holder let go, and the interrupt was put back")
-            .containsExactly(true, true);
-    }
-
-    @Test
-    void aLockThatStaysBusyIsGivenUpAfterTheTimeAllowedAndTheFlagIsKept() throws Exception {
+    /** A thread that takes the lock and holds it until the test lets go. */
+    private CountDownLatch holdTheLock() throws InterruptedException {
         CountDownLatch holding = new CountDownLatch(1);
         CountDownLatch letGo = new CountDownLatch(1);
         threads.submit(() -> {
@@ -198,18 +151,156 @@ class TrackedLockTest {
             }
         });
         assertThat(holding.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
-        boolean[] result = new boolean[2];
-        Thread caller = new Thread(() -> {
-            Thread.currentThread().interrupt();
-            result[0] = lock.tryLockThroughInterrupts(TimeUnit.MILLISECONDS.toNanos(50));
-            result[1] = Thread.currentThread().isInterrupted();
-        });
+        return letGo;
+    }
 
+    /** What a caller of {@code tryLockThroughInterrupts} on its own thread, with the interrupt flag set, saw. */
+    private static final class Attempt {
+        private final Thread thread;
+        private volatile boolean taken;
+        private volatile boolean flagKept;
+
+        Attempt(TrackedLock lock, Deadline deadline) {
+            thread = new Thread(() -> {
+                Thread.currentThread().interrupt();
+                taken = lock.tryLockThroughInterrupts(deadline);
+                flagKept = Thread.currentThread().isInterrupted();
+                if (taken) {
+                    lock.unlock();
+                }
+            }, "test-try-lock");
+            thread.setDaemon(true);
+            thread.start();
+        }
+
+        boolean running() {
+            return thread.isAlive();
+        }
+
+        void awaitEnd() throws InterruptedException {
+            thread.join(PATIENCE.toMillis());
+            assertThat(thread.isAlive()).as("the attempt ended").isFalse();
+        }
+    }
+
+    @Test
+    void aFreeLockIsTakenAtOnceByAnInterruptedThreadAndItsFlagIsKept() throws Exception {
+        // The ticker never moves: a free lock must not need the deadline at all.
+        PolledTicker clock = new PolledTicker();
+        Attempt attempt = new Attempt(lock, Deadline.after(clock, Duration.ofSeconds(5)));
+
+        attempt.awaitEnd();
+
+        assertThat(attempt.taken).isTrue();
+        assertThat(attempt.flagKept).isTrue();
+    }
+
+    @Test
+    void aFreeLockIsTakenEvenWhenTheDeadlineHasAlreadyPassed() throws Exception {
+        PolledTicker clock = new PolledTicker();
+        Deadline passed = Deadline.after(clock, Duration.ZERO);
+
+        Attempt attempt = new Attempt(lock, passed);
+        attempt.awaitEnd();
+
+        assertThat(attempt.taken).isTrue();
+    }
+
+    @Test
+    void aBusyLockIsGivenUpAtOnceWhenTheDeadlineHasAlreadyPassed() throws Exception {
+        CountDownLatch letGo = holdTheLock();
+        PolledTicker clock = new PolledTicker();
+
+        Attempt attempt = new Attempt(lock, Deadline.after(clock, Duration.ZERO));
+        attempt.awaitEnd();
+        letGo.countDown();
+
+        assertThat(attempt.taken).isFalse();
+        assertThat(attempt.flagKept).isTrue();
+    }
+
+    @Test
+    void aBusyLockIsWaitedForThroughAnInterruptAndTheFlagIsPutBack() throws Exception {
+        CountDownLatch letGo = holdTheLock();
+        PolledTicker clock = new PolledTicker();
+        Attempt attempt = new Attempt(lock, Deadline.after(clock, Duration.ofSeconds(10)));
+        clock.awaitReads(6, () -> !attempt.running());
+
+        letGo.countDown();
+        attempt.awaitEnd();
+
+        assertThat(attempt.taken).as("taken once the holder let go").isTrue();
+        assertThat(attempt.flagKept).as("and the interrupt was put back").isTrue();
+    }
+
+    @Test
+    void aBusyLockIsWaitedForUntilTheTickerReachesTheDeadlineAndNotOneNanosecondLonger() throws Exception {
+        CountDownLatch letGo = holdTheLock();
+        PolledTicker clock = new PolledTicker();
+        Duration budget = Duration.ofMillis(50);
+        Attempt attempt = new Attempt(lock, Deadline.after(clock, budget));
+        clock.awaitReads(6, () -> !attempt.running());
+
+        clock.advance(budget.minusNanos(1));
+        clock.awaitReads(6, () -> !attempt.running());
+        assertThat(attempt.running()).as("1 ns before the deadline it is still waiting").isTrue();
+
+        clock.advance(Duration.ofNanos(1));
+        attempt.awaitEnd();
+        letGo.countDown();
+
+        assertThat(attempt.taken).as("at the deadline it gives up").isFalse();
+        assertThat(attempt.flagKept).isTrue();
+    }
+
+    @Test
+    void aCallerThatWasNotInterruptedIsNotLeftInterruptedWhetherItTakesTheLockOrGivesUp() throws Exception {
+        CountDownLatch letGo = holdTheLock();
+        PolledTicker clock = new PolledTicker();
+        Deadline budget = Deadline.after(clock, Duration.ofMillis(5));
+        boolean[] flagLeft = new boolean[2];
+        Thread caller = new Thread(() -> {
+            boolean got = lock.tryLockThroughInterrupts(budget);
+            flagLeft[0] = Thread.currentThread().isInterrupted() || got;
+        });
+        caller.setDaemon(true);
         caller.start();
+        clock.awaitReads(6, () -> !caller.isAlive());
+        clock.advance(Duration.ofMillis(5));
         caller.join(PATIENCE.toMillis());
         letGo.countDown();
 
-        assertThat(result).containsExactly(false, true);
+        assertThat(caller.isAlive()).isFalse();
+        assertThat(flagLeft[0]).as("gave up and left no interrupt behind").isFalse();
+
+        Thread taker = new Thread(() -> {
+            boolean got = lock.tryLockThroughInterrupts(Deadline.after(clock, Duration.ofSeconds(1)));
+            flagLeft[1] = Thread.currentThread().isInterrupted() || !got;
+            if (got) {
+                lock.unlock();
+            }
+        });
+        taker.setDaemon(true);
+        taker.start();
+        taker.join(PATIENCE.toMillis());
+
+        assertThat(flagLeft[1]).as("took the lock and left no interrupt behind").isFalse();
+    }
+
+    @Test
+    void aLockThatFreesOneNanosecondBeforeTheDeadlineIsTaken() throws Exception {
+        CountDownLatch letGo = holdTheLock();
+        PolledTicker clock = new PolledTicker();
+        Duration budget = Duration.ofMillis(50);
+        Attempt attempt = new Attempt(lock, Deadline.after(clock, budget));
+        clock.awaitReads(6, () -> !attempt.running());
+        clock.advance(budget.minusNanos(1));
+        clock.awaitReads(6, () -> !attempt.running());
+
+        letGo.countDown();
+        attempt.awaitEnd();
+
+        assertThat(attempt.taken).isTrue();
     }
 
     private static void awaitQuietly(CountDownLatch latch) {

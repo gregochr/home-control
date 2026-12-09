@@ -6,6 +6,8 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 
+import org.gregochr.home.platform.core.time.Deadline;
+
 /**
  * A queue's lock that says, without being locked itself, when it was taken: the outermost acquisition notes the
  * monotonic tick in a volatile, and a wait on a {@link Condition} (which gives the lock up) clears it. A lock that
@@ -13,6 +15,9 @@ import java.util.function.LongSupplier;
  * reader.
  */
 final class TrackedLock {
+
+    /** How long one wait for a busy lock lasts in real time before the deadline is read again. */
+    private static final long SLICE_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
 
     private final ReentrantLock lock = new ReentrantLock();
     private final LongSupplier ticker;
@@ -45,27 +50,35 @@ final class TrackedLock {
     }
 
     /**
-     * Takes the lock within the time given, in real time. A free lock is taken at once, even by an interrupted
-     * thread; a busy one is waited for through any interrupt, which is put back when this ends. Used where the caller
-     * may already be interrupted (shutdown) and still has to wait out a lock that is only briefly busy.
+     * Takes the lock before the deadline. A free lock is taken at once, even by an interrupted thread; a busy one is
+     * waited for through any interrupt, which is put back when this ends. Used where the caller may already be
+     * interrupted (shutdown) and still has to wait out a lock that is only briefly busy.
+     *
+     * <p>The wait goes round in slices of {@value #SLICE_NANOS} ns of real time and reads the deadline's ticker
+     * between them, so what ends it is the deadline's own ticker, and a test that moves a manual ticker decides
+     * exactly when. A lock that frees only as the deadline is reached may or may not be taken, as with any timed wait.
+     *
+     * @param deadline the latest moment to give up
+     * @return true if the lock is now held
      */
-    boolean tryLockThroughInterrupts(long nanos) {
+    boolean tryLockThroughInterrupts(Deadline deadline) {
         if (tryLock()) {
             return true;
         }
         boolean interrupted = false;
         try {
-            long end = System.nanoTime() + nanos;
-            long left = nanos;
+            long left = deadline.remainingNanos();
             while (left > 0) {
                 try {
-                    return tryLock(left);
+                    if (tryLock(Math.min(left, SLICE_NANOS))) {
+                        return true;
+                    }
                 } catch (InterruptedException e) {
                     interrupted = true;
-                    left = end - System.nanoTime();
                 }
+                left = deadline.remainingNanos();
             }
-            return tryLock();
+            return false;
         } finally {
             if (interrupted) {
                 Thread.currentThread().interrupt();

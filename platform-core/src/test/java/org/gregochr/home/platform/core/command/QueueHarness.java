@@ -1,11 +1,9 @@
 package org.gregochr.home.platform.core.command;
 
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
@@ -33,7 +31,7 @@ final class QueueHarness {
     final ManualClock clock = scheduler.clock();
     final StateStore store = new StateStore(HUE, clock, scheduler, EPOCH);
     final LivenessRegistry liveness = new LivenessRegistry();
-    final Set<ResourceId> offline = ConcurrentHashMap.newKeySet();
+    final CopyOnWriteArrayList<ResourceId> offline = new CopyOnWriteArrayList<>();
     final CopyOnWriteArrayList<Seen> seen = new CopyOnWriteArrayList<>();
     final AtomicLong ids = new AtomicLong();
     volatile CommandExecutor behaviour = (command, context) -> new Outcome.Succeeded(false, null);
@@ -46,10 +44,21 @@ final class QueueHarness {
      * {@code clock.tickWith(...)} to give it a ticker of its own.
      */
     QueueHarness(QueueConfig config, String... rooms) {
-        QueueDependencies deps = new QueueDependencies(store, clock, scheduler, this::execute, projection,
+        this(config, System::nanoTime, rooms);
+    }
+
+    /**
+     * Wires the queues with a time source of their own for the shutdown budgets (the drain, the lock waits of the
+     * abort and the joins), which a test moves, or steps, instead of waiting for real.
+     */
+    QueueHarness(QueueConfig config, LongSupplier shutdownTicker, String... rooms) {
+        QueueDependencies deps = new QueueDependencies(store, clock, scheduler, (command, context) -> {
+            seen.add(new Seen(command.spec().name(), context.before(), context.target(), context));
+            return behaviour.execute(command, context);
+        }, projection,
             (resource, cached) -> availability.offline(resource, cached), liveness,
             Thread.ofVirtual().factory(), () -> new UUID(0, ids.incrementAndGet()), clock.ticker());
-        queues = new CommandQueues(deps, config);
+        queues = new CommandQueues(deps, config, shutdownTicker);
         for (String room : rooms) {
             queues.register(room(room));
         }
@@ -63,11 +72,6 @@ final class QueueHarness {
         return new ResourceId(HUE, ResourceKind.of("rooms"), ResourceKey.of(key));
     }
 
-    private Outcome.Executed execute(QueuedCommand command, ExecutionContext context) throws InterruptedException {
-        seen.add(new Seen(command.spec().name(), context.before(), context.target(), context));
-        return behaviour.execute(command, context);
-    }
-
     CommandId enqueue(String room, CommandSpec spec) {
         return queues.enqueue(room(room), spec, "test-client");
     }
@@ -77,7 +81,7 @@ final class QueueHarness {
         return queues.queueFor(room(room)).orElseThrow().runNext();
     }
 
-    void report(String room, Map<String, Object> reported) {
+    void report(String room, Object reported) {
         queues.updateReported(room(room), reported);
     }
 
@@ -86,7 +90,7 @@ final class QueueHarness {
     }
 
     Object desired(String room, String family) {
-        Map<String, Object> desired = state(room).desired();
+        var desired = state(room).desired();
         return desired == null ? null : desired.get(family);
     }
 

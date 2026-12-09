@@ -19,6 +19,8 @@ import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.liveness.Watchdog;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
 import org.gregochr.home.platform.core.testing.ManualTicker;
+import org.gregochr.home.platform.core.testing.PolledTicker;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +38,8 @@ class StuckLockTest {
     private static final String LOCK = "queue hue:rooms/lounge lock";
 
     private final ManualTicker ticker = new ManualTicker();
-    private final QueueHarness h = new QueueHarness("lounge");
+    private final PolledTicker shutdownTicker = new PolledTicker();
+    private final QueueHarness h = new QueueHarness(QueueConfig.DEFAULT, shutdownTicker, "lounge");
     private final ResourceId lounge = QueueHarness.room("lounge");
     private final CommandFamily lighting = CommandFamily.of(TestSpecs.LIGHTING);
     private final CountDownLatch parked = new CountDownLatch(1);
@@ -194,7 +197,10 @@ class StuckLockTest {
         holdTheLock();
         ResourceQueue queue = h.queues.queueFor(lounge).orElseThrow();
 
-        assertTimeoutPreemptively(BUDGET, () -> h.queues.shutdown(Duration.ZERO));
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ZERO, shutdownTicker);
+        run.settle();
+        run.advanceAndExpectRunning(CommandQueues.ABORT_BUDGET.minusNanos(1));
+        run.advanceAndExpectDone(Duration.ofNanos(1));
 
         assertThat(queue.isClosed()).isTrue();
         assertThat(h.queues.abandonedWorkers()).isEmpty();
@@ -206,9 +212,10 @@ class StuckLockTest {
         ResourceQueue queue = h.queues.queueFor(lounge).orElseThrow();
 
         java.util.concurrent.atomic.AtomicBoolean flagKept = new java.util.concurrent.atomic.AtomicBoolean();
+        PolledTicker steppingTicker = new PolledTicker(Duration.ofMillis(100));
         Thread caller = new Thread(() -> {
             Thread.currentThread().interrupt();
-            queue.abort();
+            queue.abort(Deadline.after(steppingTicker, CommandQueues.ABORT_BUDGET));
             flagKept.set(Thread.currentThread().isInterrupted());
         });
         caller.start();

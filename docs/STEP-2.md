@@ -395,6 +395,13 @@ succeeds (spike B6), and a second toggle in that window would otherwise read the
 and never throws, so the caller's clean-up still runs. The whole stop fits inside compose's 20 s: 8 s of drain,
 up to 1 s of lock waits, 2 s of joins, then the starter's clean-up and Spring's 5 s web phase.
 
+Every one of these budgets is a `Deadline` on one time source, and the lock wait (`TrackedLock.tryLockThroughInterrupts`)
+and the join go round in 1 ms slices of real time and read that source between them, so the source alone decides when
+a budget ends. The public `CommandQueues` constructors use the real monotonic source (not `deps.ticker()`, which a test
+may freeze); the package-private one takes any, and the tests give it a `PolledTicker`, which counts its reads. A test
+moves it to the budget minus 1 ns, waits for the shutdown thread to read it again, checks the shutdown is still
+waiting, then moves it 1 ns further and checks it ends: no shutdown test asserts a real elapsed time.
+
 ### 2b tests
 
 All use `runNext()` and `ManualScheduler`; Awaitility only in the one real-worker test and the stress test.
