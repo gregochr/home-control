@@ -248,11 +248,25 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - deck-adapter reads no catalogue: a scene is active when some lit group's `activeScene` equals its key (scene keys
   are unique per bridge). A mistyped scene key is not detected; that is accepted.
 - Companion pushes: only changed values, coalesced per variable, one request at a time, at most 20 a second, a full
-  re-push every resync period and after Companion comes back. A 404 is logged once per variable and retried only at the
-  resync; any other 4xx parks that one variable until the resync; only a 5xx, a refused connection or a timeout means
-  Companion is down. A graceful shutdown pushes only `*_link=offline`, never `*_online=0` (the devices are still
-  online). Each `*_sync_ts` is also pushed the moment its stream becomes fresh. `deck_last_error` shows only the deck's
-  own `failed` and `dropped_stale` outcomes finished in the last 10 s, so a replay never shows an old error.
+  re-push every resync period and after Companion comes back. A resync keeps what is already pending at the head of
+  the queue and adds the rest behind it, so a pass longer than the period never starves the last variables. A 404 is
+  logged once per variable and retried only at the resync; any other 4xx parks that one variable until the resync;
+  only a 5xx, a refused connection or a timeout means Companion is down. A graceful shutdown pushes only
+  `*_link=offline`, never `*_online=0` (the devices are still online). Each `*_sync_ts` is also pushed the moment its
+  stream becomes fresh. `deck_last_error` shows only the deck's own `failed` and `dropped_stale` outcomes finished in
+  the last 10 s, so a replay never shows an old error.
+- Companion pusher edge rules (5b), all deliberate:
+  - A request that failed after it may have reached Companion is sent again even when the value is unchanged,
+    because what Companion holds is then unknown.
+  - Any answer from Companion, a 404 or another 4xx included, counts as Companion being back: it was reachable, so
+    every variable is re-pushed. Health `reachable` is `unknown` until the first answer or failure.
+  - `deck_last_error` shows a failure from the moment the feed first sees it for 10 s, then never again, even if the
+    mirror still holds it; a failure whose `finishedAt` is older than 10 s or missing is a replay and never shows.
+  - The shutdown push sends only the `*_link` variables as `offline`, within one budget, and skips a value Companion
+    already holds.
+  - The worker's liveness fails when its thread is gone though no shutdown was requested (an `Error`, an escaped
+    `RuntimeException` or a stray interrupt), never on a requested stop. An interrupted request is `Interrupted`,
+    which neither confirms the value nor marks Companion down.
 - The Companion push uses a `RestClient` on a request factory backed by `DeadlineExchange`: the factory gives one
   overall deadline per push, and the `RestClient` lets `MockRestServiceServer` check the request. Both of the
   adapter's JDK HTTP clients are pinned to HTTP/1.1 (no `Upgrade: h2c` on plain http).
