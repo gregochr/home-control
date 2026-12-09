@@ -1,7 +1,6 @@
 package org.gregochr.home.hue.command;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -23,6 +22,8 @@ import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.gregochr.home.platform.core.problem.Problem;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,13 +31,14 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Runs {@code restore} (PLAN 6.6, STEP-3 3c). It fades a group's lights back to its snapshot so that they all end at
- * the same moment, the command's {@code enqueuedAt} plus the length it asked for:
+ * the same moment, the command's enqueue time plus the length it asked for, measured on the monotonic ticker from
+ * the command's {@code enqueuedTick} (so a step of the wall clock cannot move it):
  * <ol>
  *   <li>with no snapshot it fails {@code conflict} with {@code reason: no-snapshot};
  *   <li>otherwise, for each light of the snapshot that is still in the group, lights that can't fade first (they
  *       switch at the start), then by light key, it takes one light-class slot at the limiter, one call at a time so
  *       other groups' commands interleave, and sends one {@code PUT light/{id}} whose duration is the time left to
- *       the end time at the moment it is sent, clamped to the bridge's maximum;
+ *       the end time when it is sent, clamped to the bridge's maximum;
  *   <li>a light whose call fails (a 429 is retried for 5 s from that light's first attempt, inside the client) is
  *       recorded and the rest are still sent; the outcome is the first failure, with {@code failedStep}
  *       {@code light/<key>}, and settling on the group is cleared;
@@ -66,12 +68,13 @@ final class RestoreRunner {
         if (snapshot.isEmpty()) {
             return new Outcome.Failed(HueProblems.noSnapshot());
         }
-        Instant endAt = command.enqueuedAt().plusMillis(spec.lengthMs());
+        Deadline fadeEnd = Deadline.at(context.ticker(),
+            command.enqueuedTick() + Ticker.nanos(Duration.ofMillis(spec.lengthMs())));
         Outcome.Failed first = null;
         for (Step step : steps(snapshot.get(), group, current)) {
             long since = outcomes.mark();
             BridgeResult<JsonNode> result = client.putLight(step.hueId(),
-                sentAt -> RestoreBodies.of(step.light(), durationMs(endAt, sentAt)), context.deadline());
+                () -> RestoreBodies.of(step.light(), durationMs(fadeEnd)), context.runDeadline());
             Outcome.Executed outcome = outcomes.settle(result, since);
             if (first == null && outcome instanceof Outcome.Failed failed) {
                 first = withStep(failed, step.key());
@@ -87,9 +90,8 @@ final class RestoreRunner {
     }
 
     /** The time left to the end time, as the bridge takes it: never negative, never more than its maximum. */
-    private static int durationMs(Instant endAt, Instant now) {
-        long left = Duration.between(now, endAt).toMillis();
-        return Math.clamp(left, 0, Validation.MAX_TRANSITION_MS);
+    private static int durationMs(Deadline fadeEnd) {
+        return Math.clamp(fadeEnd.remaining().toMillis(), 0, Validation.MAX_TRANSITION_MS);
     }
 
     private static Outcome.Failed withStep(Outcome.Failed failed, String lightKey) {

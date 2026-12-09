@@ -18,6 +18,7 @@ import org.gregochr.home.hue.bridge.BridgeResult.Stage;
 import org.gregochr.home.hue.bridge.BridgeResult.TimedOut;
 import org.gregochr.home.hue.bridge.BridgeResult.Unreachable;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -120,13 +121,13 @@ class BridgeClientFailuresTest {
     @Test
     void aResetRetryRebuildsATimeDependentBodyFromTheTimeOfTheRetry() throws Exception {
         BridgeClient client = rig.client(ClientRig.patientTimings(Duration.ofSeconds(20)));
-        Instant endAt = rig.clock.instant().plusSeconds(1);
+        Deadline fadeEnd = rig.deadlineIn(Duration.ofSeconds(1));
         rig.fake.enqueue(exchange -> {
             rig.clock.advance(Duration.ofMillis(400));
             exchange.close();
         }, FakeBridge.json(200, OK));
 
-        BridgeResult<JsonNode> result = client.putLight("l1", sentAt -> durationTo(endAt, sentAt),
+        BridgeResult<JsonNode> result = client.putLight("l1", () -> durationTo(fadeEnd),
             rig.farDeadline());
 
         assertThat(result).isInstanceOf(Ok.class);
@@ -149,9 +150,9 @@ class BridgeClientFailuresTest {
             "{\"on\":{\"on\":true}}", "{\"on\":{\"on\":true}}");
     }
 
-    private static JsonNode durationTo(Instant endAt, Instant sentAt) {
+    private static JsonNode durationTo(Deadline fadeEnd) {
         return BridgeJson.mapper().createObjectNode().set("dynamics", BridgeJson.mapper().createObjectNode()
-            .put("duration", Duration.between(sentAt, endAt).toMillis()));
+            .put("duration", fadeEnd.remaining().toMillis()));
     }
 
     @Test
@@ -205,7 +206,7 @@ class BridgeClientFailuresTest {
         CountDownLatch clientGone = new CountDownLatch(1);
         rig.fake.enqueue(FakeBridge.stall(clientGone));
 
-        BridgeResult<JsonNode> result = client.getAll(rig.clock.instant().plus(SHORT));
+        BridgeResult<JsonNode> result = client.getAll(rig.deadlineIn(SHORT));
 
         assertThat(result).isEqualTo(new TimedOut<>(Stage.REQUEST, false));
     }
@@ -215,7 +216,7 @@ class BridgeClientFailuresTest {
         BridgeClient client = client(SHORT);
         rig.fake.enqueue(FakeBridge.stall(new CountDownLatch(1)));
 
-        BridgeResult<JsonNode> result = client.getAll(rig.clock.instant().plus(SHORT));
+        BridgeResult<JsonNode> result = client.getAll(rig.deadlineIn(SHORT));
 
         assertThat(result).isEqualTo(new TimedOut<>(Stage.REQUEST, true));
     }
@@ -224,7 +225,7 @@ class BridgeClientFailuresTest {
     void aDeadlineThatHasAlreadyPassedFailsAtTheLimiterAndNothingIsSent() throws Exception {
         BridgeClient client = client(Duration.ofSeconds(20));
 
-        BridgeResult<JsonNode> result = client.getAll(rig.clock.instant());
+        BridgeResult<JsonNode> result = client.getAll(rig.deadlineIn(Duration.ZERO));
 
         assertThat(result).isEqualTo(new TimedOut<>(Stage.LIMITER, false));
         assertThat(rig.fake.requests()).isEmpty();
@@ -232,12 +233,12 @@ class BridgeClientFailuresTest {
 
     @Test
     void aCallThatWaitsAtTheLimiterPastItsDeadlineFailsAtTheLimiterAndSendsNothingMore() throws Exception {
-        BridgeLimiter limiter = new BridgeLimiter(rig.clock, rig.waiter, Duration.ofSeconds(1), Duration.ofMillis(100));
+        BridgeLimiter limiter = rig.limiter(Duration.ofSeconds(1), Duration.ofMillis(100));
         BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)), limiter);
         rig.fake.enqueue(FakeBridge.json(200, OK));
         assertThat(client.getAll(rig.farDeadline())).isInstanceOf(Ok.class);
 
-        Future<BridgeResult<JsonNode>> second = rig.async(() -> client.getAll(rig.clock.instant().plusMillis(500)));
+        Future<BridgeResult<JsonNode>> second = rig.async(() -> client.getAll(rig.deadlineIn(Duration.ofMillis(500))));
         rig.waiter.awaitEntries(1);
         rig.clock.advance(Duration.ofMillis(500));
 
@@ -248,7 +249,7 @@ class BridgeClientFailuresTest {
 
     @Test
     void aLightCallGoesThroughTheLimiterAsALightCall() throws Exception {
-        BridgeLimiter limiter = new BridgeLimiter(rig.clock, rig.waiter, Duration.ofSeconds(1), Duration.ofMillis(100));
+        BridgeLimiter limiter = rig.limiter(Duration.ofSeconds(1), Duration.ofMillis(100));
         BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)), limiter);
         rig.fake.enqueue(FakeBridge.json(200, OK), FakeBridge.json(200, OK));
         Instant start = rig.clock.instant();

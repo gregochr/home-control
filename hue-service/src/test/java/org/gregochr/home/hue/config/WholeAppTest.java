@@ -9,12 +9,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 import com.jayway.jsonpath.JsonPath;
 import org.gregochr.home.hue.bridge.AppKey;
@@ -30,11 +30,13 @@ import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.state.Subscriber;
 import org.gregochr.home.platform.core.state.SubscriberSink;
 import org.gregochr.home.platform.core.time.ClockWaiter;
+import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -93,8 +95,8 @@ class WholeAppTest {
 
         @Bean
         @Primary
-        BridgeLimiter freeLimiter(Clock clock) {
-            return new BridgeLimiter(clock, new ClockWaiter(), Duration.ZERO, Duration.ZERO);
+        BridgeLimiter freeLimiter(@Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker) {
+            return new BridgeLimiter(ticker, new ClockWaiter(), Duration.ZERO, Duration.ZERO);
         }
     }
 

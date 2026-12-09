@@ -48,7 +48,7 @@ final class SnapshotRunner {
     Outcome.Executed run(ExecutionContext context, Catalogue current, Catalogue.Group group)
             throws InterruptedException {
         long since = outcomes.mark();
-        BridgeResult<JsonNode> result = client.getType("light", context.deadline());
+        BridgeResult<JsonNode> result = client.getType("light", context.runDeadline());
         Outcome.Executed settled = outcomes.settle(result, since);
         if (!(result instanceof BridgeResult.Ok<JsonNode>(JsonNode body))) {
             return settled;

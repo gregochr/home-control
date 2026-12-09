@@ -45,7 +45,7 @@ class BridgeStatusFlowTest {
 
     private BridgeResult<JsonNode> cutShortCall() throws Exception {
         m.rig.fake.enqueueAt(MonitorRig.BRIDGE, FakeBridge.holdUntil(release, FakeBridge.json(200, MonitorRig.OK)));
-        return m.client.getType("bridge", m.rig.clock.instant().plusMillis(50));
+        return m.client.getType("bridge", m.rig.deadlineIn(Duration.ofMillis(50)));
     }
 
     // ---- the probe ----
@@ -122,11 +122,11 @@ class BridgeStatusFlowTest {
         m.startOnline(MonitorRig.snapshot());
 
         BridgeResult<JsonNode> cutShort = cutShortCall();
-        BridgeLimiter limiter = new BridgeLimiter(m.rig.clock, m.rig.waiter, SECOND, Duration.ofMillis(100));
+        BridgeLimiter limiter = m.rig.limiter(SECOND, Duration.ofMillis(100));
         BridgeClient starved = m.rig.client(ClientRig.timings(Duration.ofSeconds(20)), limiter);
         assertThat(limiter.acquire(CallClass.GROUP, m.rig.farDeadline())).isTrue();
         Future<BridgeResult<JsonNode>> queued = m.rig.async(
-            () -> starved.getAll(m.rig.clock.instant().plusMillis(500)));
+            () -> starved.getAll(m.rig.deadlineIn(Duration.ofMillis(500))));
         m.rig.waiter.awaitEntries(1);
         m.rig.clock.advance(Duration.ofMillis(500));
         BridgeResult<JsonNode> limited = queued.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);

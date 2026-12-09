@@ -82,6 +82,19 @@ final class HueRig implements AutoCloseable {
         return new HueRig(BridgeKit.start(), Duration.ofSeconds(20), true, true);
     }
 
+    /**
+     * A rig whose workers run, on a manual clock whose ticker is coupled to it: {@code advance} moves both and
+     * {@code jumpTo} moves only the wall clock, so a test can step the wall clock the way an NTP step would.
+     */
+    static HueRig steppable(Duration request) throws Exception {
+        return new HueRig(BridgeKit.startSteppable(), request, true, false);
+    }
+
+    /** As {@link #steppable}, with the bridge's real limiter, so that a call may have to wait for its turn. */
+    static HueRig steppableLimited() throws Exception {
+        return new HueRig(BridgeKit.startSteppable(), Duration.ofSeconds(20), true, true);
+    }
+
     /** A rig whose queues have no workers, so commands stay queued and can be planned and inspected. */
     static HueRig planning() throws Exception {
         return new HueRig(BridgeKit.start(), Duration.ofSeconds(5), false, false);

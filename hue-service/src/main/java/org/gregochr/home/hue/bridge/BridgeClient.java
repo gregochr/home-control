@@ -1,18 +1,17 @@
 package org.gregochr.home.hue.bridge;
 
-import java.time.Clock;
-import java.time.Instant;
 import java.util.Objects;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.Function;
-import java.util.random.RandomGenerator;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 import org.gregochr.home.hue.bridge.BridgeResult.RateLimited;
 import org.gregochr.home.hue.bridge.BridgeResult.Stage;
 import org.gregochr.home.hue.bridge.BridgeResult.TimedOut;
 import org.gregochr.home.platform.core.time.Backoff;
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.platform.core.time.Waiter;
 import tools.jackson.databind.JsonNode;
 
@@ -21,6 +20,9 @@ import tools.jackson.databind.JsonNode;
  * {@link BridgeLimiter}, is bounded by an overall deadline, and returns a typed {@link BridgeResult}: nothing is
  * reduced to a boolean. A 429 is retried with backoff until the retry budget, counted from the call's first
  * attempt, runs out; a connection reset before any response is retried once.
+ *
+ * <p>Every deadline, the retry budget and the pause between retries are measured on the monotonic ticker, so a step
+ * of the wall clock changes none of them. A deadline handed in must be on the ticker the client was built with.
  *
  * <p>The app key is sent on every request and is never logged, and nothing here logs a request header.
  */
@@ -33,7 +35,7 @@ public final class BridgeClient implements AutoCloseable {
     private final StreamOpener streamOpener;
     private final BridgeLimiter limiter;
     private final Waiter waiter;
-    private final Clock clock;
+    private final LongSupplier ticker;
     private final BridgeTimings timings;
     private final Backoff backoff;
     private final ReentrantLock pauseLock = new ReentrantLock();
@@ -45,15 +47,13 @@ public final class BridgeClient implements AutoCloseable {
      * @param settings the bridge's address, ID and optional pin
      * @param appKey the application key
      * @param timings every duration and size
-     * @param clock the clock
-     * @param random the jitter source for 429 backoff
+     * @param time the clock (for certificate dates), the ticker, the waiter and the jitter source
      * @param limiter the bridge's one limiter, shared with the event stream's reads
-     * @param waiter how the client waits between 429 retries
      */
-    public BridgeClient(BridgeSettings settings, AppKey appKey, BridgeTimings timings, Clock clock,
-            RandomGenerator random, BridgeLimiter limiter, Waiter waiter) {
-        this(BridgeHttpClients.create(new BridgeTrust(settings, clock), timings.connect()),
-            BridgeEndpoint.of(settings, appKey), timings, clock, random, limiter, waiter);
+    public BridgeClient(BridgeSettings settings, AppKey appKey, BridgeTimings timings, BridgeTime time,
+            BridgeLimiter limiter) {
+        this(BridgeHttpClients.create(new BridgeTrust(settings, time.clock()), timings.connect()),
+            BridgeEndpoint.of(settings, appKey), timings, time, limiter);
     }
 
     /**
@@ -63,21 +63,23 @@ public final class BridgeClient implements AutoCloseable {
      * @param clients the command and stream HTTP clients
      * @param endpoint where the bridge is and the key that opens it
      * @param timings every duration and size
-     * @param clock the clock
-     * @param random the jitter source for 429 backoff
-     * @param limiter the bridge's one limiter
-     * @param waiter how the client waits between 429 retries
+     * @param time the clock, the ticker, the waiter and the jitter source
+     * @param limiter the bridge's one limiter, which must be on the same ticker instance as {@code time}
+     * @throws IllegalArgumentException if the limiter is not on the client's ticker
      */
-    public BridgeClient(BridgeHttpClients clients, BridgeEndpoint endpoint, BridgeTimings timings, Clock clock,
-            RandomGenerator random, BridgeLimiter limiter, Waiter waiter) {
+    public BridgeClient(BridgeHttpClients clients, BridgeEndpoint endpoint, BridgeTimings timings, BridgeTime time,
+            BridgeLimiter limiter) {
         this.clients = Objects.requireNonNull(clients, "clients");
-        this.transport = new BridgeTransport(clients.command(), endpoint, clock, timings.maxBodyBytes());
+        this.transport = new BridgeTransport(clients.command(), endpoint, time.clock(), timings.maxBodyBytes());
         this.streamOpener = new StreamOpener(clients.stream(), endpoint, timings.request());
         this.limiter = Objects.requireNonNull(limiter, "limiter");
-        this.waiter = Objects.requireNonNull(waiter, "waiter");
-        this.clock = Objects.requireNonNull(clock, "clock");
+        this.waiter = time.waiter();
+        this.ticker = time.ticker();
+        if (!limiter.isOn(ticker)) {
+            throw new IllegalArgumentException("The limiter is not on the client's ticker");
+        }
         this.timings = Objects.requireNonNull(timings, "timings");
-        this.backoff = new Backoff(timings.backoffInitial(), timings.backoffMax(), random);
+        this.backoff = new Backoff(timings.backoffInitial(), timings.backoffMax(), time.random());
     }
 
     /**
@@ -89,7 +91,7 @@ public final class BridgeClient implements AutoCloseable {
      * @return the typed result
      * @throws InterruptedException if the thread is interrupted
      */
-    public BridgeResult<JsonNode> putGroupedLight(String id, JsonNode body, Instant deadline)
+    public BridgeResult<JsonNode> putGroupedLight(String id, JsonNode body, Deadline deadline)
             throws InterruptedException {
         return put("grouped_light", id, body, CallClass.GROUP, deadline);
     }
@@ -103,7 +105,7 @@ public final class BridgeClient implements AutoCloseable {
      * @return the typed result
      * @throws InterruptedException if the thread is interrupted
      */
-    public BridgeResult<JsonNode> recallScene(String id, JsonNode body, Instant deadline)
+    public BridgeResult<JsonNode> recallScene(String id, JsonNode body, Deadline deadline)
             throws InterruptedException {
         return put("scene", id, body, CallClass.GROUP, deadline);
     }
@@ -117,26 +119,26 @@ public final class BridgeClient implements AutoCloseable {
      * @return the typed result
      * @throws InterruptedException if the thread is interrupted
      */
-    public BridgeResult<JsonNode> putLight(String id, JsonNode body, Instant deadline) throws InterruptedException {
+    public BridgeResult<JsonNode> putLight(String id, JsonNode body, Deadline deadline) throws InterruptedException {
         return put("light", id, body, CallClass.LIGHT, deadline);
     }
 
     /**
-     * Sets one light like {@link #putLight(String, JsonNode, Instant)}, but builds the body only once the limiter
-     * has given the call its turn, from the time it is sent: a fade that must end at a fixed moment needs the time
+     * Sets one light like {@link #putLight(String, JsonNode, Deadline)}, but builds the body only once the limiter
+     * has given the call its turn, at the moment it is sent: a fade that must end at a fixed moment needs the time
      * left at that moment, not when the call joined the line. A 429 retry builds the body again.
      *
      * @param id the light's Hue id
-     * @param bodyAt builds the JSON body from the time the call is sent
+     * @param bodyAtSend builds the JSON body when the call is sent
      * @param deadline the latest moment the call may end
      * @return the typed result
      * @throws InterruptedException if the thread is interrupted
      */
-    public BridgeResult<JsonNode> putLight(String id, Function<Instant, JsonNode> bodyAt, Instant deadline)
+    public BridgeResult<JsonNode> putLight(String id, Supplier<JsonNode> bodyAtSend, Deadline deadline)
             throws InterruptedException {
         String path = RESOURCE + "/light/" + BridgeRequest.safe(id);
         BridgeRequest request = new BridgeRequest("PUT", path, null, CallClass.LIGHT,
-            sentAt -> BridgeJson.mapper().writeValueAsString(bodyAt.apply(sentAt)));
+            () -> BridgeJson.mapper().writeValueAsString(bodyAtSend.get()));
         return call(request, deadline);
     }
 
@@ -147,7 +149,7 @@ public final class BridgeClient implements AutoCloseable {
      * @return the typed result; a success holds the whole response, with its {@code data} array
      * @throws InterruptedException if the thread is interrupted
      */
-    public BridgeResult<JsonNode> getAll(Instant deadline) throws InterruptedException {
+    public BridgeResult<JsonNode> getAll(Deadline deadline) throws InterruptedException {
         return call(new BridgeRequest("GET", RESOURCE, null, CallClass.GROUP), deadline);
     }
 
@@ -159,7 +161,7 @@ public final class BridgeClient implements AutoCloseable {
      * @return the typed result
      * @throws InterruptedException if the thread is interrupted
      */
-    public BridgeResult<JsonNode> getType(String type, Instant deadline) throws InterruptedException {
+    public BridgeResult<JsonNode> getType(String type, Deadline deadline) throws InterruptedException {
         String path = RESOURCE + "/" + BridgeRequest.safe(type);
         return call(new BridgeRequest("GET", path, null, CallClass.GROUP), deadline);
     }
@@ -181,8 +183,8 @@ public final class BridgeClient implements AutoCloseable {
      *
      * @return the deadline
      */
-    Instant backgroundDeadline() {
-        return clock.instant().plus(timings.request().multipliedBy(2));
+    Deadline backgroundDeadline() {
+        return Deadline.after(ticker, timings.request().multipliedBy(2));
     }
 
     /**
@@ -201,50 +203,62 @@ public final class BridgeClient implements AutoCloseable {
     }
 
     private BridgeResult<JsonNode> put(String type, String id, JsonNode body, CallClass callClass,
-            Instant deadline) throws InterruptedException {
+            Deadline deadline) throws InterruptedException {
         String path = RESOURCE + "/" + type + "/" + BridgeRequest.safe(id);
         return call(new BridgeRequest("PUT", path, BridgeJson.mapper().writeValueAsString(body), callClass),
             deadline);
     }
 
-    private BridgeResult<JsonNode> call(BridgeRequest request, Instant deadline) throws InterruptedException {
-        Instant budgetEnd = null;
+    private BridgeResult<JsonNode> call(BridgeRequest request, Deadline deadline) throws InterruptedException {
+        requireOnTicker(deadline);
+        Deadline budgetEnd = null;
         BridgeResult<JsonNode> limited = null;
         for (int attempt = 0;; attempt++) {
             // A retry must not wait at the limiter past the rate-limit budget: the budget is what makes a call
             // that keeps hitting 429 fail as rate-limited, and not late. The limiter's deadline is exclusive and a
             // retry exactly at the end of the budget is still made, hence the nanosecond.
-            boolean budgetBinds = attempt > 0 && budgetEnd.isBefore(deadline);
+            boolean budgetBinds = attempt > 0 && before(budgetEnd, deadline);
             if (!limiter.acquire(request.callClass(), budgetBinds ? budgetEnd.plusNanos(1) : deadline)) {
                 return budgetBinds ? limited : new TimedOut<>(Stage.LIMITER, false);
             }
-            Instant now = clock.instant();
+            long now = ticker.getAsLong();
             if (budgetEnd == null) {
-                budgetEnd = now.plus(timings.retryBudget());
-            } else if (now.isAfter(budgetEnd)) {
+                budgetEnd = Deadline.at(ticker, now + Ticker.nanos(timings.retryBudget()));
+            } else if (now - budgetEnd.tick() > 0) {
                 return limited;
             }
-            Instant own = now.plus(timings.request());
-            boolean ownDeadlineBinds = !own.isAfter(deadline);
-            BridgeResult<JsonNode> result = transport.send(request.sentAt(now), ownDeadlineBinds ? own : deadline,
+            Deadline own = Deadline.at(ticker, now + Ticker.nanos(timings.request()));
+            boolean ownDeadlineBinds = !before(deadline, own);
+            BridgeResult<JsonNode> result = transport.send(request.atSend(), ownDeadlineBinds ? own : deadline,
                 ownDeadlineBinds);
             if (!(result instanceof RateLimited)) {
                 return result;
             }
             limited = result;
-            Instant retryAt = clock.instant().plus(backoff.delay(attempt));
-            if (retryAt.isAfter(budgetEnd) || !retryAt.isBefore(deadline)) {
+            Deadline retryAt = Deadline.after(ticker, backoff.delay(attempt));
+            if (before(budgetEnd, retryAt) || !before(retryAt, deadline)) {
                 return result;
             }
             pauseUntil(retryAt);
         }
     }
 
-    private void pauseUntil(Instant until) throws InterruptedException {
+    private void requireOnTicker(Deadline deadline) {
+        if (!deadline.isOn(ticker)) {
+            throw new IllegalArgumentException("The deadline is not on the ticker the bridge client uses");
+        }
+    }
+
+    /** Whether {@code first} falls strictly before {@code second}; both are on the client's ticker. */
+    private static boolean before(Deadline first, Deadline second) {
+        return first.tick() - second.tick() < 0;
+    }
+
+    private void pauseUntil(Deadline until) throws InterruptedException {
         pauseLock.lock();
         try {
-            while (clock.instant().isBefore(until)) {
-                waiter.awaitUntil(neverSignalled, Deadline.untilWallClock(clock, until));
+            while (!until.hasPassed()) {
+                waiter.awaitUntil(neverSignalled, until);
             }
         } finally {
             pauseLock.unlock();

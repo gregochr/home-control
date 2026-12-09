@@ -124,15 +124,19 @@ class AllOffTest {
         CommandId queued = rig.enqueue(Fx.ROOM_1, new LightSpec(null, 30.0, null, null));
 
         int before = rig.scheduler.pendingTasks();
-        CommandId allOff = rig.enqueue(HueKinds.HOME, new AllOffSpec(null));
-        rig.scheduler.awaitPendingAbove(before);
-        assertThat(rig.status(queued)).as("swept before all-off waits for the running one")
-            .isEqualTo(new Outcome.Superseded(allOff));
-        assertThat(puts()).as("all-off has not sent its own PUT while the older command runs").hasSize(1);
+        try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
+            CommandId allOff = rig.enqueue(HueKinds.HOME, new AllOffSpec(null));
+            rig.scheduler.awaitPendingAbove(before);
+            assertThat(rig.status(queued)).as("swept before all-off waits for the running one")
+                .isEqualTo(new Outcome.Superseded(allOff));
+            assertThat(puts()).as("all-off has not sent its own PUT while the older command runs").hasSize(1);
 
-        release.countDown();
-        assertThat(rig.outcome(running)).isEqualTo(new Outcome.Succeeded(false, null));
-        assertThat(rig.outcome(allOff)).isEqualTo(new Outcome.Succeeded(false, null));
+            release.countDown();
+            assertThat(rig.outcome(running)).isEqualTo(new Outcome.Succeeded(false, null));
+            assertThat(rig.outcome(allOff)).isEqualTo(new Outcome.Succeeded(false, null));
+            assertThat(log.everything()).as("the older command finished inside the wait")
+                .noneMatch(line -> line.contains("still running"));
+        }
         assertThat(puts()).extracting(FakeBridge.Recorded::path).containsExactly(HueRig.groupedPath(20), HOME_PATH);
     }
 

@@ -1,11 +1,10 @@
 package org.gregochr.home.hue.bridge;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -15,34 +14,35 @@ import org.gregochr.home.platform.core.time.Waiter;
 /**
  * The state the event-stream loop shares with whoever stops it or forces it to reconnect, and with the liveness
  * check: whether it was stopped, whether a reconnect was forced, when it last made progress, and what to do to
- * the connection that is open.
+ * the connection that is open. Progress and every wait are measured on the monotonic ticker, so a step of the wall
+ * clock neither fails the liveness check nor cuts a backoff short.
  */
 final class StreamControl {
 
-    private final Clock clock;
+    private final LongSupplier ticker;
     private final Waiter waiter;
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition wake = lock.newCondition();
     private final AtomicBoolean forced = new AtomicBoolean();
     private volatile boolean stopped;
-    private volatile Instant progress;
+    private volatile long progress;
     private volatile Runnable abort = () -> { };
     private ScheduledHandle stale;
 
-    StreamControl(Clock clock, Waiter waiter) {
-        this.clock = clock;
+    StreamControl(LongSupplier ticker, Waiter waiter) {
+        this.ticker = ticker;
         this.waiter = waiter;
-        this.progress = clock.instant();
+        this.progress = ticker.getAsLong();
     }
 
     /** Records that the loop is alive now. */
     void touch() {
-        progress = clock.instant();
+        progress = ticker.getAsLong();
     }
 
     /** How long since the loop last made progress. */
     Duration idle() {
-        return Duration.between(progress, clock.instant());
+        return Duration.ofNanos(ticker.getAsLong() - progress);
     }
 
     boolean stopped() {
@@ -104,20 +104,19 @@ final class StreamControl {
     }
 
     /**
-     * Waits until {@code until}, a stop or a forced reconnect, whichever is first, recording progress at least
-     * every {@code slice}.
+     * Waits until {@code until} has passed, a stop or a forced reconnect, whichever is first, recording progress at
+     * least every {@code slice}.
      *
      * @param until when to stop waiting
      * @param slice the longest stretch to wait without recording progress
      * @throws InterruptedException if the thread is interrupted
      */
-    void pause(Instant until, Duration slice) throws InterruptedException {
+    void pause(Deadline until, Duration slice) throws InterruptedException {
         lock.lock();
         try {
-            while (!stopped && !forced.get() && clock.instant().isBefore(until)) {
+            while (!stopped && !forced.get() && !until.hasPassed()) {
                 touch();
-                Instant next = clock.instant().plus(slice);
-                waiter.awaitUntil(wake, Deadline.untilWallClock(clock, next.isBefore(until) ? next : until));
+                waiter.awaitUntil(wake, until.atMost(slice));
             }
         } finally {
             lock.unlock();

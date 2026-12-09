@@ -169,9 +169,9 @@ class HueExecutorAnswersTest extends ExecutorTestBase {
         HueExecutor executor = new HueExecutor(rig.client, rig.health, bare, () -> rig.queues, () -> { });
         Instant now = rig.kit.clock().instant();
         QueuedCommand command = new QueuedCommand(new OnSpec(null), new CommandId(UUID.randomUUID()), Fx.ROOM_1, now,
-            "c");
-        Outcome outcome = executor.execute(command, new ExecutionContext(null, ON, Fx.ROOM_1, rig.kit.clock(),
-            now.plusSeconds(30)));
+            "c", 0L, rig.kit.clock().ticker().getAsLong());
+        Outcome outcome = executor.execute(command, ExecutionContext.of(null, ON, Fx.ROOM_1, rig.kit.clock(),
+            now.plusSeconds(30), rig.kit.clock().ticker()));
         assertThat(problem(outcome).type()).isEqualTo(ProblemType.UNKNOWN_RESOURCE);
         assertThat(rig.kit.fake().requests()).isEmpty();
     }

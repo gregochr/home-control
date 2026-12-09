@@ -1,11 +1,12 @@
 package org.gregochr.home.hue.bridge;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.hue.bridge.BridgeResult.Ok;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
@@ -37,11 +38,12 @@ final class StreamSession {
     private final BridgeCache cache;
     private final BridgeHealth health;
     private final StreamControl control;
-    private final Clock clock;
+    private final LongSupplier ticker;
     private final Duration progressSlice;
     private final EventBuffer buffer;
     private final EventStreamSubscriber subscriber;
-    private volatile Instant caughtUpAt;
+    private volatile long caughtUpTick;
+    private volatile boolean caughtUp;
 
     StreamSession(BridgeClient client, BridgeCache cache, BridgeHealth health, StreamControl control,
             MonitorEnvironment environment, StreamSettings settings) {
@@ -49,15 +51,15 @@ final class StreamSession {
         this.cache = cache;
         this.health = health;
         this.control = control;
-        this.clock = environment.clock();
+        this.ticker = environment.ticker();
         this.progressSlice = settings.progressSlice();
-        this.buffer = new EventBuffer(settings.bufferSize(), environment.waiter(), environment.clock());
+        this.buffer = new EventBuffer(settings.bufferSize(), environment.waiter());
         this.subscriber = new EventStreamSubscriber(buffer, client.maxEventBytes());
     }
 
-    /** When this connection caught up, or null if it never did. */
-    Instant caughtUpAt() {
-        return caughtUpAt;
+    /** Whether this connection caught up and has been caught up for at least the given time since. */
+    boolean stayedCaughtUp(Duration atLeast) {
+        return caughtUp && ticker.getAsLong() - caughtUpTick - Ticker.nanos(atLeast) >= 0;
     }
 
     /** Waits, in real time, for {@code count} events to be buffered. For tests. */
@@ -119,7 +121,8 @@ final class StreamSession {
             health.identityMismatch();
             return End.RETRY;
         }
-        caughtUpAt = clock.instant();
+        caughtUpTick = ticker.getAsLong();
+        caughtUp = true;
         control.disarmStale();
         health.cacheChanged(cache::current);
         health.caughtUp();
@@ -134,7 +137,7 @@ final class StreamSession {
                 return interrupted;
             }
             control.touch();
-            buffer.awaitChange(clock.instant().plus(progressSlice));
+            buffer.awaitChange(Deadline.after(ticker, progressSlice));
             EventBuffer.Drained drained = buffer.drain();
             if (!drained.events().isEmpty()) {
                 applyBatch(drained.events());

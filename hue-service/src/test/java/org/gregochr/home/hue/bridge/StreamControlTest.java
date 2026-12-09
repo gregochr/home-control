@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ParkingWaiter;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,7 @@ class StreamControlTest {
     }
 
     /** Runs a pause on its own thread and tells the waiter when it ends, so that an early end is seen at once. */
-    private Future<?> pausing(StreamControl control, Instant until, Duration slice) {
+    private Future<?> pausing(StreamControl control, Deadline until, Duration slice) {
         return executor.submit(() -> {
             try {
                 control.pause(until, slice);
@@ -59,7 +60,7 @@ class StreamControlTest {
 
     @Test
     void idleCountsFromTheLastProgress() {
-        StreamControl control = new StreamControl(clock, waiter);
+        StreamControl control = new StreamControl(clock.ticker(), waiter);
         assertThat(control.idle()).isZero();
 
         clock.advance(Duration.ofSeconds(61));
@@ -71,7 +72,7 @@ class StreamControlTest {
 
     @Test
     void aForcedReconnectIsTakenOnceAndRunsTheAttachedAbort() {
-        StreamControl control = new StreamControl(clock, waiter);
+        StreamControl control = new StreamControl(clock.ticker(), waiter);
         AtomicInteger aborts = new AtomicInteger();
         control.attach(aborts::incrementAndGet);
 
@@ -84,7 +85,7 @@ class StreamControlTest {
 
     @Test
     void aStopRunsTheAttachedAbortAndIsSticky() {
-        StreamControl control = new StreamControl(clock, waiter);
+        StreamControl control = new StreamControl(clock.ticker(), waiter);
         AtomicInteger aborts = new AtomicInteger();
         control.attach(aborts::incrementAndGet);
 
@@ -96,7 +97,7 @@ class StreamControlTest {
 
     @Test
     void aDetachedAbortIsNotRun() {
-        StreamControl control = new StreamControl(clock, waiter);
+        StreamControl control = new StreamControl(clock.ticker(), waiter);
         AtomicInteger aborts = new AtomicInteger();
         control.attach(aborts::incrementAndGet);
         control.detach();
@@ -109,9 +110,9 @@ class StreamControlTest {
 
     @Test
     void aPauseEndsWhenTheClockReachesItsMoment() throws Exception {
-        StreamControl control = new StreamControl(clock, waiter);
+        StreamControl control = new StreamControl(clock.ticker(), waiter);
         Instant until = clock.instant().plusSeconds(3);
-        Future<?> paused = pausing(control, until, SLICE);
+        Future<?> paused = pausing(control, Deadline.after(clock.ticker(), Duration.ofSeconds(3)), SLICE);
         parking.awaitUntilRecorded(until);
         awaitStillWaiting(paused);
 
@@ -124,9 +125,9 @@ class StreamControlTest {
 
     @Test
     void aPauseRecordsProgressEverySliceAndWaitsNoLongerThanTheSlice() throws Exception {
-        StreamControl control = new StreamControl(clock, waiter);
+        StreamControl control = new StreamControl(clock.ticker(), waiter);
         Instant start = clock.instant();
-        Future<?> paused = pausing(control, start.plusSeconds(25), SLICE);
+        Future<?> paused = pausing(control, Deadline.after(clock.ticker(), Duration.ofSeconds(25)), SLICE);
         parking.awaitUntilRecorded(start.plusSeconds(10));
         awaitStillWaiting(paused);
         assertThat(control.idle()).isZero();
@@ -144,9 +145,9 @@ class StreamControlTest {
 
     @Test
     void aPauseEndsAtOnceOnAForcedReconnect() throws Exception {
-        StreamControl control = new StreamControl(clock, waiter);
+        StreamControl control = new StreamControl(clock.ticker(), waiter);
         Instant until = clock.instant().plusSeconds(3);
-        Future<?> paused = pausing(control, until, SLICE);
+        Future<?> paused = pausing(control, Deadline.after(clock.ticker(), Duration.ofSeconds(3)), SLICE);
         parking.awaitUntilRecorded(until);
         awaitStillWaiting(paused);
 
@@ -158,9 +159,9 @@ class StreamControlTest {
 
     @Test
     void aPauseEndsAtOnceOnAStop() throws Exception {
-        StreamControl control = new StreamControl(clock, waiter);
+        StreamControl control = new StreamControl(clock.ticker(), waiter);
         Instant until = clock.instant().plusSeconds(3);
-        Future<?> paused = pausing(control, until, SLICE);
+        Future<?> paused = pausing(control, Deadline.after(clock.ticker(), Duration.ofSeconds(3)), SLICE);
         parking.awaitUntilRecorded(until);
         awaitStillWaiting(paused);
 
@@ -173,13 +174,13 @@ class StreamControlTest {
 
     @Test
     void aPauseDoesNotStartWhenAlreadyStoppedOrForced() throws Exception {
-        StreamControl stopped = new StreamControl(clock, waiter);
+        StreamControl stopped = new StreamControl(clock.ticker(), waiter);
         stopped.stop();
-        StreamControl forced = new StreamControl(clock, waiter);
+        StreamControl forced = new StreamControl(clock.ticker(), waiter);
         forced.force();
 
-        stopped.pause(clock.instant().plusSeconds(3), SLICE);
-        forced.pause(clock.instant().plusSeconds(3), SLICE);
+        stopped.pause(Deadline.after(clock.ticker(), Duration.ofSeconds(3)), SLICE);
+        forced.pause(Deadline.after(clock.ticker(), Duration.ofSeconds(3)), SLICE);
 
         assertThat(parking.entries()).isZero();
     }
@@ -193,7 +194,7 @@ class StreamControlTest {
 
     @Test
     void theStaleTimerIsArmedOnceAndALaterArmKeepsTheFirst() {
-        StreamControl control = new StreamControl(clock, waiter);
+        StreamControl control = new StreamControl(clock.ticker(), waiter);
         AtomicInteger starts = new AtomicInteger();
         AtomicInteger cancels = new AtomicInteger();
 
@@ -206,7 +207,7 @@ class StreamControlTest {
 
     @Test
     void disarmingCancelsTheTimerOnceAndAllowsAnotherToBeArmed() {
-        StreamControl control = new StreamControl(clock, waiter);
+        StreamControl control = new StreamControl(clock.ticker(), waiter);
         AtomicInteger starts = new AtomicInteger();
         AtomicInteger cancels = new AtomicInteger();
         control.armStale(() -> counting(starts, cancels));
@@ -221,7 +222,7 @@ class StreamControlTest {
 
     @Test
     void aStopCancelsTheStaleTimerAndNoneIsArmedAfterIt() {
-        StreamControl control = new StreamControl(clock, waiter);
+        StreamControl control = new StreamControl(clock.ticker(), waiter);
         AtomicInteger starts = new AtomicInteger();
         AtomicInteger cancels = new AtomicInteger();
         control.armStale(() -> counting(starts, cancels));

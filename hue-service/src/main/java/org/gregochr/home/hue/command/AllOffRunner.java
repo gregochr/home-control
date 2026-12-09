@@ -1,7 +1,6 @@
 package org.gregochr.home.hue.command;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +23,7 @@ import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.Sweep;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -71,7 +71,7 @@ final class AllOffRunner {
     Outcome.Executed run(CommandId id, AllOffSpec spec, ExecutionContext context, Catalogue catalogue)
             throws InterruptedException {
         CommandQueues commandQueues = queues.get();
-        Instant waitUntil = context.clock().instant().plus(RUNNING_WAIT);
+        Deadline waitUntil = Deadline.after(context.ticker(), RUNNING_WAIT);
         awaitOlder(commandQueues, sweep(commandQueues, catalogue, id), waitUntil, context);
         if (catalogue.homeGroupedLightId() == null) {
             return new Outcome.Failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
@@ -79,7 +79,7 @@ final class AllOffRunner {
         }
         long since = outcomes.mark();
         BridgeResult<JsonNode> result = client.putGroupedLight(catalogue.homeGroupedLightId(),
-            PutBodies.groupedLight(spec, null), context.deadline());
+            PutBodies.groupedLight(spec, null), context.runDeadline());
         Outcome.Executed outcome = outcomes.settle(result, since);
         if (outcome instanceof Outcome.Succeeded) {
             catalogue.groups().forEach(group -> commandQueues.clearSettling(group.resource()));
@@ -97,10 +97,10 @@ final class AllOffRunner {
         return running;
     }
 
-    private void awaitOlder(CommandQueues commandQueues, List<Older> running, Instant waitUntil,
+    private void awaitOlder(CommandQueues commandQueues, List<Older> running, Deadline waitUntil,
             ExecutionContext context) throws InterruptedException {
         for (Older older : running) {
-            Duration left = Duration.between(context.clock().instant(), waitUntil);
+            Duration left = waitUntil.remaining();
             if (!left.isPositive()) {
                 stillRunning(older);
                 continue;

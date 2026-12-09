@@ -83,7 +83,8 @@ the only per-light code and the only multi-call command. 3d needs the owner.
 - **No `Thread.sleep` in any test.** Cross-thread steps use `FakeBridge`'s latches ("stream connected", "request
   N received", "hold this response until released") and `ManualClock`. Shutdown is asserted with `join(timeout)`
   and a generous bound.
-- **A wait seam.** 3a.1 adds `bridge.Waiter`: `awaitUntil(Condition, Instant)` in production, and a test
+- **A wait seam.** 3a.1 adds `bridge.Waiter`: `awaitUntil(Condition, Instant)` in production (since the monotonic
+  follow-up, `Waiter.awaitUntil(Condition, Deadline)`, see "Time" below), and a test
   implementation that parks the caller and records it, so a test can wait until N callers are parked before it
   advances `ManualClock`. Limiter tests rely on it and never race.
 - **Every branch has a named test.** The 207 or `errors[]` handling, the buffer overflow restart and
@@ -198,17 +199,34 @@ the only per-light code and the only multi-call command. 3d needs the owner.
   failure.
 - **429 handling.** Retry after 250 ms, 500 ms, 1 s and 2 s, jittered ±20% (from an injected `RandomGenerator`),
   waiting through `Waiter` so tests run on manual time, and re-acquiring the limiter each time,
-  until 5 s after the **call's first attempt**. Then the call fails with `rate-limited`.
+  until 5 s after the **call's first attempt** (the budget's end is a tick: a retry exactly at it is made, one past it
+  is not, and a limiter wait is bounded by the budget's end plus one nanosecond, because the limiter's deadline is
+  exclusive). Then the call fails with `rate-limited`.
   - PLAN §6.2 says "5 s since enqueue". It changes to the call's first attempt, the rule §6.6 already uses for
     restore, so time a command spent queued doesn't eat its retry budget. This also settles STEP-2's open point
     about a merged command's earlier `enqueuedAt`.
 
+### Time: every deadline is on the monotonic ticker (H3 follow-up B)
+
+Every elapsed-time or deadline measurement in `hue-service` is a `Deadline` (or a tick) on the platform's ticker
+(`platform-core` `time.Deadline`, the starter's `homeTicker` bean), never on the wall clock, so an NTP step or a VM
+resume cannot make a command, a limiter wait, a retry budget, the stream's liveness or its backoff end early, hang or
+run long. The bridge client takes a `BridgeTime(clock, ticker, waiter, random)`; the clock in it is only for the dates a
+certificate is checked against. A deadline given to the client or the limiter must be on the same ticker instance (the
+call refuses another with `IllegalArgumentException`, since two tickers' readings cannot be compared); in production
+the command's `runDeadline()` and the client share the bean. What still reads the wall clock, on purpose: a snapshot's
+`at` and the group's `snapshotAt` (timestamps people read), the certificate validity dates (`ChainPolicy`), and event
+timestamps. After a host suspend (CLOCK_MONOTONIC stops while the host sleeps) Hue staleness and the loop's liveness
+count from the resume.
+
 ### The limiter (PLAN §6.2)
 
-- `BridgeLimiter.acquire(CallClass, Instant deadline)`. `CallClass` is `GROUP` or `LIGHT`. The limiter keeps
-  `nextAllowed`. A caller takes a FIFO ticket and waits until it is first in line and `now >= nextAllowed`. It then
-  sets `nextAllowed = now + spacing` (1 s after a group call, 100 ms after a light call) and returns. There is no
-  stored allowance, so an idle bridge allows no burst.
+- `BridgeLimiter.acquire(CallClass, Deadline deadline)`. `CallClass` is `GROUP` or `LIGHT`. The limiter keeps
+  `nextAllowed`, a reading of the ticker (it starts at the reading the limiter was made at, never at zero, because a
+  ticker may start anywhere, even negative). A caller takes a FIFO ticket and waits until it is first in line and
+  `now - nextAllowed >= 0`. It then sets `nextAllowed = now + spacing` (1 s after a group call, 100 ms after a light
+  call) and returns. There is no stored allowance, so an idle bridge allows no burst. The deadline is exclusive: a
+  caller whose deadline is exactly the moment its turn comes fails, one a nanosecond later is granted at its turn.
 - **FIFO by ticket**, not by lock fairness: a `ReentrantLock`, a `Condition`, a ticket queue, and waiting through
   `Waiter`.
 - **The deadline.** A caller whose deadline passes leaves the line, the next ticket is signalled, and the call fails
@@ -220,6 +238,8 @@ the only per-light code and the only multi-call command. 3d needs the owner.
   - in a mix, each call's spacing is its own cost: after a group call a light call waits 1 s; after a light call a
     group call waits 100 ms;
   - an idle limiter grants no burst;
+  - the spacing is a ticker delta: a step of the wall clock by an hour either way, while a caller waits, changes
+    neither the spacing nor the exclusive deadline (`BridgeLimiterWallClockStepTest`);
   - FIFO holds across 5 parked threads;
   - a waiter whose deadline passes leaves, and the next proceeds;
   - an interrupted waiter leaves, and nothing hangs;
@@ -258,11 +278,13 @@ the only per-light code and the only multi-call command. 3d needs the owner.
 ### Public surface for 3b
 
 3a.1 exposes `BridgeClient`. Its methods, each returning a `BridgeResult`, are:
-- `putGroupedLight(String id, JsonNode body, Instant deadline)`;
-- `recallScene(String id, JsonNode body, Instant deadline)`;
-- `putLight(String id, JsonNode body, Instant deadline)`;
-- `getAll(Instant deadline)`;
-- `getType(String type, Instant deadline)`.
+- `putGroupedLight(String id, JsonNode body, Deadline deadline)`;
+- `recallScene(String id, JsonNode body, Deadline deadline)`;
+- `putLight(String id, JsonNode body, Deadline deadline)`;
+- `putLight(String id, Supplier<JsonNode> bodyAtSend, Deadline deadline)`, whose body is built when the limiter has
+  given the call its turn (a restore's fade needs the time left then);
+- `getAll(Deadline deadline)`;
+- `getType(String type, Deadline deadline)`.
 
 It also exposes `BridgeLimiter`, `BridgeCache` with `current()` returning a `CacheView`, and `CacheView` with typed
 lookups: `rooms()`, `zones()`, `scenes()`, `lights()`, `groupedLight(ownerId)`, `lightsOf(groupId)` and `bridge()`.
@@ -343,8 +365,9 @@ stuck offline.
 
 - **One `EventStreamLoop`**, on a platform thread named `hue-events`: it blocks on I/O for hours, so it isn't a
   pooled virtual thread.
-  - It registers a `LivenessRegistry` supplier that reads its last-progress `Instant`. The loop updates that
-    `Instant` while it waits for data or a retry, and the supplier fails if it is older than 60 s.
+  - It registers a `LivenessRegistry` supplier that reads its last-progress tick. The loop updates that tick while
+    it waits for data or a retry, and the supplier fails if it is older than 60 s of ticker time (so a forward step of
+    the wall clock does not fail it).
 - **Per connect:**
   1. Open `GET /eventstream/clip/v2` (`Accept: text/event-stream`) on the stream client, and **buffer** parsed
      events. The buffer is bounded (1,000 by default); an overflow closes the stream and restarts the sequence
@@ -363,7 +386,8 @@ stuck offline.
   Each payload is a JSON array of `{type, data[]}`, and `update`, `add`, `delete` and `error` are handled. An
   `error` is logged and changes nothing. A malformed payload is logged (its size, never its body) and skipped. It
   never ends the loop.
-- **Reconnect** with jittered backoff, from 1 s doubling to 60 s. The backoff resets after 60 s caught up.
+- **Reconnect** with jittered backoff, from 1 s doubling to 60 s. The backoff resets after 60 s caught up. Both the
+  pauses and the caught-up minute are measured on the ticker (`StreamControl`, `StreamSession.stayedCaughtUp`).
 - **Liveness probe:** `GET /clip/v2/resource/bridge` every 30 s on the command client (a group call). Its
   results feed the hard-failure rules above, like any call's: the bridge sends no keep-alive (spike B5), so the
   probe is what notices a dead stream.
@@ -720,8 +744,10 @@ As PLAN §6.6, with these build details and two corrections.
 - **Restore body:** exactly one of `{transitionMs}` or `{positionMs, durationMs}`.
   - Both, or neither, is 400. So is a negative value, or `positionMs > durationMs`.
   - A length over `MAX_TRANSITION_MS` is accepted and capped per light (§6.6).
-  - The spec carries the length. The executor computes **`endAt = command.enqueuedAt() + length`**. A restore
-    never merges, so its `enqueuedAt` is its own.
+  - The spec carries the length. The executor computes the end of the fade as **the command's `enqueuedTick` plus
+    the length**, a `Deadline` on the ticker, and each light's transition is the time left to it, read when that
+    light's call is sent (so a step of the wall clock cannot move it). A restore never merges, so its enqueue tick is
+    its own.
 - **Restore spec:**
   - family `lighting`;
   - `covers` is false for everything, and `off`, `all-off` and `recall` cover it;
