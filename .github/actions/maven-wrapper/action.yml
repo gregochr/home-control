@@ -22,7 +22,7 @@ runs:
   steps:
     - name: Cache Maven wrapper distribution
       if: inputs.save == 'true'
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.m2/wrapper
         key: maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
@@ -31,7 +31,7 @@ runs:
 
     - name: Restore Maven wrapper distribution (read-only)
       if: inputs.save != 'true'
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v6
       with:
         path: ~/.m2/wrapper
         key: maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
