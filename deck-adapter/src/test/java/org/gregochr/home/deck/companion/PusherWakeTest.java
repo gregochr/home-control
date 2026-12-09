@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.deck.testing.Eventually;
@@ -122,6 +123,36 @@ class PusherWakeTest {
         stopping.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
         assertThat(companion.pushed()).as("the interrupt came before the spacing was over").containsExactly("a=1");
         Eventually.await("the worker to end", () -> !pusher.running());
+    }
+
+    @Test
+    void aWorkerThatDiesOfAnErrorWakesAShutdownThatWaitsForIt() throws Exception {
+        CountDownLatch inCall = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        BlockingWaiter ownWaiter = new BlockingWaiter();
+        ManualScheduler ownScheduler = new ManualScheduler();
+        ownScheduler.clock().coupleTicker(new ManualTicker());
+        Pusher dying = new Pusher(PusherRig.NAMES, (name, value, deadline) -> {
+            inCall.countDown();
+            try {
+                release.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            throw new LinkageError("gone");
+        }, PusherSettings.defaults(Duration.ofSeconds(60)), new Pusher.Environment(ownScheduler.clock().ticker(),
+            ownWaiter, new FixedRandom(0.5), ownScheduler, new LivenessRegistry()));
+        dying.start();
+        ownWaiter.awaitWaits(1);
+        dying.offer(Map.of("a", "1"));
+        assertThat(inCall.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
+        CompletableFuture<Void> stopping = PusherRig.async(() -> dying.shutdown(Map.of()));
+        ownWaiter.awaitWaits(2);
+
+        release.countDown();
+
+        stopping.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+        assertThat(dying.running()).isFalse();
     }
 
     @Test

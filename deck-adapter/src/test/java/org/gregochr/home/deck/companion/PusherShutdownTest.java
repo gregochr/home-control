@@ -11,6 +11,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import ch.qos.logback.classic.Level;
 import org.gregochr.home.deck.testing.Eventually;
 import org.gregochr.home.deck.testing.FakeCompanion.Gate;
 import org.gregochr.home.deck.testing.LogCapture;
@@ -117,6 +118,8 @@ class PusherShutdownTest {
                 .containsExactly("The shutdown push ran out of time before sonos_link");
             awaitRunning(false);
             assertThat(rig.liveness.evaluate().healthy()).as("running out of time is an orderly end").isTrue();
+            assertThat(log.events()).as("the worker ends cleanly, not by an exception")
+                .noneMatch(event -> event.getLevel() == Level.ERROR);
         }
     }
 

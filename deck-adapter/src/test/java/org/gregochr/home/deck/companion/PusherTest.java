@@ -218,6 +218,21 @@ class PusherTest {
     }
 
     @Test
+    void anInterruptedRequestNeitherResetsNorAdvancesTheBackoff() throws InterruptedException {
+        rig.companion.answerNext(DOWN, new PushResult.Interrupted(), DOWN);
+        rig.offer("a", "1");
+        rig.companion.awaitCalls(1);
+        retryAfter(Duration.ofSeconds(1), 1);
+        rig.advanceToNextCall();
+        rig.companion.awaitCalls(3);
+
+        retryAfter(Duration.ofSeconds(2), 3);
+
+        rig.awaitStatus("a", PushStatus.OK);
+        assertThat(rig.companion.pushed()).containsExactly("a=1", "a=1", "a=1", "a=1");
+    }
+
+    @Test
     void theBackoffStartsAgainAtOneSecondAfterASuccess() throws InterruptedException {
         rig.companion.answerNext(DOWN, DOWN);
         rig.offer("a", "1");

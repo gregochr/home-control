@@ -211,6 +211,14 @@ class HueProjectionTest {
     }
 
     @Test
+    void aViewThatIsNotAGroupUnderARoomKeyIsIgnored() {
+        Map<String, View> views = new HashMap<>();
+        views.put("rooms/odd", new HueHomeView(true));
+
+        assertThat(projector.hue(views)).containsEntry("hue_scene_lounge_relax_active", "0");
+    }
+
+    @Test
     void aSceneShownByAViewThatIsNotAGroupIsIgnored() {
         Map<String, View> views = new HashMap<>();
         views.put("bridge/home", new HueHomeView(true));

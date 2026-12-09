@@ -65,7 +65,7 @@ public final class Pusher {
     private final Condition done = lock.newCondition();
     private final AtomicLong rounds = new AtomicLong();
     private volatile Thread worker;
-    private volatile boolean finished;
+    private volatile boolean ended;
     private ScheduledHandle resyncTask;
     private volatile boolean stopRequested;
     private Map<String, String> finalPushes = Map.of();
@@ -96,8 +96,7 @@ public final class Pusher {
      * or a stray interrupt): nothing would reach Companion again.
      */
     private Liveness liveness() {
-        Thread thread = worker;
-        if (thread != null && !thread.isAlive() && !stopRequested) {
+        if (ended && !stopRequested) {
             return Liveness.failing("the Companion push thread has died");
         }
         return Liveness.OK;
@@ -228,7 +227,7 @@ public final class Pusher {
         } finally {
             lock.unlock();
         }
-        if (!finished && thread.isAlive()) {
+        if (!ended) {
             LOG.warn("The Companion push thread did not stop in time and is interrupted");
             thread.interrupt();
         }
@@ -237,7 +236,7 @@ public final class Pusher {
     /** Waits, with the lock held, until the worker has finished or the deadline passes. */
     private void awaitFinished(Deadline limit) {
         try {
-            while (!finished && worker.isAlive() && !limit.hasPassed()) {
+            while (!ended && !limit.hasPassed()) {
                 environment.waiter().awaitUntil(done, limit);
             }
         } catch (InterruptedException e) {
@@ -245,10 +244,9 @@ public final class Pusher {
         }
     }
 
-    /** Whether the worker thread is alive and has not been stopped: a test seam. */
+    /** Whether the worker has started and its loop has not ended: a test seam. */
     boolean running() {
-        Thread thread = worker;
-        return thread != null && thread.isAlive() && !finished;
+        return worker != null && !ended;
     }
 
     /** The worker thread, or null before {@link #start()}: a test seam. */
@@ -268,41 +266,27 @@ public final class Pusher {
 
     /**
      * Runs the loop. The worker takes the lock only to decide what to do and to record what happened, never across
-     * a request. {@code finished} is set only when the loop ends because a stop was requested, so a worker that
-     * ends for any other reason (an {@link Error}, an unexpected exception, a stray interrupt) is seen by the
-     * liveness check, which asks for a thread that is gone though nobody stopped it. Whatever ends the loop wakes a
-     * shutdown that waits for it. Only the class name of a failure is logged.
+     * a request. However the loop ends (a requested stop, an {@link Error}, an unexpected exception, a stray
+     * interrupt) it is marked ended and wakes a shutdown that waits for it. The liveness check fails for a worker
+     * that has ended though nobody asked it to stop. Only the class name of a failure is logged.
      */
     private void run() {
         try {
             loop();
-            if (stopRequested) {
-                finish();
-            } else {
-                signalDone();
-            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            if (stopRequested) {
-                finish();
-            } else {
-                signalDone();
-            }
         } catch (RuntimeException | Error e) {
             LOG.error("The Companion push thread died of {}", e.getClass().getSimpleName());
-            signalDone();
             throw e;
+        } finally {
+            markEnded();
         }
     }
 
-    private void finish() {
-        finished = true;
-        signalDone();
-    }
-
-    private void signalDone() {
+    private void markEnded() {
         lock.lock();
         try {
+            ended = true;
             done.signalAll();
         } finally {
             lock.unlock();

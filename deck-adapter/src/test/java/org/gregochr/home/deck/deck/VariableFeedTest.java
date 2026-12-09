@@ -302,6 +302,14 @@ class VariableFeedTest {
     }
 
     @Test
+    void theNewestFailureWinsWhenTheFirstServiceHoldsIt() {
+        fail(ServiceName.HUE, failure("toggle", "failed", clock.instant().minusSeconds(1)));
+        fail(ServiceName.SONOS, failure("playpause", "failed", clock.instant().minusSeconds(5)));
+
+        assertThat(last("deck_last_error")).isEqualTo("lounge toggle: device-offline");
+    }
+
+    @Test
     void anOlderFailureOfTheOtherServiceDoesNotReplaceTheNewestOne() {
         fail(ServiceName.SONOS, failure("playpause", "failed", clock.instant().minusSeconds(1)));
         fail(ServiceName.HUE, failure("toggle", "failed", clock.instant().minusSeconds(5)));
@@ -343,7 +351,10 @@ class VariableFeedTest {
     void stoppingCancelsEveryTick() {
         feed.start();
         fail(ServiceName.HUE, failure("playpause", "failed", clock.instant()));
+        scheduler.advance(Duration.ofSeconds(1));
+        assertThat(last("deck_last_error")).as("the error is showing, so its clear timer is pending").isNotEmpty();
         feed.stop();
+        assertThat(scheduler.pendingTasks()).as("the clear timer is cancelled, not merely ignored").isZero();
         int before = offers.size();
 
         scheduler.advance(Duration.ofMinutes(2));
