@@ -36,6 +36,7 @@ class AbandonedHolderTest {
 
     private static final Duration PATIENCE = Duration.ofSeconds(20);
     private static final Duration BUDGET = Duration.ofSeconds(10);
+    private static final int FLUSH_EVERY = 50;
 
     private final QueueHarness h = new QueueHarness("lounge", "kitchen");
     private final AtomicBoolean armed = new AtomicBoolean();
@@ -74,6 +75,18 @@ class AbandonedHolderTest {
         assertTimeoutPreemptively(BUDGET, () -> h.queues.shutdown(Duration.ZERO));
         release.countDown();
         holder.get(PATIENCE.toSeconds(), TimeUnit.SECONDS);
+    }
+
+    /**
+     * Waits until the subscriber's sender has delivered the command event of {@code id}. The sender is FIFO, so
+     * everything before it has been delivered too. The flood of filler commands calls this every
+     * {@link #FLUSH_EVERY}, so the subscriber's queue (256 entries) cannot overflow and close the subscriber
+     * however long the sender thread is starved of CPU.
+     */
+    private static void awaitDelivered(List<Event> events, CommandId id) {
+        String wanted = id.value().toString();
+        await().atMost(PATIENCE).until(() -> events.stream().anyMatch(event -> event.type() == EventType.COMMAND
+            && ((CommandEventData) event.data()).commandId().equals(wanted)));
     }
 
     private void assertDropped(CommandId id) {
@@ -175,8 +188,11 @@ class AbandonedHolderTest {
         awaitParked();
         armed.set(false);
         for (int i = 0; i <= OutcomeStore.CAPACITY; i++) {
-            h.enqueue("kitchen", TestSpecs.on());
+            CommandId filler = h.enqueue("kitchen", TestSpecs.on());
             h.runNext("kitchen");
+            if (i % FLUSH_EVERY == 0) {
+                awaitDelivered(events, filler);
+            }
         }
         assertThat(h.queues.outcomes().find(first)).as("the success was evicted from the history").isEmpty();
 

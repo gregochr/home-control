@@ -30,7 +30,9 @@ import org.junit.jupiter.api.Test;
  * leave commands unsettled while the store, which keeps the newest 1,000 outcomes, evicted them. The ledger also
  * reads each outcome before 400 newer ones are accepted and keeps what it read, and the stepped clock stays inside
  * the outcome store's TTL. An earlier version stepped the clock 3,000 s, past the TTL, so the last command's outcome
- * could expire before the assertion read it.
+ * could expire before the assertion read it. The ledger's two readers (the producers each read on their own thread)
+ * are serialized: a reader that was descheduled halfway through a snapshot could otherwise reach a command that the
+ * other reader had read and the store had since evicted, and call it lost.
  */
 class LockOrderStressTest {
 
@@ -77,18 +79,28 @@ class LockOrderStressTest {
             executions.computeIfAbsent(id, key -> new AtomicInteger()).incrementAndGet();
         }
 
-        /** Reads the status of everything not yet seen final. An unknown command is lost. */
-        void observe() {
+        /**
+         * Reads the status of everything not yet seen final. An unknown command is lost. It is synchronized, as is
+         * {@link #settled}: two readers each working through their own snapshot of {@code pending} would let the
+         * slower one reach a command that the faster one had already read and the store had since evicted, and
+         * report it lost when it was not. Under the monitor each snapshot is current and each command is read once.
+         */
+        synchronized void observe() {
             for (CommandId id : Set.copyOf(pending)) {
-                var status = harness.queues.status(id);
-                if (status.isEmpty()) {
-                    lost.add(id);
-                    pending.remove(id);
-                } else if (status.get().phase() == CommandStatus.Phase.FINAL) {
-                    finals.putIfAbsent(id, status.get().outcome());
-                    activity.incrementAndGet();
-                    pending.remove(id);
-                }
+                read(id);
+            }
+        }
+
+        /** Takes what the store says of one command on to the ledger. The caller holds the monitor. */
+        private void read(CommandId id) {
+            var status = harness.queues.status(id);
+            if (status.isEmpty()) {
+                lost.add(id);
+                pending.remove(id);
+            } else if (status.get().phase() == CommandStatus.Phase.FINAL) {
+                finals.putIfAbsent(id, status.get().outcome());
+                activity.incrementAndGet();
+                pending.remove(id);
             }
         }
 
@@ -123,17 +135,9 @@ class LockOrderStressTest {
          * Whether a command has a final outcome on the ledger. The ledger keeps what it has read, so this holds
          * after the outcome store has aged the outcome out or evicted it, which a direct status read would not.
          */
-        boolean settled(CommandId id) {
+        synchronized boolean settled(CommandId id) {
             if (!finals.containsKey(id) && !lost.contains(id)) {
-                var status = harness.queues.status(id);
-                if (status.isEmpty()) {
-                    lost.add(id);
-                    pending.remove(id);
-                } else if (status.get().phase() == CommandStatus.Phase.FINAL) {
-                    finals.putIfAbsent(id, status.get().outcome());
-                    activity.incrementAndGet();
-                    pending.remove(id);
-                }
+                read(id);
             }
             return finals.containsKey(id) || lost.contains(id);
         }
