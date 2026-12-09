@@ -350,9 +350,11 @@ not new conventions.
     event removes that resource's pending `state` event, if any, and is appended at the tail; other types are only
     appended. A full queue or a subscriber stalled for 30 s is disconnected, and it gets a fresh snapshot on
     reconnect. At most 32 subscribers, and 8 from one remote address. `SseEmitter` with no timeout; a comment heartbeat every 15 s.
-- A `state` event is emitted only when the resource's state actually changes. Sonos repeats AVTransport
+- A `state` event is emitted only when the resource's state actually changes, with one exception: a resource's
+  first appearance is always announced, even as an empty state, so a client that is already following the stream
+  learns of a resource registered after it subscribed, and a resumed replay includes it. Sonos repeats AVTransport
   metadata every 10 s while a radio stream plays (spike C4). An update that leaves the derived state equal to the
-  stored state changes nothing and emits nothing. A test feeds the same NOTIFY twice.
+  stored state of a resource already seen changes nothing and emits nothing. A test feeds the same NOTIFY twice.
 - Text that came from a device (track, artist, names) is stripped of control characters and Companion `$(`
   sequences and cut to length before it enters state.
 - The JSON Schema for the envelope (all four types) is committed in `platform-core` and tested against.

@@ -24,11 +24,11 @@ class QueueLivenessTest {
     }
 
     @Test
-    void everyQueueRegistersThreeChecksAndStartsHealthy() {
+    void everyQueueRegistersFourChecksAndStartsHealthy() {
         LivenessReport report = h.liveness.evaluate();
 
         assertThat(report.checks()).containsOnlyKeys("queue hue:rooms/lounge worker",
-            "queue hue:rooms/lounge running", "queue hue:rooms/lounge head");
+            "queue hue:rooms/lounge running", "queue hue:rooms/lounge head", "queue hue:rooms/lounge lock");
         assertThat(report.healthy()).isTrue();
     }
 

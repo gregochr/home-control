@@ -7,11 +7,13 @@ import java.util.Objects;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 import java.util.function.UnaryOperator;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.time.Scheduler;
+import org.gregochr.home.platform.core.time.Ticker;
 
 /**
  * The in-memory state of every resource of one service, and the source of its events.
@@ -54,14 +56,30 @@ public final class StateStore {
      * @param epoch identifies this run of the service; it must change on every restart
      */
     public StateStore(ResourceKey service, Clock clock, Scheduler scheduler, UUID epoch) {
-        this.service = Objects.requireNonNull(service, "service");
-        this.log = new EventLog(service, Objects.requireNonNull(clock, "clock"),
-            Objects.requireNonNull(scheduler, "scheduler"), Objects.requireNonNull(epoch, "epoch"));
+        this(service, clock, Ticker.forClock(Objects.requireNonNull(clock, "clock")), scheduler, epoch);
     }
 
     /**
-     * Changes one resource's state, and emits a {@code state} event if the new state differs from the old.
-     * A resource nothing is known about starts as {@link ResourceState#EMPTY}.
+     * Creates a store with a given epoch and a given monotonic ticker for the subscribers' stall checks.
+     *
+     * @param service the service this store belongs to
+     * @param clock stamps the events, as a wall-clock time for people
+     * @param ticker the monotonic source (nanoseconds) that times stalled deliveries
+     * @param scheduler runs the subscribers' stall checks and heartbeats
+     * @param epoch identifies this run of the service; it must change on every restart
+     */
+    public StateStore(ResourceKey service, Clock clock, LongSupplier ticker, Scheduler scheduler, UUID epoch) {
+        this.service = Objects.requireNonNull(service, "service");
+        this.log = new EventLog(service, Objects.requireNonNull(clock, "clock"),
+            Objects.requireNonNull(ticker, "ticker"), Objects.requireNonNull(scheduler, "scheduler"),
+            Objects.requireNonNull(epoch, "epoch"));
+    }
+
+    /**
+     * Changes one resource's state, and emits a {@code state} event if the new state differs from the old, or if
+     * the resource was not in the store before: its first appearance is always announced, even as
+     * {@link ResourceState#EMPTY}, so a client that is already following the stream learns of a resource that is
+     * registered later. A resource nothing is known about starts as {@link ResourceState#EMPTY}.
      *
      * <p>{@code change} runs under the store's lock: it must be a pure, non-blocking function of its argument
      * (see the class Javadoc and docs/STEP-2.md "Concurrency rules").
@@ -78,8 +96,8 @@ public final class StateStore {
         try {
             ResourceState before = states.getOrDefault(id, ResourceState.EMPTY);
             ResourceState after = Objects.requireNonNull(change.apply(before), "new state");
-            states.put(id, after);
-            if (!after.equals(before)) {
+            boolean first = states.put(id, after) == null;
+            if (first || !after.equals(before)) {
                 log.append(EventType.STATE, id.path(), after);
             }
             return after;

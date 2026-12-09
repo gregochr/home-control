@@ -10,16 +10,19 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
+import org.gregochr.home.platform.core.time.Ticker;
 
 /**
  * Final outcomes, kept for 10 minutes or 1,000 entries, and the waiters that follow a command to its end.
@@ -40,8 +43,10 @@ public final class OutcomeStore {
     /** How many final outcomes are kept. */
     public static final int CAPACITY = 1000;
 
+    private static final long TTL_NANOS = TTL.toNanos();
+
     /** A final outcome with what the 2c listing needs: the acceptance sequence, the caller and the times. */
-    private record Entry(CommandId id, String command, Outcome outcome, Instant recordedAt, long sequence,
+    private record Entry(CommandId id, String command, Outcome outcome, long recordedTick, long sequence,
             ResourceId resource, Caller caller) {
 
         CommandStatus status() {
@@ -50,7 +55,7 @@ public final class OutcomeStore {
         }
 
         Entry redirected(CommandId survivor) {
-            return new Entry(id, command, outcome.redirected(survivor), recordedAt, sequence, resource, caller);
+            return new Entry(id, command, outcome.redirected(survivor), recordedTick, sequence, resource, caller);
         }
     }
 
@@ -124,7 +129,7 @@ public final class OutcomeStore {
         }
     }
 
-    private final Clock clock;
+    private final LongSupplier ticker;
     private final Scheduler scheduler;
     private final Function<CommandId, Optional<CommandStatus>> live;
     private final SequencedMap<CommandId, Entry> entries = new LinkedHashMap<>();
@@ -134,12 +139,25 @@ public final class OutcomeStore {
     /**
      * Creates a store.
      *
-     * @param clock stamps and expires entries
+     * @param clock the clock whose ticker ages the entries (see {@link Ticker#forClock})
      * @param scheduler fires {@code await} deadlines
      * @param live finds a command that is queued or running; it must not call back into this store's lock
      */
     public OutcomeStore(Clock clock, Scheduler scheduler, Function<CommandId, Optional<CommandStatus>> live) {
-        this.clock = clock;
+        this(Ticker.forClock(clock), scheduler, live);
+    }
+
+    /**
+     * Creates a store whose entries age on a monotonic ticker, so a step of the wall clock neither expires them
+     * early nor keeps them for ever.
+     *
+     * @param ticker the monotonic source (nanoseconds) that ages and expires entries
+     * @param scheduler fires {@code await} deadlines
+     * @param live finds a command that is queued or running; it must not call back into this store's lock
+     */
+    public OutcomeStore(LongSupplier ticker, Scheduler scheduler,
+            Function<CommandId, Optional<CommandStatus>> live) {
+        this.ticker = Objects.requireNonNull(ticker, "ticker");
         this.scheduler = scheduler;
         this.live = live;
     }
@@ -154,7 +172,7 @@ public final class OutcomeStore {
      * @param finishedAt when it ended
      */
     public synchronized void record(QueuedCommand command, Outcome outcome, Instant startedAt, Instant finishedAt) {
-        Instant now = clock.instant();
+        long now = ticker.getAsLong();
         purge(now);
         entries.put(command.id(), new Entry(command.id(), command.spec().name(), outcome, now, command.sequence(),
             command.resource(), new Caller(command.clientId(), command.enqueuedAt(), startedAt, finishedAt)));
@@ -187,7 +205,7 @@ public final class OutcomeStore {
      * @return the matching entries
      */
     public synchronized List<Listed> recent(String resourcePath, String clientId, int limit) {
-        purge(clock.instant());
+        purge(ticker.getAsLong());
         List<Listed> listed = new ArrayList<>();
         for (Entry entry : entries.sequencedValues().reversed()) {
             if (listed.size() >= limit) {
@@ -268,7 +286,7 @@ public final class OutcomeStore {
     }
 
     private synchronized Optional<Entry> entry(CommandId id) {
-        purge(clock.instant());
+        purge(ticker.getAsLong());
         return Optional.ofNullable(entries.get(id));
     }
 
@@ -286,11 +304,11 @@ public final class OutcomeStore {
         }
     }
 
-    private void purge(Instant now) {
+    private void purge(long now) {
         Iterator<Entry> oldest = entries.values().iterator();
         while (oldest.hasNext()) {
             Entry entry = oldest.next();
-            if (now.isBefore(entry.recordedAt().plus(TTL))) {
+            if (now - entry.recordedTick() < TTL_NANOS) {
                 return;
             }
             evict(entry.id());

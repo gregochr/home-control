@@ -1,0 +1,201 @@
+package org.gregochr.home.platform.core.command;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import org.gregochr.home.platform.core.problem.CommandRejectedException;
+import org.gregochr.home.platform.core.testing.FakeCommandSpec;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Shutdown of queues whose lock is held for ever (a spec's {@code covers} hook, which the planner runs under the
+ * lock, parked on a latch), and of queues whose lock is only briefly busy. Every command ends with a final outcome;
+ * a stuck queue costs the shared abort budget, not a second of its own; and an interrupted shutdown thread does not
+ * make a healthy queue look stuck.
+ */
+class StuckShutdownTest {
+
+    private static final Duration PATIENCE = Duration.ofSeconds(20);
+    private static final Duration BUDGET = Duration.ofSeconds(10);
+
+    private final QueueHarness h = new QueueHarness("lounge", "kitchen", "hall", "study");
+    private final CountDownLatch release = new CountDownLatch(1);
+    private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+    private final List<CompletableFuture<CommandId>> stuckEnqueues = new ArrayList<>();
+
+    @AfterEach
+    void releaseTheParkedBodies() {
+        release.countDown();
+        threads.shutdown();
+    }
+
+    private boolean park(CountDownLatch parked) {
+        parked.countDown();
+        try {
+            release.await(PATIENCE.toSeconds(), TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return false;
+    }
+
+    /** Parks a body inside the planner of each room's queue, holding that queue's lock until {@code release}. */
+    private void holdTheLocks(String... rooms) throws InterruptedException {
+        CountDownLatch parked = new CountDownLatch(rooms.length);
+        for (String room : rooms) {
+            FakeCommandSpec parker = FakeCommandSpec.named("parker").family(TestSpecs.LIGHTING)
+                .covers(earlier -> park(parked)).build();
+            stuckEnqueues.add(CompletableFuture.supplyAsync(() -> h.enqueue(room, parker), threads));
+        }
+        assertThat(parked.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).as("every body is parked").isTrue();
+    }
+
+    private CommandId firstOn(String room) {
+        return h.enqueue(room, TestSpecs.on());
+    }
+
+    @Test
+    void aQueueWhoseLockIsStuckStillGivesItsQueuedCommandsAFinalOutcome() throws Exception {
+        CommandId queued = firstOn("lounge");
+        holdTheLocks("lounge");
+
+        assertTimeoutPreemptively(BUDGET, () -> h.queues.shutdown(Duration.ZERO));
+
+        CommandStatus status = h.queues.status(queued).orElseThrow();
+        assertThat(status.phase()).isEqualTo(CommandStatus.Phase.FINAL);
+        assertThat(status.outcome()).isInstanceOf(Outcome.DroppedStale.class);
+        assertThat(h.queues.outcomes().find(queued)).isPresent();
+    }
+
+    @Test
+    void theRunningCommandOfAStuckQueueIsAbandonedAndItsLateResultIsIgnored() throws Exception {
+        CountDownLatch inBody = new CountDownLatch(1);
+        CountDownLatch finishBody = new CountDownLatch(1);
+        h.behaviour = (command, context) -> {
+            inBody.countDown();
+            finishBody.await();
+            return new Outcome.Succeeded(false, null);
+        };
+        CommandId running = firstOn("lounge");
+        Thread worker = Thread.ofVirtual().start(() -> h.runNext("lounge"));
+        assertThat(inBody.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        CommandId queued = firstOn("lounge");
+        holdTheLocks("lounge");
+
+        assertTimeoutPreemptively(BUDGET, () -> h.queues.shutdown(Duration.ZERO));
+        finishBody.countDown();
+        release.countDown();
+        worker.join(PATIENCE.toMillis());
+
+        assertThat(worker.isAlive()).isFalse();
+        assertThat(h.queues.status(running).orElseThrow().outcome()).isInstanceOf(Outcome.Abandoned.class);
+        assertThat(h.queues.status(queued).orElseThrow().outcome()).isInstanceOf(Outcome.DroppedStale.class);
+    }
+
+    @Test
+    void anEnqueueThatWasPlanningWhenAbortGaveUpIsRefusedAndNeverLeftQueued() throws Exception {
+        firstOn("lounge");
+        holdTheLocks("lounge");
+        h.queues.shutdown(Duration.ZERO);
+
+        release.countDown();
+
+        assertThatThrownBy(() -> stuckEnqueues.getFirst().get(PATIENCE.toSeconds(), TimeUnit.SECONDS))
+            .hasCauseInstanceOf(CommandRejectedException.class);
+        ResourceQueue queue = h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow();
+        assertThat(queue.headWaitingSince()).as("nothing was left queued behind the closed queue").isEmpty();
+        assertThat(h.state("lounge").pendingCommandId()).isNull();
+    }
+
+    @Test
+    void shutdownSharesOneAbortBudgetAcrossAllTheStuckQueues() throws Exception {
+        for (String room : List.of("lounge", "kitchen", "hall", "study")) {
+            firstOn(room);
+        }
+        holdTheLocks("lounge", "kitchen", "hall", "study");
+
+        long started = System.nanoTime();
+        assertTimeoutPreemptively(BUDGET, () -> h.queues.shutdown(Duration.ZERO));
+        Duration took = Duration.ofNanos(System.nanoTime() - started);
+
+        assertThat(took).as("four stuck queues cost the one shared budget, not one each")
+            .isLessThan(Duration.ofMillis(2500));
+        assertThat(took).isGreaterThanOrEqualTo(CommandQueues.ABORT_BUDGET.minusMillis(100));
+        for (String room : List.of("lounge", "kitchen", "hall", "study")) {
+            assertThat(h.queues.queueFor(QueueHarness.room(room)).orElseThrow().isClosed()).isTrue();
+        }
+    }
+
+    @Test
+    void anInterruptedShutdownWaitsOutABrieflyBusyLockInsteadOfCallingTheQueueStuck() throws Exception {
+        CommandId queued = firstOn("lounge");
+        holdTheLocks("lounge");
+        AtomicBoolean flagKept = new AtomicBoolean();
+        Thread caller = new Thread(() -> {
+            Thread.currentThread().interrupt();
+            h.queues.shutdown(Duration.ZERO);
+            flagKept.set(Thread.currentThread().isInterrupted());
+        });
+        caller.start();
+        await().atMost(PATIENCE).until(() -> caller.getState() == Thread.State.TIMED_WAITING);
+
+        release.countDown();
+        caller.join(PATIENCE.toMillis());
+
+        assertThat(caller.isAlive()).isFalse();
+        assertThat(flagKept).as("the interrupt is put back").isTrue();
+        assertThat(h.queues.abandonedWorkers()).isEmpty();
+        assertThat(h.state("lounge").pendingCommandId()).as("the queue was aborted under its lock, not given up")
+            .isNull();
+        assertThat(h.queues.status(queued).orElseThrow().outcome()).isInstanceOf(Outcome.DroppedStale.class);
+    }
+
+    @Test
+    void anInterruptedShutdownStillJoinsAWorkerThatIsSlowToStop() throws Exception {
+        h.queues.start();
+        ResourceQueue queue = h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow();
+        await().atMost(PATIENCE).until(() -> queue.workerThread().getState() == Thread.State.WAITING);
+        AtomicBoolean flagKept = new AtomicBoolean();
+        Thread caller = new Thread(() -> {
+            Thread.currentThread().interrupt();
+            h.queues.shutdown(Duration.ZERO);
+            flagKept.set(Thread.currentThread().isInterrupted());
+        });
+
+        caller.start();
+        caller.join(PATIENCE.toMillis());
+
+        assertThat(caller.isAlive()).isFalse();
+        assertThat(flagKept).isTrue();
+        assertThat(queue.workerThread().isAlive()).as("joined, not abandoned").isFalse();
+        assertThat(h.queues.abandonedWorkers()).isEmpty();
+    }
+
+    @Test
+    void aSettleExpiryThatArrivesAfterTheQueueIsClosedPublishesNothing() {
+        h.runNext("lounge");
+        h.enqueue("lounge", FakeCommandSpec.named("grouper").family(TestSpecs.GROUPING)
+            .desired(before -> "grouped").build());
+        h.runNext("lounge");
+        assertThat(h.desired("lounge", TestSpecs.GROUPING)).isEqualTo("grouped");
+        h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().abort();
+
+        h.scheduler.advance(QueueConfig.DEFAULT.settleTimeout());
+
+        assertThat(h.desired("lounge", TestSpecs.GROUPING)).as("expiry did not publish").isEqualTo("grouped");
+        assertThat(h.scheduler.failures()).isEmpty();
+    }
+}

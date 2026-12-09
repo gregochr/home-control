@@ -44,7 +44,7 @@ final class QueuePlanner {
             CommandInvariants.check(merged.spec());
             settled.add(new Settled(last, new Outcome.Merged(incoming.id())));
             arriving = new QueuedCommand(merged.spec(), incoming.id(), incoming.resource(), last.enqueuedAt(),
-                incoming.clientId(), incoming.sequence());
+                incoming.clientId(), incoming.sequence(), last.enqueuedTick(), incoming.settlement());
         }
         supersede(list, arriving, settled);
         list.add(arriving);

@@ -18,7 +18,10 @@ import java.util.concurrent.locks.LockSupport;
 import org.gregochr.home.platform.core.liveness.LivenessReport;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.state.Event;
+import org.gregochr.home.platform.core.state.EventType;
 import org.gregochr.home.platform.core.state.ResourceState;
+import org.gregochr.home.platform.core.testing.RecordingSubscriber;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -78,6 +81,22 @@ class RuntimeRegisterTest {
     }
 
     @Test
+    void aResourceRegisteredAfterASubscriberSubscribedIsAnnouncedWithAnEmptyStateEvent() {
+        RecordingSubscriber sink = new RecordingSubscriber();
+        h.store.subscribe(null, sink);
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(sink.events()).hasSize(1));
+
+        h.queues.register(QueueHarness.room("kitchen"));
+
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(sink.events()).hasSize(2));
+        Event announced = sink.events().get(1);
+        assertThat(announced.type()).isEqualTo(EventType.STATE);
+        assertThat(announced.resource()).isEqualTo("rooms/kitchen");
+        assertThat(announced.data()).isEqualTo(ResourceState.EMPTY);
+        assertThat(h.store.snapshot()).containsKey("rooms/kitchen");
+    }
+
+    @Test
     void theLateQueueAppearsInTheLivenessReport() {
         h.queues.start();
 
@@ -85,8 +104,9 @@ class RuntimeRegisterTest {
 
         LivenessReport report = h.liveness.evaluate();
         assertThat(report.checks()).containsOnlyKeys("queue hue:rooms/lounge worker",
-            "queue hue:rooms/lounge running", "queue hue:rooms/lounge head", "queue hue:rooms/kitchen worker",
-            "queue hue:rooms/kitchen running", "queue hue:rooms/kitchen head");
+            "queue hue:rooms/lounge running", "queue hue:rooms/lounge head", "queue hue:rooms/lounge lock",
+            "queue hue:rooms/kitchen worker",
+            "queue hue:rooms/kitchen running", "queue hue:rooms/kitchen head", "queue hue:rooms/kitchen lock");
         assertThat(report.healthy()).isTrue();
     }
 

@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.core.time;
 
 import java.time.Duration;
+import java.util.Objects;
 import java.util.random.RandomGenerator;
 
 /**
@@ -21,11 +22,21 @@ public final class Backoff {
      * @param initial the first delay
      * @param max the longest delay before jitter
      * @param random the jitter's source
+     * @throws NullPointerException if any argument is null
+     * @throws IllegalArgumentException if {@code initial} or {@code max} is zero or negative
      */
     public Backoff(Duration initial, Duration max, RandomGenerator random) {
-        this.initial = initial;
-        this.max = max;
-        this.random = random;
+        this.initial = positive(initial, "initial");
+        this.max = positive(max, "max");
+        this.random = Objects.requireNonNull(random, "random");
+    }
+
+    private static Duration positive(Duration value, String name) {
+        Objects.requireNonNull(value, name);
+        if (value.isZero() || value.isNegative()) {
+            throw new IllegalArgumentException("The " + name + " delay must be positive: " + value);
+        }
+        return value;
     }
 
     /**

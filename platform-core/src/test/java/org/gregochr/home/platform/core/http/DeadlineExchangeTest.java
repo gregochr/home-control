@@ -255,6 +255,36 @@ class DeadlineExchangeTest {
     }
 
     @Test
+    void aTimeBudgetIsUsedAsItIsWithoutReadingAnyClock() throws Exception {
+        Exchange answered = exchange.send(get("/answer"), TestPatience.NETWORK);
+
+        assertThat(answered).isInstanceOfSatisfying(Exchange.Answered.class,
+            a -> assertThat(new String(a.body(), StandardCharsets.UTF_8)).isEqualTo("hello"));
+        assertThat(exchange.send(get("/hang"), SHORT)).isEqualTo(new Exchange.TimedOut());
+    }
+
+    @Test
+    void aBudgetThatIsZeroOrNegativeIsTimedOutWithoutSendingAnything() throws Exception {
+        assertThat(exchange.send(get("/answer"), Duration.ZERO)).isEqualTo(new Exchange.TimedOut());
+        assertThat(exchange.send(get("/answer"), Duration.ofNanos(-1))).isEqualTo(new Exchange.TimedOut());
+        assertThat(requests).hasValue(0);
+    }
+
+    @Test
+    void aBudgetThatIsOneNanosecondIsAttemptedAndTimesOut() throws Exception {
+        assertThat(exchange.send(get("/hang"), Duration.ofNanos(1))).isEqualTo(new Exchange.TimedOut());
+    }
+
+    @Test
+    void aBodyCapThatIsZeroOrNegativeIsRejected() {
+        assertThatThrownBy(() -> new DeadlineExchange(client, clock, 0)).isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("maxBodyBytes must be positive: 0");
+        assertThatThrownBy(() -> new DeadlineExchange(client, clock, -5)).isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("maxBodyBytes must be positive: -5");
+        assertThat(new DeadlineExchange(client, clock, 1)).isNotNull();
+    }
+
+    @Test
     void itNeedsAClientAndAClock() {
         assertThatThrownBy(() -> new DeadlineExchange(null, clock, CAP)).isInstanceOf(NullPointerException.class)
             .hasMessage("client");

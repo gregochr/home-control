@@ -221,6 +221,64 @@ class SseParserTest {
     }
 
     @Test
+    void commentBytesDoNotCountTowardsTheNextEventsSize() {
+        SseParser parser = parser(20);
+
+        for (int i = 0; i < 50; i++) {
+            feed(parser, ": keep-alive heartbeat\n");
+        }
+        feed(parser, "data: small\n\n");
+
+        assertThat(events).containsExactly("null|small");
+        assertThat(tooLarge).isEmpty();
+    }
+
+    @Test
+    void anEventOverTheCapIsStillRejectedAfterCommentsAndAfterCommentsInsideIt() {
+        List<String> comments = new ArrayList<>();
+        SseParser parser = commentParser(20, comments);
+
+        feed(parser, ": a\n: b\ndata: aaaaaaaa\n: c\ndata: bbbbbbbb\n\n");
+        feed(parser, ": d\ndata: ok\n\n");
+
+        assertThat(tooLarge).containsExactly(28L);
+        assertThat(events).containsExactly("null|ok");
+        assertThat(comments).containsExactly(" a", " b", " c", " d");
+    }
+
+    @Test
+    void anEventAtTheCapWithCommentsAroundItIsKept() {
+        SseParser parser = parser(9);
+
+        feed(parser, ": long heartbeat text\ndata: abc\n: more heartbeat text\n\n");
+
+        assertThat(events).containsExactly("null|abc");
+        assertThat(tooLarge).isEmpty();
+    }
+
+    @Test
+    void aCommentLongerThanTheCapIsReportedCutToItAndMakesNoEventTooLarge() {
+        List<String> comments = new ArrayList<>();
+        SseParser parser = commentParser(9, comments);
+
+        feed(parser, ":" + "x".repeat(100) + "\ndata: ok\n\n");
+
+        assertThat(comments).containsExactly("x".repeat(9));
+        assertThat(tooLarge).isEmpty();
+        assertThat(events).containsExactly("null|ok");
+    }
+
+    @Test
+    void aColonInsideAFieldIsNotACommentAndStillCounts() {
+        SseParser parser = parser(9);
+
+        feed(parser, "data: a:b:c:d\n\n");
+
+        assertThat(events).isEmpty();
+        assertThat(tooLarge).containsExactly(13L);
+    }
+
+    @Test
     void aSinkThatDoesNotOverrideCommentIgnoresCommentsAndStillGetsEvents() {
         feed(parser(CAP), ": ignored\ndata: x\n\n");
 

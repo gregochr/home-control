@@ -50,6 +50,17 @@ before the PR that raised them merges.
   microsecond 503 window.
 - [ ] Shutdown step 1 (the link stops scheduling) before step 2 (the queues drain) is untested.
 
+### H3 (platform-core hardening, #63)
+
+- [ ] `Subscriber.checkStall` reads two volatiles (last-progress tick and a flag); use one `long` with a sentinel
+  so the check is a single read.
+- [ ] The public six-argument `QueuedCommand` constructor sets `enqueuedTick` to 0; it is only right until
+  `accepted(...)` runs. Make it package-private or require the tick.
+- [ ] `DeviceTextTest`: say in a comment that the differential test against the old implementation proves
+  equivalence and the timeout test proves linearity (or count the work done instead of timing it).
+- [ ] `TickerTest`: the name of the system-ticker test claims it "is nanoTime"; it only checks it never runs back.
+- [ ] `StuckLockTest` uses a fully qualified `java.util.concurrent.atomic.AtomicBoolean`; import it.
+
 ### H3 (link hardening review)
 
 - [ ] A `Renewing` entry that `sync` drops with release sends an UNSUBSCRIBE of the live SID, and the renewal's own

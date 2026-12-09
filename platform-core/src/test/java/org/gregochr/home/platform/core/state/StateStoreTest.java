@@ -78,11 +78,42 @@ class StateStoreTest {
     }
 
     @Test
-    void anUnknownResourceStartsEmptyAndAnEmptyUpdateEmitsNothing() {
+    void anUnknownResourceStartsEmptyAndItsFirstEmptyUpdateIsAnnouncedOnceNotRepeated() {
         assertThat(store.get(lounge)).isEqualTo(ResourceState.EMPTY);
-        store.update(lounge, state -> state);
         assertThat(store.seq()).isZero();
+        store.update(lounge, state -> state);
+        assertThat(store.seq()).isEqualTo(1);
+        store.update(lounge, state -> state);
+        assertThat(store.seq()).isEqualTo(1);
         assertThat(store.get(lounge)).isEqualTo(ResourceState.EMPTY);
+    }
+
+    @Test
+    void aResourceFirstSeenAfterASubscriberSubscribedIsAnnouncedToIt() {
+        RecordingSubscriber sink = new RecordingSubscriber();
+        store.subscribe(null, sink);
+
+        store.update(lounge, state -> state);
+
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.events()).hasSize(2));
+        Event announced = sink.events().get(1);
+        assertThat(announced.type()).isEqualTo(EventType.STATE);
+        assertThat(announced.resource()).isEqualTo("rooms/lounge");
+        assertThat(announced.data()).isEqualTo(ResourceState.EMPTY);
+        assertThat(store.snapshot()).containsOnlyKeys("rooms/lounge");
+    }
+
+    @Test
+    void aSecondResourceIsAnnouncedToo() {
+        ResourceId kitchen = TestData.room("kitchen");
+        store.update(lounge, state -> state.withReported("on"));
+        RecordingSubscriber sink = new RecordingSubscriber();
+        store.subscribe(null, sink);
+
+        store.update(kitchen, state -> state);
+
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.events()).hasSize(2));
+        assertThat(sink.events().get(1).resource()).isEqualTo("rooms/kitchen");
     }
 
     @Test

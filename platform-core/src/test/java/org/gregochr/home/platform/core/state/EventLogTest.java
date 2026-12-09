@@ -25,7 +25,7 @@ class EventLogTest {
         new ResourceState("on", null, null));
 
     private final ManualScheduler scheduler = new ManualScheduler();
-    private final EventLog log = new EventLog(TestData.HUE, scheduler.clock(), scheduler, TestData.EPOCH);
+    private final EventLog log = new EventLog(TestData.HUE, scheduler.clock(), () -> 0L, scheduler, TestData.EPOCH);
 
     private List<Event> append(int count) {
         List<Event> appended = new ArrayList<>();

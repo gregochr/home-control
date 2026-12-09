@@ -2,6 +2,10 @@ package org.gregochr.home.platform.core.text;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
+import java.time.Duration;
+import java.util.Random;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -86,6 +90,57 @@ class DeviceTextTest {
         assertThat(DeviceText.sanitize(note + note, 1)).isEqualTo(note);
         assertThat(DeviceText.sanitize(note + note, 2)).isEqualTo(note + note);
         assertThat(DeviceText.sanitize(note, 0)).isEmpty();
+    }
+
+    /** The first implementation, quadratic on hostile input, kept only to prove the single pass equals it. */
+    private static String quadraticReference(String text, int maxLength) {
+        StringBuilder kept = new StringBuilder(text.length());
+        text.codePoints().filter(codePoint -> Character.getType(codePoint) != Character.CONTROL
+            && !isBidi(codePoint)).forEach(kept::appendCodePoint);
+        int at = kept.indexOf("$(");
+        while (at >= 0) {
+            kept.delete(at, at + 2);
+            at = kept.indexOf("$(");
+        }
+        if (kept.codePointCount(0, kept.length()) > maxLength) {
+            kept.setLength(kept.offsetByCodePoints(0, maxLength));
+        }
+        return kept.toString();
+    }
+
+    private static boolean isBidi(int codePoint) {
+        return codePoint == 0x061C || codePoint == 0x200E || codePoint == 0x200F
+            || codePoint >= 0x202A && codePoint <= 0x202E || codePoint >= 0x2066 && codePoint <= 0x2069;
+    }
+
+    @Test
+    void theSinglePassEqualsTheQuadraticReferenceOnRandomInput() {
+        String[] pieces = {"$", "(", "$(", ")", "a", "b", " ", "\u0000", "\n", "\u202e", "\u2066", "\u200e",
+            "🎵", "é", "$$", "(("};
+        Random random = new Random(20261208L);
+        for (int round = 0; round < 20_000; round++) {
+            StringBuilder text = new StringBuilder();
+            int length = random.nextInt(40);
+            for (int i = 0; i < length; i++) {
+                text.append(pieces[random.nextInt(pieces.length)]);
+            }
+            int limit = random.nextInt(60);
+            assertThat(DeviceText.sanitize(text.toString(), limit)).as("input %s limit %s", text, limit)
+                .isEqualTo(quadraticReference(text.toString(), limit));
+        }
+    }
+
+    @Test
+    void aMegabyteOfNestedSubstitutionsIsCleanedInLinearTime() {
+        int half = 512 * 1024;
+        String nested = "$".repeat(half) + "(".repeat(half);
+        String interleaved = "$(".repeat(half) + "x";
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            assertThat(DeviceText.sanitize(nested, 100)).isEmpty();
+            assertThat(DeviceText.sanitize(interleaved, 100)).isEqualTo("x");
+            assertThat(DeviceText.sanitize("$".repeat(2 * half), 10)).isEqualTo("$".repeat(10));
+        });
     }
 
     @Test

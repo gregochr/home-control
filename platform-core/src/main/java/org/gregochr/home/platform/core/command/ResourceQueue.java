@@ -4,8 +4,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -18,10 +19,16 @@ import org.slf4j.LoggerFactory;
  * <p>The queue lock guards the queue, the running command and the settling values. Lock order (docs/STEP-2.md
  * "Concurrency rules"): this lock, then the state store's lock, never the reverse. Under this lock the queue calls
  * only the state store and the outcome store (which take their own short locks and call nothing out) and the
- * service's pure hooks. It never calls an executor, completes a future or blocks, except in
- * {@link Condition} waits, which release the lock. Outcome waiters are woken after the lock is released.
+ * service's pure hooks. It never calls an executor or blocks, except in {@link Condition} waits. Outcome waiters
+ * are woken after the lock is released.
+ *
+ * <p>Readers take no lock: every critical section ends by publishing an immutable {@link QueueView}, and the
+ * {@link TrackedLock} notes when it was taken. A hook that holds the lock for ever stalls only this queue.
  */
 final class ResourceQueue {
+
+    /** How long {@link #abort()} waits for the lock before it gives the queue up as stuck. */
+    static final long ABORT_LOCK_WAIT_NANOS = TimeUnit.SECONDS.toNanos(1);
 
     private static final Logger LOG = LoggerFactory.getLogger(ResourceQueue.class);
 
@@ -30,14 +37,18 @@ final class ResourceQueue {
     private final OutcomeStore outcomes;
     private final QueueConfig config;
     private final DesiredTracker tracker;
+    private final Settler settler;
     private final LongSupplier sequence;
-    private final ReentrantLock lock = new ReentrantLock();
-    private final Condition work = lock.newCondition();
-    private final Condition idle = lock.newCondition();
+    private final LongSupplier ticker;
+    private final TrackedLock lock;
+    private final Condition work;
+    private final Condition idle;
     private List<QueuedCommand> queued = new ArrayList<>();
     private RunningCommand running;
     private volatile boolean closed;
     private volatile Thread worker;
+    /** What lock-free readers see, and whether shutdown gave up on the lock for good. */
+    private final PublishedView view = new PublishedView();
 
     ResourceQueue(ResourceId id, QueueDependencies deps, OutcomeStore outcomes, QueueConfig config,
             LongSupplier sequence) {
@@ -46,6 +57,11 @@ final class ResourceQueue {
         this.outcomes = outcomes;
         this.config = config;
         this.sequence = sequence;
+        this.ticker = deps.ticker();
+        this.lock = new TrackedLock(ticker);
+        this.work = lock.newCondition();
+        this.idle = lock.newCondition();
+        this.settler = new Settler(deps, outcomes, id);
         this.tracker = new DesiredTracker(deps.projection(), deps.scheduler(), config.settleTimeout(),
             this::settleExpired);
     }
@@ -55,10 +71,39 @@ final class ResourceQueue {
     }
 
     /**
-     * Plans and commits a command. Everything that can fail (the planner, the spec hooks, the invariants of a
-     * merged spec, the outcome events) runs before anything is changed, so a rejection or a failing hook leaves
-     * the queue exactly as it was. The command's acceptance sequence is taken here, under the lock, in the same
-     * critical section that inserts it.
+     * Publishes what lock-free readers see, under the lock at the end of every change, unless shutdown already
+     * abandoned the queue. Publishing and abandoning are one atomic reference, so a command is either in the
+     * snapshot the fallback settled or still held here, and then it is settled here.
+     *
+     * @return true if the queue was abandoned
+     */
+    private boolean refreshView() {
+        boolean gone = view.publish(running, queued);
+        if (gone) {
+            settleWhatIsHeld();
+        }
+        return gone;
+    }
+
+    /** The queue was abandoned while this holder was stalled: what it holds is final. */
+    private void settleWhatIsHeld() {
+        dropLeftovers();
+        deps.store().update(id, state -> state.withPendingCommandId(null).withDesired(null));
+    }
+
+    /** Drops what is queued and abandons what is running; the first settle of each command wins. */
+    private void dropLeftovers() {
+        queued.forEach(this::dropped);
+        queued = new ArrayList<>();
+        if (running != null) {
+            settler.settle(running.command(), Outcomes.abandoned(), running.startedAt());
+            running = null;
+        }
+    }
+
+    /**
+     * Plans and commits a command. Everything that can fail runs before anything is changed, so a rejection or a
+     * failing hook leaves the queue as it was. Its sequence and tick are taken in the inserting critical section.
      */
     void enqueue(QueuedCommand command) {
         lock.lock();
@@ -66,13 +111,17 @@ final class ResourceQueue {
             if (closed) {
                 throw Problems.shuttingDown();
             }
-            PlanResult.Plan plan = planned(command.accepted(sequence.getAsLong()));
+            PlanResult.Plan plan = planned(command.accepted(sequence.getAsLong(), ticker.getAsLong()));
+            if (closed) {
+                throw Problems.shuttingDown();
+            }
             queued = new ArrayList<>(plan.queue());
             plan.settled().forEach(settled -> settle(settled.command(), settled.outcome()));
             publish(reported());
             work.signal();
             signalIdle();
         } finally {
+            refreshView();
             lock.unlock();
             outcomes.wake();
         }
@@ -100,6 +149,9 @@ final class ResourceQueue {
                 outcomes.wake();
             }
             return taken.handled();
+        }
+        if (view.abandoned()) {
+            return true;
         }
         Outcome.Executed result = started.execute(deps, config);
         if (!closed) {
@@ -132,22 +184,28 @@ final class ResourceQueue {
         }
     }
 
-    /**
-     * Stops taking heads, drops everything queued and abandons the running command: it may have been applied. Its
-     * late result is ignored.
-     */
+    /** Stops the queue, waiting up to {@value #ABORT_LOCK_WAIT_NANOS} ns for its lock; see {@link #abort(long)}. */
     void abort() {
-        lock.lock();
+        abort(ABORT_LOCK_WAIT_NANOS);
+    }
+
+    /**
+     * Closes the queue (first, without the lock), drops what is queued and abandons the running command (it may
+     * have been applied; its late result is ignored). If the lock is not had within {@code lockWaitNanos} of real
+     * time, through any interrupt, it is stuck: the commands still get final outcomes ({@link #settleWithoutLock}).
+     */
+    void abort(long lockWaitNanos) {
         closed = true;
+        if (!lock.tryLockThroughInterrupts(lockWaitNanos)) {
+            LOG.error("The queue for {} is stuck: its lock could not be taken to drop its commands", id.identity());
+            settleWithoutLock();
+            return;
+        }
         try {
-            queued.forEach(this::dropped);
-            queued = new ArrayList<>();
-            if (running != null) {
-                settle(running.command(), Outcomes.abandoned(), running.startedAt());
-                running = null;
-            }
+            dropLeftovers();
             publish(reported());
         } finally {
+            refreshView();
             work.signalAll();
             idle.signalAll();
             lock.unlock();
@@ -155,16 +213,29 @@ final class ResourceQueue {
         }
     }
 
-    /** Waits for the queue to be empty with nothing running. */
+    /**
+     * Settles a stuck queue's commands without the lock: one atomic swap takes the published view and abandons the
+     * queue for good, and exactly that snapshot is settled. A resumed holder cannot publish over the sentinel and
+     * settles what it holds itself.
+     */
+    void settleWithoutLock() {
+        settler.settleAll(view.abandon());
+        outcomes.wake();
+    }
+
+    /** Waits for the queue to be empty with nothing running, or for the lock, for at most {@code nanos} each. */
     boolean awaitIdle(long nanos) throws InterruptedException {
         long remaining = nanos;
-        lock.lock();
+        // A free lock is taken at once, even by an interrupted thread; only waiting for a busy one can be interrupted.
+        if (!lock.tryLock() && !lock.tryLock(nanos)) {
+            return false;
+        }
         try {
             while (!queued.isEmpty() || running != null) {
                 if (remaining <= 0) {
                     return false;
                 }
-                remaining = idle.awaitNanos(remaining);
+                remaining = lock.awaitNanos(idle, remaining);
             }
             return true;
         } finally {
@@ -177,7 +248,7 @@ final class ResourceQueue {
         lock.lock();
         try {
             while (queued.isEmpty() && !closed) {
-                work.await();
+                lock.await(work);
             }
         } finally {
             lock.unlock();
@@ -214,42 +285,24 @@ final class ResourceQueue {
         return thread == null || closed || thread.isAlive();
     }
 
-    Optional<Instant> runningSince() {
-        lock.lock();
-        try {
-            return Optional.ofNullable(running).map(RunningCommand::startedAt);
-        } finally {
-            lock.unlock();
-        }
+    /** When the running command started, on the ticker, if one is running. Lock-free. */
+    OptionalLong runningSince() {
+        return view.read().runningSince();
     }
 
-    /** When the head was enqueued, if it is waiting with nothing running. */
-    Optional<Instant> headWaitingSince() {
-        lock.lock();
-        try {
-            if (running != null || queued.isEmpty()) {
-                return Optional.empty();
-            }
-            return Optional.of(queued.getFirst().enqueuedAt());
-        } finally {
-            lock.unlock();
-        }
+    /** When the head was enqueued, on the ticker, if it is waiting with nothing running. Lock-free. */
+    OptionalLong headWaitingSince() {
+        return view.read().headWaitingSince();
     }
 
-    /** Finds a command that is queued or running here. */
+    /** When the queue lock was taken, on the ticker, if something holds it right now. Lock-free. */
+    OptionalLong lockHeldSince() {
+        return lock.heldSince();
+    }
+
+    /** Finds a command that is queued or running here, without the lock (see {@link QueueView#status}). */
     Optional<CommandStatus> live(CommandId commandId) {
-        lock.lock();
-        try {
-            if (running != null && running.command().id().equals(commandId)) {
-                return Optional.of(running.status());
-            }
-            return queued.stream()
-                .filter(command -> command.id().equals(commandId))
-                .findFirst()
-                .map(QueuedCommand::queuedStatus);
-        } finally {
-            lock.unlock();
-        }
+        return view.read().status(commandId);
     }
 
     /** Takes the head and freezes its inputs in one critical section, or drops it if it is stale. */
@@ -261,23 +314,24 @@ final class ResourceQueue {
             }
             QueuedCommand head = queued.removeFirst();
             Object reported = reported();
-            Taken taken = begin(head, deps.clock().instant(), reported);
+            Taken taken = begin(head, deps.clock().instant(), ticker.getAsLong(), reported);
             publish(reported);
             signalIdle();
-            return taken;
+            return refreshView() ? Taken.NONE : taken;
         } finally {
+            refreshView();
             lock.unlock();
         }
     }
 
     /** Starts the head, or ends it: a hook that throws fails that one command and never loses it. */
-    private Taken begin(QueuedCommand head, Instant now, Object reported) {
+    private Taken begin(QueuedCommand head, Instant now, long tick, Object reported) {
         try {
-            if (head.staleAt(now)) {
+            if (head.staleAt(tick)) {
                 settle(head, Outcomes.droppedStale());
                 return Taken.DROPPED;
             }
-            running = RunningCommand.freeze(head, now, reported, tracker);
+            running = RunningCommand.freeze(head, now, tick, reported, tracker);
             return new Taken(true, running);
         } catch (RuntimeException e) {
             LOG.error("Command {} could not be started", head.id(), e);
@@ -290,20 +344,21 @@ final class ResourceQueue {
     private void finish(RunningCommand finished, Outcome.Executed result) {
         lock.lock();
         try {
-            if (running != finished) {
+            if (running != finished || view.abandoned()) {
                 LOG.debug("Ignoring the late result of command {}: it was dropped at shutdown",
                     finished.command().id());
                 return;
             }
             running = null;
             try {
-                settle(finished.command(), result, finished.startedAt());
+                settler.settle(finished.command(), result, finished.startedAt());
                 settleResult(finished, result);
             } finally {
                 publish(reported());
                 signalIdle();
             }
         } finally {
+            refreshView();
             lock.unlock();
         }
         outcomes.wake();
@@ -320,14 +375,37 @@ final class ResourceQueue {
         }
     }
 
+    /**
+     * Runs on the shared scheduler, which must never wait for a queue lock. It takes the lock only if that is
+     * free, and otherwise hands the expiry to its own virtual thread, which may wait. At most one exists per
+     * settling family, it holds no carrier thread while parked, and on a closed queue it does nothing.
+     */
     private void settleExpired(CommandFamily family, DesiredTracker.Entry entry) {
-        lock.lock();
-        try {
-            if (tracker.expire(family, entry)) {
-                publish(reported());
+        if (lock.tryLock()) {
+            try {
+                expire(family, entry);
+            } finally {
+                lock.unlock();
             }
-        } finally {
-            lock.unlock();
+        } else {
+            Thread.ofVirtual().name("settle-expiry-" + id.identity()).start(() -> {
+                lock.lock();
+                try {
+                    expire(family, entry);
+                } finally {
+                    lock.unlock();
+                }
+            });
+        }
+    }
+
+    /** Expires the entry if it is still the current one; the caller holds the lock. */
+    private void expire(CommandFamily family, DesiredTracker.Entry entry) {
+        if (closed) {
+            return;
+        }
+        if (tracker.expire(family, entry)) {
+            publish(reported());
         }
     }
 
@@ -335,23 +413,12 @@ final class ResourceQueue {
         settle(command, Outcomes.droppedStale());
     }
 
-    /** Records an outcome for a command that never started. */
+    /** Records an outcome for a command that never started; the first settle of a command wins. */
     private void settle(QueuedCommand command, Outcome outcome) {
-        settle(command, outcome, null);
+        settler.settle(command, outcome, null);
     }
 
-    /** Records the outcome and emits the {@code command} event, both carrying the caller and the same times. */
-    private void settle(QueuedCommand command, Outcome outcome, Instant startedAt) {
-        Instant finishedAt = deps.clock().instant();
-        outcomes.record(command, outcome, startedAt, finishedAt);
-        deps.store().publishCommand(id, outcome.event(command.id(), command.spec().name())
-            .withCaller(command.clientId(), command.enqueuedAt(), startedAt, finishedAt));
-    }
-
-    /**
-     * Removes the queued commands of a family that were accepted before {@code into}, and says whether the running
-     * command is one of them. The running command is never touched.
-     */
+    /** Removes the family's queued commands accepted before {@code into}; the running command is never touched. */
     Sweep supersedeQueued(CommandFamily family, CommandId into, long intoSequence) {
         lock.lock();
         try {
@@ -369,6 +436,7 @@ final class ResourceQueue {
             }
             return new Sweep(removed.size(), before);
         } finally {
+            refreshView();
             lock.unlock();
             outcomes.wake();
         }
@@ -382,10 +450,7 @@ final class ResourceQueue {
             .map(QueuedCommand::id);
     }
 
-    /**
-     * Names the running command if it is of the family and was accepted before {@code intoSequence}; changes
-     * nothing.
-     */
+    /** Names the running command if it is of the family and was accepted before {@code intoSequence}. */
     Optional<CommandId> runningBefore(CommandFamily family, long intoSequence) {
         lock.lock();
         try {
@@ -399,20 +464,9 @@ final class ResourceQueue {
         return command.sequence() < intoSequence && command.spec().family().filter(family::equals).isPresent();
     }
 
-    /** Finds the acceptance sequence of a command that is queued or running here. */
+    /** Finds the acceptance sequence of a command that is queued or running here, without the lock. */
     Optional<Long> sequenceOf(CommandId commandId) {
-        lock.lock();
-        try {
-            if (running != null && running.command().id().equals(commandId)) {
-                return Optional.of(running.command().sequence());
-            }
-            return queued.stream()
-                .filter(command -> command.id().equals(commandId))
-                .findFirst()
-                .map(QueuedCommand::sequence);
-        } finally {
-            lock.unlock();
-        }
+        return view.read().sequenceOf(commandId);
     }
 
     /** The reported value is only ever changed under this lock, so it is stable while the lock is held. */
@@ -424,6 +478,9 @@ final class ResourceQueue {
     private void publish(Object reported) {
         var next = tracker.state(reported, pendingCommandId(), running, queued);
         deps.store().update(id, state -> next);
+        if (view.abandoned()) {
+            settleWhatIsHeld();
+        }
     }
 
     private String pendingCommandId() {

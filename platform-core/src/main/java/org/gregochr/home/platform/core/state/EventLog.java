@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
@@ -31,15 +32,17 @@ final class EventLog {
 
     private final ResourceKey service;
     private final Clock clock;
+    private final LongSupplier ticker;
     private final Scheduler scheduler;
     private final String epoch;
     private final ArrayDeque<Event> ring = new ArrayDeque<>();
     private final Set<Subscriber> subscribers = ConcurrentHashMap.newKeySet();
     private long seq;
 
-    EventLog(ResourceKey service, Clock clock, Scheduler scheduler, UUID epoch) {
+    EventLog(ResourceKey service, Clock clock, LongSupplier ticker, Scheduler scheduler, UUID epoch) {
         this.service = service;
         this.clock = clock;
+        this.ticker = ticker;
         this.scheduler = scheduler;
         this.epoch = epoch.toString();
     }
@@ -119,7 +122,7 @@ final class EventLog {
             case Resumption.Replay replay -> replay.events();
             case Resumption.Snapshot snapshot -> List.of(snapshot.event());
         };
-        Subscriber subscriber = new Subscriber(sink, clock, scheduler, subscribers::remove, opening);
+        Subscriber subscriber = new Subscriber(sink, ticker, scheduler, subscribers::remove, opening);
         subscribers.add(subscriber);
         return subscriber;
     }

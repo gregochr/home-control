@@ -2,17 +2,21 @@ package org.gregochr.home.platform.core.liveness;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -150,6 +154,106 @@ class WatchdogTest {
         handle.cancel();
         scheduler.advance(Duration.ofMinutes(5));
         assertThat(halts).isEmpty();
+    }
+
+    /** A watchdog on its own ticker, started on the same scheduler (whose clock is the wall clock under test). */
+    private List<Integer> halts(ManualTicker ticker, ManualScheduler wallScheduler) {
+        List<Integer> halted = new ArrayList<>();
+        Watchdog.withTicker(registry, ticker, wallScheduler, halted::add).start();
+        return halted;
+    }
+
+    @Test
+    void failuresAreTimedOnTheTickerNotOnTheTimeTheSchedulerThinksHasPassed() {
+        ManualTicker ticker = new ManualTicker();
+        ManualScheduler wall = new ManualScheduler();
+        List<Integer> halted = halts(ticker, wall);
+        worker.set(Liveness.failing("stuck"));
+        wall.advance(Duration.ofSeconds(5));
+
+        ticker.advance(Duration.ofSeconds(60));
+        wall.advance(Duration.ofSeconds(5));
+
+        assertThat(halted).containsExactly(1);
+        assertThat(wall.clock().instant()).isEqualTo(ManualClock.DEFAULT_START.plusSeconds(10));
+    }
+
+    @Test
+    void aWallClockThatRacesAheadCannotHaltAProcessWhoseTickerHasNotMoved() {
+        ManualTicker ticker = new ManualTicker();
+        ManualScheduler wall = new ManualScheduler();
+        List<Integer> halted = halts(ticker, wall);
+        worker.set(Liveness.failing("stuck"));
+
+        wall.advance(Duration.ofMinutes(5));
+
+        assertThat(halted).isEmpty();
+    }
+
+    @Test
+    void aTickerShortOfTheLimitByOneNanosecondDoesNotHaltAndTheLimitItselfDoes() {
+        ManualTicker ticker = new ManualTicker();
+        ManualScheduler wall = new ManualScheduler();
+        List<Integer> halted = halts(ticker, wall);
+        worker.set(Liveness.failing("stuck"));
+        wall.advance(Duration.ofSeconds(5));
+
+        ticker.advance(Duration.ofSeconds(60).minusNanos(1));
+        wall.advance(Duration.ofSeconds(5));
+        assertThat(halted).isEmpty();
+        ticker.advance(Duration.ofNanos(1));
+        wall.advance(Duration.ofSeconds(5));
+
+        assertThat(halted).containsExactly(1);
+    }
+
+    @Test
+    void aWatchdogOnItsOwnThreadRunsOnADaemonThreadNamedForItAndStopsItWithTheHandle() {
+        List<Thread> created = new CopyOnWriteArrayList<>();
+        Watchdog own = Watchdog.onOwnThread(registry, new ManualTicker(), status -> { }, runnable -> {
+            Thread thread = Thread.ofPlatform().daemon().name(Watchdog.THREAD_NAME).unstarted(runnable);
+            created.add(thread);
+            return thread;
+        });
+
+        ScheduledHandle stop = own.start();
+
+        assertThat(created).hasSize(1);
+        assertThat(created.getFirst().getName()).isEqualTo("home-watchdog");
+        assertThat(created.getFirst().isDaemon()).isTrue();
+        await().atMost(Duration.ofSeconds(20)).until(() -> created.getFirst().isAlive());
+        stop.cancel();
+        await().atMost(Duration.ofSeconds(20)).until(() -> !created.getFirst().isAlive());
+    }
+
+    @Test
+    void theDefaultOwnThreadIsADaemonNamedHomeWatchdogThatEndsWhenStopped() {
+        Watchdog own = Watchdog.onOwnThread(registry, new ManualTicker(), status -> { });
+
+        ScheduledHandle stop = own.start();
+
+        assertThat(watchdogThreads()).hasSize(1).allMatch(Thread::isDaemon);
+        stop.cancel();
+        await().atMost(Duration.ofSeconds(20)).until(() -> watchdogThreads().isEmpty());
+    }
+
+    private static List<Thread> watchdogThreads() {
+        return Thread.getAllStackTraces().keySet().stream()
+            .filter(thread -> Watchdog.THREAD_NAME.equals(thread.getName()) && thread.isAlive()).toList();
+    }
+
+    @Test
+    void theTickerFormNeedsEveryCollaboratorToo() {
+        ManualTicker ticker = new ManualTicker();
+
+        assertThatNullPointerException().isThrownBy(() -> Watchdog.withTicker(null, ticker, scheduler, s -> { }))
+            .withMessage("registry");
+        assertThatNullPointerException().isThrownBy(() -> Watchdog.withTicker(registry, null, scheduler, s -> { }))
+            .withMessage("ticker");
+        assertThatNullPointerException().isThrownBy(() -> Watchdog.withTicker(registry, ticker, null, s -> { }))
+            .withMessage("scheduler");
+        assertThatNullPointerException().isThrownBy(() -> Watchdog.withTicker(registry, ticker, scheduler, null))
+            .withMessage("halter");
     }
 
     @Test

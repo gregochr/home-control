@@ -2,6 +2,7 @@ package org.gregochr.home.platform.web;
 
 import java.time.Clock;
 import java.util.EnumSet;
+import java.util.function.LongSupplier;
 
 import jakarta.servlet.DispatcherType;
 
@@ -9,6 +10,7 @@ import org.gregochr.home.platform.core.liveness.Halter;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.liveness.Watchdog;
 import org.gregochr.home.platform.core.time.Scheduler;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.platform.web.filter.BodyLimitFilter;
 import org.gregochr.home.platform.web.filter.ClientIdFilter;
 import org.gregochr.home.platform.web.filter.EmptyBodyFilter;
@@ -20,6 +22,7 @@ import org.gregochr.home.platform.web.lifecycle.WatchdogLifecycle;
 import org.gregochr.home.platform.web.problem.HomeErrorController;
 import org.gregochr.home.platform.web.problem.HomeProblemAdvice;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -46,6 +49,9 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableConfigurationProperties(HomePlatformProperties.class)
 public class HomePlatformWebAutoConfiguration {
 
+    /** The name of the bean that is the monotonic ticker, which a service with a clock of its own replaces. */
+    public static final String TICKER = "homeTicker";
+
     /** The time seams: tests replace them with a manual clock and scheduler. */
     @Configuration(proxyBeanMethods = false)
     static class TimeConfiguration {
@@ -54,6 +60,17 @@ public class HomePlatformWebAutoConfiguration {
         @ConditionalOnMissingBean
         Clock clock() {
             return Clock.systemUTC();
+        }
+
+        /**
+         * The monotonic source every elapsed time and deadline is measured on, {@link Ticker#system()}. A service
+         * that supplies a {@link Clock} of its own (offset, or stepping in ticks) supplies a bean of this name too,
+         * or its durations would silently be measured on that clock.
+         */
+        @Bean(TICKER)
+        @ConditionalOnMissingBean(name = TICKER)
+        LongSupplier ticker() {
+            return Ticker.system();
         }
 
         @Bean
@@ -145,9 +162,14 @@ public class HomePlatformWebAutoConfiguration {
             return Runtime.getRuntime()::halt;
         }
 
+        /**
+         * The watchdog runs on a thread of its own ({@code home-watchdog}), not the shared scheduler: a timer task
+         * that blocks on a queue lock held for ever would otherwise starve the one thing that notices.
+         */
         @Bean
-        Watchdog watchdog(LivenessRegistry registry, Clock clock, Scheduler scheduler, Halter halter) {
-            return new Watchdog(registry, clock, scheduler, halter);
+        @ConditionalOnMissingBean
+        Watchdog watchdog(LivenessRegistry registry, @Qualifier(TICKER) LongSupplier ticker, Halter halter) {
+            return Watchdog.onOwnThread(registry, ticker, halter);
         }
 
         @Bean
