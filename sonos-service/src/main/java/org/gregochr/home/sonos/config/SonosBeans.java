@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.config;
 
-
 import org.gregochr.home.platform.core.command.AvailabilityCheck;
 import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.CommandQueues;

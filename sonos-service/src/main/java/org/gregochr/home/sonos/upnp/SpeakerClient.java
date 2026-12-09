@@ -124,7 +124,11 @@ public final class SpeakerClient implements AutoCloseable {
     private <T> CallResult<T> send(Supplier<HttpRequest.Builder> request, Step step,
                                    boolean idempotent, Deadline deadline, ExchangeResults.Reader<T> reader) {
         Deadline own = Deadline.after(ticker, callTimeout);
-        boolean ownFirst = own.earlier(deadline) == own;
+        if (!deadline.isOn(ticker)) {
+            throw new IllegalArgumentException("Deadlines on different tickers cannot be compared");
+        }
+        // The call's own limit wins a tie: only a command deadline strictly earlier than it takes over.
+        boolean ownFirst = deadline.tick() - own.tick() >= 0;
         Deadline limit = ownFirst ? own : deadline;
         try {
             Exchange result = exchange.send(request.get(), limit);

@@ -90,9 +90,12 @@ final class TopologyWork {
         return Duration.ofMillis(millis);
     }
 
-    /** Whether a poll at {@code moment} is not before the command's deadline: a poll exactly at it is not made. */
+    /**
+     * Whether a poll at {@code moment} is not before the command's deadline: a poll exactly at it is not made. Both
+     * are on the command's ticker, so the difference of their ticks is the wrap-safe order.
+     */
     private static boolean notBefore(Deadline moment, Deadline limit) {
-        return limit.earlier(moment) == limit;
+        return moment.tick() - limit.tick() >= 0;
     }
 
     private void pauseUntil(Deadline moment) throws InterruptedException {

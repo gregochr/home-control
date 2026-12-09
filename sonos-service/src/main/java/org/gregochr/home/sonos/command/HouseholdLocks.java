@@ -8,6 +8,7 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.LinkThreads;
@@ -110,6 +111,7 @@ public final class HouseholdLocks {
     private final ReentrantLock state = new ReentrantLock();
     private final ThreadLocal<Held> holds = new ThreadLocal<>();
     private volatile Runnable betweenReleases = () -> { };
+    private volatile LongConsumer waited = nanos -> { };
 
     /**
      * Runs a body holding T for reading.
@@ -328,8 +330,15 @@ public final class HouseholdLocks {
     }
 
     /** The nanoseconds left on the deadline's own (monotonic) ticker, never negative: a lock wait is timed on it. */
-    private static long untilDeadline(Deadline deadline) {
-        return Math.max(0L, deadline.remainingNanos());
+    private long untilDeadline(Deadline deadline) {
+        long nanos = Math.max(0L, deadline.remainingNanos());
+        waited.accept(nanos);
+        return nanos;
+    }
+
+    /** For tests: sees how long each timed lock wait is allowed to take, in nanoseconds. */
+    void onWait(LongConsumer action) {
+        this.waited = action;
     }
 
     /**

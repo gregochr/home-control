@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.testing;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandId;
@@ -60,7 +61,7 @@ public final class SonosRig implements AutoCloseable {
         this.clock = clock;
         this.time = time;
         this.scheduler = new ManualScheduler(clock);
-        this.store = new StateStore(SonosKinds.SERVICE, clock, scheduler);
+        this.store = new StateStore(SonosKinds.SERVICE, clock, time.ticker(), scheduler, UUID.randomUUID());
         this.settings = settings;
         this.states = new RoomStates(sonos, wiring.sink(store), settings, locks.stateLock());
         this.executor = wiring.executor(sonos, states, locks, clock, relativeLockWait);

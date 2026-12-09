@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.upnp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import java.time.Duration;
 import java.util.List;
@@ -22,6 +23,7 @@ import org.gregochr.home.sonos.testing.FakeSpeaker.Stall;
 import org.gregochr.home.sonos.testing.Fixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -34,7 +36,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 class SpeakerClientRetryDeadlineTest {
 
     private static final long BIG = 1_000_000;
-    private static final Duration OWN_LIMIT = Duration.ofSeconds(5);
+    /** Three network patiences: a retry that is meant to be answered has at least one left, whatever the load. */
+    private static final Duration OWN_LIMIT = TestPatience.NETWORK.multipliedBy(3);
     private static final List<SoapArg> INSTANCE = List.of(new SoapArg("InstanceID", "0"));
 
     private final ManualClock clock = new ManualClock();
@@ -72,14 +75,18 @@ class SpeakerClientRetryDeadlineTest {
     }
 
     /**
-     * Makes the first attempt reset after the test has let {@code elapsed} pass and stepped the wall clock, and
-     * answers any later one.
+     * Makes the first attempt reset after the test has let {@code elapsed} pass and stepped the wall clock; the retry
+     * gets {@code retryReply}, or an answer when that is null.
      */
-    private CallResult<Map<String, String>> resetAfter(Duration elapsed, Duration step, Deadline deadline)
-        throws Exception {
+    private CallResult<Map<String, String>> resetAfter(Duration elapsed, Duration step, Deadline deadline,
+                                                       FakeSpeaker.Reply retryReply) throws Exception {
         CountDownLatch gate = new CountDownLatch(1);
         speaker.once("Pause", new Held(gate, new Reset()));
-        speaker.answer("Pause", Fixtures.text("soap/pause-response.xml"));
+        if (retryReply == null) {
+            speaker.answer("Pause", Fixtures.text("soap/pause-response.xml"));
+        } else {
+            speaker.once("Pause", retryReply);
+        }
         CompletableFuture<CallResult<Map<String, String>>> call = pause(deadline);
         speaker.awaitRequest();
         clock.advance(elapsed);
@@ -88,12 +95,18 @@ class SpeakerClientRetryDeadlineTest {
         return call.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
     }
 
+    /** As above, and the retry, if it is sent, is answered. */
+    private CallResult<Map<String, String>> resetAfter(Duration elapsed, Duration step, Deadline deadline)
+        throws Exception {
+        return resetAfter(elapsed, step, deadline, null);
+    }
+
     @ParameterizedTest
     @ValueSource(longs = {3600, -3600})
     void aRetryWhoseCallLimitIsUsedUpByTheFirstAttemptIsNotSentAndIsTheClientsOwnTimeout(long seconds)
         throws Exception {
         CallResult<Map<String, String>> result = resetAfter(OWN_LIMIT, Duration.ofSeconds(seconds),
-            commandDeadline(Duration.ofSeconds(60)));
+            commandDeadline(OWN_LIMIT.plusSeconds(60)));
 
         assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PAUSE, true));
         assertThat(speaker.requests()).as("only the first attempt was sent").hasSize(1);
@@ -103,8 +116,8 @@ class SpeakerClientRetryDeadlineTest {
     @ValueSource(longs = {3600, -3600})
     void aRetryWhoseCommandDeadlineIsUsedUpByTheFirstAttemptIsNotSentAndIsTheCommandsTimeout(long seconds)
         throws Exception {
-        CallResult<Map<String, String>> result = resetAfter(Duration.ofSeconds(3), Duration.ofSeconds(seconds),
-            commandDeadline(Duration.ofSeconds(3)));
+        CallResult<Map<String, String>> result = resetAfter(TestPatience.NETWORK, Duration.ofSeconds(seconds),
+            commandDeadline(TestPatience.NETWORK));
 
         assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PAUSE, false));
         assertThat(speaker.requests()).hasSize(1);
@@ -113,8 +126,8 @@ class SpeakerClientRetryDeadlineTest {
     @ParameterizedTest
     @ValueSource(longs = {3600, -3600})
     void aRetryWithTimeLeftIsSentAndAnswered(long seconds) throws Exception {
-        CallResult<Map<String, String>> result = resetAfter(Duration.ofSeconds(4), Duration.ofSeconds(seconds),
-            commandDeadline(Duration.ofSeconds(60)));
+        CallResult<Map<String, String>> result = resetAfter(TestPatience.NETWORK, Duration.ofSeconds(seconds),
+            commandDeadline(OWN_LIMIT.plusSeconds(60)));
 
         assertThat(result).isEqualTo(new CallResult.Ok<>(Map.of()));
         assertThat(speaker.requests()).hasSize(2);
@@ -122,12 +135,28 @@ class SpeakerClientRetryDeadlineTest {
 
     @ParameterizedTest
     @ValueSource(longs = {3600, -3600})
-    void aRetryIsBoundedByWhatIsLeftOfTheCommandWhenThatIsLessThanTheCallLimit(long seconds) throws Exception {
-        CallResult<Map<String, String>> result = resetAfter(Duration.ofSeconds(2), Duration.ofSeconds(seconds),
-            commandDeadline(Duration.ofSeconds(3)));
+    void aRetryWhoseCommandHasLessLeftThanTheCallLimitButStillEnoughIsSentAndAnswered(long seconds)
+        throws Exception {
+        CallResult<Map<String, String>> result = resetAfter(TestPatience.NETWORK, Duration.ofSeconds(seconds),
+            commandDeadline(TestPatience.NETWORK.multipliedBy(2)));
 
         assertThat(result).isEqualTo(new CallResult.Ok<>(Map.of()));
         assertThat(speaker.requests()).hasSize(2);
+    }
+
+    /**
+     * The retry stalls. What is left of the command is one second, less than the call limit has left (two network
+     * patiences), so the call must end after that second: a retry given a fresh budget, or the call's own, would still
+     * be waiting when the test stops waiting for it.
+     */
+    @ParameterizedTest
+    @ValueSource(longs = {3600, -3600})
+    void aRetryIsBoundedByWhatIsLeftOfTheCommandWhenThatIsLessThanTheCallLimit(long seconds) throws Exception {
+        CallResult<Map<String, String>> result = resetAfter(TestPatience.NETWORK, Duration.ofSeconds(seconds),
+            commandDeadline(TestPatience.NETWORK.plusSeconds(1)), new Stall());
+
+        assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PAUSE, false));
+        assertThat(speaker.requests()).as("the retry was sent, and bounded").hasSize(2);
     }
 
     @ParameterizedTest
@@ -156,5 +185,14 @@ class SpeakerClientRetryDeadlineTest {
             commandDeadline(Duration.ofMillis(300).minusNanos(1)));
 
         assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PLAY, false));
+    }
+
+    @Test
+    void aCommandDeadlineOnAnotherTickerIsRefusedAndNothingIsSent() {
+        Deadline other = Deadline.after(new ManualTicker(), Duration.ofSeconds(5));
+
+        assertThatIllegalArgumentException().isThrownBy(
+            () -> client.soap(speaker.address(), Action.PAUSE, INSTANCE, other));
+        assertThat(speaker.requests()).isEmpty();
     }
 }

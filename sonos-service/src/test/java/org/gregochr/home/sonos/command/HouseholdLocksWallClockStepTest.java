@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -170,7 +172,8 @@ class HouseholdLocksWallClockStepTest {
 
     @ParameterizedTest
     @MethodSource("everyKindAndStep")
-    void oneNanosecondBeforeTheDeadlineAFreeLockIsTakenAndAHeldOneIsNotWaitedLong(Kind kind, Duration step)
+    void oneNanosecondBeforeTheDeadlineAFreeLockIsTakenAndAHeldOneIsWaitedForExactlyThatLong(Kind kind,
+                                                                                            Duration step)
         throws Exception {
         Deadline deadline = Deadline.after(ticker, Duration.ofSeconds(5));
         clock.advance(Duration.ofSeconds(5).minusNanos(1));
@@ -179,9 +182,12 @@ class HouseholdLocksWallClockStepTest {
 
         take(kind, deadline);
         assertThat(locks.holdsNothing()).isTrue();
+        List<Long> waits = new CopyOnWriteArrayList<>();
         try (Holder holder = new Holder(kind)) {
+            locks.onWait(waits::add);
             assertThatThrownBy(() -> take(kind, deadline)).isInstanceOf(HouseholdLocks.LockWaitException.class);
         }
+        assertThat(waits).as("the one timed wait was for the 1 ns that was left").containsExactly(1L);
         assertThat(locks.holdsNothing()).isTrue();
     }
 
@@ -196,10 +202,12 @@ class HouseholdLocksWallClockStepTest {
 
         take(kind, deadline);
         assertThat(locks.holdsNothing()).isTrue();
+        List<Long> waits = new CopyOnWriteArrayList<>();
         try (Holder holder = new Holder(kind)) {
+            locks.onWait(waits::add);
             assertThatThrownBy(() -> take(kind, deadline)).isInstanceOf(HouseholdLocks.LockWaitException.class);
-            assertThat(queued(locks, kind)).as("it did not queue").isZero();
         }
+        assertThat(waits).as("the one timed wait was for 0 ns: it did not wait").containsExactly(0L);
         assertThat(locks.holdsNothing()).isTrue();
     }
 
