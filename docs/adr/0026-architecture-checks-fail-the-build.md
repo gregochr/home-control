@@ -36,9 +36,11 @@ Four checks, all hard failures in `./mvnw verify`, with no freezing, no empty-al
    what its classes use.
 
 The ignore lists of the dependency analysis are the one sanctioned exception to "no suppressions", because the
-analysis cannot see run-time-only artifacts. They name exact artifacts (no wildcards), each with a reason beside it
-in the pom: the test aggregates every module inherits, the runtime starters the starter ships, springdoc's web module
-on the service test classpaths, and the logging and core jars that stay compile scope for the fat jar. A change to a
+analysis cannot see run-time-only artifacts. They name exact artifacts, each with a reason beside it in the pom, and
+are kept to the unavoidable: the two JUnit and ArchUnit test engines, the three Boot starters the starter ships,
+springdoc's web module on test classpaths, and `spring-core`, which the compiler needs on the compile classpath
+although no main class names it. Test libraries are declared one by one in each module (no aggregate), and logback is
+declared in runtime scope in the services, which keeps it in the fat jar and out of the exceptions. A change to a
 list is reviewed like a threshold change.
 
 ## Options considered
@@ -50,8 +52,10 @@ list is reviewed like a threshold change.
 - **A module per layer.** Rejected for now: heavier than the problem, and the packages already carry the layers.
 - **Enforcer's `banDuplicate`/`dependencyConvergence` instead of dependency analysis.** They answer a different
   question (versions), and the root already runs `requireUpperBoundDeps`.
-- **Declare the test libraries once in the root pom.** Rejected: every module would carry the ones it does not use as
-  declared-but-unused. Naming them in the ignore list is the smaller exception.
+- **Declare the test libraries once in the root pom, or keep Boot's test aggregates.** Rejected: every module would
+  carry the ones it does not use as declared-but-unused, or the aggregate would need an ignore entry. Each module
+  declares what its tests use.
+- **`ignoreUnusedRuntime`.** Rejected: it would also hide a runtime-scope library that really is unused.
 
 ## Consequences
 

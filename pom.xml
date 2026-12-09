@@ -85,7 +85,17 @@
             </dependency>
             <dependency>
                 <groupId>com.tngtech.archunit</groupId>
-                <artifactId>archunit-junit5</artifactId>
+                <artifactId>archunit</artifactId>
+                <version>${archunit.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.tngtech.archunit</groupId>
+                <artifactId>archunit-junit5-api</artifactId>
+                <version>${archunit.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.tngtech.archunit</groupId>
+                <artifactId>archunit-junit5-engine</artifactId>
                 <version>${archunit.version}</version>
             </dependency>
             <dependency>
@@ -143,20 +153,6 @@
             </dependency>
         </dependencies>
     </dependencyManagement>
-
-    <!-- Every module gets JUnit, AssertJ, Mockito and ArchUnit for tests. -->
-    <dependencies>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>com.tngtech.archunit</groupId>
-            <artifactId>archunit-junit5</artifactId>
-            <scope>test</scope>
-        </dependency>
-    </dependencies>
 
     <build>
         <pluginManagement>
@@ -224,39 +220,17 @@
                         </goals>
                         <configuration>
                             <failOnWarning>true</failOnWarning>
-                            <!-- The two test aggregates every module inherits (see the dependencies block above)
-                                 bring their libraries in transitively and no class names the aggregate itself. -->
                             <ignoredUnusedDeclaredDependencies>
-                                <!-- Supplies JUnit (API, params and the Jupiter engine), AssertJ, Mockito and
-                                     Awaitility to every module's tests; the engine is found at run time. -->
-                                <ignoredUnusedDeclaredDependency>org.springframework.boot:spring-boot-starter-test</ignoredUnusedDeclaredDependency>
-                                <!-- Supplies ArchUnit's JUnit 5 engine, which is found at run time. -->
-                                <ignoredUnusedDeclaredDependency>com.tngtech.archunit:archunit-junit5</ignoredUnusedDeclaredDependency>
-                                <!-- Aggregate for the MVC test slice (spring-boot-webmvc-test, spring-test, JsonPath,
-                                     Hamcrest); a module that has it declares the parts its tests use. -->
-                                <ignoredUnusedDeclaredDependency>org.springframework.boot:spring-boot-starter-webmvc-test</ignoredUnusedDeclaredDependency>
+                                <!-- Test engines: JUnit finds them at run time and no test class names them. -->
+                                <ignoredUnusedDeclaredDependency>org.junit.jupiter:junit-jupiter-engine</ignoredUnusedDeclaredDependency>
+                                <ignoredUnusedDeclaredDependency>com.tngtech.archunit:archunit-junit5-engine</ignoredUnusedDeclaredDependency>
+                                <!-- Spring's JSON assertions in MockMvc tests load JSONassert at run time. -->
+                                <ignoredUnusedDeclaredDependency>org.skyscreamer:jsonassert</ignoredUnusedDeclaredDependency>
                             </ignoredUnusedDeclaredDependencies>
-                            <!-- Test libraries that arrive through those two aggregates. Naming each here, rather
-                                 than declaring it in the root dependencies, keeps a module that does not use one
-                                 from carrying it as a declared-but-unused dependency. -->
-                            <ignoredUsedUndeclaredDependencies>
-                                <ignoredUsedUndeclaredDependency>org.junit.jupiter:junit-jupiter-api</ignoredUsedUndeclaredDependency>
-                                <ignoredUsedUndeclaredDependency>org.junit.jupiter:junit-jupiter-params</ignoredUsedUndeclaredDependency>
-                                <ignoredUsedUndeclaredDependency>org.assertj:assertj-core</ignoredUsedUndeclaredDependency>
-                                <ignoredUsedUndeclaredDependency>org.mockito:mockito-core</ignoredUsedUndeclaredDependency>
-                                <ignoredUsedUndeclaredDependency>org.awaitility:awaitility</ignoredUsedUndeclaredDependency>
-                                <ignoredUsedUndeclaredDependency>ch.qos.logback:logback-classic</ignoredUsedUndeclaredDependency>
-                                <ignoredUsedUndeclaredDependency>ch.qos.logback:logback-core</ignoredUsedUndeclaredDependency>
-                                <ignoredUsedUndeclaredDependency>com.tngtech.archunit:archunit-junit5-api</ignoredUsedUndeclaredDependency>
-                                <ignoredUsedUndeclaredDependency>com.tngtech.archunit:archunit</ignoredUsedUndeclaredDependency>
-                            </ignoredUsedUndeclaredDependencies>
-                            <!-- The logging and core jars every service runs on arrive through the starter, so they
-                                 stay compile scope (a test scope would drop them from the fat jar); only tests
-                                 name them, and compile scope here is deliberate. -->
                             <ignoredNonTestScopedDependencies>
+                                <!-- Compile scope is needed: javac reads Spring Core types in the signatures of Spring
+                                     classes the main code calls, though no main class names spring-core itself. -->
                                 <ignoredNonTestScopedDependency>org.springframework:spring-core</ignoredNonTestScopedDependency>
-                                <ignoredNonTestScopedDependency>ch.qos.logback:logback-classic</ignoredNonTestScopedDependency>
-                                <ignoredNonTestScopedDependency>ch.qos.logback:logback-core</ignoredNonTestScopedDependency>
                             </ignoredNonTestScopedDependencies>
                         </configuration>
                     </execution>
