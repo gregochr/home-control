@@ -2,21 +2,23 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.LongSupplier;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * One SSDP search round (PLAN 5.2): an M-SEARCH for {@code ZonePlayer:1} sent {@code sends} times, {@code interval}
- * apart, with replies collected until {@code window} after the first send. Time is read from the clock and waited
- * on through the {@link SsdpChannel}, so a test drives both by hand.
+ * apart, with replies collected until {@code window} after the first send. Time is read from the monotonic ticker and
+ * waited on through the {@link SsdpChannel}, so a test drives both by hand and a step of the wall clock changes
+ * nothing.
  *
  * <p>A reply is only a claim anyone on the LAN can send, so nothing here lets one claim replace another: every
  * distinct (player, household, address) is kept, so a forged reply cannot displace the genuine one. The round is
@@ -51,7 +53,7 @@ public final class SsdpSearch {
     private static final int MAX_CLAIMS = 64;
 
     private final SsdpChannel channel;
-    private final Clock clock;
+    private final LongSupplier ticker;
     private final SpeakerEndpointPolicy policy;
     private final int sends;
     private final Duration interval;
@@ -61,16 +63,16 @@ public final class SsdpSearch {
      * Creates a search.
      *
      * @param channel the multicast socket, or a fake
-     * @param clock tells how much of the window is left
+     * @param ticker the monotonic source the window and the send times are measured on
      * @param policy which addresses and ports a reply may name
      * @param sends how many M-SEARCHes to send (3)
      * @param interval the time between two sends (500 ms)
      * @param window how long after the first send replies are collected (3.5 s)
      */
-    public SsdpSearch(SsdpChannel channel, Clock clock, SpeakerEndpointPolicy policy, int sends, Duration interval,
-                      Duration window) {
+    public SsdpSearch(SsdpChannel channel, LongSupplier ticker, SpeakerEndpointPolicy policy, int sends,
+                      Duration interval, Duration window) {
         this.channel = channel;
-        this.clock = clock;
+        this.ticker = ticker;
         this.policy = policy;
         this.sends = sends;
         this.interval = interval;
@@ -96,14 +98,17 @@ public final class SsdpSearch {
         Set<SsdpReplies.Found> found = new LinkedHashSet<>();
         int dropped = 0;
         int read = 0;
-        Instant first = clock.instant();
-        Instant end = first.plus(window);
+        long first = ticker.getAsLong();
+        long windowNanos = Ticker.nanos(window);
+        long intervalNanos = Ticker.nanos(interval);
+        Deadline end = Deadline.at(ticker, first + windowNanos);
         try {
             channel.send(M_SEARCH);
             int sent = 1;
-            Instant nextSend = first.plus(interval);
-            while (clock.instant().isBefore(end) && read < MAX_DATAGRAMS) {
-                boolean sendDue = sent < sends && nextSend.isBefore(end);
+            long sendOffset = intervalNanos;
+            while (!end.hasPassed() && read < MAX_DATAGRAMS) {
+                boolean sendDue = sent < sends && sendOffset < windowNanos;
+                Deadline nextSend = Deadline.at(ticker, first + sendOffset);
                 Optional<SsdpChannel.Packet> packet = channel.receive(sendDue ? nextSend : end);
                 if (packet.isPresent()) {
                     read++;
@@ -111,10 +116,10 @@ public final class SsdpSearch {
                     reply.filter(r -> found.size() < MAX_CLAIMS).ifPresent(found::add);
                     dropped += reply.isPresent() ? 0 : 1;
                 }
-                if (sendDue && !clock.instant().isBefore(nextSend)) {
+                if (sendDue && nextSend.hasPassed() && !end.hasPassed()) {
                     channel.send(M_SEARCH);
                     sent++;
-                    nextSend = nextSend.plus(interval);
+                    sendOffset += intervalNanos;
                 }
             }
         } catch (IOException e) {

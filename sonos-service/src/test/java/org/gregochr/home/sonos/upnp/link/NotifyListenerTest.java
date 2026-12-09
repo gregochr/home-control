@@ -63,7 +63,7 @@ class NotifyListenerTest {
     private void start(int permits, int maxBody) {
         LinkTimings timings = TestTimings.normal().withListenerBounds(permits, maxBody);
         listener = new NotifyListener(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), this::host,
-            () -> List.of(InetAddress.getLoopbackAddress()), target, timings, clock);
+            () -> List.of(InetAddress.getLoopbackAddress()), target, timings, clock.ticker());
         try {
             listener.start();
         } catch (IOException e) {
@@ -238,7 +238,7 @@ class NotifyListenerTest {
     @Test
     void anAddressThatCannotBeBoundFailsToStart() {
         NotifyListener bad = new NotifyListener(new InetSocketAddress(Ip.doc(1), 0), this::host, List::of, target,
-            TestTimings.normal(), clock);
+            TestTimings.normal(), clock.ticker());
         assertThatThrownBy(bad::start).isInstanceOf(IOException.class);
         assertThat(bad.running()).isFalse();
     }

@@ -12,6 +12,7 @@ import java.util.concurrent.locks.LockSupport;
 
 import org.gregochr.home.platform.core.liveness.Halter;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.gregochr.home.sonos.upnp.link.LinkSettings;
 import org.gregochr.home.sonos.upnp.link.LinkTimings;
@@ -46,8 +47,8 @@ public class TestNetwork {
         }
 
         @Override
-        public Optional<Packet> receive(Instant until) throws InterruptedException {
-            long nanos = Duration.between(Instant.now(), until).toNanos();
+        public Optional<Packet> receive(Deadline until) throws InterruptedException {
+            long nanos = until.remainingNanos();
             if (nanos > 0) {
                 LockSupport.parkNanos(nanos);
             }

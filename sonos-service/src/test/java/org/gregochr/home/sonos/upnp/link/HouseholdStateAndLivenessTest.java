@@ -73,7 +73,7 @@ class HouseholdStateAndLivenessTest {
     @Test
     void theLinkIsLiveUntilTheWindowHasPassedWithoutATick() {
         ManualClock clock = new ManualClock();
-        LinkLiveness liveness = new LinkLiveness(clock, Duration.ofMinutes(3));
+        LinkLiveness liveness = new LinkLiveness(clock.ticker(), Duration.ofMinutes(3));
         assertThat(liveness.check()).isEqualTo(Liveness.OK);
         clock.advance(Duration.ofMinutes(3));
         assertThat(liveness.check()).isEqualTo(Liveness.OK);

@@ -7,10 +7,8 @@ import java.net.InetSocketAddress;
 import java.net.MulticastSocket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.Optional;
+import org.gregochr.home.platform.core.time.Deadline;
 
 /**
  * The production {@link SsdpChannel}: a {@link MulticastSocket} bound to the chosen interface and to a fixed port
@@ -24,10 +22,10 @@ public final class MulticastSsdpChannel implements SsdpChannel {
     /** A search from a loopback interface can only be for this host, so it is given no hops at all. */
     private static final int LOCAL_TTL = 0;
     private static final long MAX_WAIT_MILLIS = 10_000;
+    private static final long NANOS_PER_MILLI = 1_000_000;
 
     private final MulticastSocket socket;
     private final InetSocketAddress target;
-    private final Clock clock;
 
     /**
      * Opens the socket.
@@ -35,14 +33,11 @@ public final class MulticastSsdpChannel implements SsdpChannel {
      * @param bindAddress the local address of the interface to use
      * @param port the local port, which replies come back to (0 for any)
      * @param target where searches go: the SSDP group in production
-     * @param clock says how long until a deadline
      * @throws IOException if the socket cannot be opened
      */
-    public MulticastSsdpChannel(InetAddress bindAddress, int port, InetSocketAddress target, Clock clock)
-        throws IOException {
+    public MulticastSsdpChannel(InetAddress bindAddress, int port, InetSocketAddress target) throws IOException {
         this.socket = new MulticastSocket(null);
         this.target = target;
-        this.clock = clock;
         try {
             socket.setReuseAddress(true);
             socket.bind(new InetSocketAddress(bindAddress, port));
@@ -91,12 +86,13 @@ public final class MulticastSsdpChannel implements SsdpChannel {
     }
 
     @Override
-    public Optional<Packet> receive(Instant until) throws IOException {
-        long millis = Math.min(Duration.between(clock.instant(), until).toMillis(), MAX_WAIT_MILLIS);
-        if (millis <= 0) {
+    public Optional<Packet> receive(Deadline until) throws IOException {
+        long nanos = until.remainingNanos();
+        if (nanos <= 0) {
             return Optional.empty();
         }
-        socket.setSoTimeout((int) millis);
+        // Rounded up, so a remainder under a millisecond still waits (and 0 would mean forever to the socket).
+        socket.setSoTimeout((int) Math.min(Math.ceilDiv(nanos, NANOS_PER_MILLI), MAX_WAIT_MILLIS));
         DatagramPacket packet = new DatagramPacket(new byte[BUFFER], BUFFER);
         try {
             socket.receive(packet);

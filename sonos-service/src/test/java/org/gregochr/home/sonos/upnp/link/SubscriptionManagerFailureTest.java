@@ -152,7 +152,8 @@ class SubscriptionManagerFailureTest {
         h.scheduler.advance(Duration.ofSeconds(1440));
         assertThat(h.health.status(PLAYER).apiDisabled()).isTrue();
         assertThat(h.manager.activeCount()).isZero();
-        h.scheduler.advance(Duration.ofHours(1));
+        // The old lease (1800 s) is still running 300 s later: that is what makes its SID worth unsubscribing.
+        h.scheduler.advance(Duration.ofMinutes(5));
         assertThat(h.seen("SUBSCRIBE")).hasSize(2);
         h.ensure();
         assertThat(h.seen("SUBSCRIBE")).hasSize(3);

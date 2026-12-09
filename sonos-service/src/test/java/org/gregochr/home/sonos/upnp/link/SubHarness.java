@@ -48,8 +48,8 @@ final class SubHarness implements AutoCloseable {
         }
     }
 
-    final ManualClock clock = new ManualClock();
-    final ManualScheduler scheduler = new ManualScheduler(clock);
+    final ManualClock clock;
+    final ManualScheduler scheduler;
     final FakeSpeaker speaker = FakeSpeaker.start();
     /** Run each time player health tells its listener of a change: a test acts between a result and what follows. */
     volatile Runnable onHealthChange = () -> { };
@@ -70,11 +70,18 @@ final class SubHarness implements AutoCloseable {
 
     /** With the executor the manager runs its calls on (a virtual-thread one is closed with the harness). */
     SubHarness(LinkTimings timings, Executor executor) {
+        this(timings, executor, new ManualClock());
+    }
+
+    /** With a clock of the test's own, for one whose ticker is coupled so that a wall-clock step can be made. */
+    SubHarness(LinkTimings timings, Executor executor, ManualClock clock) {
+        this.clock = clock;
+        this.scheduler = new ManualScheduler(clock);
         this.gena = new GenaClient(clock, TestPatience.NETWORK, 1_000_000);
         this.executor = executor;
         health.track(PLAYER);
-        this.manager = new SubscriptionManager(gena, clock, scheduler, executor, timings,
-            health, owner());
+        this.manager = new SubscriptionManager(gena, new LinkClocks(clock, clock.ticker()), scheduler, executor,
+            timings, health, owner());
     }
 
     private SubscriptionManager.Owner owner() {

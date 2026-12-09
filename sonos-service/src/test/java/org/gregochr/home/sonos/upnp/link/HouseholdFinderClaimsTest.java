@@ -52,7 +52,7 @@ class HouseholdFinderClaimsTest {
     private HouseholdFinder finder(Duration confirmTimeout, Function<InetSocketAddress, Optional<String>> answers) {
         SonosCalls calls = new SonosCalls(client, player -> Optional.empty(),
             new ZoneGroupStateParser(address -> true), new TransportStates());
-        SsdpSearch search = new SsdpSearch(channel, clock, address -> address.getPort() == PORT, 1,
+        SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> address.getPort() == PORT, 1,
             Duration.ofMillis(500), Duration.ofMillis(3500));
         return new HouseholdFinder(search, calls, List.of(), address -> true, Ticker.system(), confirmTimeout,
             answers);

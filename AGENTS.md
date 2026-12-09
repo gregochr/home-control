@@ -53,6 +53,18 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - A PR merges only with zero open SonarCloud issues, code smells included, not just a passing quality gate
   (owner, 2026-12-08). A Sonar issue is never a nit and never suppressed.
   [ADR-0020](docs/adr/0020-nits-ledger-and-get-it-right.md)
+- A Sonos subscription lease counts as ended when **either** its monotonic deadline **or** its wall-clock expiry has
+  passed (`Lease`, kept in the `Active`, `Renewing` and lapsing states). The ticker (`CLOCK_MONOTONIC`) stops while the
+  host is suspended and the speaker's lease does not, so a lease on the ticker alone would outlive a suspend; a forward
+  wall-clock step or a suspend therefore costs at most an early, harmless resubscribe, and a backward step cannot keep
+  a lapsed lease alive. It is the one place the link reads the wall clock: every other link timer (renewal and retry
+  timers, the SUBSCRIBE backoff, the shutdown budget, the resync window, link liveness, the NOTIFY exhaustion window,
+  the SSDP window) is on the ticker only, so those windows stand still across a suspend. The lease is counted from
+  the moment the request was sent; a lease that has ended on either clock is never unsubscribed (lapsing SIDs, dropped
+  entries, shutdown). Recovery is at the next link tick (`probePeriod`), and after a forward wall step the speaker
+  keeps the old SID until its real lease ends (neither unsubscribed nor lapsing; its NOTIFYs are refused). Don't "fix"
+  the lease to one clock.
+  [ADR-0025](docs/adr/0025-sonos-lease-counts-on-both-clocks.md)
 - Hue bridge health (STEP-3 "Status seam"): a 503 while the stream is believed online forces a reconnect; a
   periodic reconciliation forces one only on a persistent difference (the same resource type differed on the
   previous run too), because a lone difference is usually an event in flight. `keyRejected` is a flag, not
