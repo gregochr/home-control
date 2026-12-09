@@ -55,7 +55,7 @@ class CompanionBeans {
     VariableFeed variableFeed(DeckLayout layout, DeckStreams streams, Pusher pusher, Clock clock,
             @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker, Scheduler scheduler) {
         VariableFeed feed = new VariableFeed(layout, streams::mirror,
-            service -> streams.freshness(service).link(clock.instant()), pusher::offer,
+            service -> streams.freshness(service).link(), pusher::offer,
             new VariableFeed.Environment(clock, ticker, scheduler));
         streams.addListener(feed::mirrorChanged);
         return feed;

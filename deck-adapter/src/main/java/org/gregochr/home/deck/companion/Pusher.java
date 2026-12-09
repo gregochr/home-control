@@ -274,6 +274,8 @@ public final class Pusher {
         try {
             loop();
         } catch (InterruptedException e) {
+            // Restoring the flag is required (Sonar S2142) but nothing can observe it: the thread ends in the
+            // finally below, which takes an uninterruptible lock, and nothing reads the flag afterwards.
             Thread.currentThread().interrupt();
         } catch (RuntimeException | Error e) {
             LOG.error("The Companion push thread died of {}", e.getClass().getSimpleName());
