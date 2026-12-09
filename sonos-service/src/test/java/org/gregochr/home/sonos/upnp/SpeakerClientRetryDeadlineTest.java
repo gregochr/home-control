@@ -49,7 +49,7 @@ class SpeakerClientRetryDeadlineTest {
     void start() {
         clock.coupleTicker(ticker);
         speaker = FakeSpeaker.start();
-        client = new SpeakerClient(clock, clock.ticker(), TestPatience.NETWORK, OWN_LIMIT, BIG);
+        client = new SpeakerClient(clock.ticker(), TestPatience.NETWORK, OWN_LIMIT, BIG);
     }
 
     @AfterEach
@@ -163,7 +163,7 @@ class SpeakerClientRetryDeadlineTest {
     @ValueSource(longs = {3600, -3600})
     void aCommandDeadlineExactlyAsFarAsTheCallLimitIsTheCallsOwnTimeout(long seconds) throws Exception {
         client.close();
-        client = new SpeakerClient(clock, clock.ticker(), TestPatience.NETWORK, Duration.ofMillis(300), BIG);
+        client = new SpeakerClient(clock.ticker(), TestPatience.NETWORK, Duration.ofMillis(300), BIG);
         speaker.always("Play", new Stall());
         clock.jumpTo(clock.instant().plusSeconds(seconds));
 
@@ -177,7 +177,7 @@ class SpeakerClientRetryDeadlineTest {
     @ValueSource(longs = {3600, -3600})
     void aCommandDeadlineOneNanosecondInsideTheCallLimitIsTheCommandsTimeout(long seconds) throws Exception {
         client.close();
-        client = new SpeakerClient(clock, clock.ticker(), TestPatience.NETWORK, Duration.ofMillis(300), BIG);
+        client = new SpeakerClient(clock.ticker(), TestPatience.NETWORK, Duration.ofMillis(300), BIG);
         speaker.always("Play", new Stall());
         clock.jumpTo(clock.instant().plusSeconds(seconds));
 

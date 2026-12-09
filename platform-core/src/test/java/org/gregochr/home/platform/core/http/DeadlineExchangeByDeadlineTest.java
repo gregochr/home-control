@@ -48,7 +48,7 @@ class DeadlineExchangeByDeadlineTest {
         server.start();
         client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(TestPatience.NETWORK).build();
-        exchange = new DeadlineExchange(client, new ManualClock(), 10);
+        exchange = new DeadlineExchange(client, 10);
     }
 
     @AfterEach

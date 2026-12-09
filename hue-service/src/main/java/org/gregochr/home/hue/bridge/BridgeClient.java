@@ -70,7 +70,7 @@ public final class BridgeClient implements AutoCloseable {
     public BridgeClient(BridgeHttpClients clients, BridgeEndpoint endpoint, BridgeTimings timings, BridgeTime time,
             BridgeLimiter limiter) {
         this.clients = Objects.requireNonNull(clients, "clients");
-        this.transport = new BridgeTransport(clients.command(), endpoint, time.clock(), timings.maxBodyBytes());
+        this.transport = new BridgeTransport(clients.command(), endpoint, timings.maxBodyBytes());
         this.streamOpener = new StreamOpener(clients.stream(), endpoint, timings.request());
         this.limiter = Objects.requireNonNull(limiter, "limiter");
         this.waiter = time.waiter();

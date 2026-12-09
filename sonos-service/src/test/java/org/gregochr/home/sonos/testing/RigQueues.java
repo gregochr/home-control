@@ -39,12 +39,12 @@ final class RigQueues {
             Thread.ofVirtual().factory(), UUID::randomUUID, ticker));
     }
 
-    /** Runs a command accepted at {@code enqueuedAt} on the calling thread, with the given deadline. */
+    /** Runs a command accepted at {@code enqueuedAt} on the calling thread, with the given run time. */
     static Outcome.Executed run(SonosExecutor executor, ManualClock clock, LongSupplier ticker, ResourceId resource,
-            CommandSpec spec, Instant enqueuedAt, Instant deadline) throws InterruptedException {
+            CommandSpec spec, Instant enqueuedAt, Duration runTime) throws InterruptedException {
         QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, enqueuedAt,
             SonosRig.CLIENT);
-        return executor.execute(command, ExecutionContext.of(null, null, resource, clock, deadline, ticker));
+        return executor.execute(command, ExecutionContext.of(null, null, resource, clock, ticker, runTime));
     }
 
     /** Queues a command, which a rig with no workers leaves alone, then runs it here under its own id. */
@@ -53,7 +53,7 @@ final class RigQueues {
         CommandId id = rig.queues.enqueue(resource, spec, SonosRig.CLIENT);
         QueuedCommand command = new QueuedCommand(spec, id, resource, rig.clock.instant(), SonosRig.CLIENT);
         return rig.executor.execute(command, ExecutionContext.of(null, null, resource, rig.clock,
-            rig.clock.instant().plusSeconds(30), rig.time.ticker()));
+            rig.time.ticker(), Duration.ofSeconds(30)));
     }
 
     /** Waits for a queued command to be final. */

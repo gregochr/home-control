@@ -129,13 +129,14 @@ class ExecutorGroupTest {
     void theCommandDeadlineCutsTheVerifyShort() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2)) {
             rig.sonos.regroupsApply(false);
-            var deadline = rig.clock.instant().plusMillis(600);
+            var deadline = Duration.ofMillis(600);
+            var start = rig.clock.instant();
 
             Problem problem = problem(rig.runUntil(2, new GroupSpec("room_2", "room_1"), deadline));
 
             assertThat(problem.extensions()).containsEntry("reason", "regroup-mismatch");
             assertThat(rig.sonos.calls().stream().filter("readTopology(2)"::equals)).hasSize(4);
-            assertThat(rig.clock.instant()).isBefore(deadline);
+            assertThat(rig.clock.instant()).isBefore(start.plus(deadline));
         }
     }
 

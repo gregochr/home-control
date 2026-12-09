@@ -10,6 +10,8 @@ import org.gregochr.home.platform.core.codec.EventCodec;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -83,14 +85,14 @@ public final class SseSessions {
      * @param budget the longest to wait in total
      */
     public void closeAll(Duration budget) {
-        long deadline = System.nanoTime() + budget.toNanos();
+        Deadline deadline = Deadline.after(Ticker.system(), budget);
         List<SseSession> sessions;
         synchronized (lock) {
             sessions = List.copyOf(open);
         }
         try {
             for (SseSession session : sessions) {
-                long remaining = Math.max(0, deadline - System.nanoTime());
+                long remaining = Math.max(0, deadline.remainingNanos());
                 if (!session.shutdown(Duration.ofNanos(remaining))) {
                     LOG.warn("An event stream did not close within the shutdown budget");
                 }

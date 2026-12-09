@@ -212,7 +212,7 @@ Every elapsed-time or deadline measurement in `hue-service` is a `Deadline` (or 
 (`platform-core` `time.Deadline`, the starter's `homeTicker` bean), never on the wall clock, so an NTP step or a VM
 resume cannot make a command, a limiter wait, a retry budget, the stream's liveness or its backoff end early, hang or
 run long. The bridge client takes a `BridgeTime(clock, ticker, waiter, random)`; the clock in it is only for the dates a
-certificate is checked against. A deadline given to the client or the limiter must be on the same ticker instance (the
+certificate is checked against (`BridgeTransport` and its `DeadlineExchange` hold no clock). A deadline given to the client or the limiter must be on the same ticker instance (the
 call refuses another with `IllegalArgumentException`, since two tickers' readings cannot be compared); in production
 the command's `runDeadline()` and the client share the bean. What still reads the wall clock, on purpose: a snapshot's
 `at` and the group's `snapshotAt` (timestamps people read), the certificate validity dates (`ChainPolicy`), and event

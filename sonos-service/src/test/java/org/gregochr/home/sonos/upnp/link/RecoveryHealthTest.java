@@ -45,7 +45,7 @@ class RecoveryHealthTest {
     @BeforeEach
     void start() {
         rig = new LinkRig(true, 1, 2);
-        client = new SpeakerClient(Clock.systemUTC(), Ticker.system(), LIMIT, LIMIT, 1_000_000);
+        client = new SpeakerClient(Ticker.system(), LIMIT, LIMIT, 1_000_000);
         SonosCalls calls = new SonosCalls(client, rig.cache, new ZoneGroupStateParser(address -> true),
             new TransportStates());
         transport = new LinkedTransport(calls, rig.health, rig.cache, rig.hub, key -> { }, () -> { },

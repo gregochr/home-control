@@ -4,7 +4,6 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -38,11 +37,10 @@ final class GenaClient implements AutoCloseable {
     private final HttpClient http;
     private final DeadlineExchange exchange;
 
-    /** The clock is only the exchange's, for its wall-clock overload, which this client never calls. */
-    GenaClient(Clock clock, Duration connectTimeout, long maxBodyBytes) {
+    GenaClient(Duration connectTimeout, long maxBodyBytes) {
         this.http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(connectTimeout)
             .build();
-        this.exchange = new DeadlineExchange(http, clock, maxBodyBytes);
+        this.exchange = new DeadlineExchange(http, maxBodyBytes);
     }
 
     GenaResult subscribe(InetSocketAddress target, EventService service, String callback, Duration within) {

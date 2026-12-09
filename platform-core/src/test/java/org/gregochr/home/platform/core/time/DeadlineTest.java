@@ -4,15 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
-import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.junit.jupiter.api.Test;
 
@@ -314,19 +309,6 @@ class DeadlineTest {
     }
 
     @Test
-    void aWallClockMomentIsMeasuredFromNowOnTheTickerThatGoesWithTheClock() {
-        ManualClock clock = new ManualClock();
-        Instant until = clock.instant().plusSeconds(5);
-
-        Deadline deadline = Deadline.untilWallClock(clock, until);
-
-        assertThat(deadline.remaining()).isEqualTo(FIVE);
-        clock.advance(Duration.ofSeconds(2));
-        assertThat(deadline.remaining()).isEqualTo(Duration.ofSeconds(3));
-        assertThat(Instant.EPOCH.plusNanos(deadline.tick())).isEqualTo(until);
-    }
-
-    @Test
     void aDeadlineMadeWithAtFarOutsideTheRangeIsSaturatedWhenMoved() {
         long now = ticker.getAsLong();
 
@@ -345,66 +327,5 @@ class DeadlineTest {
         assertThat(Deadline.at(ticker, now + Long.MAX_VALUE).atMost(FIVE).remainingNanos()).isEqualTo(FIVE.toNanos());
         assertThat(Deadline.at(ticker, now + Long.MIN_VALUE).atMost(FIVE).remainingNanos())
             .isEqualTo(Long.MIN_VALUE);
-    }
-
-    @Test
-    void aWallClockMomentOnAClockThatIsNotTheSystemClockNeverReadsTheClock() {
-        AtomicLong reads = new AtomicLong();
-        Instant until = Instant.parse("2026-12-05T10:00:05Z");
-        Clock stepping = new Clock() {
-            @Override
-            public ZoneId getZone() {
-                return ZoneOffset.UTC;
-            }
-
-            @Override
-            public Clock withZone(ZoneId zone) {
-                return this;
-            }
-
-            @Override
-            public Instant instant() {
-                return until.minusSeconds(100).plusNanos(reads.incrementAndGet());
-            }
-        };
-
-        Deadline deadline = Deadline.untilWallClock(stepping, until);
-
-        assertThat(reads).hasValue(0);
-        assertThat(Instant.EPOCH.plusNanos(deadline.tick())).isEqualTo(until);
-    }
-
-    @Test
-    void wallClockDeadlinesOnAManualClockCanBeComparedBecauseTheyShareItsFollowingTicker() {
-        ManualClock clock = new ManualClock();
-        Deadline soon = Deadline.untilWallClock(clock, clock.instant().plusSeconds(1));
-        Deadline later = Deadline.untilWallClock(clock, clock.instant().plusSeconds(2));
-
-        assertThat(later.earlier(soon)).isSameAs(soon);
-        assertThat(soon.earlier(later)).isSameAs(soon);
-        assertThat(soon.isOn(clock.followingTicker())).isTrue();
-        assertThat(soon.isOn(ticker)).isFalse();
-    }
-
-    @Test
-    void aWallClockMomentInThePastIsAlreadyPassed() {
-        ManualClock clock = new ManualClock();
-
-        Deadline deadline = Deadline.untilWallClock(clock, clock.instant().minusSeconds(1));
-
-        assertThat(deadline.hasPassed()).isTrue();
-        assertThat(deadline.remaining()).isEqualTo(Duration.ofSeconds(-1));
-    }
-
-    @Test
-    void aWallClockMomentOnTheSystemClockIsMeasuredOnTheSystemTicker() {
-        Clock system = Clock.systemUTC();
-        long before = System.nanoTime();
-
-        Deadline deadline = Deadline.untilWallClock(system, system.instant().plusSeconds(60));
-
-        long after = System.nanoTime();
-        assertThat(deadline.tick() - before).isBetween(Duration.ofSeconds(59).toNanos(),
-            Duration.ofSeconds(61).toNanos() + (after - before));
     }
 }

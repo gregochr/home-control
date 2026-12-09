@@ -7,7 +7,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -49,9 +48,8 @@ class AllOffRunnerTest {
     }
 
     private ExecutionContext context() {
-        Instant now = rig.kit.clock().instant();
         return ExecutionContext.of(null, null, rig.service.catalogue().orElseThrow().groups().get(0).resource(),
-            rig.kit.clock(), now.plusSeconds(30), rig.kit.clock().ticker());
+            rig.kit.clock(), rig.kit.clock().ticker(), Duration.ofSeconds(30));
     }
 
     private AllOffRunner runner(java.util.function.Supplier<CommandQueues> queues, Duration slack) {

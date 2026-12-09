@@ -33,7 +33,7 @@ record RunningCommand(QueuedCommand command, Instant startedAt, long startedTick
     /** Runs the command through the service's executor, with the inputs frozen when it started. */
     Outcome.Executed execute(QueueDependencies deps, QueueConfig config) {
         ExecutionContext context = new ExecutionContext(before, target, command.resource(), deps.clock(),
-            startedAt.plus(config.maxRun()), deps.ticker(), startedTick + Ticker.nanos(config.maxRun()));
+            deps.ticker(), startedTick + Ticker.nanos(config.maxRun()));
         return GuardedExecution.run(deps.executor(), command, context);
     }
 

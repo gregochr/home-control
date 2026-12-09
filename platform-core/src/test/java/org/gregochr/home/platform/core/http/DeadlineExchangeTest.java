@@ -13,9 +13,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -25,7 +23,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,7 +34,6 @@ class DeadlineExchangeTest {
     private static final long CAP = 10;
     private static final Duration SHORT = Duration.ofMillis(200);
 
-    private final Clock clock = Clock.systemUTC();
     private final CountDownLatch release = new CountDownLatch(1);
     private final CountDownLatch stallStarted = new CountDownLatch(1);
     private final AtomicInteger requests = new AtomicInteger();
@@ -59,7 +55,7 @@ class DeadlineExchangeTest {
         server.start();
         client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(TestPatience.NETWORK).build();
-        exchange = new DeadlineExchange(client, clock, CAP);
+        exchange = new DeadlineExchange(client, CAP);
     }
 
     @AfterEach
@@ -130,12 +126,12 @@ class DeadlineExchangeTest {
         return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
     }
 
-    private Instant generous() {
-        return clock.instant().plus(TestPatience.NETWORK);
+    private Duration generous() {
+        return TestPatience.NETWORK;
     }
 
-    private Instant soon() {
-        return clock.instant().plus(SHORT);
+    private Duration soon() {
+        return SHORT;
     }
 
     @Test
@@ -234,17 +230,6 @@ class DeadlineExchangeTest {
     }
 
     @Test
-    void aLimitThatHasPassedIsTimedOutWithoutSendingAnything() throws Exception {
-        ManualClock manual = new ManualClock();
-        DeadlineExchange atTheLimit = new DeadlineExchange(client, manual, CAP);
-
-        assertThat(atTheLimit.send(get("/answer"), manual.instant())).isEqualTo(new Exchange.TimedOut());
-        assertThat(atTheLimit.send(get("/answer"), manual.instant().minusSeconds(1)))
-            .isEqualTo(new Exchange.TimedOut());
-        assertThat(requests).hasValue(0);
-    }
-
-    @Test
     void aThreadInterruptedWhileItWaitsGetsTheInterruptionBack() throws Exception {
         Thread.currentThread().interrupt();
         try {
@@ -277,19 +262,17 @@ class DeadlineExchangeTest {
 
     @Test
     void aBodyCapThatIsZeroOrNegativeIsRejected() {
-        assertThatThrownBy(() -> new DeadlineExchange(client, clock, 0)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> new DeadlineExchange(client, 0)).isInstanceOf(IllegalArgumentException.class)
             .hasMessage("maxBodyBytes must be positive: 0");
-        assertThatThrownBy(() -> new DeadlineExchange(client, clock, -5)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> new DeadlineExchange(client, -5)).isInstanceOf(IllegalArgumentException.class)
             .hasMessage("maxBodyBytes must be positive: -5");
-        assertThat(new DeadlineExchange(client, clock, 1)).isNotNull();
+        assertThat(new DeadlineExchange(client, 1)).isNotNull();
     }
 
     @Test
-    void itNeedsAClientAndAClock() {
-        assertThatThrownBy(() -> new DeadlineExchange(null, clock, CAP)).isInstanceOf(NullPointerException.class)
+    void itNeedsAClient() {
+        assertThatThrownBy(() -> new DeadlineExchange(null, CAP)).isInstanceOf(NullPointerException.class)
             .hasMessage("client");
-        assertThatThrownBy(() -> new DeadlineExchange(client, null, CAP)).isInstanceOf(NullPointerException.class)
-            .hasMessage("clock");
     }
 
     /** What a raw server does with each connection it accepts. */

@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -35,7 +34,7 @@ class CompanionHttpTest {
     private static final Duration SHORT = Duration.ofMillis(300);
 
     private final FakeCompanionServer server = start();
-    private final DeadlineRequestFactory factory = new DeadlineRequestFactory(Clock.systemUTC(), System::nanoTime,
+    private final DeadlineRequestFactory factory = new DeadlineRequestFactory(System::nanoTime,
         Duration.ofSeconds(2), Duration.ofSeconds(60));
 
     private static FakeCompanionServer start() {
@@ -135,7 +134,7 @@ class CompanionHttpTest {
     @Test
     void withNoDeadlineGivenTheFactorysOwnApplies() {
         server.script(request -> server.hold());
-        try (DeadlineRequestFactory impatient = new DeadlineRequestFactory(Clock.systemUTC(), System::nanoTime,
+        try (DeadlineRequestFactory impatient = new DeadlineRequestFactory(System::nanoTime,
                 Duration.ofSeconds(2), SHORT)) {
             RestClient client = RestClient.builder().requestFactory(impatient).baseUrl(server.base().toString())
                 .build();

@@ -162,7 +162,7 @@ class ResourceQueueTest {
         ExecutionContext context = h.seen.getFirst().context();
         assertThat(context.resource()).isEqualTo(QueueHarness.room("lounge"));
         assertThat(context.clock()).isSameAs(h.clock);
-        assertThat(context.deadline()).isEqualTo(h.clock.instant().plus(Duration.ofSeconds(30)));
+        assertThat(context.runDeadline().remaining()).isEqualTo(Duration.ofSeconds(30));
     }
 
     @Test
@@ -173,7 +173,7 @@ class ResourceQueueTest {
 
         custom.runNext("lounge");
 
-        assertThat(custom.seen.getFirst().context().deadline()).isEqualTo(custom.clock.instant().plusSeconds(7));
+        assertThat(custom.seen.getFirst().context().runDeadline().remaining()).isEqualTo(Duration.ofSeconds(7));
     }
 
     // Staleness

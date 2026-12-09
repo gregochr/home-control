@@ -77,7 +77,7 @@ final class SubHarness implements AutoCloseable {
     SubHarness(LinkTimings timings, Executor executor, ManualClock clock) {
         this.clock = clock;
         this.scheduler = new ManualScheduler(clock);
-        this.gena = new GenaClient(clock, TestPatience.NETWORK, 1_000_000);
+        this.gena = new GenaClient(TestPatience.NETWORK, 1_000_000);
         this.executor = executor;
         health.track(PLAYER);
         this.manager = new SubscriptionManager(gena, new LinkClocks(clock, clock.ticker()), scheduler, executor,

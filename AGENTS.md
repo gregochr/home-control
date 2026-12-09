@@ -53,6 +53,18 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - A PR merges only with zero open SonarCloud issues, code smells included, not just a passing quality gate
   (owner, 2026-12-08). A Sonar issue is never a nit and never suppressed.
   [ADR-0020](docs/adr/0020-nits-ledger-and-get-it-right.md)
+- Elapsed time never comes from the wall clock, and an ArchUnit rule in every module enforces it (H3 follow-up D2,
+  `WallClockRules` in `platform-core`'s test fixtures, one `WallClockArchitectureTest` per service and the starter).
+  In `src/main` it bans `Duration.between(Temporal, Temporal)`, `Instant.isBefore`/`isAfter`/`compareTo`, direct
+  `System.nanoTime()`/`System.currentTimeMillis()` (only `Ticker` reads them) and the `java.time.Clock` type, except
+  in a **named list of wall-clock owners**, each with a one-line reason in its module's test. The owners today:
+  sonos `ClockBeans`, `LinkClocks`, `Lease`, `SubscriptionBook` and `SubscriptionManager` (the wall half of a
+  lease, ADR-0025); hue `BridgeTime`, `BridgeTrust`, `ChainPolicy`, `BridgeClient` and `BridgeBeans` (certificate
+  validity dates) and `SnapshotRunner` (a snapshot's timestamp); deck `VariableFeed` (`*_sync_ts` and ordering the
+  services' failure timestamps) and `CompanionBeans`; the starter's `TimeConfiguration` (the one Clock bean) and
+  the `QueueConfiguration` and `Seams` that hand it to the state store and the queues. Do not add an owner, or
+  an allowance, to make a build pass: measure on a `Deadline` instead, and add an owner only for a timestamp that
+  people read or a calendar judgement, with its reason.
 - A Sonos subscription lease counts as ended when **either** its monotonic deadline **or** its wall-clock expiry has
   passed (`Lease`, kept in the `Active`, `Renewing` and lapsing states). The ticker (`CLOCK_MONOTONIC`) stops while the
   host is suspended and the speaker's lease does not, so a lease on the ticker alone would outlive a suspend; a forward

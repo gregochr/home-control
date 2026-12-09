@@ -3,7 +3,6 @@ package org.gregochr.home.deck.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.time.Clock;
 import java.time.Duration;
 
 import org.gregochr.home.deck.companion.CompanionApi;
@@ -22,7 +21,7 @@ class CompanionUrlTest {
     @Test
     void aCompanionUrlWithATrailingSlashStillMakesOneSlashBeforeThePath() throws IOException {
         try (FakeCompanionServer server = new FakeCompanionServer();
-            DeadlineRequestFactory factory = new DeadlineRequestFactory(Clock.systemUTC(), System::nanoTime,
+            DeadlineRequestFactory factory = new DeadlineRequestFactory(System::nanoTime,
                 Duration.ofSeconds(2), Duration.ofSeconds(10))) {
             DeckLayout layout = Layouts.withCompanion(server.base() + "/");
             CompanionApi api = new CompanionBeans().companionApi(factory, layout);
@@ -37,7 +36,7 @@ class CompanionUrlTest {
     @Test
     void aCompanionUrlWithNoTrailingSlashMakesTheSamePath() throws IOException {
         try (FakeCompanionServer server = new FakeCompanionServer();
-            DeadlineRequestFactory factory = new DeadlineRequestFactory(Clock.systemUTC(), System::nanoTime,
+            DeadlineRequestFactory factory = new DeadlineRequestFactory(System::nanoTime,
                 Duration.ofSeconds(2), Duration.ofSeconds(10))) {
             CompanionApi api = new CompanionBeans().companionApi(factory, Layouts.withCompanion(
                 server.base().toString()));

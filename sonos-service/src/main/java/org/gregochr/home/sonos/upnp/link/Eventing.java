@@ -49,7 +49,7 @@ final class Eventing {
         this.addresses = addresses;
         this.cache = cache;
         this.reads = reads;
-        this.gena = new GenaClient(clocks.clock(), settings.connectTimeout(), MAX_BODY);
+        this.gena = new GenaClient(settings.connectTimeout(), MAX_BODY);
         EventProcessor processor = new EventProcessor(new LastChangeParser(new TransportStates()), hub, applied,
             told, reads);
         this.subscriptions = new SubscriptionManager(gena, clocks, scheduler, executor, settings.timings(), health,

@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -37,7 +36,7 @@ class GenaClientFailureTest {
     @BeforeEach
     void start() {
         speaker = FakeSpeaker.start();
-        gena = new GenaClient(Clock.systemUTC(), TestPatience.NETWORK, 1_000_000);
+        gena = new GenaClient(TestPatience.NETWORK, 1_000_000);
     }
 
     @AfterEach
@@ -90,7 +89,7 @@ class GenaClientFailureTest {
 
     @Test
     void anAnswerBiggerThanTheCapFails() {
-        try (GenaClient small = new GenaClient(Clock.systemUTC(), TestPatience.NETWORK, 4)) {
+        try (GenaClient small = new GenaClient(TestPatience.NETWORK, 4)) {
             speaker.always(FakeSpeaker.subscribe(PATH), new Answer(200, "much more than four bytes",
                 Map.of("SID", SID)));
             assertThat(small.subscribe(speaker.address(), EventService.AV_TRANSPORT, CALLBACK, LONG))

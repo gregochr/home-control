@@ -32,9 +32,9 @@ class CompanionBeans {
     private static final Duration PUSH_DEADLINE = Duration.ofSeconds(2);
 
     @Bean
-    DeadlineRequestFactory companionRequestFactory(Clock clock,
+    DeadlineRequestFactory companionRequestFactory(
             @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker) {
-        return new DeadlineRequestFactory(clock, ticker, CONNECT_TIMEOUT, PUSH_DEADLINE);
+        return new DeadlineRequestFactory(ticker, CONNECT_TIMEOUT, PUSH_DEADLINE);
     }
 
     @Bean

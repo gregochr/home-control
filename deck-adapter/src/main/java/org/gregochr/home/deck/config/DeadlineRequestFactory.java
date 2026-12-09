@@ -8,7 +8,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpTimeoutException;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Set;
@@ -54,12 +53,12 @@ final class DeadlineRequestFactory implements ClientHttpRequestFactory, AutoClos
     private final LongSupplier ticker;
     private final Duration defaultDeadline;
 
-    DeadlineRequestFactory(Clock clock, LongSupplier ticker, Duration connectTimeout, Duration defaultDeadline) {
+    DeadlineRequestFactory(LongSupplier ticker, Duration connectTimeout, Duration defaultDeadline) {
         this.executor = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("deck-http-companion-", 0)
             .factory());
         this.client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(connectTimeout)
             .executor(executor).build();
-        this.exchange = new DeadlineExchange(client, clock, MAX_BODY_BYTES);
+        this.exchange = new DeadlineExchange(client, MAX_BODY_BYTES);
         this.ticker = ticker;
         this.defaultDeadline = defaultDeadline;
     }

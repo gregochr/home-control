@@ -47,7 +47,7 @@ class RunDeadlinesStepTest {
         QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, clock.instant(),
             "test");
         ExecutionContext context = ExecutionContext.of(null, null, resource, clock,
-            clock.instant().plus(commandTime), clock.ticker());
+            clock.ticker(), commandTime);
         return Run.of(command, context, room);
     }
 
@@ -152,7 +152,7 @@ class RunDeadlinesStepTest {
     void aRelativeLockWaitOneNanosecondShorterThanTheCommandBindsFirst(long seconds) {
         Run shorter = Run.of(new QueuedCommand(new TransportSpec(Action.PLAY), new CommandId(UUID.randomUUID()),
             resource, clock.instant(), "test"), ExecutionContext.of(null, null, resource, clock,
-            clock.instant().plus(Duration.ofSeconds(5)).plusNanos(1), clock.ticker()), room);
+            clock.ticker(), Duration.ofSeconds(5).plusNanos(1)), room);
         stepWallClock(Duration.ofSeconds(seconds));
 
         assertThat(shorter.lockDeadline().remaining()).isEqualTo(Duration.ofSeconds(5));
@@ -166,7 +166,7 @@ class RunDeadlinesStepTest {
         QueuedCommand command = new QueuedCommand(new TransportSpec(Action.PLAY), new CommandId(UUID.randomUUID()),
             resource, clock.instant(), "test");
         ExecutionContext context = ExecutionContext.of(null, null, resource, clock,
-            clock.instant().plusSeconds(30), clock.ticker());
+            clock.ticker(), Duration.ofSeconds(30));
         stepWallClock(Duration.ofSeconds(seconds));
 
         Run run = Run.of(command, context, room, Duration.ofMillis(750));

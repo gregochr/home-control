@@ -11,6 +11,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.text.DeviceText;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -78,7 +79,7 @@ public final class ClientIdFilter extends OncePerRequestFilter {
         String client = label(request.getHeader(HEADER));
         request.setAttribute(CLIENT_ATTRIBUTE, client);
         if (request.getAttribute(STARTED_ATTRIBUTE) == null) {
-            request.setAttribute(STARTED_ATTRIBUTE, System.nanoTime());
+            request.setAttribute(STARTED_ATTRIBUTE, Ticker.system().getAsLong());
             // the error dispatch reports itself as GET /error, so the request's own line is kept for the log
             request.setAttribute(REQUEST_LINE_ATTRIBUTE, new RequestLine(request.getMethod(),
                 DeviceText.sanitize(request.getRequestURI(), MAX_LOGGED_PATH)));
@@ -116,7 +117,7 @@ public final class ClientIdFilter extends OncePerRequestFilter {
     /** {@code client} and {@code remote} are MDC fields already; repeating them as key-values breaks ECS output. */
     private static void logRequest(HttpServletRequest request, int status, String client) {
         long started = (Long) request.getAttribute(STARTED_ATTRIBUTE);
-        long millis = Duration.ofNanos(System.nanoTime() - started).toMillis();
+        long millis = Duration.ofNanos(Ticker.system().getAsLong() - started).toMillis();
         RequestLine line = (RequestLine) request.getAttribute(REQUEST_LINE_ATTRIBUTE);
         LOG.atInfo().addKeyValue("method", line.method()).addKeyValue("path", line.path())
             .addKeyValue("status", status).addKeyValue("durationMs", millis)

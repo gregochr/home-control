@@ -11,7 +11,6 @@ import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -31,14 +30,12 @@ class DeadlineConnectTimeoutTest {
 
     private static final Duration LEFT = Duration.ofSeconds(5);
 
-    private final Clock clock = Clock.systemUTC();
-
     private DeadlineExchange exchangeWith(Optional<Duration> connectTimeout, Exception failure) {
-        return new DeadlineExchange(new FailingClient(connectTimeout, failure), clock, 10);
+        return new DeadlineExchange(new FailingClient(connectTimeout, failure), 10);
     }
 
     private Exchange send(DeadlineExchange exchange) throws InterruptedException {
-        return exchange.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:9/")), clock.instant().plus(LEFT));
+        return exchange.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:9/")), LEFT);
     }
 
     @Test

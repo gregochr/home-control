@@ -118,7 +118,7 @@ final class StreamRig implements AutoCloseable {
             waitCalls.release();
             return use.awaitUntil(condition, deadline);
         };
-        return new StreamEnvironment(clock, clock.ticker(), scheduler, counting, new FixedRandom(0.5), liveness);
+        return new StreamEnvironment(clock.ticker(), scheduler, counting, new FixedRandom(0.5), liveness);
     }
 
     /**

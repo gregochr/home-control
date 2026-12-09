@@ -36,7 +36,7 @@ final class LinkCore {
         this.hub = new ListenerHub(executor);
         this.cache = new TopologyCache(hub::topologyChanged);
         this.health = new PlayerHealth(hub::statusChanged);
-        this.speaker = new SpeakerClient(clocks.clock(), clocks.ticker(), settings.connectTimeout(),
+        this.speaker = new SpeakerClient(clocks.ticker(), settings.connectTimeout(),
             settings.timings().callTimeout(), MAX_BODY);
         this.calls = new SonosCalls(speaker, cache, new ZoneGroupStateParser(policy), new TransportStates());
         this.reads = new CoalescedReads<>(executor, this::readFull);

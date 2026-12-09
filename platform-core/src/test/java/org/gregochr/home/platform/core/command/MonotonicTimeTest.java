@@ -3,7 +3,6 @@ package org.gregochr.home.platform.core.command;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -194,14 +193,12 @@ class MonotonicTimeTest {
         AtomicReference<ExecutionContext> seen = new AtomicReference<>();
         AtomicReference<Duration> atStart = new AtomicReference<>();
         AtomicReference<Duration> later = new AtomicReference<>();
-        Instant[] started = new Instant[1];
         h.behaviour = (command, context) -> {
             seen.set(context);
-            started[0] = h.clock.instant();
-            atStart.set(context.remaining());
+            atStart.set(context.runDeadline().remaining());
             wallClockForward();
             ticker.advance(Duration.ofSeconds(12));
-            later.set(context.remaining());
+            later.set(context.runDeadline().remaining());
             return new Outcome.Succeeded(false, null);
         };
         h.enqueue("lounge", TestSpecs.on());
@@ -210,6 +207,5 @@ class MonotonicTimeTest {
 
         assertThat(atStart.get()).isEqualTo(Duration.ofSeconds(30));
         assertThat(later.get()).isEqualTo(Duration.ofSeconds(18));
-        assertThat(seen.get().deadline()).isEqualTo(started[0].plusSeconds(30));
     }
 }

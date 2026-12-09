@@ -43,8 +43,9 @@ class VariableFeedFreshnessWiringTest {
     void aStepOfTheWallClockChangesNeitherTheLinkNorTheSyncTimeNorTheTickThatWritesThem(long step) {
         clock.coupleTicker(new ManualTicker());
         DeckLayout layout = Layouts.sample();
-        DeckStreams streams = new DeckStreams(layout, StreamSettings.defaults(), new StreamEnvironment(clock,
-            clock.ticker(), scheduler, new ParkingWaiter(clock), new FixedRandom(0.5), new LivenessRegistry()));
+        DeckStreams streams = new DeckStreams(layout, StreamSettings.defaults(),
+            new StreamEnvironment(clock.ticker(), scheduler, new ParkingWaiter(clock), new FixedRandom(0.5),
+                new LivenessRegistry()));
         FreshnessKit.connectedAndCaughtUp(streams.freshness(ServiceName.HUE));
         VariableFeed feed = new VariableFeed(layout, streams::mirror, CompanionBeans.linkSource(streams),
             offers::add, new VariableFeed.Environment(clock, clock.ticker(), scheduler));

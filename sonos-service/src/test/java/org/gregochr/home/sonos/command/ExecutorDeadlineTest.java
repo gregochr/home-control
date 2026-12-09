@@ -35,7 +35,7 @@ class ExecutorDeadlineTest {
             });
             assertThat(held.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
 
-            Problem problem = problem(rig.runUntil(1, new TransportSpec(Action.PLAY), rig.clock.instant()));
+            Problem problem = problem(rig.runUntil(1, new TransportSpec(Action.PLAY), Duration.ZERO));
 
             release.countDown();
             holder.join(Duration.ofSeconds(TestPatience.SECONDS));
@@ -49,7 +49,7 @@ class ExecutorDeadlineTest {
     void aCallIsGivenFiveSecondsOrWhatIsLeftOfTheCommand() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
             rig.run(1, new TransportSpec(Action.PLAY));
-            rig.runUntil(1, new TransportSpec(Action.PAUSE), rig.clock.instant().plusSeconds(2));
+            rig.runUntil(1, new TransportSpec(Action.PAUSE), Duration.ofSeconds(2));
 
             var calls = rig.sonos.callsWithDeadlines();
             assertThat(rig.time.momentOf(calls.get(0).deadline())).isEqualTo(rig.clock.instant().plusSeconds(5));
