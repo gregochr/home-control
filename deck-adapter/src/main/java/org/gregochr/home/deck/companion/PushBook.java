@@ -121,12 +121,16 @@ final class PushBook {
         judge(push.name());
     }
 
-    /** Forgets what Companion holds and what it refused, so every variable is sent again from what is wanted. */
+    /**
+     * Forgets what Companion holds and what it refused, so every variable is sent again from what is wanted. What
+     * is already pending keeps its place at the head of the queue and the variables made pending now join behind
+     * it, so when a full pass takes longer than the resync period each resync carries on where the last one stopped
+     * and every variable gets its turn.
+     */
     void resync() {
         confirmed.clear();
         missing.clear();
         parked.clear();
-        pending.clear();
         wanted.keySet().forEach(this::judge);
     }
 

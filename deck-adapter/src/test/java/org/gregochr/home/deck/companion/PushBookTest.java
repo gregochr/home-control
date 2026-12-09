@@ -266,9 +266,10 @@ class PushBookTest {
         assertThat(book.missingCount()).isZero();
         assertThat(book.parkedCount()).isZero();
         assertThat(book.pendingCount()).isEqualTo(3);
-        assertThat(take()).as("in the order they were first offered").isEqualTo(new Push("a", "1"));
-        assertThat(take()).isEqualTo(new Push("b", "1"));
+        assertThat(take()).as("the two that were already waiting keep their place at the head")
+            .isEqualTo(new Push("b", "1"));
         assertThat(take()).isEqualTo(new Push("c", "1"));
+        assertThat(take()).as("the one that had been confirmed joins behind them").isEqualTo(new Push("a", "1"));
     }
 
     @Test
@@ -412,5 +413,27 @@ class PushBookTest {
 
         assertThat(book.statuses()).containsExactly(Map.entry("a", PushStatus.UNPUSHED),
             Map.entry("b", PushStatus.OK), Map.entry("c", PushStatus.UNPUSHED));
+    }
+
+    @Test
+    void aResyncOfAPassLongerThanThePeriodCarriesOnWhereTheLastOneStoppedSoNoVariableStarves() {
+        Set<String> all = new java.util.LinkedHashSet<>();
+        for (int index = 0; index < 250; index++) {
+            all.add(String.format("v%03d", index));
+        }
+        PushBook big = new PushBook(all);
+        all.forEach(name -> big.offer(name, "1"));
+        Set<String> sent = new java.util.HashSet<>();
+
+        for (int period = 0; period < 3; period++) {
+            for (int push = 0; push < 200; push++) {
+                Push next = big.next().orElseThrow();
+                sent.add(next.name());
+                big.record(next, OK);
+            }
+            big.resync();
+        }
+
+        assertThat(sent).as("200 a period, resync every period: the last 50 still get their turn").hasSize(250);
     }
 }

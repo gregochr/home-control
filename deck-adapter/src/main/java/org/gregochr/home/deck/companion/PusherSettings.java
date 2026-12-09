@@ -19,7 +19,7 @@ import java.time.Duration;
 public record PusherSettings(Duration spacing, Duration pushDeadline, Duration backoffInitial,
         Duration backoffMax, Duration resyncPeriod, Duration shutdownBudget, Duration shutdownGrace) {
 
-    private static final Duration SPACING = Duration.ofMillis(50);
+    private static final Duration DEFAULT_SPACING = Duration.ofMillis(50);
     private static final Duration PUSH_DEADLINE = Duration.ofSeconds(2);
     private static final Duration BACKOFF_INITIAL = Duration.ofSeconds(1);
     private static final Duration BACKOFF_MAX = Duration.ofSeconds(30);
@@ -48,7 +48,7 @@ public record PusherSettings(Duration spacing, Duration pushDeadline, Duration b
      * @return the defaults with that resync period
      */
     public static PusherSettings defaults(Duration resyncPeriod) {
-        return new PusherSettings(SPACING, PUSH_DEADLINE, BACKOFF_INITIAL, BACKOFF_MAX, resyncPeriod,
+        return new PusherSettings(DEFAULT_SPACING, PUSH_DEADLINE, BACKOFF_INITIAL, BACKOFF_MAX, resyncPeriod,
             SHUTDOWN_BUDGET, SHUTDOWN_GRACE);
     }
 

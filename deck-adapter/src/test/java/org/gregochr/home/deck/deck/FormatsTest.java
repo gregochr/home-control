@@ -36,7 +36,7 @@ class FormatsTest {
 
     @Test
     void textLosesControlCharactersAndBidirectionalOverrides() {
-        assertThat(Formats.text("a\u0000b\nc‮d⁦e")).isEqualTo("abcde");
+        assertThat(Formats.text("a\u0000b\nc\u202ed\u2066e")).isEqualTo("abcde");
     }
 
     @Test
