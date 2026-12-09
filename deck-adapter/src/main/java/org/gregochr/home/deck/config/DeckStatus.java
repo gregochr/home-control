@@ -27,9 +27,9 @@ final class DeckStatus implements DeviceStatusProvider {
         for (ServiceName service : ServiceName.values()) {
             Freshness.Reading reading = streams.freshness(service).read();
             StreamLoop loop = streams.loop(service);
+            UnresolvedKeys.Counts keys = unresolved.read(service);
             devices.put(service.wire(), DeviceReport.describe(reading.link(), reading.activityAge(),
-                loop.epochChanges(), loop.protocolErrors(), unresolved.pending(service),
-                unresolved.unresolved(service)));
+                loop.epochChanges(), loop.protocolErrors(), keys.pending(), keys.unresolved()));
         }
         return devices;
     }

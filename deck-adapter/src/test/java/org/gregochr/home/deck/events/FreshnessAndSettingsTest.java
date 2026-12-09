@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.junit.jupiter.api.Test;
@@ -97,6 +100,30 @@ class FreshnessAndSettingsTest {
 
         assertThat(reading.link()).isEqualTo(LinkState.OK);
         assertThat(reading.activityAge()).isEqualTo(Duration.ofSeconds(30));
+    }
+
+    @Test
+    void anActivityDuringAReadNeverMakesTheAgeNegative() {
+        AtomicBoolean armed = new AtomicBoolean();
+        AtomicBoolean inside = new AtomicBoolean();
+        AtomicReference<Freshness> subject = new AtomicReference<>();
+        LongSupplier racing = () -> {
+            long before = ticker.getAsLong();
+            if (armed.get() && !inside.getAndSet(true)) {
+                ticker.advance(Duration.ofSeconds(5));
+                subject.get().activity();
+            }
+            return before;
+        };
+        subject.set(new Freshness(Duration.ofSeconds(30), racing));
+        subject.get().opened();
+        subject.get().caughtUp();
+        armed.set(true);
+
+        Freshness.Reading reading = subject.get().read();
+
+        assertThat(inside).as("the activity did run during the read").isTrue();
+        assertThat(reading.activityAge()).isGreaterThanOrEqualTo(Duration.ZERO);
     }
 
     @Test

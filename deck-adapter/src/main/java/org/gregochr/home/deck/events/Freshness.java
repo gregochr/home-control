@@ -12,7 +12,8 @@ import org.gregochr.home.platform.core.time.Ticker;
  * Only a fresh stream advances its service's {@code *_sync_ts}. Safe to read from any thread.
  *
  * <p>Ages are measured on the monotonic ticker, so a step of the wall clock never makes a quiet stream look fresh or
- * a busy one stale. A host that was suspended counts from its resume: the ticker stops while it sleeps.
+ * a busy one stale. A host that was suspended counts from its resume where the ticker stops while the host sleeps
+ * ({@code System.nanoTime} is {@code CLOCK_MONOTONIC} on Linux, which does; Java does not promise it everywhere).
  */
 public final class Freshness {
 
@@ -96,8 +97,10 @@ public final class Freshness {
      * @return the link state and the age
      */
     public Reading read() {
-        long now = ticker.getAsLong();
+        // The state first, then the ticker: a writer reads the ticker before it publishes, so the reading taken here
+        // is never earlier than the tick in the state, and the age is never negative.
         State s = state.get();
+        long now = ticker.getAsLong();
         Duration age = s.heard() ? Duration.ofNanos(now - s.lastActivityTick()) : null;
         return new Reading(linkOf(s, now), age);
     }

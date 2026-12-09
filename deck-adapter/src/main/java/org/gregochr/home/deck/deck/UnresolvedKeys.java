@@ -109,6 +109,27 @@ public final class UnresolvedKeys {
         return pastGrace(service) ? missing(service).size() : 0;
     }
 
+    /**
+     * Both counts of a service from one judgement of the grace period and one look at the state, so a key is
+     * never counted as pending and unresolved at once, as two separate calls could at the edge of the grace.
+     *
+     * @param service the service
+     * @return the pending and the unresolved counts; at most one of them is not zero
+     */
+    public synchronized Counts read(ServiceName service) {
+        int count = missing(service).size();
+        return pastGrace(service) ? new Counts(0, count) : new Counts(count, 0);
+    }
+
+    /**
+     * The keys a service's state lacks.
+     *
+     * @param pending those that may still be discovered
+     * @param unresolved those that are still missing after the grace period
+     */
+    public record Counts(int pending, int unresolved) {
+    }
+
     private boolean pastGrace(ServiceName service) {
         Long since = onlineSince.get(service);
         return since != null && ticker.getAsLong() - since >= graceNanos;

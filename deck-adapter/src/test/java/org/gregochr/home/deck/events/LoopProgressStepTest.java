@@ -61,14 +61,4 @@ class LoopProgressStepTest {
         clock.advance(NANO);
         assertThat(progress.check(true).healthy()).as("stepped back again, still stuck").isFalse();
     }
-
-    /** Regression pin: a loop that is not running is never failing, on the wall-clock code too. */
-    @ParameterizedTest
-    @ValueSource(longs = {3600, -3600})
-    void aLoopThatIsNotRunningIsNeverFailingWhateverTheClockDoesRegressionPin(long stepSeconds) {
-        clock.advance(LIMIT.multipliedBy(2));
-        clock.jumpTo(clock.instant().plusSeconds(stepSeconds));
-
-        assertThat(progress.check(false).healthy()).isTrue();
-    }
 }

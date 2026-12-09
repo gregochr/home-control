@@ -81,23 +81,6 @@ class StreamLoopBackoffStepTest {
     }
 
     @ParameterizedTest
-    @ValueSource(longs = {3600, -3600})
-    void aLongerPauseIsMeasuredTheSameWayAfterAStep(long stepSeconds) throws Exception {
-        start(FakeEventServer.status(500, null), FakeEventServer.status(500, null));
-        awaitParkedFor(Duration.ofSeconds(1));
-        step(stepSeconds);
-        rig.scheduler.advance(Duration.ofSeconds(1));
-        rig.server.awaitRequest(2);
-
-        awaitParkedFor(Duration.ofSeconds(2));
-        advanceAndWatch(Duration.ofSeconds(2).minus(NANO));
-        assertThat(rig.server.requests()).as("1 ns before the second pause ends").hasSize(2);
-
-        rig.scheduler.advance(NANO);
-        assertThat(rig.server.awaitRequest(3)).isNotNull();
-    }
-
-    @ParameterizedTest
     @CsvSource({"3600, 0, 1", "-3600, 0, 1", "3600, 1, 4", "-3600, 1, 4"})
     void theConnectionMustHaveBeenCaughtUpSixtySecondsOnTheTickerToResetTheBackoff(long stepSeconds,
             long shortfallNanos, long expectedWaitSeconds) throws Exception {

@@ -89,6 +89,11 @@ Where a decision has an architecture decision record, the entry links to it (`do
   on purpose (owner, 2026-12-09). Turning a date into a wait needs the wall clock, which every wait here avoids
   (elapsed times and deadlines are on the monotonic ticker), and the loop's own jittered backoff already applies.
   The services send delta-seconds. Do not add HTTP-date parsing.
+- After a host suspend and resume, the deck adapter's staleness and idle timers count from the resume (owner,
+  2026-12-09): they run on the monotonic ticker, which stops while the host sleeps (`System.nanoTime` is
+  `CLOCK_MONOTONIC` on Linux; Java does not promise it everywhere). So a connection that died during the sleep can
+  read `ok` for up to 30 s (the fresh window) and is not timed out for up to 45 s (the idle timeout) after the resume.
+  Do not "fix" this with the wall clock: a wall-clock step would then break the same timers the other way.
 - `hue-java-client` is a reference for URL and DTO shapes, not code to copy: it trusts every certificate and swallows
   errors. It and `sonos-java-client` are not changed by this project.
   [ADR-0024](docs/adr/0024-old-libraries-unchanged.md)

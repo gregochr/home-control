@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.gregochr.home.deck.events.HueHomeView;
 import org.gregochr.home.deck.events.Mirror;
@@ -15,6 +16,7 @@ import org.gregochr.home.deck.events.SonosHomeView;
 import org.gregochr.home.deck.events.View;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualTicker;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -104,6 +106,24 @@ class UnresolvedKeysGraceStepTest {
         assertThat(keys.unresolved(ServiceName.HUE)).isZero();
         clock.advance(NANO);
         assertThat(keys.unresolved(ServiceName.HUE)).isEqualTo(1);
+    }
+
+    @Test
+    void oneReadJudgesTheGraceOnceSoAKeyIsNeverBothPendingAndUnresolved() {
+        AtomicLong now = new AtomicLong(ticker.getAsLong());
+        UnresolvedKeys ticking = new UnresolvedKeys(mirrors::get, service -> List.of("rooms/lounge"),
+            now::getAndIncrement, GRACE);
+        MirrorKit.snapshot(hue, "run1", online());
+        ticking.observe(ServiceName.HUE);
+        long start = now.get() - 1;
+        now.set(start + GRACE.toNanos() - 1);
+
+        UnresolvedKeys.Counts counts = ticking.read(ServiceName.HUE);
+
+        assertThat(counts).as("the first reading is 1 ns before the end of the grace, the next is at it")
+            .isEqualTo(new UnresolvedKeys.Counts(1, 0));
+        assertThat(ticking.read(ServiceName.HUE)).as("and the one after is past it")
+            .isEqualTo(new UnresolvedKeys.Counts(0, 1));
     }
 
     @ParameterizedTest

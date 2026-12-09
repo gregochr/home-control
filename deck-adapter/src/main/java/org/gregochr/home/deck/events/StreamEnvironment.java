@@ -14,7 +14,8 @@ import org.gregochr.home.platform.core.time.Waiter;
  * check joins. Every age, deadline and backoff is measured on the ticker; the clock is only for timestamps that
  * people read.
  *
- * @param clock the wall clock, for timestamps
+ * @param clock the wall clock, for timestamps; nothing in the stream reads it now, and it is kept for step 5b's
+ *     {@code *_sync_ts} Unix-seconds values
  * @param ticker the monotonic source that elapsed times and deadlines are measured on
  * @param scheduler runs the idle check
  * @param waiter the wait seam
