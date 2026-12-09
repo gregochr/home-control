@@ -24,22 +24,19 @@ class SonosTestRulesArchitectureTest {
         .should().callMethodWhere(and(
             target(name("sleep")),
             target(owner(JavaClass.Predicates.equivalentTo(Thread.class)))))
-        .because("tests wait on latches and manual time, never on the clock")
-        .allowEmptyShould(true);
+        .because("tests wait on latches and manual time, never on the clock");
 
     @ArchTest
     static final ArchRule TESTS_USE_NO_BROAD_MOCKITO_MATCHERS = noClasses()
         .should().callMethodWhere(and(
             target(nameMatching("any.*")),
             target(owner(JavaClass.Predicates.assignableTo(ArgumentMatchers.class)))))
-        .because("tests use exact arguments and verifyNoMoreInteractions; Mockito.any() is ArgumentMatchers.any()")
-        .allowEmptyShould(true);
+        .because("tests use exact arguments and verifyNoMoreInteractions; Mockito.any() is ArgumentMatchers.any()");
 
     @ArchTest
     static final ArchRule TESTS_DO_NOT_USE_LENIENT_MOCKS = noClasses()
         .should().callMethodWhere(and(
             target(name("lenient")),
             target(owner(JavaClass.Predicates.equivalentTo(Mockito.class)))))
-        .because("a mock that is not used strictly hides a test that does not test")
-        .allowEmptyShould(true);
+        .because("a mock that is not used strictly hides a test that does not test");
 }

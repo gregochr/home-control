@@ -20,7 +20,7 @@ import org.gregochr.home.deck.testing.Eventually;
 import org.gregochr.home.deck.testing.FakeCompanionServer;
 import org.gregochr.home.deck.testing.FakeEventServer;
 import org.gregochr.home.deck.testing.LogCapture;
-import org.gregochr.home.platform.web.DeviceStatusProvider;
+import org.gregochr.home.platform.web.spi.DeviceStatusProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;

@@ -25,14 +25,12 @@ class PlatformArchitectureTest {
         .that().resideInAPackage("org.gregochr.home.platform.core..")
         .should().onlyDependOnClassesThat()
         .resideInAnyPackage("org.gregochr.home.platform.core..", "java..", "org.slf4j..", "tools.jackson..",
-            "com.fasterxml.jackson.annotation..")
-        .allowEmptyShould(true);
+            "com.fasterxml.jackson.annotation..");
 
     @ArchTest
     static final ArchRule DEPENDS_ON_NO_SERVICE = noClasses()
         .should().dependOnClassesThat()
-        .resideInAnyPackage("org.gregochr.home.sonos..", "org.gregochr.home.hue..", "org.gregochr.home.deck..")
-        .allowEmptyShould(true);
+        .resideInAnyPackage("org.gregochr.home.sonos..", "org.gregochr.home.hue..", "org.gregochr.home.deck..");
 
     @ArchTest
     static final ArchRule NO_STANDARD_STREAMS = NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;

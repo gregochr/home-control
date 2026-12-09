@@ -30,44 +30,38 @@ class DeckTestRulesArchitectureTest {
         .should().callMethodWhere(and(
             target(name("sleep")),
             target(owner(JavaClass.Predicates.equivalentTo(Thread.class)))))
-        .because("tests wait on latches and manual time, never on the clock")
-        .allowEmptyShould(true);
+        .because("tests wait on latches and manual time, never on the clock");
 
     @ArchTest
     static final ArchRule TESTS_USE_NO_BROAD_MOCKITO_MATCHERS = noClasses()
         .should().callMethodWhere(and(
             target(nameMatching("any.*")),
             target(owner(JavaClass.Predicates.assignableTo(ArgumentMatchers.class)))))
-        .because("tests use exact arguments and verifyNoMoreInteractions; Mockito.any() is ArgumentMatchers.any()")
-        .allowEmptyShould(true);
+        .because("tests use exact arguments and verifyNoMoreInteractions; Mockito.any() is ArgumentMatchers.any()");
 
     @ArchTest
     static final ArchRule TESTS_DO_NOT_USE_LENIENT_MOCKS = noClasses()
         .should().callMethodWhere(and(
             target(name("lenient")),
             target(owner(JavaClass.Predicates.equivalentTo(Mockito.class)))))
-        .because("a mock that is not used strictly hides a test that does not test")
-        .allowEmptyShould(true);
+        .because("a mock that is not used strictly hides a test that does not test");
 
     @ArchTest
     static final ArchRule TESTS_DO_NOT_SET_LENIENT_STRICTNESS_ON_A_CLASS = noClasses()
         .should().beAnnotatedWith(makingMocksLenient(MockitoSettings.class))
-        .because("@MockitoSettings(strictness = LENIENT) makes every mock of the class lenient")
-        .allowEmptyShould(true);
+        .because("@MockitoSettings(strictness = LENIENT) makes every mock of the class lenient");
 
     @ArchTest
     static final ArchRule TESTS_DO_NOT_DECLARE_LENIENT_MOCKS = noFields()
         .should().beAnnotatedWith(makingMocksLenient(Mock.class))
-        .because("@Mock(strictness = LENIENT) and @Mock(lenient = true) make that mock lenient")
-        .allowEmptyShould(true);
+        .because("@Mock(strictness = LENIENT) and @Mock(lenient = true) make that mock lenient");
 
     @ArchTest
     static final ArchRule TESTS_DO_NOT_RELAX_STRICTNESS_WITH_SETTINGS = noClasses()
         .should().callMethodWhere(and(
             target(nameMatching("strictness")),
             target(owner(JavaClass.Predicates.assignableTo(MockSettings.class)))))
-        .because("withSettings().strictness(...) is the lenient mock call by another name")
-        .allowEmptyShould(true);
+        .because("withSettings().strictness(...) is the lenient mock call by another name");
 
     /** An annotation of the type that sets the strictness to LENIENT, or {@code lenient} to true. */
     static DescribedPredicate<JavaAnnotation<?>> makingMocksLenient(Class<?> type) {

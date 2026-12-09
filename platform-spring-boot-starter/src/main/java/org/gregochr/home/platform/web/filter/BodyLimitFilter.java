@@ -16,6 +16,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.web.problem.BodyLimit;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -26,8 +27,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 public final class BodyLimitFilter extends OncePerRequestFilter {
 
-    /** The largest request body accepted, in bytes: 16 KB. */
-    public static final long LIMIT_BYTES = 16L * 1024;
+    /** The largest request body accepted, in bytes: 16 KB; it lives in the problem package, which reports it. */
+    private static final long LIMIT_BYTES = BodyLimit.BYTES;
 
     private final ProblemWriter writer;
 

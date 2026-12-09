@@ -33,8 +33,8 @@ import org.gregochr.home.sonos.upnp.SecureXml;
 import org.gregochr.home.sonos.upnp.SoapEnvelopeWriter;
 
 /**
- * Layering rules for sonos-service (STEP-4, "Module layout"). Rules about packages that do not exist yet (they
- * arrive in steps 4b to 4d) are empty for now and bite as soon as the packages do.
+ * Layering rules for sonos-service (STEP-4, "Module layout"). The direction between packages is in
+ * {@code SonosLayersArchitectureTest}.
  */
 @AnalyzeClasses(packages = "org.gregochr.home.sonos", importOptions = ImportOption.DoNotIncludeTests.class)
 class SonosArchitectureTest {
@@ -42,62 +42,42 @@ class SonosArchitectureTest {
     @ArchTest
     static final ArchRule ONLY_API_AND_CONFIG_USE_SPRING = noClasses()
         .that().resideOutsideOfPackages("org.gregochr.home.sonos.api..", "org.gregochr.home.sonos.config..")
-        .should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "org.springframework.boot..")
-        .allowEmptyShould(true);
+        .should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "org.springframework.boot..");
 
     @ArchTest
     static final ArchRule ONLY_API_AND_CONFIG_TOUCH_THE_STARTERS_WEB_PACKAGE = noClasses()
         .that().resideOutsideOfPackages("org.gregochr.home.sonos.api..", "org.gregochr.home.sonos.config..")
-        .should().dependOnClassesThat().resideInAPackage("org.gregochr.home.platform.web..")
-        .allowEmptyShould(true);
+        .should().dependOnClassesThat().resideInAPackage("org.gregochr.home.platform.web..");
 
     @ArchTest
     static final ArchRule THE_SEAM_USES_ONLY_THE_JDK_AND_PLATFORM_CORE = classes()
         .that().resideInAPackage("org.gregochr.home.sonos.device..")
         .should().onlyDependOnClassesThat().resideInAnyPackage("org.gregochr.home.sonos.device..", "java..",
-            "org.gregochr.home.platform.core..")
-        .allowEmptyShould(true);
+            "org.gregochr.home.platform.core..");
 
     @ArchTest
     static final ArchRule THE_UPNP_CLIENT_USES_ONLY_THE_SEAM_THE_JDK_XML_SLF4J_AND_PLATFORM_CORE = classes()
         .that().resideInAPackage("org.gregochr.home.sonos.upnp")
         .should().onlyDependOnClassesThat().resideInAnyPackage("org.gregochr.home.sonos.upnp",
             "org.gregochr.home.sonos.device..", "java..", "javax..", "org.slf4j..",
-            "org.gregochr.home.platform.core..")
-        .allowEmptyShould(true);
+            "org.gregochr.home.platform.core..");
 
     @ArchTest
     static final ArchRule THE_LINK_PACKAGE_ADDS_ONLY_ITSELF_AND_THE_JDK_HTTP_SERVER = classes()
         .that().resideInAPackage("org.gregochr.home.sonos.upnp.link..")
         .should().onlyDependOnClassesThat().resideInAnyPackage("org.gregochr.home.sonos.upnp",
             "org.gregochr.home.sonos.upnp.link..", "org.gregochr.home.sonos.device..", "java..", "javax..",
-            "org.slf4j..", "org.gregochr.home.platform.core..", "com.sun.net.httpserver..")
-        .allowEmptyShould(true);
-
-    @ArchTest
-    static final ArchRule ROOM_AND_COMMAND_NEVER_SEE_THE_UPNP_CLIENT = noClasses()
-        .that().resideInAnyPackage("org.gregochr.home.sonos.room..", "org.gregochr.home.sonos.command..")
-        .should().dependOnClassesThat().resideInAPackage("org.gregochr.home.sonos.upnp..")
-        .allowEmptyShould(true);
-
-    @ArchTest
-    static final ArchRule THE_CLIENT_AND_ROOM_NEVER_SEE_THE_COMMAND_PACKAGE = noClasses()
-        .that().resideInAnyPackage("org.gregochr.home.sonos.upnp..", "org.gregochr.home.sonos.room..")
-        .should().dependOnClassesThat().resideInAPackage("org.gregochr.home.sonos.command..")
-        .because("device locks live in the command package and never in link or state code")
-        .allowEmptyShould(true);
+            "org.slf4j..", "org.gregochr.home.platform.core..", "com.sun.net.httpserver..");
 
     @ArchTest
     static final ArchRule ONLY_THE_COMMAND_PACKAGE_AND_CONFIG_USE_THE_HOUSEHOLD_LOCKS = noClasses()
         .that().resideOutsideOfPackages("org.gregochr.home.sonos.command..", "org.gregochr.home.sonos.config..")
         .should().dependOnClassesThat().haveSimpleName("HouseholdLocks")
-        .because("the lock order is kept in one place, and only the executor and its wiring take locks")
-        .allowEmptyShould(true);
+        .because("the lock order is kept in one place, and only the executor and its wiring take locks");
 
     @ArchTest
     static final ArchRule NO_SERVICE_DEPENDS_ON_ANOTHER = noClasses()
-        .should().dependOnClassesThat().resideInAnyPackage("org.gregochr.home.hue..", "org.gregochr.home.deck..")
-        .allowEmptyShould(true);
+        .should().dependOnClassesThat().resideInAnyPackage("org.gregochr.home.hue..", "org.gregochr.home.deck..");
 
     @ArchTest
     static final ArchRule XML_FACTORIES_ARE_NEVER_LOOKED_UP = noClasses()
@@ -105,31 +85,27 @@ class SonosArchitectureTest {
             target(nameMatching("newInstance|newFactory")),
             target(owner(assignableTo(XMLInputFactory.class).or(assignableTo(XMLOutputFactory.class))))))
         .because("only the default factories may be used, so no lookup by property, service or class loader; "
-            + "this matches by name, so every overload is caught")
-        .allowEmptyShould(true);
+            + "this matches by name, so every overload is caught");
 
     @ArchTest
     static final ArchRule NO_OTHER_XML_API_IS_USED = noClasses()
         .should().dependOnClassesThat().areAssignableTo(DocumentBuilderFactory.class)
         .orShould().dependOnClassesThat().areAssignableTo(SAXParserFactory.class)
         .orShould().dependOnClassesThat().areAssignableTo(TransformerFactory.class)
-        .because("DOM, SAX and XSLT factories are not used here")
-        .allowEmptyShould(true);
+        .because("DOM, SAX and XSLT factories are not used here");
 
     @ArchTest
     static final ArchRule ONLY_SECURE_XML_READS_XML = noClasses()
         .that(areNot(SecureXml.class))
         .should().dependOnClassesThat(equivalentTo(XMLInputFactory.class).or(equivalentTo(XMLStreamReader.class))
             .or(equivalentTo(XMLEventReader.class)))
-        .because("every document is read through SecureXml, which configures the factory in one place")
-        .allowEmptyShould(true);
+        .because("every document is read through SecureXml, which configures the factory in one place");
 
     @ArchTest
     static final ArchRule ONLY_THE_TWO_WRITERS_WRITE_XML = noClasses()
         .that(areNot(SoapEnvelopeWriter.class).and(areNot(DidlWriter.class)))
         .should().dependOnClassesThat(equivalentTo(XMLOutputFactory.class).or(equivalentTo(XMLStreamWriter.class)))
-        .because("XML is written only by the envelope and DIDL writers, which escape every value once")
-        .allowEmptyShould(true);
+        .because("XML is written only by the envelope and DIDL writers, which escape every value once");
 
     private static DescribedPredicate<JavaClass> areNot(Class<?> type) {
         return DescribedPredicate.describe("are not " + type.getSimpleName() + " or its nested classes",

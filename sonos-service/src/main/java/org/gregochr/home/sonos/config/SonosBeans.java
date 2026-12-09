@@ -5,7 +5,7 @@ import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.FamilyProjection;
 import org.gregochr.home.platform.core.state.StateStore;
-import org.gregochr.home.platform.web.ServiceDescriptor;
+import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.gregochr.home.platform.web.openapi.ApiSummaries;
 import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.command.SonosCommands;

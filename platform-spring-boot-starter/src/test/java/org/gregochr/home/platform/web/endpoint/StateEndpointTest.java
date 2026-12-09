@@ -1,7 +1,7 @@
 package org.gregochr.home.platform.web.endpoint;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.gregochr.home.platform.core.command.CommandQueues;
@@ -16,6 +16,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The state endpoint, as served by the fixture service. */
 @Tag("spring")
@@ -36,10 +37,13 @@ class StateEndpointTest {
     void servesEveryRegisteredResourceWithItsFullStateInPathOrder() throws Exception {
         queues.updateReported(LampController.lamp("desk"), java.util.Map.of("power", "on"));
 
-        mvc.perform(get("/v1/state")).andExpect(status().isOk())
-            .andExpect(content().json("""
-                {"service":"lamp","resources":{
-                  "lamps/desk":{"reported":{"power":"on"},"desired":null,"pendingCommandId":null},
-                  "lamps/hall":{"reported":null,"desired":null,"pendingCommandId":null}}}""", true));
+        String body = mvc.perform(get("/v1/state")).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+
+        JsonMapper json = JsonMapper.builder().build();
+        assertThat(json.readTree(body)).isEqualTo(json.readTree("""
+            {"service":"lamp","resources":{
+              "lamps/desk":{"reported":{"power":"on"},"desired":null,"pendingCommandId":null},
+              "lamps/hall":{"reported":null,"desired":null,"pendingCommandId":null}}}"""));
     }
 }

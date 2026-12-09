@@ -13,7 +13,7 @@ import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
-import org.gregochr.home.platform.web.ServiceDescriptor;
+import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 
 /**

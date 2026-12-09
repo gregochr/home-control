@@ -24,6 +24,5 @@ class TestArchitectureTest {
         .should().callMethodWhere(and(
             target(name("sleep")),
             target(owner(JavaClass.Predicates.equivalentTo(Thread.class)))))
-        .because("tests advance the ManualScheduler or await a condition instead of sleeping")
-        .allowEmptyShould(true);
+        .because("tests advance the ManualScheduler or await a condition instead of sleeping");
 }

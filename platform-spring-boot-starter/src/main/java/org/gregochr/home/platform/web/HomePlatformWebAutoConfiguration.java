@@ -21,6 +21,7 @@ import org.gregochr.home.platform.web.health.LivenessBridge;
 import org.gregochr.home.platform.web.lifecycle.WatchdogLifecycle;
 import org.gregochr.home.platform.web.problem.HomeErrorController;
 import org.gregochr.home.platform.web.problem.HomeProblemAdvice;
+import org.gregochr.home.platform.web.spi.DeviceStatusProvider;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;

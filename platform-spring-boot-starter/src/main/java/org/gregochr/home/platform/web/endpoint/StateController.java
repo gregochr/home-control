@@ -5,7 +5,7 @@ import java.util.Map;
 
 import org.gregochr.home.platform.core.codec.EventCodec;
 import org.gregochr.home.platform.core.state.StateStore;
-import org.gregochr.home.platform.web.ServiceDescriptor;
+import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
