@@ -7,9 +7,7 @@ import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Locale;
@@ -19,7 +17,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.liveness.Liveness;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -72,20 +72,22 @@ final class NotifyListener {
     private final Target target;
     private final Semaphore permits;
     private final long maxBody;
-    private final Clock clock;
-    private final AtomicReference<Instant> exhaustedSince = new AtomicReference<>();
+    private final LongSupplier ticker;
+    /** When having had no free permit counts as stuck; null while a permit is free. Never a tick of 0. */
+    private final AtomicReference<Deadline> exhaustedUntil = new AtomicReference<>();
     private HttpServer server;
     private ExecutorService executor;
 
     NotifyListener(InetSocketAddress bind, Supplier<Optional<String>> expectedHost,
-                   Supplier<Collection<InetAddress>> playerHosts, Target target, LinkTimings timings, Clock clock) {
+                   Supplier<Collection<InetAddress>> playerHosts, Target target, LinkTimings timings,
+                   LongSupplier ticker) {
         this.bind = bind;
         this.expectedHost = expectedHost;
         this.playerHosts = playerHosts;
         this.target = target;
         this.permits = new Semaphore(timings.listenerPermits());
         this.maxBody = timings.maxBodyBytes();
-        this.clock = clock;
+        this.ticker = ticker;
     }
 
     synchronized void start() throws IOException {
@@ -126,9 +128,8 @@ final class NotifyListener {
         if (!running()) {
             return Liveness.failing("the NOTIFY listener is not running");
         }
-        Instant since = exhaustedSince.get();
-        if (permits.availablePermits() == 0 && since != null
-            && Duration.between(since, clock.instant()).compareTo(EXHAUSTED_LIMIT) > 0) {
+        Deadline until = exhaustedUntil.get();
+        if (permits.availablePermits() == 0 && until != null && until.remainingNanos() < 0) {
             return Liveness.failing("the NOTIFY listener has had no free permit for over 60 s");
         }
         return Liveness.OK;
@@ -136,12 +137,12 @@ final class NotifyListener {
 
     private void handle(HttpExchange exchange) throws IOException {
         if (!permits.tryAcquire()) {
-            exhaustedSince.compareAndSet(null, clock.instant());
+            exhaustedUntil.compareAndSet(null, Deadline.after(ticker, EXHAUSTED_LIMIT));
             exchange.getResponseHeaders().add("Connection", "close");
             reply(exchange, UNAVAILABLE);
             return;
         }
-        exhaustedSince.set(null);
+        exhaustedUntil.set(null);
         try {
             process(exchange);
         } finally {

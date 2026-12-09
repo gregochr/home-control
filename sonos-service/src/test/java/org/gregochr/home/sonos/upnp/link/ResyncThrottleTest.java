@@ -20,7 +20,7 @@ class ResyncThrottleTest {
     private final ManualClock clock = new ManualClock();
     private final ManualScheduler scheduler = new ManualScheduler(clock);
     private final AtomicInteger runs = new AtomicInteger();
-    private final ResyncThrottle throttle = new ResyncThrottle(clock, scheduler, Runnable::run, WINDOW,
+    private final ResyncThrottle throttle = new ResyncThrottle(clock.ticker(), scheduler, Runnable::run, WINDOW,
         runs::incrementAndGet);
 
     @Test
@@ -74,7 +74,7 @@ class ResyncThrottleTest {
                 throw new UnsupportedOperationException();
             }
         };
-        ResyncThrottle held = new ResyncThrottle(clock, holding, Runnable::run, WINDOW, runs::incrementAndGet);
+        ResyncThrottle held = new ResyncThrottle(clock.ticker(), holding, Runnable::run, WINDOW, runs::incrementAndGet);
         held.request();
         clock.advance(Duration.ofSeconds(1));
         held.request();

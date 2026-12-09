@@ -1,7 +1,6 @@
 package org.gregochr.home.sonos.upnp.link;
 
 import java.net.InetSocketAddress;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -12,6 +11,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -71,7 +71,7 @@ final class SubscriptionManager {
     }
 
     private final GenaClient gena;
-    private final Clock clock;
+    private final LinkClocks clocks;
     private final Scheduler scheduler;
     private final Executor executor;
     private final LinkTimings timings;
@@ -81,16 +81,16 @@ final class SubscriptionManager {
     private final Unsubscriber unsubscriber;
     private final CallRunner calls;
 
-    SubscriptionManager(GenaClient gena, Clock clock, Scheduler scheduler, Executor executor, LinkTimings timings,
-                        PlayerHealth health, Owner owner) {
+    SubscriptionManager(GenaClient gena, LinkClocks clocks, Scheduler scheduler, Executor executor,
+                        LinkTimings timings, PlayerHealth health, Owner owner) {
         this.gena = gena;
-        this.clock = clock;
+        this.clocks = clocks;
         this.scheduler = scheduler;
         this.executor = executor;
         this.timings = timings;
         this.health = health;
         this.owner = owner;
-        this.unsubscriber = new Unsubscriber(gena, book, clock, timings, executor);
+        this.unsubscriber = new Unsubscriber(gena, book, timings, executor);
         this.calls = new CallRunner(executor, book);
     }
 
@@ -119,7 +119,7 @@ final class SubscriptionManager {
             Entry entry = book.get(key);
             if (entry != null) {
                 boolean same = entry.address.equals(address) && entry.bootSeq == bootSeq;
-                if (same && (!entry.absent() || entry.retryPending(clock.instant()))) {
+                if (same && (!entry.absent() || entry.retryPending())) {
                     return;
                 }
                 if (!entry.absent()) {
@@ -221,12 +221,12 @@ final class SubscriptionManager {
         delivery.ifPresent(Runnable::run);
     }
 
-    /** Re-subscribes what the clock says has expired, and forgets lapsing SIDs whose lease has ended. */
+    /** Re-subscribes what has expired on either clock (see {@link Lease}), and forgets lapsing SIDs that ended. */
     void sweep() {
         List<Runnable> after = new ArrayList<>();
         Map<LinkKey, Long> restarts = new LinkedHashMap<>();
         synchronized (book) {
-            for (Entry entry : book.expired(clock.instant())) {
+            for (Entry entry : book.expired(clocks.clock())) {
                 boolean wasSilent = book.removeSilent(entry.key);
                 Lane lane = book.absent(entry);
                 after.add(lane::discard);
@@ -273,7 +273,7 @@ final class SubscriptionManager {
             if (book.closed()) {
                 return;
             }
-            targets = book.close(clock.instant());
+            targets = book.close(clocks.clock(), Deadline.after(clocks.ticker(), timings.shutdownBudget()));
             pending = calls.pending();
         }
         unsubscriber.unsubscribeAll(targets, pending);
@@ -327,10 +327,9 @@ final class SubscriptionManager {
     }
 
     private void activate(Entry entry, String token, GenaResult.Granted granted) {
-        var now = clock.instant();
         Duration lease = Duration.ofSeconds(granted.timeoutSeconds());
         Duration renewAfter = Duration.ofMillis((long) (lease.toMillis() * timings.renewFraction()));
-        entry.state = new SubState.Active(granted.sid(), token, now.plus(renewAfter), now.plus(lease));
+        entry.state = new SubState.Active(granted.sid(), token, Lease.after(clocks, lease));
         entry.backoff = timings.subscribeBackoffMin();
         LinkKey key = entry.key;
         long generation = entry.generation;
@@ -345,7 +344,7 @@ final class SubscriptionManager {
         after.add(lane::close);
         if (retry) {
             Duration wait = entry.backoff;
-            entry.retryAt = clock.instant().plus(wait);
+            entry.retryAt = Deadline.after(clocks.ticker(), wait);
             entry.backoff = wait.multipliedBy(2).compareTo(timings.subscribeBackoffMax()) > 0
                 ? timings.subscribeBackoffMax() : wait.multipliedBy(2);
             LinkKey key = entry.key;
@@ -389,7 +388,7 @@ final class SubscriptionManager {
             switch (entry.state) {
                 case SubState.Active active -> {
                     sid = active.sid();
-                    entry.state = new SubState.Renewing(sid, active.token(), active.expiresAt(), false);
+                    entry.state = new SubState.Renewing(sid, active.token(), active.lease(), false);
                 }
                 case SubState.Renewing renewing when renewing.retried() -> sid = renewing.sid();
                 default -> {
@@ -444,7 +443,7 @@ final class SubscriptionManager {
                 if (renewing.retried()) {
                     lapse(entry, renewing, true, after);
                 } else {
-                    entry.state = new SubState.Renewing(renewing.sid(), renewing.token(), renewing.expiresAt(), true);
+                    entry.state = new SubState.Renewing(renewing.sid(), renewing.token(), renewing.lease(), true);
                     long generation = entry.generation;
                     entry.retryTimer = later(timings.renewRetry(), () -> renew(key, generation));
                 }
@@ -475,7 +474,7 @@ final class SubscriptionManager {
 
     /** A renewal failed for good: its SID may still hold a lease, so it is kept as lapsing. */
     private void lapse(Entry entry, SubState.Renewing renewing, boolean retry, List<Runnable> after) {
-        book.addLapsing(new Lapsing(entry.key, entry.address, renewing.sid(), renewing.expiresAt()));
+        book.addLapsing(new Lapsing(entry.key, entry.address, renewing.sid(), renewing.lease()));
         fail(entry, retry, after);
     }
 

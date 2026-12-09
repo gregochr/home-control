@@ -73,6 +73,10 @@ before the PR that raised them merges.
 - [ ] `HouseholdFinder.find` merges the SSDP and probed results by record equality, so one speaker found at two
   addresses appears twice (harmless: households are compared by id).
 
+- [ ] `SubscriptionManager.activate` starts the lease when our response is processed, slightly after the speaker
+  started counting it (pre-existing). The 20% renewal margin absorbs it; start the lease from the moment the SUBSCRIBE
+  was sent if it ever matters.
+
 ### Step 3d (operations)
 
 - [ ] `image.yml`: the skipped `publish` and `build` jobs show their names unexpanded (`Publish — ${{ matrix.module

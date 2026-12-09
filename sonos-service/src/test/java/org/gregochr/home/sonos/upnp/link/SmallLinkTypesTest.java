@@ -11,6 +11,8 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Ip;
@@ -53,11 +55,12 @@ class SmallLinkTypesTest {
     @Test
     void stateNeverPrintsASidOrAToken() {
         Instant at = Instant.parse("2026-12-05T10:00:00Z");
+        Lease lease = new Lease(Deadline.at(Ticker.system(), 0), at);
         assertThat(new SubState.Absent().toString()).doesNotContain("secret");
         assertThat(new SubState.Subscribing("secret-token").toString()).isEqualTo("Subscribing");
-        assertThat(new SubState.Active("secret-sid", "secret-token", at, at).toString())
-            .doesNotContain("secret").contains("expiresAt");
-        assertThat(new SubState.Renewing("secret-sid", "secret-token", at, true).toString())
+        assertThat(new SubState.Active("secret-sid", "secret-token", lease).toString())
+            .doesNotContain("secret").contains("lease=Lease[wall=" + at + "]");
+        assertThat(new SubState.Renewing("secret-sid", "secret-token", lease, true).toString())
             .doesNotContain("secret").contains("retried=true");
     }
 

@@ -9,10 +9,12 @@ import java.util.List;
 import java.util.Optional;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.upnp.link.SsdpChannel;
 
 /**
- * An {@link SsdpChannel} for tests, driven by a {@link ManualClock}. Replies are scheduled at an offset from the
+ * An {@link SsdpChannel} for tests, driven by a {@link ManualClock} (the deadlines it is given must be on that
+ * clock's ticker). Replies are scheduled at an offset from the
  * moment the channel was made; {@link #receive} moves the clock to the reply (or to {@code until} if none is due), so
  * a whole search runs instantly and in a fixed order.
  */
@@ -75,13 +77,14 @@ public final class FakeSsdpChannel implements SsdpChannel {
     }
 
     @Override
-    public Optional<Packet> receive(Instant until) throws IOException, InterruptedException {
+    public Optional<Packet> receive(Deadline deadline) throws IOException, InterruptedException {
         if (receiveFailure != null) {
             throw receiveFailure;
         }
         if (interrupt) {
             throw new InterruptedException("interrupted");
         }
+        Instant until = clock.momentOf(deadline).orElseThrow();
         if (!replies.isEmpty() && !replies.get(0).at().isAfter(until)) {
             Scheduled next = replies.remove(0);
             if (next.at().isAfter(clock.instant())) {

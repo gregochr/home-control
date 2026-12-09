@@ -184,7 +184,7 @@ class LinkedTransportTest {
         ManualScheduler scheduler = new ManualScheduler(rig.clock);
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
              GenaClient gena = new GenaClient(Clock.systemUTC(), TestPatience.NETWORK, 1000)) {
-            SubscriptionManager manager = new SubscriptionManager(gena, rig.clock, scheduler, pool,
+            SubscriptionManager manager = new SubscriptionManager(gena, rig.clocks, scheduler, pool,
                 TestTimings.normal(), rig.health, new SubscriptionManager.Owner() {
                     @Override
                     public Optional<String> callbackBase() {

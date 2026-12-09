@@ -61,7 +61,7 @@ class HouseholdFinderTest {
         Set<Integer> ports = Set.of(speaker.address().getPort(), other.address().getPort());
         SonosCalls calls = new SonosCalls(client, player -> java.util.Optional.empty(),
             new ZoneGroupStateParser(address -> true), new TransportStates());
-        SsdpSearch search = new SsdpSearch(channel, clock, address -> ports.contains(address.getPort()), 3,
+        SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> ports.contains(address.getPort()), 3,
             Duration.ofMillis(500), Duration.ofMillis(3500));
         return new HouseholdFinder(search, calls, seeds, address -> ports.contains(address.getPort()),
             Ticker.system(), TestPatience.NETWORK);

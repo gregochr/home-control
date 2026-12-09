@@ -4,13 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.InetSocketAddress;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Ip;
@@ -18,10 +18,15 @@ import org.junit.jupiter.api.Test;
 
 class SubscriptionBookTest {
 
-    private static final Instant NOW = Instant.parse("2030-01-01T00:00:00Z");
     private static final InetSocketAddress ADDRESS = new InetSocketAddress(Ip.doc(1), 1400);
 
+    private final ManualClock clock = new ManualClock();
     private final SubscriptionBook book = new SubscriptionBook();
+
+    /** A lease that ends {@code from} now on both clocks, which move together here. */
+    private Lease lease(Duration from) {
+        return new Lease(Deadline.after(clock.ticker(), from), clock.instant().plus(from));
+    }
 
     private static LinkKey key(int player) {
         return new LinkKey(FakeIds.player(player), EventService.AV_TRANSPORT);
@@ -33,7 +38,7 @@ class SubscriptionBookTest {
 
     @Test
     void aLapsingSidNeverPrintsItsSid() {
-        assertThat(new SubscriptionBook.Lapsing(key(1), ADDRESS, "uuid:SECRET", NOW).toString())
+        assertThat(new SubscriptionBook.Lapsing(key(1), ADDRESS, "uuid:SECRET", lease(Duration.ZERO)).toString())
             .doesNotContain("SECRET").startsWith("Lapsing[");
     }
 
@@ -41,8 +46,9 @@ class SubscriptionBookTest {
     void everyStateKnowsItsTokenAndAbsentHasNone() {
         assertThat(SubscriptionBook.tokenOf(new SubState.Absent())).isNull();
         assertThat(SubscriptionBook.tokenOf(new SubState.Subscribing("a"))).isEqualTo("a");
-        assertThat(SubscriptionBook.tokenOf(new SubState.Active("s", "b", NOW, NOW))).isEqualTo("b");
-        assertThat(SubscriptionBook.tokenOf(new SubState.Renewing("s", "c", NOW, false))).isEqualTo("c");
+        assertThat(SubscriptionBook.tokenOf(new SubState.Active("s", "b", lease(Duration.ZERO)))).isEqualTo("b");
+        assertThat(SubscriptionBook.tokenOf(new SubState.Renewing("s", "c", lease(Duration.ZERO), false)))
+            .isEqualTo("c");
     }
 
     @Test
@@ -59,17 +65,18 @@ class SubscriptionBookTest {
     void onlyEntriesWhoseLeaseHasEndedAreExpiredAndLapsingSidsGoWithThem() {
         SubscriptionBook.Entry subscribing = begin(1, "t1");
         SubscriptionBook.Entry old = begin(2, "t2");
-        old.state = new SubState.Active("s2", "t2", NOW, NOW.minusSeconds(1));
+        old.state = new SubState.Active("s2", "t2", lease(Duration.ofSeconds(-1)));
         SubscriptionBook.Entry live = begin(3, "t3");
-        live.state = new SubState.Renewing("s3", "t3", NOW.plusSeconds(60), false);
-        book.addLapsing(new SubscriptionBook.Lapsing(key(4), ADDRESS, "old", NOW.minusSeconds(1)));
-        book.addLapsing(new SubscriptionBook.Lapsing(key(5), ADDRESS, "new", NOW.plusSeconds(1)));
-        assertThat(book.expired(NOW)).containsExactly(old);
+        live.state = new SubState.Renewing("s3", "t3", lease(Duration.ofSeconds(60)), false);
+        book.addLapsing(new SubscriptionBook.Lapsing(key(4), ADDRESS, "old", lease(Duration.ofSeconds(-1))));
+        book.addLapsing(new SubscriptionBook.Lapsing(key(5), ADDRESS, "new", lease(Duration.ofSeconds(1))));
+        assertThat(book.expired(clock)).containsExactly(old);
         assertThat(book.activeCount()).isEqualTo(2);
         assertThat(book.lookup("t3").orElseThrow().sid()).isEqualTo("s3");
         assertThat(book.lookup("t1").orElseThrow().sid()).isNull();
         assertThat(book.lookup("nope")).isEmpty();
-        List<SubscriptionBook.Lapsing> targets = book.close(NOW);
+        List<SubscriptionBook.Lapsing> targets = book.close(clock,
+            Deadline.after(clock.ticker(), Duration.ofSeconds(5)));
         assertThat(targets).extracting(SubscriptionBook.Lapsing::sid).containsExactlyInAnyOrder("s2", "s3", "new");
         assertThat(subscribing.absent()).isFalse();
         assertThat(book.closed()).isTrue();
@@ -107,7 +114,7 @@ class SubscriptionBookTest {
 
     @Test
     void anActiveSubscriptionDeliversItsOwnSidAndRefusesAnother() {
-        withLane(new SubState.Active("s", "t", NOW, NOW));
+        withLane(new SubState.Active("s", "t", lease(Duration.ZERO)));
         assertThat(deliver("other", 0)).isEmpty();
         deliver("s", 0).orElseThrow().run();
         assertThat(sink.applied).containsExactly(0L);
@@ -115,7 +122,7 @@ class SubscriptionBookTest {
 
     @Test
     void aRenewingSubscriptionDeliversItsOwnSidAndHoldsAnotherUntilTheRenewalAnswers() {
-        SubscriptionBook.Entry entry = withLane(new SubState.Renewing("s", "t", NOW, false));
+        SubscriptionBook.Entry entry = withLane(new SubState.Renewing("s", "t", lease(Duration.ZERO), false));
         deliver("s", 0).orElseThrow().run();
         assertThat(sink.applied).containsExactly(0L);
         book.addSilent(entry.key);
@@ -129,14 +136,14 @@ class SubscriptionBookTest {
 
     @Test
     void aHeldEventWhoseRenewalIsAdoptedBeforeItReachesTheLaneEndsTheSilenceOfTheAdoptedSid() {
-        SubscriptionBook.Entry entry = withLane(new SubState.Renewing("s", "t", NOW, false));
+        SubscriptionBook.Entry entry = withLane(new SubState.Renewing("s", "t", lease(Duration.ZERO), false));
         book.addSilent(entry.key);
         entry.notified = false;
         // The subscription decides to hold the new SID's first event...
         Runnable delivery = deliver("new", 0).orElseThrow();
         assertThat(entry.notified).isFalse();
         // ...and before it runs, the renewal is adopted with nothing held: the event is not counted by adopt.
-        entry.state = new SubState.Active("new", "t", NOW, NOW);
+        entry.state = new SubState.Active("new", "t", lease(Duration.ZERO));
         assertThat(entry.lane.adopt("new")).isFalse();
         delivery.run();
         assertThat(sink.applied).containsExactly(0L);
@@ -147,13 +154,13 @@ class SubscriptionBookTest {
 
     @Test
     void aHeldEventOfAnEntryThatMovedOnBeforeItReachedTheLaneEndsNoSilence() {
-        SubscriptionBook.Entry entry = withLane(new SubState.Renewing("s", "t", NOW, false));
+        SubscriptionBook.Entry entry = withLane(new SubState.Renewing("s", "t", lease(Duration.ZERO), false));
         Runnable delivery = deliver("new", 0).orElseThrow();
         // The entry is begun again (a new generation) and the lane of the old one adopts the SID regardless.
         Lane old = entry.lane;
         old.adopt("new");
         SubscriptionBook.Entry again = book.begin(key(1), ADDRESS, 1, "t2", null, Duration.ofSeconds(1));
-        again.state = new SubState.Active("new", "t2", NOW, NOW);
+        again.state = new SubState.Active("new", "t2", lease(Duration.ZERO));
         book.addSilent(key(1));
         delivery.run();
         assertThat(again.notified).isFalse();
@@ -170,7 +177,7 @@ class SubscriptionBookTest {
 
     @Test
     void anEventThatIsDeliveredEndsTheSilenceAndIsToldOnceOutsideTheLock() {
-        SubscriptionBook.Entry entry = withLane(new SubState.Active("s", "t", NOW, NOW));
+        SubscriptionBook.Entry entry = withLane(new SubState.Active("s", "t", lease(Duration.ZERO)));
         book.addSilent(entry.key);
         Runnable run = deliver("s", 0).orElseThrow();
         assertThat(silenceChanges.get()).isZero();
@@ -191,27 +198,29 @@ class SubscriptionBookTest {
     void aTokenIsPendingWhileSubscribingOrRenewingAndNotWhileActive() {
         withLane(new SubState.Subscribing("t"));
         assertThat(book.lookup("t").orElseThrow()).isEqualTo(new TokenInfo(key(1), ADDRESS, null, true));
-        withLane(new SubState.Renewing("s", "t", NOW, false));
+        withLane(new SubState.Renewing("s", "t", lease(Duration.ZERO), false));
         assertThat(book.lookup("t").orElseThrow()).isEqualTo(new TokenInfo(key(1), ADDRESS, "s", true));
-        withLane(new SubState.Active("s", "t", NOW, NOW));
+        withLane(new SubState.Active("s", "t", lease(Duration.ZERO)));
         assertThat(book.lookup("t").orElseThrow()).isEqualTo(new TokenInfo(key(1), ADDRESS, "s", false));
     }
 
     @Test
     void aRetryIsPendingOnlyUntilItsTimeAndBeginningAgainClearsIt() {
         SubscriptionBook.Entry entry = begin(1, "t1");
-        assertThat(entry.retryPending(NOW)).isFalse();
-        entry.retryAt = NOW.plusSeconds(1);
-        assertThat(entry.retryPending(NOW)).isTrue();
-        assertThat(entry.retryPending(NOW.plusSeconds(1))).isFalse();
+        assertThat(entry.retryPending()).isFalse();
+        entry.retryAt = Deadline.after(clock.ticker(), Duration.ofSeconds(1));
+        assertThat(entry.retryPending()).isTrue();
+        clock.advance(Duration.ofSeconds(1).minusNanos(1));
+        assertThat(entry.retryPending()).as("1 ns before").isTrue();
+        clock.advance(Duration.ofNanos(1));
+        assertThat(entry.retryPending()).as("exactly at").isFalse();
         begin(1, "t2");
         assertThat(entry.retryAt).isNull();
     }
 
     @Test
     void onlyAGrantedResultHasASidToUnsubscribe() {
-        Unsubscriber unsubscriber = new Unsubscriber(null, book, new ManualClock(), TestTimings.normal(),
-            Runnable::run);
+        Unsubscriber unsubscriber = new Unsubscriber(null, book, TestTimings.normal(), Runnable::run);
         List<Runnable> after = new ArrayList<>();
         unsubscriber.ifGranted(ADDRESS, EventService.AV_TRANSPORT, new GenaResult.Failed(), after);
         unsubscriber.ifGranted(ADDRESS, EventService.AV_TRANSPORT, new GenaResult.TimedOut(), after);

@@ -3,7 +3,6 @@ package org.gregochr.home.sonos.upnp.link;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.time.Clock;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -43,20 +42,20 @@ final class Eventing {
     private volatile boolean towardsSpeaker;
     private boolean rechosen;
 
-    Eventing(LinkSettings settings, Clock clock, Scheduler scheduler, Executor executor, SpeakerAddresses addresses,
-             PlayerHealth health, TopologyCache cache, ListenerHub hub, Consumer<LinkKey> reads,
-             AppliedCounters applied, LastTold told) {
+    Eventing(LinkSettings settings, LinkClocks clocks, Scheduler scheduler, Executor executor,
+             SpeakerAddresses addresses, PlayerHealth health, TopologyCache cache, ListenerHub hub,
+             Consumer<LinkKey> reads, AppliedCounters applied, LastTold told) {
         this.settings = settings;
         this.addresses = addresses;
         this.cache = cache;
         this.reads = reads;
-        this.gena = new GenaClient(clock, settings.connectTimeout(), MAX_BODY);
+        this.gena = new GenaClient(clocks.clock(), settings.connectTimeout(), MAX_BODY);
         EventProcessor processor = new EventProcessor(new LastChangeParser(new TransportStates()), hub, applied,
             told, reads);
-        this.subscriptions = new SubscriptionManager(gena, clock, scheduler, executor, settings.timings(), health,
+        this.subscriptions = new SubscriptionManager(gena, clocks, scheduler, executor, settings.timings(), health,
             new Owner(processor, hub));
         this.listener = new NotifyListener(settings.eventBind(), this::hostAndPort, this::playerHosts, new Target(),
-            settings.timings(), clock);
+            settings.timings(), clocks.ticker());
     }
 
     SubscriptionManager subscriptions() {

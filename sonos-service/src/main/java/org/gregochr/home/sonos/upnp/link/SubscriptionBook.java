@@ -1,8 +1,8 @@
 package org.gregochr.home.sonos.upnp.link;
 
 import java.net.InetSocketAddress;
+import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 
 /**
@@ -31,7 +32,7 @@ final class SubscriptionBook {
         Lane lane;
         boolean notified;
         Duration backoff;
-        Instant retryAt;
+        Deadline retryAt;
         ScheduledHandle renewTimer = () -> { };
         ScheduledHandle initialTimer = () -> { };
         ScheduledHandle retryTimer = () -> { };
@@ -53,9 +54,9 @@ final class SubscriptionBook {
             return state instanceof SubState.Active;
         }
 
-        /** Whether a SUBSCRIBE retry is due later than {@code now}: the backoff is not over. */
-        boolean retryPending(Instant now) {
-            return retryAt != null && retryAt.isAfter(now);
+        /** Whether a SUBSCRIBE retry is due later than now: the backoff is not over. */
+        boolean retryPending() {
+            return retryAt != null && !retryAt.hasPassed();
         }
 
         void cancelTimers() {
@@ -71,9 +72,9 @@ final class SubscriptionBook {
      * @param key the player and service
      * @param address where the speaker is
      * @param sid the subscription id
-     * @param expiresAt when its lease ends
+     * @param lease when its lease ends
      */
-    record Lapsing(LinkKey key, InetSocketAddress address, String sid, Instant expiresAt) {
+    record Lapsing(LinkKey key, InetSocketAddress address, String sid, Lease lease) {
 
         @Override
         public String toString() {
@@ -87,14 +88,15 @@ final class SubscriptionBook {
     private final Set<LinkKey> silent = new HashSet<>();
     private long generations;
     private boolean closed;
-    private Instant closedAt;
+    private Deadline shutdownEnd;
 
     synchronized boolean closed() {
         return closed;
     }
 
-    synchronized Instant closedAt() {
-        return closedAt;
+    /** The end of the shutdown budget, set when the book was closed. */
+    synchronized Deadline shutdownEnd() {
+        return shutdownEnd;
     }
 
     synchronized Entry get(LinkKey key) {
@@ -177,7 +179,7 @@ final class SubscriptionBook {
         List<Lapsing> sids = new ArrayList<>(takeLapsing(entry.key));
         String live = liveSid(entry);
         if (live != null) {
-            sids.add(new Lapsing(entry.key, entry.address, live, expiry(entry)));
+            sids.add(new Lapsing(entry.key, entry.address, live, leaseOf(entry)));
         }
         return sids;
     }
@@ -254,15 +256,15 @@ final class SubscriptionBook {
     }
 
     synchronized int activeCount() {
-        return (int) entries.values().stream().filter(entry -> expiry(entry) != null).count();
+        return (int) entries.values().stream().filter(entry -> leaseOf(entry) != null).count();
     }
 
     /** Forgets lapsing SIDs whose lease has ended, and returns the live entries whose lease has too. */
-    synchronized List<Entry> expired(Instant now) {
-        lapsing.removeIf(lapse -> !lapse.expiresAt().isAfter(now));
+    synchronized List<Entry> expired(Clock clock) {
+        lapsing.removeIf(lapse -> lapse.lease().ended(clock));
         return entries.values().stream().filter(entry -> {
-            Instant expires = expiry(entry);
-            return expires != null && !expires.isAfter(now);
+            Lease lease = leaseOf(entry);
+            return lease != null && lease.ended(clock);
         }).toList();
     }
 
@@ -270,10 +272,10 @@ final class SubscriptionBook {
      * Closes the book: every generation is bumped, everything is forgotten, and the SIDs that may still hold a
      * lease (active, renewing, and unexpired lapsing) are returned for unsubscribing.
      */
-    synchronized List<Lapsing> close(Instant now) {
+    synchronized List<Lapsing> close(Clock clock, Deadline budgetEnd) {
         List<Lapsing> targets = new ArrayList<>();
         closed = true;
-        closedAt = now;
+        shutdownEnd = budgetEnd;
         for (Entry entry : entries.values()) {
             entry.cancelTimers();
             entry.generation = ++generations;
@@ -281,10 +283,10 @@ final class SubscriptionBook {
                 entry.lane.close();
             }
             if (liveSid(entry) != null) {
-                targets.add(new Lapsing(entry.key, entry.address, liveSid(entry), expiry(entry)));
+                targets.add(new Lapsing(entry.key, entry.address, liveSid(entry), leaseOf(entry)));
             }
         }
-        lapsing.stream().filter(lapse -> lapse.expiresAt().isAfter(now)).forEach(targets::add);
+        lapsing.stream().filter(lapse -> !lapse.lease().ended(clock)).forEach(targets::add);
         entries.clear();
         byToken.clear();
         lapsing.clear();
@@ -300,10 +302,10 @@ final class SubscriptionBook {
         };
     }
 
-    static Instant expiry(Entry entry) {
+    static Lease leaseOf(Entry entry) {
         return switch (entry.state) {
-            case SubState.Active active -> active.expiresAt();
-            case SubState.Renewing renewing -> renewing.expiresAt();
+            case SubState.Active active -> active.lease();
+            case SubState.Renewing renewing -> renewing.lease();
             default -> null;
         };
     }

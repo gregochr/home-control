@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.room.SonosSettings;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
@@ -30,7 +29,6 @@ import org.junit.jupiter.api.Test;
 class NetworkBeansTest {
 
     private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
-    private final ManualClock clock = new ManualClock();
     private final NetworkBeans beans = new NetworkBeans();
 
     private static SonosSettings settings(String advertiseIp, int ssdpPort, List<String> seeds, String household) {
@@ -70,7 +68,7 @@ class NetworkBeansTest {
         try (DatagramSocket speaker = new DatagramSocket(0, LOOPBACK)) {
             speaker.setSoTimeout((int) TestPatience.NETWORK.toMillis());
             LocalAddress.Route noRoute = target -> Optional.empty();
-            SsdpChannel channel = beans.channel(settings("127.0.0.1", freePort(), List.of(), ""), noRoute, clock,
+            SsdpChannel channel = beans.channel(settings("127.0.0.1", freePort(), List.of(), ""), noRoute,
                 new InetSocketAddress(LOOPBACK, speaker.getLocalPort()));
             try {
                 channel.send("hello".getBytes(StandardCharsets.US_ASCII));
@@ -90,7 +88,7 @@ class NetworkBeansTest {
         SonosSettings settings = settings("127.0.0.1", port, List.of(), "");
         LinkSettings link = beans.linkSettings(settings);
 
-        MulticastSsdpChannel channel = (MulticastSsdpChannel) beans.ssdpChannel(settings, link, clock);
+        MulticastSsdpChannel channel = (MulticastSsdpChannel) beans.ssdpChannel(settings, link);
         try {
             assertThat(channel.localPort()).isEqualTo(port);
             assertThat(channel.outgoingInterface()).isEqualTo(LOOPBACK);
@@ -104,7 +102,7 @@ class NetworkBeansTest {
         int port = freePort();
         LocalAddress.Route viaLoopback = target -> Optional.of(LOOPBACK);
         MulticastSsdpChannel channel = (MulticastSsdpChannel) beans.channel(settings("", port, List.of(), ""),
-            viaLoopback, clock, new InetSocketAddress(LOOPBACK, 9));
+            viaLoopback, new InetSocketAddress(LOOPBACK, 9));
         try {
             assertThat(channel.localPort()).isEqualTo(port);
             assertThat(channel.timeToLive()).as("bound to loopback, so searches stay on this host").isZero();
@@ -118,7 +116,7 @@ class NetworkBeansTest {
         int port = freePort();
         LocalAddress.Route noRoute = target -> Optional.empty();
         MulticastSsdpChannel channel = (MulticastSsdpChannel) beans.channel(settings("", port, List.of(), ""),
-            noRoute, clock, new InetSocketAddress(LOOPBACK, 9));
+            noRoute, new InetSocketAddress(LOOPBACK, 9));
         try {
             assertThat(channel.localPort()).isEqualTo(port);
             assertThat(channel.timeToLive()).as("bound to every interface, so searches leave this host").isPositive();
@@ -132,7 +130,7 @@ class NetworkBeansTest {
         LocalAddress.Route noRoute = target -> Optional.empty();
         SonosSettings settings = settings("192.0.2.1", 1905, List.of(), "");
 
-        assertThatThrownBy(() -> beans.channel(settings, noRoute, clock, new InetSocketAddress(LOOPBACK, 9)))
+        assertThatThrownBy(() -> beans.channel(settings, noRoute, new InetSocketAddress(LOOPBACK, 9)))
             .isInstanceOf(UncheckedIOException.class).hasMessageContaining("sonos.ssdp-port 1905");
     }
 }

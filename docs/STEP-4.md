@@ -593,14 +593,14 @@ included (as hue's `BridgeHealth`):
   |---|---|---|---|
   | `Absent` | nothing held | SUBSCRIBE with a new token → `Subscribing` | |
   | `Subscribing(token)` | SUBSCRIBE in flight | nothing | 200 → `Active`; 401/403 → `Absent` + apiDisabled; connect failure → `Absent` + hard failure; other → `Absent`, retried with backoff 1 s doubling to 5 minutes |
-  | `Active(sid, token, renewAt, expiresAt)` | live | nothing | at `renewAt` → `Renewing` |
+  | `Active(sid, token, lease)` | live | nothing | at `renewAt` → `Renewing` |
   | `Renewing(sid, token)` | renewal in flight; a NOTIFY of the old SID is queued, one of **another** SID is **held** (as in `Subscribing`) | nothing | 200 → `Active` (same SID: held events are discarded; a different SID is adopted: in the same step, under the lock, as the entry becomes `Active` under it, the lane follows it and the held events of it are queued (the rest dropped), the initial-event check is armed again and the subscription counts as heard from if a held event carried the SID; then the lane's processing is resumed and a full read is made); **412 → `Absent`, then SUBSCRIBE at once**; connect failure → `Absent` + hard failure; timeout → one retry after 10 s, then `Absent`. **Every `Renewing` → `Absent` move except 412 keeps the old SID as a *lapsing* SID** (below) |
 
   - Transitions happen under the manager's lock, which is never held during I/O. Each entry carries a generation;
     a result for an older generation is discarded (and its SID unsubscribed, best effort).
-  - **Lapsing SIDs.** A failed renewal doesn't end the speaker's lease, which still runs to `expiresAt`. So when a
-    renewal fails (connect failure, or the timeout retry exhausted) the old `(sid, expiresAt)` is kept in the
-    manager's lapsing set until `expiresAt` passes. When the entry's next SUBSCRIBE succeeds, the lapsing SID for
+  - **Lapsing SIDs.** A failed renewal doesn't end the speaker's lease, which still runs to its end. So when a
+    renewal fails (connect failure, or the timeout retry exhausted) the old `(sid, lease)` is kept in the
+    manager's lapsing set until the lease has ended (on either clock, see "Monotonic deadlines"). When the entry's next SUBSCRIBE succeeds, the lapsing SID for
     that key is unsubscribed, best effort, and removed; a 412 answer or `expiresAt` passing removes it silently. A
     NOTIFY to a lapsing SID's token is answered 412, so the speaker drops it. **A lapsing SID belongs to the
     address that granted it**: when its entry's address changes (re-subscribed or synced to a new address) the
@@ -1211,12 +1211,37 @@ The `openapi-diff` step already loops over `*/openapi.json` and passes when the 
   `Deadline` on the platform's ticker bean (`ExecutionContext.runDeadline()` and `atMost`; `Deadline.after(ticker,
   timeout)` for the link's own reads and probes, through `LinkClocks(clock, ticker)`), so a step of the wall clock
   (NTP, a VM resume) cannot time a command out, hang a lock wait or lengthen a retry. `HouseholdLocks`, `ModelReader`
-  and `FavouritesCache` hold no clock. The wall clock stays only for what is a time of day or a lease: the
-  subscription leases, the resync throttle, link liveness, the NOTIFY exhaustion window and the SSDP window (PR C2).
+  and `FavouritesCache` hold no clock. The wall clock stays only for what is a time of day (certificate validity,
+  snapshot times) and for the wall-clock half of a subscription lease (below).
   The step tests (`HouseholdLocksWallClockStepTest`, `RunDeadlinesStepTest`, `TopologyVerifyStepTest`,
   `SpeakerClientRetryDeadlineTest`, `ExecutorWallClockStepTest`) couple a `ManualTicker` to the `ManualClock`
   (`advance` moves both, `jumpTo` only the wall clock), step the wall clock by plus and minus an hour, and read each
   boundary one nanosecond before and exactly at it.
+- **Monotonic link timers (H3 follow-up C2).** The rest of the link is on the ticker too, through `LinkClocks`:
+  - **GENA leases are the one place both clocks count** (ADR-0025). `System.nanoTime` is `CLOCK_MONOTONIC` on Linux and
+    stops while the host is suspended, but the speaker counts its 1800 s lease in real time. A `Lease` (kept in
+    `Active`, `Renewing` and each lapsing SID) holds the lease's end as a `Deadline` on the ticker and as a wall-clock
+    `Instant`, and has **ended when either has passed**. A wall-clock step forwards, or a suspend, costs an early,
+    harmless resubscribe at the next sweep; a step backwards cannot keep a lapsed lease alive, because the ticker has
+    passed it. The lapsing list and the shutdown targets use the same rule. Renewal and retry timers are scheduler
+    timers on the ticker (they fire late after a suspend; a late renewal meets a 412 and resubscribes).
+  - **The SUBSCRIBE backoff** (`retryAt`) is a `Deadline`: a step forwards neither releases a backoff early nor does a
+    step backwards hold it. **The shutdown budget** is a `Deadline` set when the book is closed; an UNSUBSCRIBE after
+    that gets what is left of it and none once it is gone.
+  - **The resync throttle** keeps the end of its window as a `Deadline`, so a step backwards cannot defer a
+    resynchronisation by the size of the step. **Link liveness** and the **NOTIFY exhaustion window** are deadlines on
+    the ticker, so a step forwards cannot fail the check (and halt the process through the watchdog) and a step
+    backwards cannot hide a stuck scheduler or listener. The exhaustion start stays "unset" as a null reference, never
+    a tick of 0 (a ticker may read anything).
+  - **SSDP** measures the 3.5 s window and the 500 ms resends on the ticker, as offsets from the first send, and
+    `SsdpChannel.receive(Deadline)` takes the deadline itself. The production channel rounds the time left **up** to
+    whole milliseconds (`Math.ceilDiv`), caps it at 10 s, returns empty only when the deadline has passed, and never
+    sets a socket timeout of 0 (which waits for ever); so a remainder under a millisecond is waited for, not spun on.
+  - The step tests (`SubscriptionExpiryStepTest`, `ResyncThrottleStepTest`, `LinkLivenessStepTest`,
+    `NotifyListenerExhaustionStepTest`, `SsdpSearchWindowStepTest`, `UnsubscriberBudgetStepTest`, and the rounding
+    tests in `MulticastSsdpChannelTest`) couple a `ManualTicker` to the `ManualClock` and step the wall clock by an hour
+    either way; the suspend case is a wall-clock step with the ticker standing still. Each boundary is read one
+    nanosecond before and exactly at it.
 - **How lock tests wait.** Lock waits park on real time (`ReentrantReadWriteLock` has no injectable clock, and its
   read lock has no `Condition`), so tests never sleep and never advance a clock to end a wait. `HouseholdLocks`
   exposes `hasQueuedThread` and `getQueueLength` for T, C and V; a test waits, with `TestPatience`, until the thread

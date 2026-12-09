@@ -77,7 +77,7 @@ class BootstrapTest {
     private Bootstrap bootstrap(String pin, LinkTimings timings, Executor executor,
                                 List<InetSocketAddress> seeds) {
         Set<Integer> ports = Set.of(rig.speaker(1).address().getPort(), second.address().getPort());
-        HouseholdFinder finder = new HouseholdFinder(new SsdpSearch(channel, searchClock,
+        HouseholdFinder finder = new HouseholdFinder(new SsdpSearch(channel, searchClock.ticker(),
             address -> ports.contains(address.getPort()), timings.ssdpSends(), timings.ssdpInterval(),
             timings.ssdpWindow()), rig.calls, seeds, address -> ports.contains(address.getPort()), rig.ticker,
             timings.confirmTimeout());
