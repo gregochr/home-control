@@ -243,4 +243,32 @@ class SubscriptionBookTest {
         assertThat(book.takeLapsing(key(1), clocks)).as("taken once").isEmpty();
         assertThat(book.takeLapsing(key(2), clocks)).extracting(SubscriptionBook.Lapsing::sid).containsExactly("two");
     }
+
+    @Test
+    void closingTheBookCancelsEveryTimerClosesTheLaneAndRetiresTheGeneration() {
+        Lane lane = new Lane(8, Runnable::run, sink, true);
+        SubscriptionBook.Entry entry = book.begin(key(1), ADDRESS, 1, "t", lane, Duration.ofSeconds(1));
+        entry.state = new SubState.Active("s", "t", lease(Duration.ofSeconds(60)));
+        AtomicInteger cancelled = new AtomicInteger();
+        entry.renewTimer = cancelled::incrementAndGet;
+        entry.initialTimer = cancelled::incrementAndGet;
+        entry.retryTimer = cancelled::incrementAndGet;
+        lane.offer(new Lane.Event("s", 0, "<e:propertyset/>"));
+        assertThat(lane.size()).isEqualTo(1);
+        long before = entry.generation;
+        cancelled.set(0);
+        book.addLapsing(new SubscriptionBook.Lapsing(key(2), ADDRESS, "old", lease(Duration.ofSeconds(60))));
+        book.addSilent(key(3));
+
+        book.close(clocks, Deadline.after(clock.ticker(), Duration.ofSeconds(5)));
+
+        assertThat(cancelled).as("renew, initial and retry timers").hasValue(3);
+        assertThat(lane.size()).as("the lane dropped what was queued").isZero();
+        lane.offer(new Lane.Event("s", 1, "<e:propertyset/>"));
+        assertThat(lane.size()).as("later events are ignored").isZero();
+        assertThat(book.lookup("t")).as("the callback token is forgotten").isEmpty();
+        assertThat(book.lapsingCount()).isZero();
+        assertThat(book.anySilent()).isFalse();
+        assertThat(entry.generation).as("a late result of the old generation no longer matches").isGreaterThan(before);
+    }
 }
