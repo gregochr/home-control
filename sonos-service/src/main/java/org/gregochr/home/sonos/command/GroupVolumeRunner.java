@@ -57,7 +57,7 @@ final class GroupVolumeRunner {
         // a writer queued meanwhile, that command would wait behind it, and a read hold taken here would keep the
         // writer waiting for us.
         OlderCommands.await(commandQueues, sweep(commandQueues, targets, run.command().id()),
-            OlderCommands.limit(run.context().clock(), run.lockDeadline()), run.context().clock());
+            OlderCommands.limit(run.lockDeadline()));
         return locks.underTopologyRead(run.lockDeadline(), () -> {
             Optional<Group> current = group(run);
             Optional<Outcome.Failed> nowUnusable = DeviceOutcomes.unusable(current);

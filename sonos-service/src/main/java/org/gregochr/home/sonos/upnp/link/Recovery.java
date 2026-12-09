@@ -1,8 +1,6 @@
 package org.gregochr.home.sonos.upnp.link;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -11,7 +9,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
+
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.EventService;
@@ -48,12 +49,13 @@ final class Recovery {
     private final Consumer<LinkKey> request;
     private final Executor executor;
     private final Scheduler scheduler;
-    private final Clock clock;
+    private final LongSupplier ticker;
     private final LinkTimings timings;
     private final ResyncThrottle throttle;
 
     Recovery(LinkedTransport transport, TopologyCache cache, PlayerHealth health, Anchors anchors, LastTold told,
-             Consumer<LinkKey> request, Executor executor, Scheduler scheduler, Clock clock, LinkTimings timings) {
+             Consumer<LinkKey> request, Executor executor, Scheduler scheduler, LinkClocks clocks,
+             LinkTimings timings) {
         this.transport = transport;
         this.cache = cache;
         this.health = health;
@@ -62,9 +64,9 @@ final class Recovery {
         this.request = request;
         this.executor = executor;
         this.scheduler = scheduler;
-        this.clock = clock;
+        this.ticker = clocks.ticker();
         this.timings = timings;
-        this.throttle = new ResyncThrottle(clock, scheduler, executor,
+        this.throttle = new ResyncThrottle(clocks.clock(), scheduler, executor,
             timings.reconcilePeriod().dividedBy(RESYNC_DIVISOR), this::resync);
     }
 
@@ -115,6 +117,11 @@ final class Recovery {
         }
     }
 
+    /** Asks a player that has just appeared for its transport state, so its health is known at once. */
+    void probeNew(PlayerId player) {
+        transport.transportInfo(player, deadline());
+    }
+
     /**
      * Asks for the transport state and the volume in parallel, each call with its own deadline. The probe's deadline
      * is taken before the client's own, so a probe that gets no answer never looks to the client like it ran its
@@ -142,8 +149,8 @@ final class Recovery {
         return result instanceof CallResult.TimedOut<?> timedOut && !timedOut.ownDeadline();
     }
 
-    private Instant deadline() {
-        return clock.instant().plus(timings.probeTimeout());
+    private Deadline deadline() {
+        return Deadline.after(ticker, timings.probeTimeout());
     }
 
     private void requestUnlessStopped(LinkKey key) {

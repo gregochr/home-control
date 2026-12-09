@@ -30,7 +30,7 @@ class ExecutorGroupTest {
 
     private static SonosRig oneAndAPair() throws Exception {
         SonosRig rig = SonosRig.of(1, 2, 3);
-        rig.publish(Topologies.groups(2, new int[] {1}, new int[] {2, 3}));
+        rig.sonos.publish(Topologies.groups(2, new int[] {1}, new int[] {2, 3}));
         return rig;
     }
 

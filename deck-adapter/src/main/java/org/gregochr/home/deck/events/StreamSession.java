@@ -6,9 +6,7 @@ import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -62,9 +60,9 @@ final class StreamSession {
      * @param end why
      * @param reason a short word or exception class name, never a body
      * @param retryAfter the {@code Retry-After} of a 503, or zero
-     * @param caughtUpAt when the connection caught up, or null if it never did
+     * @param caughtUpTick the ticker reading when the connection caught up, or null if it never did
      */
-    record Result(End end, String reason, Duration retryAfter, Instant caughtUpAt) {
+    record Result(End end, String reason, Duration retryAfter, Long caughtUpTick) {
     }
 
     /** What every connection of a loop shares. */
@@ -87,7 +85,7 @@ final class StreamSession {
     private End end;
     private String reason;
     private Duration retryAfter = Duration.ZERO;
-    private Instant caughtUpAt;
+    private Long caughtUpTick;
     private ScheduledHandle idle;
     private boolean claimed;
     private int delivering;
@@ -163,9 +161,8 @@ final class StreamSession {
                 watch.cancel();
             }
             while (end == null) {
-                Clock clock = parts.environment().clock();
                 parts.environment().waiter().awaitUntil(done,
-                    Deadline.untilWallClock(clock, clock.instant().plus(parts.settings().progressSlice())));
+                    Deadline.after(parts.environment().ticker(), parts.settings().progressSlice()));
             }
         } finally {
             lock.unlock();
@@ -224,7 +221,7 @@ final class StreamSession {
             }
             claimed = true;
             parts.openConnections().incrementAndGet();
-            parts.freshness().opened(parts.environment().clock().instant());
+            parts.freshness().opened();
             parts.progress().run();
             return true;
         } finally {
@@ -261,7 +258,7 @@ final class StreamSession {
     private Result result() {
         lock.lock();
         try {
-            return new Result(end, reason, retryAfter, caughtUpAt);
+            return new Result(end, reason, retryAfter, caughtUpTick);
         } finally {
             lock.unlock();
         }
@@ -355,16 +352,16 @@ final class StreamSession {
     }
 
     void activity() {
-        parts.freshness().activity(parts.environment().clock().instant());
+        parts.freshness().activity();
         parts.progress().run();
     }
 
     void caughtUp() {
-        Instant now = parts.environment().clock().instant();
+        long now = parts.environment().ticker().getAsLong();
         lock.lock();
         try {
-            if (caughtUpAt == null) {
-                caughtUpAt = now;
+            if (caughtUpTick == null) {
+                caughtUpTick = now;
             }
         } finally {
             lock.unlock();

@@ -1,9 +1,10 @@
 package org.gregochr.home.sonos.upnp.link;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Optional;
+import java.util.function.LongSupplier;
+
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
@@ -28,22 +29,22 @@ final class FullReads {
     private final ListenerHub hub;
     private final AppliedCounters applied;
     private final LastTold told;
-    private final Clock clock;
+    private final LongSupplier ticker;
     private final Duration timeout;
 
-    FullReads(LinkedTransport transport, ListenerHub hub, AppliedCounters applied, LastTold told, Clock clock,
+    FullReads(LinkedTransport transport, ListenerHub hub, AppliedCounters applied, LastTold told, LongSupplier ticker,
               Duration timeout) {
         this.transport = transport;
         this.hub = hub;
         this.applied = applied;
         this.told = told;
-        this.clock = clock;
+        this.ticker = ticker;
         this.timeout = timeout;
     }
 
     void read(LinkKey key) {
         long mark = applied.get(key);
-        Instant deadline = clock.instant().plus(timeout);
+        Deadline deadline = Deadline.after(ticker, timeout);
         PlayerId player = key.player();
         Optional<PlayerReport> report = switch (key.service()) {
             case AV_TRANSPORT -> transportReport(player, deadline);
@@ -70,7 +71,7 @@ final class FullReads {
         }
     }
 
-    private Optional<PlayerReport> transportReport(PlayerId player, Instant deadline) {
+    private Optional<PlayerReport> transportReport(PlayerId player, Deadline deadline) {
         Optional<TransportState> state = value(transport.transportInfo(player, deadline));
         Optional<PlayerReport> media = value(transport.mediaInfo(player, deadline));
         Optional<PlayerReport> position = value(transport.positionInfo(player, deadline));
@@ -82,7 +83,7 @@ final class FullReads {
             null, null, null));
     }
 
-    private Optional<PlayerReport> renderingReport(PlayerId player, Instant deadline) {
+    private Optional<PlayerReport> renderingReport(PlayerId player, Deadline deadline) {
         Optional<Integer> volume = value(transport.volume(player, deadline));
         Optional<Boolean> muted = value(transport.mute(player, deadline));
         Optional<Boolean> fixed = value(transport.outputFixed(player, deadline));

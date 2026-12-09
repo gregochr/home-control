@@ -2,7 +2,6 @@ package org.gregochr.home.deck.events;
 
 import java.net.URI;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
@@ -13,6 +12,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 import org.gregochr.home.platform.core.time.Backoff;
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -226,11 +226,11 @@ public final class StreamLoop implements AutoCloseable {
 
     /** Logs how the connection ended, updates the backoff, and returns how long to wait. */
     private Duration afterwards(StreamSession.Result result) {
-        Instant now = environment.clock().instant();
+        long now = environment.ticker().getAsLong();
         // A protocol error never resets the backoff, however long the connection was healthy before it (STEP-5): a
         // service that keeps sending something unreadable is retried at rising intervals, never in a hot loop.
-        boolean healthyLongEnough = result.caughtUpAt() != null
-            && !now.isBefore(result.caughtUpAt().plus(settings.backoffResetAfter()));
+        boolean healthyLongEnough = result.caughtUpTick() != null
+            && now - result.caughtUpTick() >= Ticker.nanos(settings.backoffResetAfter());
         if (healthyLongEnough && result.end() != StreamSession.End.PROTOCOL_ERROR) {
             attempt = 0;
         }
@@ -272,14 +272,12 @@ public final class StreamLoop implements AutoCloseable {
     }
 
     private void pause(Duration delay) throws InterruptedException {
-        Instant until = environment.clock().instant().plus(delay);
+        Deadline until = Deadline.after(environment.ticker(), delay);
         lock.lock();
         try {
-            while (!stopped && environment.clock().instant().isBefore(until)) {
+            while (!stopped && !until.hasPassed()) {
                 progress.touch();
-                Instant next = environment.clock().instant().plus(settings.progressSlice());
-                environment.waiter().awaitUntil(wake,
-                    Deadline.untilWallClock(environment.clock(), next.isBefore(until) ? next : until));
+                environment.waiter().awaitUntil(wake, until.atMost(settings.progressSlice()));
             }
         } finally {
             lock.unlock();

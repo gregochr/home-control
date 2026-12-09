@@ -1,12 +1,14 @@
 package org.gregochr.home.sonos.upnp.link;
 
 import java.net.InetSocketAddress;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
+
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.HouseholdIds;
@@ -32,7 +34,7 @@ final class Bootstrap {
     private final LinkedTransport transport;
     private final Scheduler scheduler;
     private final Executor executor;
-    private final Clock clock;
+    private final LongSupplier ticker;
     private final LinkTimings timings;
     private final Runnable changed;
     private final AtomicBoolean active = new AtomicBoolean();
@@ -40,8 +42,8 @@ final class Bootstrap {
     private Duration backoff;
 
     Bootstrap(HouseholdFinder finder, HouseholdState state, String pin, TopologyCache cache,
-              LinkedTransport transport, Scheduler scheduler, Executor executor, Clock clock, LinkTimings timings,
-              Runnable changed) {
+              LinkedTransport transport, Scheduler scheduler, Executor executor, LongSupplier ticker,
+              LinkTimings timings, Runnable changed) {
         this.finder = finder;
         this.state = state;
         this.pin = pin;
@@ -49,7 +51,7 @@ final class Bootstrap {
         this.transport = transport;
         this.scheduler = scheduler;
         this.executor = executor;
-        this.clock = clock;
+        this.ticker = ticker;
         this.timings = timings;
         this.changed = changed;
         this.backoff = timings.rediscoveryMin();
@@ -119,7 +121,7 @@ final class Bootstrap {
 
     private boolean readFrom(SsdpReplies.Found found) {
         cache.bootstrap(found.id(), found.address());
-        return transport.readTopology(found.id(), clock.instant().plus(timings.confirmTimeout()))
+        return transport.readTopology(found.id(), Deadline.after(ticker, timings.confirmTimeout()))
             instanceof CallResult.Ok<Topology>;
     }
 }

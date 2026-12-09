@@ -1,15 +1,15 @@
 package org.gregochr.home.sonos.room;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.CallResult;
@@ -32,8 +32,8 @@ public final class FavouritesCache implements DeviceListener {
     private static final Logger LOG = LoggerFactory.getLogger(FavouritesCache.class);
 
     private final Executor executor;
-    private final Function<Instant, CallResult<List<Favourite>>> source;
-    private final Clock clock;
+    private final Function<Deadline, CallResult<List<Favourite>>> source;
+    private final LongSupplier ticker;
     private final Duration timeout;
     private final Consumer<List<Favourite>> sink;
     private final AtomicReference<ScheduledHandle> poll = new AtomicReference<>();
@@ -46,15 +46,15 @@ public final class FavouritesCache implements DeviceListener {
      *
      * @param executor runs the reads, off the caller's thread
      * @param source reads the list from the speakers, by deadline
-     * @param clock the clock the deadlines are read from
+     * @param ticker the monotonic source the read's deadline is measured on
      * @param timeout how long one read may take
      * @param sink takes each list that was read
      */
-    public FavouritesCache(Executor executor, Function<Instant, CallResult<List<Favourite>>> source, Clock clock,
-                           Duration timeout, Consumer<List<Favourite>> sink) {
+    public FavouritesCache(Executor executor, Function<Deadline, CallResult<List<Favourite>>> source,
+                           LongSupplier ticker, Duration timeout, Consumer<List<Favourite>> sink) {
         this.executor = executor;
         this.source = source;
-        this.clock = clock;
+        this.ticker = ticker;
         this.timeout = timeout;
         this.sink = sink;
     }
@@ -122,7 +122,7 @@ public final class FavouritesCache implements DeviceListener {
     }
 
     private void read() {
-        CallResult<List<Favourite>> result = source.apply(clock.instant().plus(timeout));
+        CallResult<List<Favourite>> result = source.apply(Deadline.after(ticker, timeout));
         if (result instanceof CallResult.Ok<List<Favourite>> ok) {
             sink.accept(ok.value());
         } else {

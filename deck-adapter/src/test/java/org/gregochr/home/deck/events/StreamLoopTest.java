@@ -201,7 +201,7 @@ class StreamLoopTest {
 
         connection.send(": heartbeat\n\n");
         StreamRig.until("the comment to count as activity",
-            () -> rig.freshness.activityAge(rig.clock.instant()).isZero());
+            () -> rig.freshness.activityAge().isZero());
         rig.scheduler.advance(Duration.ofSeconds(44));
 
         assertThat(rig.loop.openConnections()).as("44 s after the comment is still inside the limit").isEqualTo(1);

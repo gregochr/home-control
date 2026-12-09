@@ -1,10 +1,10 @@
 package org.gregochr.home.sonos.upnp.link;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.DeviceStatus;
@@ -64,7 +64,7 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
     }
 
     @Override
-    public CallResult<Topology> readTopology(PlayerId from, Instant deadline) {
+    public CallResult<Topology> readTopology(PlayerId from, Deadline deadline) {
         long seq = cache.startRead();
         CallResult<Topology> result = tracked(from, calls.readTopology(from, deadline));
         if (result instanceof CallResult.Ok<Topology> ok) {
@@ -76,52 +76,52 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
     }
 
     @Override
-    public CallResult<TransportState> transportInfo(PlayerId player, Instant deadline) {
+    public CallResult<TransportState> transportInfo(PlayerId player, Deadline deadline) {
         return tracked(player, calls.transportInfo(player, deadline));
     }
 
     @Override
-    public CallResult<Void> play(PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> play(PlayerId coordinator, Deadline deadline) {
         return tracked(coordinator, calls.play(coordinator, deadline));
     }
 
     @Override
-    public CallResult<Void> pause(PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> pause(PlayerId coordinator, Deadline deadline) {
         return tracked(coordinator, calls.pause(coordinator, deadline));
     }
 
     @Override
-    public CallResult<Void> next(PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> next(PlayerId coordinator, Deadline deadline) {
         return tracked(coordinator, calls.next(coordinator, deadline));
     }
 
     @Override
-    public CallResult<Void> previous(PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> previous(PlayerId coordinator, Deadline deadline) {
         return tracked(coordinator, calls.previous(coordinator, deadline));
     }
 
     @Override
-    public CallResult<Integer> volume(PlayerId player, Instant deadline) {
+    public CallResult<Integer> volume(PlayerId player, Deadline deadline) {
         return tracked(player, calls.volume(player, deadline));
     }
 
     @Override
-    public CallResult<Void> setVolume(PlayerId player, int volume, Instant deadline) {
+    public CallResult<Void> setVolume(PlayerId player, int volume, Deadline deadline) {
         return tracked(player, calls.setVolume(player, volume, deadline));
     }
 
     @Override
-    public CallResult<String> model(PlayerId player, Instant deadline) {
+    public CallResult<String> model(PlayerId player, Deadline deadline) {
         return tracked(player, calls.model(player, deadline));
     }
 
     @Override
-    public CallResult<Void> join(PlayerId player, PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> join(PlayerId player, PlayerId coordinator, Deadline deadline) {
         return tracked(player, calls.join(player, coordinator, deadline));
     }
 
     @Override
-    public CallResult<Void> leave(PlayerId player, Instant deadline) {
+    public CallResult<Void> leave(PlayerId player, Deadline deadline) {
         return tracked(player, calls.leave(player, deadline));
     }
 
@@ -136,12 +136,12 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
     }
 
     @Override
-    public CallResult<List<Favourite>> favourites(PlayerId from, Instant deadline) {
+    public CallResult<List<Favourite>> favourites(PlayerId from, Deadline deadline) {
         return tracked(from, calls.favourites(from, deadline));
     }
 
     @Override
-    public CallResult<List<Favourite>> favourites(Instant deadline) {
+    public CallResult<List<Favourite>> favourites(Deadline deadline) {
         return anchor.get().map(player -> favourites(player, deadline))
             .orElseGet(() -> new CallResult.Unreachable<>(Reason.NO_ROUTE, Step.BROWSE));
     }
@@ -153,19 +153,19 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
      * @param deadline when the call must be over
      * @return a partial report
      */
-    CallResult<PlayerReport> mediaInfo(PlayerId player, Instant deadline) {
+    CallResult<PlayerReport> mediaInfo(PlayerId player, Deadline deadline) {
         return tracked(player, calls.mediaInfo(player, deadline));
     }
 
-    CallResult<PlayerReport> positionInfo(PlayerId player, Instant deadline) {
+    CallResult<PlayerReport> positionInfo(PlayerId player, Deadline deadline) {
         return tracked(player, calls.positionInfo(player, deadline));
     }
 
-    CallResult<Boolean> mute(PlayerId player, Instant deadline) {
+    CallResult<Boolean> mute(PlayerId player, Deadline deadline) {
         return tracked(player, calls.mute(player, deadline));
     }
 
-    CallResult<Boolean> outputFixed(PlayerId player, Instant deadline) {
+    CallResult<Boolean> outputFixed(PlayerId player, Deadline deadline) {
         return tracked(player, calls.outputFixed(player, deadline));
     }
 

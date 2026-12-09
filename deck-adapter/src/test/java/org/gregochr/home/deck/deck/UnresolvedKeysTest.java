@@ -29,7 +29,7 @@ class UnresolvedKeysTest {
         ServiceName.SONOS, sonos));
     private final UnresolvedKeys keys = new UnresolvedKeys(mirrors::get,
         service -> service == ServiceName.HUE ? List.of("rooms/lounge", "zones/bed1") : List.of("rooms/lounge"),
-        clock, Duration.ofSeconds(60));
+        clock.ticker(), Duration.ofSeconds(60));
 
     private static void snapshot(Mirror mirror, String epoch, Map<String, View> views) {
         MirrorKit.snapshot(mirror, epoch, views);

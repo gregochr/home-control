@@ -1,32 +1,34 @@
 package org.gregochr.home.deck.events;
 
 import java.time.Duration;
-import java.time.Instant;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.liveness.Liveness;
+import org.gregochr.home.platform.core.time.Ticker;
 
 /**
  * When a stream loop last made progress, and whether that is too long ago. The loop records progress whenever it
  * connects, hears something, starts a backoff wait or finishes a slice of one; a loop that is not running (not yet
- * started, or stopped) is never failing.
+ * started, or stopped) is never failing. Time is measured on the monotonic ticker, so a step of the wall clock
+ * cannot fail a healthy loop or hide a stuck one.
  */
 final class LoopProgress {
 
-    private final StreamEnvironment environment;
-    private final Duration limit;
+    private final LongSupplier ticker;
+    private final long limitNanos;
     private final String name;
-    private volatile Instant last;
+    private volatile long last;
 
     LoopProgress(StreamEnvironment environment, Duration limit, String name) {
-        this.environment = environment;
-        this.limit = limit;
+        this.ticker = environment.ticker();
+        this.limitNanos = Ticker.nanos(limit);
         this.name = name;
-        this.last = environment.clock().instant();
+        this.last = ticker.getAsLong();
     }
 
     /** Records progress now. */
     void touch() {
-        last = environment.clock().instant();
+        last = ticker.getAsLong();
     }
 
     /**
@@ -39,10 +41,11 @@ final class LoopProgress {
         if (!running) {
             return Liveness.OK;
         }
-        Duration idle = Duration.between(last, environment.clock().instant());
-        if (idle.compareTo(limit) <= 0) {
+        long idle = ticker.getAsLong() - last;
+        if (idle <= limitNanos) {
             return Liveness.OK;
         }
-        return Liveness.failing("the " + name + " stream loop has made no progress for " + idle.toSeconds() + " s");
+        return Liveness.failing("the " + name + " stream loop has made no progress for "
+            + Duration.ofNanos(idle).toSeconds() + " s");
     }
 }

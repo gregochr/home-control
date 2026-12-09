@@ -1,10 +1,11 @@
 package org.gregochr.home.sonos.device;
 
-import java.time.Instant;
+import org.gregochr.home.platform.core.time.Deadline;
 
 /**
  * The deadlines of the device calls of one compound sequence (a favourite's browse pages, queue calls, seek and play).
- * Each call asks for its own, just before it is made, so a slow call does not eat the next one's time.
+ * Each call asks for its own, just before it is made, so a slow call does not eat the next one's time. Every deadline
+ * is on the monotonic ticker, so a step of the wall clock cannot move one.
  */
 @FunctionalInterface
 public interface Deadlines {
@@ -14,7 +15,7 @@ public interface Deadlines {
      *
      * @return when that call must be over
      */
-    Instant next();
+    Deadline next();
 
     /**
      * The same deadline for every call.
@@ -22,7 +23,7 @@ public interface Deadlines {
      * @param deadline the deadline
      * @return deadlines that always give it
      */
-    static Deadlines fixed(Instant deadline) {
+    static Deadlines fixed(Deadline deadline) {
         return () -> deadline;
     }
 }

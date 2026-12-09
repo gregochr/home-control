@@ -29,7 +29,7 @@ final class DeckStreams {
     DeckStreams(DeckLayout layout, StreamSettings settings, StreamEnvironment environment) {
         for (ServiceName service : ServiceName.values()) {
             Mirror mirror = new Mirror(service, settings.maxResources(), this::announce);
-            Freshness state = new Freshness(settings.freshWindow());
+            Freshness state = new Freshness(settings.freshWindow(), environment.ticker());
             mirrors.put(service, mirror);
             freshness.put(service, state);
             loops.put(service, new StreamLoop(service, layout.eventsUri(service), settings, environment, mirror,

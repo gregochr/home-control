@@ -1,9 +1,7 @@
 package org.gregochr.home.sonos.upnp.link;
 
 import java.net.InetSocketAddress;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -18,8 +16,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -65,29 +66,30 @@ final class HouseholdFinder {
     private final SonosCalls calls;
     private final List<InetSocketAddress> seeds;
     private final SpeakerEndpointPolicy policy;
-    private final Clock clock;
+    private final LongSupplier ticker;
     private final Duration confirmTimeout;
     private final Function<InetSocketAddress, Optional<String>> householdOf;
 
     HouseholdFinder(SsdpSearch ssdp, SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
-                    Clock clock, Duration confirmTimeout) {
+                    LongSupplier ticker, Duration confirmTimeout) {
         this.ssdp = ssdp;
         this.calls = calls;
         this.seeds = List.copyOf(seeds);
         this.policy = policy;
-        this.clock = clock;
+        this.ticker = ticker;
         this.confirmTimeout = confirmTimeout;
         this.householdOf = this::household;
     }
 
     /** For tests: asks each SSDP claim's address for its household through {@code householdOf}, not over TCP. */
     HouseholdFinder(SsdpSearch ssdp, SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
-                    Clock clock, Duration confirmTimeout, Function<InetSocketAddress, Optional<String>> householdOf) {
+                    LongSupplier ticker, Duration confirmTimeout,
+                    Function<InetSocketAddress, Optional<String>> householdOf) {
         this.ssdp = ssdp;
         this.calls = calls;
         this.seeds = List.copyOf(seeds);
         this.policy = policy;
-        this.clock = clock;
+        this.ticker = ticker;
         this.confirmTimeout = confirmTimeout;
         this.householdOf = householdOf;
     }
@@ -213,7 +215,7 @@ final class HouseholdFinder {
         return Optional.empty();
     }
 
-    private Instant deadline() {
-        return clock.instant().plus(confirmTimeout);
+    private Deadline deadline() {
+        return Deadline.after(ticker, confirmTimeout);
     }
 }

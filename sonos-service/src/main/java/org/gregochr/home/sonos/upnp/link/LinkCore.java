@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.upnp.link;
 
-import java.time.Clock;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
@@ -32,18 +31,19 @@ final class LinkCore {
     final LinkedTransport transport;
     private final FullReads fullReads;
 
-    LinkCore(LinkSettings settings, Clock clock, Executor executor, SpeakerEndpointPolicy policy,
+    LinkCore(LinkSettings settings, LinkClocks clocks, Executor executor, SpeakerEndpointPolicy policy,
              Supplier<HouseholdStatus> household, Supplier<DeviceStatus> status) {
         this.hub = new ListenerHub(executor);
         this.cache = new TopologyCache(hub::topologyChanged);
         this.health = new PlayerHealth(hub::statusChanged);
-        this.speaker = new SpeakerClient(clock, settings.connectTimeout(), settings.timings().callTimeout(),
-            MAX_BODY);
+        this.speaker = new SpeakerClient(clocks.clock(), clocks.ticker(), settings.connectTimeout(),
+            settings.timings().callTimeout(), MAX_BODY);
         this.calls = new SonosCalls(speaker, cache, new ZoneGroupStateParser(policy), new TransportStates());
         this.reads = new CoalescedReads<>(executor, this::readFull);
         this.transport = new LinkedTransport(calls, health, cache, hub, reads::request, this::triggerTopology,
             this::anchorId, household, status);
-        this.fullReads = new FullReads(transport, hub, applied, told, clock, settings.timings().callTimeout());
+        this.fullReads = new FullReads(transport, hub, applied, told, clocks.ticker(),
+            settings.timings().callTimeout());
     }
 
     private void readFull(LinkKey key) {

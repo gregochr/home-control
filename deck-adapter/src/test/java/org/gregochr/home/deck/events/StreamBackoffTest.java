@@ -145,7 +145,7 @@ class StreamBackoffTest {
             rig.scheduler.advance(seconds(step));
             done += step;
             connection.send(": heartbeat\n\n");
-            StreamRig.until("the heartbeat to count", () -> rig.freshness.activityAge(rig.clock.instant()).isZero());
+            StreamRig.until("the heartbeat to count", () -> rig.freshness.activityAge().isZero());
         }
     }
 

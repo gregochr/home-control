@@ -1232,8 +1232,10 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
      The STEP-4 review added: regroup settle time and cross-player lag; two SUBSCRIBEs with different callback
      tokens; a queued favourite with shuffle on and a full queue; the largest NOTIFY; and AirPlay 2 to two rooms
      picked separately. The full list, numbered, is in STEP-4 4e.
-**H. Hardening** (owner, 2026-12-08), after 4d merges and before 5b, so deck-adapter builds on code that meets
-the "get it right" bar (CLAUDE.md) that the merged steps were not built to:
+**H. Hardening** (owner, 2026-12-08), after 4d merges, so deck-adapter builds on code that meets the "get it
+right" bar (CLAUDE.md) that the merged steps were not built to. Step 5b is built alongside H rather than after it
+(owner, 2026-12-09); 5b's own timing uses the monotonic `Deadline` from the start, and anything H changes under it
+is picked up when the later PR merges main in:
    - **H1:** zero open SonarCloud issues on `main` (nine when this was planned: seven S2699 tests without an
      assertion Sonar can see, one S1845 and one S8786).
    - **H2:** the open items in `docs/NITS.md` that concern behaviour are fixed, not swept: the `RoomStates.refresh`
@@ -1258,7 +1260,7 @@ the "get it right" bar (CLAUDE.md) that the merged steps were not built to:
         the code and recommends changes.
      3. A walking skeleton: a throwaway third device service (a simulated thermostat) built on the platform,
         noting every place it fights the platform. Nothing from it is merged.
-     4. The findings become ADRs and PLAN changes before 5b. A structural change is cheapest now, while only two
+     4. The findings become ADRs and PLAN changes (before 5c, now that 5b runs alongside H). A structural change is cheapest now, while only two
         services and deck-adapter depend on the platform.
    H runs as small PRs in the usual way; 5a's fixes proceed meanwhile, as they touch none of this code.
 5. deck-adapter, with the first pacts, provider verification and the `pacts/` stale check (moved from step 2: until

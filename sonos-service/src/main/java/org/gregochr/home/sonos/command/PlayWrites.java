@@ -91,8 +91,7 @@ final class PlayWrites {
                 .runningBefore(resource, SonosKinds.VOLUME, run.command().id())
                 .ifPresent(command -> older.add(new OlderCommands.Older(resource, command))));
         }
-        OlderCommands.await(commandQueues, older, OlderCommands.limit(run.context().clock(), run.lockDeadline()),
-            run.context().clock());
+        OlderCommands.await(commandQueues, older, OlderCommands.limit(run.lockDeadline()));
         return spec.members() == null && group.isPresent() ? Set.copyOf(group.get().members()) : Set.of();
     }
 

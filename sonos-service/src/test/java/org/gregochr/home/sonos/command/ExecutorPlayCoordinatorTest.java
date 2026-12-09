@@ -135,7 +135,7 @@ class ExecutorPlayCoordinatorTest {
     void aRoomWhoseGroupHasNoCoordinatorIsOfflineNotMissingWhateverThePlayDoes() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
             rig.sonos.setTopology(groupWithNoCoordinator());
-            rig.publish(groupWithNoCoordinator());
+            rig.sonos.publish(groupWithNoCoordinator());
 
             assertNoCoordinator(rig.runQueued(1, favourite(null, null)));
             assertNoCoordinator(rig.runQueued(1, stream()));
@@ -162,7 +162,7 @@ class ExecutorPlayCoordinatorTest {
     void joiningTheGroupOfARoomWhoseCoordinatorIsUnusableIsOfflineNotAnUnknownTarget() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2)) {
             rig.sonos.setTopology(secondRoomWithNoCoordinator());
-            rig.publish(secondRoomWithNoCoordinator());
+            rig.sonos.publish(secondRoomWithNoCoordinator());
 
             assertNoCoordinator(rig.runQueued(1, new GroupSpec("room_1", "room_2")));
             assertThat(rig.sonos.calls()).noneMatch(call -> call.startsWith("join"));

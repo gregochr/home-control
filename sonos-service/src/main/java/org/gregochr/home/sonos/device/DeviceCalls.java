@@ -1,7 +1,8 @@
 package org.gregochr.home.sonos.device;
 
-import java.time.Instant;
 import java.util.List;
+
+import org.gregochr.home.platform.core.time.Deadline;
 
 /**
  * The single calls on a speaker (step 4a). Every call takes the moment it must be over and returns a
@@ -19,7 +20,7 @@ public interface DeviceCalls {
      * @param deadline when the call must be over
      * @return the topology
      */
-    CallResult<Topology> readTopology(PlayerId from, Instant deadline);
+    CallResult<Topology> readTopology(PlayerId from, Deadline deadline);
 
     /**
      * Asks what the player's transport is doing.
@@ -28,7 +29,7 @@ public interface DeviceCalls {
      * @param deadline when the call must be over
      * @return the transport state
      */
-    CallResult<TransportState> transportInfo(PlayerId player, Instant deadline);
+    CallResult<TransportState> transportInfo(PlayerId player, Deadline deadline);
 
     /**
      * Starts playing what is loaded.
@@ -37,7 +38,7 @@ public interface DeviceCalls {
      * @param deadline when the call must be over
      * @return nothing, or why it failed
      */
-    CallResult<Void> play(PlayerId coordinator, Instant deadline);
+    CallResult<Void> play(PlayerId coordinator, Deadline deadline);
 
     /**
      * Pauses.
@@ -46,7 +47,7 @@ public interface DeviceCalls {
      * @param deadline when the call must be over
      * @return nothing, or why it failed
      */
-    CallResult<Void> pause(PlayerId coordinator, Instant deadline);
+    CallResult<Void> pause(PlayerId coordinator, Deadline deadline);
 
     /**
      * Skips to the next track.
@@ -55,7 +56,7 @@ public interface DeviceCalls {
      * @param deadline when the call must be over
      * @return nothing, or why it failed
      */
-    CallResult<Void> next(PlayerId coordinator, Instant deadline);
+    CallResult<Void> next(PlayerId coordinator, Deadline deadline);
 
     /**
      * Skips to the previous track.
@@ -64,7 +65,7 @@ public interface DeviceCalls {
      * @param deadline when the call must be over
      * @return nothing, or why it failed
      */
-    CallResult<Void> previous(PlayerId coordinator, Instant deadline);
+    CallResult<Void> previous(PlayerId coordinator, Deadline deadline);
 
     /**
      * Reads a player's own volume.
@@ -73,7 +74,7 @@ public interface DeviceCalls {
      * @param deadline when the call must be over
      * @return the volume, 0 to 100
      */
-    CallResult<Integer> volume(PlayerId player, Instant deadline);
+    CallResult<Integer> volume(PlayerId player, Deadline deadline);
 
     /**
      * Sets a player's own volume.
@@ -83,7 +84,7 @@ public interface DeviceCalls {
      * @param deadline when the call must be over
      * @return nothing, or why it failed
      */
-    CallResult<Void> setVolume(PlayerId player, int volume, Instant deadline);
+    CallResult<Void> setVolume(PlayerId player, int volume, Deadline deadline);
 
     /**
      * Browses the favourites, page by page, until every one is read (at most 500).
@@ -92,7 +93,7 @@ public interface DeviceCalls {
      * @param deadline when the call must be over
      * @return the favourites
      */
-    CallResult<List<Favourite>> favourites(PlayerId from, Instant deadline);
+    CallResult<List<Favourite>> favourites(PlayerId from, Deadline deadline);
 
     /**
      * Reads the model name from the player's device description.
@@ -101,7 +102,7 @@ public interface DeviceCalls {
      * @param deadline when the call must be over
      * @return the model name, such as the speaker's product name
      */
-    CallResult<String> model(PlayerId player, Instant deadline);
+    CallResult<String> model(PlayerId player, Deadline deadline);
 
     /**
      * Joins a player to another's group: {@code SetAVTransportURI x-rincon:<coordinator>} sent to the joiner.
@@ -111,7 +112,7 @@ public interface DeviceCalls {
      * @param deadline when the call must be over
      * @return nothing, or why it failed (at {@link Step#JOIN})
      */
-    CallResult<Void> join(PlayerId player, PlayerId coordinator, Instant deadline);
+    CallResult<Void> join(PlayerId player, PlayerId coordinator, Deadline deadline);
 
     /**
      * Takes a player out of its group: {@code BecomeCoordinatorOfStandaloneGroup} sent to the leaver.
@@ -120,7 +121,7 @@ public interface DeviceCalls {
      * @param deadline when the call must be over
      * @return nothing, or why it failed (at {@link Step#LEAVE})
      */
-    CallResult<Void> leave(PlayerId player, Instant deadline);
+    CallResult<Void> leave(PlayerId player, Deadline deadline);
 
     /**
      * Plays a favourite on a coordinator: browses {@code FV:2} again, finds the favourite by its hashed id, and
