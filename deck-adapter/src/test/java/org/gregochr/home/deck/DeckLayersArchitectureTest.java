@@ -8,6 +8,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.gregochr.home.platform.core.testing.ClientRules;
 import org.gregochr.home.platform.core.testing.PackageSlices;
 
 /**
@@ -20,14 +21,14 @@ import org.gregochr.home.platform.core.testing.PackageSlices;
  * streams and keeps the mirror. The finer rules in {@code DeckArchitectureTest} say what each package may import.
  *
  * <p>The adapter is a client. It talks to the services over HTTP, so it may use {@code platform-core} and the
- * starter's public wiring (the root package and {@code spi}) and nothing the services own or the starter keeps
- * internal. The pom check that matches this is the enforcer's banned-dependency rule in this module's pom.
+ * starter's public wiring (the {@code spi} types and {@code HomePlatformWebAutoConfiguration}) and nothing the services
+ * own or the starter keeps internal. The shared rule is {@code ClientRules}; the pom check that matches it is the
+ * enforcer's banned-dependency rule in this module's pom.
  */
 @AnalyzeClasses(packages = "org.gregochr.home.deck", importOptions = ImportOption.DoNotIncludeTests.class)
 class DeckLayersArchitectureTest {
 
     private static final String BASE = "org.gregochr.home.deck";
-    private static final String STARTER = "org.gregochr.home.platform.web";
 
     @ArchTest
     static final ArchRule THE_LAYERS_ARE_RESPECTED = layeredArchitecture().consideringAllDependencies()
@@ -55,11 +56,5 @@ class DeckLayersArchitectureTest {
         .should().beFreeOfCycles();
 
     @ArchTest
-    static final ArchRule A_CLIENT_USES_ONLY_THE_PLATFORMS_PUBLIC_PARTS = classes()
-        .that().resideInAPackage(BASE + "..")
-        .should().onlyDependOnClassesThat().resideInAnyPackage(BASE + "..", "java..", "org.slf4j..",
-            "tools.jackson..", "com.fasterxml.jackson.annotation..", "org.springframework..",
-            "org.gregochr.home.platform.core..", STARTER, STARTER + ".spi..")
-        .because("a client depends on platform-core and the starter's public wiring, never on a service or on the "
-            + "starter's internals");
+    static final ArchRule A_CLIENT_USES_ONLY_THE_PLATFORMS_PUBLIC_PARTS = ClientRules.onlyThePlatformsPublicParts(BASE);
 }

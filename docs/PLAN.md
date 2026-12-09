@@ -53,7 +53,7 @@ build-config/                   Checkstyle, SpotBugs, Dependency-Check suppressi
 platform-core/                  Spring-free: identity, problems, command queue and outcomes, state store, event log, codec, Clock/Scheduler seams, liveness, watchdog
 platform-spring-boot-starter/   @AutoConfiguration: problem JSON, /v1 state, events and commands endpoints, client-id filter, health
 sonos-service/                  device/ (the SonosTransport seam) upnp/ upnp.link/ (Spring-free UPnP client) room/ command/ api/ config/ (STEP-4)
-hue-service/                    api/ config/ core/ + client/ (Spring-free CLIP v2 client)
+hue-service/                    bridge/ (Spring-free CLIP v2 client) catalogue/ command/ api/ config/ (STEP-3)
 deck-adapter/                   events/ deck/ companion/ api/ config/ (STEP-5)
 pacts/                          committed Pact files (written by consumers, verified by providers)
 companion/                      exported Companion config and the generated variable list
@@ -1062,8 +1062,9 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
 - **Architecture (H4, ADR-0026):** every module has an explicit `layeredArchitecture()`, a rule that every class sits
   in a listed package, and `beFreeOfCycles` over one slice per package (`PackageSlices` in platform-core's test
   fixtures, so the root package and nested packages count). A client may use only platform-core and the starter's
-  public wiring (root and `spi`): an ArchUnit rule in deck-adapter, and an enforcer `bannedDependencies` rule in its
-  pom against `hue-service` and `sonos-service`. `maven-dependency-plugin:analyze-only` with `failOnWarning` runs at
+  public wiring (the `spi` types and `HomePlatformWebAutoConfiguration`): the shared `ClientRules` ArchUnit rule in
+  platform-core's test fixtures, which deck-adapter uses, and an enforcer `bannedDependencies` rule in its pom that
+  bans every `org.gregochr.home` module except platform-core and the starter. `maven-dependency-plugin:analyze-only` with `failOnWarning` runs at
   `verify`; its ignore lists name exact artifacts, each with a reason beside it.
 - **Coverage:** every class 95% lines and 90% branches. Only `*Application` classes are excluded, with the reason in
   the pom. Prefer sealed types and exhaustive switches to unreachable `default` branches.

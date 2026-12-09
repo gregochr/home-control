@@ -13,6 +13,12 @@ updates:
       pact:
         patterns:
           - "au.com.dius.pact*"
+      # springdoc and the Swagger model classes it uses: the root pom pins swagger.version to springdoc's, so they
+      # must move together.
+      springdoc:
+        patterns:
+          - "org.springdoc*"
+          - "io.swagger.core.v3*"
 
   - package-ecosystem: github-actions
     directories:

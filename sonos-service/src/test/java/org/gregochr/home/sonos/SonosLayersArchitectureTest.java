@@ -17,9 +17,9 @@ import org.gregochr.home.platform.core.testing.PackageSlices;
  * rest only through {@code command} and {@code room}. {@code command} runs transport sequences under the household
  * locks against the {@code room} state. {@code room} holds the topology and reported state. {@code upnp.link} and
  * {@code upnp} are the speaker client, which only the wiring reaches. {@code device} is the seam the client
- * implements and the rest call, so every other layer may use it and it uses none of them. The application class
- * lives in {@code config}, and the root package holds no class. A package that is not listed is in no layer, so the
- * rule that lists every package fails until its direction is decided here.
+ * implements and {@code command} and {@code room} call; {@code api} never reaches it, and it uses none of them. The
+ * application class lives in {@code config}, and the root package holds no class. A package that is not listed is in
+ * no layer, so the rule that lists every package fails until its direction is decided here.
  */
 @AnalyzeClasses(packages = "org.gregochr.home.sonos", importOptions = ImportOption.DoNotIncludeTests.class)
 class SonosLayersArchitectureTest {
@@ -48,7 +48,7 @@ class SonosLayersArchitectureTest {
     @ArchTest
     static final ArchRule EVERY_CLASS_IS_IN_A_LAYER = classes()
         .should().resideInAnyPackage(BASE + ".config..", BASE + ".api..", BASE + ".command..",
-            BASE + ".room..", BASE + ".upnp..", BASE + ".device..")
+            BASE + ".room..", BASE + ".upnp", BASE + ".upnp.link..", BASE + ".device..")
         .because("a new package must be added to the layers above, with the direction its dependencies may take");
 
     @ArchTest

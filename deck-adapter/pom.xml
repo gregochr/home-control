@@ -158,8 +158,8 @@
     <build>
         <finalName>app</finalName>
         <plugins>
-            <!-- The client rule (H4): the adapter talks to the device services over HTTP, so no pom path, direct or
-                 transitive, may pull a service's code onto its classpath. -->
+            <!-- The client rule (H4): a client talks to the device services over HTTP, so no pom path, direct or
+                 transitive, may pull any other of our modules onto its classpath. A later client copies this. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
@@ -174,11 +174,14 @@
                                 <bannedDependencies>
                                     <searchTransitive>true</searchTransitive>
                                     <excludes>
-                                        <exclude>org.gregochr.home:hue-service</exclude>
-                                        <exclude>org.gregochr.home:sonos-service</exclude>
+                                        <exclude>org.gregochr.home:*</exclude>
                                     </excludes>
-                                    <message>deck-adapter is a client: it may depend on platform-core and the starter,
-never on a device service's code.</message>
+                                    <includes>
+                                        <include>org.gregochr.home:platform-core</include>
+                                        <include>org.gregochr.home:platform-spring-boot-starter</include>
+                                    </includes>
+                                    <message>A client may depend on platform-core and the starter only, never on a
+device service's code.</message>
                                 </bannedDependencies>
                             </rules>
                         </configuration>
@@ -196,6 +199,11 @@ never on a device service's code.</message>
                                 <!-- MockMvc's jsonPath matcher loads JsonPath at run time; no test names it. -->
                                 <ignoredUnusedDeclaredDependency>com.jayway.jsonpath:json-path</ignoredUnusedDeclaredDependency>
                             </ignoredUnusedDeclaredDependencies>
+                            <ignoredNonTestScopedDependencies combine.children="append">
+                                <!-- Compile scope is needed: javac reads Spring Core types in the signatures of Spring
+                                     classes the main code calls, though no main class names spring-core itself. -->
+                                <ignoredNonTestScopedDependency>org.springframework:spring-core</ignoredNonTestScopedDependency>
+                            </ignoredNonTestScopedDependencies>
                         </configuration>
                     </execution>
                 </executions>

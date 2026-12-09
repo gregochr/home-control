@@ -56,11 +56,14 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - Architecture checks fail the build (hardening step H4). Each module has a `*LayersArchitectureTest` with an explicit
   `layeredArchitecture()` written to the intended design, a rule that every class is in a listed package (so a new
   package is a failing build until its direction is decided), and `beFreeOfCycles` over one slice per package
-  (`PackageSlices`, which also slices the root package and nested packages). No rule is frozen, empty-allowed or
-  suppressed. A client (`deck-adapter`) may depend only on platform-core and the starter's public wiring (its root
-  package and `spi`), never on a service's code or the starter's internals; its pom bans `hue-service` and
-  `sonos-service` through the enforcer. `maven-dependency-plugin:analyze-only` runs at `verify` with `failOnWarning`:
-  the ignore entries in the poms are exact artifacts, each with its reason, and are reviewed like a threshold. Don't
+  (`PackageSlices`, which also slices the root package and nested packages). No ArchUnit rule anywhere uses
+  `allowEmptyShould`, freezing or a suppression. A client (`deck-adapter`) may depend only on platform-core and the
+  starter's public wiring (the `spi` types and `HomePlatformWebAutoConfiguration`, by the shared `ClientRules` in
+  platform-core's test fixtures), never on a service's code or the rest of the starter; its pom bans every
+  `org.gregochr.home` module except platform-core and the starter through the enforcer.
+  `maven-dependency-plugin:analyze-only` runs at `verify` with `failOnWarning`: the ignore entries in the poms are
+  exact artifacts, each with its reason, and are reviewed like a threshold. The layers record today's packages as
+  reviewed, not a claim that the design is final (H5 validates it). Don't
   flag the layers as arbitrary (they follow the packages and PLAN section 3), and don't widen a layer or an ignore list
   to make a build pass.
   [ADR-0026](docs/adr/0026-architecture-checks-fail-the-build.md)

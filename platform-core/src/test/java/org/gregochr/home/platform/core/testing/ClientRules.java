@@ -1,0 +1,40 @@
+package org.gregochr.home.platform.core.testing;
+
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
+import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.name;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+import com.tngtech.archunit.lang.ArchRule;
+
+/**
+ * The architecture rules every client of the device services shares (docs/PLAN.md section 8, H4). A client talks to
+ * the services over HTTP, so a later one (Apple Home, say) states its rule in one line with this.
+ */
+public final class ClientRules {
+
+    private static final String PLATFORM_CORE = "org.gregochr.home.platform.core..";
+    private static final String STARTER_SPI = "org.gregochr.home.platform.web.spi..";
+    private static final String STARTER_WEB_WIRING = "org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration";
+
+    private ClientRules() {
+    }
+
+    /**
+     * A client may depend on its own packages, the JDK, SLF4J, Jackson, Spring, platform-core, and of the starter
+     * only the {@code spi} types and the web auto-configuration it imports. It may not depend on a device service's
+     * code, nor on the rest of the starter (controllers, filters, sessions, the service auto-configuration,
+     * properties and scheduler), which belongs to the services.
+     *
+     * @param base the client's root package, for example {@code org.gregochr.home.deck}
+     * @return the rule
+     */
+    public static ArchRule onlyThePlatformsPublicParts(String base) {
+        return classes()
+            .that().resideInAPackage(base + "..")
+            .should().onlyDependOnClassesThat(resideInAnyPackage(base + "..", "java..", "org.slf4j..",
+                "tools.jackson..", "com.fasterxml.jackson.annotation..", "org.springframework..", PLATFORM_CORE,
+                STARTER_SPI).or(name(STARTER_WEB_WIRING)))
+            .because("a client depends on platform-core and the starter's public wiring (the spi types and "
+                + "HomePlatformWebAutoConfiguration), never on a device service or the starter's internals");
+    }
+}

@@ -224,14 +224,7 @@
                                 <!-- Test engines: JUnit finds them at run time and no test class names them. -->
                                 <ignoredUnusedDeclaredDependency>org.junit.jupiter:junit-jupiter-engine</ignoredUnusedDeclaredDependency>
                                 <ignoredUnusedDeclaredDependency>com.tngtech.archunit:archunit-junit5-engine</ignoredUnusedDeclaredDependency>
-                                <!-- Spring's JSON assertions in MockMvc tests load JSONassert at run time. -->
-                                <ignoredUnusedDeclaredDependency>org.skyscreamer:jsonassert</ignoredUnusedDeclaredDependency>
                             </ignoredUnusedDeclaredDependencies>
-                            <ignoredNonTestScopedDependencies>
-                                <!-- Compile scope is needed: javac reads Spring Core types in the signatures of Spring
-                                     classes the main code calls, though no main class names spring-core itself. -->
-                                <ignoredNonTestScopedDependency>org.springframework:spring-core</ignoredNonTestScopedDependency>
-                            </ignoredNonTestScopedDependencies>
                         </configuration>
                     </execution>
                 </executions>

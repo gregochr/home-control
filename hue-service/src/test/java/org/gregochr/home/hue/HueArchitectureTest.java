@@ -14,8 +14,8 @@ import com.tngtech.archunit.lang.ArchRule;
 
 /**
  * Layering rules for hue-service (STEP-3, "Module layout"). Only {@code api} and {@code config} may use Spring,
- * and the {@code bridge} client stands alone. Rules about packages that
- * do not exist yet (they arrive in step 3b) are empty for now and bite as soon as the packages do.
+ * and the {@code bridge} client stands alone. The direction between packages is in
+ * {@code HueLayersArchitectureTest}.
  */
 @AnalyzeClasses(packages = "org.gregochr.home.hue", importOptions = ImportOption.DoNotIncludeTests.class)
 class HueArchitectureTest {
@@ -23,34 +23,23 @@ class HueArchitectureTest {
     @ArchTest
     static final ArchRule ONLY_API_AND_CONFIG_USE_SPRING = noClasses()
         .that().resideOutsideOfPackages("org.gregochr.home.hue.api..", "org.gregochr.home.hue.config..")
-        .should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "org.springframework.boot..")
-        .allowEmptyShould(true);
-
-    @ArchTest
-    static final ArchRule THE_BRIDGE_CLIENT_DEPENDS_ON_NO_OTHER_HUE_PACKAGE = noClasses()
-        .that().resideInAPackage("org.gregochr.home.hue.bridge..")
-        .should().dependOnClassesThat().resideInAnyPackage("org.gregochr.home.hue.catalogue..",
-            "org.gregochr.home.hue.command..", "org.gregochr.home.hue.api..", "org.gregochr.home.hue.config..")
-        .allowEmptyShould(true);
+        .should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "org.springframework.boot..");
 
     @ArchTest
     static final ArchRule THE_BRIDGE_CLIENT_USES_ONLY_THE_JDK_JACKSON_SLF4J_AND_PLATFORM_CORE = classes()
         .that().resideInAPackage("org.gregochr.home.hue.bridge..")
         .should().onlyDependOnClassesThat().resideInAnyPackage("org.gregochr.home.hue.bridge..", "java..",
             "javax..", "org.slf4j..", "tools.jackson..", "com.fasterxml.jackson.annotation..",
-            "org.gregochr.home.platform.core..")
-        .allowEmptyShould(true);
+            "org.gregochr.home.platform.core..");
 
     @ArchTest
     static final ArchRule ONLY_API_AND_CONFIG_TOUCH_THE_STARTERS_WEB_PACKAGE = noClasses()
         .that().resideOutsideOfPackages("org.gregochr.home.hue.api..", "org.gregochr.home.hue.config..")
-        .should().dependOnClassesThat().resideInAPackage("org.gregochr.home.platform.web..")
-        .allowEmptyShould(true);
+        .should().dependOnClassesThat().resideInAPackage("org.gregochr.home.platform.web..");
 
     @ArchTest
     static final ArchRule NO_SERVICE_DEPENDS_ON_ANOTHER = noClasses()
-        .should().dependOnClassesThat().resideInAnyPackage("org.gregochr.home.sonos..", "org.gregochr.home.deck..")
-        .allowEmptyShould(true);
+        .should().dependOnClassesThat().resideInAnyPackage("org.gregochr.home.sonos..", "org.gregochr.home.deck..");
 
     @ArchTest
     static final ArchRule NO_STANDARD_STREAMS = NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;

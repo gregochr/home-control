@@ -181,6 +181,11 @@
                                      committed openapi.json can render the document; no class names it. -->
                                 <ignoredUnusedDeclaredDependency>org.springdoc:springdoc-openapi-starter-webmvc-api</ignoredUnusedDeclaredDependency>
                             </ignoredUnusedDeclaredDependencies>
+                            <ignoredNonTestScopedDependencies combine.children="append">
+                                <!-- Compile scope is needed: javac reads Spring Core types in the signatures of Spring
+                                     classes the main code calls, though no main class names spring-core itself. -->
+                                <ignoredNonTestScopedDependency>org.springframework:spring-core</ignoredNonTestScopedDependency>
+                            </ignoredNonTestScopedDependencies>
                         </configuration>
                     </execution>
                 </executions>

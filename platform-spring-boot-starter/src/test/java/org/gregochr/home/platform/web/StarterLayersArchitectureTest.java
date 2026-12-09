@@ -9,7 +9,6 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import org.gregochr.home.platform.core.testing.PackageSlices;
-import org.junit.jupiter.api.Tag;
 
 /**
  * The layers inside the starter, and the rule that its packages form no cycle (docs/PLAN.md section 8, H4).
@@ -21,7 +20,6 @@ import org.junit.jupiter.api.Tag;
  * run by Boot before the context exists and nothing uses it. A package that is not listed is in no layer, so the rule
  * that lists every package fails until its direction is decided here.
  */
-@Tag("spring")
 @AnalyzeClasses(packages = "org.gregochr.home.platform.web", importOptions = ImportOption.DoNotIncludeTests.class)
 class StarterLayersArchitectureTest {
 

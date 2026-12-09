@@ -40,6 +40,6 @@ final class BodyOverflow {
      */
     static Problem problem() {
         return new Problem(ProblemType.PAYLOAD_TOO_LARGE, "Payload too large",
-            "The request body is over " + BodyLimitExceededException.LIMIT_BYTES + " bytes", Map.of());
+            "The request body is over " + BodyLimit.BYTES + " bytes", Map.of());
     }
 }

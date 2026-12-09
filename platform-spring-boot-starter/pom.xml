@@ -154,11 +154,6 @@
             <classifier>tests</classifier>
             <scope>test</scope>
         </dependency>
-        <dependency>
-            <groupId>org.skyscreamer</groupId>
-            <artifactId>jsonassert</artifactId>
-            <scope>test</scope>
-        </dependency>
         <!-- Test libraries, declared one by one; versions come from the Spring Boot BOM. -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
