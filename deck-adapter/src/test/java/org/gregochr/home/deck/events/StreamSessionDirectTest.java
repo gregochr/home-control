@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -13,7 +12,6 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.deck.testing.Envelopes;
 import org.gregochr.home.deck.testing.FakeEventServer.Connection;
-import org.gregochr.home.platform.core.testing.FixedRandom;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -30,7 +28,7 @@ class StreamSessionDirectTest {
     private final AtomicInteger open = new AtomicInteger();
     private final AtomicInteger progressCalls = new AtomicInteger();
     private final AtomicReference<StreamSession.Result> result = new AtomicReference<>();
-    private final Freshness freshness = new Freshness(Duration.ofSeconds(30));
+    private Freshness freshness;
     private StreamRig rig;
     private StreamApplier applier;
     private StreamSession session;
@@ -47,11 +45,11 @@ class StreamSessionDirectTest {
 
     private StreamSession newSession(boolean resumed) throws Exception {
         rig = StreamRig.hue();
+        freshness = new Freshness(Duration.ofSeconds(30), rig.clock.ticker());
         Mirror mirror = new Mirror(ServiceName.HUE, 10, changed -> mirrorListener.changed(changed));
         applier = new StreamApplier(ServiceName.HUE, mirror, "deck");
         StreamSession.Parts parts = new StreamSession.Parts(client, rig.server.eventsUri(),
-            StreamSettings.defaults(), new StreamEnvironment(rig.clock, rig.scheduler, rig.waiter,
-                new FixedRandom(0.5), rig.liveness), applier, new EnvelopeDecoder(ServiceName.HUE), freshness,
+            StreamSettings.defaults(), rig.environment(), applier, new EnvelopeDecoder(ServiceName.HUE), freshness,
             progressCalls::incrementAndGet, open, ServiceName.HUE, () -> beforeTail.run());
         session = new StreamSession(parts, applier.begin(resumed), resumed ? RUN + "-1" : null);
         return session;
@@ -122,7 +120,7 @@ class StreamSessionDirectTest {
         connection.send(": heartbeat\n\n");
 
         StreamRig.until("the comment to be heard", () -> progressCalls.get() == 2);
-        assertThat(freshness.activityAge(rig.clock.instant())).isLessThan(Duration.ofSeconds(5));
+        assertThat(freshness.activityAge()).isLessThan(Duration.ofSeconds(5));
         session.finish(StreamSession.End.STOPPED, "stopped");
         awaitEnded(runner);
     }
@@ -133,7 +131,7 @@ class StreamSessionDirectTest {
         Thread runner = running();
         rig.server.awaitConnection(1);
         StreamRig.until("the connection to count", () -> open.get() == 1);
-        Instant first = rig.clock.instant();
+        long first = rig.clock.ticker().getAsLong();
 
         session.caughtUp();
         rig.clock.advance(Duration.ofSeconds(5));
@@ -141,7 +139,7 @@ class StreamSessionDirectTest {
         session.finish(StreamSession.End.STOPPED, "stopped");
         awaitEnded(runner);
 
-        assertThat(result.get().caughtUpAt()).isEqualTo(first);
+        assertThat(result.get().caughtUpTick()).isEqualTo(first);
     }
 
     @Test
@@ -178,9 +176,9 @@ class StreamSessionDirectTest {
     @Test
     void aListenerToldOfASnapshotAlreadySeesTheConnectionAsCaughtUp() throws Exception {
         AtomicReference<String> seen = new AtomicReference<>("");
-        mirrorListener = changed -> seen.updateAndGet(links -> links + freshness.link(rig.clock.instant()) + " ");
+        mirrorListener = changed -> seen.updateAndGet(links -> links + freshness.link() + " ");
         newSession(false);
-        freshness.opened(rig.clock.instant());
+        freshness.opened();
 
         sink(false).event(RUN + "-1", Envelopes.snapshot("hue", RUN, 1,
             Envelopes.resource("rooms/lounge", Envelopes.HUE_LIT, "null")));
@@ -193,31 +191,30 @@ class StreamSessionDirectTest {
     @Test
     void anEventIsActivityAndACommentIsCaughtUpOnlyOnAResumedConnection() throws Exception {
         newSession(false);
-        freshness.opened(rig.clock.instant());
+        freshness.opened();
         rig.clock.advance(Duration.ofSeconds(10));
         sink(false).event(RUN + "-1", Envelopes.snapshot("hue", RUN, 1,
             Envelopes.resource("rooms/lounge", Envelopes.HUE_LIT, "null")));
-        assertThat(freshness.activityAge(rig.clock.instant())).as("the event was heard")
+        assertThat(freshness.activityAge()).as("the event was heard")
             .isLessThan(Duration.ofSeconds(5));
-        assertThat(freshness.link(rig.clock.instant())).as("a snapshot catches up").isEqualTo(LinkState.OK);
+        assertThat(freshness.link()).as("a snapshot catches up").isEqualTo(LinkState.OK);
 
-        Freshness other = new Freshness(Duration.ofSeconds(30));
+        Freshness other = new Freshness(Duration.ofSeconds(30), rig.clock.ticker());
         StreamSession.Parts parts = new StreamSession.Parts(client, rig.server.eventsUri(),
-            StreamSettings.defaults(), new StreamEnvironment(rig.clock, rig.scheduler, rig.waiter,
-                new FixedRandom(0.5), rig.liveness), applier, new EnvelopeDecoder(ServiceName.HUE), other,
+            StreamSettings.defaults(), rig.environment(), applier, new EnvelopeDecoder(ServiceName.HUE), other,
             () -> { }, new AtomicInteger(), ServiceName.HUE, () -> { });
         StreamSession fresh = new StreamSession(parts, applier.begin(false), null);
         StreamSession resumedSession = new StreamSession(parts, applier.begin(true), RUN + "-1");
-        other.opened(rig.clock.instant());
+        other.opened();
 
         new StreamSink(ServiceName.HUE, 1, false, applier, new EnvelopeDecoder(ServiceName.HUE), fresh)
             .comment("heartbeat");
-        assertThat(other.link(rig.clock.instant())).as("a comment on a new connection is no catch-up")
+        assertThat(other.link()).as("a comment on a new connection is no catch-up")
             .isEqualTo(LinkState.SYNCING);
 
         new StreamSink(ServiceName.HUE, 1, true, applier, new EnvelopeDecoder(ServiceName.HUE), resumedSession)
             .comment("heartbeat");
-        assertThat(other.link(rig.clock.instant())).as("on a resumed one it is").isEqualTo(LinkState.OK);
+        assertThat(other.link()).as("on a resumed one it is").isEqualTo(LinkState.OK);
     }
 
     @Test

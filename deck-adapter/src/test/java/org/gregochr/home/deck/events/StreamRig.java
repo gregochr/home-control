@@ -36,6 +36,7 @@ final class StreamRig implements AutoCloseable {
     final ManualScheduler scheduler = new ManualScheduler();
     final ManualClock clock = scheduler.clock();
     final ParkingWaiter waiter = new ParkingWaiter(clock);
+    private final Semaphore waitCalls = new Semaphore(0);
     final LivenessRegistry liveness = new LivenessRegistry();
     final List<ServiceName> announced = new CopyOnWriteArrayList<>();
     final Semaphore announcements = new Semaphore(0);
@@ -101,11 +102,35 @@ final class StreamRig implements AutoCloseable {
             announcements.release();
             holdIfAsked();
         });
-        this.freshness = new Freshness(settings.freshWindow());
-        StreamEnvironment environment = new StreamEnvironment(clock, scheduler, custom == null ? waiter : custom,
-            new FixedRandom(0.5), liveness);
-        this.loop = new StreamLoop(service, target.apply(server.eventsUri()), settings, environment, mirror,
+        this.freshness = new Freshness(settings.freshWindow(), clock.ticker());
+        this.loop = new StreamLoop(service, target.apply(server.eventsUri()), settings,
+            environment(custom == null ? waiter : custom), mirror,
             freshness, CLIENT_ID, beforeTail);
+    }
+
+    /** The environment of this rig on its one ticker, with the rig's own waiter. */
+    StreamEnvironment environment() {
+        return environment(waiter);
+    }
+
+    private StreamEnvironment environment(Waiter use) {
+        Waiter counting = (condition, deadline) -> {
+            waitCalls.release();
+            return use.awaitUntil(condition, deadline);
+        };
+        return new StreamEnvironment(clock, clock.ticker(), scheduler, counting, new FixedRandom(0.5), liveness);
+    }
+
+    /**
+     * Waits until the loop's waiter has been called {@code count} more times: each call is one more trip round a
+     * wait loop, so a test that stepped the wall clock can be sure the thread looked at the stepped time before it
+     * asserts that nothing happened. Calls made before this one do not count.
+     */
+    void awaitWaits(int count) throws InterruptedException {
+        waitCalls.drainPermits();
+        if (!waitCalls.tryAcquire(count, TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)) {
+            throw new AssertionError("Fewer than " + count + " more wait calls");
+        }
     }
 
     private void holdIfAsked() {
@@ -138,7 +163,7 @@ final class StreamRig implements AutoCloseable {
     }
 
     LinkState link() {
-        return freshness.link(clock.instant());
+        return freshness.link();
     }
 
     @Override

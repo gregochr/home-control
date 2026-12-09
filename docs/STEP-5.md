@@ -133,6 +133,21 @@ For the adapter in particular:
 - **Time.** The idle check, backoff waits, the sync tick, the resync and the error clear run on `ManualScheduler` and
   `ManualClock`. A loop waiting out its backoff parks on a `Waiter`; tests use `ParkingWaiter` to see it parked
   before they advance the clock, as hue's stream tests do.
+- **Every elapsed time is on the monotonic ticker (H3 follow-up D1).** `StreamEnvironment` carries the starter's
+  `homeTicker` beside the wall `Clock`. `Freshness` (the activity age and the fresh window), `IdleWatch` (via the
+  age), `LoopProgress` (liveness), `UnresolvedKeys` (the 60 s grace), `StreamSession` (the progress-slice wait and
+  `Result.caughtUpTick`) and `StreamLoop` (the backoff pause and its reset) read only the ticker, never the clock,
+  so a step of the wall clock (NTP, a manual change, a VM resume) cannot end a pause early, fail liveness, make a
+  quiet stream look fresh or stretch a grace period. "Never heard" and "not online yet" stay flags or nullables
+  (`Freshness` keeps a `heard` flag, `UnresolvedKeys` an absent map entry, `Result` a null tick), never a tick of
+  zero. The wall clock stays for event timestamps and for the Unix-seconds values the deck shows (`*_sync_ts`).
+  Tests that step the wall clock use `ManualClock.coupleTicker(ManualTicker)`: `advance` moves both, `jumpTo` only
+  the wall clock (`FreshnessStepTest`, `LoopProgressStepTest`, `UnresolvedKeysGraceStepTest`,
+  `StreamLoopBackoffStepTest`, `StreamSessionStepTest`). `CompatBeans` supplies a matching `homeTicker` bean.
+  After a host suspend the ticker stops, so staleness and idle age count from the resume.
+- **`Retry-After` is delta-seconds only.** An HTTP-date value is ignored (read as no `Retry-After`) on purpose: it
+  would need the wall clock to turn into a wait, and the backoff already waits at least its own step (AGENTS.md,
+  deliberate decisions).
 - **Deterministic branches.** "Closed while connecting" holds the fake's response headers; "idle timeout" advances
   the manual clock past the limit with the connection open; "503 with `Retry-After`" is a scripted answer. No branch
   depends on which of two threads wins.
@@ -240,7 +255,8 @@ What the 5a build had to decide (STEP-4's convention):
   open with `timeout`. A later answer to an unclaimed session finds it ended and is refused. (This was a flake and a
   product bug: an open, delivering stream was torn down and logged as never opened.)
 - **A protocol error never resets the backoff, however long the connection was healthy.** `afterwards` resets
-  `attempt` only if the connection was caught up for 60 s and ended any way other than `PROTOCOL_ERROR` (idle,
+  `attempt` only if the connection was caught up for 60 s (measured on the ticker from `Result.caughtUpTick`) and
+  ended any way other than `PROTOCOL_ERROR` (idle,
   closed by the service, reset). The other ends never reset: a refused, 403, 503 or failed open has no catch-up, and a
   stop ends the loop. Tested for malformed JSON, an oversized event and an epoch mismatch (waits the third step, 4 s,
   not the first).
@@ -351,11 +367,11 @@ is released and **must not block**: it computes values and hands them to the pus
 - The services queue a comment heartbeat every 15 s **behind** whatever the stream opened with (PLAN §3.4;
   `Subscriber.HEARTBEAT_PERIOD_SECONDS`). Every received line, event or comment, is **activity**.
 - **Idle timeout: 45 s** (three heartbeats) with no activity: the loop cancels the connection and reconnects **with**
-  its `Last-Event-ID`. A scheduled check every second compares the manual-clock time of the last activity.
+  its `Last-Event-ID`. A scheduled check every second compares the monotonic-ticker age of the last activity with the timeout.
 - **Caught up**: after a snapshot is applied; or, on a resumed connection that opened with a replay, at the **first
   heartbeat**, because the service sends the heartbeat only after the replay's events (they sit in the subscriber's
   `initial` queue). So a resumed stream counts as caught up at the first heartbeat after the replay.
-- **Fresh** (`Freshness.isFresh(now)`): connected, caught up since this connection opened, and activity within the
+- **Fresh** (`Freshness.isFresh()`): connected, caught up since this connection opened, and activity within the
   last **30 s** (PLAN §7). Only a fresh stream advances its service's `*_sync_ts` (5b).
 - **Link state**, for `*_link` (5b) and health: `offline` (no connection), `syncing` (connected, not caught up), `ok`
   (fresh), and `stale` (connected and caught up, but no activity for over 30 s; it will time out at 45 s).

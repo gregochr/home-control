@@ -1,6 +1,7 @@
 package org.gregochr.home.streamcompat;
 
 import java.time.Clock;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
@@ -11,6 +12,7 @@ import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.FamilyProjection;
 import org.gregochr.home.platform.core.liveness.Halter;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
 import org.gregochr.home.platform.web.ServiceDescriptor;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Bean;
@@ -73,6 +75,12 @@ public class CompatBeans {
     @Bean
     Clock manualClock(ManualScheduler scheduler) {
         return scheduler.clock();
+    }
+
+    /** The ticker that goes with the manual clock, so the starter does not fall back to the real one. */
+    @Bean(HomePlatformWebAutoConfiguration.TICKER)
+    LongSupplier homeTicker(ManualScheduler scheduler) {
+        return scheduler.clock().ticker();
     }
 
     @Bean

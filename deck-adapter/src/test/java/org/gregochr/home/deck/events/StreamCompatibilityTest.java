@@ -74,16 +74,16 @@ class StreamCompatibilityTest {
         queues.updateReported(CompatBeans.LOUNGE, room(10.0));
         Mirror mirror = new Mirror(ServiceName.HUE, 1_000, service -> announcements.release());
         StreamSettings settings = StreamRig.settings(Duration.ofSeconds(5), 1_048_576L, 1_000);
-        Freshness freshness = new Freshness(settings.freshWindow());
+        Freshness freshness = new Freshness(settings.freshWindow(), scheduler.clock().ticker());
         ParkingWaiter waiter = new ParkingWaiter(scheduler.clock());
         loop = new StreamLoop(ServiceName.HUE, URI.create("http://127.0.0.1:" + port + "/v1/events"), settings,
-            new StreamEnvironment(scheduler.clock(), scheduler, waiter, new FixedRandom(0.5),
-                new LivenessRegistry()), mirror, freshness, "deck");
+            new StreamEnvironment(scheduler.clock(), scheduler.clock().ticker(), scheduler, waiter,
+                new FixedRandom(0.5), new LivenessRegistry()), mirror, freshness, "deck");
         loop.start();
 
         awaitAnnouncement();
         assertThat(mirror.views()).containsOnlyKeys("rooms/lounge", "bridge/home");
-        assertThat(freshness.link(scheduler.clock().instant())).isEqualTo(LinkState.OK);
+        assertThat(freshness.link()).isEqualTo(LinkState.OK);
 
         queues.updateReported(CompatBeans.LOUNGE, room(20.0));
         awaitAnnouncement();
@@ -93,7 +93,7 @@ class StreamCompatibilityTest {
 
         scheduler.advance(Duration.ofSeconds(15));
         StreamRig.until("the platform's heartbeat to arrive",
-            () -> freshness.activityAge(scheduler.clock().instant()).isZero());
+            () -> freshness.activityAge().isZero());
 
         sessions.closeAll(Duration.ofSeconds(2));
         queues.updateReported(CompatBeans.LOUNGE, room(40.0));
@@ -102,10 +102,10 @@ class StreamCompatibilityTest {
 
         awaitAnnouncement();
         assertThat(((HueGroupView) mirror.view("rooms/lounge").orElseThrow()).reportedBrightness()).isEqualTo(40.0);
-        assertThat(freshness.link(scheduler.clock().instant())).as("a replay waits for a heartbeat")
+        assertThat(freshness.link()).as("a replay waits for a heartbeat")
             .isEqualTo(LinkState.SYNCING);
         scheduler.advance(Duration.ofSeconds(15));
-        StreamRig.until("the first heartbeat after the replay", () -> freshness.link(scheduler.clock().instant())
+        StreamRig.until("the first heartbeat after the replay", () -> freshness.link()
             == LinkState.OK);
         assertThat(loop.epochChanges()).as("a resume keeps the epoch").isZero();
     }
