@@ -84,7 +84,7 @@ public class BridgeBeans {
      */
     @Bean
     BridgeLimiter bridgeLimiter(Clock clock) {
-        return BridgeLimiter.standard(clock, new ClockWaiter(clock));
+        return BridgeLimiter.standard(clock, new ClockWaiter());
     }
 
     /**
@@ -101,7 +101,7 @@ public class BridgeBeans {
     BridgeClient bridgeClient(BridgeSettings settings, BridgeEndpoint endpoint, BridgeTimings timings, Clock clock,
             BridgeLimiter limiter) {
         return new BridgeClient(BridgeHttpClients.create(new BridgeTrust(settings, clock), timings.connect()),
-            endpoint, timings, clock, RandomGenerator.getDefault(), limiter, new ClockWaiter(clock));
+            endpoint, timings, clock, RandomGenerator.getDefault(), limiter, new ClockWaiter());
     }
 
     /**
@@ -136,7 +136,7 @@ public class BridgeBeans {
      */
     @Bean
     MonitorEnvironment monitorEnvironment(Clock clock, Scheduler scheduler, LivenessRegistry liveness) {
-        return new MonitorEnvironment(clock, new ClockWaiter(clock), RandomGenerator.getDefault(), scheduler,
+        return new MonitorEnvironment(clock, new ClockWaiter(), RandomGenerator.getDefault(), scheduler,
             liveness);
     }
 

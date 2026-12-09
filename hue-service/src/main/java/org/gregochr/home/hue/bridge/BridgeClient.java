@@ -12,6 +12,7 @@ import org.gregochr.home.hue.bridge.BridgeResult.RateLimited;
 import org.gregochr.home.hue.bridge.BridgeResult.Stage;
 import org.gregochr.home.hue.bridge.BridgeResult.TimedOut;
 import org.gregochr.home.platform.core.time.Backoff;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Waiter;
 import tools.jackson.databind.JsonNode;
 
@@ -243,7 +244,7 @@ public final class BridgeClient implements AutoCloseable {
         pauseLock.lock();
         try {
             while (clock.instant().isBefore(until)) {
-                waiter.awaitUntil(neverSignalled, until);
+                waiter.awaitUntil(neverSignalled, Deadline.untilWallClock(clock, until));
             }
         } finally {
             pauseLock.unlock();

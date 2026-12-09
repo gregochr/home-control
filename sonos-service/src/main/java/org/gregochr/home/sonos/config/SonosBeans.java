@@ -132,13 +132,12 @@ public class SonosBeans {
      * @param locks the household's locks
      * @param queues the command queues, fetched when a command runs
      * @param favourites the favourites cache, asked to read again when a favourite is found gone
-     * @param clock the platform's clock, for the waits between a regroup's verifying reads
      * @return the executor
      */
     @Bean
     CommandExecutor commandExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-            ObjectProvider<CommandQueues> queues, FavouritesCache favourites, Clock clock) {
-        return new SonosExecutor(transport, states, locks, queues::getObject, favourites::request, clock);
+            ObjectProvider<CommandQueues> queues, FavouritesCache favourites) {
+        return new SonosExecutor(transport, states, locks, queues::getObject, favourites::request);
     }
 
     /**

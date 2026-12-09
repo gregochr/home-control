@@ -12,6 +12,7 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.gregochr.home.platform.core.time.Backoff;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -277,7 +278,8 @@ public final class StreamLoop implements AutoCloseable {
             while (!stopped && environment.clock().instant().isBefore(until)) {
                 progress.touch();
                 Instant next = environment.clock().instant().plus(settings.progressSlice());
-                environment.waiter().awaitUntil(wake, next.isBefore(until) ? next : until);
+                environment.waiter().awaitUntil(wake,
+                    Deadline.untilWallClock(environment.clock(), next.isBefore(until) ? next : until));
             }
         } finally {
             lock.unlock();

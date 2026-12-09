@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Waiter;
 
 /**
@@ -106,7 +107,7 @@ final class EventBuffer {
         lock.lock();
         try {
             while (events.isEmpty() && !overflowed && !ended && !woken && clock.instant().isBefore(until)) {
-                waiter.awaitUntil(changed, until);
+                waiter.awaitUntil(changed, Deadline.untilWallClock(clock, until));
             }
         } finally {
             lock.unlock();

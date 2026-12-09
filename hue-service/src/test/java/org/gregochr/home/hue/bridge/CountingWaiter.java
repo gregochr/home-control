@@ -1,10 +1,10 @@
 package org.gregochr.home.hue.bridge;
 
-import java.time.Instant;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Waiter;
 
 /**
@@ -28,7 +28,7 @@ final class CountingWaiter implements Waiter {
     }
 
     @Override
-    public boolean awaitUntil(Condition condition, Instant until) throws InterruptedException {
+    public boolean awaitUntil(Condition condition, Deadline deadline) throws InterruptedException {
         lock.lock();
         try {
             calls++;
@@ -36,7 +36,7 @@ final class CountingWaiter implements Waiter {
         } finally {
             lock.unlock();
         }
-        return delegate.awaitUntil(condition, until);
+        return delegate.awaitUntil(condition, deadline);
     }
 
     /** Says that the thread under test has ended, whatever the way. */

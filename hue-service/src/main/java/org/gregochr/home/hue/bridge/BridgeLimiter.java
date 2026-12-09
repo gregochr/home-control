@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Waiter;
 
 /**
@@ -92,7 +93,8 @@ public final class BridgeLimiter {
                 nextAllowed = now.plus(callClass == CallClass.GROUP ? groupSpacing : lightSpacing);
                 return true;
             }
-            waiter.awaitUntil(changed, first && nextAllowed.isBefore(deadline) ? nextAllowed : deadline);
+            Instant wake = first && nextAllowed.isBefore(deadline) ? nextAllowed : deadline;
+            waiter.awaitUntil(changed, Deadline.untilWallClock(clock, wake));
         }
     }
 }

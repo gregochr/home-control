@@ -298,9 +298,10 @@ not new conventions.
   `device-timeout` and marks the device suspect (see 3.6). The request timeout is an **overall deadline for the
   call, body included**, not a per-read timeout, so a peer that trickles a body can't hold a worker. The same
   applies to every Companion push (7). A test uses a stalling fake.
-- **Execution deadline.** Each command gets a deadline (`max-run`, default 30 s). Executors use it for timed waits
-  on locks and the Hue limiter, and fail the command when it passes, so a busy coordinator fails one command
-  instead of wedging a queue. `max-run` is a liveness signal only: the platform never interrupts a running
+- **Execution deadline.** Each command gets a deadline (`max-run`, default 30 s), a monotonic `Deadline` on the
+  platform's ticker (`ExecutionContext.runDeadline()`), so a step of the wall clock never lengthens or cuts it.
+  Executors pass it to timed waits on locks and the Hue limiter and to device calls, and fail the command when it
+  passes, so a busy coordinator fails one command instead of wedging a queue. `max-run` is a liveness signal only: the platform never interrupts a running
   command.
 - **Shutdown** (`stop_grace_period: 20s` in compose; Spring's per-phase timeout is 5 s):
   1. stop accepting commands (503 `shutting-down`);

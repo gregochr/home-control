@@ -9,6 +9,7 @@ import java.time.Instant;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualTicker;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.junit.jupiter.api.Test;
 
 class ExecutionContextTest {
@@ -43,6 +44,47 @@ class ExecutionContextTest {
         ticker.advance(Duration.ofSeconds(31));
         clock.jumpTo(clock.instant().minus(Duration.ofDays(1)));
         assertThat(context.remaining()).isEqualTo(Duration.ofSeconds(-1));
+    }
+
+    @Test
+    void theRunDeadlineIsTheFrozenTickOnTheContextsOwnTicker() {
+        ManualTicker ticker = new ManualTicker();
+        ExecutionContext context = ExecutionContext.of(null, null, LOUNGE, clock, clock.instant().plusSeconds(30),
+            ticker);
+
+        Deadline deadline = context.runDeadline();
+
+        assertThat(deadline.tick()).isEqualTo(context.deadlineTick());
+        assertThat(deadline.remaining()).isEqualTo(Duration.ofSeconds(30));
+        ticker.advance(Duration.ofSeconds(30).minusNanos(1));
+        assertThat(deadline.hasPassed()).isFalse();
+        assertThat(deadline.remainingNanos()).isEqualTo(1);
+        ticker.advance(Duration.ofNanos(1));
+        assertThat(deadline.hasPassed()).isTrue();
+    }
+
+    @Test
+    void theRunDeadlineIgnoresAStepOfTheWallClockAndAgreesWithRemaining() {
+        ManualTicker ticker = new ManualTicker();
+        ExecutionContext context = ExecutionContext.of(null, null, LOUNGE, clock, clock.instant().plusSeconds(30),
+            ticker);
+
+        clock.jumpTo(clock.instant().plus(Duration.ofHours(1)));
+        assertThat(context.runDeadline().remaining()).isEqualTo(Duration.ofSeconds(30)).isEqualTo(context.remaining());
+        clock.jumpTo(clock.instant().minus(Duration.ofDays(2)));
+        ticker.advance(Duration.ofSeconds(12));
+        assertThat(context.runDeadline().remaining()).isEqualTo(Duration.ofSeconds(18)).isEqualTo(context.remaining());
+    }
+
+    @Test
+    void eachCallToRunDeadlineIsOnTheSameTickerSoTheyCanBeCompared() {
+        ExecutionContext context = new ExecutionContext(null, null, LOUNGE, clock, clock.instant().plusSeconds(30));
+
+        Deadline first = context.runDeadline();
+        Deadline second = context.runDeadline();
+
+        assertThat(first.earlier(second)).isSameAs(first);
+        assertThat(first.atMost(Duration.ofSeconds(5)).remaining()).isEqualTo(Duration.ofSeconds(5));
     }
 
     @Test

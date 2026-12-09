@@ -15,16 +15,19 @@ import java.util.function.LongSupplier;
  */
 public final class Ticker {
 
+    private static final LongSupplier SYSTEM = System::nanoTime;
+
     private Ticker() {
     }
 
     /**
-     * Returns the real monotonic source, {@link System#nanoTime()}.
+     * Returns the real monotonic source, {@link System#nanoTime()}. It is one shared instance, so deadlines made on
+     * it can be compared with each other.
      *
      * @return the system ticker
      */
     public static LongSupplier system() {
-        return System::nanoTime;
+        return SYSTEM;
     }
 
     /**
@@ -54,6 +57,10 @@ public final class Ticker {
      * wall-clock time again. The starter wires one bean for it. Readings that do not fit in a {@code long} saturate
      * (at about 146 years either side of the epoch) instead of throwing.
      *
+     * <p>Two calls with the same clock return the same ticker only for the system clock and for a clock that is a
+     * {@link FollowedClock}, which hands out one follower. Deadlines made on different followers of the same plain
+     * clock cannot be compared with {@link Deadline#earlier}.
+     *
      * @param clock the platform's clock
      * @return a ticker for it
      */
@@ -62,10 +69,32 @@ public final class Ticker {
         if (clock.withZone(ZoneOffset.UTC).equals(Clock.systemUTC())) {
             return system();
         }
-        return () -> followed(clock.instant());
+        if (clock instanceof FollowedClock followed) {
+            return followed.followingTicker();
+        }
+        return following(clock);
     }
 
-    private static long followed(Instant now) {
+    /**
+     * Returns a new ticker that follows a clock's instants, whatever the clock is: its readings are the clock's epoch
+     * nanoseconds. A {@link FollowedClock} builds its one follower with this.
+     *
+     * @param clock the clock to follow
+     * @return a ticker that follows it
+     */
+    public static LongSupplier following(Clock clock) {
+        Objects.requireNonNull(clock, "clock");
+        return () -> epochNanos(clock.instant());
+    }
+
+    /**
+     * Converts an instant to the reading a following ticker has at that instant: its epoch nanoseconds, saturating
+     * at about 146 years either side of the epoch.
+     *
+     * @param now the instant
+     * @return its epoch nanoseconds
+     */
+    static long epochNanos(Instant now) {
         long half = Long.MAX_VALUE / 2;
         try {
             long nanos = Math.addExact(Math.multiplyExact(now.getEpochSecond(), 1_000_000_000L), now.getNano());

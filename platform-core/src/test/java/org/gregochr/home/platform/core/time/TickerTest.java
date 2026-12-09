@@ -31,6 +31,23 @@ class TickerTest {
     }
 
     @Test
+    void theSystemTickerIsOneInstanceWhoeverAsks() {
+        assertThat(Ticker.system()).isSameAs(Ticker.system());
+        assertThat(Ticker.forClock(Clock.systemUTC())).isSameAs(Ticker.system());
+        assertThat(Ticker.forClock(Clock.systemDefaultZone())).isSameAs(Ticker.system());
+    }
+
+    @Test
+    void aPlainClockGetsAFreshFollowerEachTimeAndAFollowedClockItsOne() {
+        Clock fixed = Clock.fixed(Instant.parse("2026-12-05T10:00:00Z"), ZoneId.of("UTC"));
+        ManualClock manual = new ManualClock();
+
+        assertThat(Ticker.forClock(fixed)).isNotSameAs(Ticker.forClock(fixed));
+        assertThat(Ticker.forClock(manual)).isSameAs(Ticker.forClock(manual)).isSameAs(manual.followingTicker());
+        assertThat(Ticker.following(fixed).getAsLong()).isEqualTo(Ticker.forClock(fixed).getAsLong());
+    }
+
+    @Test
     void theSystemClockInAnyZoneGetsTheSystemTicker() {
         for (Clock clock : new Clock[] {Clock.systemUTC(), Clock.systemDefaultZone(),
             Clock.system(ZoneId.of("Asia/Tokyo"))}) {
