@@ -10,8 +10,10 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.platform.core.testing.PolledTicker;
@@ -285,6 +287,44 @@ class TrackedLockTest {
         taker.join(PATIENCE.toMillis());
 
         assertThat(flagLeft[1]).as("took the lock and left no interrupt behind").isFalse();
+    }
+
+    @Test
+    void aLockFreedExactlyAsTheBudgetRunsOutIsStillTakenByTheFinalTry() throws Exception {
+        CountDownLatch holding = new CountDownLatch(1);
+        CountDownLatch letGo = new CountDownLatch(1);
+        AtomicBoolean freed = new AtomicBoolean();
+        threads.submit(() -> {
+            lock.lock();
+            holding.countDown();
+            awaitQuietly(letGo);
+            lock.unlock();
+            freed.set(true);
+        });
+        assertThat(holding.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        PolledTicker base = new PolledTicker();
+        Duration budget = Duration.ofMillis(50);
+        AtomicBoolean armed = new AtomicBoolean();
+        AtomicBoolean fired = new AtomicBoolean();
+        // On the first read after it is armed, the ticker lets the holder go, waits until the lock really is free,
+        // and only then reports the deadline as reached: the last look at the lock is the only one left to take it.
+        LongSupplier hooked = () -> {
+            if (armed.get() && fired.compareAndSet(false, true)) {
+                letGo.countDown();
+                await().atMost(PATIENCE).untilTrue(freed);
+                base.advance(budget);
+            }
+            return base.getAsLong();
+        };
+        Attempt attempt = new Attempt(lock, Deadline.after(hooked, budget));
+        base.awaitReads(6, () -> !attempt.running());
+        assertThat(attempt.running()).isTrue();
+
+        armed.set(true);
+        attempt.awaitEnd();
+
+        assertThat(fired).isTrue();
+        assertThat(attempt.taken).as("taken by the last try after the deadline was reached").isTrue();
     }
 
     @Test

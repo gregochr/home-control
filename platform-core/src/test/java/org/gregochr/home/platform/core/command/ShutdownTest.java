@@ -43,6 +43,7 @@ class ShutdownTest {
 
     @AfterEach
     void cleanUp() {
+        ShutdownRun.closeAll();
         release.set(true);
         logger.detachAppender(logs);
         logs.stop();
@@ -116,7 +117,10 @@ class ShutdownTest {
         run.advanceAndExpectRunning(CommandQueues.JOIN_BUDGET.minusNanos(1));
         run.advanceAndExpectDone(Duration.ofNanos(1));
         assertThat(h.outcome(id)).isEqualTo(new Outcome.Abandoned());
-        assertThat(h.queues.abandonedWorkers()).contains(QueueHarness.room("lounge"));
+        // Only the stuck worker is abandoned: the kitchen has no worker at all, and that must not break the join.
+        assertThat(h.queues.abandonedWorkers()).containsExactly(QueueHarness.room("lounge"));
+        assertThat(logs.list).noneMatch(event -> event.getLevel() == Level.ERROR);
+        assertThat(run.interruptFlagKept()).as("a shutdown that was not interrupted leaves no interrupt").isFalse();
         assertThat(logs.list).anySatisfy(event -> {
             assertThat(event.getLevel()).isEqualTo(Level.WARN);
             assertThat(event.getFormattedMessage()).contains("hue:rooms/lounge").contains("abandoned");
@@ -153,7 +157,7 @@ class ShutdownTest {
     void aHeadStillQueuedWhenTheQueueIsAbortedIsDroppedAndNeverRun() {
         CommandId id = h.enqueue("lounge", TestSpecs.favourite());
 
-        h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().abort();
+        QueueAborts.abort(h, "lounge");
 
         assertThat(h.runNext("lounge")).isFalse();
         assertThat(h.outcome(id)).isEqualTo(new Outcome.DroppedStale());
@@ -163,7 +167,7 @@ class ShutdownTest {
     @Test
     void aHeadAlreadyTakenWhenTheQueueIsAbortedRunsButIsRecordedAbandonedAndItsResultIsIgnored() {
         h.behaviour = (command, context) -> {
-            h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().abort();
+            QueueAborts.abort(h, "lounge");
             return new Outcome.Succeeded(false, 5);
         };
         CommandId id = h.enqueue("lounge", TestSpecs.setVolume(3));
@@ -196,6 +200,38 @@ class ShutdownTest {
     }
 
     /** The boundary tests read these constants, so the documented budgets are pinned here as literals. */
+    /** A queue that was never started has no worker thread: the join passes it by, and nothing is abandoned. */
+    @Test
+    void queuesThatWereNeverStartedHaveNoWorkerAndShutdownPassesThemByWithoutAnError() throws InterruptedException {
+        CommandId queued = h.enqueue("lounge", TestSpecs.on());
+        assertThat(h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().workerThread()).isNull();
+
+        ShutdownRun run = new ShutdownRun(h.queues, Duration.ZERO, ticker);
+        run.awaitDone();
+
+        assertThat(logs.list).noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.WARN));
+        assertThat(h.queues.abandonedWorkers()).isEmpty();
+        assertThat(h.outcome(queued)).isEqualTo(new Outcome.DroppedStale());
+    }
+
+    /** The public constructor wires the real clock: a stuck worker is given up on in real time. */
+    @Test
+    void throughThePublicConstructorAStuckWorkerIsAbandonedWithinThePatienceOfARealShutdown() throws Exception {
+        QueueHarness real = QueueHarness.onTheSystemTicker(QueueConfig.DEFAULT, "lounge");
+        real.behaviour = this::stuck;
+        real.enqueue("lounge", TestSpecs.on());
+        real.queues.start();
+        assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
+
+        Thread shutdown = new Thread(() -> real.queues.shutdown(Duration.ZERO), "test-real-shutdown");
+        shutdown.setDaemon(true);
+        shutdown.start();
+        shutdown.join(PATIENCE.toMillis());
+
+        assertThat(shutdown.isAlive()).as("a real shutdown ended within its budgets").isFalse();
+        assertThat(real.queues.abandonedWorkers()).containsExactly(QueueHarness.room("lounge"));
+    }
+
     @Test
     void theAbortAndJoinBudgetsAreOneAndTwoSeconds() {
         assertThat(CommandQueues.ABORT_BUDGET).isEqualTo(Duration.ofSeconds(1));

@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 class StuckLockTest {
 
     private static final Duration PATIENCE = Duration.ofSeconds(20);
+    /** A guard against a hang, not a bound on the speed of anything: it is far above what these tests need. */
     private static final Duration BUDGET = Duration.ofSeconds(10);
     private static final String LOCK = "queue hue:rooms/lounge lock";
 
@@ -56,6 +57,7 @@ class StuckLockTest {
 
     @AfterEach
     void releaseTheParkedBody() {
+        ShutdownRun.closeAll();
         release.countDown();
         threads.shutdown();
     }
@@ -224,6 +226,10 @@ class StuckLockTest {
         assertThat(caller.isAlive()).isFalse();
         assertThat(flagKept).isTrue();
         assertThat(queue.isClosed()).isTrue();
+        // At once: the ticker steps 100 ms a read, so the 1 s budget is spent in about ten reads, one 1 ms slice
+        // each, and not one read more than the budget needs.
+        long needed = CommandQueues.ABORT_BUDGET.dividedBy(Duration.ofMillis(100));
+        assertThat(steppingTicker.reads()).isBetween(needed, needed + 3);
     }
 
     @Test

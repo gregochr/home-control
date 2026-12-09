@@ -39,6 +39,7 @@ class RuntimeRegisterTest {
 
     @AfterEach
     void cleanUp() {
+        ShutdownRun.closeAll();
         release.set(true);
         threads.shutdown();
         h.queues.shutdown(Duration.ofSeconds(1));

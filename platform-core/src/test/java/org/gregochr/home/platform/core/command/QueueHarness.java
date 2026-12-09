@@ -1,6 +1,9 @@
 package org.gregochr.home.platform.core.command;
 
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
@@ -31,7 +34,7 @@ final class QueueHarness {
     final ManualClock clock = scheduler.clock();
     final StateStore store = new StateStore(HUE, clock, scheduler, EPOCH);
     final LivenessRegistry liveness = new LivenessRegistry();
-    final CopyOnWriteArrayList<ResourceId> offline = new CopyOnWriteArrayList<>();
+    final Set<ResourceId> offline = ConcurrentHashMap.newKeySet();
     final CopyOnWriteArrayList<Seen> seen = new CopyOnWriteArrayList<>();
     final AtomicLong ids = new AtomicLong();
     volatile CommandExecutor behaviour = (command, context) -> new Outcome.Succeeded(false, null);
@@ -58,10 +61,16 @@ final class QueueHarness {
         }, projection,
             (resource, cached) -> availability.offline(resource, cached), liveness,
             Thread.ofVirtual().factory(), () -> new UUID(0, ids.incrementAndGet()), clock.ticker());
-        queues = new CommandQueues(deps, config, shutdownTicker);
+        queues = shutdownTicker == null ? new CommandQueues(deps, config)
+            : new CommandQueues(deps, config, shutdownTicker);
         for (String room : rooms) {
             queues.register(room(room));
         }
+    }
+
+    /** Wires the queues through the public constructor, whose shutdown budgets run on the system monotonic clock. */
+    static QueueHarness onTheSystemTicker(QueueConfig config, String... rooms) {
+        return new QueueHarness(config, (LongSupplier) null, rooms);
     }
 
     QueueHarness(String... rooms) {
@@ -81,7 +90,7 @@ final class QueueHarness {
         return queues.queueFor(room(room)).orElseThrow().runNext();
     }
 
-    void report(String room, Object reported) {
+    void report(String room, Map<String, Object> reported) {
         queues.updateReported(room(room), reported);
     }
 
@@ -90,7 +99,7 @@ final class QueueHarness {
     }
 
     Object desired(String room, String family) {
-        var desired = state(room).desired();
+        Map<String, Object> desired = state(room).desired();
         return desired == null ? null : desired.get(family);
     }
 

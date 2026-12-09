@@ -14,13 +14,14 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.gregochr.home.platform.core.problem.CommandRejectedException;
-import org.gregochr.home.platform.core.testing.FakeCommandSpec;
-import org.gregochr.home.platform.core.testing.PolledTicker;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import org.gregochr.home.platform.core.problem.CommandRejectedException;
+import org.gregochr.home.platform.core.testing.FakeCommandSpec;
+import org.gregochr.home.platform.core.testing.PolledTicker;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,7 @@ class StuckShutdownTest {
 
     @AfterEach
     void releaseTheParkedBodies() {
+        ShutdownRun.closeAll();
         release.countDown();
         threads.shutdown();
         queueLogger.detachAppender(logs);
@@ -187,15 +189,22 @@ class StuckShutdownTest {
     }
 
     @Test
-    void anAbortOfABusyQueueWaitsForItsLockOnTheQueueTickerAndDoesNotGiveUpAtOnce() throws Exception {
+    void anAbortOfABusyQueueKeepsWaitingForItsLockUntilItsDeadlineAndDoesNotGiveUpAtOnce() throws Exception {
         CommandId queued = firstOn("lounge");
         holdTheLocks("lounge");
         ResourceQueue queue = h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow();
+        PolledTicker frozen = new PolledTicker();
 
-        // The queue's own ticker is frozen, so the one second of its abort budget can never run out: this ends only
-        // when the lock is let go, and a budget that had already passed would have ended it as stuck at once.
-        CompletableFuture<Void> aborting = CompletableFuture.runAsync(queue::abort, threads);
-        assertThat(aborting.isDone()).isFalse();
+        // The ticker is frozen, so the deadline can never be reached: the abort ends only when the lock is let go.
+        // It is released only once the abort thread has read the ticker several times, that is, is really waiting;
+        // a zero budget would have ended it (as stuck) before then.
+        AtomicBoolean ended = new AtomicBoolean();
+        CompletableFuture<Void> aborting = CompletableFuture.runAsync(() -> {
+            queue.abort(Deadline.after(frozen, CommandQueues.ABORT_BUDGET));
+            ended.set(true);
+        }, threads);
+        frozen.awaitReads(6, ended::get);
+        assertThat(ended).as("still waiting for the lock after several reads").isFalse();
         release.countDown();
         aborting.get(PATIENCE.toSeconds(), TimeUnit.SECONDS);
 
@@ -246,7 +255,7 @@ class StuckShutdownTest {
             .desired(before -> "grouped").build());
         h.runNext("lounge");
         assertThat(h.desired("lounge", TestSpecs.GROUPING)).isEqualTo("grouped");
-        h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().abort();
+        QueueAborts.abort(h, "lounge");
 
         h.scheduler.advance(QueueConfig.DEFAULT.settleTimeout());
 

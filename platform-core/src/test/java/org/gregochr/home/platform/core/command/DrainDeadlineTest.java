@@ -12,7 +12,11 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
-/** The eight-second drain ends exactly when the shutdown time source reaches its deadline. */
+/**
+ * The drain ends exactly when the shutdown time source reaches its deadline. The read counts these tests assert pin
+ * the implementation (how often the drain looks at the time source), on purpose: an extra or a missing read changes
+ * what a manual time source can be made to show.
+ */
 class DrainDeadlineTest {
 
     private static final Duration PATIENCE = Duration.ofSeconds(20);

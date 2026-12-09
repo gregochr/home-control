@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 import org.gregochr.home.platform.core.testing.PolledTicker;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -14,14 +17,27 @@ import org.gregochr.home.platform.core.testing.TestPatience;
  * go on ({@link #advanceAndExpectRunning}), because the thread has read the ticker several times since and is still
  * waiting, or see it end ({@link #advanceAndExpectDone}). No assertion depends on how long anything takes in real
  * time.
+ *
+ * <p>It also knows which phase it is in: while the ticker has moved less than the drain, no queue may be closed (the
+ * drain is what is still waiting), and from then on one must be (the abort has begun, and what is still
+ * waiting is the lock wait or the join). A drain that ended early would otherwise just hand over to the join and
+ * look the same.
+ *
+ * <p>A run that a failing test leaves behind is ended by {@link #close}, which {@link #closeAll} calls from each test
+ * class's {@code @AfterEach}, so no live shutdown thread leaks into the next test.
  */
-final class ShutdownRun {
+final class ShutdownRun implements AutoCloseable {
 
     /** Reads of the ticker that show the shutdown thread has gone round its loops again after a move. */
     private static final int READS_TO_SETTLE = 6;
 
+    private static final Queue<ShutdownRun> STARTED = new ConcurrentLinkedQueue<>();
+
+    private final CommandQueues queues;
     private final PolledTicker ticker;
+    private final Duration drain;
     private final Thread thread;
+    private long movedNanos;
     private volatile boolean interruptFlagKept;
     private volatile Throwable failure;
 
@@ -35,7 +51,9 @@ final class ShutdownRun {
      * @param interrupted whether the shutdown thread starts with its interrupt flag set
      */
     ShutdownRun(CommandQueues queues, Duration drain, PolledTicker ticker, boolean interrupted) {
+        this.queues = queues;
         this.ticker = ticker;
+        this.drain = drain;
         long before = ticker.reads();
         thread = new Thread(() -> {
             if (interrupted) {
@@ -49,6 +67,7 @@ final class ShutdownRun {
             interruptFlagKept = Thread.currentThread().isInterrupted();
         }, "test-shutdown");
         thread.setDaemon(true);
+        STARTED.add(this);
         thread.start();
         await().atMost(TestPatience.NETWORK).pollInterval(Duration.ofMillis(1))
             .until(() -> ticker.reads() > before || !thread.isAlive());
@@ -63,16 +82,30 @@ final class ShutdownRun {
         ticker.awaitReads(READS_TO_SETTLE, () -> !thread.isAlive());
     }
 
-    /** Moves the ticker, lets the shutdown thread look at it again, and checks that it carries on waiting. */
+    /**
+     * Moves the ticker, lets the shutdown thread look at it again, and checks that it carries on waiting, in the
+     * phase the ticker's total movement says it is in.
+     */
     void advanceAndExpectRunning(Duration by) {
         ticker.advance(by);
+        movedNanos += by.toNanos();
         settle();
         assertThat(thread.isAlive()).as("the shutdown is still waiting after %s", by).isTrue();
+        boolean draining = movedNanos < drain.toNanos();
+        List<ResourceQueue> all = queues.allQueues();
+        if (draining) {
+            assertThat(all).as("after %d ns of a %s drain no queue is closed yet", movedNanos, drain)
+                .noneMatch(ResourceQueue::isClosed);
+        } else {
+            assertThat(all).as("after %d ns of a %s drain the abort has begun", movedNanos, drain)
+                .anyMatch(ResourceQueue::isClosed);
+        }
     }
 
     /** Moves the ticker and waits for the shutdown to end. */
     void advanceAndExpectDone(Duration by) throws InterruptedException {
         ticker.advance(by);
+        movedNanos += by.toNanos();
         awaitDone();
     }
 
@@ -96,5 +129,25 @@ final class ShutdownRun {
     /** Whether the shutdown thread's interrupt flag was set when the shutdown returned; valid once it has ended. */
     boolean interruptFlagKept() {
         return interruptFlagKept;
+    }
+
+    /** Ends a run that is still going, by moving the ticker far past every budget, and waits for the thread. */
+    @Override
+    public void close() {
+        ticker.advance(Duration.ofDays(365));
+        try {
+            thread.join(TestPatience.NETWORK.toMillis());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Ends every run that the current test started. */
+    static void closeAll() {
+        ShutdownRun run = STARTED.poll();
+        while (run != null) {
+            run.close();
+            run = STARTED.poll();
+        }
     }
 }

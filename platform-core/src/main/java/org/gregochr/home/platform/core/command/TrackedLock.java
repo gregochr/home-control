@@ -17,7 +17,7 @@ import org.gregochr.home.platform.core.time.Deadline;
 final class TrackedLock {
 
     /** How long one wait for a busy lock lasts in real time before the deadline is read again. */
-    private static final long SLICE_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
+    private static final long SLICE_NANOS = 1_000_000L;
 
     private final ReentrantLock lock = new ReentrantLock();
     private final LongSupplier ticker;
@@ -56,7 +56,8 @@ final class TrackedLock {
      *
      * <p>The wait goes round in slices of {@value #SLICE_NANOS} ns of real time and reads the deadline's ticker
      * between them, so what ends it is the deadline's own ticker, and a test that moves a manual ticker decides
-     * exactly when. A lock that frees only as the deadline is reached may or may not be taken, as with any timed wait.
+     * exactly when. When the deadline has been reached, the wait ends with one last {@code tryLock()}, so a lock freed
+     * just as the budget ran out is still taken, as a timed wait does.
      *
      * @param deadline the latest moment to give up
      * @return true if the lock is now held
@@ -78,7 +79,7 @@ final class TrackedLock {
                 }
                 left = deadline.remainingNanos();
             }
-            return false;
+            return tryLock();
         } finally {
             if (interrupted) {
                 Thread.currentThread().interrupt();

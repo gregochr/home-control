@@ -77,8 +77,9 @@ public final class CommandQueues {
 
     /**
      * Tests control every shutdown budget (the drain, the lock waits of the abort and the joins) through the time
-     * source. The public constructors give it the real monotonic source and not {@code deps.ticker()}: the waits that
-     * these budgets bound are real ones, and a ticker that a test freezes would never end them.
+     * source. The public constructors give it the real monotonic source and not {@code deps.ticker()}: shutdown
+     * budgets are real waits and always run on the system monotonic source, and a ticker that a test freezes would
+     * never end them.
      */
     CommandQueues(QueueDependencies deps, QueueConfig config, LongSupplier nanoTime) {
         this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
@@ -303,7 +304,7 @@ public final class CommandQueues {
         boolean interrupted = false;
         try {
             accepting = false;
-            drain(nanoTime.getAsLong() + drain.toNanos());
+            drain(Deadline.after(nanoTime, drain));
             interrupted = Thread.interrupted();
             List<ResourceQueue> all = allQueues();
             Deadline abortBy = Deadline.after(nanoTime, ABORT_BUDGET);
@@ -330,7 +331,7 @@ public final class CommandQueues {
         }
     }
 
-    private void drain(long deadline) {
+    private void drain(Deadline deadline) {
         try {
             for (ResourceQueue queue : allQueues()) {
                 if (!drained(queue, deadline)) {
@@ -344,9 +345,9 @@ public final class CommandQueues {
     }
 
     /** Waits in short slices, so the deadline is re-read from the time source each time. */
-    private boolean drained(ResourceQueue queue, long deadline) throws InterruptedException {
+    private boolean drained(ResourceQueue queue, Deadline deadline) throws InterruptedException {
         while (true) {
-            long remaining = deadline - nanoTime.getAsLong();
+            long remaining = deadline.remainingNanos();
             if (remaining <= 0) {
                 return false;
             }
@@ -393,7 +394,7 @@ public final class CommandQueues {
         }
     }
 
-    private synchronized List<ResourceQueue> allQueues() {
+    synchronized List<ResourceQueue> allQueues() {
         return List.copyOf(queues.values());
     }
 

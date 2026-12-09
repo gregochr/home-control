@@ -26,9 +26,6 @@ import org.slf4j.LoggerFactory;
  */
 final class ResourceQueue {
 
-    /** How long {@link #abort()} waits for the lock before it gives the queue up as stuck. */
-    static final long ABORT_LOCK_WAIT_NANOS = 1_000_000_000L;
-
     private static final Logger LOG = LoggerFactory.getLogger(ResourceQueue.class);
 
     private final ResourceId id;
@@ -183,11 +180,6 @@ final class ResourceQueue {
         }
     }
 
-    /** Stops the queue, waiting up to {@value #ABORT_LOCK_WAIT_NANOS} ns for its lock; see {@link #abort(Deadline)}. */
-    void abort() {
-        abort(Deadline.at(ticker, ticker.getAsLong() + ABORT_LOCK_WAIT_NANOS));
-    }
-
     /**
      * Closes the queue (first, without the lock), drops what is queued and abandons the running command (it may
      * have been applied; its late result is ignored). If the lock is not had before {@code lockBy}, through any
@@ -313,7 +305,7 @@ final class ResourceQueue {
             }
             QueuedCommand head = queued.removeFirst();
             Object reported = reported();
-            Taken taken = begin(head, ticker.getAsLong(), reported);
+            Taken taken = begin(head, reported);
             publish(reported);
             signalIdle();
             return refreshView() ? Taken.NONE : taken;
@@ -324,8 +316,10 @@ final class ResourceQueue {
     }
 
     /** Starts the head, or ends it: a hook that throws fails that one command and never loses it. */
-    private Taken begin(QueuedCommand head, long tick, Object reported) {
+    private Taken begin(QueuedCommand head, Object reported) {
+        // The wall-clock instant is read first and the ticker second, as before the abort deadlines became tickers.
         var now = deps.clock().instant();
+        long tick = ticker.getAsLong();
         try {
             if (head.staleAt(tick)) {
                 settle(head, Outcomes.droppedStale());

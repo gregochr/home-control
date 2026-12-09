@@ -129,7 +129,7 @@ class CommandTimesTest {
         h.clock.advance(Duration.ofSeconds(2));
         h.behaviour = (command, context) -> {
             h.clock.advance(Duration.ofSeconds(4));
-            h.queues.queueFor(QueueHarness.room("lounge")).orElseThrow().abort();
+            QueueAborts.abort(h, "lounge");
             return ok();
         };
 

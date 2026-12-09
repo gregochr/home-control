@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Test;
 class AbandonedHolderTest {
 
     private static final Duration PATIENCE = Duration.ofSeconds(20);
+    /** A guard against a hang, not a bound on the speed of anything: it is far above what these tests need. */
     private static final Duration BUDGET = Duration.ofSeconds(10);
     private static final int FLUSH_EVERY = 50;
 

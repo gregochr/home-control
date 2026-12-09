@@ -18,6 +18,12 @@ import java.util.function.LongSupplier;
  */
 public final class PolledTicker implements LongSupplier {
 
+    /**
+     * How long a waiting thread may take to read the ticker a few more times. The waits it makes go in slices of
+     * 1 ms or 50 ms, so a few reads take a few milliseconds; a slice grown to a second would fail this on purpose.
+     */
+    private static final Duration READ_PATIENCE = Duration.ofSeconds(2);
+
     private final AtomicLong nanos = new AtomicLong(7_000_000_000L);
     private final AtomicLong reads = new AtomicLong();
     private final long stepNanos;
@@ -67,7 +73,7 @@ public final class PolledTicker implements LongSupplier {
      */
     public void awaitReads(long more, BooleanSupplier stopped) {
         long target = reads.get() + more;
-        await().atMost(TestPatience.NETWORK).pollInterval(Duration.ofMillis(1))
+        await().atMost(READ_PATIENCE).pollInterval(Duration.ofMillis(1))
             .until(() -> reads.get() >= target || stopped.getAsBoolean());
     }
 
