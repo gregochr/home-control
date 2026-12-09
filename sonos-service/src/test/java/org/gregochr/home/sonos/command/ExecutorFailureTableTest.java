@@ -88,7 +88,7 @@ class ExecutorFailureTableTest {
     void aRoomThatIsNotInTheCatalogueIsGoneAndNothingIsCalled() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2)) {
             ResourceId resource = rig.room(2);
-            rig.publish(Topologies.of(2, 1));
+            rig.sonos.publish(Topologies.of(2, 1));
             QueuedCommand command = new QueuedCommand(new TransportSpec(Action.PLAY),
                 new CommandId(UUID.randomUUID()), resource, rig.clock.instant(), SonosRig.CLIENT);
 
@@ -103,7 +103,7 @@ class ExecutorFailureTableTest {
     @Test
     void aSleepingRoomIsOfflineAndNothingIsCalled() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2)) {
-            rig.publish(sleeping(2, 1));
+            rig.sonos.publish(sleeping(2, 1));
 
             Problem problem = problem(rig.run(2, new TransportSpec(Action.PLAY)));
 

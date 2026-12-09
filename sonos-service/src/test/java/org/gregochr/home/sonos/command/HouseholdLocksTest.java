@@ -3,7 +3,7 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Instant;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.LinkThreads;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -27,9 +28,9 @@ class HouseholdLocksTest {
     private static final PlayerId P2 = FakeIds.player(2);
 
     private final ManualClock clock = new ManualClock();
-    private final HouseholdLocks locks = new HouseholdLocks(clock);
-    private final Instant far = clock.instant().plusSeconds(60);
-    private final Instant now = clock.instant();
+    private final HouseholdLocks locks = new HouseholdLocks();
+    private final Deadline far = Deadline.after(clock.ticker(), Duration.ofSeconds(60));
+    private final Deadline now = Deadline.after(clock.ticker(), Duration.ZERO);
 
     /** Runs a task on a virtual thread and gives its failure, if any, back as the future's. */
     private static final class Worker {
@@ -348,7 +349,7 @@ class HouseholdLocksTest {
 
     @Test
     void aPassedDeadlineStillTriesOnceAndSucceedsWhenTheLockIsFree() throws Exception {
-        Instant past = clock.instant().minusSeconds(10);
+        Deadline past = Deadline.after(clock.ticker(), Duration.ofSeconds(-10));
         AtomicBoolean ran = new AtomicBoolean();
         locks.underTopologyRead(past, () -> locks.underCoordinator(P1, past, () -> {
             ran.set(true);

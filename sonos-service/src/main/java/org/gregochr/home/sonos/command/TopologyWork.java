@@ -1,8 +1,6 @@
 package org.gregochr.home.sonos.command;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Collection;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -64,15 +62,15 @@ final class TopologyWork {
      * a topology that never satisfies the command ends it unsettled, carrying the last read.
      */
     Read verify(Run run, Predicate<Topology> done) throws InterruptedException {
-        Instant start = run.context().clock().instant();
+        Deadline start = Deadline.after(run.context().ticker(), Duration.ZERO);
         Read current = read(run, done);
         for (int attempt = 0; !current.settled() && current.failure() == null; attempt++) {
             Duration after = offset(attempt);
-            Instant moment = start.plus(after);
-            if (after.compareTo(verifyCap) > 0 || !moment.isBefore(run.commandDeadline())) {
+            Deadline moment = start.plusNanos(after.toNanos());
+            if (after.compareTo(verifyCap) > 0 || notBefore(moment, run.commandDeadline())) {
                 return current;
             }
-            pauseUntil(run, moment);
+            pauseUntil(moment);
             current = read(run, done);
         }
         return current;
@@ -92,16 +90,19 @@ final class TopologyWork {
         return Duration.ofMillis(millis);
     }
 
-    private void pauseUntil(Run run, Instant moment) throws InterruptedException {
+    /** Whether a poll at {@code moment} is not before the command's deadline: a poll exactly at it is not made. */
+    private static boolean notBefore(Deadline moment, Deadline limit) {
+        return limit.earlier(moment) == limit;
+    }
+
+    private void pauseUntil(Deadline moment) throws InterruptedException {
         ReentrantLock lock = new ReentrantLock();
         Condition never = lock.newCondition();
         lock.lock();
         try {
-            boolean waiting = run.context().clock().instant().isBefore(moment);
+            boolean waiting = !moment.hasPassed();
             while (waiting) {
-                Clock clock = run.context().clock();
-                waiting = waiter.awaitUntil(never, Deadline.untilWallClock(clock, moment))
-                    && clock.instant().isBefore(moment);
+                waiting = waiter.awaitUntil(never, moment) && !moment.hasPassed();
             }
         } finally {
             lock.unlock();

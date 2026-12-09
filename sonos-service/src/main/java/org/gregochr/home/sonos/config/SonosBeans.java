@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.config;
 
-import java.time.Clock;
 
 import org.gregochr.home.platform.core.command.AvailabilityCheck;
 import org.gregochr.home.platform.core.command.CommandExecutor;
@@ -70,12 +69,11 @@ public class SonosBeans {
     /**
      * The household's locks, which every command takes in the one order.
      *
-     * @param clock the platform's clock
      * @return the locks
      */
     @Bean
-    HouseholdLocks householdLocks(Clock clock) {
-        return new HouseholdLocks(clock);
+    HouseholdLocks householdLocks() {
+        return new HouseholdLocks();
     }
 
     /**

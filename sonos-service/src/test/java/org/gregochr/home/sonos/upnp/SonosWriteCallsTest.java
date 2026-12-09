@@ -2,11 +2,11 @@ package org.gregochr.home.sonos.upnp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.FavouriteIds;
@@ -52,7 +52,7 @@ class SonosWriteCallsTest {
         harness.close();
     }
 
-    private Instant later() {
+    private Deadline later() {
         return harness.later();
     }
 

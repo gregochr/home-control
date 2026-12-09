@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -62,10 +63,12 @@ class ValidationAndRunTest {
     void aRelativeCommandWaitsForLocksFiveSecondsAtMostAndASetUntilItsDeadline() {
         Instant deadline = clock.instant().plusSeconds(30);
 
-        assertThat(runOf(new TransportSpec(Action.PLAY), deadline).lockDeadline())
-            .isEqualTo(clock.instant().plusSeconds(5));
-        assertThat(runOf(new SetVolumeSpec(10, 60), deadline).lockDeadline()).isEqualTo(deadline);
-        assertThat(runOf(new GroupVolumeSpec(10), deadline).lockDeadline()).isEqualTo(deadline);
+        assertThat(runOf(new TransportSpec(Action.PLAY), deadline).lockDeadline().remaining())
+            .isEqualTo(Duration.ofSeconds(5));
+        assertThat(runOf(new SetVolumeSpec(10, 60), deadline).lockDeadline().remaining())
+            .isEqualTo(Duration.ofSeconds(30));
+        assertThat(runOf(new GroupVolumeSpec(10), deadline).lockDeadline().remaining())
+            .isEqualTo(Duration.ofSeconds(30));
     }
 
     @Test
@@ -74,16 +77,16 @@ class ValidationAndRunTest {
 
         Run run = runOf(new TransportSpec(Action.PLAY), deadline);
 
-        assertThat(run.lockDeadline()).isEqualTo(deadline);
-        assertThat(run.commandDeadline()).isEqualTo(deadline);
-        assertThat(run.callDeadline()).isEqualTo(deadline);
+        assertThat(run.lockDeadline().remaining()).isEqualTo(Duration.ofSeconds(2));
+        assertThat(run.commandDeadline().remaining()).isEqualTo(Duration.ofSeconds(2));
+        assertThat(run.callDeadline().remaining()).isEqualTo(Duration.ofSeconds(2));
     }
 
     @Test
     void aCallGetsFiveSecondsWhenTheCommandHasMore() {
         Run run = runOf(new TransportSpec(Action.PLAY), clock.instant().plusSeconds(30));
 
-        assertThat(run.callDeadline()).isEqualTo(clock.instant().plusSeconds(5));
-        assertThat(run.commandDeadline()).isEqualTo(clock.instant().plusSeconds(30));
+        assertThat(run.callDeadline().remaining()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(run.commandDeadline().remaining()).isEqualTo(Duration.ofSeconds(30));
     }
 }

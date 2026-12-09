@@ -2,12 +2,13 @@ package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Instant;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.testing.LogCapture;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.junit.jupiter.api.Test;
@@ -22,24 +23,23 @@ class OlderCommandsTest {
     @Test
     void theWaitIsTheRunningWaitWhenTheDeadlineIsFurtherOff() {
         ManualClock clock = new ManualClock();
-        Instant now = clock.instant();
+        Deadline lockDeadline = Deadline.after(clock.ticker(), Duration.ofSeconds(30));
 
-        assertThat(OlderCommands.limit(clock, now.plusSeconds(30))).isEqualTo(now.plusSeconds(10));
+        assertThat(OlderCommands.limit(lockDeadline).remaining()).isEqualTo(Duration.ofSeconds(10));
     }
 
     @Test
     void theWaitNeverGoesPastTheCommandsOwnDeadline() {
         ManualClock clock = new ManualClock();
-        Instant now = clock.instant();
+        Deadline lockDeadline = Deadline.after(clock.ticker(), Duration.ofSeconds(4));
 
-        assertThat(OlderCommands.limit(clock, now.plusSeconds(4))).isEqualTo(now.plusSeconds(4));
+        assertThat(OlderCommands.limit(lockDeadline).remaining()).isEqualTo(Duration.ofSeconds(4));
     }
 
     @Test
     void anOlderCommandThatIsNoLongerKnownIsTakenAsFinished() throws Exception {
         try (SonosRig rig = SonosRig.of(1); LogCapture log = new LogCapture()) {
-            OlderCommands.await(rig.queues, List.of(unknownOlder(rig)), rig.clock.instant().plusSeconds(5),
-                rig.clock);
+            OlderCommands.await(rig.queues, List.of(unknownOlder(rig)), rig.time.after(Duration.ofSeconds(5)));
 
             assertThat(log.messages()).noneMatch(message -> message.contains("still running"));
         }
@@ -48,7 +48,7 @@ class OlderCommandsTest {
     @Test
     void withNoTimeLeftTheOlderCommandIsLoggedAsStillRunning() throws Exception {
         try (SonosRig rig = SonosRig.of(1); LogCapture log = new LogCapture()) {
-            OlderCommands.await(rig.queues, List.of(unknownOlder(rig)), rig.clock.instant(), rig.clock);
+            OlderCommands.await(rig.queues, List.of(unknownOlder(rig)), rig.time.after(Duration.ZERO));
 
             assertThat(log.messages()).anyMatch(message -> message.contains("was still running"));
         }

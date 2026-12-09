@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandExecutor;
@@ -31,18 +32,19 @@ final class RigQueues {
     }
 
     /** The platform's real queues, with workers on virtual threads once started. */
-    static CommandQueues of(StateStore store, ManualClock clock, ManualScheduler scheduler, CommandExecutor executor) {
+    static CommandQueues of(StateStore store, ManualClock clock, LongSupplier ticker, ManualScheduler scheduler,
+            CommandExecutor executor) {
         return new CommandQueues(new QueueDependencies(store, clock, scheduler, executor,
             new SonosFamilyProjection(), new SonosAvailability(), new LivenessRegistry(),
-            Thread.ofVirtual().factory(), UUID::randomUUID));
+            Thread.ofVirtual().factory(), UUID::randomUUID, ticker));
     }
 
     /** Runs a command accepted at {@code enqueuedAt} on the calling thread, with the given deadline. */
-    static Outcome.Executed run(SonosExecutor executor, ManualClock clock, ResourceId resource, CommandSpec spec,
-            Instant enqueuedAt, Instant deadline) throws InterruptedException {
+    static Outcome.Executed run(SonosExecutor executor, ManualClock clock, LongSupplier ticker, ResourceId resource,
+            CommandSpec spec, Instant enqueuedAt, Instant deadline) throws InterruptedException {
         QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, enqueuedAt,
             SonosRig.CLIENT);
-        return executor.execute(command, new ExecutionContext(null, null, resource, clock, deadline));
+        return executor.execute(command, ExecutionContext.of(null, null, resource, clock, deadline, ticker));
     }
 
     /** Queues a command, which a rig with no workers leaves alone, then runs it here under its own id. */
@@ -50,8 +52,8 @@ final class RigQueues {
         ResourceId resource = rig.room(number);
         CommandId id = rig.queues.enqueue(resource, spec, SonosRig.CLIENT);
         QueuedCommand command = new QueuedCommand(spec, id, resource, rig.clock.instant(), SonosRig.CLIENT);
-        return rig.executor.execute(command, new ExecutionContext(null, null, resource, rig.clock,
-            rig.clock.instant().plusSeconds(30)));
+        return rig.executor.execute(command, ExecutionContext.of(null, null, resource, rig.clock,
+            rig.clock.instant().plusSeconds(30), rig.time.ticker()));
     }
 
     /** Waits for a queued command to be final. */

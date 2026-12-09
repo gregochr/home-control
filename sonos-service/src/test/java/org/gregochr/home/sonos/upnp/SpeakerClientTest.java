@@ -5,11 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.InetSocketAddress;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.BadReason;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Reason;
@@ -30,6 +32,7 @@ class SpeakerClientTest {
     private static final List<SoapArg> INSTANCE = List.of(new SoapArg("InstanceID", "0"));
 
     private final Clock clock = Clock.systemUTC();
+    private final LongSupplier ticker = Ticker.system();
     private FakeSpeaker speaker;
 
     @BeforeEach
@@ -43,14 +46,14 @@ class SpeakerClientTest {
     }
 
     private SpeakerClient client(Duration callTimeout, long maxBody) {
-        return new SpeakerClient(clock, TestPatience.NETWORK, callTimeout, maxBody);
+        return new SpeakerClient(clock, ticker, TestPatience.NETWORK, callTimeout, maxBody);
     }
 
-    private Instant later() {
-        return clock.instant().plus(TestPatience.NETWORK);
+    private Deadline later() {
+        return Deadline.after(ticker, TestPatience.NETWORK);
     }
 
-    private CallResult<Map<String, String>> soap(SpeakerClient client, Action action, Instant deadline) {
+    private CallResult<Map<String, String>> soap(SpeakerClient client, Action action, Deadline deadline) {
         return client.soap(speaker.address(), action, INSTANCE, deadline);
     }
 
@@ -145,7 +148,7 @@ class SpeakerClientTest {
     void aStalledBodyTimesOutAtTheCommandDeadlineWhenThatComesFirst() throws Exception {
         speaker.always("Play", new Stall());
         try (SpeakerClient client = client(TestPatience.NETWORK, BIG)) {
-            assertThat(soap(client, Action.PLAY, clock.instant().plus(SHORT)))
+            assertThat(soap(client, Action.PLAY, Deadline.after(ticker, SHORT)))
                 .isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PLAY, false));
         }
     }
@@ -153,7 +156,7 @@ class SpeakerClientTest {
     @Test
     void aDeadlineThatHasPassedSendsNothing() throws Exception {
         try (SpeakerClient client = client(TestPatience.NETWORK, BIG)) {
-            assertThat(soap(client, Action.PLAY, clock.instant().minusSeconds(1)))
+            assertThat(soap(client, Action.PLAY, Deadline.after(ticker, Duration.ofSeconds(-1))))
                 .isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PLAY, false));
         }
         assertThat(speaker.requests()).isEmpty();

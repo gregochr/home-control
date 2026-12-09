@@ -1,8 +1,6 @@
 package org.gregochr.home.sonos.command;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -11,6 +9,7 @@ import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.CommandStatus;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,13 +41,11 @@ final class OlderCommands {
     /**
      * How long to wait: {@link #RUNNING_WAIT}, and never past the command's own lock deadline.
      *
-     * @param clock the clock
      * @param lockDeadline the command's deadline for the locks it takes
      * @return when to stop waiting
      */
-    static Instant limit(Clock clock, Instant lockDeadline) {
-        Instant limit = clock.instant().plus(RUNNING_WAIT);
-        return limit.isBefore(lockDeadline) ? limit : lockDeadline;
+    static Deadline limit(Deadline lockDeadline) {
+        return lockDeadline.atMost(RUNNING_WAIT);
     }
 
     /**
@@ -57,13 +54,12 @@ final class OlderCommands {
      * @param queues the platform's queues
      * @param older the commands to wait for
      * @param waitUntil when to stop waiting, in total
-     * @param clock the clock the deadline is on
      * @throws InterruptedException if interrupted while waiting
      */
-    static void await(CommandQueues queues, List<Older> older, Instant waitUntil, Clock clock)
+    static void await(CommandQueues queues, List<Older> older, Deadline waitUntil)
         throws InterruptedException {
         for (Older each : older) {
-            Duration left = Duration.between(clock.instant(), waitUntil);
+            Duration left = waitUntil.remaining();
             if (left.isPositive()) {
                 awaitOne(queues, each, left);
             } else {

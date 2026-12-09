@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.sonos.testing.Outcomes.problem;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -115,7 +116,7 @@ class ExecutorPlayOlderVolumeTest {
             Eventually.await("the play to wait for the older command",
                 () -> rig.scheduler.pendingTasks() > waiting);
 
-            rig.publish(Topologies.of(2, 1, 2));
+            rig.sonos.publish(Topologies.of(2, 1, 2));
             parked.release();
 
             var problem = problem(rig.await(play).outcome());
@@ -129,7 +130,7 @@ class ExecutorPlayOlderVolumeTest {
     @Test
     void aMemberWithNoKeyIsWrittenByAPlayUnderTheGlobalCapAndNamedByItsHashedId() throws Exception {
         try (SonosRig rig = SonosRig.grouped(TestSettings.volumes(3, 50, Map.of("room_1", 30)), 1, 2, 3)) {
-            rig.publish(withUnkeyedMembers());
+            rig.sonos.publish(withUnkeyedMembers());
             assertThat(rig.states.catalogue().roomOf(FakeIds.player(2))).isEmpty();
 
             Outcome outcome = rig.runQueued(1, favourite(null, 100));
@@ -144,7 +145,7 @@ class ExecutorPlayOlderVolumeTest {
     @Test
     void aFailedVolumeOfAMemberWithNoKeyNamesItByItsHashedIdOnly() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2, 3)) {
-            rig.publish(withUnkeyedMembers());
+            rig.sonos.publish(withUnkeyedMembers());
             rig.sonos.failNext(Step.SET_VOLUME, 3, new CallResult.ApiDisabled<>(Step.SET_VOLUME));
 
             var problem = problem(rig.runQueued(1, favourite(null, 40)));
@@ -171,7 +172,7 @@ class ExecutorPlayOlderVolumeTest {
             // ends). T read is held here, so the play, which needs T write, cannot get past the wait until the
             // queued command is parked as the running one, holding no lock. The running command needs T read too,
             // which is shared, and no writer can be queued yet: the play only queues for T after it has waited.
-            rig.locks.underTopologyRead(rig.clock.instant().plusSeconds(60), () -> {
+            rig.locks.underTopologyRead(rig.time.after(Duration.ofSeconds(60)), () -> {
                 first.release();
                 second.awaitEntered();
                 return null;

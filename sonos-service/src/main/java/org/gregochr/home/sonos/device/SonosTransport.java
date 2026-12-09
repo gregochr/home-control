@@ -1,8 +1,9 @@
 package org.gregochr.home.sonos.device;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+
+import org.gregochr.home.platform.core.time.Deadline;
 
 /**
  * Everything the service needs from the speakers: the single calls of {@link DeviceCalls}, plus what the link adds
@@ -24,7 +25,7 @@ public interface SonosTransport extends DeviceCalls {
      * @param deadline when the call must be over
      * @return the favourites, or why it failed
      */
-    CallResult<List<Favourite>> favourites(Instant deadline);
+    CallResult<List<Favourite>> favourites(Deadline deadline);
 
     /**
      * Asks for a full read of one service on one player, coalesced: a burst of requests causes at most two reads.

@@ -1,13 +1,13 @@
 package org.gregochr.home.sonos.upnp;
 
 import java.net.InetSocketAddress;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.Favourite;
@@ -68,40 +68,40 @@ public final class SonosCalls implements DeviceCalls {
     }
 
     @Override
-    public CallResult<Topology> readTopology(PlayerId from, Instant deadline) {
+    public CallResult<Topology> readTopology(PlayerId from, Deadline deadline) {
         return call(from, Action.GET_ZONE_GROUP_STATE, List.of(), deadline,
             out -> zoneGroupParser.parse(required(out, "ZoneGroupState")));
     }
 
     @Override
-    public CallResult<TransportState> transportInfo(PlayerId player, Instant deadline) {
+    public CallResult<TransportState> transportInfo(PlayerId player, Deadline deadline) {
         return call(player, Action.GET_TRANSPORT_INFO, instance(), deadline,
             out -> transportStates.map(required(out, "CurrentTransportState")));
     }
 
     @Override
-    public CallResult<Void> play(PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> play(PlayerId coordinator, Deadline deadline) {
         return call(coordinator, Action.PLAY, List.of(new SoapArg("InstanceID", INSTANCE),
             new SoapArg("Speed", "1")), deadline, out -> null);
     }
 
     @Override
-    public CallResult<Void> pause(PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> pause(PlayerId coordinator, Deadline deadline) {
         return call(coordinator, Action.PAUSE, instance(), deadline, out -> null);
     }
 
     @Override
-    public CallResult<Void> next(PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> next(PlayerId coordinator, Deadline deadline) {
         return call(coordinator, Action.NEXT, instance(), deadline, out -> null);
     }
 
     @Override
-    public CallResult<Void> previous(PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> previous(PlayerId coordinator, Deadline deadline) {
         return call(coordinator, Action.PREVIOUS, instance(), deadline, out -> null);
     }
 
     @Override
-    public CallResult<Integer> volume(PlayerId player, Instant deadline) {
+    public CallResult<Integer> volume(PlayerId player, Deadline deadline) {
         return call(player, Action.GET_VOLUME, master(), deadline, out -> {
             Optional<Integer> volume = volumeOf(required(out, "CurrentVolume"));
             return volume.orElseThrow(() -> new XmlRejectedException(Rejection.UNEXPECTED_STRUCTURE));
@@ -114,7 +114,7 @@ public final class SonosCalls implements DeviceCalls {
      * @throws IllegalArgumentException if the volume is not from 0 to 100, which a caller must check first
      */
     @Override
-    public CallResult<Void> setVolume(PlayerId player, int volume, Instant deadline) {
+    public CallResult<Void> setVolume(PlayerId player, int volume, Deadline deadline) {
         if (volume < 0 || volume > MAX_VOLUME) {
             throw new IllegalArgumentException("A volume is from 0 to " + MAX_VOLUME + ": " + volume);
         }
@@ -124,12 +124,12 @@ public final class SonosCalls implements DeviceCalls {
     }
 
     @Override
-    public CallResult<Void> join(PlayerId player, PlayerId coordinator, Instant deadline) {
+    public CallResult<Void> join(PlayerId player, PlayerId coordinator, Deadline deadline) {
         return call(player, Action.JOIN, uriArgs("x-rincon:" + coordinator.uuid(), ""), deadline, out -> null);
     }
 
     @Override
-    public CallResult<Void> leave(PlayerId player, Instant deadline) {
+    public CallResult<Void> leave(PlayerId player, Deadline deadline) {
         return call(player, Action.LEAVE, instance(), deadline, out -> null);
     }
 
@@ -152,7 +152,7 @@ public final class SonosCalls implements DeviceCalls {
      * @param deadline when the call must be over
      * @return nothing, or why it failed
      */
-    CallResult<Void> setUri(PlayerId coordinator, String uri, String metadata, Instant deadline) {
+    CallResult<Void> setUri(PlayerId coordinator, String uri, String metadata, Deadline deadline) {
         return call(coordinator, Action.SET_AV_TRANSPORT_URI, uriArgs(uri, metadata), deadline, out -> null);
     }
 
@@ -165,7 +165,7 @@ public final class SonosCalls implements DeviceCalls {
      * @param deadline when the call must be over
      * @return the number of the first track added
      */
-    CallResult<Integer> addToQueue(PlayerId coordinator, String uri, String metadata, Instant deadline) {
+    CallResult<Integer> addToQueue(PlayerId coordinator, String uri, String metadata, Deadline deadline) {
         List<SoapArg> args = List.of(new SoapArg("InstanceID", INSTANCE), new SoapArg("EnqueuedURI", uri),
             new SoapArg("EnqueuedURIMetaData", metadata), new SoapArg("DesiredFirstTrackNumberEnqueued", "0"),
             new SoapArg("EnqueueAsNext", "1"));
@@ -183,18 +183,18 @@ public final class SonosCalls implements DeviceCalls {
      * @param deadline when the call must be over
      * @return nothing, or why it failed
      */
-    CallResult<Void> seek(PlayerId coordinator, int track, Instant deadline) {
+    CallResult<Void> seek(PlayerId coordinator, int track, Deadline deadline) {
         List<SoapArg> args = List.of(new SoapArg("InstanceID", INSTANCE), new SoapArg("Unit", "TRACK_NR"),
             new SoapArg("Target", Integer.toString(track)));
         return call(coordinator, Action.SEEK, args, deadline, out -> null);
     }
 
     @Override
-    public CallResult<List<Favourite>> favourites(PlayerId from, Instant deadline) {
+    public CallResult<List<Favourite>> favourites(PlayerId from, Deadline deadline) {
         return favourites(from, Deadlines.fixed(deadline));
     }
 
-    /** As {@link #favourites(PlayerId, Instant)}, with each page of the browse given its own deadline. */
+    /** As {@link #favourites(PlayerId, Deadline)}, with each page of the browse given its own deadline. */
     CallResult<List<Favourite>> favourites(PlayerId from, Deadlines deadlines) {
         List<Favourite> all = new ArrayList<>();
         int start = 0;
@@ -223,7 +223,7 @@ public final class SonosCalls implements DeviceCalls {
      * @param deadline when the call must be over
      * @return a partial report holding the URI, its kind and the metadata
      */
-    public CallResult<PlayerReport> mediaInfo(PlayerId player, Instant deadline) {
+    public CallResult<PlayerReport> mediaInfo(PlayerId player, Deadline deadline) {
         return call(player, Action.GET_MEDIA_INFO, instance(), deadline, out -> {
             String uri = required(out, "CurrentURI");
             String metadata = out.get("CurrentURIMetaData");
@@ -240,7 +240,7 @@ public final class SonosCalls implements DeviceCalls {
      * @param deadline when the call must be over
      * @return a partial report holding the track's URI and its text
      */
-    public CallResult<PlayerReport> positionInfo(PlayerId player, Instant deadline) {
+    public CallResult<PlayerReport> positionInfo(PlayerId player, Deadline deadline) {
         return call(player, Action.GET_POSITION_INFO, instance(), deadline, out -> {
             return new PlayerReport(null, null, null, null, null, required(out, "TrackURI"),
                 DidlParser.trackState(out.get("TrackMetaData")), null, null, null);
@@ -254,7 +254,7 @@ public final class SonosCalls implements DeviceCalls {
      * @param deadline when the call must be over
      * @return true if muted
      */
-    public CallResult<Boolean> mute(PlayerId player, Instant deadline) {
+    public CallResult<Boolean> mute(PlayerId player, Deadline deadline) {
         return call(player, Action.GET_MUTE, master(), deadline, out -> flag(required(out, "CurrentMute")));
     }
 
@@ -265,7 +265,7 @@ public final class SonosCalls implements DeviceCalls {
      * @param deadline when the call must be over
      * @return true if the volume is fixed
      */
-    public CallResult<Boolean> outputFixed(PlayerId player, Instant deadline) {
+    public CallResult<Boolean> outputFixed(PlayerId player, Deadline deadline) {
         return call(player, Action.GET_OUTPUT_FIXED, instance(), deadline,
             out -> flag(required(out, "CurrentFixed")));
     }
@@ -278,7 +278,7 @@ public final class SonosCalls implements DeviceCalls {
      * @param deadline when the call must be over
      * @return the household id
      */
-    public CallResult<String> householdId(InetSocketAddress target, Instant deadline) {
+    public CallResult<String> householdId(InetSocketAddress target, Deadline deadline) {
         CallResult<String> result = client.soap(target, Action.GET_HOUSEHOLD_ID, List.of(), deadline)
             .flatMap(out -> parse(out, Step.HOUSEHOLD_ID, SonosCalls::household));
         LOG.debug("Sonos call action={} player={} result={}", Action.GET_HOUSEHOLD_ID.soapName(), NO_PLAYER,
@@ -293,7 +293,7 @@ public final class SonosCalls implements DeviceCalls {
      * @param deadline when the call must be over
      * @return the model and the unique device name
      */
-    public CallResult<DeviceDescription> deviceDescription(InetSocketAddress target, Instant deadline) {
+    public CallResult<DeviceDescription> deviceDescription(InetSocketAddress target, Deadline deadline) {
         CallResult<DeviceDescription> result = client
             .get(target, "/xml/device_description.xml", Step.DEVICE_DESCRIPTION, deadline)
             .flatMap(text -> {
@@ -308,13 +308,13 @@ public final class SonosCalls implements DeviceCalls {
     }
 
     @Override
-    public CallResult<String> model(PlayerId player, Instant deadline) {
+    public CallResult<String> model(PlayerId player, Deadline deadline) {
         return locator.addressOf(player)
             .map(target -> deviceDescription(target, deadline).map(DeviceDescription::modelName))
             .orElseGet(() -> CallResult.noRoute(Step.DEVICE_DESCRIPTION));
     }
 
-    private <T> CallResult<T> call(PlayerId player, Action action, List<SoapArg> args, Instant deadline,
+    private <T> CallResult<T> call(PlayerId player, Action action, List<SoapArg> args, Deadline deadline,
                                    Reading<T> reading) {
         Optional<InetSocketAddress> address = locator.addressOf(player);
         CallResult<T> result = address

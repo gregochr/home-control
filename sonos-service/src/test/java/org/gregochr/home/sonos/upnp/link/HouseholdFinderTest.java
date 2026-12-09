@@ -12,6 +12,7 @@ import java.util.function.Predicate;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
@@ -44,7 +45,8 @@ class HouseholdFinderTest {
         speaker = FakeSpeaker.start();
         other = FakeSpeaker.start();
         // The SOAP client reads the real clock for its deadlines, so it is given one.
-        client = new SpeakerClient(Clock.systemUTC(), TestPatience.NETWORK, TestPatience.NETWORK, 1_000_000);
+        client = new SpeakerClient(Clock.systemUTC(), Ticker.system(), TestPatience.NETWORK, TestPatience.NETWORK,
+            1_000_000);
         channel = new FakeSsdpChannel(clock);
     }
 
@@ -62,7 +64,7 @@ class HouseholdFinderTest {
         SsdpSearch search = new SsdpSearch(channel, clock, address -> ports.contains(address.getPort()), 3,
             Duration.ofMillis(500), Duration.ofMillis(3500));
         return new HouseholdFinder(search, calls, seeds, address -> ports.contains(address.getPort()),
-            Clock.systemUTC(), TestPatience.NETWORK);
+            Ticker.system(), TestPatience.NETWORK);
     }
 
     private static void answerAs(FakeSpeaker fake, String household, String player) {

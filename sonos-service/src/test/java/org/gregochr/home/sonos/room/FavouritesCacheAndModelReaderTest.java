@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -17,6 +16,7 @@ import java.util.function.Function;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
@@ -57,7 +57,7 @@ class FavouritesCacheAndModelReaderTest {
     private final ManualClock clock = new ManualClock();
     private final ManualScheduler scheduler = new ManualScheduler(clock);
     private final HandExecutor executor = new HandExecutor();
-    private final List<Instant> deadlines = new ArrayList<>();
+    private final List<Deadline> deadlines = new ArrayList<>();
     private final List<List<Favourite>> loaded = new ArrayList<>();
     private CallResult<List<Favourite>> answer = new CallResult.Ok<>(List.of(new Favourite("FV:1", "Jazz",
         FavouriteType.INSTANT_PLAY, "uri", "<DIDL/>", "object.container")));
@@ -65,11 +65,11 @@ class FavouritesCacheAndModelReaderTest {
     private Error sinkFailure;
 
     private FavouritesCache cache() {
-        Function<Instant, CallResult<List<Favourite>>> source = deadline -> {
+        Function<Deadline, CallResult<List<Favourite>>> source = deadline -> {
             deadlines.add(deadline);
             return answer;
         };
-        return new FavouritesCache(executor, source, clock, TIMEOUT, list -> {
+        return new FavouritesCache(executor, source, clock.ticker(), TIMEOUT, list -> {
             if (sinkFailure != null) {
                 throw sinkFailure;
             }
@@ -86,7 +86,8 @@ class FavouritesCacheAndModelReaderTest {
         executor.runAll();
 
         assertThat(loaded).hasSize(1);
-        assertThat(deadlines).containsExactly(clock.instant().plus(TIMEOUT));
+        assertThat(deadlines).hasSize(1);
+        assertThat(deadlines.get(0).remaining()).isEqualTo(TIMEOUT);
     }
 
     @Test
@@ -184,7 +185,7 @@ class FavouritesCacheAndModelReaderTest {
         FavouritesCache cache = new FavouritesCache(task -> {
             refused.add(task);
             throw new RejectedExecutionException("full");
-        }, deadline -> answer, clock, TIMEOUT, loaded::add);
+        }, deadline -> answer, clock.ticker(), TIMEOUT, loaded::add);
 
         cache.request();
         cache.request();
@@ -214,7 +215,7 @@ class FavouritesCacheAndModelReaderTest {
         ModelReader reader = new ModelReader(executor, (player, deadline) -> {
             asked.add(player);
             return answers.get(player);
-        }, clock, TIMEOUT, models::put);
+        }, clock.ticker(), TIMEOUT, models::put);
 
         reader.topologyChanged(Topologies.of(1, 1, 2, 3));
         executor.runAll();
@@ -233,8 +234,8 @@ class FavouritesCacheAndModelReaderTest {
 
     @Test
     void theOtherEventsAreNotAboutModels() {
-        ModelReader reader = new ModelReader(executor, (player, deadline) -> new CallResult.Ok<>("x"), clock,
-            TIMEOUT, (player, model) -> { });
+        ModelReader reader = new ModelReader(executor, (player, deadline) -> new CallResult.Ok<>("x"),
+            clock.ticker(), TIMEOUT, (player, model) -> { });
 
         reader.playerReport(FakeIds.player(1), PlayerReport.empty());
         reader.favouritesChanged();

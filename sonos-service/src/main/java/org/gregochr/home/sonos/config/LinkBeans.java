@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.config;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -17,6 +16,7 @@ import org.gregochr.home.sonos.room.ModelReader;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.room.SonosSettings;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
+import org.gregochr.home.sonos.upnp.link.LinkClocks;
 import org.gregochr.home.sonos.upnp.link.LinkSettings;
 import org.gregochr.home.sonos.upnp.link.SonosLink;
 import org.gregochr.home.sonos.upnp.link.SpeakerAddresses;
@@ -59,12 +59,13 @@ public class LinkBeans {
             Thread.ofVirtual().name("sonos-link-", 0).factory()));
     }
 
+
     /**
      * The link to the speakers. It is closed by the context after {@link LinkLifecycle} and {@link LinkShutdown}
      * have stopped it.
      *
      * @param settings the link's configuration
-     * @param clock the platform's clock
+     * @param clocks the wall clock and the monotonic ticker
      * @param scheduler the platform's scheduler
      * @param linkExecutor runs the link's work
      * @param channel the SSDP socket
@@ -73,9 +74,9 @@ public class LinkBeans {
      * @return the link
      */
     @Bean
-    SonosLink sonosLink(LinkSettings settings, Clock clock, Scheduler scheduler, ExecutorService linkExecutor,
+    SonosLink sonosLink(LinkSettings settings, LinkClocks clocks, Scheduler scheduler, ExecutorService linkExecutor,
             SsdpChannel channel, SpeakerAddresses addresses, SpeakerEndpointPolicy policy) {
-        return SonosLink.create(settings, clock, scheduler, linkExecutor, channel, addresses, policy);
+        return SonosLink.create(settings, clocks, scheduler, linkExecutor, channel, addresses, policy);
     }
 
     /**
@@ -94,14 +95,14 @@ public class LinkBeans {
      *
      * @param transport the speakers
      * @param linkExecutor runs the reads
-     * @param clock the platform's clock
+     * @param clocks the wall clock and the monotonic ticker
      * @param states takes each list
      * @return the cache
      */
     @Bean
-    FavouritesCache favouritesCache(SonosTransport transport, ExecutorService linkExecutor, Clock clock,
-            RoomStates states) {
-        return new FavouritesCache(linkExecutor, transport::favourites, clock, FAVOURITES_TIMEOUT,
+    FavouritesCache favouritesCache(SonosTransport transport, ExecutorService linkExecutor,
+            LinkClocks clocks, RoomStates states) {
+        return new FavouritesCache(linkExecutor, transport::favourites, clocks.ticker(), FAVOURITES_TIMEOUT,
             states::favouritesLoaded);
     }
 
@@ -110,13 +111,14 @@ public class LinkBeans {
      *
      * @param transport the speakers
      * @param linkExecutor runs the reads
-     * @param clock the platform's clock
+     * @param clocks the wall clock and the monotonic ticker
      * @param states takes each model
      * @return the reader
      */
     @Bean
-    ModelReader modelReader(SonosTransport transport, ExecutorService linkExecutor, Clock clock, RoomStates states) {
-        return new ModelReader(linkExecutor, transport::model, clock, MODEL_TIMEOUT, states::modelRead);
+    ModelReader modelReader(SonosTransport transport, ExecutorService linkExecutor,
+            LinkClocks clocks, RoomStates states) {
+        return new ModelReader(linkExecutor, transport::model, clocks.ticker(), MODEL_TIMEOUT, states::modelRead);
     }
 
     /**

@@ -24,7 +24,7 @@ class ExecutorDeadlineTest {
             CountDownLatch release = new CountDownLatch(1);
             Thread holder = Thread.ofVirtual().start(() -> {
                 try {
-                    rig.locks.underTopologyWrite(rig.clock.instant().plusSeconds(60), () -> {
+                    rig.locks.underTopologyWrite(rig.time.after(Duration.ofSeconds(60)), () -> {
                         held.countDown();
                         release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
                         return null;
@@ -52,8 +52,8 @@ class ExecutorDeadlineTest {
             rig.runUntil(1, new TransportSpec(Action.PAUSE), rig.clock.instant().plusSeconds(2));
 
             var calls = rig.sonos.callsWithDeadlines();
-            assertThat(calls.get(0).deadline()).isEqualTo(rig.clock.instant().plusSeconds(5));
-            assertThat(calls.get(1).deadline()).isEqualTo(rig.clock.instant().plusSeconds(2));
+            assertThat(rig.time.momentOf(calls.get(0).deadline())).isEqualTo(rig.clock.instant().plusSeconds(5));
+            assertThat(rig.time.momentOf(calls.get(1).deadline())).isEqualTo(rig.clock.instant().plusSeconds(2));
         }
     }
 }

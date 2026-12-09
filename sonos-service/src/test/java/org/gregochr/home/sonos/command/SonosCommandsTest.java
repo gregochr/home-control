@@ -134,7 +134,7 @@ class SonosCommandsTest {
                 .isEqualTo(ProblemType.UNKNOWN_RESOURCE);
             assertThat(rejected(() -> rig.commands.transport("Not A Key!", Action.PLAY, "a")))
                 .isEqualTo(ProblemType.UNKNOWN_RESOURCE);
-            rig.publish(Topologies.of(2, 1));
+            rig.sonos.publish(Topologies.of(2, 1));
             assertThat(rejected(() -> rig.commands.transport("room_2", Action.PLAY, "a")))
                 .isEqualTo(ProblemType.UNKNOWN_RESOURCE);
         }
@@ -143,7 +143,7 @@ class SonosCommandsTest {
     @Test
     void aHouseholdWithNoPlayersIsNotApiDisabledItsRoomsAreSimplyUnknown() throws Exception {
         try (SonosRig rig = SonosRig.planning(1)) {
-            rig.publish(Topologies.of(2));
+            rig.sonos.publish(Topologies.of(2));
 
             assertThat(rejected(() -> rig.commands.transport("room_1", Action.PLAY, "a")))
                 .isEqualTo(ProblemType.UNKNOWN_RESOURCE);
@@ -154,7 +154,7 @@ class SonosCommandsTest {
     void aRoomThatIsInNoGroupIsAcceptedWithoutLookingForItsCoordinator() throws Exception {
         try (SonosRig rig = SonosRig.planning(1)) {
             Topology alone = Topologies.of(2, 1);
-            rig.publish(new Topology(alone.players(), List.of(), List.of(), List.of(), 2));
+            rig.sonos.publish(new Topology(alone.players(), List.of(), List.of(), List.of(), 2));
 
             CommandId id = rig.commands.transport("room_1", Action.PLAY, "a");
 

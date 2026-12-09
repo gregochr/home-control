@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.InetSocketAddress;
-import java.time.Instant;
 import java.util.List;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.BadReason;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -50,7 +50,7 @@ class SonosCallsTest {
         harness.close();
     }
 
-    private Instant later() {
+    private Deadline later() {
         return harness.later();
     }
 

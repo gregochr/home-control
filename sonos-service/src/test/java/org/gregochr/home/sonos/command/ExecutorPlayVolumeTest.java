@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
@@ -30,7 +31,7 @@ class ExecutorPlayVolumeTest {
     @Test
     void eachDeviceCallOfAFavouritePlayGetsItsOwnDeadlineWorkedOutJustBeforeTheCall() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
-            List<Instant> seen = new ArrayList<>();
+            List<Deadline> seen = new ArrayList<>();
             Instant start = rig.clock.instant();
             rig.sonos.onCompoundPlay(deadlines -> {
                 seen.add(deadlines.next());
@@ -40,14 +41,15 @@ class ExecutorPlayVolumeTest {
 
             rig.run(1, favourite(null, null));
 
-            assertThat(seen).containsExactly(start.plusSeconds(5), start.plusSeconds(9));
+            assertThat(seen.stream().map(rig.time::momentOf).toList())
+                .containsExactly(start.plusSeconds(5), start.plusSeconds(9));
         }
     }
 
     @Test
     void eachDeviceCallOfAStreamPlayGetsItsOwnDeadlineAndNeverOneBeyondTheCommandsOwn() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
-            List<Instant> seen = new ArrayList<>();
+            List<Deadline> seen = new ArrayList<>();
             Instant start = rig.clock.instant();
             rig.sonos.onCompoundPlay(deadlines -> {
                 rig.clock.advance(Duration.ofSeconds(28));
@@ -57,14 +59,14 @@ class ExecutorPlayVolumeTest {
             rig.runUntil(1, new StreamSpec(StreamUrls.target("http://h.example.com/a", "T"), null, null),
                 start.plusSeconds(30));
 
-            assertThat(seen).containsExactly(start.plusSeconds(30));
+            assertThat(seen.stream().map(rig.time::momentOf).toList()).containsExactly(start.plusSeconds(30));
         }
     }
 
     @Test
     void aFailedVolumeLeavesTheQueuedSetVolumeOfARoomNeverReachedAlone() throws Exception {
         try (SonosRig rig = SonosRig.planning(1, 2)) {
-            rig.publish(Topologies.grouped(2, 1, 2));
+            rig.sonos.publish(Topologies.grouped(2, 1, 2));
             CommandId queued = rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT);
             rig.sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
 
@@ -79,7 +81,7 @@ class ExecutorPlayVolumeTest {
     @Test
     void aRoomsQueuedSetVolumeIsSupersededJustBeforeItsOwnWrite() throws Exception {
         try (SonosRig rig = SonosRig.planning(1, 2, 3)) {
-            rig.publish(Topologies.grouped(2, 1, 2, 3));
+            rig.sonos.publish(Topologies.grouped(2, 1, 2, 3));
             CommandId first = rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT);
             CommandId last = rig.commands.setVolume("room_3", Bodies.value(10), SonosRig.CLIENT);
             rig.sonos.failNext(Step.SET_VOLUME, 3, new CallResult.TimedOut<>(Step.SET_VOLUME, true));

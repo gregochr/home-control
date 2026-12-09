@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.sonos.testing.Outcomes.problem;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -81,7 +82,7 @@ class ExecutorGroupVolumeSafetyTest {
             parked.awaitEntered();
             Thread writer = Thread.ofVirtual().unstarted(() -> {
                 try {
-                    rig.locks.underTopologyWrite(start.plusSeconds(60), () -> {
+                    rig.locks.underTopologyWrite(rig.time.after(Duration.ofSeconds(60)), () -> {
                         assertThat(rig.locks.holdsNothing()).isFalse();
                         return null;
                     });
@@ -89,7 +90,7 @@ class ExecutorGroupVolumeSafetyTest {
                     throw new AssertionError(e);
                 }
             });
-            CommandId group = rig.locks.underTopologyRead(start.plusSeconds(60), () -> {
+            CommandId group = rig.locks.underTopologyRead(rig.time.after(Duration.ofSeconds(60)), () -> {
                 writer.start();
                 Eventually.await("the writer to queue for T", () -> rig.locks.topologyQueueLength() == 1);
                 int waiting = rig.scheduler.pendingTasks();
@@ -124,7 +125,7 @@ class ExecutorGroupVolumeSafetyTest {
             Eventually.await("the group volume to wait for the older command",
                 () -> rig.scheduler.pendingTasks() > waiting);
 
-            rig.publish(Topologies.of(2, 1, 2));
+            rig.sonos.publish(Topologies.of(2, 1, 2));
             parked.release();
 
             var problem = problem(rig.await(group).outcome());
@@ -146,7 +147,7 @@ class ExecutorGroupVolumeSafetyTest {
             Eventually.await("the group volume to wait for the older command",
                 () -> rig.scheduler.pendingTasks() > waiting);
 
-            rig.publish(Topologies.of(2, 2));
+            rig.sonos.publish(Topologies.of(2, 2));
             parked.release();
 
             assertThat(problem(rig.await(group).outcome()).type()).isEqualTo(ProblemType.UNKNOWN_RESOURCE);
@@ -182,7 +183,7 @@ class ExecutorGroupVolumeSafetyTest {
             rig.commands.transport("room_2", Action.PLAY, SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId queued = rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT);
-            rig.publish(withNoCoordinator());
+            rig.sonos.publish(withNoCoordinator());
 
             var problem = problem(rig.groupVolume(1, 40));
             gate.release();
@@ -197,7 +198,7 @@ class ExecutorGroupVolumeSafetyTest {
     @Test
     void aSetVolumeInAGroupWithNoCoordinatorIsOffline() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            rig.publish(withNoCoordinator());
+            rig.sonos.publish(withNoCoordinator());
 
             var problem = problem(rig.run(2, new SetVolumeSpec(30, 60)));
 
@@ -210,7 +211,7 @@ class ExecutorGroupVolumeSafetyTest {
     @Test
     void aVolumeStepInAGroupWithNoCoordinatorIsOffline() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            rig.publish(withNoCoordinator());
+            rig.sonos.publish(withNoCoordinator());
 
             var problem = problem(rig.run(2, new VolumeStepSpec(VolumeStepSpec.Direction.UP, 1, 3, 60)));
 
@@ -223,7 +224,7 @@ class ExecutorGroupVolumeSafetyTest {
     @Test
     void aTransportCommandInAGroupWithNoCoordinatorIsOffline() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            rig.publish(withNoCoordinator());
+            rig.sonos.publish(withNoCoordinator());
 
             var problem = problem(rig.run(2, new TransportSpec(Action.PLAY)));
 
@@ -235,7 +236,7 @@ class ExecutorGroupVolumeSafetyTest {
     @Test
     void aMemberWithNoKeyIsStillWrittenUnderTheGlobalCap() throws Exception {
         try (SonosRig rig = SonosRig.grouped(TestSettings.volumes(3, 50, Map.of("room_1", 30)), 1, 2, 3)) {
-            rig.publish(withUnkeyedMembers());
+            rig.sonos.publish(withUnkeyedMembers());
             assertThat(rig.states.catalogue().roomOf(FakeIds.player(2))).isEmpty();
 
             Outcome outcome = rig.groupVolume(1, 100);
@@ -250,7 +251,7 @@ class ExecutorGroupVolumeSafetyTest {
     @Test
     void aMemberWithNoKeyIsNamedByItsHashedIdAndNeverByItsName() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2, 3); LogCapture log = new LogCapture()) {
-            rig.publish(withUnkeyedMembers());
+            rig.sonos.publish(withUnkeyedMembers());
             rig.sonos.report(2, Bodies.fixed(true));
             rig.sonos.failNext(Step.SET_VOLUME, 3, new CallResult.ApiDisabled<>(Step.SET_VOLUME));
 

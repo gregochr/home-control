@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.upnp.link;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -8,9 +7,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.HouseholdChoice;
@@ -69,6 +70,8 @@ final class LinkRig implements AutoCloseable {
     }
 
     final ManualClock clock = new ManualClock();
+    final LongSupplier ticker = clock.ticker();
+    final LinkClocks clocks = new LinkClocks(clock, ticker);
     final Map<Integer, FakeSpeaker> speakers = new HashMap<>();
     final Heard heard = new Heard();
     final ListenerHub hub = new ListenerHub(Runnable::run);
@@ -78,7 +81,8 @@ final class LinkRig implements AutoCloseable {
     final LastTold told = new LastTold();
     final List<LinkKey> refreshes = new ArrayList<>();
     final AtomicInteger topologyTriggers = new AtomicInteger();
-    final SpeakerClient client = new SpeakerClient(clock, TestPatience.NETWORK, TestPatience.NETWORK, 1_000_000);
+    final SpeakerClient client = new SpeakerClient(clock, ticker, TestPatience.NETWORK,
+        TestPatience.NETWORK, 1_000_000);
     final SonosCalls calls = new SonosCalls(client, cache, new ZoneGroupStateParser(address -> true),
         new TransportStates());
     final LinkedTransport transport;
@@ -132,8 +136,8 @@ final class LinkRig implements AutoCloseable {
         return speakers.get(number);
     }
 
-    Instant later() {
-        return clock.instant().plus(TestPatience.NETWORK);
+    Deadline later() {
+        return Deadline.after(ticker, TestPatience.NETWORK);
     }
 
     /** The number of requests of an action every speaker has seen. */
