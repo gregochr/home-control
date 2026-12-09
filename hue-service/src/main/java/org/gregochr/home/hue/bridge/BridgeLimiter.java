@@ -67,6 +67,17 @@ public final class BridgeLimiter {
     }
 
     /**
+     * Whether this limiter measures its spacing on the given ticker, by identity. A client and its limiter must share
+     * one ticker, because deadlines on different tickers cannot be compared.
+     *
+     * @param other the ticker to compare with
+     * @return true when it is the very ticker this limiter reads
+     */
+    boolean isOn(LongSupplier other) {
+        return ticker == other;
+    }
+
+    /**
      * Waits for this caller's turn and takes it.
      *
      * @param callClass the kind of call about to be made

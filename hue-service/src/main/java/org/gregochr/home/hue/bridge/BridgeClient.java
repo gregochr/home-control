@@ -64,7 +64,8 @@ public final class BridgeClient implements AutoCloseable {
      * @param endpoint where the bridge is and the key that opens it
      * @param timings every duration and size
      * @param time the clock, the ticker, the waiter and the jitter source
-     * @param limiter the bridge's one limiter
+     * @param limiter the bridge's one limiter, which must be on the same ticker instance as {@code time}
+     * @throws IllegalArgumentException if the limiter is not on the client's ticker
      */
     public BridgeClient(BridgeHttpClients clients, BridgeEndpoint endpoint, BridgeTimings timings, BridgeTime time,
             BridgeLimiter limiter) {
@@ -74,6 +75,9 @@ public final class BridgeClient implements AutoCloseable {
         this.limiter = Objects.requireNonNull(limiter, "limiter");
         this.waiter = time.waiter();
         this.ticker = time.ticker();
+        if (!limiter.isOn(ticker)) {
+            throw new IllegalArgumentException("The limiter is not on the client's ticker");
+        }
         this.timings = Objects.requireNonNull(timings, "timings");
         this.backoff = new Backoff(timings.backoffInitial(), timings.backoffMax(), time.random());
     }

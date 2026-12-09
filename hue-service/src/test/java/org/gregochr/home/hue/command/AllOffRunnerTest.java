@@ -2,12 +2,15 @@ package org.gregochr.home.hue.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 
 import org.gregochr.home.hue.bridge.FakeBridge;
@@ -17,6 +20,7 @@ import org.gregochr.home.hue.catalogue.Fx;
 import org.gregochr.home.hue.catalogue.HueFamilyProjection;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.OutcomeStore;
@@ -96,5 +100,43 @@ class AllOffRunnerTest {
             assertThat(log.everything()).anySatisfy(line -> assertThat(line).contains("rooms/room_1")
                 .contains("still running"));
         }
+    }
+
+    @Test
+    void anOlderCommandReachedAfterTheSharedDeadlineHasPassedIsLoggedWithoutWaitingForIt() throws Exception {
+        rig.kit.fake().enqueueAt(HOME_PATH, FakeBridge.json(200, HueRig.OK));
+        Catalogue catalogue = Fx.catalogue();
+        assertThat(catalogue.groups().stream().map(Catalogue.Group::resource).toList())
+            .as("the sweep reaches the room before the zone").containsSubsequence(Fx.ROOM_1, Fx.ZONE_A);
+        CommandId allOff = new CommandId(UUID.randomUUID());
+        CommandQueues queues = mock(CommandQueues.class);
+        for (Catalogue.Group group : catalogue.groups()) {
+            when(queues.supersedeQueued(group.resource(), HueFamilyProjection.LIGHTING, allOff))
+                .thenReturn(new Sweep(0, Optional.empty()));
+        }
+        CommandId first = new CommandId(UUID.randomUUID());
+        CommandId second = new CommandId(UUID.randomUUID());
+        when(queues.supersedeQueued(Fx.ROOM_1, HueFamilyProjection.LIGHTING, allOff))
+            .thenReturn(new Sweep(0, Optional.of(first)));
+        when(queues.supersedeQueued(Fx.ZONE_A, HueFamilyProjection.LIGHTING, allOff))
+            .thenReturn(new Sweep(0, Optional.of(second)));
+        OutcomeStore store = mock(OutcomeStore.class);
+        CommandStatus done = new CommandStatus(first, "on", CommandStatus.Phase.FINAL,
+            new Outcome.Succeeded(false, null));
+        when(store.await(first, AllOffRunner.RUNNING_WAIT)).thenAnswer(invocation -> {
+            rig.kit.clock().advance(AllOffRunner.RUNNING_WAIT);
+            return CompletableFuture.completedFuture(done);
+        });
+        when(queues.outcomes()).thenReturn(store);
+
+        try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
+            Outcome outcome = runner(() -> queues, Duration.ofSeconds(2)).run(allOff, new AllOffSpec(null),
+                context(), catalogue);
+            assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
+            assertThat(log.everything().stream().filter(line -> line.contains("still running")))
+                .as("only the one reached after the deadline").hasSize(1).allSatisfy(line ->
+                    assertThat(line).contains("zones/zone_a"));
+        }
+        verify(store, never()).await(second, Duration.ZERO);
     }
 }

@@ -57,7 +57,7 @@ final class ArmedTicker implements LongSupplier {
             try {
                 return waiter.awaitUntil(condition, deadline);
             } finally {
-                QUIET.set(false);
+                QUIET.remove();
             }
         };
     }

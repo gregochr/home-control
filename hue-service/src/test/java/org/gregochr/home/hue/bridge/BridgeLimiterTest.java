@@ -212,6 +212,20 @@ class BridgeLimiterTest {
     }
 
     @Test
+    void aWaiterBehindTheFirstDoesNotWakeForAnotherCallersTurnBeforeItsOwnDeadline() throws Exception {
+        Instant start = clock.instant();
+        assertThat(limiter.acquire(CallClass.GROUP, far)).isTrue();
+        acquire(CallClass.GROUP, far);
+        waiter.awaitParked(1);
+
+        acquire(CallClass.GROUP, in(Duration.ofSeconds(5)));
+        waiter.awaitParked(2);
+
+        assertThat(waiter.untils()).as("the first waits for its turn, the one behind for its own deadline")
+            .containsExactlyInAnyOrder(start.plus(SECOND), start.plusSeconds(5));
+    }
+
+    @Test
     void aWaiterBehindTheFirstWaitsUntilItsOwnDeadline() throws Exception {
         Instant start = clock.instant();
         assertThat(limiter.acquire(CallClass.GROUP, far)).isTrue();

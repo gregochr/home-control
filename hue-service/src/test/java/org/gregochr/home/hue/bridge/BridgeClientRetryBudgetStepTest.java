@@ -165,11 +165,20 @@ class BridgeClientRetryBudgetStepTest {
     }
 
     @Test
+    void aLimiterOnAnotherTickerIsRefusedWhenTheClientIsBuilt() {
+        BridgeLimiter elsewhere = new BridgeLimiter(new ManualTicker(), rig.waiter, BACKOFF, BACKOFF);
+
+        assertThatIllegalArgumentException().isThrownBy(() -> rig.client(timings(BACKOFF), elsewhere))
+            .withMessage("The limiter is not on the client's ticker");
+    }
+
+    @Test
     void aDeadlineOnAnotherTickerIsRefusedBeforeAnythingIsSent() {
         BridgeClient client = rig.client(timings(BACKOFF));
         Deadline elsewhere = Deadline.after(new ManualTicker(), HOUR);
 
-        assertThatIllegalArgumentException().isThrownBy(() -> client.getAll(elsewhere));
+        assertThatIllegalArgumentException().isThrownBy(() -> client.getAll(elsewhere))
+            .withMessageContaining("bridge client");
         assertThat(rig.fake.requests()).isEmpty();
     }
 }

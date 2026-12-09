@@ -26,6 +26,10 @@ final class BridgeTransport {
     private final BridgeEndpoint endpoint;
     private final ResponseReader reader;
 
+    /**
+     * Creates the transport. The clock only builds the {@code DeadlineExchange}; hue's {@code Deadline} path does not
+     * use it, and it goes in a later follow-up PR (D) together with that class's {@code Instant} overload.
+     */
     BridgeTransport(HttpClient client, BridgeEndpoint endpoint, Clock clock, long maxBodyBytes) {
         this.exchange = new DeadlineExchange(client, clock, maxBodyBytes);
         this.endpoint = endpoint;

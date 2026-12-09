@@ -161,6 +161,16 @@ class BridgeLimiterWallClockStepTest {
         BridgeLimiter limiter = standard(new SteppingWaiter(Duration.ZERO));
         Deadline elsewhere = Deadline.after(new ManualTicker(), SECOND);
 
-        assertThatIllegalArgumentException().isThrownBy(() -> limiter.acquire(CallClass.GROUP, elsewhere));
+        assertThatIllegalArgumentException().isThrownBy(() -> limiter.acquire(CallClass.GROUP, elsewhere))
+            .withMessage("The deadline is not on the ticker the limiter uses");
+    }
+
+    @Test
+    void aLimiterIsOnItsOwnTickerAndOnNoOther() {
+        BridgeLimiter limiter = standard(new SteppingWaiter(Duration.ZERO));
+
+        assertThat(limiter.isOn(clock.ticker())).isTrue();
+        assertThat(limiter.isOn(new ManualTicker(ticker.getAsLong()))).as("equal readings are not the same ticker")
+            .isFalse();
     }
 }
