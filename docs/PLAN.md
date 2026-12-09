@@ -1442,6 +1442,8 @@ and cover everything:
      pausing in the Sonos app during a sleep ramp is undone as if it were a drop (fixed by O4 above).
 
 
+**After v1.** Ideas kept for later, lowest priority last, are in `docs/BACKLOG.md` (adaptive lighting, 2026-12-09).
+
 ## 11. Open questions
 
 1. ~~Is `dockermacmini` the target?~~ Yes: Ubuntu 24.04, x86_64, Companion installed, the Mini connected.
