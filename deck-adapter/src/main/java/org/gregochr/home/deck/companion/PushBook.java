@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,7 +47,7 @@ final class PushBook {
     private final Set<String> missingLogged = new HashSet<>();
     private final Set<String> parkedLogged = new HashSet<>();
     private Push inFlight;
-    private boolean down;
+    private Reach reach = Reach.UNKNOWN;
 
     PushBook(Set<String> names) {
         this.names = Set.copyOf(names);
@@ -108,12 +109,14 @@ final class PushBook {
             case PushResult.Down downResult -> {
                 // The request may have reached Companion before it failed, so what Companion holds is unknown now.
                 confirmed.remove(push.name());
-                if (!down) {
-                    down = true;
+                if (reach != Reach.DOWN) {
+                    reach = Reach.DOWN;
                     LOG.warn("Companion is not answering ({}): every value is kept and sent when it is back",
                         downResult.kind());
                 }
             }
+            // The caller was interrupted: the request may have been taken, and nothing says Companion is down.
+            case PushResult.Interrupted _ -> confirmed.remove(push.name());
         }
         judge(push.name());
     }
@@ -148,8 +151,15 @@ final class PushBook {
         return want.equals(confirmed.get(name)) && !flying ? PushStatus.OK : PushStatus.PENDING;
     }
 
-    boolean isDown() {
-        return down;
+    Reach reach() {
+        return reach;
+    }
+
+    /** Every configured variable's status, in name order. */
+    Map<String, PushStatus> statuses() {
+        Map<String, PushStatus> all = new TreeMap<>();
+        names.forEach(name -> all.put(name, status(name)));
+        return all;
     }
 
     /** How many variables are waiting to be sent: pending and neither missing nor parked. */
@@ -167,8 +177,9 @@ final class PushBook {
 
     /** Companion answered: if it had stopped answering, it is back and may have lost every value. */
     private void reachable() {
-        if (down) {
-            down = false;
+        Reach before = reach;
+        reach = Reach.UP;
+        if (before == Reach.DOWN) {
             confirmed.clear();
             wanted.keySet().forEach(this::judge);
             LOG.info("Companion is answering again: every variable is sent again");
@@ -178,7 +189,8 @@ final class PushBook {
     private void judge(String name) {
         String want = wanted.get(name);
         String holds = inFlight != null && inFlight.name().equals(name) ? inFlight.value() : confirmed.get(name);
-        if (want == null || want.equals(holds)) {
+        // Every caller judges a name that was offered, so a wanted value always exists.
+        if (want.equals(holds)) {
             pending.remove(name);
         } else {
             pending.add(name);

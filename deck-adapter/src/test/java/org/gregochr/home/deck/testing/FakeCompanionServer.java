@@ -10,6 +10,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -36,6 +38,7 @@ public final class FakeCompanionServer implements AutoCloseable {
         void answer(HttpExchange exchange) throws IOException;
     }
 
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final HttpServer server;
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private final CountDownLatch shutdown = new CountDownLatch(1);
@@ -44,6 +47,8 @@ public final class FakeCompanionServer implements AutoCloseable {
     public FakeCompanionServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", this::handle);
+        // A held answer must not block the next request, so each request gets its own virtual thread.
+        server.setExecutor(executor);
         server.start();
     }
 
@@ -132,5 +137,6 @@ public final class FakeCompanionServer implements AutoCloseable {
     public void close() {
         shutdown.countDown();
         server.stop(0);
+        executor.shutdownNow();
     }
 }

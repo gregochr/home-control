@@ -63,6 +63,7 @@ public final class VariableFeed {
     private String errorText = "";
     private Deadline errorUntil;
     private ScheduledHandle errorTimer;
+    private boolean stopped;
     private ScheduledHandle linkTimer;
     private ScheduledHandle syncTimer;
 
@@ -113,6 +114,7 @@ public final class VariableFeed {
     public void stop() {
         lock.lock();
         try {
+            stopped = true;
             cancel(linkTimer);
             cancel(syncTimer);
             cancel(errorTimer);
@@ -144,6 +146,9 @@ public final class VariableFeed {
     public void mirrorChanged(ServiceName service) {
         lock.lock();
         try {
+            if (stopped) {
+                return;
+            }
             Map<String, String> values = new LinkedHashMap<>();
             projectInto(service, values);
             errorInto(values);
@@ -158,6 +163,9 @@ public final class VariableFeed {
     void tick() {
         lock.lock();
         try {
+            if (stopped) {
+                return;
+            }
             Map<String, String> values = new LinkedHashMap<>();
             errorInto(values);
             linksInto(values);
@@ -171,6 +179,9 @@ public final class VariableFeed {
     void syncTick() {
         lock.lock();
         try {
+            if (stopped) {
+                return;
+            }
             Map<String, String> values = new LinkedHashMap<>();
             syncInto(values);
             sink.offer(values);
@@ -224,6 +235,8 @@ public final class VariableFeed {
             errorText = ErrorText.of(newest);
             errorUntil = Deadline.after(environment.ticker(), ERROR_SHOWN);
             cancel(errorTimer);
+            // The clear is judged by the ticker Deadline above but triggered by this timer, which may fire up to a
+            // second after the Deadline passes; the one-second link tick catches it at the latest.
             errorTimer = environment.scheduler().schedule(this::tick, ERROR_SHOWN);
         }
         values.put(VariableNames.DECK_LAST_ERROR, errorText);

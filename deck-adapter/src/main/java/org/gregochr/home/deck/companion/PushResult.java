@@ -48,6 +48,13 @@ public sealed interface PushResult {
     }
 
     /**
+     * The calling thread was interrupted (the adapter is stopping): nothing is known about what Companion holds,
+     * and nothing is known about whether Companion is up, so it counts as neither an answer nor a failure.
+     */
+    record Interrupted() implements PushResult {
+    }
+
+    /**
      * Describes the result for the DEBUG log line {@code pushed <name> <status>}.
      *
      * @return the status, or {@code down:<kind>}
@@ -58,6 +65,7 @@ public sealed interface PushResult {
             case Missing missing -> "404";
             case Rejected rejected -> Integer.toString(rejected.status());
             case Down down -> "down:" + down.kind();
+            case Interrupted interrupted -> "interrupted";
         };
     }
 }

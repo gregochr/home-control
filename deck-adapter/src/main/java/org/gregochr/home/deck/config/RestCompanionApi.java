@@ -1,5 +1,6 @@
 package org.gregochr.home.deck.config;
 
+import java.io.InterruptedIOException;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 
@@ -37,6 +38,9 @@ final class RestCompanionApi implements CompanionApi {
                 .exchange((request, response) -> response.getStatusCode().value());
             return PushResults.of(status);
         } catch (RestClientException e) {
+            if (e.getCause() instanceof InterruptedIOException) {
+                return new PushResult.Interrupted();
+            }
             return new PushResult.Down(kind(e.getCause()));
         }
     }

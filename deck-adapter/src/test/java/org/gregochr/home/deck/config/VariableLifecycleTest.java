@@ -1,11 +1,14 @@
 package org.gregochr.home.deck.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.random.RandomGenerator;
 
@@ -14,6 +17,7 @@ import org.gregochr.home.deck.companion.PusherSettings;
 import org.gregochr.home.deck.deck.DeckLayout;
 import org.gregochr.home.deck.deck.VariableFeed;
 import org.gregochr.home.deck.deck.VariableNames;
+import org.gregochr.home.deck.deck.VariableSink;
 import org.gregochr.home.deck.events.LinkState;
 import org.gregochr.home.deck.events.Mirror;
 import org.gregochr.home.deck.events.ServiceName;
@@ -23,6 +27,8 @@ import org.gregochr.home.deck.testing.Layouts;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.time.ClockWaiter;
+import org.gregochr.home.platform.core.time.ScheduledHandle;
+import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.platform.web.DeviceStatusProvider;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -121,5 +127,59 @@ class VariableLifecycleTest {
         assertThat(devices.get(CompanionStatus.COMPANION)).isEqualTo(pusher.report());
         assertThat(streams).as("the streams' own map is untouched").containsOnlyKeys("hue");
         assertThat(CompanionStatus.COMPANION).isEqualTo("companion");
+    }
+
+    private Pusher pusherFor(FakeCompanion fake) {
+        return new Pusher(new HashSet<>(VariableNames.all(layout)), fake,
+            PusherSettings.defaults(layout.resyncPeriod()), new Pusher.Environment(System::nanoTime,
+                new ClockWaiter(), RandomGenerator.getDefault(), new ManualScheduler(), new LivenessRegistry()));
+    }
+
+    private VariableFeed feedWith(Scheduler scheduler, VariableSink sink) {
+        return new VariableFeed(layout, service -> new Mirror(service, 1_000, changed -> { }), links::get, sink,
+            new VariableFeed.Environment(Clock.systemUTC(), System::nanoTime, scheduler));
+    }
+
+    @Test
+    void ifTheFeedFailsToStartThePusherIsShutDownAndTheLifecycleIsNotRunning() {
+        FakeCompanion fake = new FakeCompanion();
+        VariableLifecycle failing = new VariableLifecycle(pusherFor(fake), feedWith(new ManualScheduler(),
+            values -> {
+                throw new IllegalStateException("the sink broke");
+            }));
+
+        assertThatThrownBy(failing::start).isInstanceOf(IllegalStateException.class);
+
+        assertThat(failing.isRunning()).isFalse();
+        Eventually.await("the shutdown push", () -> fake.pushed().containsAll(
+            List.of("hue_link=offline", "sonos_link=offline")));
+    }
+
+    @Test
+    void ifTheFeedFailsToStopThePusherStillSendsItsShutdownPush() {
+        links.put(ServiceName.HUE, LinkState.OK);
+        FakeCompanion fake = new FakeCompanion();
+        Scheduler cancelFails = new Scheduler() {
+            @Override
+            public ScheduledHandle schedule(Runnable task, Duration delay) {
+                return () -> {
+                    throw new IllegalStateException("cancel failed");
+                };
+            }
+
+            @Override
+            public ScheduledHandle scheduleAtFixedRate(Runnable task, Duration initialDelay, Duration period) {
+                return schedule(task, period);
+            }
+        };
+        Pusher own = pusherFor(fake);
+        VariableLifecycle stopping = new VariableLifecycle(own, feedWith(cancelFails, own::offer));
+        stopping.start();
+        Eventually.await("hue_link to be pushed as ok", () -> fake.pushed().contains("hue_link=ok"));
+
+        assertThatThrownBy(stopping::stop).isInstanceOf(IllegalStateException.class);
+
+        assertThat(stopping.isRunning()).isFalse();
+        assertThat(fake.pushed()).contains("hue_link=offline");
     }
 }

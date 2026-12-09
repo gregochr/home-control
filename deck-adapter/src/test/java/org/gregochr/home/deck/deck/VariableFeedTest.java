@@ -24,6 +24,7 @@ import org.gregochr.home.deck.testing.Layouts;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.ManualTicker;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -381,5 +382,61 @@ class VariableFeedTest {
         assertThat(offers).allSatisfy(offer -> assertThat(offer.keySet()).isSubsetOf(allowed));
         assertThat(offers.stream().flatMap(offer -> offer.keySet().stream()).distinct().toList())
             .as("every variable is offered at some point").containsExactlyInAnyOrderElementsOf(allowed);
+    }
+
+    private void assertTheLockIsFree() throws InterruptedException {
+        Thread other = new Thread(feed::tick, "other-caller");
+        other.start();
+        other.join(TestPatience.NETWORK_SECONDS * 1_000L);
+        assertThat(other.isAlive()).as("another thread could take the feed's lock").isFalse();
+    }
+
+    @Test
+    void everyEntryPointReleasesTheLockItTakes() throws InterruptedException {
+        feed.start();
+        assertTheLockIsFree();
+        feed.mirrorChanged(ServiceName.HUE);
+        assertTheLockIsFree();
+        feed.tick();
+        assertTheLockIsFree();
+        feed.syncTick();
+        assertTheLockIsFree();
+        feed.stop();
+        assertTheLockIsFree();
+    }
+
+    @Test
+    void theSyncTickCalledDirectlyOffersTheDeckTimeAndTheFreshStreams() {
+        links.put(ServiceName.HUE, LinkState.OK);
+
+        feed.syncTick();
+
+        assertThat(offers).hasSize(1);
+        assertThat(offers.getFirst()).containsOnlyKeys("deck_sync_ts", "hue_sync_ts");
+    }
+
+    @Test
+    void aNewerErrorCancelsTheOlderClearTimerSoOnlyOneRemains() {
+        feed.start();
+        fail(ServiceName.HUE, failure("playpause", "failed", clock.instant()));
+        assertThat(scheduler.pendingTasks()).as("two ticks and one clear").isEqualTo(3);
+
+        fail(ServiceName.HUE, failure("next", "failed", clock.instant()));
+
+        assertThat(scheduler.pendingTasks()).isEqualTo(3);
+    }
+
+    @Test
+    void afterAStopANewErrorIsNotShownAndNoTimerIsScheduled() {
+        feed.start();
+        feed.stop();
+        int before = offers.size();
+
+        fail(ServiceName.HUE, failure("playpause", "failed", clock.instant()));
+        feed.tick();
+        feed.syncTick();
+
+        assertThat(offers).hasSize(before);
+        assertThat(scheduler.pendingTasks()).isZero();
     }
 }

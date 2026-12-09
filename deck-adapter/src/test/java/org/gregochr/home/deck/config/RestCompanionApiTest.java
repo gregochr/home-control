@@ -10,6 +10,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -140,5 +141,14 @@ class RestCompanionApiTest {
 
         assertThat(result).isEqualTo(new PushResult.Down("io"));
         assertThat(result.describe()).doesNotContain("127.0.0.1");
+    }
+
+    @Test
+    void anInterruptedExchangeIsInterruptedAndNotCompanionBeingDown() {
+        companion.expect(requestTo(BASE + "/api/custom-variable/a/value")).andRespond(request -> {
+            throw new InterruptedIOException("the exchange was interrupted");
+        });
+
+        assertThat(api.set("a", "1", deadline)).isEqualTo(new PushResult.Interrupted());
     }
 }

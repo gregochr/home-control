@@ -24,4 +24,11 @@ public final class Layouts {
             "http://127.0.0.1:8782", "deck", Duration.ofSeconds(60), Duration.ofSeconds(15), sonosRooms, hueRooms,
             hueZones, hueScenes));
     }
+
+    /** The sample layout with another Companion URL. */
+    public static DeckLayout withCompanion(String companionUrl) {
+        return DeckLayout.parse(new DeckLayout.Raw(companionUrl, "http://127.0.0.1:8781", "http://127.0.0.1:8782",
+            "deck", Duration.ofSeconds(60), Duration.ofSeconds(15), List.of("lounge", "bed1"), List.of("lounge"),
+            List.of("guest_room"), List.of("lounge_relax", "guest_room_relax")));
+    }
 }

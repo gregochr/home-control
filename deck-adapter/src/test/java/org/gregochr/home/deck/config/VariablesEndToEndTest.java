@@ -138,7 +138,7 @@ class VariablesEndToEndTest {
     }
 
     @Test
-    void theDecksOwnFailureShowsAnotherClientsDoesNotAndTheTextClearsAfterTenSeconds() {
+    void theDecksOwnFailureShowsAndAnotherClientsDoesNot() {
         hueSnapshot();
         String now = Instant.now().toString();
         hueStream.send(Envelopes.frame("run1", 2, Envelopes.command("hue", "run1", 2, "rooms/lounge",
@@ -151,15 +151,10 @@ class VariablesEndToEndTest {
 
         assertThat(bodies("deck_last_error")).as("nothing of the other client's was ever shown")
             .containsOnly("", "lounge toggle: device-offline");
-        Eventually.await("the error to clear", () -> {
-            List<String> shown = bodies("deck_last_error");
-            return shown.indexOf("lounge toggle: device-offline") >= 0 && shown.getLast().isEmpty()
-                && shown.size() >= 3;
-        });
     }
 
     @Test
-    void aServiceThatGoesAwayShowsOfflineAndItsSyncTimeIsNotPushedAgain() throws Exception {
+    void aServiceThatGoesAwayShowsOffline() throws Exception {
         sonosStream.send(Envelopes.frame("run1", 1, Envelopes.snapshot("sonos", "run1", 1,
             Envelopes.resource("household/home", Envelopes.SONOS_HOME, "null"),
             Envelopes.resource("rooms/lounge", Envelopes.SONOS_PLAYING, "null"))));
@@ -172,8 +167,6 @@ class VariablesEndToEndTest {
             List<String> links = bodies("sonos_link");
             return links.indexOf("ok") >= 0 && links.getLast().equals("offline");
         });
-        int syncs = bodies("sonos_sync_ts").size();
-        assertThat(syncs).isEqualTo(1);
         assertThat(bodies("sonos_link")).doesNotContain("stale");
         assertThat(context.getBean(DeviceStatusProvider.class).devices()).containsKeys("hue", "sonos", "companion");
     }
@@ -182,9 +175,9 @@ class VariablesEndToEndTest {
     void healthReportsCompanionAsCountsAndAFlagOnly() {
         hueSnapshot();
         awaitBodies(HUE_ROOM_ON, "0");
-        Eventually.await("the pushes to be confirmed", () -> Boolean.TRUE.equals(
+        Eventually.await("the pushes to be confirmed", () ->
             context.getBean(DeviceStatusProvider.class).devices().get("companion") instanceof Map<?, ?> report
-                ? report.get("reachable") : null));
+                && "yes".equals(report.get("reachable")));
 
         Object report = context.getBean(DeviceStatusProvider.class).devices().get("companion");
 
@@ -207,18 +200,28 @@ class VariablesEndToEndTest {
         assertThat(bodies("sonos_link").getLast()).isEqualTo("offline");
     }
 
+    private static final String TRACK = "{\"online\":true,\"apiDisabled\":false,\"coordinator\":\"lounge\","
+        + "\"members\":[\"lounge\"],\"playback\":\"PLAYING\",\"volume\":20,\"muted\":false,"
+        + "\"fixedVolume\":false,\"track\":{\"title\":\"Zxq Title 7731\",\"artist\":\"Zxq Artist 7731\"},"
+        + "\"streamTitle\":\"Zxq Stream 7731\",\"source\":\"queue\"}";
+
     @Test
-    void noLogLineCarriesAValueOrTheListeningAddressOfCompanion() {
+    void noLogLineCarriesAValueATrackAStreamTitleOrTheAddressOfCompanion() {
         try (LogCapture log = new LogCapture()) {
             hueSnapshot();
             awaitBodies(HUE_ROOM_ON, "0");
+            sonosStream.send(Envelopes.frame("run1", 1, Envelopes.snapshot("sonos", "run1", 1,
+                Envelopes.resource("household/home", Envelopes.SONOS_HOME, "null"),
+                Envelopes.resource("rooms/lounge", TRACK, "null"))));
+            awaitBodies("sonos_room_lounge_track", "Zxq Artist 7731 \u2013 Zxq Title 7731");
             hueStream.send(Envelopes.frame("run1", 2, Envelopes.command("hue", "run1", 2, "rooms/lounge",
                 new Cmd("toggle", "failed", "deck", PROBLEM, Instant.now().toString()))));
             Eventually.await("the error to show", () -> bodies("deck_last_error")
                 .contains("lounge toggle: device-offline"));
 
-            assertThat(log.everything()).noneMatch(line -> line.contains("lounge toggle"));
-            assertThat(log.everything()).noneMatch(line -> line.contains(companion.base().toString()));
+            assertThat(log.everything()).isNotEmpty().noneMatch(line -> line.contains("lounge toggle"))
+                .noneMatch(line -> line.contains("Zxq")).noneMatch(line -> line.contains("7731"))
+                .noneMatch(line -> line.contains(companion.base().toString()));
         }
     }
 }

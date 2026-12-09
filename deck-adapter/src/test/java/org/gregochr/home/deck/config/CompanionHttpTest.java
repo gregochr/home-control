@@ -194,7 +194,8 @@ class CompanionHttpTest {
         caller.join(Duration.ofSeconds(TestPatience.NETWORK_SECONDS));
 
         assertThat(caller.isAlive()).isFalse();
-        assertThat(result.get()).isInstanceOf(PushResult.Down.class);
+        assertThat(result.get()).as("an interrupt is not a failure of Companion").isEqualTo(
+            new PushResult.Interrupted());
         assertThat(stillInterrupted).isTrue();
     }
 

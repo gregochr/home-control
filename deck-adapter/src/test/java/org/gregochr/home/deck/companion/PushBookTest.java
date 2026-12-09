@@ -3,6 +3,7 @@ package org.gregochr.home.deck.companion;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Map;
 import java.util.Set;
 
 import ch.qos.logback.classic.Level;
@@ -143,7 +144,7 @@ class PushBookTest {
 
             assertThat(book.status("a")).isEqualTo(PushStatus.PARKED);
             assertThat(book.parkedCount()).isEqualTo(1);
-            assertThat(book.isDown()).isFalse();
+            assertThat(book.reach()).isNotEqualTo(Reach.DOWN);
             assertThat(take()).isEqualTo(new Push("b", "1"));
             assertThat(book.next()).isEmpty();
             assertThat(log.messages()).filteredOn(message -> message.contains("refused a with status 400"))
@@ -188,7 +189,7 @@ class PushBookTest {
             book.record(take(), DOWN);
             book.record(take(), DOWN);
 
-            assertThat(book.isDown()).isTrue();
+            assertThat(book.reach()).isEqualTo(Reach.DOWN);
             assertThat(book.status("a")).isEqualTo(PushStatus.PENDING);
             assertThat(book.status("b")).isEqualTo(PushStatus.PENDING);
             assertThat(book.confirms("a", "1")).as("what Companion holds is unknown after a failed request")
@@ -219,7 +220,7 @@ class PushBookTest {
             assertThat(book.next()).as("a is confirmed, so not pending, while down").contains(new Push("c", "1"));
             book.record(new Push("c", "1"), OK);
 
-            assertThat(book.isDown()).isFalse();
+            assertThat(book.reach()).isNotEqualTo(Reach.DOWN);
             assertThat(take()).as("everything else is pending again").isEqualTo(new Push("a", "1"));
             assertThat(take()).isEqualTo(new Push("b", "1"));
             assertThat(log.events()).filteredOn(event -> event.getLevel() == Level.INFO).hasSize(1);
@@ -236,7 +237,7 @@ class PushBookTest {
         Push answered = take();
         book.record(answered, MISSING);
 
-        assertThat(book.isDown()).isFalse();
+        assertThat(book.reach()).isNotEqualTo(Reach.DOWN);
         assertThat(book.confirms("a", "1")).isFalse();
         assertThat(book.pendingCount()).isEqualTo(2);
     }
@@ -249,7 +250,7 @@ class PushBookTest {
 
         book.record(take(), new PushResult.Rejected(400));
 
-        assertThat(book.isDown()).isFalse();
+        assertThat(book.reach()).isNotEqualTo(Reach.DOWN);
     }
 
     @Test
@@ -329,5 +330,87 @@ class PushBookTest {
 
             assertThat(log.everything()).isNotEmpty().noneMatch(line -> line.contains("secret"));
         }
+    }
+
+    @Test
+    void aRequestInFlightForOneVariableDoesNotMakeAnotherConfirmedOneLookPending() {
+        send("b", "1");
+        book.offer("a", "9");
+        take();
+
+        assertThat(book.status("b")).isEqualTo(PushStatus.OK);
+    }
+
+    @Test
+    void judgingAVariableWhileAnotherIsInFlightUsesItsOwnConfirmedValue() {
+        send("b", "1");
+        book.offer("a", "9");
+        take();
+
+        book.offer("b", "1");
+
+        assertThat(book.pendingCount()).as("b still holds 1, the 9 in flight is a's").isZero();
+        book.offer("b", "2");
+        assertThat(book.pendingCount()).isEqualTo(1);
+    }
+
+    @Test
+    void companionIsNotKnownToBeUpUntilItHasAnswered() {
+        assertThat(book.reach()).isEqualTo(Reach.UNKNOWN);
+        book.offer("a", "1");
+
+        book.record(take(), new PushResult.Interrupted());
+        assertThat(book.reach()).as("an interrupt is not an answer").isEqualTo(Reach.UNKNOWN);
+        book.record(take(), new PushResult.Missing());
+
+        assertThat(book.reach()).as("even a 404 is an answer").isEqualTo(Reach.UP);
+    }
+
+    @Test
+    void aFirstFailureBeforeAnyAnswerMakesCompanionDownAndLogsOnce() {
+        try (LogCapture log = new LogCapture()) {
+            book.offer("a", "1");
+            book.record(take(), DOWN);
+
+            assertThat(book.reach()).isEqualTo(Reach.DOWN);
+            assertThat(log.events()).filteredOn(event -> event.getLevel() == Level.WARN).hasSize(1);
+            book.record(take(), OK);
+            assertThat(book.reach()).isEqualTo(Reach.UP);
+            assertThat(log.events()).as("a first answer after a failure is a return").filteredOn(
+                event -> event.getLevel() == Level.INFO).hasSize(1);
+        }
+    }
+
+    @Test
+    void aFirstAnswerFromAnUnknownCompanionIsNotLoggedAsAReturn() {
+        try (LogCapture log = new LogCapture()) {
+            book.offer("a", "1");
+            book.record(take(), OK);
+
+            assertThat(log.events()).isEmpty();
+        }
+    }
+
+    @Test
+    void anInterruptedRequestLeavesTheValuePendingAndSayNothingAboutCompanion() {
+        try (LogCapture log = new LogCapture()) {
+            send("a", "1");
+            book.offer("a", "2");
+            book.record(take(), new PushResult.Interrupted());
+
+            assertThat(book.confirms("a", "1")).as("the 2 may have landed").isFalse();
+            assertThat(book.status("a")).isEqualTo(PushStatus.PENDING);
+            assertThat(book.reach()).isEqualTo(Reach.UP);
+            assertThat(log.events()).isEmpty();
+            assertThat(take()).isEqualTo(new Push("a", "2"));
+        }
+    }
+
+    @Test
+    void theStatusesCoverEveryConfiguredNameInNameOrder() {
+        send("b", "1");
+
+        assertThat(book.statuses()).containsExactly(Map.entry("a", PushStatus.UNPUSHED),
+            Map.entry("b", PushStatus.OK), Map.entry("c", PushStatus.UNPUSHED));
     }
 }

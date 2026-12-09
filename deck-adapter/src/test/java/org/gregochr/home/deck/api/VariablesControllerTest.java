@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.random.RandomGenerator;
 
@@ -75,16 +74,14 @@ class VariablesControllerTest {
 
     @Test
     void everyVariableOfTheLayoutIsListedSortedWithItsStatus() throws Exception {
-        MvcResult result = mvc.perform(get("/v1/variables")).andExpect(status().isOk())
-            .andExpect(content().contentTypeCompatibleWith("application/json"))
-            .andExpect(jsonPath("$.variables.length()").value(VariableNames.all(layout).size()))
-            .andExpect(jsonPath("$.variables[0].name").value("deck_last_error"))
-            .andExpect(jsonPath("$.variables[0].status").value("unpushed")).andReturn();
+        String[] sorted = VariableNames.all(layout).stream().sorted().toArray(String[]::new);
 
-        List<String> names = VariableNames.all(layout).stream().sorted().toList();
-        for (int index = 0; index < names.size(); index++) {
-            assertThat(result.getResponse().getContentAsString()).contains("\"name\":\"" + names.get(index) + "\"");
-        }
+        mvc.perform(get("/v1/variables")).andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("application/json"))
+            .andExpect(jsonPath("$.variables.length()").value(sorted.length))
+            .andExpect(jsonPath("$.variables[*].name", contains(sorted)))
+            .andExpect(jsonPath("$.variables[0].name").value("deck_last_error"))
+            .andExpect(jsonPath("$.variables[0].status").value("unpushed"));
     }
 
     @Test

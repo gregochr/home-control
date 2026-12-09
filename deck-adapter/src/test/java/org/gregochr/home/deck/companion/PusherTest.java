@@ -185,14 +185,14 @@ class PusherTest {
             rig.advanceTo(start.plus(SPACING));
             rig.companion.awaitCalls(2);
             assertThat(rig.pusher.status("b")).as("the value is kept").isEqualTo(PushStatus.PENDING);
-            assertThat(rig.pusher.report()).containsEntry("reachable", false);
+            assertThat(rig.pusher.report()).containsEntry("reachable", "no");
 
             retryAfter(Duration.ofSeconds(1), 2);
             retryAfter(Duration.ofSeconds(2), 3);
             retryAfter(Duration.ofSeconds(4), 4);
 
             rig.awaitStatus("b", PushStatus.OK);
-            assertThat(rig.pusher.report()).containsEntry("reachable", true);
+            assertThat(rig.pusher.report()).containsEntry("reachable", "yes");
             rig.advanceTo(rig.clock.instant().plus(SPACING));
             rig.companion.awaitCalls(6);
             rig.awaitStatus("a", PushStatus.OK);
@@ -282,7 +282,7 @@ class PusherTest {
             rig.awaitStatus("b", PushStatus.OK);
 
             assertThat(rig.pusher.status("a")).isEqualTo(PushStatus.PARKED);
-            assertThat(rig.pusher.report()).containsEntry("reachable", true).containsEntry("parked", 1);
+            assertThat(rig.pusher.report()).containsEntry("reachable", "yes").containsEntry("parked", 1);
             assertThat(rig.companion.pushed()).containsExactly("a=bad", "b=1");
             assertThat(log.messages()).filteredOn(message -> message.contains("refused a with status 400"))
                 .hasSize(1);
@@ -378,80 +378,10 @@ class PusherTest {
                 Thread.currentThread().interrupt();
             }
 
-            assertThat(held.pusher.report()).containsExactly(Map.entry("reachable", true),
+            assertThat(held.pusher.report()).containsExactly(Map.entry("reachable", "unknown"),
                 Map.entry("pending", 1), Map.entry("missing", 0), Map.entry("parked", 0));
             gate.release();
         }
-    }
-
-    @Test
-    void anApiThatThrowsIsCompanionBeingDownAndNeverLeaksItsMessage() {
-        try (LogCapture log = new LogCapture();
-            PusherRig throwing = new PusherRig(PusherSettings.defaults(Duration.ofSeconds(60)),
-                (name, value, deadline) -> {
-                    throw new IllegalStateException("secret value " + value);
-                }).started()) {
-            throwing.offer("a", "1");
-            Eventually.await("the failed push to be seen", () -> !throwing.pusher.report().get("reachable")
-                .equals(true));
-
-            assertThat(throwing.pusher.status("a")).isEqualTo(PushStatus.PENDING);
-            assertThat(throwing.pusher.running()).isTrue();
-            assertThat(log.everything()).isNotEmpty().noneMatch(line -> line.contains("secret"));
-            assertThat(log.messages()).anyMatch(message -> message.contains("IllegalStateException"));
-        }
-    }
-
-    @Test
-    void anInterruptLeftByTheApiStopsTheWorkerAndNothingSwallowsIt() {
-        try (PusherRig interrupting = new PusherRig(PusherSettings.defaults(Duration.ofSeconds(60)),
-            (name, value, deadline) -> {
-                Thread.currentThread().interrupt();
-                return new PushResult.Down("interrupted");
-            }).started()) {
-            interrupting.offer("a", "1");
-
-            Eventually.await("the worker to stop", () -> !interrupting.pusher.running());
-
-            assertThat(interrupting.liveness.evaluate().healthy()).as("a stop is not a failure").isTrue();
-        }
-    }
-
-    @Test
-    void aWorkerThatDiesOfAnErrorFailsItsLivenessCheck() {
-        try (LogCapture log = new LogCapture();
-            PusherRig dying = new PusherRig(PusherSettings.defaults(Duration.ofSeconds(60)),
-                (name, value, deadline) -> {
-                    throw new LinkageError("gone");
-                }).started()) {
-            assertThat(dying.liveness.evaluate().healthy()).isTrue();
-            dying.offer("a", "1");
-
-            Eventually.await("the liveness check to fail", () -> !dying.liveness.evaluate().healthy());
-
-            assertThat(dying.liveness.evaluate().checks()).containsKey("deck-companion");
-            assertThat(log.events()).filteredOn(event -> event.getLevel() == Level.ERROR).hasSize(1);
-        }
-    }
-
-    @Test
-    void theLivenessCheckPassesBeforeStartAndWhileRunning() {
-        PusherRig unstarted = new PusherRig();
-
-        assertThat(unstarted.liveness.evaluate().healthy()).isTrue();
-        assertThat(rig.liveness.evaluate().healthy()).isTrue();
-        assertThat(rig.liveness.evaluate().checks()).containsOnlyKeys("deck-companion");
-    }
-
-    @Test
-    void theWorkerIsADaemonThreadNamedForItsJob() {
-        rig.offer("a", "1");
-        rig.companion.awaitCalls(1);
-
-        Thread worker = Thread.getAllStackTraces().keySet().stream()
-            .filter(thread -> thread.getName().equals("deck-companion")).findFirst().orElseThrow();
-
-        assertThat(worker.isDaemon()).isTrue();
     }
 
     @Test

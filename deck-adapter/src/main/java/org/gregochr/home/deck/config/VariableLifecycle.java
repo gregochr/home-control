@@ -29,15 +29,24 @@ final class VariableLifecycle implements SmartLifecycle {
     public void start() {
         if (running.compareAndSet(false, true)) {
             pusher.start();
-            feed.start();
+            try {
+                feed.start();
+            } catch (RuntimeException | Error e) {
+                running.set(false);
+                pusher.shutdown(feed.shutdownValues());
+                throw e;
+            }
         }
     }
 
     @Override
     public void stop() {
         if (running.compareAndSet(true, false)) {
-            feed.stop();
-            pusher.shutdown(feed.shutdownValues());
+            try {
+                feed.stop();
+            } finally {
+                pusher.shutdown(feed.shutdownValues());
+            }
         }
     }
 

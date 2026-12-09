@@ -67,7 +67,7 @@ public final class Pusher {
     private volatile Thread worker;
     private volatile boolean finished;
     private ScheduledHandle resyncTask;
-    private boolean stopRequested;
+    private volatile boolean stopRequested;
     private Map<String, String> finalPushes = Map.of();
     private Deadline finalBudget;
     private Deadline nextStart;
@@ -91,10 +91,13 @@ public final class Pusher {
         environment.liveness().register("deck-companion", this::liveness);
     }
 
-    /** Fails only if the worker thread died without being asked to stop: nothing would reach Companion again. */
+    /**
+     * Fails when the worker thread is gone though nobody asked it to stop (an {@link Error}, an unexpected exception
+     * or a stray interrupt): nothing would reach Companion again.
+     */
     private Liveness liveness() {
         Thread thread = worker;
-        if (thread != null && !finished && !thread.isAlive()) {
+        if (thread != null && !thread.isAlive() && !stopRequested) {
             return Liveness.failing("the Companion push thread has died");
         }
         return Liveness.OK;
@@ -164,15 +167,30 @@ public final class Pusher {
     }
 
     /**
-     * Describes Companion for the informational health component: counts and a flag only.
+     * Every configured variable's push status, read under one lock so that no resync or answer can land halfway.
      *
-     * @return {@code reachable}, {@code pending}, {@code missing} and {@code parked}
+     * @return the statuses by variable name
+     */
+    public Map<String, PushStatus> statuses() {
+        lock.lock();
+        try {
+            return book.statuses();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Describes Companion for the informational health component: counts and one word only.
+     *
+     * @return {@code reachable} ({@code unknown} until Companion has answered or failed once, then {@code yes} or
+     *     {@code no}), {@code pending}, {@code missing} and {@code parked}
      */
     public Map<String, Object> report() {
         lock.lock();
         try {
             Map<String, Object> report = new LinkedHashMap<>();
-            report.put("reachable", !book.isDown());
+            report.put("reachable", book.reach().wire());
             report.put("pending", book.pendingCount());
             report.put("missing", book.missingCount());
             report.put("parked", book.parkedCount());
@@ -185,7 +203,9 @@ public final class Pusher {
     /**
      * Pushes the given values ahead of anything pending, best effort and within one budget, then stops the worker.
      * A request that is already in flight counts against the budget. If the worker has not finished within the
-     * budget and the grace after it, it is interrupted and this returns. A second call does nothing.
+     * budget and the grace after it, it is interrupted and this returns. A second call does nothing. The request
+     * already in flight when this is called keeps its own deadline (up to {@code pushDeadline}) and may use up the
+     * budget, so the final values are best effort.
      *
      * @param last the variables and values to push, in order
      * @throws IllegalArgumentException if a name is not a configured variable; nothing is stopped then
@@ -208,7 +228,7 @@ public final class Pusher {
         } finally {
             lock.unlock();
         }
-        if (!finished) {
+        if (!finished && thread.isAlive()) {
             LOG.warn("The Companion push thread did not stop in time and is interrupted");
             thread.interrupt();
         }
@@ -231,6 +251,11 @@ public final class Pusher {
         return thread != null && thread.isAlive() && !finished;
     }
 
+    /** The worker thread, or null before {@link #start()}: a test seam. */
+    Thread workerThread() {
+        return worker;
+    }
+
     /** How many times the worker has gone round its loop: a test seam to see that it has looked again. */
     long rounds() {
         return rounds.get();
@@ -243,18 +268,27 @@ public final class Pusher {
 
     /**
      * Runs the loop. The worker takes the lock only to decide what to do and to record what happened, never across
-     * a request. {@code finished} is set only when the loop ends in an orderly way (a stop or an interrupt), so a
-     * worker that dies of an {@link Error} is seen by the liveness check, which asks for a thread that is gone
-     * though nobody stopped it.
+     * a request. {@code finished} is set only when the loop ends because a stop was requested, so a worker that
+     * ends for any other reason (an {@link Error}, an unexpected exception, a stray interrupt) is seen by the
+     * liveness check, which asks for a thread that is gone though nobody stopped it. Whatever ends the loop wakes a
+     * shutdown that waits for it. Only the class name of a failure is logged.
      */
     private void run() {
         try {
             loop();
-            finish();
+            if (stopRequested) {
+                finish();
+            } else {
+                signalDone();
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            finish();
-        } catch (Error e) {
+            if (stopRequested) {
+                finish();
+            } else {
+                signalDone();
+            }
+        } catch (RuntimeException | Error e) {
             LOG.error("The Companion push thread died of {}", e.getClass().getSimpleName());
             signalDone();
             throw e;
@@ -333,11 +367,15 @@ public final class Pusher {
         return true;
     }
 
+    /**
+     * The backoff after a failure, or its reset after an answer. A failed variable stays pending and is sent again
+     * in round-robin order: at the end of the pending variables, after the others that are waiting.
+     */
     private void afterwards(PushResult result) {
         if (result instanceof PushResult.Down) {
             retryAt = Deadline.after(environment.ticker(), backoff.delay(attempt));
             attempt++;
-        } else {
+        } else if (!(result instanceof PushResult.Interrupted)) {
             retryAt = null;
             attempt = 0;
         }

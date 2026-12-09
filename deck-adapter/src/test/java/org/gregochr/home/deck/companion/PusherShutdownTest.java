@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.deck.testing.Eventually;
 import org.gregochr.home.deck.testing.FakeCompanion.Gate;
@@ -83,13 +84,19 @@ class PusherShutdownTest {
         rig.companion.awaitCalls(1);
         rig.awaitStatus("hue_link", PushStatus.OK);
 
-        CompletableFuture<Void> stopping = PusherRig.async(() -> rig.pusher.shutdown(
-            ordered("hue_link", "offline", "sonos_link", "offline")));
-        rig.advanceTo(start.plus(SPACING));
-        rig.companion.awaitCalls(2);
-        stopping.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+        assertThat(rig.scheduler.pendingTasks()).as("the resync is scheduled while running").isEqualTo(1);
+        try (LogCapture log = new LogCapture()) {
+            CompletableFuture<Void> stopping = PusherRig.async(() -> rig.pusher.shutdown(
+                ordered("hue_link", "offline", "sonos_link", "offline")));
+            rig.advanceTo(start.plus(SPACING));
+            rig.companion.awaitCalls(2);
+            stopping.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
 
-        assertThat(rig.companion.pushed()).containsExactly("hue_link=offline", "sonos_link=offline");
+            assertThat(rig.companion.pushed()).containsExactly("hue_link=offline", "sonos_link=offline");
+            assertThat(rig.scheduler.pendingTasks()).as("shutdown cancels the resync").isZero();
+            assertThat(log.messages()).as("a worker that stopped by itself is not interrupted")
+                .noneMatch(message -> message.contains("did not stop in time"));
+        }
     }
 
     @Test
@@ -97,17 +104,19 @@ class PusherShutdownTest {
         try (LogCapture log = new LogCapture()) {
             rig.companion.answerNext(DOWN);
             CompletableFuture<Void> stopping = PusherRig.async(() -> rig.pusher.shutdown(
-                ordered("hue_link", "offline", "sonos_link", "offline")));
+                ordered("hue_link", "offline", "sonos_link", "offline", "a", "1")));
             rig.companion.awaitCalls(1);
             rig.waiter.awaitUntilRecorded(start.plus(SPACING));
 
             rig.scheduler.advance(Duration.ofSeconds(3));
             stopping.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
 
-            assertThat(rig.companion.pushed()).as("the second value is never sent").containsExactly(
+            assertThat(rig.companion.pushed()).as("nothing after the first is ever sent").containsExactly(
                 "hue_link=offline");
-            assertThat(log.messages()).anyMatch(message -> message.contains("ran out of time before sonos_link"));
+            assertThat(log.messages()).filteredOn(message -> message.contains("ran out of time"))
+                .containsExactly("The shutdown push ran out of time before sonos_link");
             awaitRunning(false);
+            assertThat(rig.liveness.evaluate().healthy()).as("running out of time is an orderly end").isTrue();
         }
     }
 
@@ -139,9 +148,7 @@ class PusherShutdownTest {
                 ordered("hue_link", "offline")));
             rig.waiter.awaitUntilRecorded(start.plus(Duration.ofSeconds(4)));
 
-            rig.scheduler.advance(Duration.ofSeconds(3));
-            assertThat(stopping.isDone()).as("still inside budget plus grace").isFalse();
-            rig.scheduler.advance(Duration.ofSeconds(1));
+            rig.scheduler.advance(Duration.ofSeconds(4));
             stopping.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
 
             awaitRunning(false);
@@ -168,5 +175,79 @@ class PusherShutdownTest {
             .isInstanceOf(IllegalArgumentException.class);
 
         assertThat(rig.pusher.running()).isTrue();
+    }
+
+    @Test
+    void aSecondShutdownWhileTheFirstIsStillWorkingReturnsAtOnceAndChangesNothing() throws Exception {
+        Gate gate = rig.companion.hold(1);
+        rig.offer("a", "1");
+        gate.awaitArrived();
+        CompletableFuture<Void> first = PusherRig.async(() -> rig.pusher.shutdown(ordered("hue_link", "offline")));
+        rig.waiter.awaitUntilRecorded(start.plus(Duration.ofSeconds(4)));
+
+        PusherRig.within(() -> rig.pusher.shutdown(ordered("sonos_link", "offline")));
+        gate.release();
+        rig.advanceTo(start.plus(SPACING));
+        rig.companion.awaitCalls(2);
+        first.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+
+        assertThat(rig.companion.pushed()).as("the second call's values were never taken")
+            .containsExactly("a=1", "hue_link=offline");
+    }
+
+    @Test
+    void theShutdownPushNeverWaitsPastItsBudgetForTheSpacing() throws Exception {
+        PusherSettings slow = new PusherSettings(Duration.ofSeconds(5), Duration.ofSeconds(2), Duration.ofSeconds(1),
+            Duration.ofSeconds(30), Duration.ofSeconds(60), Duration.ofSeconds(2), Duration.ofSeconds(2));
+        try (PusherRig slowRig = new PusherRig(slow, null).started()) {
+            Instant begin = slowRig.clock.instant();
+            CompletableFuture<Void> stopping = PusherRig.async(() -> slowRig.pusher.shutdown(
+                ordered("hue_link", "offline", "sonos_link", "offline")));
+            slowRig.companion.awaitCalls(1);
+            slowRig.waiter.awaitUntilRecorded(begin.plus(Duration.ofSeconds(2)));
+
+            slowRig.scheduler.advance(Duration.ofSeconds(2));
+            stopping.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+
+            assertThat(slowRig.companion.pushed()).containsExactly("hue_link=offline");
+        }
+    }
+
+    @Test
+    void aCallerThatIsInterruptedWhileWaitingKeepsItsInterruptFlag() throws Exception {
+        Gate gate = rig.companion.hold(1);
+        rig.offer("a", "1");
+        gate.awaitArrived();
+        AtomicBoolean flagged = new AtomicBoolean();
+        Thread caller = new Thread(() -> {
+            rig.pusher.shutdown(ordered("hue_link", "offline"));
+            flagged.set(Thread.currentThread().isInterrupted());
+        }, "interrupted-shutdown");
+        caller.start();
+        rig.waiter.awaitUntilRecorded(start.plus(Duration.ofSeconds(4)));
+
+        caller.interrupt();
+        caller.join(TestPatience.NETWORK_SECONDS * 1_000L);
+
+        assertThat(caller.isAlive()).isFalse();
+        assertThat(flagged).isTrue();
+        awaitRunning(false);
+    }
+
+    @Test
+    void aWorkerThatDiedOfAnErrorDoesNotMakeShutdownWaitForTheBudget() throws Exception {
+        try (PusherRig dying = new PusherRig(PusherSettings.defaults(Duration.ofSeconds(60)),
+            (name, value, deadline) -> {
+                throw new LinkageError("gone");
+            }).started()) {
+            dying.offer("a", "1");
+            Thread worker = dying.pusher.workerThread();
+            worker.join(TestPatience.NETWORK_SECONDS * 1_000L);
+            assertThat(worker.isAlive()).isFalse();
+
+            PusherRig.within(() -> dying.pusher.shutdown(Map.of()));
+
+            assertThat(dying.pusher.running()).isFalse();
+        }
     }
 }

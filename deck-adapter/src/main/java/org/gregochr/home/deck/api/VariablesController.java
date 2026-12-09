@@ -1,7 +1,9 @@
 package org.gregochr.home.deck.api;
 
 import java.util.List;
+import java.util.Map;
 
+import org.gregochr.home.deck.companion.PushStatus;
 import org.gregochr.home.deck.companion.Pusher;
 import org.gregochr.home.deck.deck.DeckLayout;
 import org.gregochr.home.deck.deck.VariableList;
@@ -39,7 +41,8 @@ class VariablesController {
 
     @GetMapping(path = "/v1/variables", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Variables> variables() {
-        List<VariableList.Entry> entries = VariableList.of(layout, name -> pusher.status(name).wire());
+        Map<String, PushStatus> statuses = pusher.statuses();
+        List<VariableList.Entry> entries = VariableList.of(layout, name -> statuses.get(name).wire());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Variables(entries));
     }
 }

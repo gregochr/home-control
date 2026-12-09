@@ -91,7 +91,7 @@ public final class FakeCompanion implements CompanionApi {
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return new PushResult.Down("interrupted");
+                return new PushResult.Interrupted();
             }
         }
         PushResult scripted = script.poll();

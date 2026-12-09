@@ -71,6 +71,16 @@ final class PusherRig implements AutoCloseable {
         scheduler.advance(Duration.between(clock.instant(), moment));
     }
 
+    /** Moves the clock to the moment the 50 ms spacing after the latest request is over. */
+    void advanceToNextCall() {
+        try {
+            advanceTo(clock.instant().plus(SPACING));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
     /** Waits for a push to be confirmed, so the next offer is judged against what Companion now holds. */
     void awaitStatus(String name, PushStatus status) {
         Eventually.await(name + " to be " + status, () -> pusher.status(name) == status);

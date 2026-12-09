@@ -45,6 +45,7 @@ class PushResultsTest {
         assertThat(new PushResult.Missing().describe()).isEqualTo("404");
         assertThat(new PushResult.Rejected(422).describe()).isEqualTo("422");
         assertThat(new PushResult.Down("reset").describe()).isEqualTo("down:reset");
+        assertThat(new PushResult.Interrupted().describe()).isEqualTo("interrupted");
     }
 
     @Test
