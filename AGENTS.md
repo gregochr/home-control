@@ -65,6 +65,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
   the `QueueConfiguration` and `Seams` that hand it to the state store and the queues. Do not add an owner, or
   an allowance, to make a build pass: measure on a `Deadline` instead, and add an owner only for a timestamp that
   people read or a calendar judgement, with its reason.
+  [ADR-0027](docs/adr/0027-wall-clock-owners.md)
 - Architecture checks fail the build (hardening step H4). Each module has a `*LayersArchitectureTest` with an explicit
   `layeredArchitecture()` written to the intended design, a rule that every class is in a listed package (so a new
   package is a failing build until its direction is decided), and `beFreeOfCycles` over one slice per package
