@@ -1,7 +1,5 @@
 package org.gregochr.home.deck.config;
 
-import java.time.Clock;
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -17,22 +15,19 @@ final class DeckStatus implements DeviceStatusProvider {
 
     private final DeckStreams streams;
     private final UnresolvedKeys unresolved;
-    private final Clock clock;
 
-    DeckStatus(DeckStreams streams, UnresolvedKeys unresolved, Clock clock) {
+    DeckStatus(DeckStreams streams, UnresolvedKeys unresolved) {
         this.streams = streams;
         this.unresolved = unresolved;
-        this.clock = clock;
     }
 
     @Override
     public Map<String, Object> devices() {
-        Instant now = clock.instant();
         Map<String, Object> devices = new LinkedHashMap<>();
         for (ServiceName service : ServiceName.values()) {
-            Freshness freshness = streams.freshness(service);
+            Freshness.Reading reading = streams.freshness(service).read();
             StreamLoop loop = streams.loop(service);
-            devices.put(service.wire(), DeviceReport.describe(freshness.link(now), freshness.activityAge(now),
+            devices.put(service.wire(), DeviceReport.describe(reading.link(), reading.activityAge(),
                 loop.epochChanges(), loop.protocolErrors(), unresolved.pending(service),
                 unresolved.unresolved(service)));
         }

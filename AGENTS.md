@@ -85,6 +85,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - Health is about the process only: an unplugged speaker or an offline bridge never makes a container unhealthy.
   Device reachability is state, and an informational health component that always reports UP.
   [ADR-0016](docs/adr/0016-process-only-health-watchdog.md)
+- The deck adapter's `Retry-After` is delta-seconds only; an HTTP-date value is ignored, read as no `Retry-After`,
+  on purpose (owner, 2026-12-09). Turning a date into a wait needs the wall clock, which every wait here avoids
+  (elapsed times and deadlines are on the monotonic ticker), and the loop's own jittered backoff already applies.
+  The services send delta-seconds. Do not add HTTP-date parsing.
 - `hue-java-client` is a reference for URL and DTO shapes, not code to copy: it trusts every certificate and swallows
   errors. It and `sonos-java-client` are not changed by this project.
   [ADR-0024](docs/adr/0024-old-libraries-unchanged.md)

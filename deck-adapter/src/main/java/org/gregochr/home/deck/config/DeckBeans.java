@@ -2,6 +2,7 @@ package org.gregochr.home.deck.config;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
 
 import org.gregochr.home.deck.deck.DeckLayout;
@@ -11,6 +12,8 @@ import org.gregochr.home.deck.events.StreamSettings;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.time.ClockWaiter;
 import org.gregochr.home.platform.core.time.Scheduler;
+import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -33,8 +36,10 @@ class DeckBeans {
     }
 
     @Bean
-    StreamEnvironment streamEnvironment(Clock clock, Scheduler scheduler, LivenessRegistry liveness) {
-        return new StreamEnvironment(clock, scheduler, new ClockWaiter(), RandomGenerator.getDefault(),
+    StreamEnvironment streamEnvironment(Clock clock,
+            @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker, Scheduler scheduler,
+            LivenessRegistry liveness) {
+        return new StreamEnvironment(clock, ticker, scheduler, new ClockWaiter(), RandomGenerator.getDefault(),
             liveness);
     }
 
@@ -44,15 +49,16 @@ class DeckBeans {
     }
 
     @Bean
-    UnresolvedKeys unresolvedKeys(DeckStreams streams, DeckLayout layout, Clock clock) {
-        UnresolvedKeys keys = new UnresolvedKeys(streams::mirror, layout::resourcePaths, clock, UNRESOLVED_GRACE);
+    UnresolvedKeys unresolvedKeys(DeckStreams streams, DeckLayout layout,
+            @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker) {
+        UnresolvedKeys keys = new UnresolvedKeys(streams::mirror, layout::resourcePaths, ticker, UNRESOLVED_GRACE);
         streams.addListener(keys::observe);
         return keys;
     }
 
     @Bean
-    DeckStatus deckStatus(DeckStreams streams, UnresolvedKeys unresolved, Clock clock) {
-        return new DeckStatus(streams, unresolved, clock);
+    DeckStatus deckStatus(DeckStreams streams, UnresolvedKeys unresolved) {
+        return new DeckStatus(streams, unresolved);
     }
 
     @Bean

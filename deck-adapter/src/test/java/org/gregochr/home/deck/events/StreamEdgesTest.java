@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -14,7 +13,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.gregochr.home.deck.testing.Envelopes;
 import org.gregochr.home.deck.testing.FakeEventServer;
 import org.gregochr.home.deck.testing.LogCapture;
-import org.gregochr.home.platform.core.testing.FixedRandom;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +22,7 @@ class StreamEdgesTest {
     private static final String RUN = "run1";
 
     private StreamRig rig;
+    private Freshness freshness;
 
     @AfterEach
     void stop() throws Exception {
@@ -220,17 +219,17 @@ class StreamEdgesTest {
         assertThat(StreamSession.kind(new IllegalStateException())).isEqualTo("IllegalStateException");
     }
 
-    private StreamSession session(StreamApplier applier, Freshness freshness, AtomicInteger open)
-            throws Exception {
-        return session(applier, applier.begin(false), freshness, open);
+    private StreamSession session(StreamApplier applier, AtomicInteger open) throws Exception {
+        return session(applier, applier.begin(false), open);
     }
 
-    private StreamSession session(StreamApplier applier, long generation, Freshness freshness, AtomicInteger open)
+    private StreamSession session(StreamApplier applier, long generation, AtomicInteger open)
             throws Exception {
         rig = StreamRig.hue();
+        freshness = new Freshness(seconds(30), rig.clock.ticker());
         StreamSession.Parts parts = new StreamSession.Parts(java.net.http.HttpClient.newHttpClient(),
             rig.server.eventsUri(), StreamSettings.defaults(),
-            new StreamEnvironment(rig.clock, rig.scheduler, rig.waiter, new FixedRandom(0.5), rig.liveness),
+            rig.environment(),
             applier, new EnvelopeDecoder(ServiceName.HUE), freshness, () -> { }, open, ServiceName.HUE, () -> { });
         return new StreamSession(parts, generation, null);
     }
@@ -239,7 +238,7 @@ class StreamEdgesTest {
     void eventsThatArriveAfterTheConnectionEndedAreDropped() throws Exception {
         Mirror mirror = new Mirror(ServiceName.HUE, 10, changed -> { });
         StreamApplier applier = new StreamApplier(ServiceName.HUE, mirror, "deck");
-        StreamSession session = session(applier, new Freshness(seconds(30)), new AtomicInteger());
+        StreamSession session = session(applier, new AtomicInteger());
         StreamSink sink = new StreamSink(ServiceName.HUE, 1, false, applier, new EnvelopeDecoder(ServiceName.HUE),
             session);
         session.finish(StreamSession.End.STOPPED, "stopped");
@@ -258,8 +257,7 @@ class StreamEdgesTest {
         StreamApplier applier = new StreamApplier(ServiceName.HUE, mirror, "deck");
         long old = applier.begin(false);
         StreamSink oldSink = new StreamSink(ServiceName.HUE, old, false, applier,
-            new EnvelopeDecoder(ServiceName.HUE), session(applier, old, new Freshness(seconds(30)),
-                new AtomicInteger()));
+            new EnvelopeDecoder(ServiceName.HUE), session(applier, old, new AtomicInteger()));
         oldSink.event(RUN + "-1", Envelopes.snapshot("hue", RUN, 1,
             Envelopes.resource("rooms/lounge", Envelopes.HUE_LIT, "null")));
         applier.begin(true);
@@ -273,35 +271,34 @@ class StreamEdgesTest {
 
     @Test
     void catchingUpTwiceKeepsTheFirstTime() throws Exception {
-        Freshness freshness = new Freshness(seconds(30));
         StreamSession session = session(new StreamApplier(ServiceName.HUE,
-            new Mirror(ServiceName.HUE, 10, changed -> { }), "deck"), freshness, new AtomicInteger());
+            new Mirror(ServiceName.HUE, 10, changed -> { }), "deck"), new AtomicInteger());
 
-        freshness.opened(rig.clock.instant());
-        Instant first = rig.clock.instant();
+        freshness.opened();
+        long first = rig.clock.ticker().getAsLong();
         session.caughtUp();
         rig.clock.advance(seconds(5));
         session.caughtUp();
-        assertThat(freshness.link(rig.clock.instant())).isNotEqualTo(LinkState.OFFLINE);
+        assertThat(freshness.link()).isNotEqualTo(LinkState.OFFLINE);
         session.finish(StreamSession.End.STOPPED, "stopped");
 
-        assertThat(session.run().caughtUpAt()).as("the session keeps the first moment").isEqualTo(first);
+        assertThat(session.run().caughtUpTick()).as("the session keeps the first moment").isEqualTo(first);
     }
 
     @Test
     void theIdleWatchIgnoresASilenceThatHasNotBegun() throws Exception {
         rig = StreamRig.hue();
         AtomicBoolean idle = new AtomicBoolean();
-        Freshness freshness = new Freshness(seconds(30));
-        IdleWatch watch = new IdleWatch(new StreamEnvironment(rig.clock, rig.scheduler, rig.waiter,
-            new FixedRandom(0.5), rig.liveness), freshness, StreamSettings.defaults());
+        Freshness idleFreshness = new Freshness(seconds(30), rig.clock.ticker());
+        IdleWatch watch = new IdleWatch(rig.environment(), idleFreshness, StreamSettings.defaults());
         watch.start(() -> idle.set(true));
 
         rig.scheduler.advance(seconds(100));
         assertThat(idle).as("no activity yet, so no silence to measure").isFalse();
+        assertThat(rig.scheduler.failures()).as("and the check did not trip over the missing age").isEmpty();
 
-        freshness.opened(rig.clock.instant());
-        freshness.activity(rig.clock.instant());
+        idleFreshness.opened();
+        idleFreshness.activity();
         rig.scheduler.advance(seconds(44));
         assertThat(idle).as("one second short").isFalse();
         rig.scheduler.advance(seconds(1));

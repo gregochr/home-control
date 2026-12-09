@@ -8,7 +8,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.deck.testing.ClaimingClient;
-import org.gregochr.home.platform.core.testing.FixedRandom;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -21,7 +20,7 @@ class StreamHeadersRaceTest {
 
     private final AtomicInteger open = new AtomicInteger();
     private final AtomicReference<StreamSession.Result> result = new AtomicReference<>();
-    private final Freshness freshness = new Freshness(Duration.ofSeconds(30));
+    private Freshness freshness;
     private StreamRig rig;
     private StreamSession session;
 
@@ -34,11 +33,11 @@ class StreamHeadersRaceTest {
 
     private void newSession(HttpClient http) throws Exception {
         rig = StreamRig.hue();
+        freshness = new Freshness(Duration.ofSeconds(30), rig.clock.ticker());
         StreamApplier applier = new StreamApplier(ServiceName.HUE,
             new Mirror(ServiceName.HUE, 10, changed -> { }), "deck");
         StreamSession.Parts parts = new StreamSession.Parts(http, rig.server.eventsUri(),
-            StreamRig.shortTimeouts(Duration.ofMillis(1), 1_048_576L, 10), new StreamEnvironment(rig.clock,
-                rig.scheduler, rig.waiter, new FixedRandom(0.5), rig.liveness), applier,
+            StreamRig.shortTimeouts(Duration.ofMillis(1), 1_048_576L, 10), rig.environment(), applier,
             new EnvelopeDecoder(ServiceName.HUE), freshness, () -> { }, open, ServiceName.HUE, () -> { });
         session = new StreamSession(parts, applier.begin(false), null);
     }

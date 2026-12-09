@@ -4,80 +4,104 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
-import java.time.Instant;
 
+import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.junit.jupiter.api.Test;
 
 /** Link states and the freshness window, and what the settings refuse. */
 class FreshnessAndSettingsTest {
 
-    private static final Instant T0 = Instant.parse("2026-12-05T10:00:00Z");
-    private final Freshness freshness = new Freshness(Duration.ofSeconds(30));
+    private final ManualTicker ticker = new ManualTicker();
+    private final Freshness freshness = new Freshness(Duration.ofSeconds(30), ticker);
 
     @Test
     void aStreamThatNeverConnectedIsOfflineWithNoActivity() {
-        assertThat(freshness.link(T0)).isEqualTo(LinkState.OFFLINE);
-        assertThat(freshness.isFresh(T0)).isFalse();
-        assertThat(freshness.activityAge(T0)).isNull();
+        assertThat(freshness.link()).isEqualTo(LinkState.OFFLINE);
+        assertThat(freshness.isFresh()).isFalse();
+        assertThat(freshness.activityAge()).isNull();
         assertThat(freshness.connected()).isFalse();
     }
 
     @Test
     void aConnectionIsSyncingUntilItIsCaughtUpThenOk() {
-        freshness.opened(T0);
-        assertThat(freshness.link(T0)).isEqualTo(LinkState.SYNCING);
+        freshness.opened();
+        assertThat(freshness.link()).isEqualTo(LinkState.SYNCING);
         assertThat(freshness.connected()).isTrue();
 
         freshness.caughtUp();
 
-        assertThat(freshness.link(T0)).isEqualTo(LinkState.OK);
-        assertThat(freshness.isFresh(T0)).isTrue();
+        assertThat(freshness.link()).isEqualTo(LinkState.OK);
+        assertThat(freshness.isFresh()).isTrue();
     }
 
     @Test
     void theFreshWindowEndsAfterThirtySecondsNotAtThem() {
-        freshness.opened(T0);
+        freshness.opened();
         freshness.caughtUp();
 
-        assertThat(freshness.link(T0.plusSeconds(30))).as("exactly 30 s is still fresh").isEqualTo(LinkState.OK);
-        assertThat(freshness.link(T0.plusSeconds(30).plusMillis(1))).isEqualTo(LinkState.STALE);
-        assertThat(freshness.isFresh(T0.plusSeconds(31))).isFalse();
+        ticker.advance(Duration.ofSeconds(30));
+        assertThat(freshness.link()).as("exactly 30 s is still fresh").isEqualTo(LinkState.OK);
+        ticker.advance(Duration.ofMillis(1));
+        assertThat(freshness.link()).isEqualTo(LinkState.STALE);
+        ticker.advance(Duration.ofSeconds(1));
+        assertThat(freshness.isFresh()).isFalse();
     }
 
     @Test
     void activityRenewsTheWindow() {
-        freshness.opened(T0);
+        freshness.opened();
         freshness.caughtUp();
+        ticker.advance(Duration.ofSeconds(40));
 
-        freshness.activity(T0.plusSeconds(40));
+        freshness.activity();
+        ticker.advance(Duration.ofSeconds(20));
 
-        assertThat(freshness.link(T0.plusSeconds(60))).isEqualTo(LinkState.OK);
-        assertThat(freshness.activityAge(T0.plusSeconds(60))).isEqualTo(Duration.ofSeconds(20));
+        assertThat(freshness.link()).isEqualTo(LinkState.OK);
+        assertThat(freshness.activityAge()).isEqualTo(Duration.ofSeconds(20));
     }
 
     @Test
     void closingMakesItOfflineAndLateCallsChangeNothing() {
-        freshness.opened(T0);
+        freshness.opened();
         freshness.caughtUp();
 
         freshness.closed();
-        freshness.activity(T0.plusSeconds(5));
+        ticker.advance(Duration.ofSeconds(5));
+        freshness.activity();
         freshness.caughtUp();
+        ticker.advance(Duration.ofSeconds(1));
 
-        assertThat(freshness.link(T0.plusSeconds(6))).isEqualTo(LinkState.OFFLINE);
-        assertThat(freshness.activityAge(T0.plusSeconds(6))).as("the last activity is remembered")
-            .isEqualTo(Duration.ofSeconds(6));
+        assertThat(freshness.link()).isEqualTo(LinkState.OFFLINE);
+        assertThat(freshness.activityAge()).as("the last activity is remembered").isEqualTo(Duration.ofSeconds(6));
     }
 
     @Test
     void aNewConnectionIsNotCaughtUpEvenIfTheLastOneWas() {
-        freshness.opened(T0);
+        freshness.opened();
         freshness.caughtUp();
         freshness.closed();
 
-        freshness.opened(T0.plusSeconds(10));
+        ticker.advance(Duration.ofSeconds(10));
+        freshness.opened();
 
-        assertThat(freshness.link(T0.plusSeconds(10))).isEqualTo(LinkState.SYNCING);
+        assertThat(freshness.link()).isEqualTo(LinkState.SYNCING);
+    }
+
+    @Test
+    void aReadingJudgesTheLinkAndTheAgeFromOneTickerReading() {
+        freshness.opened();
+        freshness.caughtUp();
+        ticker.advance(Duration.ofSeconds(30));
+
+        Freshness.Reading reading = freshness.read();
+
+        assertThat(reading.link()).isEqualTo(LinkState.OK);
+        assertThat(reading.activityAge()).isEqualTo(Duration.ofSeconds(30));
+    }
+
+    @Test
+    void aReadingOfAStreamThatWasNeverHeardHasNoAge() {
+        assertThat(freshness.read()).isEqualTo(new Freshness.Reading(LinkState.OFFLINE, null));
     }
 
     @Test

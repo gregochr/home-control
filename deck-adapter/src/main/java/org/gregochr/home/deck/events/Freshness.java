@@ -1,83 +1,115 @@
 package org.gregochr.home.deck.events;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
+
+import org.gregochr.home.platform.core.time.Ticker;
 
 /**
  * Whether one service's stream can be trusted right now (STEP-5, "Heartbeat, idle timeout and freshness"):
  * <em>fresh</em> means connected, caught up since this connection opened, and heard from within the fresh window.
  * Only a fresh stream advances its service's {@code *_sync_ts}. Safe to read from any thread.
+ *
+ * <p>Ages are measured on the monotonic ticker, so a step of the wall clock never makes a quiet stream look fresh or
+ * a busy one stale. A host that was suspended counts from its resume: the ticker stops while it sleeps.
  */
 public final class Freshness {
 
-    private record State(boolean connected, boolean caughtUp, Instant lastActivity) {
+    /**
+     * The link state and the age of the last activity, judged from one reading of the ticker.
+     *
+     * @param link the link state
+     * @param activityAge how long ago the stream was last heard, or null if it never was
+     */
+    public record Reading(LinkState link, Duration activityAge) {
     }
 
-    private final Duration window;
-    private final AtomicReference<State> state = new AtomicReference<>(new State(false, false, null));
+    /** {@code heard} is the flag for "there is a last activity"; a tick of zero would be a legitimate reading. */
+    private record State(boolean connected, boolean caughtUp, boolean heard, long lastActivityTick) {
+    }
+
+    private final long windowNanos;
+    private final LongSupplier ticker;
+    private final AtomicReference<State> state = new AtomicReference<>(new State(false, false, false, 0L));
 
     /**
      * Creates the state of a stream that has never connected.
      *
      * @param window how recent the last activity must be for the stream to be fresh
+     * @param ticker the monotonic source that ages are measured on
      */
-    public Freshness(Duration window) {
-        this.window = window;
+    public Freshness(Duration window, LongSupplier ticker) {
+        this.windowNanos = Ticker.nanos(window);
+        this.ticker = ticker;
     }
 
-    void opened(Instant now) {
-        state.set(new State(true, false, now));
+    void opened() {
+        long now = ticker.getAsLong();
+        state.set(new State(true, false, true, now));
     }
 
-    void activity(Instant now) {
-        state.updateAndGet(s -> s.connected() ? new State(true, s.caughtUp(), now) : s);
+    void activity() {
+        long now = ticker.getAsLong();
+        state.updateAndGet(s -> s.connected() ? new State(true, s.caughtUp(), true, now) : s);
     }
 
     void caughtUp() {
-        state.updateAndGet(s -> s.connected() ? new State(true, true, s.lastActivity()) : s);
+        state.updateAndGet(s -> s.connected() ? new State(true, true, s.heard(), s.lastActivityTick()) : s);
     }
 
     void closed() {
-        state.updateAndGet(s -> new State(false, false, s.lastActivity()));
+        state.updateAndGet(s -> new State(false, false, s.heard(), s.lastActivityTick()));
     }
 
     /**
      * Tells whether the stream is fresh.
      *
-     * @param now the time to judge at
      * @return true if {@link #link} says {@link LinkState#OK}
      */
-    public boolean isFresh(Instant now) {
-        return link(now) == LinkState.OK;
+    public boolean isFresh() {
+        return link() == LinkState.OK;
     }
 
     /**
      * Returns the link state.
      *
-     * @param now the time to judge at
      * @return offline without a connection, syncing until caught up, stale after the window, else ok
      */
-    public LinkState link(Instant now) {
+    public LinkState link() {
+        return read().link();
+    }
+
+    /**
+     * Tells how long ago the stream was last heard.
+     *
+     * @return the age, or null if the stream was never heard
+     */
+    public Duration activityAge() {
+        return read().activityAge();
+    }
+
+    /**
+     * Returns the link state and the age together, judged from one reading of the ticker, so a report that shows
+     * both never contradicts itself.
+     *
+     * @return the link state and the age
+     */
+    public Reading read() {
+        long now = ticker.getAsLong();
         State s = state.get();
+        Duration age = s.heard() ? Duration.ofNanos(now - s.lastActivityTick()) : null;
+        return new Reading(linkOf(s, now), age);
+    }
+
+    private LinkState linkOf(State s, long now) {
         if (!s.connected()) {
             return LinkState.OFFLINE;
         }
         if (!s.caughtUp()) {
             return LinkState.SYNCING;
         }
-        return Duration.between(s.lastActivity(), now).compareTo(window) > 0 ? LinkState.STALE : LinkState.OK;
-    }
-
-    /**
-     * Tells how long ago the stream was last heard.
-     *
-     * @param now the time to measure from
-     * @return the age, or null if the stream was never heard
-     */
-    public Duration activityAge(Instant now) {
-        Instant last = state.get().lastActivity();
-        return last == null ? null : Duration.between(last, now);
+        return now - s.lastActivityTick() > windowNanos ? LinkState.STALE : LinkState.OK;
     }
 
     /**

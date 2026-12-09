@@ -1,19 +1,19 @@
 package org.gregochr.home.deck.deck;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.deck.events.HueHomeView;
 import org.gregochr.home.deck.events.Mirror;
 import org.gregochr.home.deck.events.ServiceName;
 import org.gregochr.home.deck.events.SonosHomeView;
 import org.gregochr.home.deck.events.View;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -29,9 +29,9 @@ public final class UnresolvedKeys {
 
     private final Function<ServiceName, Mirror> mirrors;
     private final Function<ServiceName, List<String>> configured;
-    private final Clock clock;
-    private final Duration grace;
-    private final Map<ServiceName, Instant> onlineSince = new EnumMap<>(ServiceName.class);
+    private final LongSupplier ticker;
+    private final long graceNanos;
+    private final Map<ServiceName, Long> onlineSince = new EnumMap<>(ServiceName.class);
     private final Map<ServiceName, String> onlineEpoch = new EnumMap<>(ServiceName.class);
     private final Map<ServiceName, String> warnedEpoch = new EnumMap<>(ServiceName.class);
 
@@ -40,15 +40,15 @@ public final class UnresolvedKeys {
      *
      * @param mirrors finds a service's mirror
      * @param configured lists the resource paths the deck relies on for a service
-     * @param clock the time source
+     * @param ticker the monotonic source the grace period is measured on
      * @param grace how long the home resource must have been online before a missing key counts as unresolved
      */
     public UnresolvedKeys(Function<ServiceName, Mirror> mirrors, Function<ServiceName, List<String>> configured,
-            Clock clock, Duration grace) {
+            LongSupplier ticker, Duration grace) {
         this.mirrors = mirrors;
         this.configured = configured;
-        this.clock = clock;
-        this.grace = grace;
+        this.ticker = ticker;
+        this.graceNanos = Ticker.nanos(grace);
     }
 
     /**
@@ -60,11 +60,12 @@ public final class UnresolvedKeys {
     public synchronized void observe(ServiceName service) {
         if (homeOnline(service)) {
             String epoch = mirrors.apply(service).epoch();
+            long now = ticker.getAsLong();
             if (!Objects.equals(epoch, onlineEpoch.get(service))) {
                 onlineEpoch.put(service, epoch);
-                onlineSince.put(service, clock.instant());
+                onlineSince.put(service, now);
             }
-            onlineSince.putIfAbsent(service, clock.instant());
+            onlineSince.putIfAbsent(service, now);
         } else {
             onlineSince.remove(service);
             onlineEpoch.remove(service);
@@ -109,8 +110,8 @@ public final class UnresolvedKeys {
     }
 
     private boolean pastGrace(ServiceName service) {
-        Instant since = onlineSince.get(service);
-        return since != null && Duration.between(since, clock.instant()).compareTo(grace) >= 0;
+        Long since = onlineSince.get(service);
+        return since != null && ticker.getAsLong() - since >= graceNanos;
     }
 
     private List<String> missing(ServiceName service) {

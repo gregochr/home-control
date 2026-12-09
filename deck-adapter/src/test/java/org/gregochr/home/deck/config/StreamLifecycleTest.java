@@ -25,11 +25,12 @@ class StreamLifecycleTest {
         DeckLayout layout = DeckLayout.parse(new DeckLayout.Raw("http://127.0.0.1:8000", "http://127.0.0.1:1",
             "http://127.0.0.1:2", "deck", Duration.ofSeconds(60), Duration.ofSeconds(15), List.of(), List.of(),
             List.of(), List.of()));
-        StreamEnvironment environment = new StreamEnvironment(scheduler.clock(), scheduler,
-            new ParkingWaiter(scheduler.clock()), new FixedRandom(0.5), new LivenessRegistry());
+        StreamEnvironment environment = new StreamEnvironment(scheduler.clock(), scheduler.clock().ticker(),
+            scheduler, new ParkingWaiter(scheduler.clock()),
+            new FixedRandom(0.5), new LivenessRegistry());
         DeckStreams streams = new DeckStreams(layout, StreamSettings.defaults(), environment);
-        UnresolvedKeys keys = new UnresolvedKeys(streams::mirror, layout::resourcePaths, scheduler.clock(),
-            Duration.ofSeconds(60));
+        UnresolvedKeys keys = new UnresolvedKeys(streams::mirror, layout::resourcePaths,
+            scheduler.clock().ticker(), Duration.ofSeconds(60));
         return new StreamLifecycle(streams, keys, scheduler);
     }
 
