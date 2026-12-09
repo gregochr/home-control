@@ -123,7 +123,7 @@ jobs:
       # Read-only: the deps job saved it. A miss, or an empty key because deps failed, means Maven downloads.
       - name: Restore Maven repository
         if: env.DOCS_ONLY != 'true' && needs.deps.outputs.key != ''
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.m2/repository
@@ -264,7 +264,7 @@ jobs:
       # Read-only: the deps job saved it. A miss, or an empty key because deps failed, means Maven downloads.
       - name: Restore Maven repository
         if: env.DOCS_ONLY != 'true' && needs.deps.outputs.key != ''
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.m2/repository
