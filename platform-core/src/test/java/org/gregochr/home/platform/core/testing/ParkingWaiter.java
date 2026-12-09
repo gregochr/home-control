@@ -1,6 +1,5 @@
 package org.gregochr.home.platform.core.testing;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -27,10 +26,13 @@ import org.gregochr.home.platform.core.time.Waiter;
  * <p>A wait that begins again for the same deadline on the same thread is the same wait and is recorded once.
  * A caller counts as parked from its first wait until its thread ends.
  *
+ * <p>"The same deadline" means the same tick: a wait is recorded again only when its tick differs from the thread's
+ * last one, whichever ticker it is on.
+ *
  * <p>Each wait is recorded twice over: as the {@link Deadline} itself ({@link #deadlines()}) and as the wall-clock
- * moment it stands for ({@link #untils()}). When the clock's ticker follows the clock, the tick is the moment in epoch
- * nanoseconds, so the moment is read from the deadline with no second look at the clock. When the clock's ticker is
- * its own (separate or coupled), the moment is the clock's reading now plus the time left.
+ * moment it stands for ({@link #untils()}), which the clock works out with {@link ManualClock#momentOf}. A deadline
+ * on a ticker that has nothing to do with the clock (the system ticker, a standalone {@link ManualTicker}) has no
+ * truthful moment, so the wait fails with an {@link AssertionError} instead of recording a meaningless one.
  *
  * <p>Because it polls, it cannot show a missing {@code signalAll}; {@link BlockingWaiter} does that.
  */
@@ -39,7 +41,7 @@ public final class ParkingWaiter implements Waiter {
     private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
     private static final Duration PATIENCE = TestPatience.NETWORK;
 
-    private final Clock clock;
+    private final ManualClock clock;
     private final ReentrantLock monitor = new ReentrantLock();
     private final Condition changed = monitor.newCondition();
     private final List<Instant> untils = new ArrayList<>();
@@ -48,7 +50,7 @@ public final class ParkingWaiter implements Waiter {
     private final Set<Thread> waiters = new HashSet<>();
     private final AtomicReference<RuntimeException> failNext = new AtomicReference<>();
 
-    public ParkingWaiter(Clock clock) {
+    public ParkingWaiter(ManualClock clock) {
         this.clock = clock;
     }
 
@@ -69,10 +71,8 @@ public final class ParkingWaiter implements Waiter {
     }
 
     private Instant momentOf(Deadline deadline) {
-        if (clock instanceof ManualClock manual && !manual.tickerFollowsClock()) {
-            return clock.instant().plus(deadline.remaining());
-        }
-        return Instant.EPOCH.plusNanos(deadline.tick());
+        return clock.momentOf(deadline).orElseThrow(() -> new AssertionError(
+            "a wait on a ticker that has nothing to do with the clock has no moment to record: " + deadline));
     }
 
     private void record(Deadline deadline) {

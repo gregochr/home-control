@@ -110,7 +110,8 @@ SLF4J and Jackson 3.
   `Ticker.system()` is one shared instance.
 - **`Deadline`, the one way to say "by when"** (`time.Deadline`): a tick on a ticker, carrying that ticker.
   `Deadline.after(ticker, duration)` and `Deadline.at(ticker, tick)` are the roots (`Deadline.untilWallClock(clock,
-  instant)` is the bridge for code that still holds an `Instant`); `remaining()`, `remainingNanos()` and
+  instant)` is the bridge for code that still holds an `Instant`: for the system clock it adds the length left to the
+  system ticker, for any other clock it reads the clock not at all and uses the instant's epoch nanos); `remaining()`, `remainingNanos()` and
   `hasPassed()` (no time left, so a deadline exactly now has passed) each read the ticker once; `atMost(Duration)`,
   `earlier(Deadline)` (a tie returns `this`; a deadline on a different ticker instance is an
   `IllegalArgumentException`) and `plusNanos(long)` derive new ones. Differences are taken as `a - b` so a wrapping
@@ -130,12 +131,16 @@ SLF4J and Jackson 3.
     ticker a source of its own (`advance` does not move it) so a test can step the wall clock either way while
     durations stay put; `ManualClock.coupleTicker(ManualTicker)` is the coupled mode: `advance` moves the wall
     clock and the ticker together (held as one value, so never torn) and `jumpTo` moves only the wall clock,
-    as real time behaves. `ManualClock.ticker()` is one instance;
+    as real time behaves. The mode, instant and tick are one value, so modes exclude each other airtight.
+    `ManualClock` is a `FollowedClock`: `Ticker.forClock(clock)` returns its one following ticker (epoch nanos),
+    which is what the services' `Deadline.untilWallClock` shims use, so those deadlines can be compared and
+    `ManualClock.momentOf(deadline)` can recognise them. `ManualClock.ticker()` is also one instance;
   - `ManualScheduler` keeps its due times on the coupled ticker's axis in coupled mode, so a step of the wall clock
     fires no timer; otherwise it keeps them on the clock's instants, as before, and leaves a separate ticker alone;
   - `AdvancingWaiter` advances the clock by `remaining()` and throws `AssertionError` for a deadline on a ticker
     the clock does not move; `ParkingWaiter` records each wait as a `Deadline` (`deadlines()`) and as the
-    wall-clock moment it stands for (`untils()`), deduplicated per thread;
+    wall-clock moment it stands for (`untils()`, from `ManualClock.momentOf`), deduplicated per thread by tick, and
+    throws `AssertionError` for a deadline on a ticker unrelated to the clock;
   - `RecordingSubscriber`;
   - a `FakeCommandSpec` builder, added in 2b.
 - **Dockerfile:** `-Dmaven.test.skip=true` becomes `-DskipTests`. A service's test-scoped dependency on the

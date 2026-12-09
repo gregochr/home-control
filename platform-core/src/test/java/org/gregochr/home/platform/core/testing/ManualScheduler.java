@@ -14,14 +14,17 @@ import org.gregochr.home.platform.core.time.Scheduler;
 /**
  * A {@link Scheduler} driven by hand. It owns a {@link ManualClock}: {@link #advance(Duration)} moves that clock
  * and runs every task that falls due, in time order (ties in scheduling order), including tasks scheduled by the
- * tasks it runs. While a task runs, the clock reads the task's due time. It is thread-safe; tasks run on the
- * thread that calls {@code advance}.
+ * tasks it runs. While a task runs, the clock reads the task's due time, except that in coupled mode the clock is
+ * moved by the distance the ticker needs, so after a {@code jumpTo} it reads that much past where it was, not the due
+ * time. It is thread-safe; tasks run on the thread that calls {@code advance}.
  *
  * <p>Due times are kept on the clock's monotonic axis when a ticker is coupled to it
  * ({@link ManualClock#coupleTicker(ManualTicker)}), as the production scheduler keeps them, so a step of the wall
  * clock fires no timer. Otherwise they are kept on the clock's own instants, as they always were: a clock whose
  * ticker follows it has only one notion of time, and with a separate ticker ({@link ManualClock#tickWith}) the
- * scheduler leaves that ticker alone.
+ * scheduler leaves that ticker alone. The axis is fixed when the first task is scheduled: coupling a ticker
+ * afterwards would mix the two, so it fails with an {@link IllegalStateException} the next time the scheduler looks
+ * at time.
  */
 public final class ManualScheduler implements Scheduler {
 
@@ -29,6 +32,7 @@ public final class ManualScheduler implements Scheduler {
     private final PriorityQueue<Task> tasks = new PriorityQueue<>(
         Comparator.comparing((Task task) -> task.due).thenComparingLong(task -> task.order));
     private final List<Throwable> failures = new CopyOnWriteArrayList<>();
+    private Boolean coupledAxis;
     private long nextOrder;
 
     /** Creates a scheduler with a clock at {@link ManualClock#DEFAULT_START}. */
@@ -68,10 +72,16 @@ public final class ManualScheduler implements Scheduler {
     /** The scheduler's notion of now: the coupled ticker as an offset from the epoch, or else the clock's instant. */
     private Instant axis() {
         OptionalLong tick = clock.coupledTick();
+        if (coupledAxis != null && coupledAxis != tick.isPresent()) {
+            throw new IllegalStateException("The clock's ticker was coupled after tasks were scheduled");
+        }
         return tick.isPresent() ? Instant.EPOCH.plusNanos(tick.getAsLong()) : clock.instant();
     }
 
     private ScheduledHandle add(Task task) {
+        if (coupledAxis == null) {
+            coupledAxis = clock.coupledTick().isPresent();
+        }
         task.order = nextOrder++;
         tasks.add(task);
         return task;

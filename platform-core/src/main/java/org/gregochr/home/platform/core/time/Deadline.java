@@ -67,17 +67,33 @@ public final class Deadline {
     }
 
     /**
-     * Returns the deadline for a wall-clock moment, measured from now on the ticker that goes with the clock
-     * ({@link Ticker#forClock(Clock)}): the system ticker for the system clock, a ticker that follows any other
-     * clock. It is the bridge for code that still holds an {@link Instant}: the length is taken from the clock once,
-     * and from then on the wall clock is not consulted.
+     * Returns the deadline for a wall-clock moment, on the ticker that goes with the clock
+     * ({@link Ticker#forClock(Clock)}). It is the bridge for code that still holds an {@link Instant}.
+     *
+     * <p>For the system clock the length is taken from the clock once and added to the system ticker. For any other
+     * clock the ticker follows the clock, so its reading at {@code until} is known without reading the clock at all:
+     * the deadline is exactly {@code until} in epoch nanoseconds, whatever the clock does meanwhile.
      *
      * @param clock the platform's clock
      * @param until the wall-clock moment
      * @return the deadline
      */
     public static Deadline untilWallClock(Clock clock, Instant until) {
-        return after(Ticker.forClock(clock), Duration.between(clock.instant(), until));
+        LongSupplier ticker = Ticker.forClock(clock);
+        if (ticker == Ticker.system()) {
+            return after(ticker, Duration.between(clock.instant(), until));
+        }
+        return new Deadline(ticker, Ticker.epochNanos(until));
+    }
+
+    /**
+     * Says whether this deadline is measured on the given ticker instance.
+     *
+     * @param other a ticker
+     * @return true if it is the very ticker this deadline carries
+     */
+    public boolean isOn(LongSupplier other) {
+        return ticker == other;
     }
 
     /**
@@ -150,14 +166,15 @@ public final class Deadline {
 
     /**
      * Returns this deadline moved by some nanoseconds, later if positive. The result stays within about 146 years of
-     * now (it saturates there), so a later {@link #remaining()} cannot overflow. It reads the ticker once.
+     * now (it saturates there, even for a deadline made with {@link #at} far outside that), so a later
+     * {@link #remaining()} cannot overflow. It reads the ticker once.
      *
      * @param nanos how far to move; negative for earlier
      * @return the moved deadline
      */
     public Deadline plusNanos(long nanos) {
         long now = ticker.getAsLong();
-        long moved = tick - now + clamp(nanos);
+        long moved = clamp(tick - now) + clamp(nanos);
         return new Deadline(ticker, now + clamp(moved));
     }
 

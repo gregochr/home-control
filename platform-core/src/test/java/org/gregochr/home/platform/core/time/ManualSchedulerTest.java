@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.time;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
@@ -313,6 +314,28 @@ class ManualSchedulerTest {
         assertThat(log).containsExactly("ran");
         assertThat(ticker.getAsLong()).isEqualTo(7_000_000_000L);
         assertThat(scheduler.clock().instant()).isEqualTo(ManualClock.DEFAULT_START.plusSeconds(5));
+    }
+
+    @Test
+    void couplingATickerAfterATaskWasScheduledIsRefusedRatherThanMixingTimeAxes() {
+        scheduler.schedule(() -> log.add("ran"), Duration.ofSeconds(5));
+        scheduler.clock().coupleTicker(new ManualTicker());
+
+        assertThatIllegalStateException().isThrownBy(() -> scheduler.advance(Duration.ofSeconds(5)))
+            .withMessageContaining("coupled after tasks");
+        assertThatIllegalStateException().isThrownBy(() -> scheduler.schedule(() -> log.add("late"), Duration.ZERO));
+        assertThat(log).isEmpty();
+    }
+
+    @Test
+    void couplingATickerBeforeTheFirstTaskAndAdvancingWithNoTasksIsFine() {
+        scheduler.advance(Duration.ofSeconds(1));
+        scheduler.clock().coupleTicker(new ManualTicker());
+        scheduler.schedule(() -> log.add("ran"), Duration.ofSeconds(1));
+
+        scheduler.advance(Duration.ofSeconds(1));
+
+        assertThat(log).containsExactly("ran");
     }
 
     private static void awaitQuietly(CountDownLatch latch) {

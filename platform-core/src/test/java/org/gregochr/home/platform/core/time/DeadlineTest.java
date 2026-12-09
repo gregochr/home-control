@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
@@ -322,6 +324,66 @@ class DeadlineTest {
         clock.advance(Duration.ofSeconds(2));
         assertThat(deadline.remaining()).isEqualTo(Duration.ofSeconds(3));
         assertThat(Instant.EPOCH.plusNanos(deadline.tick())).isEqualTo(until);
+    }
+
+    @Test
+    void aDeadlineMadeWithAtFarOutsideTheRangeIsSaturatedWhenMoved() {
+        long now = ticker.getAsLong();
+
+        assertThat(Deadline.at(ticker, now + HALF + 100).plusNanos(HALF).remainingNanos()).isEqualTo(HALF);
+        assertThat(Deadline.at(ticker, now + HALF + 100).plusNanos(-HALF).remainingNanos()).isZero();
+        assertThat(Deadline.at(ticker, now + Long.MAX_VALUE).plusNanos(1).remainingNanos()).isEqualTo(HALF);
+        assertThat(Deadline.at(ticker, now + Long.MIN_VALUE).plusNanos(-1).remainingNanos()).isEqualTo(-HALF);
+        assertThat(Deadline.at(ticker, now - HALF - 100).plusNanos(-HALF).remainingNanos()).isEqualTo(-HALF);
+        assertThat(Deadline.at(ticker, now - HALF - 100).plusNanos(HALF).remainingNanos()).isZero();
+    }
+
+    @Test
+    void atMostOfADeadlineFarOutsideTheRangeStillPicksTheNearerOne() {
+        long now = ticker.getAsLong();
+
+        assertThat(Deadline.at(ticker, now + Long.MAX_VALUE).atMost(FIVE).remainingNanos()).isEqualTo(FIVE.toNanos());
+        assertThat(Deadline.at(ticker, now + Long.MIN_VALUE).atMost(FIVE).remainingNanos())
+            .isEqualTo(Long.MIN_VALUE);
+    }
+
+    @Test
+    void aWallClockMomentOnAClockThatIsNotTheSystemClockNeverReadsTheClock() {
+        AtomicLong reads = new AtomicLong();
+        Instant until = Instant.parse("2026-12-05T10:00:05Z");
+        Clock stepping = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return until.minusSeconds(100).plusNanos(reads.incrementAndGet());
+            }
+        };
+
+        Deadline deadline = Deadline.untilWallClock(stepping, until);
+
+        assertThat(reads).hasValue(0);
+        assertThat(Instant.EPOCH.plusNanos(deadline.tick())).isEqualTo(until);
+    }
+
+    @Test
+    void wallClockDeadlinesOnAManualClockCanBeComparedBecauseTheyShareItsFollowingTicker() {
+        ManualClock clock = new ManualClock();
+        Deadline soon = Deadline.untilWallClock(clock, clock.instant().plusSeconds(1));
+        Deadline later = Deadline.untilWallClock(clock, clock.instant().plusSeconds(2));
+
+        assertThat(later.earlier(soon)).isSameAs(soon);
+        assertThat(soon.earlier(later)).isSameAs(soon);
+        assertThat(soon.isOn(clock.followingTicker())).isTrue();
+        assertThat(soon.isOn(ticker)).isFalse();
     }
 
     @Test

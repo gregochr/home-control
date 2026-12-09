@@ -13,6 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.LongSupplier;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Ticker;
 import org.junit.jupiter.api.Test;
 
@@ -138,6 +139,62 @@ class ManualClockTest {
         assertThatIllegalStateException().isThrownBy(() -> coupledAlready.coupleTicker(new ManualTicker()));
         assertThatIllegalStateException().isThrownBy(() -> coupledAlready.tickWith(new ManualTicker()));
         assertThatIllegalStateException().isThrownBy(() -> separateAlready.coupleTicker(new ManualTicker()));
+    }
+
+    @Test
+    void aCoupledAdvanceBeyondTwoHundredAndNinetyTwoYearsSaturatesInsteadOfThrowing() {
+        ManualTicker ticker = new ManualTicker(0);
+        clock.coupleTicker(ticker);
+
+        clock.advance(Duration.ofDays(365L * 400));
+
+        assertThat(ticker.getAsLong()).isEqualTo(Long.MAX_VALUE / 2);
+    }
+
+    @Test
+    void forClockGivesTheOneFollowingTickerWhateverTheMode() {
+        LongSupplier following = clock.followingTicker();
+        clock.coupleTicker(new ManualTicker());
+
+        assertThat(Ticker.forClock(clock)).isSameAs(following).isNotSameAs(clock.ticker());
+        assertThat(Instant.EPOCH.plusNanos(following.getAsLong())).isEqualTo(clock.instant());
+        clock.jumpTo(clock.instant().plusSeconds(9));
+        assertThat(Instant.EPOCH.plusNanos(following.getAsLong())).isEqualTo(clock.instant());
+    }
+
+    @Test
+    void theMomentOfADeadlineOnTheFollowingOrTheDefaultTickerIsItsEpochTick() {
+        Instant until = clock.instant().plusSeconds(5);
+
+        assertThat(clock.momentOf(Deadline.untilWallClock(clock, until))).contains(until);
+        assertThat(clock.momentOf(Deadline.after(clock.ticker(), Duration.ofSeconds(5)))).contains(until);
+    }
+
+    @Test
+    void theMomentOfADeadlineOnACoupledOrSeparateTickerIsNowPlusTheTimeLeft() {
+        ManualTicker coupled = new ManualTicker();
+        clock.coupleTicker(coupled);
+        clock.jumpTo(clock.instant().plus(Duration.ofHours(1)));
+        Instant expected = clock.instant().plusSeconds(5);
+
+        assertThat(clock.momentOf(Deadline.after(coupled, Duration.ofSeconds(5)))).contains(expected);
+        assertThat(clock.momentOf(Deadline.after(clock.ticker(), Duration.ofSeconds(5)))).contains(expected);
+        ManualClock other = new ManualClock();
+        ManualTicker separate = new ManualTicker();
+        other.tickWith(separate);
+        assertThat(other.momentOf(Deadline.after(separate, Duration.ofSeconds(2))))
+            .contains(ManualClock.DEFAULT_START.plusSeconds(2));
+    }
+
+    @Test
+    void aDeadlineOnATickerThatHasNothingToDoWithTheClockHasNoMoment() {
+        assertThat(clock.momentOf(Deadline.after(Ticker.system(), Duration.ofSeconds(5)))).isEmpty();
+        assertThat(clock.momentOf(Deadline.after(new ManualTicker(), Duration.ofSeconds(5)))).isEmpty();
+        clock.coupleTicker(new ManualTicker());
+        assertThat(clock.momentOf(Deadline.after(new ManualTicker(), Duration.ofSeconds(5)))).isEmpty();
+        ManualClock separate = new ManualClock();
+        separate.tickWith(new ManualTicker());
+        assertThat(separate.momentOf(Deadline.after(new ManualTicker(), Duration.ofSeconds(5)))).isEmpty();
     }
 
     @Test

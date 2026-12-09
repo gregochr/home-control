@@ -2,12 +2,10 @@ package org.gregochr.home.platform.core.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -49,33 +47,14 @@ class ParkingWaiterTest {
     }
 
     @Test
-    void theMomentIsReadFromTheDeadlineAndTheClockIsNotReadAtAll() throws Exception {
-        AtomicInteger reads = new AtomicInteger();
-        Clock counting = new Clock() {
-            @Override
-            public ZoneId getZone() {
-                return ZoneId.of("UTC");
-            }
+    void theMomentOfAFollowingDeadlineIsItsOwnAndDoesNotDependOnWhereTheClockIsNow() throws Exception {
+        Instant until = clock.instant().plusSeconds(5);
+        Deadline deadline = Deadline.untilWallClock(clock, until);
+        clock.advance(Duration.ofSeconds(2));
 
-            @Override
-            public Clock withZone(ZoneId zone) {
-                return this;
-            }
+        await(waiter, deadline);
 
-            @Override
-            public Instant instant() {
-                reads.incrementAndGet();
-                return ManualClock.DEFAULT_START;
-            }
-        };
-        ParkingWaiter parking = new ParkingWaiter(counting);
-        long tick = Duration.ofSeconds(100).toNanos();
-        ManualTicker ticker = new ManualTicker(tick - Duration.ofSeconds(1).toNanos());
-
-        await(parking, Deadline.at(ticker, tick));
-
-        assertThat(parking.untils()).containsExactly(Instant.EPOCH.plusSeconds(100));
-        assertThat(reads).hasValue(0);
+        assertThat(waiter.untils()).containsExactly(until);
     }
 
     @Test
@@ -162,12 +141,25 @@ class ParkingWaiterTest {
     }
 
     @Test
-    void aWaitOnTheSystemTickerIsRecordedByItsOwnTick() throws Exception {
-        Deadline deadline = Deadline.after(Ticker.system(), Duration.ofHours(1));
+    void aWaitOnATickerThatHasNothingToDoWithTheClockIsRefusedAndRecordsNothing() {
+        Deadline onSystem = Deadline.after(Ticker.system(), Duration.ofHours(1));
+        Deadline onStandalone = Deadline.after(new ManualTicker(), Duration.ofSeconds(5));
 
-        assertThat(await(waiter, deadline)).isTrue();
+        assertThatThrownBy(() -> await(waiter, onSystem)).isInstanceOf(AssertionError.class)
+            .hasMessageContaining("nothing to do with the clock");
+        assertThatThrownBy(() -> await(waiter, onStandalone)).isInstanceOf(AssertionError.class);
 
-        assertThat(waiter.deadlines()).containsExactly(deadline);
+        assertThat(waiter.entries()).isZero();
+        assertThat(waiter.deadlines()).isEmpty();
+    }
+
+    @Test
+    void twoWallClockDeadlinesOnTheSameClockCanBeComparedLikeInProduction() {
+        Deadline soon = Deadline.untilWallClock(clock, clock.instant().plusSeconds(1));
+        Deadline later = Deadline.untilWallClock(clock, clock.instant().plusSeconds(2));
+
+        assertThat(soon.earlier(later)).isSameAs(soon);
+        assertThat(later.earlier(soon)).isSameAs(soon);
     }
 
     @Test

@@ -86,24 +86,6 @@ class ClockWaiterTest {
     }
 
     @Test
-    void aSteppedWallClockDoesNotShortenOrLengthenAWaitOnTheSystemTicker() throws Exception {
-        ManualClock clock = new ManualClock();
-        Deadline deadline = Deadline.after(Ticker.system(), Duration.ofSeconds(5));
-        RecordingCondition forward = new RecordingCondition(false);
-        RecordingCondition backward = new RecordingCondition(false);
-
-        clock.jumpTo(clock.instant().plus(Duration.ofHours(1)));
-        waiter.awaitUntil(forward, deadline);
-        clock.jumpTo(clock.instant().minus(Duration.ofHours(2)));
-        waiter.awaitUntil(backward, deadline);
-
-        assertThat(forward.awaits).singleElement().satisfies(await -> assertThat(await.amount())
-            .isPositive().isLessThanOrEqualTo(Duration.ofSeconds(5).toNanos()));
-        assertThat(backward.awaits).singleElement().satisfies(await -> assertThat(await.amount())
-            .isPositive().isLessThanOrEqualTo(Duration.ofSeconds(5).toNanos()));
-    }
-
-    @Test
     void anInterruptIsPropagatedFromTheCondition() {
         ManualTicker ticker = new ManualTicker();
         Deadline deadline = Deadline.after(ticker, Duration.ofSeconds(5));
@@ -178,6 +160,7 @@ class ClockWaiterTest {
         }
 
         assertThat(result.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
+        assertThat(farAway.hasPassed()).isFalse();
     }
 
     private record Await(long amount, TimeUnit unit) {
