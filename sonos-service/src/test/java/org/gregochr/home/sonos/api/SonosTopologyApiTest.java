@@ -67,7 +67,7 @@ class SonosTopologyApiTest extends SonosApiTestBase {
     @Test
     void aToggleWithNoConfiguredDefaultCoordinatorIs400() throws Exception {
         mvc.perform(post("/v1/rooms/room_2/group/toggle")).andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.reason").value("no-default-coordinator"));
+            .andExpect(problem("invalid-request")).andExpect(jsonPath("$.reason").value("no-default-coordinator"));
     }
 
     @Test
@@ -81,7 +81,8 @@ class SonosTopologyApiTest extends SonosApiTestBase {
     @Test
     void aTargetThatIsNotARoomIs400AndAGroupOfItselfIs409() throws Exception {
         mvc.perform(json(post("/v1/rooms/room_2/group"), "{\"to\":\"kitchen\"}"))
-            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.reason").value("unknown-target"));
+            .andExpect(status().isBadRequest()).andExpect(problem("invalid-request"))
+            .andExpect(jsonPath("$.reason").value("unknown-target"));
         mvc.perform(json(post("/v1/rooms/room_2/group"), "{\"to\":\"room_2\"}"))
             .andExpect(status().isConflict()).andExpect(jsonPath("$.type").value(PROBLEM + "conflict"))
             .andExpect(jsonPath("$.reason").value("self-join"));
@@ -121,7 +122,8 @@ class SonosTopologyApiTest extends SonosApiTestBase {
     @Test
     void membersThatAreNotRoomsAre400WithTheOffendingKeys() throws Exception {
         mvc.perform(json(post("/v1/rooms/room_1/favourites/jazz_mix"), "{\"members\":[\"zzz\",\"aaa\"]}"))
-            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.invalidMembers").value("aaa,zzz"));
+            .andExpect(status().isBadRequest()).andExpect(problem("invalid-request"))
+            .andExpect(jsonPath("$.invalidMembers").value("aaa,zzz"));
     }
 
     @ParameterizedTest
@@ -166,8 +168,8 @@ class SonosTopologyApiTest extends SonosApiTestBase {
                 .andExpect(jsonPath("$.type").value(PROBLEM + "device-offline"));
         }
         mvc.perform(json(post("/v1/rooms/room_2/stream"), "{\"url\":\"http://h.example.com/a\",\"title\":\"T\"}"))
-            .andExpect(status().isServiceUnavailable());
+            .andExpect(status().isServiceUnavailable()).andExpect(problem("device-offline"));
         mvc.perform(json(post("/v1/rooms/room_1/group"), "{\"to\":\"room_2\"}"))
-            .andExpect(status().isServiceUnavailable());
+            .andExpect(status().isServiceUnavailable()).andExpect(problem("device-offline"));
     }
 }

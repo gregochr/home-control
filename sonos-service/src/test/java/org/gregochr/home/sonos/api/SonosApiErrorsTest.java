@@ -47,12 +47,14 @@ class SonosApiErrorsTest extends SonosApiTestBase {
 
     @Test
     void aVolumePutWithNoBodyIs400() throws Exception {
-        mvc.perform(put("/v1/rooms/room_1/volume")).andExpect(status().isBadRequest());
+        mvc.perform(put("/v1/rooms/room_1/volume")).andExpect(status().isBadRequest())
+            .andExpect(problem("invalid-request"));
     }
 
     @Test
     void aBodyThatIsNotJsonIs400() throws Exception {
-        mvc.perform(json(put("/v1/rooms/room_1/volume"), "{not json")).andExpect(status().isBadRequest());
+        mvc.perform(json(put("/v1/rooms/room_1/volume"), "{not json")).andExpect(status().isBadRequest())
+            .andExpect(problem("invalid-request"));
     }
 
     @ParameterizedTest
@@ -66,19 +68,22 @@ class SonosApiErrorsTest extends SonosApiTestBase {
 
     @Test
     void aVolumePutOnAnUnknownRoomIs404BeforeABadBodyIs400() throws Exception {
-        mvc.perform(json(put("/v1/rooms/nowhere/volume"), "{}")).andExpect(status().isNotFound());
-        mvc.perform(json(put("/v1/rooms/nowhere/group-volume"), "{}")).andExpect(status().isNotFound());
+        mvc.perform(json(put("/v1/rooms/nowhere/volume"), "{}")).andExpect(status().isNotFound())
+            .andExpect(problem("unknown-resource"));
+        mvc.perform(json(put("/v1/rooms/nowhere/group-volume"), "{}")).andExpect(status().isNotFound())
+            .andExpect(problem("unknown-resource"));
     }
 
     @Test
     void anUnknownRoomResourceIs404() throws Exception {
-        mvc.perform(get("/v1/rooms/nowhere")).andExpect(status().isNotFound());
+        mvc.perform(get("/v1/rooms/nowhere")).andExpect(status().isNotFound())
+            .andExpect(problem("unknown-resource"));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"/v1/zones/room_1/play", "/v1/rooms/room_1/dim"})
     void aPathThatIsNoEndpointIs404(String path) throws Exception {
-        mvc.perform(post(path)).andExpect(status().isNotFound());
+        mvc.perform(post(path)).andExpect(status().isNotFound()).andExpect(problem("not-found"));
     }
 
     @Test
@@ -96,7 +101,7 @@ class SonosApiErrorsTest extends SonosApiTestBase {
         }
         for (String path : new String[] {"/v1/rooms/room_2/volume", "/v1/rooms/room_2/group-volume"}) {
             MockHttpServletRequestBuilder builder = json(put(path), "{\"value\":30}");
-            mvc.perform(builder).andExpect(status().isServiceUnavailable());
+            mvc.perform(builder).andExpect(status().isServiceUnavailable()).andExpect(problem("device-offline"));
         }
     }
 

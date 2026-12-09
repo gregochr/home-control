@@ -17,6 +17,22 @@ class PutBodiesTest {
             .withMessageContaining("recall");
     }
 
+    /**
+     * Each of the three arms of the pattern switch's shared case re-checks the type with {@code instanceof} in the
+     * compiled code, so each is its own path: a mutant on one of them sends that spec to a {@code MatchException}.
+     */
+    @Test
+    void aSnapshotIsNotAGroupedLightCallEither() {
+        assertThatIllegalArgumentException().isThrownBy(() -> PutBodies.groupedLight(new SnapshotSpec(), null))
+            .withMessageContaining("snapshot");
+    }
+
+    @Test
+    void aRestoreIsNotAGroupedLightCallEither() {
+        assertThatIllegalArgumentException().isThrownBy(() -> PutBodies.groupedLight(new RestoreSpec(1000), null))
+            .withMessageContaining("restore");
+    }
+
     @Test
     void aLightThatNamesNothingButATransitionPutsOnlyTheTransition() {
         assertThat(PutBodies.groupedLight(new LightSpec(null, null, null, 500), null).toString())

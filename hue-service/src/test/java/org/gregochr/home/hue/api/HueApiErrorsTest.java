@@ -58,7 +58,8 @@ class HueApiErrorsTest extends HueApiTestBase {
 
     @Test
     void aBodyThatIsNotJsonIsA400() throws Exception {
-        mvc.perform(json(post("/v1/rooms/room_1/on"), "{not json")).andExpect(status().isBadRequest());
+        mvc.perform(json(post("/v1/rooms/room_1/on"), "{not json")).andExpect(status().isBadRequest())
+            .andExpect(problem("invalid-request"));
     }
 
     @ParameterizedTest
@@ -74,18 +75,20 @@ class HueApiErrorsTest extends HueApiTestBase {
 
     @Test
     void anUnknownNameIs404BeforeABadBodyIs400() throws Exception {
-        mvc.perform(json(post("/v1/rooms/nowhere/on"), "{\"transitionMs\":-1}")).andExpect(status().isNotFound());
+        mvc.perform(json(post("/v1/rooms/nowhere/on"), "{\"transitionMs\":-1}")).andExpect(status().isNotFound())
+            .andExpect(problem("unknown-resource"));
     }
 
     @Test
     void aLightPutOnAnUnknownRoomIs404() throws Exception {
-        mvc.perform(json(put("/v1/rooms/nowhere/light"), "{\"on\":true}")).andExpect(status().isNotFound());
+        mvc.perform(json(put("/v1/rooms/nowhere/light"), "{\"on\":true}")).andExpect(status().isNotFound())
+            .andExpect(problem("unknown-resource"));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"/v1/lights/light_1/on", "/v1/bridge/other/all-off", "/v1/rooms/room_1/dim"})
     void aPathThatIsNoEndpointIs404Problem(String path) throws Exception {
-        mvc.perform(post(path)).andExpect(status().isNotFound());
+        mvc.perform(post(path)).andExpect(status().isNotFound()).andExpect(problem("not-found"));
     }
 
     @Test
@@ -98,24 +101,28 @@ class HueApiErrorsTest extends HueApiTestBase {
                 .andExpect(jsonPath("$.type").value(PROBLEM + "device-offline"))
                 .andExpect(header().exists("Retry-After"));
         }
-        mvc.perform(json(put("/v1/rooms/room_1/light"), "{\"on\":true}")).andExpect(status().isServiceUnavailable());
+        mvc.perform(json(put("/v1/rooms/room_1/light"), "{\"on\":true}")).andExpect(status().isServiceUnavailable())
+            .andExpect(problem("device-offline"));
         assertThat(StubBeans.RUN).isEmpty();
     }
 
     @Test
     void anUnknownNameIs404BeforeABadRestoreBodyIs400() throws Exception {
-        mvc.perform(json(post("/v1/rooms/nowhere/snapshot/restore"), "{}")).andExpect(status().isNotFound());
+        mvc.perform(json(post("/v1/rooms/nowhere/snapshot/restore"), "{}")).andExpect(status().isNotFound())
+            .andExpect(problem("unknown-resource"));
     }
 
     @Test
     void anOfflineBridgeIs503BeforeABadRestoreBodyIs400() throws Exception {
         service.online(false);
-        mvc.perform(json(post("/v1/rooms/room_1/snapshot/restore"), "{}")).andExpect(status().isServiceUnavailable());
+        mvc.perform(json(post("/v1/rooms/room_1/snapshot/restore"), "{}")).andExpect(status().isServiceUnavailable())
+            .andExpect(problem("device-offline"));
     }
 
     @Test
     void anOfflineBridgeIs503EvenForANameThatDoesNotExist() throws Exception {
         service.online(false);
-        mvc.perform(post("/v1/rooms/nowhere/on")).andExpect(status().isServiceUnavailable());
+        mvc.perform(post("/v1/rooms/nowhere/on")).andExpect(status().isServiceUnavailable())
+            .andExpect(problem("device-offline"));
     }
 }

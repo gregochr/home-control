@@ -17,7 +17,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 
 /**
  * The running service for the endpoint tests: the whole application on an in-memory {@link FakeSonos}, with two
@@ -33,6 +35,19 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 abstract class SonosApiTestBase {
 
     protected static final String PROBLEM = "urn:home-control:problem:";
+
+    /**
+     * Matches a problem response: {@code application/problem+json} and the given problem type.
+     *
+     * @param slug the last segment of the problem type URN
+     * @return the matcher
+     */
+    protected static ResultMatcher problem(String slug) {
+        return result -> {
+            MockMvcResultMatchers.header().string("Content-Type", "application/problem+json").match(result);
+            MockMvcResultMatchers.jsonPath("$.type").value(PROBLEM + slug).match(result);
+        };
+    }
     private static final AtomicLong READ_SEQ = new AtomicLong(1);
 
     @Autowired

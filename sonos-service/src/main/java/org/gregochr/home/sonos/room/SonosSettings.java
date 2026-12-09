@@ -151,6 +151,10 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
                     + "', which is not valid: use a lowercase letter, then up to 31 lowercase letters, digits or "
                     + "underscores");
             }
+            if (entry.getValue() == null) {
+                throw new IllegalArgumentException("sonos.max-volume-per-room." + entry.getKey()
+                    + " has no value: it must be from 0 to " + VOLUME_MAX);
+            }
             caps.put(entry.getKey(), range("max-volume-per-room." + entry.getKey(), entry.getValue(), 0,
                 VOLUME_MAX));
         }

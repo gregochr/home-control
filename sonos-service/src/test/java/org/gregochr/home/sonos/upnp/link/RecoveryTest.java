@@ -228,4 +228,86 @@ class RecoveryTest {
         assertThat(rig.count("GetTransportInfo")).isEqualTo(2);
         assertThat(rig.count("GetVolume")).isEqualTo(2);
     }
+
+    private Recovery queuedRecovery(List<Runnable> queue) {
+        return new Recovery(rig.transport, rig.cache, rig.health, new Anchors(), rig.told,
+            key -> request.accept(key), queue::add, scheduler, rig.clocks, TestTimings.normal());
+    }
+
+    @Test
+    void aReconciliationReadHandedToTheExecutorBeforeStopIsNotRequestedAfterIt() {
+        List<Runnable> queue = new ArrayList<>();
+        Recovery queued = queuedRecovery(queue);
+        queued.reconcile();
+        scheduler.advance(Duration.ofMinutes(5));
+        assertThat(queue).hasSize(3);
+
+        queued.stop();
+        queue.forEach(Runnable::run);
+
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
+    void aReconciliationReadThatIsDueAfterStopIsNotEvenHandedToTheExecutor() {
+        List<Runnable> queue = new ArrayList<>();
+        Recovery queued = queuedRecovery(queue);
+        queued.reconcile();
+        queued.stop();
+
+        scheduler.advance(Duration.ofMinutes(5));
+
+        assertThat(queue).isEmpty();
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
+    void aReconciliationReadHandedToTheExecutorIsRequestedWhenItRunsBeforeStop() {
+        List<Runnable> queue = new ArrayList<>();
+        queuedRecovery(queue).reconcile();
+        scheduler.advance(Duration.ofMinutes(5));
+
+        queue.forEach(Runnable::run);
+
+        assertThat(requested).hasSize(3);
+    }
+
+    @Test
+    void aProbeThatGetsErrorsButNoTimeoutNeverCountsAsATimeout() {
+        for (int player = 1; player <= 2; player++) {
+            rig.speaker(player).fail("GetTransportInfo", 500, "");
+            rig.speaker(player).fail("GetVolume", 500, "");
+        }
+
+        rig.health.reachable(rig.player(1));
+        rig.health.reachable(rig.player(2));
+
+        for (int i = 0; i < 4; i++) {
+            recovery.probe();
+        }
+
+        assertThat(rig.transport.status(rig.player(1)).online()).isTrue();
+        assertThat(rig.transport.status(rig.player(2)).online()).isTrue();
+    }
+
+    @Test
+    void aTransportStateThatCouldNotBeReadRequestsOnlyTheVolumeReads() {
+        rig.speaker(1).fail("GetTransportInfo", 500, "");
+        rig.speaker(2).fail("GetTransportInfo", 500, "");
+
+        recovery.probe();
+
+        assertThat(requested).containsExactlyInAnyOrder(key(1, EventService.RENDERING_CONTROL),
+            key(2, EventService.RENDERING_CONTROL));
+    }
+
+    @Test
+    void aVolumeThatCouldNotBeReadRequestsOnlyTheCoordinatorsTransportRead() {
+        rig.speaker(1).fail("GetVolume", 500, "");
+        rig.speaker(2).fail("GetVolume", 500, "");
+
+        recovery.probe();
+
+        assertThat(requested).containsExactly(key(1, EventService.AV_TRANSPORT));
+    }
 }

@@ -284,4 +284,105 @@ class HouseholdFinderTest {
         assertThat(result.method()).isEqualTo(Discovery.NONE);
         assertThat(result.confirmed()).isEmpty();
     }
+
+    private HouseholdFinder finderRefusing(List<InetSocketAddress> seeds, FakeSpeaker refused) {
+        SonosCalls calls = new SonosCalls(client, player -> java.util.Optional.empty(),
+            new ZoneGroupStateParser(address -> true), new TransportStates());
+        SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> true, 3, Duration.ofMillis(500),
+            Duration.ofMillis(3500));
+        return new HouseholdFinder(search, calls, seeds, address -> address.getPort() != refused.address().getPort(),
+            Ticker.system(), TestPatience.NETWORK);
+    }
+
+    private static boolean described(FakeSpeaker fake) {
+        return fake.requests().stream().anyMatch(request -> request.method().equals("GET"));
+    }
+
+    @Test
+    void theLastKnownSpeakersAreNotProbedWhenSsdpFoundAWantedHouseholdEvenIfTheSeedsWereProbedAndAreForeign() {
+        answerAs(speaker, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_1);
+        answerAs(other, FakeIds.HOUSEHOLD_2, FakeIds.PLAYER_2);
+        claim(speaker, FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
+
+        HouseholdFinder.Result result = finderWith(List.of(other.address())).find(List.of(speaker.address()),
+            FakeIds.HOUSEHOLD_1::equals, true);
+
+        assertThat(result.method()).isEqualTo(Discovery.SSDP);
+        assertThat(result.confirmed()).extracting(SsdpReplies.Found::household)
+            .containsExactlyInAnyOrder(FakeIds.HOUSEHOLD_1, FakeIds.HOUSEHOLD_2);
+        assertThat(described(speaker)).isFalse();
+        assertThat(described(other)).isTrue();
+    }
+
+    @Test
+    void aSeedOfAForeignHouseholdAloneIsFoundBySeedWhenSsdpFoundNothing() {
+        answerAs(other, FakeIds.HOUSEHOLD_2, FakeIds.PLAYER_2);
+
+        HouseholdFinder.Result result = finderWith(List.of(other.address())).find(List.of(),
+            FakeIds.HOUSEHOLD_1::equals);
+
+        assertThat(result.method()).isEqualTo(Discovery.SEED);
+        assertThat(result.confirmed()).extracting(SsdpReplies.Found::household).containsExactly(FakeIds.HOUSEHOLD_2);
+    }
+
+    @Test
+    void anAddressThePolicyRefusesIsNeitherAskedForItsHouseholdNorItsDescription() {
+        answerAs(speaker, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_1);
+
+        HouseholdFinder.Result result = finderRefusing(List.of(speaker.address()), speaker).find(
+            List.of(speaker.address()), ANY);
+
+        assertThat(result.method()).isEqualTo(Discovery.NONE);
+        assertThat(speaker.requests()).isEmpty();
+    }
+
+    @Test
+    void aSeedThatDoesNotAnswerItsHouseholdIsNotAskedForItsDescription() {
+        speaker.fail("GetHouseholdID", 500, "");
+        speaker.answer(FakeSpeaker.get(DESCRIPTION), Fixtures.text("device-description.xml"));
+
+        HouseholdFinder.Result result = finderWith(List.of(speaker.address())).find(List.of(), ANY);
+
+        assertThat(result.method()).isEqualTo(Discovery.NONE);
+        assertThat(described(speaker)).isFalse();
+    }
+
+    @Test
+    void aUdnWhoseFirstFiveCharactersAreNotTheUuidPrefixIsNotAPlayerEvenIfTheRestWouldParse() {
+        speaker.answer("GetHouseholdID", Fixtures.text("soap/household-id.xml"));
+        speaker.answer(FakeSpeaker.get(DESCRIPTION), Fixtures.text("device-description.xml")
+            .replace("uuid:" + FakeIds.PLAYER_1, "xxxxx" + FakeIds.PLAYER_1));
+
+        assertThat(finderWith(List.of(speaker.address())).find(List.of(), ANY).method()).isEqualTo(Discovery.NONE);
+    }
+
+    @Test
+    void aSearchThatIsInterruptedWhileConfirmingFindsNothingAndKeepsTheInterrupt() {
+        claim(speaker, FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
+        Thread caller = Thread.currentThread();
+        SonosCalls calls = new SonosCalls(client, player -> java.util.Optional.empty(),
+            new ZoneGroupStateParser(address -> true), new TransportStates());
+        SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> true, 3, Duration.ofMillis(500),
+            Duration.ofMillis(3500));
+        HouseholdFinder interrupted = new HouseholdFinder(search, calls, List.of(), address -> true, Ticker.system(),
+            TestPatience.NETWORK, address -> {
+                // The answer never comes, so the caller is still waiting for it when its interrupt is noticed.
+                caller.interrupt();
+                try {
+                    new java.util.concurrent.CountDownLatch(1).await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return java.util.Optional.empty();
+            });
+
+        try {
+            HouseholdFinder.Result result = interrupted.find(List.of(), ANY);
+
+            assertThat(result.confirmed()).isEmpty();
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+    }
 }

@@ -6,6 +6,7 @@ import static org.gregochr.home.sonos.upnp.link.SubHarness.granted;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -308,5 +309,87 @@ class SonosLinkTest {
             Deadline.after(clock.ticker(), Duration.ofSeconds(5)));
         assertThat(result).isInstanceOf(CallResult.Unreachable.class);
         assertThat(((CallResult.Unreachable<?>) result).step()).isEqualTo(Step.TRANSPORT_INFO);
+    }
+
+    private static void drain(List<Runnable> queue) {
+        while (!queue.isEmpty()) {
+            queue.remove(0).run();
+        }
+    }
+
+    /** An executor that runs each task at once and counts the ones the link itself handed over. */
+    private static final class CountingExecutor implements Executor {
+
+        private final java.util.concurrent.atomic.AtomicInteger own = new java.util.concurrent.atomic.AtomicInteger();
+
+        @Override
+        public void execute(Runnable task) {
+            if (task.getClass().getName().startsWith(SonosLink.class.getName())) {
+                own.incrementAndGet();
+            }
+            task.run();
+        }
+    }
+
+    @Test
+    void theProbeIsHandedToTheExecutorEveryPeriodAndTheReconciliationEveryReconcilePeriod() {
+        CountingExecutor executor = new CountingExecutor();
+        linkAccepting(executor, speaker.address().getPort());
+        LinkTimings timings = TestTimings.normal();
+        Instant started = clock.instant();
+        link.start();
+        int probes = speaker.requests().size();
+
+        // The search inside start() moved the clock, so the periods are counted from where start() began.
+        scheduler.advance(Duration.between(clock.instant(), started.plus(timings.probePeriod()).minusMillis(1)));
+        int before = executor.own.get();
+        scheduler.advance(Duration.ofMillis(1));
+        assertThat(executor.own.get() - before).as("the probe at the end of its period").isEqualTo(1);
+        assertThat(speaker.requests().size()).isGreaterThan(probes);
+
+        scheduler.advance(Duration.between(clock.instant(), started.plus(timings.reconcilePeriod()).minusMillis(1)));
+        before = executor.own.get();
+        scheduler.advance(Duration.ofMillis(1));
+        assertThat(executor.own.get() - before).as("the probe and the reconciliation").isEqualTo(2);
+    }
+
+    @Test
+    void theTicksKeepTheLinkLiveForAsLongAsSchedulingRuns() {
+        link.start();
+
+        scheduler.advance(Duration.ofMinutes(10));
+
+        // The liveness window is three minutes: only the tick, every minute, keeps it from stalling.
+        assertThat(link.linkLiveness()).isEqualTo(Liveness.OK);
+    }
+
+    @Test
+    void stoppingSchedulingCancelsTheProbeAndTheReconciliationAtOnce() {
+        List<Runnable> queue = new ArrayList<>();
+        linkAccepting(queue::add, speaker.address().getPort());
+        link.start();
+        drain(queue);
+        int pending = scheduler.pendingTasks();
+
+        link.stopScheduling();
+
+        // The probe and the reconciliation are the only periodic tasks; the subscriptions' timers stay.
+        assertThat(scheduler.pendingTasks()).isEqualTo(pending - 2);
+    }
+
+    @Test
+    void closingTheLinkOnItsOwnStopsEverythingInTheOrderOfTheStepsAndThenCloses() {
+        link.start();
+        scheduler.advance(Duration.ofSeconds(60));
+        Eventually.await("a subscription", () -> speaker.requests().stream()
+            .anyMatch(request -> request.method().equals("SUBSCRIBE")));
+
+        link.close();
+
+        assertThat(speaker.requests()).extracting(FakeSpeaker.Recorded::method).contains("UNSUBSCRIBE");
+        assertThat(link.listenerLiveness().healthy()).isFalse();
+        int seen = speaker.requests().size();
+        scheduler.advance(Duration.ofMinutes(15));
+        assertThat(speaker.requests()).hasSize(seen);
     }
 }

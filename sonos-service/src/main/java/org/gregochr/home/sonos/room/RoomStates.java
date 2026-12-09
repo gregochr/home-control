@@ -224,17 +224,22 @@ public final class RoomStates implements DeviceListener {
             }
             lastIds.put(room.resource(), room.id());
         });
+        // The states first, the catalogue after: a reader that finds a room in the catalogue must find its state,
+        // so the catalogue is the last thing made visible, and the occurrence that tells clients to read it follows.
+        publish(next);
         catalogue = next;
         warnAboutUnresolved(next);
         if (!next.equals(published)) {
             published = next;
             sink.occurrence(SonosKinds.HOME, CATALOGUE_CHANGED);
         }
-        publish();
     }
 
     private void publish() {
-        Catalogue current = catalogue;
+        publish(catalogue);
+    }
+
+    private void publish(Catalogue current) {
         boolean online = false;
         boolean apiDisabled = false;
         for (Player player : topology == null ? List.<Player>of() : topology.players()) {
