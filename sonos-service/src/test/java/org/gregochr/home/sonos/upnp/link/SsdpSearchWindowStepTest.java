@@ -167,4 +167,36 @@ class SsdpSearchWindowStepTest {
             .containsExactly(0L, 2_000_000L);
         assertThat(channel.windows).as("one wait per send, never a spin").containsExactly(1_000_500L, 1_000L);
     }
+
+    private List<Long> sendOffsets(int sends, Duration interval, Duration window) {
+        long start = clock.ticker().getAsLong();
+        WaitingChannel channel = new WaitingChannel(clock, Duration.ofNanos(1), () -> { });
+        search(channel, sends, interval, window).search();
+        return offsets(channel.sendTicks, start);
+    }
+
+    @Test
+    void aResendDueExactlyAtTheWindowEndIsNotSent() {
+        assertThat(sendOffsets(3, Duration.ofNanos(1000), Duration.ofNanos(2000))).containsExactly(0L, 1000L);
+    }
+
+    @Test
+    void aResendDueOneNanosecondInsideTheWindowIsSent() {
+        assertThat(sendOffsets(3, Duration.ofNanos(1000), Duration.ofNanos(2001))).containsExactly(0L, 1000L, 2000L);
+    }
+
+    @Test
+    void noResendIsSentOnceTheConfiguredSendsAreUsedEvenWhenTheIntervalHasPassedAgain() {
+        assertThat(sendOffsets(1, Duration.ofNanos(1000), Duration.ofNanos(5000))).containsExactly(0L);
+        assertThat(sendOffsets(2, Duration.ofNanos(1000), Duration.ofNanos(5000))).containsExactly(0L, 1000L);
+    }
+
+    @Test
+    void aReplyAfterTheLastSendWhenTheIntervalHasPassedAgainDoesNotTriggerAnotherSend() {
+        long start = clock.ticker().getAsLong();
+        WaitingChannel channel = new WaitingChannel(clock, Duration.ofNanos(1), () -> { })
+            .replyAt(start, Duration.ofNanos(3000));
+        search(channel, 1, Duration.ofNanos(1000), Duration.ofNanos(5000)).search();
+        assertThat(offsets(channel.sendTicks, start)).containsExactly(0L);
+    }
 }

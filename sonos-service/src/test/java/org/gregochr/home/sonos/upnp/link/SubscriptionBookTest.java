@@ -229,4 +229,15 @@ class SubscriptionBookTest {
         unsubscriber.ifGranted(ADDRESS, EventService.AV_TRANSPORT, new GenaResult.Granted("s", 1800), after);
         assertThat(after).hasSize(1);
     }
+
+    @Test
+    void takeLapsingReturnsOnlyTheAskedKeysSidsAndLeavesTheOthersInTheBook() {
+        book.addLapsing(new SubscriptionBook.Lapsing(key(1), ADDRESS, "one-a", lease(Duration.ofSeconds(60))));
+        book.addLapsing(new SubscriptionBook.Lapsing(key(2), ADDRESS, "two", lease(Duration.ofSeconds(60))));
+        book.addLapsing(new SubscriptionBook.Lapsing(key(1), ADDRESS, "one-b", lease(Duration.ofSeconds(60))));
+        assertThat(book.takeLapsing(key(1), clock)).extracting(SubscriptionBook.Lapsing::sid)
+            .containsExactly("one-a", "one-b");
+        assertThat(book.takeLapsing(key(1), clock)).as("taken once").isEmpty();
+        assertThat(book.takeLapsing(key(2), clock)).extracting(SubscriptionBook.Lapsing::sid).containsExactly("two");
+    }
 }
