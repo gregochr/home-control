@@ -1,8 +1,6 @@
 package org.gregochr.home.hue.bridge;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.locks.Condition;
@@ -32,7 +30,6 @@ final class EventBuffer {
 
     private final int capacity;
     private final Waiter waiter;
-    private final Clock clock;
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition changed = lock.newCondition();
     private final List<CacheEvent> events = new ArrayList<>();
@@ -41,10 +38,9 @@ final class EventBuffer {
     private boolean woken;
     private Throwable cause;
 
-    EventBuffer(int capacity, Waiter waiter, Clock clock) {
+    EventBuffer(int capacity, Waiter waiter) {
         this.capacity = capacity;
         this.waiter = waiter;
-        this.clock = clock;
     }
 
     /** Adds a batch, or overflows if the whole batch does not fit. Returns whether it was added. */
@@ -103,11 +99,11 @@ final class EventBuffer {
      * Waits until there is something to take, the buffer overflowed, the stream ended, the consumer was woken, or
      * {@code until} passes, all through the {@link Waiter}.
      */
-    void awaitChange(Instant until) throws InterruptedException {
+    void awaitChange(Deadline until) throws InterruptedException {
         lock.lock();
         try {
-            while (events.isEmpty() && !overflowed && !ended && !woken && clock.instant().isBefore(until)) {
-                waiter.awaitUntil(changed, Deadline.untilWallClock(clock, until));
+            while (events.isEmpty() && !overflowed && !ended && !woken && !until.hasPassed()) {
+                waiter.awaitUntil(changed, until);
             }
         } finally {
             lock.unlock();

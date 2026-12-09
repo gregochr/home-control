@@ -1,11 +1,10 @@
 package org.gregochr.home.hue.bridge;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 
 import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.time.Backoff;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -19,6 +18,9 @@ import org.slf4j.LoggerFactory;
  * <p>The loop registers a liveness check that fails when it has made no progress for the limit: it records
  * progress whenever it starts a connection, waits for data or waits for a retry. A stopped loop is never
  * unhealthy. Nothing here logs an id, a name or an event.
+ *
+ * <p>Progress, the backoff and the stay-caught-up measure are all on the monotonic ticker, so a step of the wall
+ * clock changes none of them.
  */
 public final class EventStreamLoop implements AutoCloseable {
 
@@ -34,7 +36,6 @@ public final class EventStreamLoop implements AutoCloseable {
     private final MonitorEnvironment environment;
     private final StreamControl control;
     private final Backoff backoff;
-    private final Clock clock;
     private volatile StreamSession session;
     private Thread thread;
     private int attempt;
@@ -46,7 +47,7 @@ public final class EventStreamLoop implements AutoCloseable {
      * @param cache the cache it keeps
      * @param health the status component it feeds and that can force it to reconnect
      * @param settings its sizes and durations
-     * @param environment the clock, waiter, jitter source and liveness registry
+     * @param environment the ticker, waiter, jitter source and liveness registry
      */
     public EventStreamLoop(BridgeClient client, BridgeCache cache, BridgeHealth health, StreamSettings settings,
             MonitorEnvironment environment) {
@@ -55,8 +56,7 @@ public final class EventStreamLoop implements AutoCloseable {
         this.health = health;
         this.settings = settings;
         this.environment = environment;
-        this.clock = environment.clock();
-        this.control = new StreamControl(clock, environment.waiter());
+        this.control = new StreamControl(environment.ticker(), environment.waiter());
         this.backoff = new Backoff(settings.backoffInitial(), settings.backoffMax(), environment.random());
         health.onForcedReconnect(control::force);
         environment.liveness().register(LIVENESS_NAME, this::liveness);
@@ -126,7 +126,8 @@ public final class EventStreamLoop implements AutoCloseable {
             while (!control.stopped()) {
                 StreamSession.End end = connect();
                 if (end == StreamSession.End.RETRY && !control.stopped()) {
-                    control.pause(clock.instant().plus(backoff.delay(attempt++)), settings.progressSlice());
+                    Deadline retryAt = Deadline.after(environment.ticker(), backoff.delay(attempt++));
+                    control.pause(retryAt, settings.progressSlice());
                 }
             }
         } catch (InterruptedException e) {
@@ -154,8 +155,7 @@ public final class EventStreamLoop implements AutoCloseable {
             control.armStale(() -> environment.scheduler().schedule(() -> health.streamStale(generation),
                 settings.backoffMax()));
         }
-        Instant caughtUpAt = next.caughtUpAt();
-        if (caughtUpAt != null && !clock.instant().isBefore(caughtUpAt.plus(settings.backoffResetAfter()))) {
+        if (next.stayedCaughtUp(settings.backoffResetAfter())) {
             attempt = 0;
         }
         return end;

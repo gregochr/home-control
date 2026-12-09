@@ -110,7 +110,7 @@ class BridgeMonitorTest {
             BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)));
             BridgeMonitor monitor = new BridgeMonitor(client, new BridgeCache(ClientRig.BRIDGE_ID),
                 new BridgeHealth(new RecordingListener()), MonitorRig.settings(1_000), new MonitorEnvironment(
-                    rig.clock, new ParkingWaiter(rig.clock), new FixedRandom(0.5), capturing,
+                    rig.clock.ticker(), new ParkingWaiter(rig.clock), new FixedRandom(0.5), capturing,
                     new org.gregochr.home.platform.core.liveness.LivenessRegistry()));
             rig.fake.enqueueAt(FakeStream.PATH, new FakeStream().reply());
             monitor.start();
@@ -132,7 +132,7 @@ class BridgeMonitorTest {
         try (rig) {
             BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)));
             BridgeMonitor monitor = new BridgeMonitor(client, new BridgeCache(ClientRig.BRIDGE_ID),
-                new BridgeHealth(listener), MonitorRig.settings(1_000), new MonitorEnvironment(rig.clock,
+                new BridgeHealth(listener), MonitorRig.settings(1_000), new MonitorEnvironment(rig.clock.ticker(),
                     new ParkingWaiter(rig.clock), new FixedRandom(0.5), capturing,
                     new org.gregochr.home.platform.core.liveness.LivenessRegistry()));
             rig.fake.enqueueAt(FakeStream.PATH, new FakeStream().reply());
@@ -191,7 +191,8 @@ class BridgeMonitorTest {
             BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)));
             BridgeMonitor monitor = new BridgeMonitor(client, new BridgeCache(ClientRig.BRIDGE_ID),
                 new BridgeHealth(new RecordingListener()), new MonitorSettings(quick, THIRTY, Duration.ofMinutes(5)),
-                new MonitorEnvironment(rig.clock, new ParkingWaiter(rig.clock), new FixedRandom(0.5), capturing,
+                new MonitorEnvironment(rig.clock.ticker(), new ParkingWaiter(rig.clock), new FixedRandom(0.5),
+                    capturing,
                     new org.gregochr.home.platform.core.liveness.LivenessRegistry()), stuck, stuck);
             rig.fake.enqueueAt(FakeStream.PATH, new FakeStream().reply());
             monitor.start();

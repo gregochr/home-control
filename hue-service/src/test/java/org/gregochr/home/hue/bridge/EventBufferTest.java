@@ -13,6 +13,7 @@ import org.gregochr.home.platform.core.testing.AdvancingWaiter;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ParkingWaiter;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -38,7 +39,7 @@ class EventBufferTest {
     }
 
     private EventBuffer buffer(int capacity) {
-        return new EventBuffer(capacity, new AdvancingWaiter(clock), clock);
+        return new EventBuffer(capacity, new AdvancingWaiter(clock));
     }
 
     @Test
@@ -125,7 +126,7 @@ class EventBufferTest {
         buffer.offer(List.of(event("a")));
         Instant before = clock.instant();
 
-        buffer.awaitChange(before.plusSeconds(10));
+        buffer.awaitChange(Deadline.after(clock.ticker(), Duration.ofSeconds(10)));
 
         assertThat(clock.instant()).isEqualTo(before);
     }
@@ -136,7 +137,7 @@ class EventBufferTest {
         buffer.end(null);
         Instant before = clock.instant();
 
-        buffer.awaitChange(before.plusSeconds(10));
+        buffer.awaitChange(Deadline.after(clock.ticker(), Duration.ofSeconds(10)));
 
         assertThat(clock.instant()).isEqualTo(before);
     }
@@ -147,7 +148,7 @@ class EventBufferTest {
         buffer.offer(List.of(event("a"), event("b")));
         Instant before = clock.instant();
 
-        buffer.awaitChange(before.plusSeconds(10));
+        buffer.awaitChange(Deadline.after(clock.ticker(), Duration.ofSeconds(10)));
 
         assertThat(clock.instant()).isEqualTo(before);
     }
@@ -158,11 +159,11 @@ class EventBufferTest {
         buffer.wake();
         Instant before = clock.instant();
 
-        buffer.awaitChange(before.plusSeconds(10));
+        buffer.awaitChange(Deadline.after(clock.ticker(), Duration.ofSeconds(10)));
         assertThat(clock.instant()).as("woken: no wait").isEqualTo(before);
 
         buffer.drain();
-        buffer.awaitChange(before.plusSeconds(10));
+        buffer.awaitChange(Deadline.after(clock.ticker(), Duration.ofSeconds(10)));
         assertThat(clock.instant()).as("the drain cleared it: it waits to the deadline")
             .isEqualTo(before.plusSeconds(10));
     }
@@ -172,16 +173,16 @@ class EventBufferTest {
         EventBuffer buffer = buffer(3);
         Instant before = clock.instant();
 
-        buffer.awaitChange(before.plusSeconds(10));
+        buffer.awaitChange(Deadline.after(clock.ticker(), Duration.ofSeconds(10)));
 
         assertThat(clock.instant()).isEqualTo(before.plusSeconds(10));
     }
 
     @Test
     void aWaiterIsWokenByAnEventOfAnotherThread() throws Exception {
-        EventBuffer buffer = new EventBuffer(3, parking, clock);
+        EventBuffer buffer = new EventBuffer(3, parking);
         Future<?> waiting = executor.submit(() -> {
-            buffer.awaitChange(clock.instant().plusSeconds(10));
+            buffer.awaitChange(Deadline.after(clock.ticker(), Duration.ofSeconds(10)));
             return null;
         });
         parking.awaitParked(1);
@@ -194,8 +195,8 @@ class EventBufferTest {
 
     @Test
     void aWaiterIsWokenByAWakeUpOfAnotherThread() throws Exception {
-        EventBuffer buffer = new EventBuffer(3, parking, clock);
-        Instant until = clock.instant().plusSeconds(10);
+        EventBuffer buffer = new EventBuffer(3, parking);
+        Deadline until = Deadline.after(clock.ticker(), Duration.ofSeconds(10));
         Future<?> waiting = executor.submit(() -> {
             buffer.awaitChange(until);
             return null;
@@ -207,7 +208,7 @@ class EventBufferTest {
 
         waiting.get(TestPatience.SECONDS, TimeUnit.SECONDS);
         assertThat(waiting.state()).isEqualTo(Future.State.SUCCESS);
-        assertThat(clock.instant()).as("it was woken, not timed out").isBefore(until);
+        assertThat(until.hasPassed()).as("it was woken, not timed out").isFalse();
         assertThat(buffer.drain().events()).as("nothing was buffered").isEmpty();
     }
 

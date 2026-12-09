@@ -22,9 +22,9 @@ class BridgeTransportTest {
                 new BridgeEndpoint(rig.fake.base(), new AppKey(ClientRig.APP_KEY)), rig.clock, 1_000);
             BridgeRequest request = new BridgeRequest("GET", "/clip/v2/resource", null, CallClass.GROUP);
 
-            assertThat(transport.send(request, rig.clock.instant(), true))
+            assertThat(transport.send(request, rig.deadlineIn(Duration.ZERO), true))
                 .isEqualTo(new TimedOut<>(Stage.REQUEST, true));
-            assertThat(transport.send(request, rig.clock.instant().minusSeconds(1), false))
+            assertThat(transport.send(request, rig.deadlineIn(Duration.ofSeconds(-1)), false))
                 .isEqualTo(new TimedOut<>(Stage.REQUEST, false));
             assertThat(rig.fake.requests()).isEmpty();
         }

@@ -46,8 +46,8 @@ class AllOffRunnerTest {
 
     private ExecutionContext context() {
         Instant now = rig.kit.clock().instant();
-        return new ExecutionContext(null, null, rig.service.catalogue().orElseThrow().groups().get(0).resource(),
-            rig.kit.clock(), now.plusSeconds(30));
+        return ExecutionContext.of(null, null, rig.service.catalogue().orElseThrow().groups().get(0).resource(),
+            rig.kit.clock(), now.plusSeconds(30), rig.kit.clock().ticker());
     }
 
     private AllOffRunner runner(java.util.function.Supplier<CommandQueues> queues, Duration slack) {

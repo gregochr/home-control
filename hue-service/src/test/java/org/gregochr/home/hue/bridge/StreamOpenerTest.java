@@ -16,7 +16,6 @@ import org.gregochr.home.hue.bridge.BridgeResult.Stage;
 import org.gregochr.home.hue.bridge.BridgeResult.TimedOut;
 import org.gregochr.home.hue.bridge.BridgeResult.Unreachable;
 import org.gregochr.home.platform.core.testing.AdvancingWaiter;
-import org.gregochr.home.platform.core.testing.FixedRandom;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,7 +27,7 @@ class StreamOpenerTest {
 
     private final ManualClock clock = new ManualClock();
     private final CountDownLatch release = new CountDownLatch(1);
-    private final EventBuffer buffer = new EventBuffer(10, new AdvancingWaiter(clock), clock);
+    private final EventBuffer buffer = new EventBuffer(10, new AdvancingWaiter(clock));
     private final EventStreamSubscriber subscriber = new EventStreamSubscriber(buffer, 10_000);
     private ClientRig rig;
 
@@ -115,8 +114,8 @@ class StreamOpenerTest {
     void aClosedPortIsAConnectionRefused() throws Exception {
         BridgeTimings timings = ClientRig.timings(Duration.ofSeconds(20));
         BridgeClient client = new BridgeClient(rig.httpClients(timings),
-            new BridgeEndpoint(URI.create("https://127.0.0.1:1"), new AppKey(ClientRig.APP_KEY)), timings, clock,
-            new FixedRandom(0.5), rig.freeLimiter(), rig.waiter);
+            new BridgeEndpoint(URI.create("https://127.0.0.1:1"), new AppKey(ClientRig.APP_KEY)), timings,
+            rig.time(0.5), rig.freeLimiter());
 
         try {
             assertThat(client.streamOpener().open(subscriber))

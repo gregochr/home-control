@@ -1,6 +1,7 @@
 package org.gregochr.home.hue.config;
 
 import java.time.Clock;
+import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
 import org.gregochr.home.hue.bridge.AppKey;
 import org.gregochr.home.hue.bridge.AppKeyFile;
@@ -12,6 +13,7 @@ import org.gregochr.home.hue.bridge.BridgeHttpClients;
 import org.gregochr.home.hue.bridge.BridgeLimiter;
 import org.gregochr.home.hue.bridge.BridgeMonitor;
 import org.gregochr.home.hue.bridge.BridgeSettings;
+import org.gregochr.home.hue.bridge.BridgeTime;
 import org.gregochr.home.hue.bridge.BridgeTimings;
 import org.gregochr.home.hue.bridge.BridgeTrust;
 import org.gregochr.home.hue.bridge.MonitorEnvironment;
@@ -20,6 +22,8 @@ import org.gregochr.home.hue.catalogue.CatalogueService;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.time.ClockWaiter;
 import org.gregochr.home.platform.core.time.Scheduler;
+import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
@@ -79,12 +83,12 @@ public class BridgeBeans {
     /**
      * The spacing limiter every bridge call goes through.
      *
-     * @param clock the platform's clock
+     * @param ticker the platform's monotonic ticker
      * @return the limiter
      */
     @Bean
-    BridgeLimiter bridgeLimiter(Clock clock) {
-        return BridgeLimiter.standard(clock, new ClockWaiter());
+    BridgeLimiter bridgeLimiter(@Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker) {
+        return BridgeLimiter.standard(ticker, new ClockWaiter());
     }
 
     /**
@@ -93,15 +97,17 @@ public class BridgeBeans {
      * @param settings the bridge's address, ID and pin
      * @param endpoint where the bridge is
      * @param timings the durations
-     * @param clock the platform's clock
+     * @param clock the platform's wall clock, for certificate dates only
+     * @param ticker the platform's monotonic ticker
      * @param limiter the one limiter
      * @return the client
      */
     @Bean
     BridgeClient bridgeClient(BridgeSettings settings, BridgeEndpoint endpoint, BridgeTimings timings, Clock clock,
-            BridgeLimiter limiter) {
+            @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker, BridgeLimiter limiter) {
+        BridgeTime time = new BridgeTime(clock, ticker, new ClockWaiter(), RandomGenerator.getDefault());
         return new BridgeClient(BridgeHttpClients.create(new BridgeTrust(settings, clock), timings.connect()),
-            endpoint, timings, clock, RandomGenerator.getDefault(), limiter, new ClockWaiter());
+            endpoint, timings, time, limiter);
     }
 
     /**
@@ -129,14 +135,15 @@ public class BridgeBeans {
     /**
      * Everything the monitor takes from its surroundings.
      *
-     * @param clock the platform's clock
+     * @param ticker the platform's monotonic ticker
      * @param scheduler the platform's scheduler
      * @param liveness where the loop registers its liveness check
      * @return the environment
      */
     @Bean
-    MonitorEnvironment monitorEnvironment(Clock clock, Scheduler scheduler, LivenessRegistry liveness) {
-        return new MonitorEnvironment(clock, new ClockWaiter(), RandomGenerator.getDefault(), scheduler,
+    MonitorEnvironment monitorEnvironment(@Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker,
+            Scheduler scheduler, LivenessRegistry liveness) {
+        return new MonitorEnvironment(ticker, new ClockWaiter(), RandomGenerator.getDefault(), scheduler,
             liveness);
     }
 

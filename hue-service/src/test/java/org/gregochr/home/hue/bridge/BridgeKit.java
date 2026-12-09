@@ -47,6 +47,17 @@ public final class BridgeKit implements AutoCloseable {
     }
 
     /**
+     * Starts a fake bridge on a manual clock whose ticker is coupled to it: {@code advance} moves both and
+     * {@code jumpTo} moves only the wall clock, so a test can step the wall clock either way.
+     *
+     * @return the kit
+     * @throws Exception if the fake cannot start
+     */
+    public static BridgeKit startSteppable() throws Exception {
+        return new BridgeKit(ClientRig.startSteppable());
+    }
+
+    /**
      * Returns the fake bridge, to script and to read the requests of.
      *
      * @return the fake
@@ -140,7 +151,7 @@ public final class BridgeKit implements AutoCloseable {
      * @return the limiter
      */
     public BridgeLimiter standardLimiter() {
-        return BridgeLimiter.standard(rig.clock, rig.waiter);
+        return BridgeLimiter.standard(rig.clock.ticker(), rig.waiter);
     }
 
     /**

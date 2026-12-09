@@ -31,7 +31,7 @@ final class RigSink implements DeviceSink {
             CatalogueService service) {
         return new CommandQueues(new QueueDependencies(store, kit.clock(), scheduler, executor,
             new HueFamilyProjection(), new HueAvailability(service), new LivenessRegistry(),
-            Thread.ofVirtual().factory(), UUID::randomUUID));
+            Thread.ofVirtual().factory(), UUID::randomUUID, kit.clock().ticker()));
     }
 
     @Override

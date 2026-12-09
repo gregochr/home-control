@@ -71,14 +71,15 @@ class LightReadsTest {
 
     @Test
     void aBodyBuiltFromTheMomentTheLimiterGaveTheTurnSeesTheTimeAfterTheWait() throws Exception {
-        BridgeClient client = rig.client(ClientRig.patientTimings(Duration.ofSeconds(20)), new BridgeLimiter(rig.clock,
-            rig.waiter, Duration.ofSeconds(1), LIGHT));
+        BridgeClient client = rig.client(ClientRig.patientTimings(Duration.ofSeconds(20)),
+            rig.limiter(Duration.ofSeconds(1), LIGHT));
         rig.fake.enqueue(FakeBridge.json(200, OK), FakeBridge.json(200, OK));
         Instant start = rig.clock.instant();
         assertThat(client.putLight("l1", json("{}"), rig.farDeadline())).isInstanceOf(Ok.class);
         List<Instant> seen = new ArrayList<>();
 
-        Future<BridgeResult<JsonNode>> call = rig.async(() -> client.putLight("l2", sentAt -> {
+        Future<BridgeResult<JsonNode>> call = rig.async(() -> client.putLight("l2", () -> {
+            Instant sentAt = rig.clock.instant();
             seen.add(sentAt);
             return body(sentAt);
         }, rig.farDeadline()));
@@ -101,7 +102,8 @@ class LightReadsTest {
         Instant start = rig.clock.instant();
         List<Instant> seen = new ArrayList<>();
 
-        Future<BridgeResult<JsonNode>> call = rig.async(() -> client.putLight("l1", sentAt -> {
+        Future<BridgeResult<JsonNode>> call = rig.async(() -> client.putLight("l1", () -> {
+            Instant sentAt = rig.clock.instant();
             seen.add(sentAt);
             return body(sentAt);
         }, rig.farDeadline()));
@@ -117,7 +119,7 @@ class LightReadsTest {
     @Test
     void aLightIdThatIsNotSafeInAPathIsRefusedBeforeAnyCall() {
         BridgeClient client = rig.client(ClientRig.patientTimings(Duration.ofSeconds(20)));
-        assertThatIllegalArgumentException().isThrownBy(() -> client.putLight("a/b", LightReadsTest::body,
+        assertThatIllegalArgumentException().isThrownBy(() -> client.putLight("a/b", () -> body(rig.clock.instant()),
             rig.farDeadline()));
         assertThat(rig.fake.requests()).isEmpty();
     }

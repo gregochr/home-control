@@ -10,7 +10,6 @@ import org.gregochr.home.hue.bridge.BridgeResult.BridgeErrors;
 import org.gregochr.home.hue.bridge.BridgeResult.Ok;
 import org.gregochr.home.hue.bridge.BridgeResult.Reason;
 import org.gregochr.home.hue.bridge.BridgeResult.Unreachable;
-import org.gregochr.home.platform.core.testing.FixedRandom;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -209,7 +208,7 @@ class BridgeClientCallsTest {
         BridgeSettings settings = BridgeSettings.of("192.0.2.1", ClientRig.BRIDGE_ID, null);
 
         try (BridgeClient production = new BridgeClient(settings, new AppKey(ClientRig.APP_KEY),
-                BridgeTimings.defaults(), rig.clock, new FixedRandom(0.5), rig.freeLimiter(), rig.waiter)) {
+                BridgeTimings.defaults(), rig.time(0.5), rig.freeLimiter())) {
             assertThat(production).isNotNull();
         }
     }
