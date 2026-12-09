@@ -24,9 +24,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * The feed reads the real streams' freshness, as {@code CompanionBeans} wires it, on one coupled ticker: a step of the
- * wall clock an hour either way changes neither the link nor the sync time that is pushed, nor the tick that writes
- * them.
+ * The feed reads the real streams' freshness through the same factory {@code CompanionBeans} uses, on one coupled
+ * ticker: a step of the wall clock an hour either way changes neither the link nor the sync time that is pushed, nor
+ * the tick that writes them.
  */
 class VariableFeedFreshnessWiringTest {
 
@@ -46,7 +46,7 @@ class VariableFeedFreshnessWiringTest {
         DeckStreams streams = new DeckStreams(layout, StreamSettings.defaults(), new StreamEnvironment(clock,
             clock.ticker(), scheduler, new ParkingWaiter(clock), new FixedRandom(0.5), new LivenessRegistry()));
         FreshnessKit.connectedAndCaughtUp(streams.freshness(ServiceName.HUE));
-        VariableFeed feed = new VariableFeed(layout, streams::mirror, service -> streams.freshness(service).link(),
+        VariableFeed feed = new VariableFeed(layout, streams::mirror, CompanionBeans.linkSource(streams),
             offers::add, new VariableFeed.Environment(clock, clock.ticker(), scheduler));
         feed.start();
         scheduler.advance(Duration.ofSeconds(5));

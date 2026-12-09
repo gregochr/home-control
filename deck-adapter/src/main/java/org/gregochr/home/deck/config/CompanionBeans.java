@@ -10,6 +10,7 @@ import org.gregochr.home.deck.companion.CompanionApi;
 import org.gregochr.home.deck.companion.Pusher;
 import org.gregochr.home.deck.companion.PusherSettings;
 import org.gregochr.home.deck.deck.DeckLayout;
+import org.gregochr.home.deck.deck.LinkSource;
 import org.gregochr.home.deck.deck.VariableFeed;
 import org.gregochr.home.deck.deck.VariableNames;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
@@ -55,10 +56,15 @@ class CompanionBeans {
     VariableFeed variableFeed(DeckLayout layout, DeckStreams streams, Pusher pusher, Clock clock,
             @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker, Scheduler scheduler) {
         VariableFeed feed = new VariableFeed(layout, streams::mirror,
-            service -> streams.freshness(service).link(), pusher::offer,
+            linkSource(streams), pusher::offer,
             new VariableFeed.Environment(clock, ticker, scheduler));
         streams.addListener(feed::mirrorChanged);
         return feed;
+    }
+
+    /** Where the feed reads each stream's link: the streams' own freshness, judged on the monotonic ticker. */
+    static LinkSource linkSource(DeckStreams streams) {
+        return service -> streams.freshness(service).link();
     }
 
     @Bean
