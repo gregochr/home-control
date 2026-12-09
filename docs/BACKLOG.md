@@ -1,0 +1,39 @@
+# Backlog: ideas for after v1
+
+Ideas the owner wants kept but not built yet, highest priority first. An item here is not planned: before it is
+built it gets a plan (a `docs/STEP-*.md` or a PLAN section), reviews and, for a new decision, an ADR. Nothing here
+changes v1's scope (CLAUDE.md, "Out of scope for v1").
+
+## Adaptive lighting (lowest priority)
+
+*Raised by the owner 2026-12-09, discussed and parked: "the lowest priority item on the backlog". Hue Labs once had
+a scene that did this; the Labs were retired.*
+
+**What it is.** Rooms set to adaptive follow a colour-temperature (and, late at night, brightness) curve through the
+day: cool white around midday (about 5000–6500 K, 153–200 mirek) warming to about 2200–2700 K (370–454 mirek) in
+the evening. The curve comes from sunrise and sunset worked out locally from a configured latitude and longitude,
+with no cloud call. Every few minutes each adaptive room gets a colour-temperature command with a long transition,
+so no step is ever visible; step 9's curved ramps are the tool for this.
+
+**Where it lives.** A new *client* of hue-service, like "movie mode", never a feature inside the service: services
+own devices and never run policies or combine devices (CLAUDE.md, Architecture). It would probably need nothing new
+from hue-service: the event stream, the commands and the ramps cover it.
+
+**The hard part is behaviour, not the maths:**
+1. **A light coming on** should snap at once to the curve's current point, not come on at yesterday's colour and
+   drift. Hue's power-on behaviour setting may soften the moment before the command lands.
+2. **A manual change wins.** When someone sets a room by hand (the Hue app, a switch, the deck), adaptive stops for
+   that room until its lights next go off and on. The client tells its own changes from anyone else's by the
+   desired and reported state the service already keeps and the `X-Client-Id` every command carries.
+3. **Other clients.** When CineLight dims for a film, adaptive backs off rather than fighting it. A reported state
+   the client did not cause counts as an override, which covers this without a lock or lease between clients.
+4. **Rate limits are no concern.** One command per room every few minutes is far inside the bridge limiter.
+
+**Open questions for when it is picked up:**
+- Is "who last changed this room" visible enough in state and events for a client to detect overrides cleanly, or
+  does hue-service need to expose it (for example the client id of the last command that changed the room)? Keep
+  the design open to that.
+- Apple Home: Hue bulbs can already do Apple's own Adaptive Lighting through the bridge's HomeKit integration, and
+  Hue has a natural-light scene of its own (not checked recently). If Apple Home becomes a client of these services,
+  exactly one thing must own adaptive behaviour per room, or they will fight.
+- Which rooms, the curve's end points, and whether brightness follows too: owner decisions.
