@@ -25,7 +25,7 @@ class StreamLifecycleTest {
         DeckLayout layout = DeckLayout.parse(new DeckLayout.Raw("http://127.0.0.1:8000", "http://127.0.0.1:1",
             "http://127.0.0.1:2", "deck", Duration.ofSeconds(60), Duration.ofSeconds(15), List.of(), List.of(),
             List.of(), List.of()));
-        StreamEnvironment environment = new StreamEnvironment(scheduler.clock(), scheduler.clock().ticker(),
+        StreamEnvironment environment = new StreamEnvironment(scheduler.clock().ticker(),
             scheduler, new ParkingWaiter(scheduler.clock()),
             new FixedRandom(0.5), new LivenessRegistry());
         DeckStreams streams = new DeckStreams(layout, StreamSettings.defaults(), environment);

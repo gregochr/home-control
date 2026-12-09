@@ -2,7 +2,6 @@ package org.gregochr.home.sonos.upnp.link;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -183,7 +182,7 @@ class LinkedTransportTest {
         }
         ManualScheduler scheduler = new ManualScheduler(rig.clock);
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
-             GenaClient gena = new GenaClient(Clock.systemUTC(), TestPatience.NETWORK, 1000)) {
+             GenaClient gena = new GenaClient(TestPatience.NETWORK, 1000)) {
             SubscriptionManager manager = new SubscriptionManager(gena, rig.clocks, scheduler, pool,
                 TestTimings.normal(), rig.health, new SubscriptionManager.Owner() {
                     @Override

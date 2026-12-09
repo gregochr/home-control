@@ -15,9 +15,9 @@ import org.junit.jupiter.api.Test;
 class LoopProgressTest {
 
     private final ManualClock clock = new ManualClock();
-    private final LoopProgress progress = new LoopProgress(new StreamEnvironment(clock,
-        clock.ticker(), new ManualScheduler(clock),
-        new ParkingWaiter(clock), new FixedRandom(0.5), new LivenessRegistry()), Duration.ofSeconds(120), "hue");
+    private final LoopProgress progress = new LoopProgress(new StreamEnvironment(
+        clock.ticker(), new ManualScheduler(clock), new ParkingWaiter(clock), new FixedRandom(0.5),
+        new LivenessRegistry()), Duration.ofSeconds(120), "hue");
 
     @Test
     void exactlyTheLimitIsStillHealthyAndAnyMoreIsNot() {

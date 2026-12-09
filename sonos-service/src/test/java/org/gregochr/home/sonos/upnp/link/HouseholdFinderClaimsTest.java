@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -34,7 +33,7 @@ class HouseholdFinderClaimsTest {
     private final ManualClock clock = new ManualClock();
     private final FakeSsdpChannel channel = new FakeSsdpChannel(clock);
     private final SpeakerClient client =
-        new SpeakerClient(Clock.systemUTC(), Ticker.system(), TestPatience.NETWORK, TestPatience.NETWORK,
+        new SpeakerClient(Ticker.system(), TestPatience.NETWORK, TestPatience.NETWORK,
             1_000_000);
 
     @AfterEach

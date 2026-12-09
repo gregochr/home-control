@@ -1,6 +1,5 @@
 package org.gregochr.home.deck.config;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
@@ -36,10 +35,10 @@ class DeckBeans {
     }
 
     @Bean
-    StreamEnvironment streamEnvironment(Clock clock,
+    StreamEnvironment streamEnvironment(
             @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker, Scheduler scheduler,
             LivenessRegistry liveness) {
-        return new StreamEnvironment(clock, ticker, scheduler, new ClockWaiter(), RandomGenerator.getDefault(),
+        return new StreamEnvironment(ticker, scheduler, new ClockWaiter(), RandomGenerator.getDefault(),
             liveness);
     }
 

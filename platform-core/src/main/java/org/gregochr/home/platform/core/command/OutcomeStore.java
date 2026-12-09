@@ -1,6 +1,5 @@
 package org.gregochr.home.platform.core.command;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -22,7 +21,6 @@ import java.util.function.LongSupplier;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
-import org.gregochr.home.platform.core.time.Ticker;
 
 /**
  * Final outcomes, kept for 10 minutes or 1,000 entries, and the waiters that follow a command to its end.
@@ -135,17 +133,6 @@ public final class OutcomeStore {
     private final SequencedMap<CommandId, Entry> entries = new LinkedHashMap<>();
     private final Map<CommandId, Set<CommandId>> pointers = new HashMap<>();
     private final Set<Waiter> waiters = ConcurrentHashMap.newKeySet();
-
-    /**
-     * Creates a store.
-     *
-     * @param clock the clock whose ticker ages the entries (see {@link Ticker#forClock})
-     * @param scheduler fires {@code await} deadlines
-     * @param live finds a command that is queued or running; it must not call back into this store's lock
-     */
-    public OutcomeStore(Clock clock, Scheduler scheduler, Function<CommandId, Optional<CommandStatus>> live) {
-        this(Ticker.forClock(clock), scheduler, live);
-    }
 
     /**
      * Creates a store whose entries age on a monotonic ticker, so a step of the wall clock neither expires them

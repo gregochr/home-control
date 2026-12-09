@@ -19,7 +19,7 @@ class BridgeTransportTest {
         try (ClientRig rig = ClientRig.start();
                 BridgeHttpClients clients = BridgeHttpClients.create(rig.trust(null), Duration.ofSeconds(2))) {
             BridgeTransport transport = new BridgeTransport(clients.command(),
-                new BridgeEndpoint(rig.fake.base(), new AppKey(ClientRig.APP_KEY)), rig.clock, 1_000);
+                new BridgeEndpoint(rig.fake.base(), new AppKey(ClientRig.APP_KEY)), 1_000);
             BridgeRequest request = new BridgeRequest("GET", "/clip/v2/resource", null, CallClass.GROUP);
 
             assertThat(transport.send(request, rig.deadlineIn(Duration.ZERO), true))

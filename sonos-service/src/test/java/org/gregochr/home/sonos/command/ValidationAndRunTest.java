@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.UUID;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -53,15 +52,15 @@ class ValidationAndRunTest {
     private final Catalogue.RoomEntry room = new Catalogue.RoomEntry(ResourceKey.of("room_1"), "id",
         FakeIds.player(1), "Room 1", null, 60, false);
 
-    private Run runOf(SonosSpec spec, Instant deadline) {
+    private Run runOf(SonosSpec spec, Duration runTime) {
         QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, clock.instant(),
             "test");
-        return Run.of(command, new ExecutionContext(null, null, resource, clock, deadline), room);
+        return Run.of(command, ExecutionContext.of(null, null, resource, clock, clock.ticker(), runTime), room);
     }
 
     @Test
     void aRelativeCommandWaitsForLocksFiveSecondsAtMostAndASetUntilItsDeadline() {
-        Instant deadline = clock.instant().plusSeconds(30);
+        Duration deadline = Duration.ofSeconds(30);
 
         assertThat(runOf(new TransportSpec(Action.PLAY), deadline).lockDeadline().remaining())
             .isEqualTo(Duration.ofSeconds(5));
@@ -73,7 +72,7 @@ class ValidationAndRunTest {
 
     @Test
     void aRelativeCommandNeverWaitsPastItsOwnDeadline() {
-        Instant deadline = clock.instant().plusSeconds(2);
+        Duration deadline = Duration.ofSeconds(2);
 
         Run run = runOf(new TransportSpec(Action.PLAY), deadline);
 
@@ -84,7 +83,7 @@ class ValidationAndRunTest {
 
     @Test
     void aCallGetsFiveSecondsWhenTheCommandHasMore() {
-        Run run = runOf(new TransportSpec(Action.PLAY), clock.instant().plusSeconds(30));
+        Run run = runOf(new TransportSpec(Action.PLAY), Duration.ofSeconds(30));
 
         assertThat(run.callDeadline().remaining()).isEqualTo(Duration.ofSeconds(5));
         assertThat(run.commandDeadline().remaining()).isEqualTo(Duration.ofSeconds(30));

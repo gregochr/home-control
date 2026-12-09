@@ -109,16 +109,16 @@ SLF4J and Jackson 3.
   bean (`Ticker.system()`, replaceable), so a service with a clock of its own gets monotonic durations anyway.
   `Ticker.system()` is one shared instance.
 - **`Deadline`, the one way to say "by when"** (`time.Deadline`): a tick on a ticker, carrying that ticker.
-  `Deadline.after(ticker, duration)` and `Deadline.at(ticker, tick)` are the roots (`Deadline.untilWallClock(clock,
-  instant)` is the bridge for code that still holds an `Instant`: for the system clock it adds the length left to the
-  system ticker, for any other clock it reads the clock not at all and uses the instant's epoch nanos); `remaining()`, `remainingNanos()` and
+  `Deadline.after(ticker, duration)` and `Deadline.at(ticker, tick)` are the only roots (there is no
+  wall-clock `Instant` bridge: it was a migration shim and went in H3 follow-up D2); `remaining()`, `remainingNanos()` and
   `hasPassed()` (no time left, so a deadline exactly now has passed) each read the ticker once; `atMost(Duration)`,
   `earlier(Deadline)` (a tie returns `this`; a deadline on a different ticker instance is an
   `IllegalArgumentException`) and `plusNanos(long)` derive new ones. Differences are taken as `a - b` so a wrapping
   ticker still orders, and offsets from now saturate at about 146 years (`Long.MAX_VALUE / 2`). A deadline has no
   `equals`. It is passed down so that a retry gets only what is left, which a `Duration` would not give it.
-  `ExecutionContext.runDeadline()` is the command's deadline (`remaining()` is `runDeadline().remaining()`);
-  `DeadlineExchange.send(request, deadline)` reads the time left once and sends within it.
+  `ExecutionContext.runDeadline()` is the command's only deadline (the context holds a ticker and a tick, no
+  `Instant`; `ExecutionContext.of(.., ticker, runTime)` makes one); `DeadlineExchange(client, maxBodyBytes)` holds no
+  clock, and `send(request, deadline)` or `send(request, duration)` reads the time left once and sends within it.
 - **`Waiter.awaitUntil(Condition, Deadline)`:** may return before the deadline (a signal, or a spurious wake-up), so
   a caller checks `hasPassed()` before it gives up; it returns false when the time ran out. `ClockWaiter` holds no
   clock: it awaits `remainingNanos()` and returns false at once if that is zero or negative.
@@ -133,8 +133,8 @@ SLF4J and Jackson 3.
     clock and the ticker together (held as one value, so never torn) and `jumpTo` moves only the wall clock,
     as real time behaves. The mode, instant and tick are one value, so modes exclude each other airtight.
     `ManualClock` is a `FollowedClock`: `Ticker.forClock(clock)` returns its one following ticker (epoch nanos),
-    which is what the services' `Deadline.untilWallClock` shims use, so those deadlines can be compared and
-    `ManualClock.momentOf(deadline)` can recognise them. `ManualClock.ticker()` is also one instance;
+    which is what a test uses (`Deadline.after(clock.followingTicker(), ..)`), so those deadlines can be compared
+    and `ManualClock.momentOf(deadline)` can recognise them. `ManualClock.ticker()` is also one instance;
   - `ManualScheduler` keeps its due times on the coupled ticker's axis in coupled mode, so a step of the wall clock
     fires no timer; otherwise it keeps them on the clock's instants, as before, and leaves a separate ticker alone;
   - `AdvancingWaiter` advances the clock by `remaining()` and throws `AssertionError` for a deadline on a ticker
@@ -316,8 +316,8 @@ emits the `state` and `command` events.
 - **`ExecutionContext`** gives:
   - the frozen `before` (never recomputed, so a toggle can't read its own result);
   - the resource ID and the clock;
-  - a **deadline** (the command's start + `max-run`, default 30 s; as built in `RunningCommand`). Executors use
-    it for timed lock and limiter waits, and fail the command when it passes. A busy coordinator or the Hue
+  - a **deadline**, `runDeadline()`: a tick on the ticker, the command's start + `max-run` (default 30 s; as built
+    in `RunningCommand`). Executors use it for timed lock and limiter waits, and fail the command when it passes. A busy coordinator or the Hue
     limiter then fails one command instead of tripping the watchdog.
 - **Liveness, per queue (computed):**
   - the worker thread is alive;

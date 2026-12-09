@@ -37,7 +37,7 @@ class BridgeTransportResetRetryStepTest {
         rig = ClientRig.startSteppable();
         clients = BridgeHttpClients.create(rig.trust(null), Duration.ofSeconds(2));
         transport = new BridgeTransport(clients.command(),
-            new BridgeEndpoint(rig.fake.base(), new AppKey(ClientRig.APP_KEY)), rig.clock, 1_000_000);
+            new BridgeEndpoint(rig.fake.base(), new AppKey(ClientRig.APP_KEY)), 1_000_000);
     }
 
     @AfterEach

@@ -1,7 +1,6 @@
 package org.gregochr.home.sonos.upnp.link;
 
 import java.net.InetSocketAddress;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -166,20 +165,20 @@ final class SubscriptionBook {
     }
 
     /** Takes the lapsing SIDs of a key out of the book; only those whose lease has not ended on either clock return. */
-    synchronized List<Lapsing> takeLapsing(LinkKey key, Clock clock) {
+    synchronized List<Lapsing> takeLapsing(LinkKey key, LinkClocks clocks) {
         List<Lapsing> mine = lapsing.stream().filter(lapse -> lapse.key().equals(key)).toList();
         lapsing.removeAll(mine);
-        return mine.stream().filter(lapse -> !lapse.lease().ended(clock)).toList();
+        return mine.stream().filter(lapse -> !lapse.lease().ended(clocks)).toList();
     }
 
     /**
      * Takes every SID an entry may still hold at its address: its live one, and the lapsing ones, which leave the
      * book. A SID whose lease has ended on either clock is no longer held and is left out.
      */
-    synchronized List<Lapsing> takeSids(Entry entry, Clock clock) {
-        List<Lapsing> sids = new ArrayList<>(takeLapsing(entry.key, clock));
+    synchronized List<Lapsing> takeSids(Entry entry, LinkClocks clocks) {
+        List<Lapsing> sids = new ArrayList<>(takeLapsing(entry.key, clocks));
         String live = liveSid(entry);
-        if (live != null && !leaseOf(entry).ended(clock)) {
+        if (live != null && !leaseOf(entry).ended(clocks)) {
             sids.add(new Lapsing(entry.key, entry.address, live, leaseOf(entry)));
         }
         return sids;
@@ -260,12 +259,17 @@ final class SubscriptionBook {
         return (int) entries.values().stream().filter(entry -> leaseOf(entry) != null).count();
     }
 
+    /** How many lapsing SIDs the book still holds, ended or not (a test seam). */
+    synchronized int lapsingCount() {
+        return lapsing.size();
+    }
+
     /** Forgets lapsing SIDs whose lease has ended, and returns the live entries whose lease has too. */
-    synchronized List<Entry> expired(Clock clock) {
-        lapsing.removeIf(lapse -> lapse.lease().ended(clock));
+    synchronized List<Entry> expired(LinkClocks clocks) {
+        lapsing.removeIf(lapse -> lapse.lease().ended(clocks));
         return entries.values().stream().filter(entry -> {
             Lease lease = leaseOf(entry);
-            return lease != null && lease.ended(clock);
+            return lease != null && lease.ended(clocks);
         }).toList();
     }
 
@@ -273,7 +277,7 @@ final class SubscriptionBook {
      * Closes the book: every generation is bumped, everything is forgotten, and the SIDs that may still hold a
      * lease (active, renewing and lapsing, whose lease has not ended on either clock) are returned for unsubscribing.
      */
-    synchronized List<Lapsing> close(Clock clock, Deadline budgetEnd) {
+    synchronized List<Lapsing> close(LinkClocks clocks, Deadline budgetEnd) {
         List<Lapsing> targets = new ArrayList<>();
         closed = true;
         shutdownEnd = budgetEnd;
@@ -283,11 +287,11 @@ final class SubscriptionBook {
             if (entry.lane != null) {
                 entry.lane.close();
             }
-            if (liveSid(entry) != null && !leaseOf(entry).ended(clock)) {
+            if (liveSid(entry) != null && !leaseOf(entry).ended(clocks)) {
                 targets.add(new Lapsing(entry.key, entry.address, liveSid(entry), leaseOf(entry)));
             }
         }
-        lapsing.stream().filter(lapse -> !lapse.lease().ended(clock)).forEach(targets::add);
+        lapsing.stream().filter(lapse -> !lapse.lease().ended(clocks)).forEach(targets::add);
         entries.clear();
         byToken.clear();
         lapsing.clear();

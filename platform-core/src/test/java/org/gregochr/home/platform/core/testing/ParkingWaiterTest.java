@@ -34,7 +34,7 @@ class ParkingWaiterTest {
     void aWaitOnAClockThatItsTickerFollowsIsRecordedAsTheDeadlineAndAsTheWallClockMomentItStandsFor()
             throws Exception {
         Instant until = clock.instant().plusSeconds(5);
-        Deadline deadline = Deadline.untilWallClock(clock, until);
+        Deadline deadline = Deadline.after(clock.followingTicker(), Duration.ofSeconds(5));
 
         await(waiter, deadline);
 
@@ -49,7 +49,7 @@ class ParkingWaiterTest {
     @Test
     void theMomentOfAFollowingDeadlineIsItsOwnAndDoesNotDependOnWhereTheClockIsNow() throws Exception {
         Instant until = clock.instant().plusSeconds(5);
-        Deadline deadline = Deadline.untilWallClock(clock, until);
+        Deadline deadline = Deadline.after(clock.followingTicker(), Duration.ofSeconds(5));
         clock.advance(Duration.ofSeconds(2));
 
         await(waiter, deadline);
@@ -84,9 +84,9 @@ class ParkingWaiterTest {
 
     @Test
     void aWaitThatBeginsAgainForTheSameDeadlineOnTheSameThreadIsRecordedOnce() throws Exception {
-        Deadline deadline = Deadline.untilWallClock(clock, clock.instant().plusSeconds(5));
-        Deadline same = Deadline.untilWallClock(clock, clock.instant().plusSeconds(5));
-        Deadline other = Deadline.untilWallClock(clock, clock.instant().plusSeconds(6));
+        Deadline deadline = Deadline.after(clock.followingTicker(), Duration.ofSeconds(5));
+        Deadline same = Deadline.after(clock.followingTicker(), Duration.ofSeconds(5));
+        Deadline other = Deadline.after(clock.followingTicker(), Duration.ofSeconds(6));
 
         await(waiter, deadline);
         await(waiter, deadline);
@@ -101,7 +101,7 @@ class ParkingWaiterTest {
 
     @Test
     void theSameDeadlineOnAnotherThreadIsAnotherWait() throws Exception {
-        Deadline deadline = Deadline.untilWallClock(clock, clock.instant().plusSeconds(5));
+        Deadline deadline = Deadline.after(clock.followingTicker(), Duration.ofSeconds(5));
         await(waiter, deadline);
 
         Thread other = Thread.ofVirtual().start(() -> {
@@ -119,7 +119,7 @@ class ParkingWaiterTest {
 
     @Test
     void aWaitReportsTheTimeRanOutOnceTheDeadlineHasPassedAndNotBefore() throws Exception {
-        Deadline deadline = Deadline.untilWallClock(clock, clock.instant().plusSeconds(5));
+        Deadline deadline = Deadline.after(clock.followingTicker(), Duration.ofSeconds(5));
 
         assertThat(await(waiter, deadline)).isTrue();
         clock.advance(Duration.ofSeconds(5).minusNanos(1));
@@ -155,8 +155,8 @@ class ParkingWaiterTest {
 
     @Test
     void twoWallClockDeadlinesOnTheSameClockCanBeComparedLikeInProduction() {
-        Deadline soon = Deadline.untilWallClock(clock, clock.instant().plusSeconds(1));
-        Deadline later = Deadline.untilWallClock(clock, clock.instant().plusSeconds(2));
+        Deadline soon = Deadline.after(clock.followingTicker(), Duration.ofSeconds(1));
+        Deadline later = Deadline.after(clock.followingTicker(), Duration.ofSeconds(2));
 
         assertThat(soon.earlier(later)).isSameAs(soon);
         assertThat(later.earlier(soon)).isSameAs(soon);
@@ -164,7 +164,7 @@ class ParkingWaiterTest {
 
     @Test
     void theNextWaitCanBeMadeToFailOnce() throws Exception {
-        Deadline deadline = Deadline.untilWallClock(clock, clock.instant().plusSeconds(5));
+        Deadline deadline = Deadline.after(clock.followingTicker(), Duration.ofSeconds(5));
         waiter.failNextWait(new IllegalStateException("the waiter broke"));
 
         assertThatIllegalStateException().isThrownBy(() -> await(waiter, deadline)).withMessage("the waiter broke");

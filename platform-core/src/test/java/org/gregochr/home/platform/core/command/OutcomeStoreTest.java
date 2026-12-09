@@ -20,6 +20,7 @@ import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.junit.jupiter.api.Test;
 
 class OutcomeStoreTest {
@@ -32,7 +33,8 @@ class OutcomeStoreTest {
     private final Map<Long, Instant> at = new HashMap<>();
     private final Map<CommandId, CommandStatus> live = new HashMap<>();
     private Function<CommandId, Optional<CommandStatus>> lookup = id -> Optional.ofNullable(live.get(id));
-    private final OutcomeStore store = new OutcomeStore(scheduler.clock(), scheduler, id -> lookup.apply(id));
+    private final OutcomeStore store = new OutcomeStore(Ticker.forClock(scheduler.clock()), scheduler,
+        id -> lookup.apply(id));
 
     private static CommandId id(long n) {
         return new CommandId(new UUID(0, n));
@@ -404,7 +406,7 @@ class OutcomeStoreTest {
                 throw new UnsupportedOperationException();
             }
         };
-        OutcomeStore immediate = new OutcomeStore(scheduler.clock(), runsAtOnce,
+        OutcomeStore immediate = new OutcomeStore(Ticker.forClock(scheduler.clock()), runsAtOnce,
             id -> Optional.ofNullable(live.get(id)));
 
         CompletableFuture<CommandStatus> future = immediate.await(id(1), Duration.ZERO);

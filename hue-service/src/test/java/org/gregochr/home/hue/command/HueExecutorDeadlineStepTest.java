@@ -55,8 +55,7 @@ class HueExecutorDeadlineStepTest extends ExecutorTestBase {
         QueuedCommand command = new QueuedCommand(new OnSpec(null), new CommandId(UUID.randomUUID()), Fx.ROOM_1,
             clock.instant(), HueRig.CLIENT, 0L, clock.ticker().getAsLong());
         ExecutionContext context = new ExecutionContext(null, ON, Fx.ROOM_1, clock,
-            clock.instant().plus(Duration.ofNanos(deadlineTick - clock.ticker().getAsLong())), clock.ticker(),
-            deadlineTick);
+            clock.ticker(), deadlineTick);
         return DirectRuns.async(() -> rig.executor.execute(command, context));
     }
 

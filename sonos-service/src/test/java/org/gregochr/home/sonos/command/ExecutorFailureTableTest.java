@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.sonos.testing.Outcomes.problem;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -92,8 +93,8 @@ class ExecutorFailureTableTest {
             QueuedCommand command = new QueuedCommand(new TransportSpec(Action.PLAY),
                 new CommandId(UUID.randomUUID()), resource, rig.clock.instant(), SonosRig.CLIENT);
 
-            Outcome outcome = rig.executor.execute(command, new ExecutionContext(null, null, resource, rig.clock,
-                rig.clock.instant().plusSeconds(30)));
+            Outcome outcome = rig.executor.execute(command, ExecutionContext.of(null, null, resource, rig.clock,
+                rig.clock.ticker(), Duration.ofSeconds(30)));
 
             assertThat(problem(outcome).type()).isEqualTo(ProblemType.UNKNOWN_RESOURCE);
             assertThat(rig.sonos.calls()).isEmpty();

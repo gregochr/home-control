@@ -46,7 +46,7 @@ class SpeakerClientTest {
     }
 
     private SpeakerClient client(Duration callTimeout, long maxBody) {
-        return new SpeakerClient(clock, ticker, TestPatience.NETWORK, callTimeout, maxBody);
+        return new SpeakerClient(ticker, TestPatience.NETWORK, callTimeout, maxBody);
     }
 
     private Deadline later() {

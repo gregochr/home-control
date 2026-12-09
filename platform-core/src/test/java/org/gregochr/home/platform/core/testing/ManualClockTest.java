@@ -166,7 +166,8 @@ class ManualClockTest {
     void theMomentOfADeadlineOnTheFollowingOrTheDefaultTickerIsItsEpochTick() {
         Instant until = clock.instant().plusSeconds(5);
 
-        assertThat(clock.momentOf(Deadline.untilWallClock(clock, until))).contains(until);
+        assertThat(clock.momentOf(Deadline.after(clock.followingTicker(), Duration.ofSeconds(5))))
+            .contains(until);
         assertThat(clock.momentOf(Deadline.after(clock.ticker(), Duration.ofSeconds(5)))).contains(until);
     }
 

@@ -90,7 +90,7 @@ class TopologyVerifyStepTest {
         QueuedCommand command = new QueuedCommand(new TransportSpec(Action.PLAY), new CommandId(UUID.randomUUID()),
             rig.room(1), rig.clock.instant(), SonosRig.CLIENT);
         ExecutionContext context = ExecutionContext.of(null, null, rig.room(1), rig.clock,
-            rig.clock.instant().plus(commandTime), rig.time.ticker());
+            rig.time.ticker(), commandTime);
         return Run.of(command, context, rig.states.catalogue().roomOf(FakeIds.player(1)).orElseThrow());
     }
 

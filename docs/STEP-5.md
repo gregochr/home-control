@@ -134,13 +134,14 @@ For the adapter in particular:
   `ManualClock`. A loop waiting out its backoff parks on a `Waiter`; tests use `ParkingWaiter` to see it parked
   before they advance the clock, as hue's stream tests do.
 - **Every elapsed time is on the monotonic ticker (H3 follow-up D1).** `StreamEnvironment` carries the starter's
-  `homeTicker` beside the wall `Clock`. `Freshness` (the activity age and the fresh window), `IdleWatch` (via the
+  `homeTicker` and no clock (D2 removed the unused one). `Freshness` (the activity age and the fresh window), `IdleWatch` (via the
   age), `LoopProgress` (liveness), `UnresolvedKeys` (the 60 s grace), `StreamSession` (the progress-slice wait and
   `Result.caughtUpTick`) and `StreamLoop` (the backoff pause and its reset) read only the ticker, never the clock,
   so a step of the wall clock (NTP, a manual change, a VM resume) cannot end a pause early, fail liveness, make a
   quiet stream look fresh or stretch a grace period. "Never heard" and "not online yet" stay flags or nullables
   (`Freshness` keeps a `heard` flag, `UnresolvedKeys` an absent map entry, `Result` a null tick), never a tick of
-  zero. The wall clock stays for event timestamps and for the Unix-seconds values the deck shows (`*_sync_ts`).
+  zero. The wall clock stays for event timestamps and for the Unix-seconds values the deck shows (`*_sync_ts`), and only
+  `VariableFeed` and `CompanionBeans` hold it.
   Tests that step the wall clock use `ManualClock.coupleTicker(ManualTicker)`: `advance` moves both, `jumpTo` only
   the wall clock (`FreshnessStepTest`, `LoopProgressStepTest`, `UnresolvedKeysGraceStepTest`,
   `StreamLoopBackoffStepTest`, `StreamSessionStepTest`). `CompatBeans` supplies a matching `homeTicker` bean.

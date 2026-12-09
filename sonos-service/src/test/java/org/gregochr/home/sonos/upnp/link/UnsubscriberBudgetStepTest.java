@@ -27,6 +27,7 @@ class UnsubscriberBudgetStepTest {
     private static final Duration HOUR = Duration.ofHours(1);
 
     private final ManualClock clock = new ManualClock();
+    private final LinkClocks clocks = new LinkClocks(clock, clock.ticker());
     private final SubscriptionBook book = new SubscriptionBook();
     private SubHarness h;
     private Unsubscriber unsubscriber;
@@ -39,7 +40,7 @@ class UnsubscriberBudgetStepTest {
         h = new SubHarness(timings, Runnable::run, clock);
         h.acceptUnsubscribe();
         unsubscriber = new Unsubscriber(h.gena, book, timings, Runnable::run);
-        book.close(clock, Deadline.after(clock.ticker(), BUDGET));
+        book.close(clocks, Deadline.after(clock.ticker(), BUDGET));
     }
 
     @AfterEach

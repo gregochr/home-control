@@ -1,8 +1,6 @@
 package org.gregochr.home.platform.core.time;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Objects;
 import java.util.function.LongSupplier;
 
@@ -12,7 +10,7 @@ import java.util.function.LongSupplier;
  * deadline gets only what remains, where a {@link Duration} would give the retry the whole budget again. A step of
  * the wall clock changes nothing, because nothing here reads it.
  *
- * <p>Only {@link #after}, {@link #at} and {@link #untilWallClock} take a ticker (or a clock to get one from); every
+ * <p>Only {@link #after} and {@link #at} take a ticker; every
  * other deadline is derived from one and carries it. Differences are always taken as {@code a - b}, never compared
  * with {@code <}, so a ticker that wraps (it may start anywhere in the range of a {@code long}) still orders
  * correctly. Offsets from "now" are held within &plusmn;{@code Long.MAX_VALUE / 2} (about 146 years), so that a
@@ -64,26 +62,6 @@ public final class Deadline {
      */
     public static Deadline at(LongSupplier ticker, long tick) {
         return new Deadline(Objects.requireNonNull(ticker, "ticker"), tick);
-    }
-
-    /**
-     * Returns the deadline for a wall-clock moment, on the ticker that goes with the clock
-     * ({@link Ticker#forClock(Clock)}). It is the bridge for code that still holds an {@link Instant}.
-     *
-     * <p>For the system clock the length is taken from the clock once and added to the system ticker. For any other
-     * clock the ticker follows the clock, so its reading at {@code until} is known without reading the clock at all:
-     * the deadline is exactly {@code until} in epoch nanoseconds, whatever the clock does meanwhile.
-     *
-     * @param clock the platform's clock
-     * @param until the wall-clock moment
-     * @return the deadline
-     */
-    public static Deadline untilWallClock(Clock clock, Instant until) {
-        LongSupplier ticker = Ticker.forClock(clock);
-        if (ticker == Ticker.system()) {
-            return after(ticker, Duration.between(clock.instant(), until));
-        }
-        return new Deadline(ticker, Ticker.epochNanos(until));
     }
 
     /**

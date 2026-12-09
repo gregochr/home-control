@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
@@ -45,7 +44,7 @@ class HouseholdFinderTest {
         speaker = FakeSpeaker.start();
         other = FakeSpeaker.start();
         // The SOAP client reads the real clock for its deadlines, so it is given one.
-        client = new SpeakerClient(Clock.systemUTC(), Ticker.system(), TestPatience.NETWORK, TestPatience.NETWORK,
+        client = new SpeakerClient(Ticker.system(), TestPatience.NETWORK, TestPatience.NETWORK,
             1_000_000);
         channel = new FakeSsdpChannel(clock);
     }

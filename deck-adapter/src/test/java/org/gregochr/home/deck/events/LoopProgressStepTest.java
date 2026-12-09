@@ -28,7 +28,7 @@ class LoopProgressStepTest {
 
     LoopProgressStepTest() {
         clock.coupleTicker(ticker);
-        progress = new LoopProgress(new StreamEnvironment(clock, ticker, new ManualScheduler(clock),
+        progress = new LoopProgress(new StreamEnvironment(ticker, new ManualScheduler(clock),
             new ParkingWaiter(clock), new FixedRandom(0.5), new LivenessRegistry()), LIMIT, "hue");
     }
 

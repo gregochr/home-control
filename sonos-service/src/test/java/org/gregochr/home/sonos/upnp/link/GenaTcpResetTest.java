@@ -7,7 +7,6 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.time.Clock;
 
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.EventService;
@@ -21,7 +20,7 @@ class GenaTcpResetTest {
      */
     @Test
     void aTcpResetIsAFailureNotAnAnswer() throws Exception {
-        try (GenaClient gena = new GenaClient(Clock.systemUTC(), TestPatience.NETWORK, 1_000_000);
+        try (GenaClient gena = new GenaClient(TestPatience.NETWORK, 1_000_000);
              ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             Thread resetter = Thread.ofVirtual().start(() -> {
                 try (Socket accepted = server.accept()) {

@@ -2,7 +2,6 @@ package org.gregochr.home.sonos.upnp.link;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Clock;
 import java.util.Map;
 
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -27,7 +26,7 @@ class GenaClientTest {
     @BeforeEach
     void start() {
         speaker = FakeSpeaker.start();
-        gena = new GenaClient(Clock.systemUTC(), TestPatience.NETWORK, 1_000_000);
+        gena = new GenaClient(TestPatience.NETWORK, 1_000_000);
     }
 
     @AfterEach

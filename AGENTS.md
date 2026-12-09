@@ -53,6 +53,23 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - A PR merges only with zero open SonarCloud issues, code smells included, not just a passing quality gate
   (owner, 2026-12-08). A Sonar issue is never a nit and never suppressed.
   [ADR-0020](docs/adr/0020-nits-ledger-and-get-it-right.md)
+- Elapsed time never comes from the wall clock, and an ArchUnit rule in every module enforces it (H3 follow-up D2,
+  `WallClockRules` in `platform-core`'s test fixtures, one `WallClockArchitectureTest` per service and the starter).
+  In `src/main` it bans `Duration.between(Temporal, Temporal)`, `Instant.isBefore`/`isAfter`/`compareTo`, direct
+  `System.nanoTime()`/`System.currentTimeMillis()` (only `Ticker` reads them) and the `java.time.Clock` type, except
+  in a **named list of wall-clock owners**, each with a one-line reason in its module's test. It also bans
+  `ChronoUnit.between`, `until`, `now()` on any `java.time` class and `InstantSource`, in direct calls and method
+  references alike; ordering through a `Comparator` is not caught, and review must. The owners today:
+  sonos `ClockBeans`, `LinkClocks` and `Lease` (the wall half of a lease, ADR-0025); hue `BridgeTime`,
+  `BridgeTrust`, `ChainPolicy`, `BridgeBeans` (certificate validity dates) and `SnapshotRunner` (a snapshot's
+  timestamp); deck `VariableFeed` (`*_sync_ts`, and whether a remote failure is recent) and `CompanionBeans`; the
+  starter's `TimeConfiguration` (the one Clock bean) and the `QueueConfiguration` and `Seams` that hand it to the
+  state store and the queues; and in platform-core `Ticker` (the only reader of `System.nanoTime`), `StateStore`,
+  `EventLog`, `QueueDependencies`, `CommandQueues`, `ResourceQueue`, `RunningCommand`, `Settler` and
+  `ExecutionContext` (timestamps). Do not add an owner, or
+  an allowance, to make a build pass: measure on a `Deadline` instead, and add an owner only for a timestamp that
+  people read or a calendar judgement, with its reason.
+  [ADR-0027](docs/adr/0027-wall-clock-owners.md)
 - Architecture checks fail the build (hardening step H4). Each module has a `*LayersArchitectureTest` with an explicit
   `layeredArchitecture()` written to the intended design, a rule that every class is in a listed package (so a new
   package is a failing build until its direction is decided), and `beFreeOfCycles` over one slice per package

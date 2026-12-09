@@ -57,7 +57,7 @@ class ExecutorPlayVolumeTest {
             });
 
             rig.runUntil(1, new StreamSpec(StreamUrls.target("http://h.example.com/a", "T"), null, null),
-                start.plusSeconds(30));
+                Duration.ofSeconds(30));
 
             assertThat(seen.stream().map(rig.time::momentOf).toList()).containsExactly(start.plusSeconds(30));
         }

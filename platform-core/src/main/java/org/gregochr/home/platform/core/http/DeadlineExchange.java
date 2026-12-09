@@ -4,9 +4,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -24,8 +22,8 @@ import org.gregochr.home.platform.core.time.Deadline;
  * {@code sendAsync} returned, and on a timeout that same future is cancelled: cancelling a dependent stage would
  * leave the exchange running. The body is read by a subscriber that stops at the cap.
  *
- * <p>HTTP deadlines run on real time, because {@link CompletableFuture#get(long, TimeUnit)} does; the clock only
- * says how much of the deadline is left.
+ * <p>The wait runs on real time, because {@link CompletableFuture#get(long, TimeUnit)} does; the deadline says how
+ * much of it is left, and is measured on a monotonic ticker.
  *
  * <p>It makes one attempt. A caller that retries (a connection reset before any response bytes, a rate limit)
  * does so itself, around this.
@@ -33,41 +31,22 @@ import org.gregochr.home.platform.core.time.Deadline;
 public final class DeadlineExchange {
 
     private final HttpClient client;
-    private final Clock clock;
     private final long maxBodyBytes;
 
     /**
      * Creates an exchange.
      *
      * @param client the HTTP client to send with
-     * @param clock says how much of a deadline is left
      * @param maxBodyBytes the most body bytes to collect before the exchange is {@link Exchange.TooLarge}
-     * @throws NullPointerException if the client or the clock is null
+     * @throws NullPointerException if the client is null
      * @throws IllegalArgumentException if {@code maxBodyBytes} is zero or negative
      */
-    public DeadlineExchange(HttpClient client, Clock clock, long maxBodyBytes) {
+    public DeadlineExchange(HttpClient client, long maxBodyBytes) {
         this.client = Objects.requireNonNull(client, "client");
-        this.clock = Objects.requireNonNull(clock, "clock");
         if (maxBodyBytes <= 0) {
             throw new IllegalArgumentException("maxBodyBytes must be positive: " + maxBodyBytes);
         }
         this.maxBodyBytes = maxBodyBytes;
-    }
-
-    /**
-     * Sends a request and reads the answer, once. The request's own timeout is set to the time left.
-     *
-     * <p>New code should use {@link #send(HttpRequest.Builder, Duration)} with
-     * {@code ExecutionContext#remaining()}. The limit here is a wall-clock instant, converted to a length of time
-     * once on entry, so a step of the wall clock before the call (not during it) still moves the deadline.
-     *
-     * @param request the request to send
-     * @param limit the moment the exchange must be over; if it has passed, nothing is sent
-     * @return what came of it
-     * @throws InterruptedException if the thread is interrupted; the exchange is cancelled
-     */
-    public Exchange send(HttpRequest.Builder request, Instant limit) throws InterruptedException {
-        return send(request, Duration.between(clock.instant(), limit));
     }
 
     /**
@@ -87,8 +66,7 @@ public final class DeadlineExchange {
     /**
      * Sends a request and reads the answer, once, within a time budget. The budget is a length of time, not a
      * moment, so nothing here reads a clock: a caller that measures it on a monotonic source
-     * ({@code ExecutionContext#remaining()}) is immune to a wall-clock step, which {@link #send(HttpRequest.Builder,
-     * Instant)} cannot be, because its limit is a wall-clock instant converted once on entry.
+     * ({@code ExecutionContext#runDeadline()}) is immune to a wall-clock step.
      *
      * @param request the request to send
      * @param remaining how long the exchange may take; if it is zero or negative, nothing is sent

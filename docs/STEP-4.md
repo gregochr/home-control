@@ -480,7 +480,7 @@ description GET. Each maps to a `CallResult` with its `Step`.
   and boot sequence are unchanged does nothing; only the retry timer (or a changed address or boot sequence)
   sends the next SUBSCRIBE.
 - **`GenaClient`** takes `Duration`s rather than deadlines, and hands the duration to the exchange as it is, so no
-  clock is read for a call's limit (the clock it is given is only the exchange's, for its wall-clock overload).
+  clock is read for a call's limit (it takes no clock at all; neither does `SpeakerClient`, which takes a ticker).
 - **Test seams** (package-private): `UdpRoute.Opener`, `SubscriptionManager.inFlight()`, `GenaClient.failure`.
 - **Surefire and PIT** pass `-Dsun.net.httpserver.maxReqTime=5 -Dsun.net.httpserver.maxRspTime=5
   -Djdk.httpserver.maxConnections=64`, because the JDK reads them once and a test fake may create a server first.

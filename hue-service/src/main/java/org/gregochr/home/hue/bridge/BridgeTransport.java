@@ -2,7 +2,6 @@ package org.gregochr.home.hue.bridge;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.time.Clock;
 import java.util.List;
 
 import org.gregochr.home.hue.bridge.BridgeResult.BridgeErrors;
@@ -26,12 +25,9 @@ final class BridgeTransport {
     private final BridgeEndpoint endpoint;
     private final ResponseReader reader;
 
-    /**
-     * Creates the transport. The clock only builds the {@code DeadlineExchange}; hue's {@code Deadline} path does not
-     * use it, and it goes in a later follow-up PR (D) together with that class's {@code Instant} overload.
-     */
-    BridgeTransport(HttpClient client, BridgeEndpoint endpoint, Clock clock, long maxBodyBytes) {
-        this.exchange = new DeadlineExchange(client, clock, maxBodyBytes);
+    /** Creates the transport over a client and the bridge's endpoint. */
+    BridgeTransport(HttpClient client, BridgeEndpoint endpoint, long maxBodyBytes) {
+        this.exchange = new DeadlineExchange(client, maxBodyBytes);
         this.endpoint = endpoint;
         this.reader = new ResponseReader(BridgeJson.mapper());
     }

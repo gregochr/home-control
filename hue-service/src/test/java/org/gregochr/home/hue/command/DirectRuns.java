@@ -42,11 +42,10 @@ final class DirectRuns {
     static Outcome.Executed runEnqueuedAtTick(HueRig rig, ResourceId resource, HueSpec spec, Instant enqueuedAt,
             long enqueuedTick, Object before, Object target) throws InterruptedException {
         ManualClock clock = rig.kit.clock();
-        Instant now = clock.instant();
         QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, enqueuedAt,
             HueRig.CLIENT, 0L, enqueuedTick);
         return rig.executor.execute(command, ExecutionContext.of(before, target, resource, clock,
-            now.plusSeconds(30), clock.ticker()));
+            clock.ticker(), Duration.ofSeconds(30)));
     }
 
     static <T> Future<T> async(Callable<T> call) {

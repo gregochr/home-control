@@ -5,7 +5,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -44,18 +43,16 @@ public final class SpeakerClient implements AutoCloseable {
     /**
      * Creates a client.
      *
-     * @param clock the platform's clock, which the exchange holds for its wall-clock overload that this client does
-     *     not call
      * @param ticker the monotonic source every call's deadline is measured on: the one the commands' deadlines are on
      * @param connectTimeout how long a connect may take (2 s in production)
      * @param callTimeout a call's own limit (5 s in production)
      * @param maxBodyBytes the most body bytes read from an answer (2 MiB in production)
      */
-    public SpeakerClient(Clock clock, LongSupplier ticker, Duration connectTimeout, Duration callTimeout,
+    public SpeakerClient(LongSupplier ticker, Duration connectTimeout, Duration callTimeout,
                          long maxBodyBytes) {
         this.http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(connectTimeout)
             .build();
-        this.exchange = new DeadlineExchange(http, clock, maxBodyBytes);
+        this.exchange = new DeadlineExchange(http, maxBodyBytes);
         this.ticker = ticker;
         this.callTimeout = callTimeout;
     }
