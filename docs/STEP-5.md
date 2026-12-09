@@ -73,10 +73,10 @@ and actuator starters; test scope: `platform-core`'s test-fixtures jar, Pact's `
 | Package | PR | Contents | May depend on | PIT |
 |---|---|---|---|---|
 | `events` | 5a | The SSE client (`StreamLoop`, `StreamSession`, the body subscriber), `EnvelopeDecoder`, the per-service `Mirror` and its views, `Freshness`, `StreamSettings` | JDK (including a virtual-thread executor for the HTTP client), Jackson 3, slf4j, `platform-core` (`time`, `sse`, `liveness`, `ResourceKey`) | yes |
-| `deck` | 5a, 5b | `DeckLayout` (the configured keys, validated), `VariableNames`, `VariableProjector`, `Formats`, `LastError`, `VariableList` | `events` (its read-only views), JDK, `platform-core` (`ResourceKey`, `text`) | yes |
-| `companion` | 5b | `Pusher` (dedupe, coalescing, rate limit, backoff, resync), the `CompanionApi` port, `PushResult`, `PushResults` (status to result) | JDK, slf4j, `platform-core` (`time`, `liveness`) | yes |
+| `deck` | 5a, 5b | `DeckLayout` (the configured keys, validated), `VariableNames`, `VariableProjector`, `Formats`, `ErrorText`, `VariableList`, `VariableFeed` (with the `LinkSource` and `VariableSink` ports) | `events` (the mirror, its read-only views, `CommandOutcome`, `LinkState`, `ServiceName`), JDK, slf4j, `platform-core` (`ResourceKey`, `text`, `time`) | yes |
+| `companion` | 5b | `Pusher` (the worker thread, rate limit, backoff, resync, shutdown push), `PushBook` (what to send next and what each answer means), `PusherSettings`, the `CompanionApi` port, `PushResult`, `PushResults` (status to result), `PushStatus` | JDK, slf4j, `platform-core` (`time`, `liveness`) | yes |
 | `api` | 5b | `VariablesController` (`GET /v1/variables`) | everything, and Spring | excluded by `*.api.*` |
-| `config` | 5a, 5b | `DeckProperties`, wiring, lifecycle, `DeckStatus` (health), `RestCompanionApi`, `DeadlineRequestFactory` | everything, and Spring | excluded by `*.config.*` |
+| `config` | 5a, 5b | `DeckProperties`, wiring, lifecycle, `DeckStatus` (health), `RestCompanionApi`, `DeadlineRequestFactory`, `DeadlineFailure`, `CompanionBeans`, `CompanionStatus`, `VariableLifecycle` | everything, and Spring | excluded by `*.config.*` |
 
 - **`api` and `config` stay thin**, as in STEP-3 and STEP-4: every rule lives in a PIT-mutated class.
   - Property rules (URL shapes, the loopback Companion host, key formats, duplicates, bounds): `deck.DeckLayout` and
@@ -435,7 +435,7 @@ with `reported: null` (a resource registered before its first report) is all unk
   timing out records no progress on purpose (above). The watchdog halts a process failing for 60 s (PLAN §3.6).
 - **The `devices` component** (always UP, details off by default): per service `{link, lastActivityAgeSeconds,
   epochChanges, protocolErrors, pendingKeys, unresolved}` (the last two are counts of configured keys a snapshot lacks,
-  never their names), and from 5b `companion: {reachable, pending, missing}`. No URL, address, key name, key value or
+  never their names), and from 5b `companion: {reachable, pending, missing, parked}` (`reachable` is `unknown` until Companion has answered or failed once, then `yes` or `no`). No URL, address, key name, key value or
   variable value.
 
 ### Configuration (PLAN §4)
@@ -532,7 +532,75 @@ timeouts and protocol errors; it holds one connection per service at most; every
 
 ### Decided in the build (5b)
 
-Empty until 5b is built.
+What the 5b build had to decide (STEP-4's convention). The open questions took their stated defaults (optimistic keys,
+keep and grey, refused presses not shown, all variables, `GET /v1/variables`).
+
+- **Packages.** `deck` may use `platform-core`'s `time` package (the error window is a `Deadline` on the ticker,
+  the feed's ticks run on the `Scheduler`); ArchUnit now says `deck` uses only the JDK, `events` and three parts of
+  `platform-core`, and `companion` only the JDK, slf4j and two parts of `platform-core`.
+- **The port takes a deadline.** `CompanionApi.set(name, value, Deadline)`: the pusher owns the 2 s budget; each request of
+  the shutdown push gets that deadline cut to what is left of the shutdown budget (`Deadline.earlier`), and the HTTP
+  layer only honours it. `RestCompanionApi` carries it as the request
+  attribute `home.deck.deadline`; a request with none gets the factory's own default.
+- **`PushResult` is `Ok(status)`, `Missing`, `Rejected(status)`, `Interrupted` or `Down(kind)`.** A 2xx is `Ok`, 404 `Missing`, any
+  other 4xx `Rejected`; a 5xx, a 3xx (redirects are never followed) or a failed exchange is `Down`, whose `kind` is
+  one word (`timeout`, `connect-refused`, `reset`, `too-large`, `status-500`, `io`, `error`), never a message, URL or
+  value. `Interrupted` (the calling thread was interrupted, as on shutdown) is neither an answer nor a failure: the
+  value stays pending, Companion is not marked down and nothing is logged.
+- **`PushBook` holds every rule about what is sent next** (the pusher only adds the thread, the waiting and the
+  shutdown push), so the rules are tested with no thread. A request that failed after it may have reached Companion
+  makes what Companion holds unknown, so the value is sent again even if unchanged. Any answer at all, even a 404,
+  shows Companion is back and puts everything back to pending.
+- **Waiting.** Every wait is a `Deadline` on the ticker through the `Waiter`; the spacing is 50 ms start to start,
+  the backoff 1 s doubling to 30 s with jitter, reset by any answer. The resync is `Scheduler.scheduleAtFixedRate`.
+  A wall-clock step of an hour either way is tested for the spacing, the deadline, the backoff, the resync, the
+  shutdown budget, the sync tick, the link tick and the error window.
+- **The feed** (`VariableFeed`) pushes the links every second and the sync timestamps every `sync-period`; a stream
+  that becomes fresh has its `*_sync_ts` pushed at once. `*_sync_ts` and nothing else is wall-clock time (a time of
+  day); a value is never a duration.
+- **`deck_last_error`.** The newest failure of the deck's own client across both services, shown for 10 s from when
+  the feed first sees it, then cleared and never shown again. A failure whose `finishedAt` is more than 10 s old, or
+  missing, is a replay after a reconnect and never shows. Text: `<key> <command>: <reason>`, the key the resource's
+  last path segment, the reason the problem-type slug (`stale` for `dropped_stale`, `failed` when none), sanitised
+  as a whole to 40 characters.
+- **Health.** `DeckStatus` is not touched (another change owns the timing classes): `CompanionStatus` wraps it as
+  the `@Primary` `DeviceStatusProvider` and adds `companion: {reachable, pending, missing, parked}`. `reachable` is
+  three-valued: `unknown` until the first answer or failure (so health never claims contact that has not happened),
+  then `yes` or `no`.
+- **Lifecycle.** `VariableLifecycle` has phase `Integer.MAX_VALUE - 2`, so the streams stop first, then the feed
+  stops ticking and the pusher sends its shutdown push. Starting is the pusher, then the feed's first offer.
+- **Liveness.** The worker's check fails when the thread is gone though no shutdown was requested: an `Error`, any
+  `RuntimeException` that escapes the loop (the worker logs its class name only, wakes a waiting shutdown and
+  rethrows), or a stray interrupt, which stops every push for good and so must not look healthy. `finished` is set
+  only when the loop ended because a shutdown was requested.
+- **`GET /v1/variables`.** `{"variables":[{"name","status"}]}` sorted by name, `Cache-Control: no-store`; the status
+  words are `ok`, `pending`, `missing`, `parked` and `unpushed`. It lists every name even when nothing has been sent.
+- **Variable statuses are one snapshot.** `Pusher.statuses()` reads every name's status under one lock, and
+  `GET /v1/variables` builds its list from it, so a resync landing halfway cannot tear the list.
+- **Lifecycle edges.** `VariableLifecycle.start` shuts the pusher down and stays not running if the feed fails to
+  start; `stop` still runs the pusher's shutdown push if the feed fails to stop. A `VariableFeed` that has been
+  stopped ignores any tick or `mirrorChanged` that was already queued on its lock, so it can never schedule a new
+  error timer after `stop`.
+- **`deck_last_error` clear.** The text is cleared by a scheduled timer but judged by a ticker `Deadline`; the timer
+  can fire up to a second late relative to the Deadline, and the one-second link tick catches it at the latest.
+- **Wake-ups are proven.** `PusherWakeTest` runs the pusher on the platform's `BlockingWaiter`, which never polls
+  and ignores deadlines, so a missing `signalAll` (offer, resync, shutdown, the worker's end) hangs the test
+  instead of being hidden by `ParkingWaiter`'s polling.
+- **The end-to-end tests do not wait out the ten seconds.** The adapter is driven by real timers there, so the
+  clearing of `deck_last_error` (and the freeze of `*_sync_ts` while a service is down) is proven in
+  `VariableFeedTest` on a manual ticker, and the end-to-end test proves only that the text shows and that another
+  client's failure does not.
+- **Freshness dependency.** The feed's link source calls `Freshness.link(Instant)` in exactly one place,
+  `CompanionBeans.variableFeed`. PR #68 (`fix/monotonic-deadline-deck`) moves `Freshness` onto the ticker; when it
+  merges that one lambda changes and a wiring test that steps the wall clock against the real link source joins
+  `CompanionBeans`' tests.
+- **ArchUnit.** `deck` may use the JDK, slf4j, `platform-core`'s `text` and `time` and `ResourceKey`, and only these
+  parts of `events`: the mirror and its `Contents`, the Hue and Sonos views, `CommandOutcome`, `LinkState` and
+  `ServiceName`.
+- **Test seams.** `Pusher.running()` and `Pusher.rounds()` are package-private; a test settles by waiting for the
+  worker to go round twice more, so "nothing more was sent" is asserted after the worker has had every chance.
+  `FakeCompanion` (a port fake with gates) and `FakeCompanionServer` (JDK `HttpServer` on loopback) are the two
+  Companion stand-ins; the composed-path test uses the real request factory against the second.
 
 ### Variable names
 
@@ -628,7 +696,7 @@ request at a time.
 - **Dedupe.** The projector recomputes the variables of the service whose mirror changed (all of them: at most 256,
   pure and cheap) and hands the pusher the new values. The pusher keeps three things per variable: `wanted` (the
   latest value the projector offered), `inFlight` (the value of a request now being sent, if any) and `confirmed`
-  (the last value Companion answered 200 for). An offer always updates `wanted`. A variable is pending when
+  (the last value Companion answered 2xx for). An offer always updates `wanted`. A variable is pending when
   `wanted` differs from what Companion will hold once the current request ends: `inFlight` while one is in flight,
   else `confirmed`. When a request ends, the pusher records the outcome and **re-evaluates** that variable against
   `wanted`, so a value that changed back while the request was in flight is sent again. Example: Companion holds
@@ -645,12 +713,12 @@ request at a time.
 
   | Result | What the pusher does |
   |---|---|
-  | 200 | `confirmed[name] = value`; Companion marked reachable |
+  | Any 2xx | `confirmed[name] = value`; Companion marked reachable |
   | 404 | The variable doesn't exist in Companion: logged at WARN **once per variable** until it next succeeds ("create custom variable X in Companion, see `GET /v1/variables`"); the name goes into `missing` and is not retried until the next resync |
   | Any other 4xx | A problem with **this variable** (or its value), not with Companion: the name is **parked** (logged at WARN once per variable with the status, retried at the next resync), and the worker goes straight on with the next variable, so one bad variable can't stall the queue |
   | 5xx, refused, reset, timed out, or any other exchange failure | Companion is **down**: logged once at WARN until it is reachable again (then INFO once); the value stays pending; the worker backs off (1 s doubling to 30 s, jittered) before the next attempt |
 
-- **Companion back.** On the first 200 after being down, `confirmed` is cleared, so every variable is re-pushed:
+- **Companion back.** On the first answer of any status (a 404 or another 4xx included) after being down, `confirmed` is cleared, so every variable is re-pushed:
   Companion may have restarted, and custom variables reset to their defaults unless set to persist (hardware check
   5).
 - **Resync.** Every `resync-period`, `confirmed`, `missing` and `parked` are cleared, so every variable is pushed again
@@ -661,7 +729,7 @@ request at a time.
 
 ### The HTTP call
 
-`CompanionApi` is a Spring-free port in `companion` with one method, `PushResult set(String name, String value)`.
+`CompanionApi` is a Spring-free port in `companion` with one method, `PushResult set(String name, String value, Deadline deadline)`.
 Its implementation, `config.RestCompanionApi`, uses a Spring `RestClient` so PLAN §8's `MockRestServiceServer`
 contract test applies, built on `config.DeadlineRequestFactory`: a `ClientHttpRequestFactory` whose requests run
 through `DeadlineExchange` (one attempt, one overall deadline, a capped body of 4 KiB) on a JDK `HttpClient` pinned to

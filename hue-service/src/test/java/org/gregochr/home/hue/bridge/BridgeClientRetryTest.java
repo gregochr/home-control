@@ -14,6 +14,8 @@ import org.gregochr.home.hue.bridge.BridgeResult.RateLimited;
 import org.gregochr.home.hue.bridge.BridgeResult.Stage;
 import org.gregochr.home.hue.bridge.BridgeResult.TimedOut;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Waiter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,7 +60,7 @@ class BridgeClientRetryTest {
 
     @Test
     void a429IsRetriedAfterTheBackoffAndTheLimiterIsTakenAgain() throws Exception {
-        BridgeLimiter limiter = new BridgeLimiter(rig.clock, rig.waiter, SECOND, Duration.ofMillis(100));
+        BridgeLimiter limiter = rig.limiter(SECOND, Duration.ofMillis(100));
         BridgeClient client = rig.client(timings(Duration.ofSeconds(5)), limiter);
         rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
         Instant start = rig.clock.instant();
@@ -125,7 +127,7 @@ class BridgeClientRetryTest {
 
     @Test
     void theBudgetCountsFromTheFirstAttemptNotFromTheCall() throws Exception {
-        BridgeLimiter limiter = new BridgeLimiter(rig.clock, rig.waiter, SECOND, SECOND);
+        BridgeLimiter limiter = rig.limiter(SECOND, SECOND);
         BridgeClient client = rig.client(timings(Duration.ofMillis(1300)), limiter);
         rig.fake.enqueue(FakeBridge.json(200, OK), FakeBridge.json(429, ""), FakeBridge.json(200, OK));
         assertThat(client.getAll(rig.farDeadline())).isInstanceOf(Ok.class);
@@ -145,7 +147,7 @@ class BridgeClientRetryTest {
 
     @Test
     void aRetryHeldAtTheLimiterPastTheBudgetIsRateLimitedAndSendsNothingMore() throws Exception {
-        BridgeLimiter limiter = new BridgeLimiter(rig.clock, rig.waiter, Duration.ofSeconds(3), Duration.ofSeconds(3));
+        BridgeLimiter limiter = rig.limiter(Duration.ofSeconds(3), Duration.ofSeconds(3));
         BridgeClient client = rig.client(timings(Duration.ofSeconds(2)), limiter);
         rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
         Instant start = rig.clock.instant();
@@ -164,10 +166,10 @@ class BridgeClientRetryTest {
 
     @Test
     void aCommandDeadlineThatComesBeforeTheBudgetIsStillADeviceTimeoutAtTheLimiter() throws Exception {
-        BridgeLimiter limiter = new BridgeLimiter(rig.clock, rig.waiter, Duration.ofSeconds(3), Duration.ofSeconds(3));
+        BridgeLimiter limiter = rig.limiter(Duration.ofSeconds(3), Duration.ofSeconds(3));
         BridgeClient client = rig.client(timings(Duration.ofSeconds(5)), limiter);
         rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
-        Instant deadline = rig.clock.instant().plusMillis(1500);
+        Deadline deadline = rig.deadlineIn(Duration.ofMillis(1500));
 
         Future<BridgeResult<JsonNode>> call = rig.async(() -> client.getAll(deadline));
         rig.waiter.awaitEntries(1);
@@ -181,10 +183,10 @@ class BridgeClientRetryTest {
 
     @Test
     void aTurnGrantedJustAsTheBudgetRunsOutIsNotUsed() throws Exception {
-        Instant start = rig.clock.instant();
-        ArmedClock armed = new ArmedClock(rig.clock, start.plusSeconds(1), Duration.ofSeconds(1));
-        BridgeLimiter limiter = new BridgeLimiter(armed, rig.waiter, SECOND, SECOND);
-        BridgeClient client = rig.clientReading(armed, timings(Duration.ofMillis(1500)), limiter);
+        new ArmedTicker(rig.clock, SECOND, SECOND);
+        Waiter quiet = ArmedTicker.quietly(rig.waiter);
+        BridgeLimiter limiter = new BridgeLimiter(rig.clock.ticker(), quiet, SECOND, SECOND);
+        BridgeClient client = rig.clientWaiting(quiet, timings(Duration.ofMillis(1500)), limiter);
         rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
 
         Future<BridgeResult<JsonNode>> call = rig.async(() -> client.getAll(rig.farDeadline()));
@@ -221,7 +223,7 @@ class BridgeClientRetryTest {
         BridgeClient client = rig.client(timings(Duration.ofSeconds(5)));
         warm(client, FakeBridge.json(429, ""));
 
-        BridgeResult<JsonNode> result = client.getAll(rig.clock.instant().plusMillis(200));
+        BridgeResult<JsonNode> result = client.getAll(rig.deadlineIn(Duration.ofMillis(200)));
 
         assertThat(result).isEqualTo(new RateLimited<>());
         assertThat(rig.fake.requests()).hasSize(2);
@@ -233,7 +235,7 @@ class BridgeClientRetryTest {
         BridgeClient client = rig.client(timings(Duration.ofSeconds(5)));
         warm(client, FakeBridge.json(429, ""));
 
-        assertThat(client.getAll(rig.clock.instant().plusMillis(250))).isEqualTo(new RateLimited<>());
+        assertThat(client.getAll(rig.deadlineIn(Duration.ofMillis(250)))).isEqualTo(new RateLimited<>());
         assertThat(rig.waiter.entries()).isZero();
     }
 
@@ -242,7 +244,7 @@ class BridgeClientRetryTest {
         BridgeClient client = rig.client(timings(Duration.ofSeconds(5)));
         warm(client, FakeBridge.json(429, ""), FakeBridge.json(200, OK));
         Instant start = rig.clock.instant();
-        Instant deadline = start.plusMillis(251);
+        Deadline deadline = rig.deadlineIn(Duration.ofMillis(251));
 
         Future<BridgeResult<JsonNode>> call = rig.async(() -> client.getAll(deadline));
         rig.waiter.awaitEntries(1);

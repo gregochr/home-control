@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 
@@ -65,21 +64,20 @@ public class NetworkBeans {
      *
      * @param settings the owner's validated configuration
      * @param link the link settings, whose route finds the interface
-     * @param clock says how long until a deadline
      * @return the channel
      */
     @Bean
-    SsdpChannel ssdpChannel(SonosSettings settings, LinkSettings link, Clock clock) {
-        return channel(settings, link.route(), clock, new InetSocketAddress(InetAddress.ofLiteral(SSDP_GROUP),
+    SsdpChannel ssdpChannel(SonosSettings settings, LinkSettings link) {
+        return channel(settings, link.route(), new InetSocketAddress(InetAddress.ofLiteral(SSDP_GROUP),
             SSDP_PORT));
     }
 
-    SsdpChannel channel(SonosSettings settings, LocalAddress.Route route, Clock clock, InetSocketAddress target) {
+    SsdpChannel channel(SonosSettings settings, LocalAddress.Route route, InetSocketAddress target) {
         InetAddress bind = settings.advertiseIp()
             .or(() -> route.sourceFor(InetAddress.ofLiteral(SSDP_GROUP)))
             .orElseGet(() -> new InetSocketAddress(0).getAddress());
         try {
-            return new MulticastSsdpChannel(bind, settings.ssdpPort(), target, clock);
+            return new MulticastSsdpChannel(bind, settings.ssdpPort(), target);
         } catch (IOException e) {
             throw new UncheckedIOException("sonos.ssdp-port " + settings.ssdpPort() + " could not be opened", e);
         }

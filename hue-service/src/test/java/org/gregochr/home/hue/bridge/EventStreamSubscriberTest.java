@@ -36,7 +36,7 @@ class EventStreamSubscriberTest {
     }
 
     private final ManualClock clock = new ManualClock();
-    private final EventBuffer buffer = new EventBuffer(2, new AdvancingWaiter(clock), clock);
+    private final EventBuffer buffer = new EventBuffer(2, new AdvancingWaiter(clock));
     private final CountingSubscription subscription = new CountingSubscription();
 
     private EventStreamSubscriber subscriber(long cap) {

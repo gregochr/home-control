@@ -44,7 +44,7 @@ final class MonitorRig implements AutoCloseable {
         this.client = rig.client(timings);
         this.probeClient = rig.client(probeTimings);
         this.monitor = new BridgeMonitor(client, probeClient, cache, health, settings, new MonitorEnvironment(
-            rig.clock, loopWaiter, new FixedRandom(0.5), scheduler, liveness));
+            rig.clock.ticker(), loopWaiter, new FixedRandom(0.5), scheduler, liveness));
     }
 
     static StreamSettings stream(int bufferSize) {
@@ -69,6 +69,15 @@ final class MonitorRig implements AutoCloseable {
     static MonitorRig createWithShortProbe(int bufferSize, BridgeTimings probeTimings) throws Exception {
         return new MonitorRig(ClientRig.start(), ClientRig.timings(Duration.ofSeconds(20)), probeTimings,
             settings(bufferSize));
+    }
+
+    /**
+     * A rig on a manual clock whose ticker is coupled to it, so that a test can step the wall clock either way with
+     * {@code jumpTo} while {@code advance} moves both, as real time does.
+     */
+    static MonitorRig createSteppable(int bufferSize) throws Exception {
+        BridgeTimings generous = ClientRig.timings(Duration.ofSeconds(20));
+        return new MonitorRig(ClientRig.startSteppable(), generous, generous, settings(bufferSize));
     }
 
     static MonitorRig create(MonitorSettings settings) throws Exception {
@@ -167,7 +176,7 @@ final class MonitorRig implements AutoCloseable {
         rig.fake.enqueueAt(FakeStream.PATH, stream.reply());
         rig.fake.serveAlways(RESOURCE, FakeBridge.json(200, snapshot()));
         EventStreamSubscriber subscriber = new EventStreamSubscriber(
-            new EventBuffer(1, new AdvancingWaiter(rig.clock), rig.clock), 1_000);
+            new EventBuffer(1, new AdvancingWaiter(rig.clock)), 1_000);
         client.streamOpener().open(subscriber);
         stream.awaitConnected();
         subscriber.cancel();

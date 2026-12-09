@@ -53,6 +53,18 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - A PR merges only with zero open SonarCloud issues, code smells included, not just a passing quality gate
   (owner, 2026-12-08). A Sonar issue is never a nit and never suppressed.
   [ADR-0020](docs/adr/0020-nits-ledger-and-get-it-right.md)
+- A Sonos subscription lease counts as ended when **either** its monotonic deadline **or** its wall-clock expiry has
+  passed (`Lease`, kept in the `Active`, `Renewing` and lapsing states). The ticker (`CLOCK_MONOTONIC`) stops while the
+  host is suspended and the speaker's lease does not, so a lease on the ticker alone would outlive a suspend; a forward
+  wall-clock step or a suspend therefore costs at most an early, harmless resubscribe, and a backward step cannot keep
+  a lapsed lease alive. It is the one place the link reads the wall clock: every other link timer (renewal and retry
+  timers, the SUBSCRIBE backoff, the shutdown budget, the resync window, link liveness, the NOTIFY exhaustion window,
+  the SSDP window) is on the ticker only, so those windows stand still across a suspend. The lease is counted from
+  the moment the request was sent; a lease that has ended on either clock is never unsubscribed (lapsing SIDs, dropped
+  entries, shutdown). Recovery is at the next link tick (`probePeriod`), and after a forward wall step the speaker
+  keeps the old SID until its real lease ends (neither unsubscribed nor lapsing; its NOTIFYs are refused). Don't "fix"
+  the lease to one clock.
+  [ADR-0025](docs/adr/0025-sonos-lease-counts-on-both-clocks.md)
 - Hue bridge health (STEP-3 "Status seam"): a 503 while the stream is believed online forces a reconnect; a
   periodic reconciliation forces one only on a persistent difference (the same resource type differed on the
   previous run too), because a lone difference is usually an event in flight. `keyRejected` is a flag, not
@@ -248,11 +260,25 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - deck-adapter reads no catalogue: a scene is active when some lit group's `activeScene` equals its key (scene keys
   are unique per bridge). A mistyped scene key is not detected; that is accepted.
 - Companion pushes: only changed values, coalesced per variable, one request at a time, at most 20 a second, a full
-  re-push every resync period and after Companion comes back. A 404 is logged once per variable and retried only at the
-  resync; any other 4xx parks that one variable until the resync; only a 5xx, a refused connection or a timeout means
-  Companion is down. A graceful shutdown pushes only `*_link=offline`, never `*_online=0` (the devices are still
-  online). Each `*_sync_ts` is also pushed the moment its stream becomes fresh. `deck_last_error` shows only the deck's
-  own `failed` and `dropped_stale` outcomes finished in the last 10 s, so a replay never shows an old error.
+  re-push every resync period and after Companion comes back. A resync keeps what is already pending at the head of
+  the queue and adds the rest behind it, so a pass longer than the period never starves the last variables. A 404 is
+  logged once per variable and retried only at the resync; any other 4xx parks that one variable until the resync;
+  only a 5xx, a refused connection or a timeout means Companion is down. A graceful shutdown pushes only
+  `*_link=offline`, never `*_online=0` (the devices are still online). Each `*_sync_ts` is also pushed the moment its
+  stream becomes fresh. `deck_last_error` shows only the deck's own `failed` and `dropped_stale` outcomes finished in
+  the last 10 s, so a replay never shows an old error.
+- Companion pusher edge rules (5b), all deliberate:
+  - A request that failed after it may have reached Companion is sent again even when the value is unchanged,
+    because what Companion holds is then unknown.
+  - Any answer from Companion, a 404 or another 4xx included, counts as Companion being back: it was reachable, so
+    every variable is re-pushed. Health `reachable` is `unknown` until the first answer or failure.
+  - `deck_last_error` shows a failure from the moment the feed first sees it for 10 s, then never again, even if the
+    mirror still holds it; a failure whose `finishedAt` is older than 10 s or missing is a replay and never shows.
+  - The shutdown push sends only the `*_link` variables as `offline`, within one budget, and skips a value Companion
+    already holds.
+  - The worker's liveness fails when its thread is gone though no shutdown was requested (an `Error`, an escaped
+    `RuntimeException` or a stray interrupt), never on a requested stop. An interrupted request is `Interrupted`,
+    which neither confirms the value nor marks Companion down.
 - The Companion push uses a `RestClient` on a request factory backed by `DeadlineExchange`: the factory gives one
   overall deadline per push, and the `RestClient` lets `MockRestServiceServer` check the request. Both of the
   adapter's JDK HTTP clients are pinned to HTTP/1.1 (no `Upgrade: h2c` on plain http).

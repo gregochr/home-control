@@ -10,6 +10,10 @@ import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_JAVA_UTIL_LOGGING;
 
+import java.util.Set;
+
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
@@ -76,6 +80,37 @@ class DeckArchitectureTest {
             "org.gregochr.home.platform.core.sse..", "org.gregochr.home.platform.core.liveness..",
             "org.gregochr.home.platform.core.text..").or(equivalentTo(ResourceKey.class)))
         .because("the stream client is a plain reader of the wire; the module table lists exactly these")
+        .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule COMPANION_USES_ONLY_THE_JDK_SLF4J_AND_TWO_PARTS_OF_PLATFORM_CORE = classes()
+        .that().resideInAPackage("org.gregochr.home.deck.companion..")
+        .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.companion..", "java..",
+            "org.slf4j..", "org.gregochr.home.platform.core.time..", "org.gregochr.home.platform.core.liveness.."))
+        .because("the pusher is plain Java behind a port; the module table lists exactly these")
+        .allowEmptyShould(true);
+
+    /** The only classes of {@code events} the projection may read: the mirror, its views and three small types. */
+    private static final Set<String> EVENTS_READ_BY_DECK = Set.of("View", "HueGroupView", "HueHomeView",
+        "SonosRoomView", "SonosHomeView", "Mirror", "Mirror$Contents", "CommandOutcome", "LinkState", "ServiceName");
+
+    private static final DescribedPredicate<JavaClass> READ_ONLY_PARTS_OF_EVENTS = new DescribedPredicate<>(
+        "the mirror, its read-only views, CommandOutcome, LinkState and ServiceName") {
+        @Override
+        public boolean test(JavaClass type) {
+            String prefix = "org.gregochr.home.deck.events.";
+            return type.getName().startsWith(prefix)
+                && EVENTS_READ_BY_DECK.contains(type.getName().substring(prefix.length()));
+        }
+    };
+
+    @ArchTest
+    static final ArchRule THE_DECK_PACKAGE_USES_ONLY_THE_JDK_SLF4J_THE_EVENT_VIEWS_AND_THREE_PARTS_OF_CORE = classes()
+        .that().resideInAPackage("org.gregochr.home.deck.deck..")
+        .should().onlyDependOnClassesThat(resideInAnyPackage("org.gregochr.home.deck.deck..", "java..",
+            "org.slf4j..", "org.gregochr.home.platform.core.text..", "org.gregochr.home.platform.core.time..")
+            .or(READ_ONLY_PARTS_OF_EVENTS).or(equivalentTo(ResourceKey.class)))
+        .because("the projection is pure Java over the mirror's read-only views; the module table lists these")
         .allowEmptyShould(true);
 
     @ArchTest

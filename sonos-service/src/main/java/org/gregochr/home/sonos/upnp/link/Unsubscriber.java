@@ -1,7 +1,6 @@
 package org.gregochr.home.sonos.upnp.link;
 
 import java.net.InetSocketAddress;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,20 +11,19 @@ import org.gregochr.home.sonos.upnp.link.SubscriptionBook.Lapsing;
 
 /**
  * Unsubscribes SIDs, best effort. Before shutdown a call has the ordinary call time; once the book is closed it has
- * what is left of the shutdown budget, and nothing if that is gone, so a late result never holds shutdown up.
+ * what is left of the shutdown budget, measured on the monotonic ticker, and nothing if that is gone, so a late
+ * result never holds shutdown up.
  */
 final class Unsubscriber {
 
     private final GenaClient gena;
     private final SubscriptionBook book;
-    private final Clock clock;
     private final LinkTimings timings;
     private final Executor executor;
 
-    Unsubscriber(GenaClient gena, SubscriptionBook book, Clock clock, LinkTimings timings, Executor executor) {
+    Unsubscriber(GenaClient gena, SubscriptionBook book, LinkTimings timings, Executor executor) {
         this.gena = gena;
         this.book = book;
-        this.clock = clock;
         this.timings = timings;
         this.executor = executor;
     }
@@ -33,9 +31,7 @@ final class Unsubscriber {
     void unsubscribe(InetSocketAddress address, EventService service, String sid) {
         Duration within;
         synchronized (book) {
-            within = book.closed()
-                ? timings.shutdownBudget().minus(Duration.between(book.closedAt(), clock.instant()))
-                : timings.callTimeout();
+            within = book.closed() ? book.shutdownEnd().remaining() : timings.callTimeout();
         }
         if (within.isPositive()) {
             gena.unsubscribe(address, service, sid, within);

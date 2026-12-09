@@ -3,7 +3,6 @@ package org.gregochr.home.hue.bridge;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.time.Clock;
-import java.time.Instant;
 import java.util.List;
 
 import org.gregochr.home.hue.bridge.BridgeResult.BridgeErrors;
@@ -11,6 +10,7 @@ import org.gregochr.home.hue.bridge.BridgeResult.Reason;
 import org.gregochr.home.hue.bridge.BridgeResult.Unreachable;
 import org.gregochr.home.platform.core.http.DeadlineExchange;
 import org.gregochr.home.platform.core.http.Exchange;
+import org.gregochr.home.platform.core.time.Deadline;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -24,13 +24,15 @@ final class BridgeTransport {
 
     private final DeadlineExchange exchange;
     private final BridgeEndpoint endpoint;
-    private final Clock clock;
     private final ResponseReader reader;
 
+    /**
+     * Creates the transport. The clock only builds the {@code DeadlineExchange}; hue's {@code Deadline} path does not
+     * use it, and it goes in a later follow-up PR (D) together with that class's {@code Instant} overload.
+     */
     BridgeTransport(HttpClient client, BridgeEndpoint endpoint, Clock clock, long maxBodyBytes) {
         this.exchange = new DeadlineExchange(client, clock, maxBodyBytes);
         this.endpoint = endpoint;
-        this.clock = clock;
         this.reader = new ResponseReader(BridgeJson.mapper());
     }
 
@@ -39,25 +41,26 @@ final class BridgeTransport {
      * once, on a new connection: the bridge closes idle connections that the HTTP client's pool still holds. A
      * connection that fails after the response headers have arrived is not retried, because the bridge has
      * already answered and a repeated command could act twice.
-     * The retry rebuilds a time-dependent body (one made by {@code bodyAt}) from the moment it is sent, so a fade
-     * that was waiting for the failed attempt does not run longer than it should; a fixed body is sent unchanged.
+     * The retry rebuilds a time-dependent body (one made by {@code bodyAt}) when it is sent, so a fade that was
+     * waiting for the failed attempt does not run longer than it should; a fixed body is sent unchanged. The retry
+     * is bound by the same deadline, so it gets only the time that is left, not a fresh allowance.
      *
      * @param request what to send
-     * @param limit the moment the call must be over
+     * @param limit the deadline by which the call must be over
      * @param ownDeadline whether {@code limit} is the call's own request deadline (and not a command deadline)
      * @return the typed result
      * @throws InterruptedException if the thread is interrupted; the exchange is cancelled
      */
-    BridgeResult<JsonNode> send(BridgeRequest request, Instant limit, boolean ownDeadline)
+    BridgeResult<JsonNode> send(BridgeRequest request, Deadline limit, boolean ownDeadline)
             throws InterruptedException {
         BridgeResult<JsonNode> result = attempt(request, limit, ownDeadline);
         if (result instanceof Unreachable<JsonNode> unreachable && unreachable.reason() == Reason.RESET) {
-            return attempt(request.sentAt(clock.instant()), limit, ownDeadline);
+            return attempt(request.atSend(), limit, ownDeadline);
         }
         return result;
     }
 
-    private BridgeResult<JsonNode> attempt(BridgeRequest request, Instant limit, boolean ownDeadline)
+    private BridgeResult<JsonNode> attempt(BridgeRequest request, Deadline limit, boolean ownDeadline)
             throws InterruptedException {
         return switch (exchange.send(build(request), limit)) {
             case Exchange.Answered answered -> reader.read(answered.status(), answered.body());

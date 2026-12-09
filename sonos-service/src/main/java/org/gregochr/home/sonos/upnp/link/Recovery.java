@@ -66,7 +66,7 @@ final class Recovery {
         this.scheduler = scheduler;
         this.ticker = clocks.ticker();
         this.timings = timings;
-        this.throttle = new ResyncThrottle(clocks.clock(), scheduler, executor,
+        this.throttle = new ResyncThrottle(clocks.ticker(), scheduler, executor,
             timings.reconcilePeriod().dividedBy(RESYNC_DIVISOR), this::resync);
     }
 

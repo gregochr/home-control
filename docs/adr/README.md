@@ -83,6 +83,7 @@ RINCON, household or bridge ids, serials, tokens or real names).
 | [0022](0022-admin-app-read-only-client.md) | The admin app is a separate, read-only client | Accepted | 2026-12-08 |
 | [0023](0023-release-as-one-unit.md) | A release is one unit, deployed by script and rolled back whole | Accepted | 2026-12-05 |
 | [0024](0024-old-libraries-unchanged.md) | The old client libraries stay unchanged | Accepted | 2026-12-05 |
+| [0025](0025-sonos-lease-counts-on-both-clocks.md) | A Sonos subscription lease has ended when either clock says so | Accepted | 2026-12-09 |
 
 ## Adding an ADR
 

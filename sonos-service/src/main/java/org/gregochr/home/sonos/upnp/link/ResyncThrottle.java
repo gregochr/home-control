@@ -1,9 +1,9 @@
 package org.gregochr.home.sonos.upnp.link;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.concurrent.Executor;
+import java.util.function.LongSupplier;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Scheduler;
 
 /**
@@ -12,20 +12,22 @@ import org.gregochr.home.platform.core.time.Scheduler;
  * household. At most one resynchronisation runs per {@code interval}; a request inside the window is not lost but
  * becomes one trailing resynchronisation, run when the window ends, however many requests arrive meanwhile. A
  * request that finds the window over before the trailing run has started runs at once and cancels the trailing run.
+ * The window is measured on the monotonic ticker, so a step of the wall clock neither defers a resynchronisation
+ * nor lets one through early.
  */
 final class ResyncThrottle {
 
-    private final Clock clock;
+    private final LongSupplier ticker;
     private final Scheduler scheduler;
     private final Executor executor;
     private final Duration interval;
     private final Runnable action;
-    private Instant last;
+    private Deadline windowEnd;
     private boolean trailing;
     private long epoch;
 
-    ResyncThrottle(Clock clock, Scheduler scheduler, Executor executor, Duration interval, Runnable action) {
-        this.clock = clock;
+    ResyncThrottle(LongSupplier ticker, Scheduler scheduler, Executor executor, Duration interval, Runnable action) {
+        this.ticker = ticker;
         this.scheduler = scheduler;
         this.executor = executor;
         this.interval = interval;
@@ -38,9 +40,9 @@ final class ResyncThrottle {
         long scheduledFor = 0;
         boolean now = false;
         synchronized (this) {
-            Instant at = clock.instant();
-            if (last == null || !at.isBefore(last.plus(interval))) {
-                last = at;
+            Duration left = windowEnd == null ? Duration.ZERO : windowEnd.remaining();
+            if (!left.isPositive()) {
+                windowEnd = Deadline.after(ticker, interval);
                 now = true;
                 // A trailing run still waiting to start is made redundant by this one.
                 trailing = false;
@@ -48,7 +50,7 @@ final class ResyncThrottle {
             } else if (!trailing) {
                 trailing = true;
                 scheduledFor = epoch;
-                wait = Duration.between(at, last.plus(interval));
+                wait = left;
             }
         }
         if (now) {
@@ -65,7 +67,7 @@ final class ResyncThrottle {
                 return;
             }
             trailing = false;
-            last = clock.instant();
+            windowEnd = Deadline.after(ticker, interval);
         }
         action.run();
     }

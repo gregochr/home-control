@@ -91,16 +91,16 @@ class MonitorSettingsTest {
         FixedRandom random = new FixedRandom(0.5);
 
         assertThatThrownBy(() -> new MonitorEnvironment(null, waiter, random, scheduler, liveness))
-            .hasMessageContaining("clock");
-        assertThatThrownBy(() -> new MonitorEnvironment(scheduler.clock(), null, random, scheduler, liveness))
+            .hasMessageContaining("ticker");
+        assertThatThrownBy(() -> new MonitorEnvironment(scheduler.clock().ticker(), null, random, scheduler, liveness))
             .hasMessageContaining("waiter");
-        assertThatThrownBy(() -> new MonitorEnvironment(scheduler.clock(), waiter, null, scheduler, liveness))
+        assertThatThrownBy(() -> new MonitorEnvironment(scheduler.clock().ticker(), waiter, null, scheduler, liveness))
             .hasMessageContaining("random");
-        assertThatThrownBy(() -> new MonitorEnvironment(scheduler.clock(), waiter, random, null, liveness))
+        assertThatThrownBy(() -> new MonitorEnvironment(scheduler.clock().ticker(), waiter, random, null, liveness))
             .hasMessageContaining("scheduler");
-        assertThatThrownBy(() -> new MonitorEnvironment(scheduler.clock(), waiter, random, scheduler, null))
+        assertThatThrownBy(() -> new MonitorEnvironment(scheduler.clock().ticker(), waiter, random, scheduler, null))
             .hasMessageContaining("liveness");
-        assertThat(new MonitorEnvironment(scheduler.clock(), waiter, random, scheduler, liveness).clock())
-            .isSameAs(scheduler.clock());
+        assertThat(new MonitorEnvironment(scheduler.clock().ticker(), waiter, random, scheduler, liveness).ticker())
+            .isSameAs(scheduler.clock().ticker());
     }
 }

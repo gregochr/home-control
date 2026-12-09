@@ -1,7 +1,6 @@
 package org.gregochr.home.hue.bridge;
 
-import java.time.Instant;
-import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -11,10 +10,10 @@ import java.util.regex.Pattern;
  * @param path the absolute path on the bridge
  * @param body the JSON body, or null for none
  * @param callClass what the call costs at the limiter
- * @param bodyAt builds the body from the time the call is sent, or null if {@code body} is the body
+ * @param bodyAt builds the body when the call is sent, or null if {@code body} is the body
  */
 record BridgeRequest(String method, String path, String body, CallClass callClass,
-        Function<Instant, String> bodyAt) {
+        Supplier<String> bodyAt) {
 
     private static final Pattern SAFE_SEGMENT = Pattern.compile("[A-Za-z0-9_-]+");
 
@@ -23,12 +22,9 @@ record BridgeRequest(String method, String path, String body, CallClass callClas
         this(method, path, body, callClass, null);
     }
 
-    /**
-     * Returns the call as it goes out at the given time: with the body built from that time if the call has a
-     * {@code bodyAt}, else as it is.
-     */
-    BridgeRequest sentAt(Instant now) {
-        return bodyAt == null ? this : new BridgeRequest(method, path, bodyAt.apply(now), callClass, bodyAt);
+    /** Returns the call as it goes out now: with the body built now if the call has a {@code bodyAt}, else as it is. */
+    BridgeRequest atSend() {
+        return bodyAt == null ? this : new BridgeRequest(method, path, bodyAt.get(), callClass, bodyAt);
     }
 
     /** Checks that a resource id or type is safe to put in a path. */

@@ -1,7 +1,5 @@
 package org.gregochr.home.sonos.upnp.link;
 
-import java.time.Instant;
-
 /**
  * The state of one subscription (STEP-4, "Subscriptions"). Every SID and token is secret-ish: no state prints them.
  */
@@ -29,14 +27,13 @@ sealed interface SubState {
      *
      * @param sid the speaker's subscription id
      * @param token the callback token
-     * @param renewAt when to renew
-     * @param expiresAt when the speaker's lease ends if it is not renewed
+     * @param lease when the speaker's lease ends if it is not renewed
      */
-    record Active(String sid, String token, Instant renewAt, Instant expiresAt) implements SubState {
+    record Active(String sid, String token, Lease lease) implements SubState {
 
         @Override
         public String toString() {
-            return "Active[expiresAt=" + expiresAt + "]";
+            return "Active[lease=" + lease + "]";
         }
     }
 
@@ -45,10 +42,10 @@ sealed interface SubState {
      *
      * @param sid the subscription id being renewed
      * @param token the callback token
-     * @param expiresAt when the lease ends if the renewal fails
+     * @param lease when the lease ends if the renewal fails
      * @param retried whether the first attempt timed out and this is the one retry
      */
-    record Renewing(String sid, String token, Instant expiresAt, boolean retried) implements SubState {
+    record Renewing(String sid, String token, Lease lease, boolean retried) implements SubState {
 
         @Override
         public String toString() {

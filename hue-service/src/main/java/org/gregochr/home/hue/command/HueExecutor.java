@@ -84,7 +84,7 @@ public final class HueExecutor implements CommandExecutor {
         }
         long since = outcomes.mark();
         return finish(client.putGroupedLight(group.get().groupedLightId(), PutBodies.groupedLight(spec,
-            context.target()), context.deadline()), since, current.get(), context.resource());
+            context.target()), context.runDeadline()), since, current.get(), context.resource());
     }
 
     private Outcome.Executed recall(RecallSpec spec, Catalogue.Group group, Catalogue current,
@@ -94,7 +94,7 @@ public final class HueExecutor implements CommandExecutor {
             return gone();
         }
         long since = outcomes.mark();
-        return finish(client.recallScene(scene.get().hueId(), PutBodies.recall(spec), context.deadline()), since,
+        return finish(client.recallScene(scene.get().hueId(), PutBodies.recall(spec), context.runDeadline()), since,
             current, context.resource());
     }
 
