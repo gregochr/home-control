@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.upnp.link;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
@@ -64,11 +63,11 @@ record Lease(Deadline monotonic, Instant wall) {
     /**
      * Whether the lease has ended on either clock: no time is left, so a lease ending exactly now has ended.
      *
-     * @param clock the wall clock
+     * @param clocks the link's wall clock and ticker
      * @return true if the ticker or the wall clock has reached the end
      */
-    boolean ended(Clock clock) {
-        return monotonic.hasPassed() || !wall.isAfter(clock.instant());
+    boolean ended(LinkClocks clocks) {
+        return monotonic.hasPassed() || !wall.isAfter(clocks.clock().instant());
     }
 
     @Override

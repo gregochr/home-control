@@ -17,15 +17,19 @@ class WallClockArchitectureTest {
 
     private static final Map<String, String> WALL_CLOCK_OWNERS = Map.of(
         "org.gregochr.home.deck.deck.VariableFeed",
-        "writes the *_sync_ts Unix-second variables and orders the services' failure timestamps",
+        "writes the *_sync_ts Unix-second variables, and judges whether a remote failure is recent "
+        + "(10 s or less) on the wall clock, the only common time base across processes",
         "org.gregochr.home.deck.config.CompanionBeans",
         "wires the platform wall Clock into the variable feed");
 
     @ArchTest
-    static final ArchRule NO_DURATION_BETWEEN = WallClockRules.noDurationBetween();
+    static final ArchRule NO_INTERVAL_BETWEEN_READINGS = WallClockRules.noIntervalBetweenReadings();
 
     @ArchTest
     static final ArchRule NO_INSTANT_ORDERING = WallClockRules.noInstantOrdering(WALL_CLOCK_OWNERS);
+
+    @ArchTest
+    static final ArchRule NO_WALL_CLOCK_NOW = WallClockRules.noWallClockNow(WALL_CLOCK_OWNERS);
 
     @ArchTest
     static final ArchRule NO_DIRECT_SYSTEM_TIME = WallClockRules.noDirectSystemTime();

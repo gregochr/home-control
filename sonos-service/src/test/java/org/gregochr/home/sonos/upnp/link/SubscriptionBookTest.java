@@ -21,6 +21,7 @@ class SubscriptionBookTest {
     private static final InetSocketAddress ADDRESS = new InetSocketAddress(Ip.doc(1), 1400);
 
     private final ManualClock clock = new ManualClock();
+    private final LinkClocks clocks = new LinkClocks(clock, clock.ticker());
     private final SubscriptionBook book = new SubscriptionBook();
 
     /** A lease that ends {@code from} now on both clocks, which move together here. */
@@ -70,12 +71,14 @@ class SubscriptionBookTest {
         live.state = new SubState.Renewing("s3", "t3", lease(Duration.ofSeconds(60)), false);
         book.addLapsing(new SubscriptionBook.Lapsing(key(4), ADDRESS, "old", lease(Duration.ofSeconds(-1))));
         book.addLapsing(new SubscriptionBook.Lapsing(key(5), ADDRESS, "new", lease(Duration.ofSeconds(1))));
-        assertThat(book.expired(clock)).containsExactly(old);
+        assertThat(book.lapsingCount()).isEqualTo(2);
+        assertThat(book.expired(clocks)).containsExactly(old);
+        assertThat(book.lapsingCount()).as("the ended lapsing SID is forgotten").isEqualTo(1);
         assertThat(book.activeCount()).isEqualTo(2);
         assertThat(book.lookup("t3").orElseThrow().sid()).isEqualTo("s3");
         assertThat(book.lookup("t1").orElseThrow().sid()).isNull();
         assertThat(book.lookup("nope")).isEmpty();
-        List<SubscriptionBook.Lapsing> targets = book.close(clock,
+        List<SubscriptionBook.Lapsing> targets = book.close(clocks,
             Deadline.after(clock.ticker(), Duration.ofSeconds(5)));
         assertThat(targets).extracting(SubscriptionBook.Lapsing::sid).containsExactlyInAnyOrder("s3", "new");
         // "s2" is an Active entry whose lease has ended: the speaker no longer holds it, so it is not unsubscribed.
@@ -235,9 +238,9 @@ class SubscriptionBookTest {
         book.addLapsing(new SubscriptionBook.Lapsing(key(1), ADDRESS, "one-a", lease(Duration.ofSeconds(60))));
         book.addLapsing(new SubscriptionBook.Lapsing(key(2), ADDRESS, "two", lease(Duration.ofSeconds(60))));
         book.addLapsing(new SubscriptionBook.Lapsing(key(1), ADDRESS, "one-b", lease(Duration.ofSeconds(60))));
-        assertThat(book.takeLapsing(key(1), clock)).extracting(SubscriptionBook.Lapsing::sid)
+        assertThat(book.takeLapsing(key(1), clocks)).extracting(SubscriptionBook.Lapsing::sid)
             .containsExactly("one-a", "one-b");
-        assertThat(book.takeLapsing(key(1), clock)).as("taken once").isEmpty();
-        assertThat(book.takeLapsing(key(2), clock)).extracting(SubscriptionBook.Lapsing::sid).containsExactly("two");
+        assertThat(book.takeLapsing(key(1), clocks)).as("taken once").isEmpty();
+        assertThat(book.takeLapsing(key(2), clocks)).extracting(SubscriptionBook.Lapsing::sid).containsExactly("two");
     }
 }

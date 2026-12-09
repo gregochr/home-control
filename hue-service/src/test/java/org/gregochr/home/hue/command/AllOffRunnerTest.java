@@ -24,6 +24,7 @@ import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.OutcomeStore;
 import org.gregochr.home.platform.core.command.Sweep;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,7 +70,7 @@ class AllOffRunnerTest {
         CommandId older = new CommandId(UUID.randomUUID());
         when(queues.supersedeQueued(Fx.ROOM_1, HueFamilyProjection.LIGHTING, allOff))
             .thenReturn(new Sweep(0, Optional.of(older)));
-        when(queues.outcomes()).thenReturn(new OutcomeStore(rig.kit.clock(), rig.scheduler,
+        when(queues.outcomes()).thenReturn(new OutcomeStore(Ticker.forClock(rig.kit.clock()), rig.scheduler,
             id -> Optional.empty()));
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {

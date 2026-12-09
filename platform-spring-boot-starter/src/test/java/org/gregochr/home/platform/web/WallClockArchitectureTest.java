@@ -24,10 +24,13 @@ class WallClockArchitectureTest {
         "carries the wall Clock with the ticker and scheduler into the queue wiring");
 
     @ArchTest
-    static final ArchRule NO_DURATION_BETWEEN = WallClockRules.noDurationBetween();
+    static final ArchRule NO_INTERVAL_BETWEEN_READINGS = WallClockRules.noIntervalBetweenReadings();
 
     @ArchTest
     static final ArchRule NO_INSTANT_ORDERING = WallClockRules.noInstantOrdering(WALL_CLOCK_OWNERS);
+
+    @ArchTest
+    static final ArchRule NO_WALL_CLOCK_NOW = WallClockRules.noWallClockNow(WALL_CLOCK_OWNERS);
 
     @ArchTest
     static final ArchRule NO_DIRECT_SYSTEM_TIME = WallClockRules.noDirectSystemTime();

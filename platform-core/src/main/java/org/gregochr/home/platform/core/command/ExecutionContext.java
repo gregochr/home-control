@@ -7,7 +7,6 @@ import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.time.Deadline;
-import org.gregochr.home.platform.core.time.Ticker;
 
 /**
  * What an executor knows about the command it runs. Everything is frozen when the command starts, so a toggle can't
@@ -43,7 +42,8 @@ public record ExecutionContext(Object before, Object target, ResourceId resource
     }
 
     /**
-     * Creates a context whose deadline is a run time from now on a ticker, saturating.
+     * Creates a context whose deadline is a run time from now on a ticker; a run time too long to add (about 146
+     * years) saturates.
      *
      * @param before the family state just before the command
      * @param target the command's target
@@ -56,10 +56,7 @@ public record ExecutionContext(Object before, Object target, ResourceId resource
      */
     public static ExecutionContext of(Object before, Object target, ResourceId resource, Clock clock,
             LongSupplier ticker, Duration runTime) {
-        Objects.requireNonNull(ticker, "ticker");
-        Objects.requireNonNull(runTime, "runTime");
-        return new ExecutionContext(before, target, resource, clock, ticker,
-            ticker.getAsLong() + Ticker.nanos(runTime));
+        return new ExecutionContext(before, target, resource, clock, ticker, Deadline.after(ticker, runTime).tick());
     }
 
     @Override

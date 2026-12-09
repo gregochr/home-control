@@ -52,7 +52,7 @@ public final class BridgeClient implements AutoCloseable {
      */
     public BridgeClient(BridgeSettings settings, AppKey appKey, BridgeTimings timings, BridgeTime time,
             BridgeLimiter limiter) {
-        this(BridgeHttpClients.create(new BridgeTrust(settings, time.clock()), timings.connect()),
+        this(BridgeHttpClients.create(new BridgeTrust(settings, time), timings.connect()),
             BridgeEndpoint.of(settings, appKey), timings, time, limiter);
     }
 

@@ -21,17 +21,16 @@ class WallClockArchitectureTest {
         "org.gregochr.home.sonos.upnp.link.LinkClocks",
         "carries the wall clock beside the ticker; the clock is only for the wall half of a lease",
         "org.gregochr.home.sonos.upnp.link.Lease",
-        "a lease ends on either clock, as a suspended host outlasts the monotonic one (ADR-0025)",
-        "org.gregochr.home.sonos.upnp.link.SubscriptionBook",
-        "asks each lease whether it has ended on the wall clock as well as the ticker",
-        "org.gregochr.home.sonos.upnp.link.SubscriptionManager",
-        "takes the link clock to start leases and to ask the book about expiry");
+        "a lease ends on either clock, as a suspended host outlasts the monotonic one (ADR-0025)");
 
     @ArchTest
-    static final ArchRule NO_DURATION_BETWEEN = WallClockRules.noDurationBetween();
+    static final ArchRule NO_INTERVAL_BETWEEN_READINGS = WallClockRules.noIntervalBetweenReadings();
 
     @ArchTest
     static final ArchRule NO_INSTANT_ORDERING = WallClockRules.noInstantOrdering(WALL_CLOCK_OWNERS);
+
+    @ArchTest
+    static final ArchRule NO_WALL_CLOCK_NOW = WallClockRules.noWallClockNow(WALL_CLOCK_OWNERS);
 
     @ArchTest
     static final ArchRule NO_DIRECT_SYSTEM_TIME = WallClockRules.noDirectSystemTime();

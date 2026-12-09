@@ -57,15 +57,16 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `WallClockRules` in `platform-core`'s test fixtures, one `WallClockArchitectureTest` per service and the starter).
   In `src/main` it bans `Duration.between(Temporal, Temporal)`, `Instant.isBefore`/`isAfter`/`compareTo`, direct
   `System.nanoTime()`/`System.currentTimeMillis()` (only `Ticker` reads them) and the `java.time.Clock` type, except
-  in a **named list of wall-clock owners**, each with a one-line reason in its module's test. The owners today:
-  sonos `ClockBeans`, `LinkClocks`, `Lease`, `SubscriptionBook` and `SubscriptionManager` (the wall half of a
-  lease, ADR-0025); hue `BridgeTime`, `BridgeTrust`, `ChainPolicy`, `BridgeClient` and `BridgeBeans` (certificate
-  validity dates) and `SnapshotRunner` (a snapshot's timestamp); deck `VariableFeed` (`*_sync_ts` and ordering the
-  services' failure timestamps) and `CompanionBeans`; the starter's `TimeConfiguration` (the one Clock bean) and
-  the `QueueConfiguration` and `Seams` that hand it to the state store and the queues; and in platform-core
-  `Ticker` (the only reader of `System.nanoTime`), `OutcomeStore`, `Watchdog`, `Subscriber`, `StateStore`,
+  in a **named list of wall-clock owners**, each with a one-line reason in its module's test. It also bans
+  `ChronoUnit.between`, `until`, `now()` on any `java.time` class and `InstantSource`, in direct calls and method
+  references alike; ordering through a `Comparator` is not caught, and review must. The owners today:
+  sonos `ClockBeans`, `LinkClocks` and `Lease` (the wall half of a lease, ADR-0025); hue `BridgeTime`,
+  `BridgeTrust`, `ChainPolicy`, `BridgeBeans` (certificate validity dates) and `SnapshotRunner` (a snapshot's
+  timestamp); deck `VariableFeed` (`*_sync_ts`, and whether a remote failure is recent) and `CompanionBeans`; the
+  starter's `TimeConfiguration` (the one Clock bean) and the `QueueConfiguration` and `Seams` that hand it to the
+  state store and the queues; and in platform-core `Ticker` (the only reader of `System.nanoTime`), `StateStore`,
   `EventLog`, `QueueDependencies`, `CommandQueues`, `ResourceQueue`, `RunningCommand`, `Settler` and
-  `ExecutionContext` (timestamps, and clock-only constructors that pick a ticker). Do not add an owner, or
+  `ExecutionContext` (timestamps). Do not add an owner, or
   an allowance, to make a build pass: measure on a `Deadline` instead, and add an owner only for a timestamp that
   people read or a calendar judgement, with its reason.
   [ADR-0027](docs/adr/0027-wall-clock-owners.md)

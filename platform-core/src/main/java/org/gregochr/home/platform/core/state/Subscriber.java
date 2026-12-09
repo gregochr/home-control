@@ -1,7 +1,6 @@
 package org.gregochr.home.platform.core.state;
 
 import java.io.IOException;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -15,7 +14,6 @@ import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
-import org.gregochr.home.platform.core.time.Ticker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -74,21 +72,6 @@ public final class Subscriber {
     private final AtomicBoolean closed = new AtomicBoolean();
     private volatile boolean sending;
     private volatile long sendStartedTick;
-
-    /**
-     * Creates a subscriber that does nothing until {@link #start()}.
-     *
-     * @param sink where events are delivered
-     * @param clock the clock whose ticker times stalls ({@link Ticker#forClock})
-     * @param scheduler runs the stall check and the heartbeat
-     * @param onClose releases this subscriber's slot; it runs first when the subscriber closes
-     * @param opening the events that open the stream (a snapshot or a replay); they are delivered first and do not
-     *     count toward the queue's capacity
-     */
-    Subscriber(SubscriberSink sink, Clock clock, Scheduler scheduler, Consumer<Subscriber> onClose,
-            List<Event> opening) {
-        this(sink, Ticker.forClock(clock), scheduler, onClose, opening);
-    }
 
     /**
      * Creates a subscriber whose stall check runs on a monotonic ticker, so a step of the wall clock cannot close

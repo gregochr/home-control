@@ -19,12 +19,6 @@ class WallClockArchitectureTest {
     private static final Map<String, String> WALL_CLOCK_OWNERS = Map.ofEntries(
         Map.entry(P + "time.Ticker",
             "forClock and following turn a Clock into the ticker that goes with it; the one reader of System.nanoTime"),
-        Map.entry(P + "command.OutcomeStore",
-            "its clock-only constructor takes the ticker that goes with the clock; outcomes keep finish times"),
-        Map.entry(P + "liveness.Watchdog",
-            "its clock-only constructor takes the ticker that goes with the clock"),
-        Map.entry(P + "state.Subscriber",
-            "its clock-only constructor takes the ticker that goes with the clock"),
         Map.entry(P + "state.StateStore",
             "stamps each event with the wall-clock time it was recorded, and picks the ticker for the clock"),
         Map.entry(P + "state.EventLog",
@@ -43,10 +37,13 @@ class WallClockArchitectureTest {
             "carries the wall clock to executors for timestamps such as a snapshot; never for timing"));
 
     @ArchTest
-    static final ArchRule NO_DURATION_BETWEEN = WallClockRules.noDurationBetween();
+    static final ArchRule NO_INTERVAL_BETWEEN_READINGS = WallClockRules.noIntervalBetweenReadings();
 
     @ArchTest
     static final ArchRule NO_INSTANT_ORDERING = WallClockRules.noInstantOrdering(WALL_CLOCK_OWNERS);
+
+    @ArchTest
+    static final ArchRule NO_WALL_CLOCK_NOW = WallClockRules.noWallClockNow(WALL_CLOCK_OWNERS);
 
     @ArchTest
     static final ArchRule NO_DIRECT_SYSTEM_TIME = WallClockRules.noDirectSystemTime();

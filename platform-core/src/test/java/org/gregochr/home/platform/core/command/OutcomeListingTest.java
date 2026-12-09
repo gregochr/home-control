@@ -11,6 +11,7 @@ import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.ResourceKind;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.junit.jupiter.api.Test;
 
 /** The read-only listing behind {@code GET /v1/commands}. */
@@ -21,7 +22,8 @@ class OutcomeListingTest {
     private static final ResourceId KITCHEN = room("kitchen");
 
     private final ManualScheduler scheduler = new ManualScheduler();
-    private final OutcomeStore store = new OutcomeStore(scheduler.clock(), scheduler, id -> Optional.empty());
+    private final OutcomeStore store = new OutcomeStore(Ticker.forClock(scheduler.clock()), scheduler,
+        id -> Optional.empty());
 
     private static ResourceId room(String key) {
         return new ResourceId(HUE, ResourceKind.of("rooms"), ResourceKey.of(key));

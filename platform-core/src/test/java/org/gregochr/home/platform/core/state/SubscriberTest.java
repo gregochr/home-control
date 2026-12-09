@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.platform.core.testing.RecordingSubscriber;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -31,7 +32,7 @@ class SubscriberTest {
     }
 
     private Subscriber subscriber(Event... opening) {
-        return new Subscriber(sink, scheduler.clock(), scheduler, released::add, List.of(opening));
+        return new Subscriber(sink, Ticker.forClock(scheduler.clock()), scheduler, released::add, List.of(opening));
     }
 
     private static Subscriber.EventEntry entry(Event event) {
@@ -341,7 +342,8 @@ class SubscriberTest {
                 sent.addAndGet(100);
             }
         };
-        Subscriber subscriber = new Subscriber(broken, scheduler.clock(), scheduler, released::add, List.of());
+        Subscriber subscriber = new Subscriber(broken, Ticker.forClock(scheduler.clock()), scheduler, released::add,
+            List.of());
         subscriber.start();
         subscriber.offer(TestData.stateEvent(1, "a"));
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(sent).hasValue(101));

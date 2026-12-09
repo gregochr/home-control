@@ -1,6 +1,5 @@
 package org.gregochr.home.platform.core.liveness;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -49,19 +48,6 @@ public final class Watchdog {
     private final Halter halter;
     private final ScheduledThreadPoolExecutor ownThread;
     private final Map<String, Long> failingSince = new HashMap<>();
-
-    /**
-     * Creates a watchdog that runs on the scheduler it is given, timing failures on the ticker that goes with the
-     * clock. It does nothing until {@link #start()}.
-     *
-     * @param registry the checks to evaluate
-     * @param clock the platform's clock, which decides the ticker ({@link Ticker#forClock})
-     * @param scheduler runs the periodic evaluation; nothing else should be able to block it
-     * @param halter stops the process
-     */
-    Watchdog(LivenessRegistry registry, Clock clock, Scheduler scheduler, Halter halter) {
-        this(registry, Ticker.forClock(Objects.requireNonNull(clock, "clock")), scheduler, halter, null);
-    }
 
     /**
      * Creates a watchdog that runs on the scheduler it is given, timing failures on a given ticker.

@@ -17,6 +17,7 @@ import ch.qos.logback.core.read.ListAppender;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.ManualTicker;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,7 +40,7 @@ class WatchdogTest {
         registry.register("worker", worker::get);
         logs.start();
         watchdogLogger.addAppender(logs);
-        Watchdog watchdog = new Watchdog(registry, scheduler.clock(), scheduler, status -> {
+        Watchdog watchdog = Watchdog.withTicker(registry, Ticker.forClock(scheduler.clock()), scheduler, status -> {
             halts.add(status);
             logs.list.forEach(event -> loggedWhenHalting.add(event.getLevel() + " " + event.getFormattedMessage()));
         });
@@ -253,18 +254,6 @@ class WatchdogTest {
         assertThatNullPointerException().isThrownBy(() -> Watchdog.withTicker(registry, ticker, null, s -> { }))
             .withMessage("scheduler");
         assertThatNullPointerException().isThrownBy(() -> Watchdog.withTicker(registry, ticker, scheduler, null))
-            .withMessage("halter");
-    }
-
-    @Test
-    void needsEveryCollaborator() {
-        assertThatNullPointerException().isThrownBy(() -> new Watchdog(null, scheduler.clock(), scheduler, s -> { }))
-            .withMessage("registry");
-        assertThatNullPointerException().isThrownBy(() -> new Watchdog(registry, null, scheduler, s -> { }))
-            .withMessage("clock");
-        assertThatNullPointerException().isThrownBy(() -> new Watchdog(registry, scheduler.clock(), null, s -> { }))
-            .withMessage("scheduler");
-        assertThatNullPointerException().isThrownBy(() -> new Watchdog(registry, scheduler.clock(), scheduler, null))
             .withMessage("halter");
     }
 }

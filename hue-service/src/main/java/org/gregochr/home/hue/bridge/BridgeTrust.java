@@ -37,6 +37,17 @@ public final class BridgeTrust extends X509ExtendedTrustManager {
         this(settings, clock, List.of(RootCertificate.bundled()));
     }
 
+    /**
+     * Creates the trust manager for the bundled root, checking validity dates on the clock a {@link BridgeTime}
+     * carries.
+     *
+     * @param settings the bridge's ID and optional pin
+     * @param time the bridge client's time sources; only its wall clock is used, for certificate dates
+     */
+    public BridgeTrust(BridgeSettings settings, BridgeTime time) {
+        this(settings, time.clock());
+    }
+
     BridgeTrust(BridgeSettings settings, Clock clock, Collection<X509Certificate> anchors) {
         this.roots = anchors.toArray(new X509Certificate[0]);
         this.policy = settings.pin().<LeafPolicy>map(PinPolicy::new)

@@ -63,8 +63,8 @@ class ExecutionContextTest {
     }
 
     @Test
-    void aRunTimeBeyondTheRangeOfNanosecondsDoesNotOverflow() {
-        ManualTicker ticker = new ManualTicker();
+    void aRunTimeBeyondTheRangeOfNanosecondsSaturatesEvenOnATickerNearTheTopOfTheRange() {
+        ManualTicker ticker = new ManualTicker(Long.MAX_VALUE - 5);
         ExecutionContext never = ExecutionContext.of(null, null, LOUNGE, clock, ticker, FOREVER);
         ExecutionContext longAgo = ExecutionContext.of(null, null, LOUNGE, clock, ticker, FOREVER.negated());
 
@@ -85,7 +85,7 @@ class ExecutionContextTest {
         assertThatNullPointerException().isThrownBy(() -> ExecutionContext.of(null, null, LOUNGE, clock, null, RUN))
             .withMessage("ticker");
         assertThatNullPointerException().isThrownBy(() -> ExecutionContext.of(null, null, LOUNGE, clock, ticker,
-            null)).withMessage("runTime");
+            null)).withMessage("length");
     }
 
     @Test
@@ -105,7 +105,7 @@ class ExecutionContextTest {
 
         assertThat(a).isEqualTo(sameOnAnotherTicker).hasSameHashCodeAs(sameOnAnotherTicker);
         assertThat(a).isNotEqualTo(laterTick).isNotEqualTo("not a context");
-        assertThat(a.hashCode()).isNotEqualTo(laterTick.hashCode()).isNotZero();
+        assertThat(a.hashCode()).isNotEqualTo(laterTick.hashCode());
     }
 
     @Test

@@ -226,7 +226,7 @@ final class SubscriptionManager {
         List<Runnable> after = new ArrayList<>();
         Map<LinkKey, Long> restarts = new LinkedHashMap<>();
         synchronized (book) {
-            for (Entry entry : book.expired(clocks.clock())) {
+            for (Entry entry : book.expired(clocks)) {
                 boolean wasSilent = book.removeSilent(entry.key);
                 Lane lane = book.absent(entry);
                 after.add(lane::discard);
@@ -273,7 +273,7 @@ final class SubscriptionManager {
             if (book.closed()) {
                 return;
             }
-            targets = book.close(clocks.clock(), Deadline.after(clocks.ticker(), timings.shutdownBudget()));
+            targets = book.close(clocks, Deadline.after(clocks.ticker(), timings.shutdownBudget()));
             pending = calls.pending();
         }
         unsubscriber.unsubscribeAll(targets, pending);
@@ -307,7 +307,7 @@ final class SubscriptionManager {
                 entry.initialTimer = later(timings.initialEventWait(), () -> checkInitial(key, generation));
                 after.add(() -> health.reachable(key.player()));
                 after.add(() -> lane.resolve(granted.sid()));
-                book.takeLapsing(key, clocks.clock()).forEach(lapse -> after.add(
+                book.takeLapsing(key, clocks).forEach(lapse -> after.add(
                     () -> unsubscriber.unsubscribe(lapse.address(), lapse.key().service(), lapse.sid())));
             }
             case DISABLED -> {
@@ -482,7 +482,7 @@ final class SubscriptionManager {
 
     /** Drops an entry; with {@code release} its SIDs (live and lapsing) are unsubscribed, else forgotten. */
     private void drop(Entry entry, boolean release, List<Runnable> after) {
-        List<Lapsing> held = book.takeSids(entry, clocks.clock());
+        List<Lapsing> held = book.takeSids(entry, clocks);
         if (book.drop(entry)) {
             after.add(owner::silenceChanged);
         }

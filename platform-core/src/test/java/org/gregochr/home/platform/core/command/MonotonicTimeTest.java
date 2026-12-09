@@ -189,7 +189,7 @@ class MonotonicTimeTest {
     }
 
     @Test
-    void theExecutionDeadlineRunsOnTheTickerAndTheWallDeadlineStaysATimestamp() {
+    void theRunDeadlineIsOnTheTickerAndIgnoresTheWallClock() {
         AtomicReference<ExecutionContext> seen = new AtomicReference<>();
         AtomicReference<Duration> atStart = new AtomicReference<>();
         AtomicReference<Duration> later = new AtomicReference<>();
@@ -207,5 +207,6 @@ class MonotonicTimeTest {
 
         assertThat(atStart.get()).isEqualTo(Duration.ofSeconds(30));
         assertThat(later.get()).isEqualTo(Duration.ofSeconds(18));
+        assertThat(seen.get().clock()).isSameAs(h.clock);
     }
 }

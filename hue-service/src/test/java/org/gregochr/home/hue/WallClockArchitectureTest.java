@@ -22,18 +22,19 @@ class WallClockArchitectureTest {
         "checks the bridge certificate against the dates on the wall clock",
         "org.gregochr.home.hue.bridge.ChainPolicy",
         "certificate validity is a calendar date, so it is judged on the wall clock",
-        "org.gregochr.home.hue.bridge.BridgeClient",
-        "passes the certificate clock from BridgeTime to BridgeTrust and uses it for nothing else",
         "org.gregochr.home.hue.config.BridgeBeans",
         "wires the platform wall Clock into the bridge trust",
         "org.gregochr.home.hue.command.SnapshotRunner",
         "stamps a room snapshot with the wall-clock time it was taken, for display");
 
     @ArchTest
-    static final ArchRule NO_DURATION_BETWEEN = WallClockRules.noDurationBetween();
+    static final ArchRule NO_INTERVAL_BETWEEN_READINGS = WallClockRules.noIntervalBetweenReadings();
 
     @ArchTest
     static final ArchRule NO_INSTANT_ORDERING = WallClockRules.noInstantOrdering(WALL_CLOCK_OWNERS);
+
+    @ArchTest
+    static final ArchRule NO_WALL_CLOCK_NOW = WallClockRules.noWallClockNow(WALL_CLOCK_OWNERS);
 
     @ArchTest
     static final ArchRule NO_DIRECT_SYSTEM_TIME = WallClockRules.noDirectSystemTime();
