@@ -4,7 +4,14 @@
 # The quality gates run in CI (`./mvnw verify`), so the image build only packages. Base images are pinned by digest;
 # Dependabot keeps them current.
 
+# Maven's cache from outside the build: CI passes the warmed ~/.m2 (repository and wrapper only, never settings or
+# credentials) with `--build-context m2=<dir>`, so the build does not download from Maven Central in a burst. Without
+# the flag this stage is empty and Maven downloads as before (a local `docker build`, or a cold cache), with the
+# retries in .mvn/maven.config. It only feeds the build stage; nothing of it reaches the final image.
+FROM scratch AS m2
+
 FROM eclipse-temurin:25-jdk@sha256:eb239215d8ac266fa3bee3a79b24274dcfb53ce7e762d24d2147685435b1aaec AS build
+COPY --from=m2 / /root/.m2/
 WORKDIR /src
 ARG MODULE
 RUN test -n "${MODULE}"

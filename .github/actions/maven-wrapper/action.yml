@@ -10,12 +10,28 @@ inputs:
     description: Maximum warm-up attempts.
     required: false
     default: '3'
+  save:
+    description: >-
+      'true' restores and saves the wrapper cache (the deps job). 'false' only restores it, so the many
+      parallel jobs never race to save it.
+    required: false
+    default: 'true'
 
 runs:
   using: composite
   steps:
     - name: Cache Maven wrapper distribution
+      if: inputs.save == 'true'
       uses: actions/cache@v4
+      with:
+        path: ~/.m2/wrapper
+        key: maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+        restore-keys: |
+          maven-wrapper-${{ runner.os }}-
+
+    - name: Restore Maven wrapper distribution (read-only)
+      if: inputs.save != 'true'
+      uses: actions/cache/restore@v4
       with:
         path: ~/.m2/wrapper
         key: maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}

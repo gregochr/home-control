@@ -1,0 +1,38 @@
+name: Warm Maven dependency cache
+description: >-
+  Restores the shared Maven cache (~/.m2/repository and the wrapper distribution), or on a miss downloads every
+  dependency and plugin any later job needs and saves it. The only place that saves these caches: every other job
+  restores them read-only (actions/cache/restore) under the same key, so the parallel jobs never download from Maven
+  Central in a burst (it answered HTTP 429 on 2026-12-09). Run after checkout and setup-java (without `cache: maven`).
+  The key hashes every pom and the wrapper properties, so a pom change refreshes it. Used by the `deps` job of ci.yml
+  and of image.yml; both save the same key, and whichever is second just logs that the key exists.
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare Maven wrapper
+      uses: ./.github/actions/maven-wrapper
+
+    # The reactor's own artifacts (org/gregochr) are never cached: every job builds them fresh.
+    - name: Cache Maven repository
+      id: m2
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.m2/repository
+          !~/.m2/repository/org/gregochr
+        key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+
+    # Everything a later job resolves, checked offline (`-o`) on a clean repository while writing this: (1) the whole
+    # reactor through `install` with the pit profile and no tests, which resolves every dependency, every build plugin
+    # and the pitest plugin with its junit5 plugin; (2) one fast, deterministic test, which adds what only a test run
+    # resolves lazily (the Surefire JUnit provider, JaCoCo's agent; renaming that test only makes jobs download them);
+    # (3) SonarScanner's plugin. A failure here fails the job; `.mvn/maven.config` retries each download.
+    - name: Download every Maven dependency and plugin
+      if: steps.m2.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        ./mvnw -B -ntp -Ppit install -DskipTests -DskipPitest=true
+        ./mvnw -B -ntp -pl platform-core test -Dtest=SseParserTest -Dsurefire.failIfNoSpecifiedTests=false
+        ./mvnw -B -ntp -Dsonar.skip=true -pl platform-core sonar:sonar

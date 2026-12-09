@@ -1,0 +1,41 @@
+name: Maven cache as a Docker build context
+description: >-
+  Restores the shared Maven cache that the `deps` job saved (read-only) and copies the repository and the wrapper
+  distribution, and nothing else from ~/.m2 (no settings.xml, no credentials), into a directory for
+  `docker build --build-context m2=<dir>`. The Dockerfile's `m2` stage is empty without it, so a cache miss only
+  means Maven downloads inside the build, with the retries in .mvn/maven.config. The directory never reaches an image.
+
+outputs:
+  path:
+    description: Directory to pass as `--build-context m2=<path>`.
+    value: ${{ steps.context.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Restore Maven repository
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.m2/repository
+          !~/.m2/repository/org/gregochr
+        key: maven-repo-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+
+    - name: Restore Maven wrapper distribution
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.m2/wrapper
+        key: maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+        restore-keys: |
+          maven-wrapper-${{ runner.os }}-
+
+    - id: context
+      name: Copy them into a build context
+      shell: bash
+      run: |
+        set -euo pipefail
+        context="$RUNNER_TEMP/m2-context"
+        mkdir -p "$context/repository" "$context/wrapper" "$HOME/.m2/repository" "$HOME/.m2/wrapper"
+        cp -a "$HOME/.m2/repository/." "$context/repository/"
+        cp -a "$HOME/.m2/wrapper/." "$context/wrapper/"
+        echo "path=$context" >> "$GITHUB_OUTPUT"
