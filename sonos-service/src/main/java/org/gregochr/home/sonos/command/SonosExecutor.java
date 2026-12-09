@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.command;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -43,11 +42,10 @@ public final class SonosExecutor implements CommandExecutor {
      * @param locks the household's locks
      * @param queues the platform's queues, which the executor reaches only when a command runs
      * @param refreshFavourites asks the favourites cache for one coalesced read, for a favourite found gone
-     * @param clock the platform's clock, for the waits between a regroup's verifying reads
      */
     public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-                         Supplier<CommandQueues> queues, Runnable refreshFavourites, Clock clock) {
-        this(transport, states, locks, queues, refreshFavourites, new ClockWaiter(clock), Timing.DEFAULT);
+                         Supplier<CommandQueues> queues, Runnable refreshFavourites) {
+        this(transport, states, locks, queues, refreshFavourites, new ClockWaiter(), Timing.DEFAULT);
     }
 
     /**

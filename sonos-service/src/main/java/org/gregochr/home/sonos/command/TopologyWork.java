@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.command;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
@@ -10,6 +11,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Waiter;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.EventService;
@@ -97,7 +99,9 @@ final class TopologyWork {
         try {
             boolean waiting = run.context().clock().instant().isBefore(moment);
             while (waiting) {
-                waiting = waiter.awaitUntil(never, moment) && run.context().clock().instant().isBefore(moment);
+                Clock clock = run.context().clock();
+                waiting = waiter.awaitUntil(never, Deadline.untilWallClock(clock, moment))
+                    && clock.instant().isBefore(moment);
             }
         } finally {
             lock.unlock();

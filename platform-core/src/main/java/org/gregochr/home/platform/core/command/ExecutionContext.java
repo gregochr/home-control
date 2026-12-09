@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Ticker;
 
 /**
@@ -99,13 +100,24 @@ public record ExecutionContext(Object before, Object target, ResourceId resource
     }
 
     /**
-     * Returns how much of the run time is left, measured on the monotonic ticker, so a step of the wall clock
-     * changes nothing. It is negative once the deadline has passed. Use this, not {@link #deadline()}, to decide how
-     * long to wait: {@code deadline} is a wall-clock instant, for display, and moves with the clock.
+     * Returns the command's run-time deadline on the monotonic ticker, so a step of the wall clock changes nothing.
+     * Pass it down to every timed wait and exchange; a retry that reuses it gets only what is left. Use this, not
+     * {@link #deadline()}, to decide how long to wait: {@code deadline} is a wall-clock instant, for display, and
+     * moves with the clock.
+     *
+     * @return the deadline
+     */
+    public Deadline runDeadline() {
+        return Deadline.at(ticker, deadlineTick);
+    }
+
+    /**
+     * Returns how much of the run time is left, measured on the monotonic ticker: {@code runDeadline().remaining()}.
+     * It is negative once the deadline has passed.
      *
      * @return the time left
      */
     public Duration remaining() {
-        return Duration.ofNanos(deadlineTick - ticker.getAsLong());
+        return runDeadline().remaining();
     }
 }

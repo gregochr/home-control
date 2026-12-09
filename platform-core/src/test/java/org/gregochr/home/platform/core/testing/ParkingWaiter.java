@@ -15,6 +15,7 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Waiter;
 
 /**
@@ -23,8 +24,13 @@ import org.gregochr.home.platform.core.time.Waiter;
  * moved clock, and a signal that races with a wake-up can never be lost. A test waits until the callers it expects
  * are parked, reads what they are waiting for, and only then moves the clock, so nothing races.
  *
- * <p>A wait that begins again for the same moment on the same thread is the same wait and is recorded once.
+ * <p>A wait that begins again for the same deadline on the same thread is the same wait and is recorded once.
  * A caller counts as parked from its first wait until its thread ends.
+ *
+ * <p>Each wait is recorded twice over: as the {@link Deadline} itself ({@link #deadlines()}) and as the wall-clock
+ * moment it stands for ({@link #untils()}). When the clock's ticker follows the clock, the tick is the moment in epoch
+ * nanoseconds, so the moment is read from the deadline with no second look at the clock. When the clock's ticker is
+ * its own (separate or coupled), the moment is the clock's reading now plus the time left.
  *
  * <p>Because it polls, it cannot show a missing {@code signalAll}; {@link BlockingWaiter} does that.
  */
@@ -37,7 +43,8 @@ public final class ParkingWaiter implements Waiter {
     private final ReentrantLock monitor = new ReentrantLock();
     private final Condition changed = monitor.newCondition();
     private final List<Instant> untils = new ArrayList<>();
-    private final Map<Thread, Instant> lastUntil = new HashMap<>();
+    private final List<Deadline> deadlines = new ArrayList<>();
+    private final Map<Thread, Long> lastTick = new HashMap<>();
     private final Set<Thread> waiters = new HashSet<>();
     private final AtomicReference<RuntimeException> failNext = new AtomicReference<>();
 
@@ -46,14 +53,14 @@ public final class ParkingWaiter implements Waiter {
     }
 
     @Override
-    public boolean awaitUntil(Condition condition, Instant until) throws InterruptedException {
+    public boolean awaitUntil(Condition condition, Deadline deadline) throws InterruptedException {
         RuntimeException failure = failNext.getAndSet(null);
         if (failure != null) {
             throw failure;
         }
-        record(until);
+        record(deadline);
         boolean signalled = condition.await(POLL_NANOS, TimeUnit.NANOSECONDS);
-        return signalled || clock.instant().isBefore(until);
+        return signalled || !deadline.hasPassed();
     }
 
     /** Makes the next wait, on whichever thread, throw the given exception instead of waiting. */
@@ -61,13 +68,23 @@ public final class ParkingWaiter implements Waiter {
         failNext.set(failure);
     }
 
-    private void record(Instant until) {
+    private Instant momentOf(Deadline deadline) {
+        if (clock instanceof ManualClock manual && !manual.tickerFollowsClock()) {
+            return clock.instant().plus(deadline.remaining());
+        }
+        return Instant.EPOCH.plusNanos(deadline.tick());
+    }
+
+    private void record(Deadline deadline) {
+        Instant until = momentOf(deadline);
         monitor.lock();
         try {
             Thread caller = Thread.currentThread();
             waiters.add(caller);
-            if (!until.equals(lastUntil.put(caller, until))) {
+            Long previous = lastTick.put(caller, deadline.tick());
+            if (previous == null || previous != deadline.tick()) {
                 untils.add(until);
+                deadlines.add(deadline);
             }
             changed.signalAll();
         } finally {
@@ -90,6 +107,16 @@ public final class ParkingWaiter implements Waiter {
         monitor.lock();
         try {
             return List.copyOf(untils);
+        } finally {
+            monitor.unlock();
+        }
+    }
+
+    /** What each wait asked to wait until, as the deadline it was given, in the order the waits began. */
+    public List<Deadline> deadlines() {
+        monitor.lock();
+        try {
+            return List.copyOf(deadlines);
         } finally {
             monitor.unlock();
         }

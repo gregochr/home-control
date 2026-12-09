@@ -6,6 +6,7 @@ import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -20,6 +21,7 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.gregochr.home.platform.core.sse.SseBodySubscriber;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 
 /**
@@ -161,8 +163,9 @@ final class StreamSession {
                 watch.cancel();
             }
             while (end == null) {
+                Clock clock = parts.environment().clock();
                 parts.environment().waiter().awaitUntil(done,
-                    parts.environment().clock().instant().plus(parts.settings().progressSlice()));
+                    Deadline.untilWallClock(clock, clock.instant().plus(parts.settings().progressSlice())));
             }
         } finally {
             lock.unlock();

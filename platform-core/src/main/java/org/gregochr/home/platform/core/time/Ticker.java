@@ -15,16 +15,19 @@ import java.util.function.LongSupplier;
  */
 public final class Ticker {
 
+    private static final LongSupplier SYSTEM = System::nanoTime;
+
     private Ticker() {
     }
 
     /**
-     * Returns the real monotonic source, {@link System#nanoTime()}.
+     * Returns the real monotonic source, {@link System#nanoTime()}. It is one shared instance, so deadlines made on
+     * it can be compared with each other.
      *
      * @return the system ticker
      */
     public static LongSupplier system() {
-        return System::nanoTime;
+        return SYSTEM;
     }
 
     /**

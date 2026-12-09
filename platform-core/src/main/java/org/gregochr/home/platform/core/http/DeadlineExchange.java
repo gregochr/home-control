@@ -14,6 +14,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.gregochr.home.platform.core.time.Deadline;
+
 /**
  * One HTTP exchange with a device, bounded by an overall deadline that covers the body too.
  *
@@ -66,6 +68,20 @@ public final class DeadlineExchange {
      */
     public Exchange send(HttpRequest.Builder request, Instant limit) throws InterruptedException {
         return send(request, Duration.between(clock.instant(), limit));
+    }
+
+    /**
+     * Sends a request and reads the answer, once, by a monotonic deadline. The time left is read from the deadline
+     * once (one read per decision) and the exchange is bounded by that length, so a caller that retries with the
+     * same deadline gives the retry only what remains.
+     *
+     * @param request the request to send
+     * @param deadline when the exchange must be over; if it has passed, nothing is sent
+     * @return what came of it
+     * @throws InterruptedException if the thread is interrupted; the exchange is cancelled
+     */
+    public Exchange send(HttpRequest.Builder request, Deadline deadline) throws InterruptedException {
+        return send(request, deadline.remaining());
     }
 
     /**

@@ -31,6 +31,13 @@ class TickerTest {
     }
 
     @Test
+    void theSystemTickerIsOneInstanceWhoeverAsks() {
+        assertThat(Ticker.system()).isSameAs(Ticker.system());
+        assertThat(Ticker.forClock(Clock.systemUTC())).isSameAs(Ticker.system());
+        assertThat(Ticker.forClock(Clock.systemDefaultZone())).isSameAs(Ticker.system());
+    }
+
+    @Test
     void theSystemClockInAnyZoneGetsTheSystemTicker() {
         for (Clock clock : new Clock[] {Clock.systemUTC(), Clock.systemDefaultZone(),
             Clock.system(ZoneId.of("Asia/Tokyo"))}) {

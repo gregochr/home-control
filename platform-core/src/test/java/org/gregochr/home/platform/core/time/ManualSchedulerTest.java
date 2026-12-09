@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.junit.jupiter.api.Test;
 
 /** Tests the test fixture itself, because every other test trusts it. */
@@ -231,6 +232,87 @@ class ManualSchedulerTest {
 
         assertThat(log).containsExactly("ran");
         assertThat(scheduler.clock().instant()).isEqualTo(ManualClock.DEFAULT_START.plusSeconds(501));
+    }
+
+    @Test
+    void whenATickerIsCoupledAForwardStepOfTheWallClockFiresNoTimer() {
+        ManualTicker ticker = new ManualTicker();
+        scheduler.clock().coupleTicker(ticker);
+        scheduler.schedule(() -> log.add("ran"), Duration.ofSeconds(5));
+
+        scheduler.clock().jumpTo(scheduler.clock().instant().plus(Duration.ofHours(1)));
+        scheduler.advance(Duration.ofSeconds(5).minusNanos(1));
+        assertThat(log).isEmpty();
+        assertThat(ticker.getAsLong()).isEqualTo(7_000_000_000L + Duration.ofSeconds(5).toNanos() - 1);
+
+        scheduler.advance(Duration.ofNanos(1));
+        assertThat(log).containsExactly("ran");
+        assertThat(ticker.getAsLong()).isEqualTo(7_000_000_000L + Duration.ofSeconds(5).toNanos());
+    }
+
+    @Test
+    void whenATickerIsCoupledABackwardStepOfTheWallClockDelaysNoTimer() {
+        ManualTicker ticker = new ManualTicker();
+        scheduler.clock().coupleTicker(ticker);
+        scheduler.schedule(() -> log.add("ran"), Duration.ofSeconds(5));
+
+        scheduler.clock().jumpTo(scheduler.clock().instant().minus(Duration.ofDays(1)));
+        scheduler.advance(Duration.ofSeconds(5));
+
+        assertThat(log).containsExactly("ran");
+    }
+
+    @Test
+    void whenATickerIsCoupledATimerIsDueAfterItsDelayFromTheTickerNotFromTheWallClock() {
+        scheduler.clock().coupleTicker(new ManualTicker());
+        scheduler.clock().jumpTo(scheduler.clock().instant().plus(Duration.ofHours(3)));
+        scheduler.schedule(() -> log.add("ran"), Duration.ofSeconds(2));
+
+        scheduler.advance(Duration.ofSeconds(2).minusNanos(1));
+        assertThat(log).isEmpty();
+        scheduler.advance(Duration.ofNanos(1));
+        assertThat(log).containsExactly("ran");
+    }
+
+    @Test
+    void whenATickerIsCoupledAFixedRateTaskKeepsItsPeriodAcrossAStepOfTheWallClock() {
+        ManualTicker ticker = new ManualTicker();
+        scheduler.clock().coupleTicker(ticker);
+        scheduler.scheduleAtFixedRate(() -> log.add("tick"), Duration.ofSeconds(1), Duration.ofSeconds(1));
+
+        scheduler.advance(Duration.ofSeconds(2));
+        scheduler.clock().jumpTo(scheduler.clock().instant().plus(Duration.ofHours(1)));
+        scheduler.advance(Duration.ofMillis(999));
+        assertThat(log).hasSize(2);
+        scheduler.advance(Duration.ofMillis(1));
+
+        assertThat(log).hasSize(3);
+    }
+
+    @Test
+    void whenATickerIsCoupledTheWallClockReadsTheDueTimeWhileATaskRunsOnTheTickerAxis() {
+        ManualTicker ticker = new ManualTicker();
+        scheduler.clock().coupleTicker(ticker);
+        List<Long> readings = new ArrayList<>();
+        scheduler.schedule(() -> readings.add(ticker.getAsLong()), Duration.ofSeconds(3));
+
+        scheduler.advance(Duration.ofSeconds(10));
+
+        assertThat(readings).containsExactly(7_000_000_000L + Duration.ofSeconds(3).toNanos());
+        assertThat(ticker.getAsLong()).isEqualTo(7_000_000_000L + Duration.ofSeconds(10).toNanos());
+    }
+
+    @Test
+    void withASeparateTickerTheSchedulerKeepsTimeOnTheClockAndLeavesTheTickerAlone() {
+        ManualTicker ticker = new ManualTicker();
+        scheduler.clock().tickWith(ticker);
+        scheduler.schedule(() -> log.add("ran"), Duration.ofSeconds(5));
+
+        scheduler.advance(Duration.ofSeconds(5));
+
+        assertThat(log).containsExactly("ran");
+        assertThat(ticker.getAsLong()).isEqualTo(7_000_000_000L);
+        assertThat(scheduler.clock().instant()).isEqualTo(ManualClock.DEFAULT_START.plusSeconds(5));
     }
 
     private static void awaitQuietly(CountDownLatch latch) {

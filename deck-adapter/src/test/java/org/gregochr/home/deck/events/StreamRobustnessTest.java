@@ -272,11 +272,11 @@ class StreamRobustnessTest {
         try (LogCapture log = new LogCapture()) {
             AtomicReference<Waiter> delegate = new AtomicReference<>();
             AtomicInteger calls = new AtomicInteger();
-            Waiter flaky = (condition, until) -> {
+            Waiter flaky = (condition, deadline) -> {
                 if (calls.incrementAndGet() == 1) {
                     throw new IllegalStateException("the waiter broke");
                 }
-                return delegate.get().awaitUntil(condition, until);
+                return delegate.get().awaitUntil(condition, deadline);
             };
             rig = new StreamRig(ServiceName.HUE, StreamRig.settings(Duration.ofMillis(300), 1_048_576L, 1_000),
                 uri -> uri, flaky, () -> { });

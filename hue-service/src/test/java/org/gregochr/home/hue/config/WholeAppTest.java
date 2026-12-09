@@ -94,7 +94,7 @@ class WholeAppTest {
         @Bean
         @Primary
         BridgeLimiter freeLimiter(Clock clock) {
-            return new BridgeLimiter(clock, new ClockWaiter(clock), Duration.ZERO, Duration.ZERO);
+            return new BridgeLimiter(clock, new ClockWaiter(), Duration.ZERO, Duration.ZERO);
         }
     }
 

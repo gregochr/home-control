@@ -8,6 +8,7 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Waiter;
 
@@ -116,7 +117,7 @@ final class StreamControl {
             while (!stopped && !forced.get() && clock.instant().isBefore(until)) {
                 touch();
                 Instant next = clock.instant().plus(slice);
-                waiter.awaitUntil(wake, next.isBefore(until) ? next : until);
+                waiter.awaitUntil(wake, Deadline.untilWallClock(clock, next.isBefore(until) ? next : until));
             }
         } finally {
             lock.unlock();

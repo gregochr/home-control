@@ -34,7 +34,7 @@ class DeckBeans {
 
     @Bean
     StreamEnvironment streamEnvironment(Clock clock, Scheduler scheduler, LivenessRegistry liveness) {
-        return new StreamEnvironment(clock, scheduler, new ClockWaiter(clock), RandomGenerator.getDefault(),
+        return new StreamEnvironment(clock, scheduler, new ClockWaiter(), RandomGenerator.getDefault(),
             liveness);
     }
 

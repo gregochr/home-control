@@ -65,10 +65,10 @@ final class RigWiring {
     private static Waiter wakingWaiter(ManualClock clock) {
         Waiter advancing = new AdvancingWaiter(clock);
         AtomicInteger waits = new AtomicInteger();
-        return (condition, until) -> switch (waits.getAndIncrement() % 3) {
+        return (condition, deadline) -> switch (waits.getAndIncrement() % 3) {
             case 0 -> true;
-            case 1 -> advancing.awaitUntil(condition, until) || true;
-            default -> advancing.awaitUntil(condition, until);
+            case 1 -> advancing.awaitUntil(condition, deadline) || true;
+            default -> advancing.awaitUntil(condition, deadline);
         };
     }
 }

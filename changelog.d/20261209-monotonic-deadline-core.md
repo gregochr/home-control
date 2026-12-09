@@ -1,0 +1,9 @@
+### Changed — platform-core: a monotonic `Deadline` for waits and exchanges (first of four follow-up PRs)
+
+Deadlines now have one type, `time.Deadline`: a tick on a monotonic ticker that carries its ticker (`after`, `at`, `remaining`, `remainingNanos`, `hasPassed`, `atMost`, `earlier`, `plusNanos`). It saturates at about 146 years, orders correctly when the ticker wraps, reads the ticker once per question and has no `equals`. `Waiter.awaitUntil` takes a `Deadline` instead of an `Instant`, and `ClockWaiter` no longer holds a clock: it waits for what the deadline's own ticker says is left (`new ClockWaiter()`). `ExecutionContext.runDeadline()` and `DeadlineExchange.send(request, Deadline)` are new; `Ticker.system()` is one shared instance; `SonosExecutor` lost its now unused `Clock` parameter.
+
+Production behaviour is unchanged. The services' waits still decide on the wall clock; each call to the waiter now builds a deadline from the wall-clock moment with `Deadline.untilWallClock(clock, until)`, which measures the time left from the clock once and, for the system clock, hands it to the system ticker, exactly what `ClockWaiter` did before. `ExecutionContext.deadline()` and `DeadlineExchange.send(request, Instant)` stay until the last follow-up.
+
+The test fixtures grew to match: `ManualClock.coupleTicker(ManualTicker)` (advance moves both, `jumpTo` only the wall clock), a cached `ManualClock.ticker()`, `ManualScheduler` keeping time on the coupled ticker, `AdvancingWaiter` refusing a deadline it cannot drive, and `ParkingWaiter.deadlines()`.
+
+Follow-ups, in order: hue-service, sonos-service calls and then its link timers, deck-adapter plus removal of the wall-clock entry points. After them, a step of the wall clock cannot make a command, limiter wait, lock wait, retry budget, lease timer or stream backoff end early, hang or run long.

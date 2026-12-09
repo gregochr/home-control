@@ -1,6 +1,5 @@
 package org.gregochr.home.platform.core.time;
 
-import java.time.Instant;
 import java.util.concurrent.locks.Condition;
 
 /**
@@ -11,14 +10,15 @@ import java.util.concurrent.locks.Condition;
 public interface Waiter {
 
     /**
-     * Waits on {@code condition} until it is signalled or {@code until} passes. The caller holds the condition's
+     * Waits on {@code condition} until it is signalled or {@code deadline} passes. The caller holds the condition's
      * lock, as for {@link Condition#await()}, and must re-check its own state afterwards: a wake-up can be
-     * spurious.
+     * spurious, so a wait may return before the deadline, and a caller checks {@link Deadline#hasPassed()} before
+     * it gives up.
      *
      * @param condition the condition to wait on
-     * @param until the latest moment to wake
+     * @param deadline the latest moment to wake
      * @return false if the time ran out, true if the wait ended before that
      * @throws InterruptedException if the thread is interrupted
      */
-    boolean awaitUntil(Condition condition, Instant until) throws InterruptedException;
+    boolean awaitUntil(Condition condition, Deadline deadline) throws InterruptedException;
 }

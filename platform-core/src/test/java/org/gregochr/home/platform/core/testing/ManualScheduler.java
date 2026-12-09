@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.PriorityQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -15,6 +16,12 @@ import org.gregochr.home.platform.core.time.Scheduler;
  * and runs every task that falls due, in time order (ties in scheduling order), including tasks scheduled by the
  * tasks it runs. While a task runs, the clock reads the task's due time. It is thread-safe; tasks run on the
  * thread that calls {@code advance}.
+ *
+ * <p>Due times are kept on the clock's monotonic axis when a ticker is coupled to it
+ * ({@link ManualClock#coupleTicker(ManualTicker)}), as the production scheduler keeps them, so a step of the wall
+ * clock fires no timer. Otherwise they are kept on the clock's own instants, as they always were: a clock whose
+ * ticker follows it has only one notion of time, and with a separate ticker ({@link ManualClock#tickWith}) the
+ * scheduler leaves that ticker alone.
  */
 public final class ManualScheduler implements Scheduler {
 
@@ -49,13 +56,19 @@ public final class ManualScheduler implements Scheduler {
 
     @Override
     public synchronized ScheduledHandle schedule(Runnable task, Duration delay) {
-        return add(new Task(task, clock.instant().plus(delay), null));
+        return add(new Task(task, axis().plus(delay), null));
     }
 
     @Override
     public synchronized ScheduledHandle scheduleAtFixedRate(Runnable task, Duration initialDelay,
             Duration period) {
-        return add(new Task(task, clock.instant().plus(initialDelay), period));
+        return add(new Task(task, axis().plus(initialDelay), period));
+    }
+
+    /** The scheduler's notion of now: the coupled ticker as an offset from the epoch, or else the clock's instant. */
+    private Instant axis() {
+        OptionalLong tick = clock.coupledTick();
+        return tick.isPresent() ? Instant.EPOCH.plusNanos(tick.getAsLong()) : clock.instant();
     }
 
     private ScheduledHandle add(Task task) {
@@ -103,7 +116,7 @@ public final class ManualScheduler implements Scheduler {
 
     /** The target is read under the same lock the tasks are taken under, so it can't be stale. */
     private synchronized Instant target(Duration amount) {
-        return clock.instant().plus(amount);
+        return axis().plus(amount);
     }
 
     /**
@@ -118,14 +131,16 @@ public final class ManualScheduler implements Scheduler {
         }
         Task head = tasks.peek();
         if (head == null || head.due.isAfter(target)) {
-            if (clock.instant().isBefore(target)) {
-                clock.advance(Duration.between(clock.instant(), target));
+            Instant now = axis();
+            if (now.isBefore(target)) {
+                clock.advance(Duration.between(now, target));
             }
             return null;
         }
         tasks.poll();
-        if (head.due.isAfter(clock.instant())) {
-            clock.advance(Duration.between(clock.instant(), head.due));
+        Instant now = axis();
+        if (head.due.isAfter(now)) {
+            clock.advance(Duration.between(now, head.due));
         }
         if (head.period != null) {
             head.due = head.due.plus(head.period);

@@ -1,15 +1,15 @@
 package org.gregochr.home.platform.core.testing;
 
-import java.time.Instant;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Waiter;
 
 /**
  * A {@link Waiter} that blocks until the condition is signalled, however long that takes. It never polls and it
- * ignores the moment it was given, so a caller that is not signalled stays parked: it shows up a missing
+ * ignores the deadline it was given, so a caller that is not signalled stays parked: it shows up a missing
  * {@code signalAll}, which a polling waiter hides. A test must therefore wake callers by signal or interrupt.
  */
 public final class BlockingWaiter implements Waiter {
@@ -19,7 +19,7 @@ public final class BlockingWaiter implements Waiter {
     private int waits;
 
     @Override
-    public boolean awaitUntil(Condition condition, Instant until) throws InterruptedException {
+    public boolean awaitUntil(Condition condition, Deadline deadline) throws InterruptedException {
         monitor.lock();
         try {
             waits++;
