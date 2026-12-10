@@ -1563,6 +1563,11 @@ Until then:
 
 ## 4e: operations and the hardware session
 
+> **Order changed (owner, 2026-12-10, for hardware testing on 2026-12-11):** the code side of 4e (publish matrix,
+> `compose.yaml`, `deploy.sh` with the added-module rollback fix, `config.example.yaml`, `docs/SETUP.md`) was built
+> ahead of 5c, in one operations PR together with 5d's (`deck-adapter`), and `docs/FIRST-DEPLOY.md` is the runbook for
+> the session. The hardware checks below stay with the owner.
+
 Not before the owner is back (Thursday 2026-12-10, evening). Everything that needs `sudo` is the owner's; Claude
 runs read-only checks over Tailscale SSH. 4e follows hue's 3d (publish job, `deploy.sh`), which must have merged.
 

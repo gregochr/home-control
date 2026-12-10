@@ -920,6 +920,12 @@ one that leaves an orphaned pact; every button endpoint accepts every bodyless s
 
 ## 5d: operations, the first deploy and the hardware checks
 
+> **Order changed (owner, 2026-12-10, for hardware testing on 2026-12-11):** the code side of 5d (publish matrix,
+> `compose.yaml`, `deploy.sh` including the added-module rollback, `config.example.yaml`, `docs/SETUP.md`) landed
+> ahead of 5c, together with 4e's, in one operations PR; `docs/FIRST-DEPLOY.md` is the runbook. The hardware checks
+> below stay with the owner. The rollback drill (check 10) runs on the first deploy that adds the adapter, before
+> its image has ever run, because re-running a tag changes no image.
+
 Not before the owner is back (Thursday 2026-12-10, evening), and after step 4e has put sonos-service into compose
 and `deploy.sh`. Everything that needs `sudo` is the owner's; Claude runs read-only checks over Tailscale SSH.
 

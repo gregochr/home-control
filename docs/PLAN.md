@@ -1271,7 +1271,9 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
    into `platform-core`), 4a (the `device` seam and the UPnP client's SOAP, XML and calls), 4b (discovery,
    subscriptions, the NOTIFY listener, probe and recovery), 4c (the service with every read-lock command), 4d
    (grouping, favourites, streams and the 5.4a sequence: every write-lock command), 4e (operations and the hardware
-   session, with the owner) and 4f (hardware follow-ups, possibly empty).
+   session, with the owner) and 4f (hardware follow-ups, possibly empty). **The code side of 4e and 5d moved ahead of
+   5c (owner, 2026-12-10, for hardware testing on 2026-12-11)**: one operations PR publishes, composes and deploys all
+   three services, and `docs/FIRST-DEPLOY.md` is the runbook; the hardware checks themselves stay with the owner.
    - **Step 4 must** (from the API review): the `household/home` resource and `catalogue-changed` (5.1); the
      lock discipline of 3.3 (write lock only for a play's volume step, the regroup and the re-reads; every volume
      write under the read lock and the per-group volume lock);
