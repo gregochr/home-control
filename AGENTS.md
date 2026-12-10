@@ -343,6 +343,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `CommandQueues` monitor, then a queue lock, then the store lock, and the platform never holds the monitor while it
   takes a queue lock. `clearSettling` and a worker's `finish` republish `reported()` without the service's lock, which
   is a known and accepted exemption (they carry nothing newer than the store). The starter's bean has no
-  `@ConditionalOnMissingBean`, so a service cannot replace the path to the queues and the store. ArchUnit pins that
-  only `RoomStates` and `CatalogueService` (plus `config`) depend on `DeviceReports`, and that nothing outside
-  `config`, `api` and `command` depends on `CommandQueues`. Do not add an exemption to either rule.
+  `@ConditionalOnMissingBean`, so a service cannot replace the path to the queues and the store. A report or an occurrence for a
+  resource that is not registered throws `IllegalArgumentException`. ArchUnit pins, by fully qualified name, that only
+  `RoomStates` and `CatalogueService` (plus `config`) depend on `DeviceReports`, that nothing outside `config`, `api`
+  and `command` depends on `CommandQueues`, and that only `api` and `config` depend on `StateStore`; a
+  `PublicationRulesBiteTest` in each service shows each rule fails for a class that breaks it. Do not add an
+  exemption to any of these rules.

@@ -7,8 +7,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -16,6 +14,7 @@ import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.testing.WatchingReports;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,7 +24,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * The catalogue service on the platform's own {@link DeviceReports}, over the real queues and store: a bridge cache
  * change and a command worker's snapshot never interleave their publications, whichever takes the monitor first, and
  * the store's {@code seq} follows the calls. One thread is held inside its first call, with the monitor, until the
- * other has been started, so each interleaving is forced and no sleep decides it.
+ * other has been started and is blocked on it, so each interleaving is forced and no sleep decides it.
  */
 class CatalogueServiceConcurrentPublishTest {
 
@@ -37,20 +36,10 @@ class CatalogueServiceConcurrentPublishTest {
     private final AtomicReference<CatalogueService> service = new AtomicReference<>();
 
     private final WatchingReports watching = new WatchingReports(() -> rig.queues, rig.store::seq,
-        () -> service.get().catalogue().isPresent());
+        "catalogue", () -> service.get().catalogue().isPresent());
+    private final AtomicReference<Throwable> failure = new AtomicReference<>();
     private long base;
     private Catalogue.Group room;
-
-    static void await(CountDownLatch latch) {
-        try {
-            if (!latch.await(TestPatience.SECONDS, TimeUnit.SECONDS)) {
-                throw new AssertionError("Timed out waiting for a latch");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new AssertionError("Interrupted", e);
-        }
-    }
 
     @BeforeEach
     void start() {
@@ -62,16 +51,16 @@ class CatalogueServiceConcurrentPublishTest {
         CatalogueService spare = new CatalogueService(Pins.NONE, new RecordingReports());
         spare.cacheChanged(Fx.view());
         room = spare.catalogue().orElseThrow().group(Fx.ROOM_1).orElseThrow();
-        watching.log.clear();
+        watching.clear();
     }
 
     private Thread bridge() {
-        return Thread.ofPlatform().name(BRIDGE).unstarted(() -> service.get().cacheChanged(Fx.view()));
+        return WatchingReports.thread(BRIDGE, () -> service.get().cacheChanged(Fx.view()), failure);
     }
 
     private Thread worker() {
-        return Thread.ofPlatform().name(WORKER).unstarted(() -> service.get().snapshotTaken(room,
-            new Snapshot(AT, Map.of())));
+        return WatchingReports.thread(WORKER,
+            () -> service.get().snapshotTaken(room, new Snapshot(AT, Map.of())), failure);
     }
 
     @ParameterizedTest
@@ -80,18 +69,12 @@ class CatalogueServiceConcurrentPublishTest {
             throws InterruptedException {
         Thread first = bridgeFirst ? bridge() : worker();
         Thread second = bridgeFirst ? worker() : bridge();
-        watching.held = first.getName();
-        watching.armed.set(true);
 
-        first.start();
-        await(watching.entered);
-        second.start();
-        watching.release.countDown();
-        first.join(Duration.ofSeconds(TestPatience.SECONDS));
-        second.join(Duration.ofSeconds(TestPatience.SECONDS));
+        watching.race(first, second, () -> second.getState() == Thread.State.BLOCKED);
 
+        assertThat(failure.get()).isNull();
         // One thread's calls are all made before the other's.
-        List<String> threads = watching.log.stream().map(line -> line.substring(0, line.indexOf(' '))).toList();
+        List<String> threads = watching.log().stream().map(line -> line.substring(0, line.indexOf(' '))).toList();
         assertThat(threads.stream().distinct().toList()).containsExactly(first.getName(), second.getName());
         assertThat(threads.indexOf(second.getName())).isEqualTo(threads.lastIndexOf(first.getName()) + 1);
         // The store's seq followed the calls, in the order they were made.
@@ -104,10 +87,10 @@ class CatalogueServiceConcurrentPublishTest {
         assertThat(registered).isLessThan(live);
         assertThat(live).isLessThan(home);
         assertThat(home).isLessThan(changed);
-        assertThat(watching.log.get(registered)).contains("catalogue=false");
-        assertThat(watching.log.get(live)).contains("catalogue=false");
-        assertThat(watching.log.get(home)).contains("catalogue=true");
-        assertThat(watching.log.get(changed)).contains("catalogue=true");
+        assertThat(watching.log().get(registered)).contains("catalogue=false");
+        assertThat(watching.log().get(live)).contains("catalogue=false");
+        assertThat(watching.log().get(home)).contains("catalogue=true");
+        assertThat(watching.log().get(changed)).contains("catalogue=true");
         // Whichever came first, the room's last state carries the snapshot.
         StateStore store = rig.store;
         assertThat(((GroupState) store.get(Fx.ROOM_1).reported()).snapshotAt()).isEqualTo(AT);
@@ -128,7 +111,7 @@ class CatalogueServiceConcurrentPublishTest {
             }
         });
         other.start();
-        other.join(Duration.ofSeconds(TestPatience.SECONDS));
+        assertThat(other.join(Duration.ofSeconds(TestPatience.SECONDS))).isTrue();
         assertThat(taken).isTrue();
     }
 }

@@ -14,8 +14,8 @@ import org.gregochr.home.platform.core.state.ReportsOnline;
  * <ul>
  *   <li>Each call is synchronous on the caller's thread and returns after its store write: nothing is buffered,
  *       reordered or handed to another thread.</li>
- *   <li>{@link #register} must come first for a resource. {@link #report} for a resource that is not registered
- *       throws {@link IllegalArgumentException}.</li>
+ *   <li>{@link #register} must come first for a resource. {@link #report} and {@link #occurrence} for a resource
+ *       that is not registered throw {@link IllegalArgumentException}.</li>
  *   <li>{@link #report} always goes through the resource's queue, so a report that matches a command's settling
  *       value settles it, then the state is stored with the recomputed desired state.</li>
  *   <li><b>Ordering.</b> The store assigns {@code seq} under its own lock. If call A happens before call B, A's event
@@ -38,7 +38,8 @@ import org.gregochr.home.platform.core.state.ReportsOnline;
  *
  * <h2>Startup and shutdown</h2>
  * The queues are resolved lazily, on the first call, not at construction (they are built from an executor that needs
- * the service's assembler, which needs this). A call made while the queues are still being created fails as it
+ * the service's assembler, which needs this). The supplier must answer the same queues each time, because the answer
+ * is kept; concurrent first calls may each call it. A call made while the queues are still being created fails as it
  * would have before. After shutdown has begun, {@link #register} throws {@link IllegalStateException}.
  */
 public interface DeviceReports {
@@ -49,6 +50,7 @@ public interface DeviceReports {
      *
      * @param resource the resource
      * @throws IllegalStateException if it is already registered, or shutdown has begun
+     * @throws NullPointerException if the resource is null
      */
     void register(ResourceId resource);
 
@@ -58,6 +60,7 @@ public interface DeviceReports {
      * @param resource the resource, registered
      * @param reported its state
      * @throws IllegalArgumentException if the resource is not registered
+     * @throws NullPointerException if an argument is null
      */
     void report(ResourceId resource, ReportsOnline reported);
 
@@ -66,12 +69,14 @@ public interface DeviceReports {
      *
      * @param resource the resource it concerns
      * @param data the event's data
+     * @throws IllegalArgumentException if the resource is not registered
+     * @throws NullPointerException if an argument is null
      */
     void occurrence(ResourceId resource, Object data);
 
     /**
-     * Builds the platform's implementation. The supplier is not called here: it is called on the first use, once,
-     * and its answer is kept.
+     * Builds the platform's implementation. The supplier is not called here: it is called on the first use and its
+     * answer is kept, so it must answer the same queues each time.
      *
      * @param queues the service's queues
      * @return the reports

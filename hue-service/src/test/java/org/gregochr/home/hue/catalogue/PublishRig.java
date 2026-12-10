@@ -23,7 +23,7 @@ final class PublishRig {
     }
 
     /** Queues, with no worker and an executor that must never run, over another store. */
-    CommandQueues queuesOn(StateStore onStore) {
+    private CommandQueues queuesOn(StateStore onStore) {
         return new CommandQueues(new QueueDependencies(onStore, clock, scheduler, (command, context) -> {
             throw new AssertionError("No command runs here");
         }, new HueFamilyProjection(), (resource, cached) -> false, new LivenessRegistry(),

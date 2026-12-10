@@ -5,16 +5,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.testing.WatchingReports;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.testing.FakeIds;
@@ -30,7 +30,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * The assembler on the platform's own {@link DeviceReports}, over the real queues and store: a link thread's player
  * report and a command worker's topology never interleave their publications, whichever gets the lock first, and the
  * store's {@code seq} follows the calls. One thread is held inside its first call, with the lock, until the other has
- * been started, so each interleaving is forced and no sleep decides it.
+ * been started and is parked on the lock, so each interleaving is forced and no sleep decides it.
  */
 class RoomStatesConcurrentPublishTest {
 
@@ -44,39 +44,37 @@ class RoomStatesConcurrentPublishTest {
     private final PublishRig rig = new PublishRig();
     private final AtomicReference<RoomStates> assembler = new AtomicReference<>();
     private final WatchingReports watching = new WatchingReports(() -> rig.queues, rig.store::seq,
+        "room_3InCatalogue",
         () -> assembler.get().catalogue().rooms().stream().anyMatch(room -> room.resource().equals(ROOM_3)));
-    private long base;
-
-    static void await(CountDownLatch latch) {
+    private final ReentrantLock rawLock = new ReentrantLock();
+    private final StateLock lock = action -> {
+        rawLock.lock();
         try {
-            if (!latch.await(TestPatience.SECONDS, TimeUnit.SECONDS)) {
-                throw new AssertionError("Timed out waiting for a latch");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new AssertionError("Interrupted", e);
+            action.run();
+        } finally {
+            rawLock.unlock();
         }
-    }
+    };
+    private final AtomicReference<Throwable> failure = new AtomicReference<>();
+    private long base;
 
     @BeforeEach
     void start() {
-        RoomStates states = new RoomStates(fake, watching, TestSettings.defaults(), StateLock.plain());
+        RoomStates states = new RoomStates(fake, watching, TestSettings.defaults(), lock);
         assembler.set(states);
         states.start();
         states.topologyChanged(Topologies.of(1, 1, 2));
         base = rig.store.seq();
-        watching.log.clear();
+        watching.clear();
     }
 
     private Thread link() {
         PlayerReport louder = new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, 30, null, null);
-        return Thread.ofPlatform().name(LINK).unstarted(() -> assembler.get()
-            .playerReport(FakeIds.player(1), louder));
+        return WatchingReports.thread(LINK, () -> assembler.get().playerReport(FakeIds.player(1), louder), failure);
     }
 
     private Thread worker() {
-        return Thread.ofPlatform().name(WORKER).unstarted(() -> assembler.get()
-            .applyTopology(Topologies.of(2, 1, 3)));
+        return WatchingReports.thread(WORKER, () -> assembler.get().applyTopology(Topologies.of(2, 1, 3)), failure);
     }
 
     @ParameterizedTest
@@ -85,18 +83,12 @@ class RoomStatesConcurrentPublishTest {
             throws InterruptedException {
         Thread first = linkFirst ? link() : worker();
         Thread second = linkFirst ? worker() : link();
-        watching.held = first.getName();
-        watching.armed.set(true);
 
-        first.start();
-        await(watching.entered);
-        second.start();
-        watching.release.countDown();
-        first.join(Duration.ofSeconds(TestPatience.SECONDS));
-        second.join(Duration.ofSeconds(TestPatience.SECONDS));
+        watching.race(first, second, () -> rawLock.hasQueuedThread(second));
 
+        assertThat(failure.get()).isNull();
         // One thread's calls are all made before the other's.
-        List<String> threads = watching.log.stream().map(line -> line.substring(0, line.indexOf(' '))).toList();
+        List<String> threads = watching.log().stream().map(line -> line.substring(0, line.indexOf(' '))).toList();
         assertThat(threads.stream().distinct().toList()).containsExactly(first.getName(), second.getName());
         assertThat(threads.indexOf(second.getName())).isEqualTo(threads.lastIndexOf(first.getName()) + 1);
         // The store's seq followed the calls, in the order they were made.
@@ -110,18 +102,18 @@ class RoomStatesConcurrentPublishTest {
         assertThat(live).isLessThan(gone);
         assertThat(gone).isLessThan(changed);
         // The catalogue is visible after the live state and before the gone state and the occurrence.
-        assertThat(watching.log.get(registered)).contains("room_3InCatalogue=false");
-        assertThat(watching.log.get(live)).contains("room_3InCatalogue=false");
-        assertThat(watching.log.get(gone)).contains("room_3InCatalogue=true");
-        assertThat(watching.log.get(changed)).contains("room_3InCatalogue=true");
+        assertThat(watching.log().get(registered)).contains("room_3InCatalogue=false");
+        assertThat(watching.log().get(live)).contains("room_3InCatalogue=false");
+        assertThat(watching.log().get(gone)).contains("room_3InCatalogue=true");
+        assertThat(watching.log().get(changed)).contains("room_3InCatalogue=true");
     }
 
     @Test
     void aReportBeforeTheFirstRegisterIsRefusedAndTheLockIsReleased() throws InterruptedException {
         FakeSonos other = new FakeSonos();
-        StateLock lock = StateLock.plain();
+        StateLock plain = StateLock.plain();
         CommandQueues empty = rig.freshQueues();
-        RoomStates unregistered = new RoomStates(other, DeviceReports.of(() -> empty), TestSettings.defaults(), lock);
+        RoomStates unregistered = new RoomStates(other, DeviceReports.of(() -> empty), TestSettings.defaults(), plain);
         PlayerReport report = PlayerReport.empty();
 
         // Nothing is registered, so the first report is a bug in the caller: the platform refuses it.
@@ -129,9 +121,9 @@ class RoomStatesConcurrentPublishTest {
             .isInstanceOf(IllegalArgumentException.class);
 
         AtomicBoolean taken = new AtomicBoolean();
-        Thread other1 = Thread.ofPlatform().unstarted(() -> lock.run(() -> taken.set(true)));
+        Thread other1 = Thread.ofPlatform().unstarted(() -> plain.run(() -> taken.set(true)));
         other1.start();
-        other1.join(Duration.ofSeconds(TestPatience.SECONDS));
+        assertThat(other1.join(Duration.ofSeconds(TestPatience.SECONDS))).isTrue();
         assertThat(taken).isTrue();
     }
 }

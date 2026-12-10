@@ -81,6 +81,15 @@ class DeviceReportsTest {
     }
 
     @Test
+    void anOccurrenceBeforeRegisterIsRefused() {
+        long before = h.store.seq();
+
+        assertThatThrownBy(() -> reports.occurrence(ATTIC, "ring")).isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(h.store.seq()).isEqualTo(before);
+    }
+
+    @Test
     void theSupplierIsNotResolvedAtConstructionAndTheSameQueuesAreUsedAfterwards() {
         AtomicInteger resolutions = new AtomicInteger();
         DeviceReports lazy = DeviceReports.of(() -> {

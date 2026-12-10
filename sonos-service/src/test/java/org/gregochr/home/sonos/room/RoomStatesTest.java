@@ -83,7 +83,7 @@ class RoomStatesTest {
         AtomicInteger failures = new AtomicInteger(1);
         RecordingReports own = new RecordingReports() {
             @Override
-            public void register(ResourceId resource) {
+            public synchronized void register(ResourceId resource) {
                 if (resource.equals(ROOM_1) && failures.getAndDecrement() > 0) {
                     throw new IllegalStateException("not now");
                 }

@@ -82,5 +82,6 @@ catalogue, gone and home, `catalogue-changed`) is the service's job, by making e
 lock (Sonos `StateLock`, Hue's `CatalogueService` monitor), which ranks above the platform's own. The full order is
 the service's lock, then the `CommandQueues` monitor, then a queue lock, then the store lock. ArchUnit in each service
 lets only the assembler (and the wiring) depend on `DeviceReports`, and keeps `CommandQueues` out of everything but
-`config`, `api` and `command`. The second half of D3 (the applied ledger and the `Supplier<CommandQueues>` threads in
+`config`, `api` and `command`, and the store out of everything but `api` and `config`.
+The second half of D3 (the applied ledger and the `Supplier<CommandQueues>` threads in
 the command classes) is H6c.2.

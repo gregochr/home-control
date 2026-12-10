@@ -47,8 +47,9 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>The service must supply a {@link CommandExecutor} and a {@link FamilyProjection}; neither has a condition, so
  * a service that forgets one fails at startup instead of at its first command. It may supply a
  * {@link QueueConfig}, an {@link AvailabilityCheck} and a {@code homeCommandIdSupplier}, which default to the
- * standard timings, "never offline" and random UUIDs. It registers its resources with
- * {@link CommandQueues#register}, before the application is up or later.
+ * standard timings, "never offline" and random UUIDs. It registers its resources, and reports and publishes
+ * what its devices tell it, through the {@link DeviceReports} bean, before the application is up or later; it never
+ * holds the queues or the store itself, except to enqueue commands and to serve its endpoints.
  */
 @AutoConfiguration(after = HomePlatformWebAutoConfiguration.class)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
