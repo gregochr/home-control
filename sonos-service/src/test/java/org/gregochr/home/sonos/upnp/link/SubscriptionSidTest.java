@@ -144,6 +144,30 @@ class SubscriptionSidTest {
     }
 
     @Test
+    void aRenewalThatAdoptsAHeldEventLogsTheEndOfTheSilenceOnceAndTheLaterEventsLogNothing() {
+        threaded();
+        CountDownLatch gate = h.speaker.gate();
+        h.speaker.once(FakeSpeaker.subscribe(PATH), granted(SID_1, 1800));
+        h.speaker.always(FakeSpeaker.subscribe(PATH), new Held(gate, granted(SID_2, 1800)));
+        h.ensure();
+        Eventually.await("the grant", () -> h.manager.activeCount() == 1);
+        try (LogCapture log = new LogCapture()) {
+            h.manager.checkInitial(KEY, FIRST);
+            h.manager.renew(KEY, FIRST);
+            Eventually.await("the renewal to reach the speaker", () -> h.seen("SUBSCRIBE").size() == 2);
+            h.manager.deliver(h.token(0), event(SID_2, 0));
+            gate.countDown();
+            renewalDone();
+            h.manager.deliver(h.token(0), event(SID_2, 1));
+
+            assertThat(log.messages()).filteredOn(message -> message.startsWith("A subscription is no longer silent"))
+                .hasSize(1);
+            assertThat(log.messages()).filteredOn(message -> message.startsWith("A subscription has delivered no"))
+                .hasSize(1);
+        }
+    }
+
+    @Test
     void aNotifyOfTheNewSidThatArrivesRightAfterTheRenewalMadeItActiveIsAppliedNotCleared() {
         direct();
         h.speaker.once(FakeSpeaker.subscribe(PATH), granted(SID_1, 1800));

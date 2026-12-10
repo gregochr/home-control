@@ -545,6 +545,13 @@ fake (tests).
   starts**. `TopologyCache.offer(topology)` publishes only if its `readSeq` is greater than the published one, so a
   slow background read can never overwrite a command's newer synchronous re-read. Readers get an immutable
   `Topology` from a volatile field and never lock.
+- **A discovered address is tagged with its read.** Discovery's confirmed address for a speaker is kept with the
+  `readSeq` of the read made to it: bootstrap takes the number (`startRead()`), puts the entry under the cache's
+  monitor and passes the number to `LinkedTransport.readTopology(from, deadline, seq)`, which publishes under it. The
+  entry is not kept at all if the topology held is already as new. `addressOf` serves it only while its number is
+  greater than the published topology's, so the read's own publication (the same number), or any later one,
+  outranks it. After every read, in a `finally`, the entry is removed (and no newer one), so a speaker that did not
+  answer, or a read that threw, never overrides the topology's address.
 - **Background triggers** for a read, coalesced (below): a ZoneGroupTopology NOTIFY (a trigger only, never trusted
   as the payload, PLAN §5.3), reconciliation every **5 minutes**, discovery, and a call that found a player at an
   address that no longer answers.
@@ -573,6 +580,13 @@ included (as hue's `BridgeHealth`):
   player back.
 - **`apiDisabled`** on 401 or 403 from SOAP or SUBSCRIBE; logged once at WARN with a pointer to SETUP.md
   (Connection Security in the Sonos app, PLAN §5.7); cleared by the next success.
+- **Availability log.** A player going offline, and coming back, is logged at INFO by its hashed id (never an
+  address, UDN or RINCON), at INFO and not WARN (portables sleep and players reboot, so offline is normal):
+  "went offline" at most once per player per minute (a flapping player cannot flood the log), and "back online" only
+  after an offline that was logged. An offline held back inside the minute is written as "still offline" by that
+  player's next update after the minute (the probe visits offline players too) if it has not come back, so the log
+  never ends on "back online" for an offline player. A player that was never online since it was tracked logs
+  nothing. A hashed id maps to a room through `GET /v1/catalogue` (for reading these logs in the 4e session).
 - On every change, `statusChanged(player)` goes to the listeners; returning online also triggers `ensure` for its
   subscriptions and a full read of each service.
 
@@ -647,6 +661,18 @@ included (as hue's `BridgeHealth`):
 - **Initial event missing**: no NOTIFY within **10 s** of an `Active` subscription's start → a full read of that
   service, and the subscription counts as *silent*. `household/home.eventsSilent` is true while any subscription
   is silent (a NOTIFY to it clears it). That is the field that says "check ufw 3400/tcp and `advertise-ip`".
+- **A SUBSCRIBE the speaker refuses or does not answer** (a timeout, a 412 or any other status, whether it is the
+  first SUBSCRIBE or the fresh one after a renewal's 412, or a renewal that failed and is retried) leaves the key
+  with no events until a retry is granted, so it is flagged *silent* at once, in the same step as the retry is
+  scheduled (`eventsSilent` goes true and the household is told). A 401/403 or a connect failure is not retried, and
+  player health already reports it. The first refusal of a key is logged at WARN with the result kind (never the SID,
+  token, callback URL or an address) and the next ones are not, until the key is granted: then one INFO says so. The
+  first event clears the silence as ever. A grant that follows refusals still makes its full read once if it hears
+  nothing in time, though the key was silent already. One INFO says the key is no longer silent, on whichever path ends it (the first event, a renewal that adopts a held event, the sweep, a failure that is not retried), once per episode; dropping the key or closing the book ends an episode with no line. A
+  subscription that is granted but hears nothing in time (no refusal before it) logs a WARN pointing at the
+  firewall, and the same INFO on its first event.
+- **Discovery logs** one INFO when an attempt finds no speaker, once per run of misses (a find resets it), with the
+  longest wait.
 
 ### The NOTIFY listener (PLAN §5.8)
 

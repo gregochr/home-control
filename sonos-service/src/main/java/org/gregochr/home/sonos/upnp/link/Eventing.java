@@ -134,10 +134,11 @@ final class Eventing {
     }
 
     private Optional<String> hostAndPort() {
-        if (!local.accepted() || !listener.running()) {
+        LocalAddress.Choice choice = local;
+        if (!choice.accepted() || !listener.running()) {
             return Optional.empty();
         }
-        return Optional.of(local.address().getHostAddress() + ":" + listener.port());
+        return Optional.of(choice.address().getHostAddress() + ":" + listener.port());
     }
 
     private Collection<InetAddress> playerHosts() {

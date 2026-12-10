@@ -1,9 +1,12 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerStatus;
@@ -21,6 +24,13 @@ import org.slf4j.LoggerFactory;
  * here takes a NOTIFY. A 401 or 403 sets {@code apiDisabled}, logged once at WARN, and the next success clears it.
  * Only players the topology names are tracked; a call to any other is ignored.
  *
+ * <p>A player going offline, and coming back, is logged at INFO (by its hashed id, never an address), not WARN:
+ * portables sleep and players reboot, so offline is normal. A player that flaps gets at most one "offline" line per
+ * {@link #LOG_GAP}. An offline inside the gap is held back, and the next update of that player after the gap (the
+ * probe visits every visible player, offline ones too) writes it as "still offline" if the player is still offline,
+ * so the log never ends on "back online" for a player that is not. A held-back offline that ended before then is
+ * never written, and so is not followed by a "back" line.
+ *
  * <p>The listener is told after the lock is released, and only to enqueue work.
  */
 final class PlayerHealth {
@@ -37,19 +47,31 @@ final class PlayerHealth {
 
     private static final Logger LOG = LoggerFactory.getLogger(PlayerHealth.class);
     private static final int TIMEOUTS_FOR_OFFLINE = 2;
+    /** The least time between two "went offline" lines for one player. */
+    static final Duration LOG_GAP = Duration.ofMinutes(1);
+    private static final String STILL_OFFLINE = "A speaker is still offline; a change in the last "
+        + LOG_GAP.toSeconds() + " s was not logged player={}";
 
     /** What is known about one player. */
     private static final class State {
         private boolean online;
         private boolean apiDisabled;
         private int timeouts;
+        /** Whether the log last said this player is offline, so that its return is worth a line. */
+        private boolean loggedOffline;
+        /** Whether the player went offline and no line has said so yet (the gap was still running). */
+        private boolean unloggedOffline;
+        /** The end of the gap after an "offline" line; null until one has been written. */
+        private Deadline quietUntil;
     }
 
     private final Map<PlayerId, State> players = new HashMap<>();
     private final Consumer<PlayerId> changed;
+    private final LongSupplier ticker;
 
-    PlayerHealth(Consumer<PlayerId> changed) {
+    PlayerHealth(Consumer<PlayerId> changed, LongSupplier ticker) {
         this.changed = changed;
+        this.ticker = ticker;
     }
 
     /**
@@ -194,6 +216,7 @@ final class PlayerHealth {
 
     private void update(PlayerId player, Consumer<State> rule) {
         boolean notify;
+        String line = null;
         synchronized (this) {
             State state = players.get(player);
             if (state == null) {
@@ -203,9 +226,37 @@ final class PlayerHealth {
             boolean wasDisabled = state.apiDisabled;
             rule.accept(state);
             notify = wasOnline != state.online || wasDisabled != state.apiDisabled;
+            line = logLine(state, wasOnline);
+        }
+        if (line != null) {
+            LOG.info(line, player.hashed());
         }
         if (notify) {
             changed.accept(player);
         }
+    }
+
+    /** What to log about a player after an update, and the bookkeeping that goes with it (the lock is held). */
+    private String logLine(State state, boolean wasOnline) {
+        if (state.online) {
+            state.unloggedOffline = false;
+            if (state.loggedOffline) {
+                state.loggedOffline = false;
+                return "A speaker is back online player={}";
+            }
+            return null;
+        }
+        if (!wasOnline && !state.unloggedOffline) {
+            return null;
+        }
+        if (state.quietUntil != null && !state.quietUntil.hasPassed()) {
+            state.unloggedOffline = true;
+            return null;
+        }
+        state.unloggedOffline = false;
+        state.loggedOffline = true;
+        state.quietUntil = Deadline.after(ticker, LOG_GAP);
+        return wasOnline ? "A speaker went offline player={}"
+            : STILL_OFFLINE;
     }
 }

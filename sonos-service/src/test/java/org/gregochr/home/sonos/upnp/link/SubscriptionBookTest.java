@@ -86,6 +86,33 @@ class SubscriptionBookTest {
         assertThat(book.closed()).isTrue();
     }
 
+    @Test
+    void anEventOfTheActiveSidEndsTheMarkThatItsReadIsDueButAHeldOneDoesNot() {
+        SubscriptionBook.Entry entry = begin(1, "t1");
+        entry.lane = new Lane(8, Runnable::run, new Recorder(), false);
+        entry.state = new SubState.Active("s1", "t1", lease(Duration.ofSeconds(60)));
+        entry.afterRefusal = true;
+        book.deliveryOf("t1", new Lane.Event("s1", 0, "<e/>"), () -> { }).orElseThrow();
+        assertThat(entry.afterRefusal).isFalse();
+
+        entry.state = new SubState.Renewing("s1", "t1", lease(Duration.ofSeconds(60)), false);
+        entry.afterRefusal = true;
+        book.deliveryOf("t1", new Lane.Event("other", 0, "<e/>"), () -> { }).orElseThrow();
+        assertThat(entry.afterRefusal).as("held: not yet heard from").isTrue();
+    }
+
+    @Test
+    void closingTheBookForgetsWhichKeysWereRefusedAndDroppingAnEntryForgetsItsKey() {
+        SubscriptionBook.Entry kept = begin(1, "t1");
+        SubscriptionBook.Entry dropped = begin(2, "t2");
+        book.silence().refuse(kept.key);
+        book.silence().refuse(dropped.key);
+        book.drop(dropped);
+        assertThat(book.silence().grant(dropped.key)).isFalse();
+        book.close(clocks, Deadline.after(clock.ticker(), Duration.ofSeconds(5)));
+        assertThat(book.silence().grant(kept.key)).isFalse();
+    }
+
     /** What a lane's sink was told. */
     private static final class Recorder implements Lane.Sink {
         private final List<Long> applied = new ArrayList<>();
