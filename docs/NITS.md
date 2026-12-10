@@ -25,8 +25,8 @@ before the PR that raised them merges.
 
 ### Step 4 (sonos-service)
 
-- [ ] `KeyResolver` and `CatalogueDiff` (sonos `room`) near-duplicate hue's key and diff logic. Promote the shared
-  part to `platform-core` once a third service needs it. (4c)
+- [x] `KeyResolver` and `CatalogueDiff` (sonos `room`) near-duplicate hue's key and diff logic. (4c) Moved to the
+  H5 decision list as D11 (`docs/H5-REVIEW.md`): ADR-0003's two-module rule is already met, so it is no longer a nit.
 - [ ] `HouseholdLocks` carries test-only queue hooks (`hasQueuedThread`, `getQueueLength`) so lock tests wait without
   sleeping. Consider a narrower test seam. (4c)
 
