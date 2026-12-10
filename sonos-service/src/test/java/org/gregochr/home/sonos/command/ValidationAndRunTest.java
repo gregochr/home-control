@@ -34,7 +34,9 @@ class ValidationAndRunTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"null", "[]", "5", "\"loud\"", "{}", "{\"volume\":null}", "{\"volume\":\"5\"}",
-        "{\"volume\":5.5}", "{\"volume\":30.0}", "{\"volume\":1e1}", "{\"volume\":true}", "{\"volume\":[30]}", "{\"volume\":-1}", "{\"volume\":101}", "{\"volume\":3000000000}", "{\"volume\":4294967346}", "{\"value\":5}"})
+        "{\"volume\":5.5}", "{\"volume\":30.0}", "{\"volume\":1e1}", "{\"volume\":true}",
+        "{\"volume\":[30]}", "{\"volume\":-1}", "{\"volume\":101}", "{\"volume\":3000000000}",
+        "{\"volume\":4294967346}", "{\"value\":5}"})
     void anythingElseIsInvalid(String body) {
         assertThatThrownBy(() -> Validation.volume(Bodies.json(body))).isInstanceOf(CommandRejectedException.class)
             .satisfies(e -> assertThat(((CommandRejectedException) e).problem().type())

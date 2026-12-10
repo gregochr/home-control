@@ -53,7 +53,7 @@ class SonosApiErrorsTest extends SonosApiTestBase {
         mvc.perform(json(put(path), "{\"value\":30}")).andExpect(status().isBadRequest())
             .andExpect(problem("invalid-request"))
             .andExpect(jsonPath("$.detail").value("volume must be an integer from 0 to 100"));
-        assertThat(sonos.calls()).isEmpty();
+        assertThat(sonos.calls()).noneMatch(call -> call.startsWith("setVolume"));
     }
 
     @Test

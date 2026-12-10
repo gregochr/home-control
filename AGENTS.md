@@ -35,7 +35,8 @@ Focus on:
    the Hue event stream must reconnect. Look for subscriptions that are never renewed, renewed twice, or leaked.
 4. **API contract.** Paths are under `/v1`. A change to a request, response or event payload must update
    `docs/PLAN.md` (until `docs/API.md` exists), the committed `openapi.json` and the Pact tests in the same PR.
-   A breaking change needs `/v2`.
+   A breaking change needs `/v2` once a `v*` release exists. Until the first release (no `v*` tag yet) a breaking
+   change is allowed if `docs/H5-REVIEW.md` or an ADR decides it and its `changelog.d/` entry is marked breaking.
 5. **Layering.** Services never depend on each other. `client`/`upnp` packages import no Spring. Anything that
    combines devices belongs in a client (such as `deck-adapter`), not in a service. ArchUnit enforces most of this;
    flag what it can't see.
@@ -328,3 +329,4 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - The Sonos anchor (the player ZoneGroupTopology and ContentDirectory are subscribed on) is sticky: it stays while it
   is in the household and online, and moves only when it is gone or offline. It is not "always the lowest hashed
   id": a lower id appearing does not move it, because each move costs two SUBSCRIBEs and two UNSUBSCRIBEs.
+- Breaking API changes before the first `v*` release are allowed when decided (2026-12-10, H5 review D4).
