@@ -35,8 +35,9 @@ Focus on:
    the Hue event stream must reconnect. Look for subscriptions that are never renewed, renewed twice, or leaked.
 4. **API contract.** Paths are under `/v1`. A change to a request, response or event payload must update
    `docs/PLAN.md` (until `docs/API.md` exists), the committed `openapi.json` and the Pact tests in the same PR.
-   A breaking change needs `/v2` once a `v*` release exists. Until the first release (no `v*` tag yet) a breaking
-   change is allowed if `docs/H5-REVIEW.md` or an ADR decides it and its `changelog.d/` entry is marked breaking.
+   Breaking changes are free until `v1.0.0` (semver 0.x: a `v0.x.y` release may break the API, owner, 2026-12-10), but
+   a decided one needs `docs/H5-REVIEW.md` or an ADR and a `changelog.d/` entry marked breaking. From `v1.0.0` a
+   breaking change needs `/v2` beside `/v1`.
 5. **Layering.** Services never depend on each other. `client`/`upnp` packages import no Spring. Anything that
    combines devices belongs in a client (such as `deck-adapter`), not in a service. ArchUnit enforces most of this;
    flag what it can't see.
@@ -240,9 +241,12 @@ Where a decision has an architecture decision record, the entry links to it (`do
   silently dropped. The first catalogue emits `catalogue-changed` too, so a client after a restart learns it is available; later
   changes emit one each.
 - Breaking OpenAPI changes are judged against the latest `v*` release, not the PR's base branch (owner, 2026-12-08;
-  nobody consumes the API yet). Before the first `v*` tag `openapi-diff` is advisory: it prints the full change log
-  against the base branch and a `::notice`, and fails nothing. From the first tag a breaking change fails. Deleting a
-  spec that exists in the baseline (the release, or the base branch before v1) always fails.
+  nobody consumes the API yet). Enforcement starts at `v1.0.0` (owner, 2026-12-10,
+  [ADR-0028](docs/adr/0028-api-breaking-change-enforcement-from-v1.md)). With no final `v*` tag `openapi-diff` is
+  advisory against the base branch and prints the change log and a `::notice`. With a newest final tag of `v0.x.y` it
+  is advisory against that tag (change log and `::notice`). In both, a deleted spec only warns: nothing is enforced
+  before `v1.0.0`. With a newest final tag of `v1.0.0` or higher a breaking change fails,
+  and so does deleting a spec in the release. Prerelease tags are ignored.
 - A scene's `level` is the mean brightness of its actions (off counts as 0; actions with no brightness are skipped;
   two decimals, half up; null when none has one). `activeScene` is the single non-inactive scene that has a key.
 - The all-off settling value on `bridge/home` is `lighting: {on: false}`; it settles when the bridge's home group
@@ -347,7 +351,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - The Sonos anchor (the player ZoneGroupTopology and ContentDirectory are subscribed on) is sticky: it stays while it
   is in the household and online, and moves only when it is gone or offline. It is not "always the lowest hashed
   id": a lower id appearing does not move it, because each move costs two SUBSCRIBEs and two UNSUBSCRIBEs.
-- Breaking API changes before the first `v*` release are allowed when decided (2026-12-10, H5 review D4).
+- Breaking API changes before `v1.0.0` are allowed when decided (2026-12-10, H5 review D4; widened by the owner the
+  same day from "before the first `v*` release" to "before `v1.0.0`", so v0.x releases are free too:
+  [ADR-0028](docs/adr/0028-api-breaking-change-enforcement-from-v1.md)).
 - `DeviceReports` (platform-core, H6c.1) takes no lock of its own, deliberately: a call runs on the caller's thread
   and its order is the store's `seq`. A service keeps a run of calls in order by making every call under its one
   publication lock (Sonos `StateLock`, Hue's `CatalogueService` monitor). The lock order is that lock, then the
