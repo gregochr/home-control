@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import java.util.stream.Stream;
 
 import com.jayway.jsonpath.JsonPath;
@@ -25,24 +26,37 @@ class SonosApiErrorsTest extends SonosApiTestBase {
     static Stream<Arguments> badBodies() {
         return Stream.of(
             Arguments.of("/v1/rooms/room_1/volume", "{}"),
-            Arguments.of("/v1/rooms/room_1/volume", "{\"value\":-1}"),
-            Arguments.of("/v1/rooms/room_1/volume", "{\"value\":101}"),
-            Arguments.of("/v1/rooms/room_1/volume", "{\"value\":\"loud\"}"),
-            Arguments.of("/v1/rooms/room_1/volume", "{\"value\":30.5}"),
+            Arguments.of("/v1/rooms/room_1/volume", "{\"volume\":-1}"),
+            Arguments.of("/v1/rooms/room_1/volume", "{\"volume\":101}"),
+            Arguments.of("/v1/rooms/room_1/volume", "{\"volume\":\"loud\"}"),
+            Arguments.of("/v1/rooms/room_1/volume", "{\"volume\":30.5}"),
             Arguments.of("/v1/rooms/room_1/volume", "[]"),
+            Arguments.of("/v1/rooms/room_1/volume", "{\"value\":30}"),
+            Arguments.of("/v1/rooms/room_1/group-volume", "{\"value\":30}"),
             Arguments.of("/v1/rooms/room_1/group-volume", "{}"),
-            Arguments.of("/v1/rooms/room_1/group-volume", "{\"value\":101}"),
+            Arguments.of("/v1/rooms/room_1/group-volume", "{\"volume\":101}"),
             Arguments.of("/v1/rooms/room_1/group-volume", "[]"));
     }
 
     @ParameterizedTest
     @MethodSource("badBodies")
     void aBadBodyIs400ProblemJsonAndRunsNothing(String path, String body) throws Exception {
+        List<String> before = sonos.calls();
         mvc.perform(json(put(path), body)).andExpect(status().isBadRequest())
             .andExpect(header().string("Content-Type", "application/problem+json"))
             .andExpect(problem("invalid-request"))
             .andExpect(jsonPath("$.status").value(400)).andExpect(jsonPath("$.detail").isNotEmpty());
-        assertThat(sonos.calls()).isEmpty();
+        assertThat(sonos.commandsSince(before)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/v1/rooms/room_1/volume", "/v1/rooms/room_1/group-volume"})
+    void theOldValueFieldIs400NamingTheMissingVolume(String path) throws Exception {
+        List<String> before = sonos.calls();
+        mvc.perform(json(put(path), "{\"value\":30}")).andExpect(status().isBadRequest())
+            .andExpect(problem("invalid-request"))
+            .andExpect(jsonPath("$.detail").value("volume must be an integer from 0 to 100"));
+        assertThat(sonos.commandsSince(before)).isEmpty();
     }
 
     @Test
@@ -100,7 +114,7 @@ class SonosApiErrorsTest extends SonosApiTestBase {
                 .andExpect(header().exists("Retry-After"));
         }
         for (String path : new String[] {"/v1/rooms/room_2/volume", "/v1/rooms/room_2/group-volume"}) {
-            MockHttpServletRequestBuilder builder = json(put(path), "{\"value\":30}");
+            MockHttpServletRequestBuilder builder = json(put(path), "{\"volume\":30}");
             mvc.perform(builder).andExpect(status().isServiceUnavailable()).andExpect(problem("device-offline"));
         }
     }

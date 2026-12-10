@@ -13,6 +13,7 @@ import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.HouseholdIds;
 import org.gregochr.home.sonos.device.Player;
+import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Topology;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,11 +28,26 @@ final class Bootstrap {
 
     private static final Logger LOG = LoggerFactory.getLogger(Bootstrap.class);
 
+    /** Reads the topology from a player, publishing it under the number given. */
+    @FunctionalInterface
+    interface TopologyReader {
+
+        /**
+         * Reads the topology.
+         *
+         * @param from the player to ask
+         * @param deadline when to give up
+         * @param readSeq the read's number
+         * @return the result
+         */
+        CallResult<Topology> read(PlayerId from, Deadline deadline, long readSeq);
+    }
+
     private final HouseholdFinder finder;
     private final HouseholdState state;
     private final String pin;
     private final TopologyCache cache;
-    private final LinkedTransport transport;
+    private final TopologyReader reader;
     private final Scheduler scheduler;
     private final Executor executor;
     private final LongSupplier ticker;
@@ -39,16 +55,17 @@ final class Bootstrap {
     private final Runnable changed;
     private final AtomicBoolean active = new AtomicBoolean();
     private volatile boolean stopped;
+    private boolean nothingLogged;
     private Duration backoff;
 
     Bootstrap(HouseholdFinder finder, HouseholdState state, String pin, TopologyCache cache,
-              LinkedTransport transport, Scheduler scheduler, Executor executor, LongSupplier ticker,
+              TopologyReader reader, Scheduler scheduler, Executor executor, LongSupplier ticker,
               LinkTimings timings, Runnable changed) {
         this.finder = finder;
         this.state = state;
         this.pin = pin;
         this.cache = cache;
-        this.transport = transport;
+        this.reader = reader;
         this.scheduler = scheduler;
         this.executor = executor;
         this.ticker = ticker;
@@ -103,8 +120,15 @@ final class Bootstrap {
             household -> HouseholdSelection.wanted(pin, chosen, household), HouseholdSelection.open(pin, chosen));
         if (result.confirmed().isEmpty()) {
             state.none();
+            if (!nothingLogged) {
+                // Once for a run of misses, not once per try: the wait between tries is short at first.
+                nothingLogged = true;
+                LOG.info("Discovery found no speaker; it is tried again with a growing wait, up to {}",
+                    timings.rediscoveryMax());
+            }
             return false;
         }
+        nothingLogged = false;
         state.confirm(Set.copyOf(result.confirmed().stream().map(SsdpReplies.Found::household).toList()));
         HouseholdSelection.Selection selection = HouseholdSelection.select(pin, state.confirmed(), state.chosen());
         state.apply(selection, result.method());
@@ -120,8 +144,15 @@ final class Bootstrap {
     }
 
     private boolean readFrom(SsdpReplies.Found found) {
-        cache.bootstrap(found.id(), found.address());
-        return transport.readTopology(found.id(), Deadline.after(ticker, timings.confirmTimeout()))
-            instanceof CallResult.Ok<Topology>;
+        long readSeq = cache.startRead();
+        cache.bootstrap(found.id(), found.address(), readSeq);
+        try {
+            return reader.read(found.id(), Deadline.after(ticker, timings.confirmTimeout()), readSeq)
+                instanceof CallResult.Ok<Topology>;
+        } finally {
+            // Done with it however the read ended, an exception included: a read that failed must not keep
+            // overriding the address the topology gives the speaker, and one that published outranks it already.
+            cache.forget(found.id(), readSeq);
+        }
     }
 }

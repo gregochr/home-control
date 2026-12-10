@@ -83,7 +83,7 @@ the `Supplier<CommandQueues>` threads through the command classes.
   and the `Supplier<CommandQueues>` threads through the command classes) is H6c.2.
 - Why before 5c: the 5c provider states seed resources through this sink. Moving it after 5c rewrites them.
 
-**D4. Rename the Sonos volume body field `value` to `volume`** on `PUT /volume` and `/group-volume`.
+**D4. Rename the Sonos volume body field `value` to `volume`** on `PUT /volume` and `/group-volume`. **Done (H6d).**
 - Evidence: `SonosCommandController.java:129,143`. Hue already names the body after its state fields.
 - Raised by: clients #1.
 - Kind: api (breaking). Size: S. No ADR.
@@ -176,7 +176,7 @@ constant. PLAN §3.4 gains a rule: an occurrence a client must not miss across a
 - Raised by: extensibility #2.
 - Kind: api. Size: S. Amend ADR-0008.
 
-**D15. Log the transitions.**
+**D15. Log the transitions.** *Partly done in H2c.1 (the Sonos half):* `PlayerHealth` logs offline and back (**INFO, not WARN, by decision: portables sleep and players reboot, so offline is normal; a refused subscription stays WARN**; hashed id; at most one "offline" per player per minute, with a held-back offline written as "still offline" by the next update), `Bootstrap` logs "discovery found no speaker" once per run of misses, and B4 logs refused subscriptions and `eventsSilent` turning on and off. A hashed id in these lines maps to a room through `GET /v1/catalogue` (note for the 4e checklist). Still open: the adapter's "stream is back", the platform's failed-command outcomes, and Hue's TLS rejection at ERROR (H6a).
 - Sonos: a player going offline (WARN) and coming back (INFO), with the hashed id; "SSDP found nothing, retrying in
   N"; `eventsSilent` turning on and off.
 - The adapter: "stream is back".
@@ -307,7 +307,7 @@ Each was checked against `main` at `c7ae42b`.
   persistence (D25, owner).
 - Test: a restart with a pinned sleeping portable, then a command gets 503.
 
-**B2. `TopologyCache.bootstrap` is guarded two ways.**
+**B2. `TopologyCache.bootstrap` is guarded two ways.** *Fixed in H2c.1:* the entry is put under the monitor, tagged with the number of the read made to it (that read publishes under the same number); it is not kept if the topology held is as new, `addressOf` ignores it once the topology is no newer, and `forget` removes it after every read, in a `finally`. Tests: `TopologyCacheTest` (interleavings) and `BootstrapTest` (a failed read leaves no override).
 - Evidence: `offer` clears the map under the monitor (`TopologyCache.java:51-56`). `bootstrap` puts without it
   (`:79-81`), and `addressOf` prefers a bootstrap entry (`:89-93`). `Bootstrap.readFrom` (`Bootstrap.java:122-126`)
   puts the entry before the read and leaves it when the read fails. So a put that lands after a concurrent `offer`,
@@ -323,7 +323,7 @@ Each was checked against `main` at `c7ae42b`.
 - Fix: publish `(catalogue, topology)` as one volatile record where `catalogue = next` is set (`:231`), and read it
   once.
 
-**B4. A refused GENA SUBSCRIBE is silent and isn't counted as `eventsSilent`.**
+**B4. A refused GENA SUBSCRIBE is silent and isn't counted as `eventsSilent`.** *Fixed in H2c.1:* the retrying `fail` flags the key silent and logs one WARN with the result kind, one INFO on the grant (`SubscriptionManagerRefusalTest`, `EventingTest`); a refused key that then fails with no retry stops being silent. A grant after refusals keeps its one full read (`Entry.afterRefusal`). `SilenceLog` owns the refused set and the silence lines, including the initial-event-missing WARN and its INFO when the first event arrives.
 - Evidence: `PRECONDITION_FAILED` and `OTHER` (`SubscriptionManager.java:325`) and `TIMED_OUT` (`:321-324`) only call
   `fail(…, true, …)`, which schedules a retry (`:341-353`). `checkInitial` flags silence only for an *active* entry
   (`:366-367`). `SubscriptionManager` has no logger, so the household reports `eventsSilent: false` while no events
@@ -339,7 +339,7 @@ Each was checked against `main` at `c7ae42b`.
 - Fix: Sonos's order (live states, then the catalogue, then the gone states and home, then the occurrence). State the
   invariant once in PLAN §3.4, for every service.
 
-**B6. `Eventing.hostAndPort()` reads the volatile `local` twice** (`Eventing.java:136-141`). It is safe today only
+**B6. `Eventing.hostAndPort()` reads the volatile `local` twice** (`Eventing.java:136-141`). *Fixed in H2c.1:* it reads `local` once into a local; no test, as no seam swaps `local` between two reads without a hook in production code (see the PR). It is safe today only
 because `rechooseOnce` swaps one accepted choice for another (`:125-128`).
 - Fix: read it once into a local.
 
@@ -371,7 +371,7 @@ Each PR follows the usual workflow: Opus plans, Sonnet builds, Codex, and zero S
 | **H6b** | D1 and D2: the reserved `online`/`gone`, `GoneState` in core, Sonos `online` folding in `apiDisabled`, the `home` rule, `ViewReader` reading only `online` and `gone`, and the schema and PLAN §3.4. | H5.4 |
 | **H6c.1** | D3, sink half: `DeviceReports`; delete both sinks. **Done.** | H6b (`GoneState` in core) |
 | **H6c.2** | D3, ledger half: the applied ledger and supersession; delete the `Supplier<CommandQueues>` threads. | H6c.1 |
-| **H6d** | D4: the volume field rename, `openapi.json` and the tests. | none |
+| **H6d** | D4: the volume field rename, `openapi.json` and the tests. **Done.** | none |
 | **H6e** | D5 and D6: `ServiceRules`, the narrowed `ClientRules`, the shared `TestRules`, and patience. | none |
 
 5c resumes after H6b, H6c and H6e. H6a and H6d can run in parallel with up to three builders (owner, 2026-12-09).

@@ -88,6 +88,26 @@ class OpenApiDocumentTest {
     }
 
     @Test
+    void bothVolumePutsTakeTheVolumeRequestWithARequiredBoundedVolume() throws Exception {
+        JsonNode document = SORTED.readTree(generated());
+        for (String path : new String[] {"/v1/rooms/{room}/volume", "/v1/rooms/{room}/group-volume"}) {
+            JsonNode request = document.path("paths").path(path).path("put").path("requestBody");
+            assertThat(request.path("required").asBoolean()).as(path).isTrue();
+            assertThat(request.path("content").path("application/json").path("schema").path("$ref").asString())
+                .as(path).isEqualTo("#/components/schemas/VolumeRequest");
+        }
+        JsonNode schema = document.path("components").path("schemas").path("VolumeRequest");
+        assertThat(schema.path("required").get(0).asString()).isEqualTo("volume");
+        assertThat(schema.path("required")).hasSize(1);
+        assertThat(schema.path("type").asString()).isEqualTo("object");
+        assertThat(schema.path("properties").path("volume").path("type").asString()).isEqualTo("integer");
+        assertThat(schema.path("properties").path("volume").path("minimum").asInt()).isZero();
+        assertThat(schema.path("properties").path("volume").path("maximum").asInt()).isEqualTo(100);
+        assertThat(schema.path("example").path("volume").asInt()).isEqualTo(30);
+        assertThat(schema.path("properties").has("value")).isFalse();
+    }
+
+    @Test
     void everyOperationHasAProblemResponseAndEveryCommandA202() throws Exception {
         JsonNode paths = SORTED.readTree(generated()).path("paths");
         paths.properties().forEach(path -> path.getValue().properties().forEach(method -> {

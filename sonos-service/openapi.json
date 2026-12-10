@@ -256,6 +256,21 @@
           }
         },
         "type" : "object"
+      },
+      "VolumeRequest" : {
+        "example" : {
+          "volume" : 30
+        },
+        "properties" : {
+          "volume" : {
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "volume" ],
+        "type" : "object"
       }
     }
   },
@@ -619,10 +634,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/VolumeRequest"
               }
             }
-          }
+          },
+          "required" : true
         },
         "responses" : {
           "200" : {
@@ -1060,10 +1076,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/VolumeRequest"
               }
             }
-          }
+          },
+          "required" : true
         },
         "responses" : {
           "200" : {

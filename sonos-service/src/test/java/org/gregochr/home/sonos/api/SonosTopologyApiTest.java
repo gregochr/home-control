@@ -72,10 +72,11 @@ class SonosTopologyApiTest extends SonosApiTestBase {
 
     @Test
     void aGroupWithNoTargetAndNoConfiguredDefaultIs400WithItsReason() throws Exception {
+        List<String> before = sonos.calls();
         mvc.perform(post("/v1/rooms/room_2/group")).andExpect(status().isBadRequest())
             .andExpect(problem("invalid-request"))
             .andExpect(jsonPath("$.reason").value("no-default-coordinator"));
-        assertThat(sonos.calls()).isEmpty();
+        assertThat(sonos.commandsSince(before)).isEmpty();
     }
 
     @Test
@@ -145,9 +146,10 @@ class SonosTopologyApiTest extends SonosApiTestBase {
     @ValueSource(strings = {"{}", "{\"url\":\"ftp://h.example.com/a\",\"title\":\"T\"}",
         "{\"url\":\"http://h.example.com/a\"}", "{\"url\":\"http://h.example.com/a\",\"title\":\"\"}"})
     void aBadStreamBodyIs400AndNothingIsSent(String body) throws Exception {
+        List<String> before = sonos.calls();
         mvc.perform(json(post("/v1/rooms/room_1/stream"), body)).andExpect(status().isBadRequest())
             .andExpect(problem("invalid-request"));
-        assertThat(sonos.calls()).isEmpty();
+        assertThat(sonos.commandsSince(before)).isEmpty();
     }
 
     @Test

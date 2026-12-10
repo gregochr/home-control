@@ -77,7 +77,7 @@ class EventingTest {
 
     private String tokenOfSubscribe() {
         String callback = rig.speaker(1).requests().stream().filter(request -> request.method().equals("SUBSCRIBE"))
-            .findFirst().orElseThrow().headers().get("callback");
+            .reduce((first, last) -> last).orElseThrow().headers().get("callback");
         return callback.substring(callback.indexOf("/notify/") + "/notify/".length(), callback.length() - 1);
     }
 
@@ -123,6 +123,25 @@ class EventingTest {
         assertThat(reads).containsExactly(key);
         assertThat(eventing.silent()).isTrue();
         assertThat(rig.heard.households.get()).isEqualTo(1);
+        post(notify(SID, 0, Fixtures.text("propertyset/propertyset-lastchange.xml")));
+        Eventually.await("the household to be told", () -> rig.heard.households.get() == 2);
+        assertThat(eventing.silent()).isFalse();
+    }
+
+    @Test
+    void aRefusedSubscribeMakesTheHouseholdSilentAndALaterGrantPlusItsFirstEventClearsIt() {
+        rig.speaker(1).once(FakeSpeaker.subscribe(PATH), new FakeSpeaker.Answer(500, ""));
+        listening();
+        assertThat(eventing.silent()).isFalse();
+
+        eventing.subscriptions().ensure(key, rig.speaker(1).address(), 1);
+        assertThat(eventing.silent()).as("refused: no events can arrive").isTrue();
+        assertThat(rig.heard.households.get()).isEqualTo(1);
+
+        scheduler.advance(Duration.ofSeconds(1));
+        assertThat(eventing.subscriptions().activeCount()).isEqualTo(1);
+        assertThat(eventing.silent()).as("granted, but nothing heard yet").isTrue();
+
         post(notify(SID, 0, Fixtures.text("propertyset/propertyset-lastchange.xml")));
         Eventually.await("the household to be told", () -> rig.heard.households.get() == 2);
         assertThat(eventing.silent()).isFalse();

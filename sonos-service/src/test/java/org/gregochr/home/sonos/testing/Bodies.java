@@ -20,9 +20,9 @@ public final class Bodies {
         return MAPPER.readTree(text);
     }
 
-    /** {@code {"value": n}}. */
+    /** {@code {"volume": n}}. */
     public static JsonNode value(int volume) {
-        return json("{\"value\":" + volume + "}");
+        return json("{\"volume\":" + volume + "}");
     }
 
     /** A report that says only whether the output is fixed. */

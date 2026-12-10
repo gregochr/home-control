@@ -35,7 +35,7 @@ final class LinkCore {
              Supplier<HouseholdStatus> household, Supplier<DeviceStatus> status) {
         this.hub = new ListenerHub(executor);
         this.cache = new TopologyCache(hub::topologyChanged);
-        this.health = new PlayerHealth(hub::statusChanged);
+        this.health = new PlayerHealth(hub::statusChanged, clocks.ticker());
         this.speaker = new SpeakerClient(clocks.ticker(), settings.connectTimeout(),
             settings.timings().callTimeout(), MAX_BODY);
         this.calls = new SonosCalls(speaker, cache, new ZoneGroupStateParser(policy), new TransportStates());

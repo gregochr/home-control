@@ -33,12 +33,30 @@ class ValidationAndRunTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"null", "[]", "5", "\"loud\"", "{}", "{\"value\":null}", "{\"value\":\"5\"}",
-        "{\"value\":5.5}", "{\"value\":-1}", "{\"value\":101}", "{\"value\":3000000000}", "{\"volume\":5}"})
+    @ValueSource(strings = {"null", "[]", "5", "\"loud\"", "{}", "{\"volume\":null}", "{\"volume\":\"5\"}",
+        "{\"volume\":5.5}", "{\"volume\":30.0}", "{\"volume\":1e1}", "{\"volume\":true}",
+        "{\"volume\":[30]}", "{\"volume\":-1}", "{\"volume\":101}", "{\"volume\":3000000000}",
+        "{\"volume\":4294967346}", "{\"value\":5}"})
     void anythingElseIsInvalid(String body) {
         assertThatThrownBy(() -> Validation.volume(Bodies.json(body))).isInstanceOf(CommandRejectedException.class)
             .satisfies(e -> assertThat(((CommandRejectedException) e).problem().type())
                 .isEqualTo(ProblemType.INVALID_REQUEST));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "[]", "5", "\"loud\"", "[{\"volume\":5}]"})
+    void aBodyThatIsNotAnObjectIsRefusedWithTheObjectMessage(String body) {
+        assertThatThrownBy(() -> Validation.volume(Bodies.json(body))).isInstanceOf(CommandRejectedException.class)
+            .satisfies(e -> assertThat(((CommandRejectedException) e).problem().detail())
+                .isEqualTo("The body must be a JSON object such as {\"volume\": 30}"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"value\":30}", "{\"volume\":null}", "{\"volume\":4294967346}"})
+    void anObjectWithoutAUsableVolumeIsRefusedWithTheVolumeMessage(String body) {
+        assertThatThrownBy(() -> Validation.volume(Bodies.json(body))).isInstanceOf(CommandRejectedException.class)
+            .satisfies(e -> assertThat(((CommandRejectedException) e).problem().detail())
+                .isEqualTo("volume must be an integer from 0 to 100"));
     }
 
     @Test
