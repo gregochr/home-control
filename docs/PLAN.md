@@ -325,6 +325,12 @@ not new conventions.
   rounding), or 3 s pass, or a later dependent command succeeds. `desired` can therefore be non-null while
   `pendingCommandId` is null. The cost, accepted: an outside change (from the Hue app) is hidden for up to 3 s
   after one of ours. A failed command never settles.
+- **Publish order.** Every service that keeps a catalogue publishes a change in this order, so no reader sees a
+  resource named before its state exists: new resources are registered, then the live resources' states, then the
+  catalogue, then the gone resources' states and the home resource, then the `catalogue-changed` occurrence. A
+  resource the catalogue lists therefore always has a live, non-gone state, and a client that reacts to the
+  occurrence finds both. The catalogue's body is served from one immutable publication of the catalogue and what
+  it was built from, read once, so it is never a join of two moments.
 - **Event envelope**, defined once in `platform-core`:
   `{"type":"snapshot|state|occurrence|command","service":"hue","resource":"rooms/lounge","seq":n,"epoch":"…",
   "ts":"…","data":{…}}`.
@@ -590,8 +596,8 @@ players" and an unresolved name show, not in health (3.6).
   reported to send reduced state in events. ZoneGroupTopology is subscribed on one player only.
 - A room whose player leaves the topology (or is listed in `VanishedDevices`) is never unregistered: it reports
   `gone: true`, its commands get 404, and it returns if the player does (as Hue, STEP-3). A player listed with
-  reason `sleeping` (a portable asleep) is offline instead (503), not gone (STEP-4, owner question 6). Players with
-  `IsZoneBridge="1"` (Bridge, Boost) are never rooms.
+  reason `sleeping` (a portable asleep) is offline instead (503), not gone (STEP-4, owner question 6); a pinned one that was asleep at startup shows
+  its key as its `name` until it wakes. Players with `IsZoneBridge="1"` (Bridge, Boost) are never rooms.
 
 ### 5.4 Grouping
 
@@ -1024,11 +1030,12 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   - Spring's `MockRestServiceServer` for `RestClient` calls (Companion; the adapter's `RestClient` runs on a
     request factory backed by `DeadlineExchange`, so a push still has one overall deadline, tested against a stalling
     JDK `HttpServer`, STEP-5);
-  - okhttp `mockwebserver3` (with `okhttp-tls` for a test CA generated at test time, never a committed key) for the
-    Hue bridge, including a held-open event stream that pushes on demand;
+  - a JDK `HttpsServer` fake bridge (`FakeBridge`, with a test CA generated at test time, never a committed key) for
+    the Hue bridge, including a held-open event stream that pushes on demand;
   - the JDK `HttpServer` as a fake speaker accepting SOAP, SUBSCRIBE, UNSUBSCRIBE and sending NOTIFY.
   Every server, including the NOTIFY listener under test, binds port 0.
-- **SSDP** is behind an interface; the parser is tested from fixtures, and the one real-socket test is tagged.
+- **SSDP** is behind an interface; the parser is tested from fixtures. The one real-socket test is not tagged yet
+  (`docs/H5-REVIEW.md` D21).
 - **Contracts:**
   - **OpenAPI is the published contract.** Each service's generated `openapi.json` is committed, a test fails when
     the running service drifts from it, and CI runs `openapi-diff` against the latest `v*` release and fails on a breaking `/v1`
@@ -1072,7 +1079,8 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   starter's non-web classes, excludes `*Application`, `config`, `api` and `org.gregochr.home.platform.web` packages, and excludes tests tagged `spring`, `pact` and `real-device`
   and ArchUnit tests (a drift test, as in goldenhour, keeps those lists honest). `STRONGER` mutators, 85% mutation
   score, no separate coverage threshold (JaCoCo owns that), 4 threads. It runs in its own parallel CI job on every
-  PR (`-Ppit`), and a weekly full run opens an issue on failure. CI runs it as parallel shards per module
+  PR (`-Ppit`). A weekly full run that opens an issue on failure is planned but not yet scheduled
+  (`docs/H5-REVIEW.md` D21). CI runs it as parallel shards per module
   (DEVELOPMENT.md); sonos-service has three, `upnp`, `upnp.link` and the rest (STEP-4, "Gates and delivery").
 
 ## 9. Operations
@@ -1269,6 +1277,19 @@ is picked up when the later PR merges main in:
         noting every place it fights the platform. Nothing from it is merged.
      4. The findings become ADRs and PLAN changes (before 5c, now that 5b runs alongside H). A structural change is cheapest now, while only two
         services and deck-adapter depend on the platform.
+     The outcome is `docs/H5-REVIEW.md` (30 decisions, 7 bugs). Its bugs are fixed as H2c.1 and H2c.2, and its
+     before-5c decisions as H6a–H6e (§4 there): logging (D15), `online`/`gone` and the `home` rule (D1, D2), the
+     platform-owned device sink (D3), the Sonos volume field (D4), and shared architecture and test rules with
+     patience (D5, D6). 5c resumes after H6b, H6c and H6e, with the widened message pacts (D7, STEP-5).
+     Before v1, each attached to the step that needs it:
+     - before step 6: D8 (N services in the deck), D17 (grey-out and `*_problem`), D22 (typed OpenAPI, API.md);
+     - before step 8: D9 (a generic GET), D27 (artwork under `Accept: image/*`);
+     - in step 9's design: D13 (a platform ramp runner, per-spec settle), D23 (Hue `mirek`), D29 (snapshot
+       ownership, an owner decision);
+     - a hardening tail after 5c and before 7: D10 (the service SPI), D11 (naming into core), D12 (a service
+       template and a Hue device seam), D16 (wake on recovery), D19 (PIT holes), D20 (a test seams ADR), D21 (system
+       test, image smoke test, weekly full PIT), D24 (lock order), D26 (a `ProblemType` ADR);
+     - owner decisions before the v1 tag: D18, D25, D30; D28 before any HomeKit (HAP) work.
    H runs as small PRs in the usual way; 5a's fixes proceed meanwhile, as they touch none of this code.
 5. deck-adapter, with the first pacts, provider verification and the `pacts/` stale check (moved from step 2: until
    a consumer writes a pact there is nothing to verify, and "a missing pact fails" would break step 3).

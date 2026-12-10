@@ -17,8 +17,10 @@ import org.slf4j.LoggerFactory;
  * Keeps the service's picture of the bridge: the current {@link Catalogue}, the online flag and the reported state
  * of every resource. It is the {@link BridgeStatusListener} the bridge client reports to (STEP-3, "Status seam").
  *
- * <p>On each new view it rebuilds the catalogue, registers the resources it has not registered before, and only
- * then publishes the new catalogue, so a controller can never resolve a key the queues do not know. A resource is
+ * <p>On each new view it rebuilds the catalogue, registers the resources it has not registered before, reports the
+ * live groups' states, and only then publishes the new catalogue (then the gone states and the home, then the
+ * occurrence), so a controller can never resolve a key the queues do not know nor read a catalogued group's empty
+ * state. A resource is
  * never unregistered: one that disappears reports {@code gone: true}, and one that comes back reuses its
  * registration. A key change is logged by key, and any difference at all emits {@code catalogue-changed} on
  * {@code bridge/home}.
@@ -96,7 +98,11 @@ public final class CatalogueService implements BridgeStatusListener {
             lastIds.put(group.resource(), group.id());
         });
         this.view = newView;
+        // A reader that finds a group in the catalogue must find its live state: the live groups' states first,
+        // then the catalogue, then the gone states and the home, then the occurrence that tells clients to read it.
+        publishGroups(next);
         this.catalogue = next;
+        publishGoneAndHome(next);
         warnAboutUnresolved(next);
         if (!next.equals(previous)) {
             if (previous != null) {
@@ -105,7 +111,6 @@ public final class CatalogueService implements BridgeStatusListener {
             }
             sink.occurrence(HueKinds.HOME, CATALOGUE_CHANGED);
         }
-        publish();
     }
 
     /**
@@ -170,18 +175,26 @@ public final class CatalogueService implements BridgeStatusListener {
 
     private void publish() {
         Catalogue current = catalogue == null ? Catalogue.EMPTY : catalogue;
-        sink.report(HueKinds.HOME, StateProjector.home(current, view, online, tlsFailed, keyRejected));
-        Set<ResourceId> live = new HashSet<>();
+        publishGroups(current);
+        publishGoneAndHome(current);
+    }
+
+    private void publishGroups(Catalogue current) {
         for (Catalogue.Group group : current.groups()) {
-            live.add(group.resource());
             sink.report(group.resource(), StateProjector.group(group, current, view, online,
                 snapshots.at(group.hueId())));
         }
+    }
+
+    private void publishGoneAndHome(Catalogue current) {
+        Set<ResourceId> live = new HashSet<>();
+        current.groups().forEach(group -> live.add(group.resource()));
         for (ResourceId resource : registered) {
             if (!HueKinds.HOME.equals(resource) && !live.contains(resource)) {
                 sink.report(resource, GoneState.of(lastIds.get(resource)));
             }
         }
+        sink.report(HueKinds.HOME, StateProjector.home(current, view, online, tlsFailed, keyRejected));
     }
 
     /** Logs each resource without a usable key, and each pin that matched nothing, once. */

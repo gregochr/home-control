@@ -755,7 +755,9 @@ included (as hue's `BridgeHealth`):
   - a speaker that vanished → its calls and the probe fail → offline; the topology drops it or lists it in
     `VanishedDevices` → 4c marks its room `gone`, **except** a `VanishedDevices` reason of `sleeping` (a portable
     speaker asleep), which keeps the room registered with `online: false` (commands get 503, not 404; owner question
-    6, default offline);
+    6, default offline). After a restart there is no earlier catalogue to remember the room's key, so a sleeping
+    portable is rebuilt only from a **pin** whose id matches it (the pinned key, the name taken from the key); an
+    unpinned portable asleep at startup stays unregistered (commands get 404) until it wakes;
   - a speaker that returns → the probe succeeds → online → `ensure` → full reads;
   - a changed address → re-subscribe at the new one;
   - the anchor gone → ZoneGroupTopology and ContentDirectory move to the next anchor;
@@ -1718,7 +1720,16 @@ PR.
 18. **Favourites route by `r:type` and exact scheme lists**; a `shortcut` is never playable; a queued favourite is
     appended with `PlayMode` unchanged (owner question 4).
 19. **Sleeping portables** (`VanishedDevices` reason `sleeping`) stay registered offline (503); other vanished
-    players are `gone` (404). Owner question 6.
+    players are `gone` (404). Owner question 6. A restart loses the key a portable had, so one that is asleep at
+    startup is registered only if it is pinned (key from the pin, name from the key); an unpinned one is 404 until it
+    wakes (holding its name across restarts needs persistence, which is out of scope). Until it wakes, a pinned sleeping
+    room's `name` in the catalogue is its key (the real name is not known); it takes the real name when it wakes.
+    A group volume writes only the members the catalogue has seen (it reads the catalogue and its topology as one
+    publication): a member the link's cache has but the assembler has not catalogued yet is left out, because its cap
+    is not known, rather than written at a global cap above its own. A member the assembler has seen but gave no key
+    is still written under the global cap.
+    `GET /v1/catalogue` reads the catalogue and the topology it was built from as one publication, so a room's
+    `coordinator` never comes from a newer topology than the room list.
 20. **Discovery hardening**: a household counts only after `GetHouseholdID` over TCP confirms it, and speaker
     addresses in SSDP and `ZoneGroupState` exclude loopback, 0/8, link-local, multicast, broadcast and our own
     address.

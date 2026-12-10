@@ -78,11 +78,12 @@ final class PlayWrites {
         if (spec.volume() == null) {
             return Set.of();
         }
-        Catalogue catalogue = states.catalogue();
+        RoomStates.Published published = states.published();
+        Catalogue catalogue = published.catalogue();
         Optional<Group> group = transport.topology().flatMap(topology -> topology.groupOf(run.room().player()))
             .filter(seen -> seen.coordinator() != null);
         List<GroupTarget> targets = spec.members() == null
-            ? group.map(seen -> GroupTarget.of(seen, catalogue, states.maxVolume())).orElse(List.of())
+            ? group.map(seen -> GroupTarget.of(seen, published, states.maxVolume())).orElse(List.of())
             : named(run, spec, catalogue);
         CommandQueues commandQueues = queues.get();
         List<OlderCommands.Older> older = new ArrayList<>();
@@ -179,12 +180,13 @@ final class PlayWrites {
     }
 
     /**
-     * The members of the group the command makes: this room's whole group (every member the topology shows, a member
-     * with no key included, under the global cap), or this room and the named members, by key.
+     * The members of the group the command makes: this room's whole group (every member the topology shows that the
+     * catalogue has seen, a member with no key included, under the global cap), or this room and the named members,
+     * by key.
      */
     private Optional<List<GroupTarget>> target(Run run, PlaySpec spec, Topology before, Group own) {
         if (spec.members() == null) {
-            return Optional.of(GroupTarget.of(own, states.catalogue(), states.maxVolume()));
+            return Optional.of(GroupTarget.of(own, states.published(), states.maxVolume()));
         }
         Catalogue catalogue = states.catalogue();
         TreeMap<String, Catalogue.RoomEntry> rooms = new TreeMap<>();
