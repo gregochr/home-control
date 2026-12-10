@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.room;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -361,6 +362,18 @@ class RoomStatesTest {
 
         assertThat(body.rooms()).extracting(CatalogueBody.RoomBody::key).containsExactly("room_1");
         assertThat(sonos.calls()).isEmpty();
+    }
+
+    @Test
+    void theCatalogueBodyNamesCoordinatorsFromTheTopologyItsCatalogueWasBuiltFrom() {
+        sonos.publish(Topologies.grouped(1, 1, 2));
+        // The link's cache moves on (room_2 now coordinates) before the assembler has been told.
+        sonos.setTopology(Topologies.groups(2, new int[] {2, 1}));
+
+        CatalogueBody body = states.catalogueBody();
+
+        assertThat(body.rooms()).extracting(CatalogueBody.RoomBody::key, CatalogueBody.RoomBody::coordinator)
+            .containsExactly(tuple("room_1", "room_1"), tuple("room_2", "room_1"));
     }
 
     @Test

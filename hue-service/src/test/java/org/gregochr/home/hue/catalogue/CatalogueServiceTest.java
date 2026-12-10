@@ -68,6 +68,75 @@ class CatalogueServiceTest {
         assertThat(catalogueVisibleAtRegistration).containsExactly(null, false, false, false, false);
     }
 
+    /**
+     * The seam: the sink looks at the catalogue every reader sees after each call the service makes to it, which is
+     * every point at which the service can be between publishing a group's state and publishing the catalogue.
+     * Every group the catalogue lists must already have a live state that is not gone.
+     */
+    @Test
+    void noReaderEverFindsAGroupInTheCatalogueBeforeItsLiveState() {
+        List<String> windows = new ArrayList<>();
+        Map<ResourceId, Object> latest = new java.util.HashMap<>();
+        AtomicReference<CatalogueService> holder = new AtomicReference<>();
+        Runnable check = () -> holder.get().catalogue().ifPresent(catalogue -> catalogue.groups().stream()
+            .filter(group -> !(latest.get(group.resource()) instanceof GroupState))
+            .forEach(group -> windows.add(group.resource().path() + " is in the catalogue without a live state")));
+        CatalogueService checking = new CatalogueService(Pins.NONE, new RecordingSink() {
+            @Override
+            public void register(ResourceId resource) {
+                super.register(resource);
+                check.run();
+            }
+
+            @Override
+            public void report(ResourceId resource, Object reported) {
+                super.report(resource, reported);
+                latest.put(resource, reported);
+                check.run();
+            }
+
+            @Override
+            public void occurrence(ResourceId resource, Object data) {
+                super.occurrence(resource, data);
+                check.run();
+            }
+        });
+        holder.set(checking);
+        checking.start();
+
+        // An addition: the whole fixture arrives.
+        checking.cacheChanged(Fx.view());
+        // A removal: zone_a goes.
+        checking.cacheChanged(Fx.changed(Fx.remove(11)));
+        assertThat(latest.get(Fx.ZONE_A)).isEqualTo(GoneState.of(HueIds.of(Fx.id(11))));
+        // An addition of something that was gone: zone_a comes back.
+        checking.cacheChanged(Fx.view());
+        // A rename: room_1 is now called Lounge, so its old key goes and a new one appears.
+        checking.cacheChanged(Fx.changed(Fx.rename(10, "Lounge")));
+
+        assertThat(windows).isEmpty();
+        assertThat(latest.get(Fx.ROOM_1)).isInstanceOf(GoneState.class);
+        assertThat(latest.get(Fx.group(HueKinds.ROOMS, "lounge"))).isInstanceOf(GroupState.class);
+        assertThat(latest.get(Fx.ZONE_A)).isInstanceOf(GroupState.class);
+    }
+
+    @Test
+    void theOccurrenceComesAfterEveryStateOfTheChange() {
+        service.start();
+        service.cacheChanged(Fx.view());
+
+        int occurrence = sink.calls.size() - 1;
+        assertThat(sink.calls.get(occurrence).what()).isEqualTo("occurrence");
+        int lastReport = 0;
+        for (int index = 0; index < occurrence; index++) {
+            if (sink.calls.get(index).what().equals("report")) {
+                lastReport = index;
+            }
+        }
+        assertThat(lastReport).isEqualTo(occurrence - 1);
+        assertThat(sink.calls.get(lastReport).resource()).isEqualTo(HueKinds.HOME);
+    }
+
     @Test
     void registrationsComeBeforeTheFirstReportOfAGroup() {
         service.start();

@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -174,6 +175,37 @@ class OutcomeStoreTest {
             assertThat(future.join()).isEqualTo(store.find(id(n)).orElseThrow());
         }
         assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void aWakeThatRacesTheAwaitLeavesNoTimerBehind() {
+        AtomicReference<OutcomeStore> racing = new AtomicReference<>();
+        Scheduler waking = new Scheduler() {
+            @Override
+            public ScheduledHandle schedule(Runnable task, Duration delay) {
+                ScheduledHandle handle = scheduler.schedule(task, delay);
+                // Another thread's wake lands while the await is between its steps.
+                racing.get().wake();
+                return handle;
+            }
+
+            @Override
+            public ScheduledHandle scheduleAtFixedRate(Runnable task, Duration initialDelay, Duration period) {
+                return scheduler.scheduleAtFixedRate(task, initialDelay, period);
+            }
+        };
+        OutcomeStore raced = new OutcomeStore(Ticker.forClock(scheduler.clock()), waking, id -> lookup.apply(id));
+        racing.set(raced);
+        raced.record(command(1), new Outcome.Succeeded(false, null), null, scheduler.clock().instant());
+        at.put(1L, scheduler.clock().instant());
+
+        CompletableFuture<CommandStatus> future = raced.await(id(1), WAIT);
+
+        assertThat(future).isCompleted();
+        assertThat(future.join()).isEqualTo(finalStatus(1, 1, new Outcome.Succeeded(false, null)));
+        assertThat(scheduler.pendingTasks()).isZero();
+        scheduler.advance(WAIT.plusSeconds(1));
+        assertThat(future.join()).isEqualTo(finalStatus(1, 1, new Outcome.Succeeded(false, null)));
     }
 
     @Test

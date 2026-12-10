@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.room;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -67,7 +68,7 @@ public final class CatalogueBuilder {
                                                    List<Catalogue.Unresolved> unresolved) {
         Topology topology = inputs.topology();
         List<Player> visible = topology == null ? List.of() : topology.players();
-        List<Catalogue.RoomEntry> sleeping = sleeping(inputs.previous(), topology);
+        List<Catalogue.RoomEntry> sleeping = sleeping(inputs, settings.pins().rooms());
         List<KeyResolver.Candidate> candidates = new ArrayList<>();
         visible.forEach(player -> candidates.add(new KeyResolver.Candidate(player.id().hashed(),
             KeyDerivation.derive(player.roomName()))));
@@ -95,14 +96,29 @@ public final class CatalogueBuilder {
         return List.copyOf(rooms);
     }
 
-    private static List<Catalogue.RoomEntry> sleeping(Catalogue previous, Topology topology) {
+    /**
+     * The portables that are asleep and stay registered: those the catalogue before already had, and, after a
+     * restart when there is no catalogue before, those the owner pinned, whose key is the pinned one and whose name
+     * is taken from it. An unpinned portable that is asleep at startup has no known name, so it is not registered
+     * until it wakes.
+     */
+    private static List<Catalogue.RoomEntry> sleeping(Inputs inputs, Map<String, String> roomPins) {
+        Topology topology = inputs.topology();
         if (topology == null) {
             return List.of();
         }
-        Set<PlayerId> asleep = new HashSet<>();
-        topology.vanished().stream().filter(VanishedDevice::sleeping).forEach(device -> asleep.add(device.id()));
-        return previous.rooms().stream().filter(room -> asleep.contains(room.player())
-            && topology.player(room.player()).isEmpty()).toList();
+        Map<PlayerId, VanishedDevice> asleep = new HashMap<>();
+        topology.vanished().stream().filter(VanishedDevice::sleeping).forEach(device -> asleep.put(device.id(),
+            device));
+        List<Catalogue.RoomEntry> sleeping = new ArrayList<>(inputs.previous().rooms().stream()
+            .filter(room -> asleep.containsKey(room.player()) && topology.player(room.player()).isEmpty()).toList());
+        Set<String> known = new HashSet<>();
+        sleeping.forEach(room -> known.add(room.id()));
+        roomPins.forEach((key, id) -> asleep.keySet().stream()
+            .filter(player -> player.hashed().equals(id) && topology.player(player).isEmpty() && known.add(id))
+            .forEach(player -> sleeping.add(new Catalogue.RoomEntry(ResourceKey.of(key), id, player,
+                DeviceText.sanitize(key, NAME_LENGTH), inputs.models().get(player), 0, true))));
+        return sleeping;
     }
 
     private static List<Catalogue.FavouriteEntry> favourites(List<Favourite> found, Map<String, String> pins,

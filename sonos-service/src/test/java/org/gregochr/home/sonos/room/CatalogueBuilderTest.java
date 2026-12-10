@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.room;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -154,6 +155,83 @@ class CatalogueBuilderTest {
         assertThat(after.rooms()).extracting(room -> room.key().value()).containsExactly("kitchen", "move");
         assertThat(after.room(ResourceKey.of("move")).orElseThrow().sleeping()).isTrue();
         assertThat(after.room(ResourceKey.of("move")).orElseThrow().id()).isEqualTo(FakeIds.player(2).hashed());
+    }
+
+    @Test
+    void aPinnedSleepingPortableIsRegisteredAfterARestartFromItsPinnedKey() {
+        Topology visible = rooms("Kitchen");
+        Topology asleep = new Topology(visible.players(), List.of(), List.of(), List.of(
+            new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING_REASON)), 2);
+        SonosSettings pinned = TestSettings.pinned(Map.of("move", FakeIds.player(2).hashed()), Map.of());
+
+        Catalogue after = CatalogueBuilder.build(inputs(asleep, List.of(), Map.of(FakeIds.player(2), "Move"), FOUND,
+            Catalogue.EMPTY), pinned);
+
+        Catalogue.RoomEntry move = after.room(ResourceKey.of("move")).orElseThrow();
+        assertThat(move.sleeping()).isTrue();
+        assertThat(move.name()).isEqualTo("move");
+        assertThat(move.model()).isEqualTo("Move");
+        assertThat(move.player()).isEqualTo(FakeIds.player(2));
+        assertThat(move.id()).isEqualTo(FakeIds.player(2).hashed());
+        assertThat(move.volumeCap()).isEqualTo(60);
+        assertThat(after.unresolved()).isEmpty();
+    }
+
+    @Test
+    void anUnpinnedSleepingPortableIsNotRegisteredAfterARestart() {
+        Topology visible = rooms("Kitchen");
+        Topology asleep = new Topology(visible.players(), List.of(), List.of(), List.of(
+            new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING_REASON)), 2);
+
+        Catalogue after = build(inputs(asleep, List.of(), Map.of(), FOUND, Catalogue.EMPTY));
+
+        assertThat(after.rooms()).extracting(room -> room.key().value()).containsExactly("kitchen");
+    }
+
+    @Test
+    void aPinnedPortableThatLeftForAnotherReasonOrIsAwakeIsNotSleeping() {
+        SonosSettings pinned = TestSettings.pinned(Map.of("move", FakeIds.player(2).hashed()), Map.of());
+        Topology visible = rooms("Kitchen");
+        Topology left = new Topology(visible.players(), List.of(), List.of(), List.of(
+            new VanishedDevice(FakeIds.player(2), "left")), 2);
+
+        Catalogue gone = CatalogueBuilder.build(inputs(left, List.of(), Map.of(), FOUND, Catalogue.EMPTY), pinned);
+        Catalogue awake = CatalogueBuilder.build(inputs(rooms("Kitchen", "Move"), List.of(), Map.of(), FOUND,
+            Catalogue.EMPTY), pinned);
+
+        assertThat(gone.rooms()).extracting(room -> room.key().value()).containsExactly("kitchen");
+        assertThat(awake.rooms()).extracting(Catalogue.RoomEntry::sleeping).containsExactly(false, false);
+    }
+
+    @Test
+    void onlyThePinnedOneOfSeveralSleepingPortablesIsRegisteredAndAVisiblePinnedOneStaysAwake() {
+        SonosSettings pinned = TestSettings.pinned(Map.of("move", FakeIds.player(2).hashed(),
+            "roam", FakeIds.player(4).hashed()), Map.of());
+        Topology visible = rooms("Kitchen", "Move");
+        Topology mixed = new Topology(visible.players(), List.of(), List.of(), List.of(
+            new VanishedDevice(FakeIds.player(3), VanishedDevice.SLEEPING_REASON),
+            new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING_REASON),
+            new VanishedDevice(FakeIds.player(4), VanishedDevice.SLEEPING_REASON)), 2);
+
+        Catalogue after = CatalogueBuilder.build(inputs(mixed, List.of(), Map.of(), FOUND, Catalogue.EMPTY), pinned);
+
+        assertThat(after.rooms()).extracting(room -> room.key().value(), Catalogue.RoomEntry::sleeping)
+            .containsExactly(tuple("kitchen", false), tuple("move", false), tuple("roam", true));
+    }
+
+    @Test
+    void aPinnedSleepingPortableThePreviousCatalogueKnewIsNotDuplicated() {
+        SonosSettings pinned = TestSettings.pinned(Map.of("move", FakeIds.player(2).hashed()), Map.of());
+        Catalogue before = CatalogueBuilder.build(inputs(rooms("Kitchen", "Move"), List.of(), Map.of(), FOUND,
+            Catalogue.EMPTY), pinned);
+        Topology visible = rooms("Kitchen");
+        Topology asleep = new Topology(visible.players(), List.of(), List.of(), List.of(
+            new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING_REASON)), 2);
+
+        Catalogue after = CatalogueBuilder.build(inputs(asleep, List.of(), Map.of(), FOUND, before), pinned);
+
+        assertThat(after.rooms()).extracting(room -> room.key().value()).containsExactly("kitchen", "move");
+        assertThat(after.room(ResourceKey.of("move")).orElseThrow().sleeping()).isTrue();
     }
 
     @Test

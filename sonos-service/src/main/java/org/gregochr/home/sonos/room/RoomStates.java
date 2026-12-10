@@ -29,6 +29,16 @@ import org.slf4j.LoggerFactory;
  */
 public final class RoomStates implements DeviceListener {
 
+    /**
+     * The catalogue and the topology it was built from, published together so a reader never joins a catalogue with
+     * a newer topology.
+     *
+     * @param catalogue the catalogue
+     * @param topology the topology it was built from, or null before the first
+     */
+    private record Built(Catalogue catalogue, Topology topology) {
+    }
+
     static final Map<String, String> CATALOGUE_CHANGED = Map.of("name", "catalogue-changed");
     private static final Logger LOG = LoggerFactory.getLogger(RoomStates.class);
 
@@ -46,7 +56,7 @@ public final class RoomStates implements DeviceListener {
     private Topology topology;
     private long lastReadSeq = Long.MIN_VALUE;
     private Catalogue published;
-    private volatile Catalogue catalogue = Catalogue.EMPTY;
+    private volatile Built built = new Built(Catalogue.EMPTY, null);
 
     /**
      * Creates the assembler. Nothing is registered until {@link #start()}.
@@ -87,7 +97,7 @@ public final class RoomStates implements DeviceListener {
      * @return the catalogue; never null
      */
     public Catalogue catalogue() {
-        return catalogue;
+        return built.catalogue();
     }
 
     /**
@@ -96,7 +106,8 @@ public final class RoomStates implements DeviceListener {
      * @return the body
      */
     public CatalogueBody catalogueBody() {
-        return CatalogueBody.of(catalogue, transport.topology().orElse(null));
+        Built read = built;
+        return CatalogueBody.of(read.catalogue(), read.topology());
     }
 
     /**
@@ -210,7 +221,7 @@ public final class RoomStates implements DeviceListener {
     }
 
     private void refresh() {
-        Catalogue previous = catalogue;
+        Catalogue previous = built.catalogue();
         Catalogue next = CatalogueBuilder.build(new CatalogueBuilder.Inputs(topology, favourites, Map.copyOf(models),
             transport.household(), previous), settings);
         if (published != null) {
@@ -228,7 +239,7 @@ public final class RoomStates implements DeviceListener {
         // there must not still be told it is live: the live rooms' states first, then the catalogue, then the gone
         // states and the household, then the occurrence that tells clients to read the catalogue.
         publishRooms(next);
-        catalogue = next;
+        built = new Built(next, topology);
         publishGoneAndHome(next);
         warnAboutUnresolved(next);
         if (!next.equals(published)) {
@@ -238,7 +249,7 @@ public final class RoomStates implements DeviceListener {
     }
 
     private void publish() {
-        Catalogue current = catalogue;
+        Catalogue current = built.catalogue();
         publishRooms(current);
         publishGoneAndHome(current);
     }
