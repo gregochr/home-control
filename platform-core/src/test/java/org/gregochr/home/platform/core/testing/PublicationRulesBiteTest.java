@@ -14,6 +14,7 @@ import org.gregochr.home.archfixtures.service.StoreHolder;
 import org.gregochr.home.archfixtures.service.Target;
 import org.gregochr.home.archfixtures.service.api.Endpoint;
 import org.gregochr.home.archfixtures.service.command.Runner;
+import org.gregochr.home.archfixtures.service.command.StrayRunner;
 import org.gregochr.home.archfixtures.service.config.Wiring;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.DeviceReports;
@@ -59,15 +60,33 @@ class PublicationRulesBiteTest {
     }
 
     @Test
-    void aClassOutsideConfigApiAndCommandMayNotDependOnTheCommandQueues() {
-        RuleBites.assertRejects(ServiceRules.commandQueuesOnlyIn(BASE), QUEUES, QueuesHolder.class, Wiring.class,
-            Endpoint.class, Runner.class);
+    void aClassOutsideConfigApiAndTheCommandsClassMayNotDependOnTheCommandQueues() {
+        RuleBites.assertRejects(ServiceRules.commandQueuesOnlyIn(BASE, Runner.class), QUEUES, QueuesHolder.class,
+            Wiring.class, Endpoint.class, Runner.class);
     }
 
     @Test
-    void configApiAndCommandMayDependOnTheCommandQueues() {
-        RuleBites.assertAccepts(ServiceRules.commandQueuesOnlyIn(BASE), Wiring.class, Endpoint.class, Runner.class,
-            Neutral.class);
+    void anotherRunnerOfTheCommandPackageMayNotRegainTheQueues() {
+        RuleBites.assertRejects(ServiceRules.commandQueuesOnlyIn(BASE, Runner.class), QUEUES, StrayRunner.class,
+            Wiring.class, Endpoint.class, Runner.class);
+    }
+
+    @Test
+    void aClassNestedInTheCommandsClassMayNotDependOnTheCommandQueues() {
+        RuleBites.assertRejects(ServiceRules.commandQueuesOnlyIn(BASE, Runner.class), QUEUES, Runner.Nested.class,
+            Wiring.class, Runner.class);
+    }
+
+    @Test
+    void theCommandsClassMustBeInsideTheBase() {
+        assertThatThrownBy(() -> ServiceRules.commandQueuesOnlyIn("org.gregochr.home.hue", Runner.class))
+            .isInstanceOf(IllegalArgumentException.class).hasMessageContaining(Runner.class.getName());
+    }
+
+    @Test
+    void configApiAndTheCommandsClassMayDependOnTheCommandQueues() {
+        RuleBites.assertAccepts(ServiceRules.commandQueuesOnlyIn(BASE, Runner.class), Wiring.class, Endpoint.class,
+            Runner.class, Neutral.class);
     }
 
     @Test

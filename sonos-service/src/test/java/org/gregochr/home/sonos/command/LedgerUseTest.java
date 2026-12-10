@@ -18,6 +18,20 @@ import org.junit.jupiter.api.Test;
 class LedgerUseTest {
 
     @Test
+    void theLedgerTheQueuesHandOutIsTheQueuesOwn() throws Exception {
+        try (SonosRig rig = SonosRig.grouped(1, 2)) {
+            CommandId older = rig.queues.enqueue(rig.room(1), new TransportSpec(Action.PAUSE), SonosRig.CLIENT);
+            CommandId newer = rig.queues.enqueue(rig.room(1), new TransportSpec(Action.PLAY), SonosRig.CLIENT);
+            rig.await(newer);
+
+            rig.queues.ledger().recordApplied(rig.room(2), SonosKinds.VOLUME, newer);
+
+            assertThat(rig.queues.newerApplied(rig.room(2), SonosKinds.VOLUME, older)).isTrue();
+            assertThat(rig.queues.ledger().newerApplied(rig.room(2), SonosKinds.VOLUME, older)).isTrue();
+        }
+    }
+
+    @Test
     void aGroupVolumeNotesEachRoomItWroteAndGivesUpTheirSettling() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
             assertThat(rig.runQueued(2, new SetVolumeSpec(10, 60))).isInstanceOf(Outcome.Succeeded.class);

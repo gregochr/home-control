@@ -96,17 +96,17 @@ executor, each service passed a `Supplier<CommandQueues>` through its executor, 
 They now reach those through `core.command.CommandLedger`, one interface of six methods, from
 `ExecutionContext.ledger()`. The decision, and why it is not a bean:
 - The queues create the ledger (a package-private adapter over themselves, since `CommandQueues` must not implement
-  it or an injection by type becomes ambiguous) and put it in the context of every command they start. An executor
+  it, which keeps the queues' public surface narrow) and put it in the context of every command they start. An executor
   therefore cannot hold the ledger of other queues, and nothing is resolved lazily or fetched around a bean cycle. A
   bean would have repeated the lazy supplier inside the platform, as `DeviceReports` has to.
 - The context's `equals` and `hashCode` leave the ledger out, as they leave out the ticker, because it is a handle
-  with no equality. A constructor without a ledger fills in one that throws, so a test of an executor that never
-  touches it is unchanged.
+  with no equality. `ExecutionContext.of` without a ledger fills in one that throws, so a test of an executor that
+  never touches it is unchanged. `CommandQueues.ledger()` hands out the adapter.
 - Each method's Javadoc says what lock it needs. `recordApplied` and `newerApplied` are each atomic, but check, write
   and record are correct only under the device lock that serialises every writer of the family on that resource: on
-  Sonos, V of the coordinator read under T read, or T write. `clearSettling` takes the queue lock itself. The three
+  Sonos, the per-player volume-write lock W, or T write. `clearSettling` takes the queue lock itself. The three
   supersession methods are provisional until D13 (ramps), which replaces the sweep.
 - Writing the contract down found B8 (docs/H5-REVIEW.md section 3): V is keyed by a coordinator read from a topology
-  that a link thread can change without T. The volume runners now read the room's group again once V is held.
+  that a link thread can change without T. Every volume writer now does its check, write and record under W of the room it writes.
 - What stays: `SonosCommands` and `HueCommands` keep `CommandQueues` for `enqueue`, and `DeviceReports` keeps its lazy
   queues, because it is called before the queues exist, at startup.

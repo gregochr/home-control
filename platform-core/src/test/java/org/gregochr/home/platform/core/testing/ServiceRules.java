@@ -125,14 +125,18 @@ public final class ServiceRules {
     }
 
     /**
-     * Only the service's {@code config}, {@code api} and {@code command} packages may use {@link CommandQueues}:
-     * device state reaches the queues only through {@link DeviceReports}, under the service's publication lock.
+     * Only the service's {@code config} and {@code api} packages, and its one class that enqueues commands, may use
+     * {@link CommandQueues}: device state reaches the queues only through {@link DeviceReports}, under the service's
+     * publication lock, and a runner reaches the applied ledger through its context, never the queues. The class is
+     * matched by its exact name: its nested classes may not.
      *
      * @param base the service's root package
+     * @param commands the one class, inside {@code base}, that enqueues commands
      * @return the rule
+     * @throws IllegalArgumentException if the class is not inside {@code base}
      */
-    public static ArchRule commandQueuesOnlyIn(String base) {
-        return onlyTheseDependOn(CommandQueues.class, base, Set.of(), Set.of(CONFIG, "api", "command"),
+    public static ArchRule commandQueuesOnlyIn(String base, Class<?> commands) {
+        return onlyTheseDependOn(CommandQueues.class, base, Set.of(commands), Set.of(CONFIG, "api"),
             "device state reaches the queues only through DeviceReports, under the service's publication lock");
     }
 

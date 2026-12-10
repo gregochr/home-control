@@ -96,6 +96,23 @@ class CommandLedgerTest {
     }
 
     @Test
+    void awaitForwardsItsPatienceSoACommandThatIsStillRunningAnswersNotFinalAtOnceWithZero() {
+        CommandId id = h.enqueue("lounge", TestSpecs.toggle());
+        AtomicReference<CompletableFuture<CommandStatus>> during = new AtomicReference<>();
+        h.behaviour = (command, context) -> {
+            during.set(context.ledger().await(command.id(), Duration.ZERO));
+            h.scheduler.advance(Duration.ZERO);
+            return new Outcome.Succeeded(false, null);
+        };
+
+        h.runNext("lounge");
+
+        assertThat(during.get()).isCompleted();
+        assertThat(during.get().join().commandId()).isEqualTo(id);
+        assertThat(during.get().join().phase()).isNotEqualTo(CommandStatus.Phase.FINAL);
+    }
+
+    @Test
     void awaitOfAnUnknownCommandFails() {
         assertThat(ledger.await(new CommandId(new UUID(9, 9)), WAIT)).isCompletedExceptionally();
     }

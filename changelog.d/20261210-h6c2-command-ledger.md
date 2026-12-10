@@ -9,7 +9,8 @@ throws. The supersession methods are provisional until D13. ADR-0003, PLAN secti
 
 Fixed (H5 finding B8): a regroup made in the Sonos app between a volume command reading the topology and taking the
 volume lock of that group's coordinator could let two commands for one room hold different locks, so an older write
-could land after a newer one. `set-volume` and the volume steps now read the room's group again once the lock is held
-and retry once on the new coordinator, then end `conflict` `group-changed`; `group-volume` ends `group-changed` with
-nothing written if its group changed. A window of microseconds between that check and the write remains and is
-documented. No API shape change.
+could land after a newer one, because the volume lock is keyed by a coordinator an outside regroup can change. Every
+volume write (`set-volume`, the steps, each member of a `group-volume`, each room of a play's volume) is now one atomic
+step under a per-player volume-write lock: the check for a newer write, the device call and the record. The shape is
+unchanged and there is no new outcome for `set-volume` or the steps; `group-volume` keeps the `group-changed` it
+already ended with when its group changed under T.

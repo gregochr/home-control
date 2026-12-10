@@ -12,7 +12,6 @@ import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
-import org.gregochr.home.platform.core.testing.TestLedgers;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.time.Ticker;
 
@@ -46,7 +45,7 @@ final class DirectRuns {
         QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, enqueuedAt,
             HueRig.CLIENT, 0L, enqueuedTick);
         return rig.executor.execute(command, ExecutionContext.of(before, target, resource, clock,
-            clock.ticker(), Duration.ofSeconds(30), TestLedgers.over(rig.queues)));
+            clock.ticker(), Duration.ofSeconds(30), rig.queues.ledger()));
     }
 
     static <T> Future<T> async(Callable<T> call) {

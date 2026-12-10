@@ -987,6 +987,10 @@ command on the same worker starts clean.
 5. **Levels.** Locks are taken in strictly increasing level: T (1) → C or V (2) → the `RoomStates` lock (3) → a
    platform queue lock (4, through `updateReported` or `clearSettling`) → the state-store lock (5). Levels 3–5 are
    held briefly and never across I/O; levels 4 and 5 are taken one at a time by the platform.
+   *Amended in H6c.2 (finding B8): W(p), the per-player volume-write lock, is inserted between C or V and the
+   `RoomStates` lock, so the levels are T (1), C or V (2), W (3), `RoomStates` (4), queue lock (5), state store (6).
+   W is requested only while holding T, never twice, never on a link thread, and nothing takes V or C while holding
+   it; its body takes no queue lock. Under T write it is `tryLock(0)`, as C and V are.*
 6. **Timed waits.** Every T, C and V acquisition is `tryLock(remaining, NANOSECONDS)`, where `remaining` is
    `deadline.remainingNanos()`, measured on the monotonic ticker the deadline carries (a step of the wall clock
    neither cuts nor stretches a wait; `HouseholdLocks` holds no clock); a deadline already passed becomes

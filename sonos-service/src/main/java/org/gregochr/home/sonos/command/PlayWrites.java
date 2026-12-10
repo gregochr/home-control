@@ -55,11 +55,13 @@ final class PlayWrites {
     private final SonosTransport transport;
     private final RoomStates states;
     private final TopologyWork work;
+    private final HouseholdLocks locks;
 
-    PlayWrites(SonosTransport transport, RoomStates states, TopologyWork work) {
+    PlayWrites(SonosTransport transport, RoomStates states, TopologyWork work, HouseholdLocks locks) {
         this.transport = transport;
         this.states = states;
         this.work = work;
+        this.locks = locks;
     }
 
     /**
@@ -102,7 +104,8 @@ final class PlayWrites {
         return targets;
     }
 
-    Written write(Run run, PlaySpec spec, Set<PlayerId> waited) throws InterruptedException {
+    Written write(Run run, PlaySpec spec, Set<PlayerId> waited) throws InterruptedException,
+        HouseholdLocks.LockWaitException {
         List<PlayerId> volumeSet = new ArrayList<>();
         Written written = steps(run, spec, waited, volumeSet);
         if (written.failure() != null && !written.published()) {
@@ -124,7 +127,7 @@ final class PlayWrites {
     }
 
     private Written steps(Run run, PlaySpec spec, Set<PlayerId> waited, List<PlayerId> volumeSet)
-        throws InterruptedException {
+        throws InterruptedException, HouseholdLocks.LockWaitException {
         PlayerId self = run.room().player();
         TopologyWork.Read first = work.fresh(run);
         if (first.failure() != null) {
@@ -205,30 +208,59 @@ final class PlayWrites {
      * them. The sequence stops at the first failure; the rooms written so far are in {@code volumeSet}.
      */
     private Optional<Outcome.Executed> volumes(Run run, int volume, List<GroupTarget> target,
-                                               List<PlayerId> volumeSet) {
+                                               List<PlayerId> volumeSet) throws InterruptedException,
+        HouseholdLocks.LockWaitException {
         CommandLedger ledger = run.context().ledger();
         for (GroupTarget room : target) {
             if (states.fixedVolume(room.player())) {
                 LOG.info("Play volume skipped a fixed-volume room room={}", room.label());
                 continue;
             }
-            if (room.resource().map(resource -> ledger.newerApplied(resource, SonosKinds.VOLUME,
-                run.command().id())).orElse(false)) {
+            if (newerApplied(run, room)) {
                 LOG.info("Play volume skipped a room a newer command already wrote room={}", room.label());
                 continue;
             }
+            // Superseding the queued commands takes a queue lock, so it stays outside W. The check above only spares
+            // a room's queued commands; the one under W is the one that counts.
             room.resource().ifPresent(resource ->
                 ledger.supersedeQueued(resource, SonosKinds.VOLUME, run.command().id()));
-            CallResult<Void> result = transport.setVolume(room.player(), Math.min(volume, room.cap()),
-                run.callDeadline());
-            if (result instanceof CallResult.Failure<Void> failure) {
+            Optional<CallResult<Void>> result = writeRoom(run, volume, room);
+            if (result.isEmpty()) {
+                LOG.info("Play volume skipped a room a newer command already wrote room={}", room.label());
+                continue;
+            }
+            if (result.get() instanceof CallResult.Failure<Void> failure) {
                 return Optional.of(DeviceOutcomes.failed(failure, "volume/" + room.label()));
             }
-            room.resource().ifPresent(resource ->
-                ledger.recordApplied(resource, SonosKinds.VOLUME, run.command().id()));
             volumeSet.add(room.player());
         }
         return Optional.empty();
+    }
+
+    private static boolean newerApplied(Run run, GroupTarget room) {
+        return room.resource().map(resource -> run.context().ledger().newerApplied(resource, SonosKinds.VOLUME,
+            run.command().id())).orElse(false);
+    }
+
+    /**
+     * One room's volume under its own W (free here, since T is held for writing): the check for a newer write, the
+     * device call and the record are one step. Empty when a newer command already wrote the room.
+     */
+    private Optional<CallResult<Void>> writeRoom(Run run, int volume, GroupTarget room) throws InterruptedException,
+        HouseholdLocks.LockWaitException {
+        CommandLedger ledger = run.context().ledger();
+        return locks.underVolumeWrite(room.player(), run.lockDeadline(), () -> {
+            if (newerApplied(run, room)) {
+                return Optional.empty();
+            }
+            CallResult<Void> result = transport.setVolume(room.player(), Math.min(volume, room.cap()),
+                run.callDeadline());
+            if (!(result instanceof CallResult.Failure<Void>)) {
+                room.resource().ifPresent(resource ->
+                    ledger.recordApplied(resource, SonosKinds.VOLUME, run.command().id()));
+            }
+            return Optional.of(result);
+        });
     }
 
     /**

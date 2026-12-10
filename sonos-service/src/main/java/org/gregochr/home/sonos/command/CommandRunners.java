@@ -23,7 +23,7 @@ final class CommandRunners {
         this.volumes = new VolumeRunner(transport, states, locks);
         this.groupVolumes = new GroupVolumeRunner(transport, states, locks);
         this.groupings = new GroupRunner(transport, states, locks, work);
-        this.plays = new PlayRunner(transport, states, locks, new PlayWrites(transport, states, work),
+        this.plays = new PlayRunner(transport, states, locks, new PlayWrites(transport, states, work, locks),
             refreshFavourites);
     }
 

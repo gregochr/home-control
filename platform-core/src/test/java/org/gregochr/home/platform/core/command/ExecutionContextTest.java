@@ -76,11 +76,14 @@ class ExecutionContextTest {
     void everyRequiredPartIsNamedWhenMissing() {
         ManualTicker ticker = new ManualTicker();
 
-        assertThatNullPointerException().isThrownBy(() -> new ExecutionContext(null, null, null, clock, ticker, 0L))
+        assertThatNullPointerException().isThrownBy(() -> new ExecutionContext(null, null, null, clock, ticker, 0L,
+            CommandLedger.unavailable()))
             .withMessage("resource");
-        assertThatNullPointerException().isThrownBy(() -> new ExecutionContext(null, null, LOUNGE, null, ticker, 0L))
+        assertThatNullPointerException().isThrownBy(() -> new ExecutionContext(null, null, LOUNGE, null, ticker, 0L,
+            CommandLedger.unavailable()))
             .withMessage("clock");
-        assertThatNullPointerException().isThrownBy(() -> new ExecutionContext(null, null, LOUNGE, clock, null, 0L))
+        assertThatNullPointerException().isThrownBy(() -> new ExecutionContext(null, null, LOUNGE, clock, null, 0L,
+            CommandLedger.unavailable()))
             .withMessage("ticker");
         assertThatNullPointerException().isThrownBy(() -> ExecutionContext.of(null, null, LOUNGE, clock, null, RUN))
             .withMessage("ticker");
@@ -142,8 +145,6 @@ class ExecutionContextTest {
         ManualTicker ticker = new ManualTicker();
 
         assertThat(ExecutionContext.of(null, null, LOUNGE, clock, ticker, RUN).ledger())
-            .isSameAs(CommandLedger.unavailable());
-        assertThat(new ExecutionContext(null, null, LOUNGE, clock, ticker, 0L).ledger())
             .isSameAs(CommandLedger.unavailable());
     }
 

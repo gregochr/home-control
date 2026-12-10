@@ -45,22 +45,6 @@ public record ExecutionContext(Object before, Object target, ResourceId resource
     }
 
     /**
-     * Creates a context with no queues behind it: its ledger throws if it is used. For an executor that never
-     * touches the ledger, and for tests.
-     *
-     * @param before the family state just before the command
-     * @param target the command's target
-     * @param resource the resource the command acts on
-     * @param clock the platform's wall clock
-     * @param ticker the monotonic source the deadline is measured on
-     * @param deadlineTick when the command's run time is up, on that source
-     */
-    public ExecutionContext(Object before, Object target, ResourceId resource, Clock clock, LongSupplier ticker,
-            long deadlineTick) {
-        this(before, target, resource, clock, ticker, deadlineTick, CommandLedger.unavailable());
-    }
-
-    /**
      * Creates a context whose deadline is a run time from now on a ticker; a run time too long to add (about 146
      * years) saturates.
      *
@@ -70,12 +54,13 @@ public record ExecutionContext(Object before, Object target, ResourceId resource
      * @param clock the platform's wall clock
      * @param ticker the monotonic source the deadline is measured on
      * @param runTime how long the command may run, from now on the ticker
-     * @return the context
+     * @return the context, with a ledger that throws if used (for an executor that never touches the ledger, and for
+     *     tests)
      * @throws NullPointerException if the ticker or the run time is null
      */
     public static ExecutionContext of(Object before, Object target, ResourceId resource, Clock clock,
             LongSupplier ticker, Duration runTime) {
-        return new ExecutionContext(before, target, resource, clock, ticker, Deadline.after(ticker, runTime).tick());
+        return of(before, target, resource, clock, ticker, runTime, CommandLedger.unavailable());
     }
 
     /**

@@ -368,16 +368,19 @@ isn't cancelled and later fires a no-op `expire`.
   takes V of player 3. The `set-volume` writes and records, and the group write, which had passed its own check
   first, lands last: the speaker ends at the older value. On `origin/main` that test ends at 40 where 10 is
   expected.
-- Fix: once V is held, read the room's group again and compare its coordinator with the one whose V is held.
-  `VolumeRunner` (set and step) releases V and tries once more with the new coordinator, and a second change ends
-  the command `conflict` `group-changed` with nothing written. `GroupVolumeRunner` plans for a whole group, so it
-  does not retry: it ends `group-changed` with nothing written unless the group is still the one it planned for.
-- Limit: this closes the window between reading the topology and holding V. It cannot close the few microseconds
-  between the check under V and the device write, because a link thread takes no lock that a volume writer holds;
-  closing that too would need the link to take T for writing, or a lock keyed by room. `CommandLedger`'s Javadoc and
-  AGENTS.md say so. It needs a regroup in the Sonos app inside those microseconds, of a room that two commands are
-  writing at that moment, and the cost is one stale volume until the next write.
-- Test: `VolumeRegroupRaceTest`, gated on the volume lock's queue and on a held device call, with no sleeps.
+- First fix, and why it was not enough: reading the group again once V was held (retry once, then `group-changed`)
+  closed the window between reading the topology and holding V, but not the one between the check and the device
+  write, which spans whole SOAP round trips: a group-volume that had checked room 2 could be overtaken by a newer
+  `set-volume` on room 2 that took V of the new coordinator, and then write the older value.
+- Fix: W(p), a fair per-player volume-write lock in `HouseholdLocks` at level 3 (T, then C or V, then W, then the
+  state lock, then the platform's). The newer-write check, the device write and the record of one room are atomic
+  under its W, so correctness no longer depends on the topology; T write also suffices because W is only taken under
+  T. Never two Ws at once, never a W without T, never on a link thread, and nothing takes V or C under W. The
+  retry, and any new `group-changed` exit for `set-volume` and the steps, are gone. A group volume takes each
+  member's W in turn, and a play takes each room's W under T write.
+- Test: `VolumeRegroupRaceTest`, gated on a held device call, with no sleeps. The group volume's first member call
+  is held while the room is regrouped and a newer `set-volume` runs to the end; the group volume must skip that room
+  as stale. A step variant does the same around the step's read. Lock tests in `HouseholdLocksTest`.
 
 **Dropped, with reasons:**
 - **The 3 s settle timeout against ramps.** This is not a bug today: no ramp exists, and whether a Hue transition

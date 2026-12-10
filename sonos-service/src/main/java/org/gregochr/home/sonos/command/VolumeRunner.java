@@ -5,7 +5,6 @@ import java.util.Optional;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
-import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.room.SonosKinds;
@@ -15,22 +14,22 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Setting one room's volume, and stepping it up or down. T for reading, then the volume lock of the room's
- * coordinator, so every volume write in a group is one at a time; the call itself goes to the room's own player.
- * Every volume is capped at the room's cap, and an up never lowers a volume that is already above it. A command that
- * holds its locks and finds that a newer volume command (a play's volume, a group volume) already wrote this room ends
- * as {@code dropped_stale} without writing: it was accepted first, so its intent is the older one.
+ * coordinator, so every volume write in a group is one at a time, then the room's own volume-write lock W; the call
+ * itself goes to the room's own player. Every volume is capped at the room's cap, and an up never lowers a volume that
+ * is already above it. A command that holds its locks and finds that a newer volume command (a play's volume, a group
+ * volume) already wrote this room ends as {@code dropped_stale} without writing: it was accepted first, so its
+ * intent is the older one.
  *
  * <p>The coordinator, and so V, is read from the topology, which a link thread can change without T when a speaker
- * is regrouped outside this service. So once V is held the room's coordinator is read again: if it is another, the
- * lock held is not the one every other writer of this room takes, and it is released and the whole is tried once more
- * with the new coordinator; a second change ends the command as {@code group-changed} with nothing written (finding
- * B8, docs/H5-REVIEW.md).
+ * is regrouped outside this service, so two commands for one room can hold different Vs. What keeps them in order is
+ * W(room): the stale check, the device read and write and the record of it are atomic under it, and every writer
+ * of the room (this runner, the group volume, a play's volume) takes the same W whatever group it thinks the room is
+ * in. No command gains an outcome from this (finding B8, docs/H5-REVIEW.md). Nothing here takes V or C while holding
+ * W, and the W body takes no queue lock.
  */
 final class VolumeRunner {
 
     private static final Logger LOG = LoggerFactory.getLogger(VolumeRunner.class);
-    /** The first try, and one more if the room was regrouped outside while the lock was taken. */
-    private static final int LOCK_ATTEMPTS = 2;
 
     private final SonosTransport transport;
     private final RoomStates states;
@@ -47,31 +46,18 @@ final class VolumeRunner {
         return run.context().ledger().newerApplied(run.room().resource(), SonosKinds.VOLUME, run.command().id());
     }
 
-    /**
-     * Runs the body under T for reading and the volume lock of the room's coordinator, which is checked again once it
-     * is held (see the class comment). The body runs at most once.
-     */
+    /** Runs the body under T for reading, the volume lock of the room's coordinator and the room's W. */
     private Outcome.Executed underRoomVolume(Run run, HouseholdLocks.Body<Outcome.Executed> body)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         return locks.underTopologyRead(run.lockDeadline(), () -> {
-            Outcome.Executed outcome = null;
-            for (int attempt = 0; outcome == null && attempt < LOCK_ATTEMPTS; attempt++) {
-                Optional<Group> group = group(run);
-                Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
-                if (unusable.isPresent()) {
-                    return unusable.get();
-                }
-                PlayerId coordinator = group.get().coordinator();
-                outcome = locks.underVolume(coordinator, run.lockDeadline(),
-                    () -> stillCoordinatedBy(run, coordinator) ? body.run() : null);
+            Optional<Group> group = group(run);
+            Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
+            if (unusable.isPresent()) {
+                return unusable.get();
             }
-            return outcome == null ? DeviceOutcomes.groupChanged() : outcome;
+            return locks.underVolume(group.get().coordinator(), run.lockDeadline(),
+                () -> locks.underVolumeWrite(run.room().player(), run.lockDeadline(), body));
         });
-    }
-
-    /** Whether the room is still in the group of this coordinator, whose volume lock is held. */
-    private boolean stillCoordinatedBy(Run run, PlayerId coordinator) {
-        return group(run).map(Group::coordinator).filter(coordinator::equals).isPresent();
     }
 
     Outcome.Executed set(Run run, SetVolumeSpec spec) throws InterruptedException,

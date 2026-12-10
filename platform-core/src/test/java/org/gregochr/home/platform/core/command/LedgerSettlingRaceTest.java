@@ -95,6 +95,8 @@ class LedgerSettlingRaceTest {
         await(reportInside, "the report to be inside the queue lock");
         assertThat(publication.isLocked()).as("the report holds the service's publication lock").isTrue();
         proceed.countDown();
+        // WAITING, not TIMED_WAITING: the queue lock is taken with an untimed lock(), so a worker parked at it, and
+        // not on a timer or a sleep, is the one that has reached the clear and is queued behind the report.
         WatchingReports.awaitTrue("the worker to wait for the queue lock",
             () -> aboutToClear.get() && worker.getState() == Thread.State.WAITING);
         assertThat(h.desired("lounge", "lighting")).as("the clear has not run yet").isEqualTo("on");

@@ -24,7 +24,6 @@ import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.OutcomeStore;
 import org.gregochr.home.platform.core.command.Sweep;
-import org.gregochr.home.platform.core.testing.TestLedgers;
 import org.gregochr.home.platform.core.time.Ticker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,7 +50,7 @@ class AllOffRunnerTest {
 
     private ExecutionContext context(CommandQueues queues) {
         return ExecutionContext.of(null, null, rig.service.catalogue().orElseThrow().groups().get(0).resource(),
-            rig.kit.clock(), rig.kit.clock().ticker(), Duration.ofSeconds(30), TestLedgers.over(queues));
+            rig.kit.clock(), rig.kit.clock().ticker(), Duration.ofSeconds(30), queues.ledger());
     }
 
     private AllOffRunner runner(Duration slack) {
@@ -64,6 +63,7 @@ class AllOffRunnerTest {
         Catalogue catalogue = Fx.catalogue();
         CommandId allOff = new CommandId(UUID.randomUUID());
         CommandQueues queues = mock(CommandQueues.class);
+        when(queues.ledger()).thenCallRealMethod();
         for (Catalogue.Group group : catalogue.groups()) {
             when(queues.supersedeQueued(group.resource(), HueFamilyProjection.LIGHTING, allOff))
                 .thenReturn(new Sweep(0, Optional.empty()));
@@ -110,6 +110,7 @@ class AllOffRunnerTest {
             .as("the sweep reaches the room before the zone").containsSubsequence(Fx.ROOM_1, Fx.ZONE_A);
         CommandId allOff = new CommandId(UUID.randomUUID());
         CommandQueues queues = mock(CommandQueues.class);
+        when(queues.ledger()).thenCallRealMethod();
         for (Catalogue.Group group : catalogue.groups()) {
             when(queues.supersedeQueued(group.resource(), HueFamilyProjection.LIGHTING, allOff))
                 .thenReturn(new Sweep(0, Optional.empty()));

@@ -35,9 +35,9 @@ public interface CommandLedger {
      * the topology under the topology read lock T, or T for writing (which excludes every volume writer).
      *
      * <p>An outside regroup (a link thread changes the topology without T) can hand two commands for one room
-     * different V locks. The volume runners handle that by reading the room's coordinator again after taking V
-     * (finding B8, H6c.2), which closes the window between the first read and holding V. It does not close the few
-     * microseconds between that check and the device write: nothing a link thread takes is held by a volume writer.
+     * different V locks (finding B8, H6c.2). So on Sonos V alone is not that device lock: the check, the device write
+     * and the record are atomic under the per-player volume-write lock W(p), and T write also suffices because W is
+     * only taken under T. Every writer of a room takes the same W whatever group it thinks the room is in.
      *
      * @param resource the resource
      * @param family the family

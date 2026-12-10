@@ -17,7 +17,6 @@ import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueueDependencies;
 import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.gregochr.home.platform.core.command.ReportedOnlineAvailability;
-import org.gregochr.home.platform.core.testing.TestLedgers;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.ManualClock;
@@ -45,7 +44,7 @@ final class RigQueues {
         QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, enqueuedAt,
             SonosRig.CLIENT);
         return rig.executor.execute(command, ExecutionContext.of(null, null, resource, rig.clock, rig.time.ticker(),
-            runTime, TestLedgers.over(rig.queues)));
+            runTime, rig.queues.ledger()));
     }
 
     /** Queues a command, which a rig with no workers leaves alone, then runs it here under its own id. */
@@ -54,7 +53,7 @@ final class RigQueues {
         CommandId id = rig.queues.enqueue(resource, spec, SonosRig.CLIENT);
         QueuedCommand command = new QueuedCommand(spec, id, resource, rig.clock.instant(), SonosRig.CLIENT);
         return rig.executor.execute(command, ExecutionContext.of(null, null, resource, rig.clock,
-            rig.time.ticker(), Duration.ofSeconds(30), TestLedgers.over(rig.queues)));
+            rig.time.ticker(), Duration.ofSeconds(30), rig.queues.ledger()));
     }
 
     /** Waits for a queued command to be final. */
