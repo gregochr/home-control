@@ -199,8 +199,9 @@ final class SubscriptionBook {
     /**
      * Decides what a NOTIFY does, against the subscription's state now: a SUBSCRIBE in flight queues it (the lane
      * filters by the granted SID), an active subscription takes only its own SID, and a renewal in flight queues
-     * its own SID and holds any other. A queued event counts as the subscription's first event; a held one counts
-     * only if the renewal adopts its SID.
+     * its own SID and holds any other, at once and under this lock, so that the renewal's adoption (which runs under
+     * it too) queues a held event ahead of every event that arrives after it. A queued event counts as the
+     * subscription's first event; a held one counts only if the renewal adopts its SID.
      *
      * @param token the callback token
      * @param event the event
@@ -213,16 +214,10 @@ final class SubscriptionBook {
             return Optional.empty();
         }
         Lane lane = entry.lane;
-        LinkKey key = entry.key;
-        long generation = entry.generation;
         Runnable deliver = switch (entry.state) {
             case SubState.Active active -> event.sid().equals(active.sid()) ? () -> lane.offer(event) : null;
             case SubState.Renewing renewing -> event.sid().equals(renewing.sid()) ? () -> lane.offer(event)
-                : () -> {
-                    if (lane.hold(event) && heard(key, generation, event.sid())) {
-                        silenceChanged.run();
-                    }
-                };
+                : lane.hold(event) ? lane::gap : () -> { };
             default -> () -> lane.offer(event);
         };
         if (deliver == null) {
@@ -237,22 +232,6 @@ final class SubscriptionBook {
                 silenceChanged.run();
             }
         });
-    }
-
-    /**
-     * An event that was held for a renewal turned out to be the adopted SID's: the subscription has now heard from
-     * the speaker. It counts only if the entry is still the same generation and still active under that SID.
-     *
-     * @return whether the subscription was silent and no longer is
-     */
-    private synchronized boolean heard(LinkKey key, long generation, String sid) {
-        Entry entry = entries.get(key);
-        if (entry == null || entry.generation != generation || !(entry.state instanceof SubState.Active active)
-            || !active.sid().equals(sid)) {
-            return false;
-        }
-        entry.notified = true;
-        return silent.remove(key);
     }
 
     synchronized int activeCount() {

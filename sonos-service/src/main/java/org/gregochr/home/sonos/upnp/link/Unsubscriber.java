@@ -8,13 +8,19 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.upnp.link.SubscriptionBook.Lapsing;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Unsubscribes SIDs, best effort. Before shutdown a call has the ordinary call time; once the book is closed it has
  * what is left of the shutdown budget, measured on the monotonic ticker, and nothing if that is gone, so a late
- * result never holds shutdown up.
+ * result never holds shutdown up. An UNSUBSCRIBE is sent whenever a SID may still hold a lease, so one for a SID the
+ * speaker has already dropped (a renewal's late grant of a SID that a drop has just released) is answered 412: that is
+ * expected, and is logged at DEBUG.
  */
 final class Unsubscriber {
+
+    private static final Logger LOG = LoggerFactory.getLogger(Unsubscriber.class);
 
     private final GenaClient gena;
     private final SubscriptionBook book;
@@ -33,8 +39,10 @@ final class Unsubscriber {
         synchronized (book) {
             within = book.closed() ? book.shutdownEnd().remaining() : timings.callTimeout();
         }
-        if (within.isPositive()) {
-            gena.unsubscribe(address, service, sid, within);
+        // A budget that is gone sends nothing: the exchange sends no request for a zero or negative time.
+        GenaResult result = gena.unsubscribe(address, service, sid, within);
+        if (result instanceof GenaResult.PreconditionFailed) {
+            LOG.debug("An UNSUBSCRIBE found its SID already gone");
         }
     }
 

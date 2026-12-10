@@ -139,37 +139,25 @@ class SubscriptionBookTest {
     }
 
     @Test
-    void aHeldEventWhoseRenewalIsAdoptedBeforeItReachesTheLaneEndsTheSilenceOfTheAdoptedSid() {
+    void aHeldEventIsKeptByTheLaneAtOnceAndNotCountedUntilTheRenewalAdoptsItsSid() {
         SubscriptionBook.Entry entry = withLane(new SubState.Renewing("s", "t", lease(Duration.ZERO), false));
         book.addSilent(entry.key);
         entry.notified = false;
-        // The subscription decides to hold the new SID's first event...
         Runnable delivery = deliver("new", 0).orElseThrow();
         assertThat(entry.notified).isFalse();
-        // ...and before it runs, the renewal is adopted with nothing held: the event is not counted by adopt.
-        entry.state = new SubState.Active("new", "t", lease(Duration.ZERO));
-        assertThat(entry.lane.adopt("new")).isFalse();
         delivery.run();
-        assertThat(sink.applied).containsExactly(0L);
-        assertThat(entry.notified).isTrue();
-        assertThat(book.anySilent()).isFalse();
-        assertThat(silenceChanges.get()).isEqualTo(1);
-    }
-
-    @Test
-    void aHeldEventOfAnEntryThatMovedOnBeforeItReachedTheLaneEndsNoSilence() {
-        SubscriptionBook.Entry entry = withLane(new SubState.Renewing("s", "t", lease(Duration.ZERO), false));
-        Runnable delivery = deliver("new", 0).orElseThrow();
-        // The entry is begun again (a new generation) and the lane of the old one adopts the SID regardless.
-        Lane old = entry.lane;
-        old.adopt("new");
-        SubscriptionBook.Entry again = book.begin(key(1), ADDRESS, 1, "t2", null, Duration.ofSeconds(1));
-        again.state = new SubState.Active("new", "t2", lease(Duration.ZERO));
-        book.addSilent(key(1));
-        delivery.run();
-        assertThat(again.notified).isFalse();
+        assertThat(sink.applied).isEmpty();
         assertThat(book.anySilent()).isTrue();
-        assertThat(silenceChanges.get()).isZero();
+
+        entry.state = new SubState.Active("new", "t", lease(Duration.ZERO));
+        assertThat(entry.lane.adopt("new")).as("the adoption found the held event").isTrue();
+        entry.lane.resume();
+        assertThat(sink.applied).containsExactly(0L);
+        assertThat(entry.notified).as("the held event was not counted by the book").isFalse();
+        deliver("new", 1).orElseThrow().run();
+        assertThat(entry.notified).as("the first delivery after the adoption counts").isTrue();
+        assertThat(book.anySilent()).isFalse();
+        assertThat(sink.applied).containsExactly(0L, 1L);
     }
 
     @Test

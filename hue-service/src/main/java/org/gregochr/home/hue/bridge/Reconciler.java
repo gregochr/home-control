@@ -96,6 +96,8 @@ final class Reconciler implements Runnable {
             health.cacheChanged(cache::current);
         }
         if (force) {
+            LOG.info("Reconciliation is reconnecting the event stream: {}", periodic
+                ? "a difference persisted across two runs" : "the topology read found a difference");
             differed.clear();
             health.forceReconnect();
         }

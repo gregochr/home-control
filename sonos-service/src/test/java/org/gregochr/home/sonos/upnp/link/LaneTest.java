@@ -205,16 +205,6 @@ class LaneTest {
     }
 
     @Test
-    void anEventHeldAfterItsSidWasAdoptedIsQueuedNotLeftHeld() {
-        Lane lane = direct(16, true);
-        lane.resolve(SID);
-        lane.adopt(OTHER);
-        lane.hold(event(OTHER, 0));
-        assertThat(sink.applied).containsExactly(0L);
-        assertThat(sink.gaps).isZero();
-    }
-
-    @Test
     void adoptingQueuesOnlyTheEventsOfTheAdoptedSidAndForgetsTheOthersForGood() {
         Queued executor = new Queued();
         Lane lane = new Lane(16, executor, sink, false);
@@ -241,13 +231,31 @@ class LaneTest {
     }
 
     @Test
-    void tooManyHeldEventsAreAGap() {
+    void tooManyHeldEventsOverflowAndAreNotKept() {
         Lane lane = direct(2, true);
         lane.resolve(SID);
-        lane.hold(event(OTHER, 0));
-        lane.hold(event(OTHER, 1));
-        assertThat(sink.gaps).isZero();
-        lane.hold(event(OTHER, 2));
+        assertThat(lane.hold(event(OTHER, 0))).isFalse();
+        assertThat(lane.hold(event(OTHER, 1))).isFalse();
+        assertThat(lane.hold(event(OTHER, 2))).as("the third overflows").isTrue();
+        assertThat(sink.gaps).as("the caller signals the gap outside its lock").isZero();
+        assertThat(lane.adopt(OTHER)).isTrue();
+        assertThat(lane.size()).isEqualTo(2);
+    }
+
+    @Test
+    void holdingOnAClosedLaneKeepsNothingAndIsNoOverflow() {
+        Lane lane = direct(1, true);
+        lane.resolve(SID);
+        lane.close();
+        assertThat(lane.hold(event(OTHER, 0))).isFalse();
+        assertThat(lane.hold(event(OTHER, 1))).isFalse();
+        assertThat(lane.adopt(OTHER)).isFalse();
+    }
+
+    @Test
+    void askingForAGapReachesTheSink() {
+        Lane lane = direct(2, true);
+        lane.gap();
         assertThat(sink.gaps).isEqualTo(1);
     }
 

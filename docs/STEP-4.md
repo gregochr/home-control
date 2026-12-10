@@ -458,7 +458,9 @@ description GET. Each maps to a `CallResult` with its `Step`.
   arrival order. A forged claim can therefore never displace a real one that came first, and a flood of them is
   bounded. Every distinct claim address is confirmed over TCP, all at once, within **one** total budget (the call
   timeout), so 64 claims naming dead hosts cost one timeout, not 64; the first confirmed claim of each household
-  is the one kept. The bootstrap/last-known topology method is labelled `SEED`.
+  is the one kept. The bootstrap/last-known topology method is labelled `SEED`. The finder's result has one entry
+  per speaker id: a speaker reached at two addresses (an SSDP reply and a seed, two seeds, a seed and a last known
+  address) is listed once, at the address SSDP heard it on, else the first probed.
 - **Stopping** (`SonosLink.stopScheduling`) stops everything scheduled: the probe, the reconciliation sweep and the
   spread reads it queued, the rediscovery and the sweep of expired leases. Subscription timers (renewals, retries,
   the initial-event check) run on until `unsubscribeAll`, which fences them.
@@ -580,7 +582,9 @@ included (as hue's `BridgeHealth`):
   ContentDirectory on **one anchor player**: the online visible player with the lowest hashed id when the anchor is
   first chosen. **The anchor is sticky**: it stays the anchor for as long as it is in the topology and online (a
   lower id appearing, or a resync, never moves it); it moves only when it goes offline or leaves the topology, and
-  both its subscriptions move with it. Event paths:
+  both its subscriptions move with it. Only the resync that brings the subscriptions in line with the topology
+  moves it; the paths that merely ask for the anchor (the topology trigger, the recovery sweep, the status-change
+  reads) call `Anchors.peek`, which answers as a choice would but remembers nothing. Event paths:
   `/MediaRenderer/AVTransport/Event`, `/MediaRenderer/RenderingControl/Event`, `/ZoneGroupTopology/Event`,
   `/MediaServer/ContentDirectory/Event`.
 - **SUBSCRIBE** sends `CALLBACK: <http://<advertise>:<event-port>/notify/<token>>`, `NT: upnp:event` and
@@ -622,6 +626,15 @@ included (as hue's `BridgeHealth`):
     is a stale-generation result, so that SID is unsubscribed too; one that answers later is left to expire. An
     UNSUBSCRIBE queued by a drop before shutdown but not yet started when the book closes is still sent, within what
     is left of the 2 s.
+  - **A second UNSUBSCRIBE is deliberate.** When a drop with release, or the shutdown, unsubscribes the live SID of
+    a `Renewing` entry, the renewal still in flight may be granted that same SID. Its late answer is a stale result,
+    and a SID it grants is unsubscribed, as any other. The second UNSUBSCRIBE is the safety net for the first one
+    failing (a timeout, an unreachable speaker, a spent shutdown budget); when the first worked, the speaker answers
+    412, which is expected and logged at DEBUG, not as a warning. No bookkeeping decides whether to skip it.
+  - **A held event is held under the lock.** A NOTIFY with another SID than a `Renewing` entry's is placed in the
+    lane's held list in the same step that decides to hold it, under the book's lock, which the renewal's adoption
+    also takes. So the adoption queues it ahead of every event that arrives after the adoption; the first event of
+    the new SID is never behind the second.
 - **The SUBSCRIBE/initial-NOTIFY race.** The speaker sends its first NOTIFY (SEQ 0, the full state) at once, on
   another connection, so it can arrive **before** the SUBSCRIBE response is parsed (spike C4: within 0.5 s). With
   SID-only matching that NOTIFY would get 412 and the speaker would drop the brand-new subscription. The token

@@ -87,22 +87,8 @@ public record QueuedCommand(CommandSpec spec, CommandId id, ResourceId resource,
     }
 
     /**
-     * Creates a command with an acceptance sequence and no monotonic tick yet.
-     *
-     * @param spec what the command is
-     * @param id its identity
-     * @param resource the resource it acts on
-     * @param enqueuedAt when it was accepted
-     * @param clientId the caller
-     * @param sequence the acceptance sequence
-     */
-    public QueuedCommand(CommandSpec spec, CommandId id, ResourceId resource, Instant enqueuedAt, String clientId,
-            long sequence) {
-        this(spec, id, resource, enqueuedAt, clientId, sequence, 0L);
-    }
-
-    /**
-     * Creates a command that has not been accepted yet, so it has no acceptance sequence.
+     * Creates a command that has not been accepted yet, so it has no acceptance sequence and no monotonic tick;
+     * only {@code accepted(...)} gives it both, inside the accepting queue's lock.
      *
      * @param spec what the command is
      * @param id its identity
@@ -111,7 +97,7 @@ public record QueuedCommand(CommandSpec spec, CommandId id, ResourceId resource,
      * @param clientId the caller
      */
     public QueuedCommand(CommandSpec spec, CommandId id, ResourceId resource, Instant enqueuedAt, String clientId) {
-        this(spec, id, resource, enqueuedAt, clientId, 0L);
+        this(spec, id, resource, enqueuedAt, clientId, 0L, 0L);
     }
 
     /**

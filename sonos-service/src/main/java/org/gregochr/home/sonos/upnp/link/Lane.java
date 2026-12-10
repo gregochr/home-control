@@ -135,31 +135,28 @@ final class Lane {
     }
 
     /**
-     * Keeps an event of an SID that may be the one a renewal in flight will grant, apart from the queue.
+     * Keeps an event of an SID that may be the one a renewal in flight will grant, apart from the queue. The
+     * subscription calls it under its own lock, in the same step that decides the event is held, and the renewal's
+     * {@link #adopt} runs under that lock too: so the event is either held before the adoption, and the adoption
+     * queues it ahead of everything that arrives after, or it arrives after the adoption and is not held at all.
      *
      * @param event the event
-     * @return whether the renewal had already been adopted, so the event went to the queue as the new SID's own
+     * @return whether the held events overflowed, so the event was lost and a full read is needed ({@link #gap})
      */
-    boolean hold(Event event) {
-        boolean overflow;
-        boolean adopted;
-        synchronized (this) {
-            if (closed) {
-                return false;
-            }
-            // The renewal this event waited for may have been adopted after the subscription decided to hold it.
-            adopted = event.sid().equals(sid);
-            overflow = !adopted && held.size() >= capacity;
-            if (!adopted && !overflow) {
-                held.add(event);
-            }
+    synchronized boolean hold(Event event) {
+        if (closed) {
+            return false;
         }
-        if (adopted) {
-            offer(event);
-        } else if (overflow) {
-            safeGap();
+        boolean overflow = held.size() >= capacity;
+        if (!overflow) {
+            held.add(event);
         }
-        return adopted;
+        return overflow;
+    }
+
+    /** Asks for a full read, as a lost event does. */
+    void gap() {
+        safeGap();
     }
 
     /**

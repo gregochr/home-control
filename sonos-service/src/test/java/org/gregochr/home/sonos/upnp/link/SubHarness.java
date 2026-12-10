@@ -56,6 +56,8 @@ final class SubHarness implements AutoCloseable {
     final PlayerHealth health = new PlayerHealth(player -> onHealthChange.run());
     final List<LinkKey> fullReads = new CopyOnWriteArrayList<>();
     final AtomicInteger silenceChanges = new AtomicInteger();
+    /** How many lanes the manager has made, so how many subscriptions it has begun. */
+    final AtomicInteger begun = new AtomicInteger();
     final Map<LinkKey, Sink> sinks = new ConcurrentHashMap<>();
     final GenaClient gena;
     final SubscriptionManager manager;
@@ -94,6 +96,7 @@ final class SubHarness implements AutoCloseable {
 
             @Override
             public Lane.Sink sinkFor(LinkKey key) {
+                begun.incrementAndGet();
                 return sinks.computeIfAbsent(key, k -> new Sink());
             }
 
