@@ -16,13 +16,13 @@ import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueueDependencies;
 import org.gregochr.home.platform.core.command.QueuedCommand;
+import org.gregochr.home.platform.core.command.ReportedOnlineAvailability;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.command.SonosExecutor;
-import org.gregochr.home.sonos.room.SonosAvailability;
 import org.gregochr.home.sonos.room.SonosFamilyProjection;
 
 /** What a {@link SonosRig} needs to build the real queues and to run one command straight through the executor. */
@@ -35,7 +35,7 @@ final class RigQueues {
     static CommandQueues of(StateStore store, ManualClock clock, LongSupplier ticker, ManualScheduler scheduler,
             CommandExecutor executor) {
         return new CommandQueues(new QueueDependencies(store, clock, scheduler, executor,
-            new SonosFamilyProjection(), new SonosAvailability(), new LivenessRegistry(),
+            new SonosFamilyProjection(), new ReportedOnlineAvailability(), new LivenessRegistry(),
             Thread.ofVirtual().factory(), UUID::randomUUID, ticker));
     }
 

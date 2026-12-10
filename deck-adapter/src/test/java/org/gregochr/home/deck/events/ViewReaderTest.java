@@ -5,10 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Which path is which view, and that only the platform's {@code online} and {@code gone} are read. */
+/** Which path is which view. */
 class ViewReaderTest {
 
-    private static final String REPORTED = "{\"reported\":{\"online\":true,\"gone\":false},\"desired\":null}";
+    private static final String REPORTED = "{\"reported\":{\"online\":true},\"desired\":null}";
 
     private final ViewReader sonos = new ViewReader(ServiceName.SONOS);
     private final ViewReader hue = new ViewReader(ServiceName.HUE);

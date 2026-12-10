@@ -2,15 +2,21 @@ package org.gregochr.home.sonos.room;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.util.List;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.command.ReportedOnlineAvailability;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.sonos.device.Discovery;
+import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.HouseholdChoice;
 import org.gregochr.home.sonos.device.HouseholdIds;
 import org.gregochr.home.sonos.device.HouseholdStatus;
+import org.gregochr.home.sonos.device.Player;
+import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.RecordingSink;
@@ -21,7 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/** The platform's {@code online} member (H5 D1): every veto folded in, and the 503 reads the same source. */
+/** The platform's {@code online} member (H5 D1): the speaker's vetoes folded in, read by the enqueue check. */
 class RoomOnlineTest {
 
     private static final ResourceId ROOM_1 = SonosKinds.room(ResourceKey.of("room_1"));
@@ -55,7 +61,7 @@ class RoomOnlineTest {
 
     @Test
     void theAvailabilityCheckAndTheReportedOnlineAgreeForEveryStatusOfTheSpeaker() {
-        SonosAvailability availability = new SonosAvailability();
+        ReportedOnlineAvailability availability = new ReportedOnlineAvailability();
         sonos.publish(Topologies.of(1, 1));
         boolean[][] statuses = {{true, false}, {true, true}, {false, false}, {false, true}};
 
@@ -70,10 +76,24 @@ class RoomOnlineTest {
     }
 
     @Test
-    void aHouseholdWithOnePlayerRefusingTheServiceIsOfflineWhileAnotherAnswers() {
+    void aHouseholdWithOnePlayerRefusingTheServiceIsStillOnlineWhileAnotherIsUsable() {
         sonos.publish(Topologies.of(1, 1, 2));
         sonos.statusOf(2, true, true);
 
+        sonos.statusChanged(2);
+
+        HomeState home = (HomeState) sink.latest().get(SonosKinds.HOME);
+        assertThat(home.online()).isTrue();
+        assertThat(home.apiDisabled()).isTrue();
+    }
+
+    @Test
+    void aHouseholdWhoseEveryPlayerRefusesTheServiceIsOffline() {
+        sonos.publish(Topologies.of(1, 1, 2));
+        sonos.statusOf(1, true, true);
+        sonos.statusOf(2, true, true);
+
+        sonos.statusChanged(1);
         sonos.statusChanged(2);
 
         HomeState home = (HomeState) sink.latest().get(SonosKinds.HOME);
@@ -82,25 +102,32 @@ class RoomOnlineTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"true,false,true", "true,true,false", "false,false,false", "false,true,false"})
-    void theHouseholdIsOnlineOnlyWhenAPlayerAnswersAndNoneRefusesTheService(boolean anyOnline, boolean anyRefuses,
-            boolean expected) {
+    @CsvSource({"true,false", "true,true", "false,false", "false,true"})
+    void theHouseholdIsOnlineExactlyWhenSomePlayerIsUsableAndKeepsTheRefusalAsADiagnostic(boolean anyUsable,
+            boolean anyRefuses) {
         String chosen = HouseholdIds.hashed(FakeIds.HOUSEHOLD_1);
         HouseholdStatus household = new HouseholdStatus(Discovery.SEED, HouseholdChoice.CHOSEN, List.of(chosen),
             chosen, 2, false, false);
 
-        HomeState home = StateProjector.home(Catalogue.EMPTY, household, anyOnline, anyRefuses);
+        HomeState home = StateProjector.home(Catalogue.EMPTY, household, anyUsable, anyRefuses);
 
-        assertThat(home.online()).isEqualTo(expected);
+        assertThat(home.online()).isEqualTo(anyUsable);
         assertThat(home.apiDisabled()).isEqualTo(anyRefuses);
     }
 
     @Test
-    void theStatusResourceIsTheOnlyOneKeyedHome() {
-        sonos.publish(Topologies.of(1, 1, 2));
+    void theStatusResourceIsHouseholdHomeAndARoomNamedHomeIsARoomBesideIt() {
+        Topology numbered = Topologies.of(1, 1);
+        Player home = new Player(FakeIds.player(2), "Home",
+            new InetSocketAddress(InetAddress.getLoopbackAddress(), 1400), 1);
+        sonos.publish(new Topology(List.of(numbered.players().get(0), home), List.of(
+            numbered.groups().get(0), new Group(home.id(), List.of(home.id()))), List.of(), List.of(), 1));
 
-        assertThat(sink.registered()).filteredOn(resource -> "home".equals(resource.key().value()))
-            .containsExactly(SonosKinds.HOME);
-        assertThat(SonosKinds.HOME.kind()).isEqualTo(SonosKinds.HOUSEHOLD);
+        ResourceId roomHome = SonosKinds.room(ResourceKey.of("home"));
+        assertThat(sink.registered()).contains(SonosKinds.HOME, roomHome);
+        assertThat(SonosKinds.HOME.path()).isEqualTo("household/home");
+        assertThat(roomHome.path()).isEqualTo("rooms/home");
+        assertThat(sink.latest().get(SonosKinds.HOME)).isInstanceOf(HomeState.class);
+        assertThat(sink.latest().get(roomHome)).isInstanceOf(RoomState.class);
     }
 }

@@ -264,8 +264,7 @@ public final class SonosCommands {
     }
 
     private boolean reachable(Catalogue.RoomEntry member) {
-        PlayerStatus status = transport.status(member.player());
-        return !member.sleeping() && status.online() && !status.apiDisabled();
+        return !member.sleeping() && transport.status(member.player()).usable();
     }
 
     private Topology household() {

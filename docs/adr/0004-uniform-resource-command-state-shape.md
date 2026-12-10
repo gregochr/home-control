@@ -41,17 +41,23 @@ back to the old value between a press and the device's report.
 
 ## Amendment, 2026-12-10: reserved members and the status resource
 
-- `online` and `gone` are platform-defined members of `reported`. `online` means "commands to this resource can
-  work": a service folds every veto it knows into it (Sonos `apiDisabled`; Hue `tlsFailed` and `keyRejected`) and
-  keeps the specific flags as diagnostics. The 503 at enqueue and the reported `online` read one source. `gone: true`
-  means "left, commands get 404". `GoneState` lives in `platform-core`, and `ReportsOnline` marks a state that
-  carries `online`. Both members are in `event-envelope.schema.json` and `docs/PLAN.md` 3.4.
+- `online` and `gone` are platform-defined members of `reported`. `online` means "commands to this resource's own
+  device can work": a service folds every veto it knows into it (Sonos `apiDisabled`; Hue `tlsFailed` and
+  `keyRejected`) and keeps the specific flags as diagnostics. The check at enqueue follows the same rule (Sonos reads
+  the reported `online`, Hue the same live flags). It is not one guarantee: a command that also needs another
+  resource (a Sonos transport, favourite or stream command needs the group's coordinator, and `members` names other
+  rooms) can get 503 for that resource. `gone: true` means "left, commands get 404". `GoneState` lives in
+  `platform-core`, and `ReportsOnline` marks a state that carries `online`. Both members are in
+  `event-envelope.schema.json` and `docs/PLAN.md` 3.4.
+- The Sonos household's `online` is true while any player is usable, as its command check refuses only when every
+  player refuses; `apiDisabled` (any player refuses) stays a diagnostic.
 - Lifting the flags into `ResourceState`, or a platform `available` flag computed from `AvailabilityCheck`, was
   rejected (`docs/H5-REVIEW.md` section 5): reserved members of `reported` are the smallest change that gives a
   client one rule, and the deck no longer special-cases a service.
-- The service-status resource is the one whose key is `home` in the service's status kind. Every service has exactly
-  one; the kinds stay `bridge` and `household`. A device resource can also be keyed `home` (a room named "Home" is
-  `rooms/home`), so a client identifies the status resource by its kind as well. Reserving the key is open.
+- The service-status resource is `<statusKind>/home`. Every service has exactly one; the kinds stay `bridge` and
+  `household`. **Decided:** `home` is not a reserved key, since reserving it would rename a real "Home" room. A room
+  named "Home" is `rooms/home` beside the status resource, so a client identifies the status resource by its kind as
+  well as its key.
 
 ## Options considered
 

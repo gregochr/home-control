@@ -273,11 +273,11 @@ public final class RoomStates implements DeviceListener {
     }
 
     private void publishGoneAndHome(Catalogue current) {
-        boolean online = false;
+        boolean anyUsable = false;
         boolean apiDisabled = false;
         for (Player player : topology == null ? List.<Player>of() : topology.players()) {
             PlayerStatus status = transport.status(player.id());
-            online |= status.online();
+            anyUsable |= status.usable();
             apiDisabled |= status.apiDisabled();
         }
         Set<ResourceId> live = new HashSet<>();
@@ -288,7 +288,7 @@ public final class RoomStates implements DeviceListener {
             }
         }
         HouseholdStatus household = transport.household();
-        sink.report(SonosKinds.HOME, StateProjector.home(current, household, online, apiDisabled));
+        sink.report(SonosKinds.HOME, StateProjector.home(current, household, anyUsable, apiDisabled));
     }
 
     private void warnAboutUnresolved(Catalogue next) {

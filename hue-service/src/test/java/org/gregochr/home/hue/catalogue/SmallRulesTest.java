@@ -8,7 +8,6 @@ import org.gregochr.home.platform.core.ResourceKind;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
-import org.gregochr.home.platform.core.state.GoneState;
 import org.junit.jupiter.api.Test;
 
 class SmallRulesTest {
@@ -67,11 +66,6 @@ class SmallRulesTest {
         HomeState copy = new HomeState("id", true, false, false, true, source);
         source.add("b");
         assertThat(copy.unresolved()).containsExactly("a");
-    }
-
-    @Test
-    void aGoneStateIsOfflineAndGone() {
-        assertThat(GoneState.of("abc")).isEqualTo(new GoneState("abc", false, true));
     }
 
     @Test

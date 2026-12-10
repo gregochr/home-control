@@ -41,8 +41,7 @@ final class StateProjector {
         PlayerParts shared = parts.getOrDefault(coordinator, PlayerParts.EMPTY);
         Played mark = played.get(coordinator);
         boolean playedNow = mark != null && mark.uri().equals(shared.avTransportUri());
-        boolean usable = status.online() && !status.apiDisabled();
-        return new RoomState(room.id(), usable, status.apiDisabled(), grouping.coordinator(),
+        return new RoomState(room.id(), status.usable(), status.apiDisabled(), grouping.coordinator(),
             grouping.members(), shared.transport() == null ? null : shared.transport().name(), own.volume(),
             own.muted(), own.fixedVolume(), TrackLeaks.clean(shared.track(), mark, shared.avTransportUri()),
             source(shared.source()),
@@ -56,14 +55,15 @@ final class StateProjector {
      *
      * @param catalogue the catalogue
      * @param household what discovery knows
-     * @param online whether any player is online (folded with {@code apiDisabled} into the reported {@code online})
-     * @param apiDisabled whether any player refuses the service
+     * @param anyUsable whether any player is usable (online and not refusing the service): the reported
+     *     {@code online}, as the commands' household check refuses only when every player refuses
+     * @param apiDisabled whether any player refuses the service, kept as a diagnostic
      * @return the state
      */
-    static HomeState home(Catalogue catalogue, HouseholdStatus household, boolean online, boolean apiDisabled) {
+    static HomeState home(Catalogue catalogue, HouseholdStatus household, boolean anyUsable, boolean apiDisabled) {
         List<String> unresolved = catalogue.unresolved().stream().map(Catalogue.Unresolved::label).distinct().sorted()
             .toList();
-        return new HomeState(household.chosen(), online && !apiDisabled, household.playersFound(),
+        return new HomeState(household.chosen(), anyUsable, household.playersFound(),
             household.discovery().name().toLowerCase(Locale.ROOT), apiDisabled, household.eventsSilent(),
             unresolved);
     }

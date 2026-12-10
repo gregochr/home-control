@@ -53,8 +53,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - `online` and `gone` are reserved members of every resource's `reported`: `online` means "commands can work" and
   folds in each service's own vetoes (Sonos `apiDisabled`; Hue `tlsFailed`, `keyRejected`), with the specific flags
   kept as diagnostics; `gone: true` means commands get 404 (`GoneState`, in `platform-core`). The service-status
-  resource is the one keyed `home`. The deck reads only `online` and `gone`. Do not add a per-service availability
-  rule to a client. [ADR-0004](docs/adr/0004-uniform-resource-command-state-shape.md) (amended 2026-12-10)
+  resource is `<statusKind>/home`, and `home` is deliberately not a reserved key (a room named "Home" is
+  `rooms/home`). The deck reads only `online` and `gone`. Do not add a per-service availability rule to a client. [ADR-0004](docs/adr/0004-uniform-resource-command-state-shape.md) (amended 2026-12-10)
 - A PR merges only with zero open SonarCloud issues, code smells included, not just a passing quality gate
   (owner, 2026-12-08). A Sonar issue is never a nit and never suppressed.
   [ADR-0020](docs/adr/0020-nits-ledger-and-get-it-right.md)

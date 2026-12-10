@@ -9,11 +9,12 @@ import org.gregochr.home.platform.core.state.ReportsOnline;
  * name show.
  *
  * @param id the household's hashed id, or null until one is followed
- * @param online the platform's member: true while any player of the household is online and none refuses the
- *     service (a household with its API switched off is not a working one)
+ * @param online the platform's member: true while any player of the household is usable (it answers and does not
+ *     refuse the service), so commands to some room can work. The household's command check refuses only when
+ *     every player refuses
  * @param playersFound how many visible players the last topology had
  * @param discovery {@code ssdp}, {@code seed} or {@code none}
- * @param apiDisabled true while any player refuses the service
+ * @param apiDisabled true while any player refuses the service (a diagnostic; not folded into {@code online})
  * @param eventsSilent true if a subscription has not delivered its first event (check the firewall and
  *     {@code advertise-ip})
  * @param unresolved what matched nothing or collided, as {@code kind/key} labels, sorted

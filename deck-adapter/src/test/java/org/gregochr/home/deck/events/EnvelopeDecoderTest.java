@@ -143,9 +143,9 @@ class EnvelopeDecoderTest {
     @Test
     void aRoomKeyedHomeIsARoomAndNotTheStatusResource() {
         Envelope.Change room = (Envelope.Change) sonos.decode(Envelopes.state("sonos", RUN, 5, "rooms/home",
-            "{\"online\":true,\"gone\":false}", "null")).orElseThrow();
+            "{\"online\":true}", "null")).orElseThrow();
         Envelope.Change hueRoom = (Envelope.Change) hue.decode(Envelopes.state("hue", RUN, 5, "rooms/home",
-            "{\"online\":true,\"gone\":false}", "null")).orElseThrow();
+            "{\"online\":true}", "null")).orElseThrow();
 
         assertThat(room.view()).isInstanceOf(SonosRoomView.class);
         assertThat(hueRoom.view()).isInstanceOf(HueGroupView.class);

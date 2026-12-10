@@ -116,13 +116,17 @@ class CatalogueServiceTest {
     }
 
     @Test
-    void theStatusResourceIsTheOnlyOneKeyedHome() {
+    void theStatusResourceIsBridgeHomeAndARoomNamedHomeIsARoomBesideIt() {
         service.start();
         service.cacheChanged(Fx.view());
+        service.cacheChanged(Fx.changed(Fx.rename(10, "Home")));
 
-        assertThat(sink.of("register")).extracting(RecordingSink.Call::resource)
-            .filteredOn(resource -> "home".equals(resource.key().value())).containsExactly(HueKinds.HOME);
-        assertThat(HueKinds.HOME.kind()).isEqualTo(HueKinds.BRIDGE);
+        ResourceId roomHome = Fx.group(HueKinds.ROOMS, "home");
+        assertThat(sink.of("register")).extracting(RecordingSink.Call::resource).contains(HueKinds.HOME, roomHome);
+        assertThat(HueKinds.HOME.path()).isEqualTo("bridge/home");
+        assertThat(roomHome.path()).isEqualTo("rooms/home");
+        assertThat(sink.lastReport(HueKinds.HOME)).isInstanceOf(HomeState.class);
+        assertThat(sink.lastReport(roomHome)).isInstanceOf(GroupState.class);
     }
 
     @Test

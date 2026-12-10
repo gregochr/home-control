@@ -50,8 +50,10 @@ get 404". Both are documented in `event-envelope.schema.json` and PLAN §3.4, an
 - Raised by: extensibility, clients, coupling, spike §4.
 - Kind: structural. Size: S–M. Amend ADR-0004.
 - **Done (H6b, 2026-12-10).** `GoneState` and `ReportsOnline` are in `platform-core`; Sonos folds `apiDisabled` and Hue
-  folds `tlsFailed` and `keyRejected` (one `usable` source for both `online` and the 503); the deck reads only
-  `online` and `gone`.
+  folds `tlsFailed` and `keyRejected` (one `usable` source for both Hue's `online` and its 503; Sonos's availability
+  check reads the reported `online`); the household's `online` is "any player usable"; the deck reads only `online`
+  and `gone`. `online` covers the resource's own device, so a command that also needs another resource (a group's
+  coordinator, named members) can still get 503 for that one.
 - Conflict decided: extensibility offers lifting the flags into `ResourceState`, and the spike a platform
   `available` flag computed from `AvailabilityCheck`. Both are rejected (section 5). Reserved members of `reported`
   are the smallest change that gives the deck one rule.
@@ -62,9 +64,10 @@ get 404". Both are documented in `event-envelope.schema.json` and PLAN §3.4, an
   key `home`.
 - Raised by: clients §3.1, extensibility.
 - Kind: api (a documented rule). Size: S. Amend ADR-0004.
-- **Done (H6b, 2026-12-10).** Documented in PLAN 3.4 and ADR-0004, and a test in each service pins exactly one `home`
-  key. Caveat found: a device resource can be keyed `home` too (`rooms/home`), so the deck still tells the status
-  resource by kind as well as key; reserving the key is an open question.
+- **Done (H6b, 2026-12-10).** Documented in PLAN 3.4 and ADR-0004. **Decided (owner's planner, 2026-12-10):** the status
+  resource is `<statusKind>/home` and `home` is NOT a reserved key, because reserving it would rename a real "Home"
+  room. A room named "Home" is `rooms/home` beside it, so the deck tells the status resource by kind as well as key. A
+  test in each service pins `household/home` and `bridge/home` registering beside a `rooms/home`.
 
 **D3. The platform owns the device sink and the applied ledger.** The starter provides a `DeviceReports` bean
 (`register`, `report`, `occurrence`, applied in call order on one path), which resolves the queues lazily itself.
