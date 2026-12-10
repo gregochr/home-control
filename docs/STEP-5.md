@@ -809,7 +809,11 @@ a missing variable or a stopped Companion degrades as above; every gate is green
 
 ### Decided in the build (5c)
 
-Empty until 5c is built.
+**5c.1 (bodyless buttons) is done.** `HueButtonBodylessTest` and `SonosButtonBodylessTest` send each of the four
+shapes to every button endpoint of the controllers (hue: room and zone `on`, `off`, `toggle`, scene `recall`,
+`all-off`; sonos: `play`, `pause`, `playpause`, `next`, `previous`, `volume/up`, `volume/down`, `group/toggle`,
+`ungroup`) and all get 202 with a command id; no shape is refused. `group/toggle` needs a default coordinator, so the
+sonos test sets `sonos.default-coordinator`. The rest of 5c (spike, pacts, provider verification) is still to build.
 
 ### First: the compatibility spike
 
