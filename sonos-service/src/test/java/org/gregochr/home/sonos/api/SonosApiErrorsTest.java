@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import java.util.stream.Stream;
 
 import com.jayway.jsonpath.JsonPath;
@@ -40,20 +41,22 @@ class SonosApiErrorsTest extends SonosApiTestBase {
     @ParameterizedTest
     @MethodSource("badBodies")
     void aBadBodyIs400ProblemJsonAndRunsNothing(String path, String body) throws Exception {
+        List<String> before = sonos.calls();
         mvc.perform(json(put(path), body)).andExpect(status().isBadRequest())
             .andExpect(header().string("Content-Type", "application/problem+json"))
             .andExpect(problem("invalid-request"))
             .andExpect(jsonPath("$.status").value(400)).andExpect(jsonPath("$.detail").isNotEmpty());
-        assertThat(sonos.calls()).isEmpty();
+        assertThat(sonos.calls()).isEqualTo(before);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"/v1/rooms/room_1/volume", "/v1/rooms/room_1/group-volume"})
     void theOldValueFieldIs400NamingTheMissingVolume(String path) throws Exception {
+        List<String> before = sonos.calls();
         mvc.perform(json(put(path), "{\"value\":30}")).andExpect(status().isBadRequest())
             .andExpect(problem("invalid-request"))
             .andExpect(jsonPath("$.detail").value("volume must be an integer from 0 to 100"));
-        assertThat(sonos.calls()).noneMatch(call -> call.startsWith("setVolume"));
+        assertThat(sonos.calls()).isEqualTo(before);
     }
 
     @Test
