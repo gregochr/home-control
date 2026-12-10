@@ -82,7 +82,7 @@ class ShutdownOrderTest {
         EVENTS.clear();
         ConfigurableApplicationContext context = new SpringApplicationBuilder(SonosServiceApplication.class,
             ApiStubs.class, RecordingLink.class).profiles("test").web(WebApplicationType.SERVLET)
-            .run("--server.port=0");
+            .run("--server.port=0", "--server.address=127.0.0.1");
 
         context.close();
 

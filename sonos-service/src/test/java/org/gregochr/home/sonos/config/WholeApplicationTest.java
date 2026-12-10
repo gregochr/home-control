@@ -3,6 +3,9 @@ package org.gregochr.home.sonos.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.net.BindException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -110,7 +113,7 @@ class WholeApplicationTest {
         });
         context = new SpringApplicationBuilder(SonosServiceApplication.class, Seeded.class)
             .profiles("test").web(WebApplicationType.SERVLET)
-            .run("--server.port=0");
+            .run("--server.port=0", "--server.address=127.0.0.1");
     }
 
     @AfterEach
@@ -123,8 +126,8 @@ class WholeApplicationTest {
 
     private String get(String path) throws Exception {
         int port = ((WebServerApplicationContext) context).getWebServer().getPort();
-        // A request limit: without one, a connection that is accepted and never answered would hang the test inside
-        // Eventually, which can only stop between checks. A timeout is an exception, which safeGet turns into a retry.
+        // A hang guard: without a request limit a request that is never answered would block the test inside
+        // Eventually, which can only stop between checks. The timeout fails the test; it is never retried.
         return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
             .timeout(TestPatience.NETWORK).build(), HttpResponse.BodyHandlers.ofString()).body();
     }
@@ -162,6 +165,21 @@ class WholeApplicationTest {
     }
 
     /** A deadline of the link and one of a command are compared, so they must be on the one ticker instance. */
+    /**
+     * On macOS a socket bound to {@code 127.0.0.1} may share a port with one bound to the wildcard, and a connection
+     * to {@code 127.0.0.1:port} goes to the more specific one. A service started on port 0 without an address takes
+     * the wildcard, so another process's loopback listener (another test JVM, say) could be given the same port
+     * number and silently receive this test's requests, which then never get an answer. Binding the service to
+     * loopback makes the kernel see the clash.
+     */
+    @Test
+    void theServiceListensOnLoopbackSoNoOtherListenerCanTakeItsPort() throws Exception {
+        int port = ((WebServerApplicationContext) context).getWebServer().getPort();
+
+        assertThatThrownBy(() -> new ServerSocket(port, 1, InetAddress.getLoopbackAddress()).close())
+            .isInstanceOf(BindException.class);
+    }
+
     @Test
     void theLinkIsOnTheSameTickerInstanceAsThePlatformsDeadlines() {
         LongSupplier platform = context.getBean(HomePlatformWebAutoConfiguration.TICKER, LongSupplier.class);
@@ -208,11 +226,12 @@ class WholeApplicationTest {
         closing.join(Duration.ofSeconds(TestPatience.SECONDS));
     }
 
+    /** A GET for a condition: a failure, a request timeout included, fails the test with its cause. */
     private String safeGet(String path) {
         try {
             return get(path);
         } catch (Exception e) {
-            return "";
+            throw new IllegalStateException("GET " + path + " failed", e);
         }
     }
 }
