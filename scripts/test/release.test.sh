@@ -93,7 +93,9 @@ STUB
 # curl, for both sides. GHCR: the token endpoint, then a HEAD of the manifest, which must carry no credentials but
 # the token just handed out (anything else is logged as ANON_VIOLATION and fails). A module in STUB_PRIVATE answers
 # STUB_PRIVATE_CODE (default 401) for its first STUB_PRIVATE_FAILS manifest calls; STUB_GHCR_CODE ("module=code ...")
-# fixes a module's answer; STUB_CURL_FAIL=token|manifest makes that call fail like a network error. raw.github: writes
+# fixes a module's answer; a module in STUB_TOKEN_PRIVATE has its first STUB_TOKEN_FAILS token requests answered
+# STUB_TOKEN_CODE (default 403) with no token, STUB_TOKEN_BODY=empty|notoken|notjson spoils a 200 body;
+# STUB_CURL_FAIL=token|manifest makes that call fail like a network error. raw.github: writes
 # the file named by -o (the stub deploy.sh exits STUB_DEPLOY_RC); STUB_FETCH_FAIL_N=n fails the nth fetch. The
 # loopback health probe fails when STUB_HEALTH_FAIL is set.
 cat > "$BIN/curl" <<'STUB'
@@ -116,7 +118,26 @@ case "$url" in
         [ -z "$auth" ] || anon=0
         if [ "$anon" -eq 0 ]; then echo "ANON_VIOLATION token" >> "$STUB_LOG"; exit 1; fi
         [ "${STUB_CURL_FAIL:-}" != token ] || exit 6
-        echo '{"token":"stub-token"}'
+        module="${url#*home-control-}"
+        module="${module%%:*}"
+        tcode=200
+        if [[ " ${STUB_TOKEN_PRIVATE:-} " == *" $module "* ]]; then
+            n=$(( $(cat "$STUB_DIR/token-$module" 2>/dev/null || echo 0) + 1 ))
+            echo "$n" > "$STUB_DIR/token-$module"
+            [ "$n" -gt "${STUB_TOKEN_FAILS:-1}" ] || tcode="${STUB_TOKEN_CODE:-403}"
+        fi
+        case "$tcode" in
+            200)
+                case "${STUB_TOKEN_BODY:-ok}" in
+                    ok) body='{"token":"stub-token"}' ;;
+                    empty) body='' ;;
+                    notoken) body='{"other":1}' ;;
+                    notjson) body='<html>oops' ;;
+                esac ;;
+            *) body='{"errors":[{"code":"DENIED"}]}' ;;
+        esac
+        if [ -n "$out" ]; then printf '%s' "$body" > "$out"; else printf '%s' "$body"; fi
+        case " $* " in *" -w "*) printf '%s' "$tcode" ;; esac
         ;;
     *ghcr.io/v2/*/manifests/*)
         if [ "$anon" -eq 0 ] || [ "$auth" != "Authorization: Bearer stub-token" ]; then
@@ -208,7 +229,7 @@ new_case() {
     ORIGIN="$STUB_ORIGIN"
     CLONE="$CASE/work"
     SEQ=0
-    unset STUB_PRIVATE STUB_PRIVATE_FAILS STUB_PRIVATE_CODE STUB_GHCR_CODE STUB_CURL_FAIL STUB_FETCH_FAIL_N STUB_HEALTH_FAIL STUB_FAIL_CMD STUB_SSH_RC STUB_REMOTE_ROOT STUB_RELEASE_EXISTS STUB_DEPLOY_RC STUB_TAG_WATCH_RC STUB_WATCH_RC STUB_RELEASE_RC HC_MODULES HC_DEPLOY_HOST
+    unset STUB_PRIVATE STUB_PRIVATE_FAILS STUB_PRIVATE_CODE STUB_GHCR_CODE STUB_CURL_FAIL STUB_TOKEN_PRIVATE STUB_TOKEN_FAILS STUB_TOKEN_CODE STUB_TOKEN_BODY STUB_FETCH_FAIL_N STUB_HEALTH_FAIL STUB_FAIL_CMD STUB_SSH_RC STUB_REMOTE_ROOT STUB_RELEASE_EXISTS STUB_DEPLOY_RC STUB_TAG_WATCH_RC STUB_WATCH_RC STUB_RELEASE_RC HC_MODULES HC_DEPLOY_HOST
     git init -q --bare -b main "$ORIGIN"
     git init -q -b main "$CLONE"
     git -C "$CLONE" remote add origin "$ORIGIN"
@@ -827,8 +848,57 @@ assert_eq "a curl error does not deploy" "0" "$(log_count 'ssh ')"
 new_case v0.3.7
 STUB_CURL_FAIL=token run_rel "2\n"
 assert_eq "a curl error on the token is a hard failure" "1" "$RC"
-assert_contains "a token error says so" "$OUT" "could not get an anonymous pull token"
+assert_contains "a token error says so" "$OUT" "could not reach ghcr.io for an anonymous pull token"
 assert_not_contains "a token error is never reported as private" "$OUT" "are private"
+assert_not_contains "a token error does not wait" "$OUT" "Press Enter"
+
+# a private package may be refused at the token request itself
+for code in 401 403; do
+    new_case v0.3.7
+    STUB_TOKEN_PRIVATE="hue-service" STUB_TOKEN_FAILS=1 STUB_TOKEN_CODE=$code run_rel "2\n\n" --no-deploy
+    assert_eq "a token request refused with $code is private, then public after Enter: exit 0" "0" "$RC"
+    assert_contains "a token request refused with $code names the package" "$OUT" "home-control-hue-service:v0.4.0"
+    assert_contains "a token request refused with $code waits for Enter" "$OUT" "Press Enter"
+    assert_contains "a token request refused with $code then finds it public" "$OUT" "every image is public"
+    assert_eq "a token request refused with $code: the manifest of a refused package is not asked for: 2 then 3" "5" "$(grep -c 'manifests/v0.4.0' "$STUB_LOG" | tr -d ' ')"
+done
+
+new_case v0.3.7
+STUB_TOKEN_PRIVATE="hue-service" STUB_TOKEN_FAILS=9 run_rel "2\nq\n"
+assert_eq "a token refusal that never clears stops on q" "1" "$RC"
+assert_contains "a token refusal is reported as private" "$OUT" "these packages are private"
+
+new_case v0.3.7
+STUB_TOKEN_PRIVATE="hue-service" STUB_TOKEN_FAILS=9 run_rel "" 1.0.0 --yes
+assert_eq "a token refusal with --yes stops without waiting" "1" "$RC"
+assert_not_contains "a token refusal with --yes does not ask" "$OUT" "Press Enter"
+
+new_case v0.3.7
+STUB_TOKEN_PRIVATE="deck-adapter" STUB_TOKEN_FAILS=9 STUB_TOKEN_CODE=404 run_rel "2\n"
+assert_eq "a 404 on the token request is a hard failure" "1" "$RC"
+assert_contains "a 404 on the token request names the module" "$OUT" "home-control-deck-adapter (HTTP 404 on the token request)"
+assert_not_contains "a 404 on the token request is not waited on" "$OUT" "Press Enter"
+
+new_case v0.3.7
+STUB_TOKEN_PRIVATE="hue-service" STUB_TOKEN_FAILS=9 STUB_TOKEN_CODE=500 run_rel "2\n"
+assert_eq "a 500 on the token request is a hard failure" "1" "$RC"
+assert_contains "a 500 on the token request says the code" "$OUT" "answered HTTP 500 to the token request"
+assert_not_contains "a 500 on the token request is never private" "$OUT" "are private"
+
+for body in empty notoken notjson; do
+    new_case v0.3.7
+    STUB_TOKEN_BODY=$body run_rel "2\n"
+    assert_eq "a 200 token answer ($body) is a hard failure" "1" "$RC"
+    assert_not_contains "a 200 token answer ($body) is never private" "$OUT" "are private"
+    assert_not_contains "a 200 token answer ($body) does not wait" "$OUT" "Press Enter"
+    assert_eq "a 200 token answer ($body) deploys nothing" "0" "$(log_count 'ssh ')"
+done
+new_case v0.3.7
+STUB_TOKEN_BODY=notjson run_rel "2\n"
+assert_contains "an unparseable token answer says so" "$OUT" "was not JSON"
+new_case v0.3.7
+STUB_TOKEN_BODY=notoken run_rel "2\n"
+assert_contains "a token answer without a token says so" "$OUT" "gave no token"
 
 # --- help -------------------------------------------------------------------
 

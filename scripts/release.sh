@@ -281,15 +281,24 @@ await_tag_run() {
 
 ghcr_accept='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
 
-# package_state MODULE TAG: prints "public" or "private". The query is anonymous on purpose (a token from ghcr.io's
+# package_state MODULE TAG: prints "public" or "private" (the token request itself may be refused with 401 or 403 for
+# a private package, and that counts as private). The query is anonymous on purpose (a token from ghcr.io's
 # token endpoint, no login): that is what the host will do. Anything other than a plain answer stops the script, so a
 # network or tool error is never mistaken for "private" (which would send the owner round an endless wait).
 package_state() {
-    local module="$1" tag="$2" repo="gregochr/home-control-$1" body token code
-    body=$(curl -sS -f -m 20 "https://ghcr.io/token?scope=repository:$repo:pull") \
-        || die "could not get an anonymous pull token from ghcr.io for $module (network?). That says nothing about whether the package is public"
-    token=$(jq -r '.token // empty' <<< "$body") || die "ghcr.io's token answer for $module was not JSON"
-    [ -n "$token" ] || die "ghcr.io gave no token for $module"
+    local module="$1" tag="$2" repo="gregochr/home-control-$1" token_code token code token_file="$tmp_dir/token.json"
+    # No -f: GHCR may refuse the token request itself for a private package, and that is an answer, not an error.
+    token_code=$(curl -sS -m 20 -o "$token_file" -w '%{http_code}' "https://ghcr.io/token?scope=repository:$repo:pull") \
+        || die "could not reach ghcr.io for an anonymous pull token for $module (network?). That says nothing about whether the package is public"
+    case "$token_code" in
+        200) ;;
+        401|403) printf 'private\n'; return 0 ;;
+        404) die "ghcr.io has no package $registry/home-control-$module (HTTP 404 on the token request): did that module's Publish job push it? Look at the tag's Image run" ;;
+        *) die "ghcr.io answered HTTP $token_code to the token request for $module, which this script does not understand" ;;
+    esac
+    jq -e . "$token_file" >/dev/null 2>&1 || die "ghcr.io's token answer for $module was not JSON"
+    token=$(jq -r '.token // empty' "$token_file") || die "ghcr.io's token answer for $module could not be read"
+    [ -n "$token" ] || die "ghcr.io answered 200 to the token request for $module but gave no token"
     code=$(curl -sS -m 20 -o /dev/null -w '%{http_code}' -I \
         -H "Authorization: Bearer $token" -H "Accept: $ghcr_accept" "https://ghcr.io/v2/$repo/manifests/$tag") \
         || die "the query to ghcr.io for $registry/home-control-$module:$tag failed (network?). That says nothing about whether the package is public"
