@@ -54,7 +54,7 @@ class DeadlineExchangeTest {
         server.createContext("/port", this::port);
         server.start();
         client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(TestPatience.NETWORK).build();
+            .connectTimeout(TestPatience.SOCKET).build();
         exchange = new DeadlineExchange(client, CAP);
     }
 
@@ -112,7 +112,7 @@ class DeadlineExchangeTest {
 
     private void awaitRelease() {
         try {
-            release.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+            release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -127,7 +127,7 @@ class DeadlineExchangeTest {
     }
 
     private Duration generous() {
-        return TestPatience.NETWORK;
+        return TestPatience.SOCKET;
     }
 
     private Duration soon() {
@@ -153,7 +153,7 @@ class DeadlineExchangeTest {
 
         assertThat(requests).hasValue(1);
         assertThat(request.build().timeout()).hasValueSatisfying(timeout ->
-            assertThat(timeout).isBetween(Duration.ofSeconds(1), TestPatience.NETWORK));
+            assertThat(timeout).isBetween(Duration.ofSeconds(1), TestPatience.SOCKET));
     }
 
     @Test
@@ -241,7 +241,7 @@ class DeadlineExchangeTest {
 
     @Test
     void aTimeBudgetIsUsedAsItIsWithoutReadingAnyClock() throws Exception {
-        Exchange answered = exchange.send(get("/answer"), TestPatience.NETWORK);
+        Exchange answered = exchange.send(get("/answer"), TestPatience.SOCKET);
 
         assertThat(answered).isInstanceOfSatisfying(Exchange.Answered.class,
             a -> assertThat(new String(a.body(), StandardCharsets.UTF_8)).isEqualTo("hello"));

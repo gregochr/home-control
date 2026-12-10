@@ -8,6 +8,7 @@ import java.util.stream.Stream;
 import org.gregochr.home.hue.bridge.BridgeResult.Ok;
 import org.gregochr.home.hue.bridge.BridgeResult.Stage;
 import org.gregochr.home.hue.bridge.BridgeResult.TimedOut;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,7 +24,7 @@ import tools.jackson.databind.JsonNode;
 class BridgeTransportResetRetryStepTest {
 
     private static final Duration HOUR = Duration.ofHours(1);
-    private static final Duration LIMIT = Duration.ofSeconds(20);
+    private static final Duration LIMIT = TestPatience.SOCKET;
 
     private ClientRig rig;
     private BridgeHttpClients clients;

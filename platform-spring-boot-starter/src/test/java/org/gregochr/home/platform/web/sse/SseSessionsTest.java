@@ -16,6 +16,7 @@ import org.gregochr.home.platform.core.codec.EventCodec;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.state.Subscriber;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -103,7 +104,7 @@ class SseSessionsTest {
 
         void awaitFurtherReads(long more, Thread watched) {
             long target = reads.get() + more;
-            await().atMost(Duration.ofSeconds(2)).until(() -> reads.get() >= target || !watched.isAlive());
+            await().atMost(TestPatience.READS).until(() -> reads.get() >= target || !watched.isAlive());
         }
     }
 

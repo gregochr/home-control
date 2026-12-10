@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.Map;
@@ -20,11 +21,10 @@ import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 
 class CommandQueuesTest {
-
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
 
     private final QueueHarness h = new QueueHarness("lounge");
     private final ResourceId lounge = QueueHarness.room("lounge");
@@ -182,7 +182,7 @@ class CommandQueuesTest {
         };
 
         CompletableFuture<CommandId> holder = CompletableFuture.supplyAsync(() -> h.enqueue("lounge", holdsTheLock));
-        assertThat(inPlanner.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(inPlanner.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
         assertThat(checks).hasValue(1);
 
         CompletableFuture<CommandId> second = CompletableFuture.supplyAsync(
@@ -193,13 +193,13 @@ class CommandQueuesTest {
         assertThat(holder).isNotDone();
 
         release.countDown();
-        assertQueued(second.orTimeout(20, TimeUnit.SECONDS).join(), "second");
-        assertQueued(holder.orTimeout(20, TimeUnit.SECONDS).join(), "holder");
+        assertQueued(second.orTimeout(PATIENCE.toSeconds(), TimeUnit.SECONDS).join(), "second");
+        assertQueued(holder.orTimeout(PATIENCE.toSeconds(), TimeUnit.SECONDS).join(), "holder");
     }
 
     private static void awaitQuietly(CountDownLatch latch) {
         try {
-            latch.await(20, TimeUnit.SECONDS);
+            latch.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

@@ -47,7 +47,7 @@ class BridgeClientFailuresTest {
     }
 
     private BridgeClient clientTrusting(BridgeTrust trust) {
-        return rig.client(ClientRig.timings(Duration.ofSeconds(20)), rig.freeLimiter(), 0.5, trust);
+        return rig.client(ClientRig.timings(TestPatience.SOCKET), rig.freeLimiter(), 0.5, trust);
     }
 
     @Test
@@ -89,7 +89,7 @@ class BridgeClientFailuresTest {
 
     @Test
     void aRefusedConnectionIsUnreachableConnectRefused() throws Exception {
-        BridgeClient client = client(Duration.ofSeconds(20));
+        BridgeClient client = client(TestPatience.SOCKET);
         rig.fake.close();
 
         assertThat(client.getAll(rig.farDeadline())).isEqualTo(new Unreachable<>(Reason.CONNECT_REFUSED));
@@ -97,7 +97,7 @@ class BridgeClientFailuresTest {
 
     @Test
     void aConnectionClosedWithoutAWordIsRetriedOnceOnANewConnection() throws Exception {
-        BridgeClient client = client(Duration.ofSeconds(20));
+        BridgeClient client = client(TestPatience.SOCKET);
         rig.fake.enqueue(FakeBridge.closeWithoutAnswer(), FakeBridge.json(200, OK));
 
         BridgeResult<JsonNode> result = client.getAll(rig.farDeadline());
@@ -108,7 +108,7 @@ class BridgeClientFailuresTest {
 
     @Test
     void aPutThatIsResetBeforeAnyAnswerIsSentOnceMoreAndNoMore() throws Exception {
-        BridgeClient client = client(Duration.ofSeconds(20));
+        BridgeClient client = client(TestPatience.SOCKET);
         JsonNode body = BridgeJson.mapper().readTree("{\"on\":{\"on\":true}}");
         rig.fake.enqueue(FakeBridge.closeWithoutAnswer(), FakeBridge.json(200, OK));
 
@@ -120,7 +120,7 @@ class BridgeClientFailuresTest {
 
     @Test
     void aResetRetryRebuildsATimeDependentBodyFromTheTimeOfTheRetry() throws Exception {
-        BridgeClient client = rig.client(ClientRig.patientTimings(Duration.ofSeconds(20)));
+        BridgeClient client = rig.client(ClientRig.patientTimings(TestPatience.SOCKET));
         Deadline fadeEnd = rig.deadlineIn(Duration.ofSeconds(1));
         rig.fake.enqueue(exchange -> {
             rig.clock.advance(Duration.ofMillis(400));
@@ -137,7 +137,7 @@ class BridgeClientFailuresTest {
 
     @Test
     void aResetRetryOfAFixedBodySendsTheSameBodyAgain() throws Exception {
-        BridgeClient client = rig.client(ClientRig.patientTimings(Duration.ofSeconds(20)));
+        BridgeClient client = rig.client(ClientRig.patientTimings(TestPatience.SOCKET));
         JsonNode body = BridgeJson.mapper().readTree("{\"on\":{\"on\":true}}");
         rig.fake.enqueue(exchange -> {
             rig.clock.advance(Duration.ofMillis(400));
@@ -157,7 +157,7 @@ class BridgeClientFailuresTest {
 
     @Test
     void aBodyCutOffAfterTheHeadersIsNotRetriedBecauseTheBridgeHasAlreadyAnswered() throws Exception {
-        BridgeClient client = client(Duration.ofSeconds(20));
+        BridgeClient client = client(TestPatience.SOCKET);
         JsonNode body = BridgeJson.mapper().readTree("{\"on\":{\"on\":true}}");
         rig.fake.enqueue(FakeBridge.cutOffMidBody(), FakeBridge.json(200, OK));
 
@@ -169,7 +169,7 @@ class BridgeClientFailuresTest {
 
     @Test
     void aSecondResetIsAFailureAndAPutIsSentExactlyTwice() throws Exception {
-        BridgeClient client = client(Duration.ofSeconds(20));
+        BridgeClient client = client(TestPatience.SOCKET);
         JsonNode body = BridgeJson.mapper().readTree("{\"on\":{\"on\":true}}");
         for (int resets = 0; resets < 10; resets++) {
             rig.fake.enqueue(FakeBridge.closeWithoutAnswer());
@@ -183,7 +183,7 @@ class BridgeClientFailuresTest {
     @Test
     void aBodyThatNeverFinishesFailsAtTheDeadlineAndTheNextCallUsesANewConnection() throws Exception {
         BridgeHttpClients shared = rig.httpClients(ClientRig.timings(SHORT));
-        BridgeClient warm = rig.clientOn(shared, ClientRig.timings(Duration.ofSeconds(20)));
+        BridgeClient warm = rig.clientOn(shared, ClientRig.timings(TestPatience.SOCKET));
         BridgeClient client = rig.clientOn(shared, ClientRig.timings(SHORT));
         rig.fake.enqueue(FakeBridge.json(200, OK));
         assertThat(warm.getAll(rig.farDeadline())).isInstanceOf(Ok.class);
@@ -202,7 +202,7 @@ class BridgeClientFailuresTest {
 
     @Test
     void aCommandDeadlineThatComesBeforeTheCallsOwnIsATimeoutThatSaysSo() throws Exception {
-        BridgeClient client = client(Duration.ofSeconds(20));
+        BridgeClient client = client(TestPatience.SOCKET);
         CountDownLatch clientGone = new CountDownLatch(1);
         rig.fake.enqueue(FakeBridge.stall(clientGone));
 
@@ -223,7 +223,7 @@ class BridgeClientFailuresTest {
 
     @Test
     void aDeadlineThatHasAlreadyPassedFailsAtTheLimiterAndNothingIsSent() throws Exception {
-        BridgeClient client = client(Duration.ofSeconds(20));
+        BridgeClient client = client(TestPatience.SOCKET);
 
         BridgeResult<JsonNode> result = client.getAll(rig.deadlineIn(Duration.ZERO));
 
@@ -234,7 +234,7 @@ class BridgeClientFailuresTest {
     @Test
     void aCallThatWaitsAtTheLimiterPastItsDeadlineFailsAtTheLimiterAndSendsNothingMore() throws Exception {
         BridgeLimiter limiter = rig.limiter(Duration.ofSeconds(1), Duration.ofMillis(100));
-        BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)), limiter);
+        BridgeClient client = rig.client(ClientRig.timings(TestPatience.SOCKET), limiter);
         rig.fake.enqueue(FakeBridge.json(200, OK));
         assertThat(client.getAll(rig.farDeadline())).isInstanceOf(Ok.class);
 
@@ -250,7 +250,7 @@ class BridgeClientFailuresTest {
     @Test
     void aLightCallGoesThroughTheLimiterAsALightCall() throws Exception {
         BridgeLimiter limiter = rig.limiter(Duration.ofSeconds(1), Duration.ofMillis(100));
-        BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)), limiter);
+        BridgeClient client = rig.client(ClientRig.timings(TestPatience.SOCKET), limiter);
         rig.fake.enqueue(FakeBridge.json(200, OK), FakeBridge.json(200, OK));
         Instant start = rig.clock.instant();
         JsonNode body = BridgeJson.mapper().readTree("{}");
@@ -266,7 +266,7 @@ class BridgeClientFailuresTest {
 
     @Test
     void anInterruptedCallStopsWaitingForTheBridgeAndClosesTheExchange() throws Exception {
-        BridgeClient client = client(Duration.ofSeconds(20));
+        BridgeClient client = client(TestPatience.SOCKET);
         rig.fake.enqueue(FakeBridge.json(200, OK));
         assertThat(client.getAll(rig.farDeadline())).as("warms the connection").isInstanceOf(Ok.class);
         CountDownLatch clientGone = new CountDownLatch(1);

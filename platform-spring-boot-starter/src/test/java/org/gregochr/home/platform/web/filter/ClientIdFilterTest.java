@@ -17,6 +17,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.web.fixture.LampTestApplication;
 import org.gregochr.home.platform.web.fixture.ManualTime;
 import org.junit.jupiter.api.AfterEach;
@@ -166,7 +167,7 @@ class ClientIdFilterTest {
         mvc.perform(post("/v1/lamps/hall/on").header(ClientIdFilter.HEADER, "desk_panel"))
             .andExpect(status().isAccepted());
         // The listing is fed as the workers record outcomes, so wait for the command to show up.
-        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(10))
+        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(TestPatience.NETWORK)
             .untilAsserted(() -> mvc.perform(get("/v1/commands").param("client", "hall_panel"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.commands.length()").value(1))
                 .andExpect(jsonPath("$.commands[0].clientId").value("hall_panel"))

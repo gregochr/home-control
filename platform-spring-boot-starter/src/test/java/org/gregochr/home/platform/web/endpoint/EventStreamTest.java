@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.jayway.jsonpath.JsonPath;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.web.fixture.LampController;
 import org.gregochr.home.platform.web.fixture.LampTestApplication;
 import org.gregochr.home.platform.web.fixture.ManualTime;
@@ -61,7 +62,7 @@ class EventStreamTest {
         }
         clients.clear();
         sessions.closeAll(Duration.ofSeconds(2));
-        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(10))
+        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(TestPatience.NETWORK)
             .until(() -> slots.held(LOOPBACK) == 0);
     }
 
@@ -168,12 +169,12 @@ class EventStreamTest {
         assertThat(slots.held(LOOPBACK)).isEqualTo(1);
         assertThat(sessions.count()).isEqualTo(1);
         client.close();
-        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(10)).atMost(Duration.ofSeconds(10))
+        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(10)).atMost(TestPatience.NETWORK)
             .until(() -> {
                 flip();
                 return slots.held(LOOPBACK) == 0;
             });
-        await().atMost(Duration.ofSeconds(5)).until(() -> sessions.count() == 0);
+        await().atMost(TestPatience.NETWORK).until(() -> sessions.count() == 0);
     }
 
     @Test
@@ -181,7 +182,7 @@ class EventStreamTest {
         SseClient client = connect(null);
         client.nextEvent();
         sessions.closeAll(Duration.ofSeconds(2));
-        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(10)).atMost(Duration.ofSeconds(10))
+        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(10)).atMost(TestPatience.NETWORK)
             .until(client::ended);
         assertThat(client.failure()).isNull();
         assertThat(slots.held(LOOPBACK)).isZero();

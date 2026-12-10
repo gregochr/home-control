@@ -16,7 +16,7 @@ import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
 import org.gregochr.home.sonos.testing.Fixtures;
@@ -36,7 +36,7 @@ class FullReadsTest {
     @BeforeEach
     void start() {
         rig = new LinkRig(1, 2);
-        reads = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.ticker, TestPatience.NETWORK);
+        reads = new FullReads(rig.transport, rig.hub, rig.applied, rig.told, rig.ticker, TestPatience.SOCKET);
         av = new LinkKey(rig.player(1), EventService.AV_TRANSPORT);
         rc = new LinkKey(rig.player(1), EventService.RENDERING_CONTROL);
     }

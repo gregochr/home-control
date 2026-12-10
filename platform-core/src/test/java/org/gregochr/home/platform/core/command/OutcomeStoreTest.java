@@ -27,6 +27,7 @@ class OutcomeStoreTest {
 
     private static final ResourceId LOUNGE = new ResourceId(ResourceKey.of("hue"), ResourceKind.of("rooms"),
         ResourceKey.of("lounge"));
+    /** Handed to the store and moved past on a manual scheduler: virtual time, not patience. */
     private static final Duration WAIT = Duration.ofSeconds(10);
 
     private final ManualScheduler scheduler = new ManualScheduler();

@@ -105,7 +105,7 @@ the `Supplier<CommandQueues>` threads through the command classes.
 - Kind: test-infra. Size: S–M. Amend ADR-0026.
 - Why before 5c: 5c adds a `pact`-tag rule, which should land on the shared base.
 
-**D6. Every test patience honours `-Dhome.test.patience`.** That covers `TestPatience.NETWORK`, the 2 s
+**D6. Every test patience honours `-Dhome.test.patience`.** **Done (H6e.2).** That covers `TestPatience.NETWORK`, the 2 s
 `PolledTicker.READ_PATIENCE` and the hard-coded `atMost(20s/10s)`. A server socket timeout that must stay long gets
 its own named constant.
 - Evidence: in the hue-bridge shard, about 16% of mutants time out, and the shard takes 1,432 s.
@@ -406,7 +406,7 @@ Each PR follows the usual workflow: Opus plans, Sonnet builds, Codex, and zero S
 | **H6c.2** | D3, ledger half: `CommandLedger` on `ExecutionContext`; delete the `Supplier<CommandQueues>` threads; B8. **Done.** | H6c.1 |
 | **H6d** | D4: the volume field rename, `openapi.json` and the tests. **Done.** | none |
 | **H6e.1** | D5: `ServiceRules`, the narrowed `ClientRules`, the shared `TestRules`, `Stubborn` and `Pause`, and no `parkNanos` outside the fixtures. **Done.** | H6c.1 |
-| **H6e.2** | D6: the `TestPatience` values, the `Eventually` move and the patience edits. | H6e.1 |
+| **H6e.2** | D6: the `TestPatience` values, the `Eventually` move and the patience edits. **Done.** | H6e.1 |
 
 5c resumes after H6b, H6c and H6e. H6a and H6d can run in parallel with up to three builders (owner, 2026-12-09).
 

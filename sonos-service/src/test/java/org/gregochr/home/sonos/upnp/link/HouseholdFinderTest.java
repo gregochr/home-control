@@ -46,7 +46,7 @@ class HouseholdFinderTest {
         speaker = FakeSpeaker.start();
         other = FakeSpeaker.start();
         // The SOAP client reads the real clock for its deadlines, so it is given one.
-        client = new SpeakerClient(Ticker.system(), TestPatience.NETWORK, TestPatience.NETWORK,
+        client = new SpeakerClient(Ticker.system(), TestPatience.SOCKET, TestPatience.SOCKET,
             1_000_000);
         channel = new FakeSsdpChannel(clock);
     }
@@ -65,7 +65,7 @@ class HouseholdFinderTest {
         SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> ports.contains(address.getPort()), 3,
             Duration.ofMillis(500), Duration.ofMillis(3500));
         return new HouseholdFinder(search, calls, seeds, address -> ports.contains(address.getPort()),
-            Ticker.system(), TestPatience.NETWORK);
+            Ticker.system(), TestPatience.SOCKET);
     }
 
     private static void answerAs(FakeSpeaker fake, String household, String player) {
@@ -292,7 +292,7 @@ class HouseholdFinderTest {
         SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> true, 3, Duration.ofMillis(500),
             Duration.ofMillis(3500));
         return new HouseholdFinder(search, calls, seeds, address -> address.getPort() != refused.address().getPort(),
-            Ticker.system(), TestPatience.NETWORK);
+            Ticker.system(), TestPatience.SOCKET);
     }
 
     private static boolean described(FakeSpeaker fake) {
@@ -366,7 +366,7 @@ class HouseholdFinderTest {
         SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> true, 3, Duration.ofMillis(500),
             Duration.ofMillis(3500));
         HouseholdFinder interrupted = new HouseholdFinder(search, calls, List.of(), address -> true, Ticker.system(),
-            TestPatience.NETWORK, address -> {
+            TestPatience.SOCKET, address -> {
                 // The answer never comes, so the caller is still waiting for it when its interrupt is noticed.
                 caller.interrupt();
                 try {

@@ -2,6 +2,9 @@ package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
+import static org.gregochr.home.platform.core.testing.TestPatience.SOCKET;
+import static org.gregochr.home.platform.core.testing.TestPatience.SOCKET_SECONDS;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.time.Duration;
@@ -33,8 +36,11 @@ import org.junit.jupiter.api.Test;
  */
 class StuckLockTest {
 
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
-    /** A guard against a hang, not a bound on the speed of anything: it is far above what these tests need. */
+    /**
+     * A hang guard, not a latency assertion and not TestPatience: it only turns a hang into a failure, it is
+     * far above what these tests need, and PIT must not shorten it, or a slow mutant would fail on the guard
+     * and not on the assertion that should kill it.
+     */
     private static final Duration BUDGET = Duration.ofSeconds(10);
     private static final String LOCK = "queue hue:rooms/lounge lock";
 
@@ -65,7 +71,7 @@ class StuckLockTest {
     private boolean park(CommandSpec earlier) {
         parked.countDown();
         try {
-            release.await(PATIENCE.toSeconds(), TimeUnit.SECONDS);
+            release.await(SOCKET_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -263,7 +269,7 @@ class StuckLockTest {
         CompletableFuture<Boolean> waiting = CompletableFuture.supplyAsync(() -> {
             waiter.set(Thread.currentThread());
             try {
-                return queue.awaitIdle(PATIENCE.toNanos());
+                return queue.awaitIdle(SOCKET.toNanos());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return false;

@@ -168,7 +168,7 @@ class BridgeHealthDeliveryTest {
 
     private static void awaitQuietly(CountDownLatch latch) {
         try {
-            latch.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+            latch.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

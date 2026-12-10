@@ -1,5 +1,7 @@
 package org.gregochr.home.platform.core.testing;
 
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
+
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,8 +22,6 @@ public final class RecordingSubscriber implements SubscriberSink {
 
     /** What {@link #delivered()} holds in place of a heartbeat. */
     public static final String HEARTBEAT = "heartbeat";
-
-    private static final long MAX_HOLD_SECONDS = 30;
 
     private final List<Object> delivered = new CopyOnWriteArrayList<>();
     private final AtomicInteger closeCalls = new AtomicInteger();
@@ -64,11 +64,11 @@ public final class RecordingSubscriber implements SubscriberSink {
     /**
      * Waits until a delivery has started, which with {@link #hold()} means the sender is blocked in it.
      *
-     * @return {@code true} if a delivery started within 10 s
+     * @return {@code true} if a delivery started within the patience
      * @throws InterruptedException if the waiting thread is interrupted
      */
     public boolean awaitDeliveryStarted() throws InterruptedException {
-        return entered.await(10, TimeUnit.SECONDS);
+        return entered.await(PATIENCE.toSeconds(), TimeUnit.SECONDS);
     }
 
     /**
@@ -128,8 +128,9 @@ public final class RecordingSubscriber implements SubscriberSink {
     private void pass() throws IOException {
         entered.countDown();
         try {
-            if (!gate.await(MAX_HOLD_SECONDS, TimeUnit.SECONDS)) {
-                throw new IOException("RecordingSubscriber was held for more than " + MAX_HOLD_SECONDS + " s");
+            if (!gate.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS)) {
+                throw new IOException(
+                    "RecordingSubscriber was held for more than " + TestPatience.SOCKET_SECONDS + " s");
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

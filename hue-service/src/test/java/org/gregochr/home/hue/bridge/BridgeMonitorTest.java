@@ -107,7 +107,7 @@ class BridgeMonitorTest {
         CapturingScheduler capturing = new CapturingScheduler();
         ClientRig rig = ClientRig.start();
         try (rig) {
-            BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)));
+            BridgeClient client = rig.client(ClientRig.timings(TestPatience.SOCKET));
             BridgeMonitor monitor = new BridgeMonitor(client, new BridgeCache(ClientRig.BRIDGE_ID),
                 new BridgeHealth(new RecordingListener()), MonitorRig.settings(1_000), new MonitorEnvironment(
                     rig.clock.ticker(), new ParkingWaiter(rig.clock), new FixedRandom(0.5), capturing,
@@ -130,7 +130,7 @@ class BridgeMonitorTest {
         RecordingListener listener = new RecordingListener();
         ClientRig rig = ClientRig.start();
         try (rig) {
-            BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)));
+            BridgeClient client = rig.client(ClientRig.timings(TestPatience.SOCKET));
             BridgeMonitor monitor = new BridgeMonitor(client, new BridgeCache(ClientRig.BRIDGE_ID),
                 new BridgeHealth(listener), MonitorRig.settings(1_000), new MonitorEnvironment(rig.clock.ticker(),
                     new ParkingWaiter(rig.clock), new FixedRandom(0.5), capturing,
@@ -161,7 +161,7 @@ class BridgeMonitorTest {
 
     private static void awaitQuietly(CountDownLatch latch) {
         try {
-            latch.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+            latch.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -188,7 +188,7 @@ class BridgeMonitorTest {
             Duration.ofSeconds(60), MonitorRig.SLICE, Duration.ofSeconds(60), Duration.ofMillis(50));
         ClientRig rig = ClientRig.start();
         try (rig) {
-            BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)));
+            BridgeClient client = rig.client(ClientRig.timings(TestPatience.SOCKET));
             BridgeMonitor monitor = new BridgeMonitor(client, new BridgeCache(ClientRig.BRIDGE_ID),
                 new BridgeHealth(new RecordingListener()), new MonitorSettings(quick, THIRTY, Duration.ofMinutes(5)),
                 new MonitorEnvironment(rig.clock.ticker(), new ParkingWaiter(rig.clock), new FixedRandom(0.5),

@@ -229,7 +229,7 @@ class StreamSessionDirectTest {
         CountDownLatch done = new CountDownLatch(1);
         Thread waiter = new Thread(() -> {
             try {
-                quiet.set(session.awaitQuiescent(Duration.ofSeconds(TestPatience.NETWORK_SECONDS)));
+                quiet.set(session.awaitQuiescent(TestPatience.SOCKET));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -240,6 +240,8 @@ class StreamSessionDirectTest {
 
         session.exit();
 
+        // 5 s, not patience: it must stay well under the SOCKET timeout the waiter was given, or "woken by the
+        // exit, not by the timeout" would prove nothing.
         assertThat(done.await(5, TimeUnit.SECONDS)).as("woken by the exit, not by the timeout").isTrue();
         assertThat(quiet).isTrue();
     }
@@ -251,7 +253,7 @@ class StreamSessionDirectTest {
         beforeTail = () -> {
             entered.countDown();
             try {
-                release.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+                release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -266,7 +268,7 @@ class StreamSessionDirectTest {
         CountDownLatch done = new CountDownLatch(1);
         Thread waiter = new Thread(() -> {
             try {
-                quiet.set(session.awaitQuiescent(Duration.ofSeconds(TestPatience.NETWORK_SECONDS)));
+                quiet.set(session.awaitQuiescent(TestPatience.SOCKET));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -277,6 +279,7 @@ class StreamSessionDirectTest {
 
         release.countDown();
 
+        // 5 s, not patience: well under the SOCKET timeout the waiter was given (see above).
         assertThat(done.await(5, TimeUnit.SECONDS)).as("woken by the end of the closing").isTrue();
         assertThat(quiet).isTrue();
         finishing.join();

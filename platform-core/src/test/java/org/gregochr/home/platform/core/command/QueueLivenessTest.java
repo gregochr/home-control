@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.UUID;
@@ -12,7 +13,6 @@ import org.junit.jupiter.api.Test;
 
 class QueueLivenessTest {
 
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
     private static final Duration LIMIT = Duration.ofSeconds(60);
 
     private final QueueHarness h = new QueueHarness("lounge");

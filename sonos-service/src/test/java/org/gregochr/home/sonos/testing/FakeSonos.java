@@ -259,7 +259,7 @@ public final class FakeSonos implements SonosTransport {
         if (gate != null) {
             gate.entered.countDown();
             try {
-                if (!gate.released.await(TestPatience.SECONDS, TimeUnit.SECONDS)) {
+                if (!gate.released.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS)) {
                     throw new AssertionError("A held call was never released");
                 }
             } catch (InterruptedException e) {

@@ -17,7 +17,7 @@ import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.LinkThreads;
 import org.gregochr.home.sonos.device.PlayerId;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.junit.jupiter.api.Test;
 
@@ -92,7 +92,7 @@ class HouseholdLocksTest {
     private Worker holding(CountDownLatch held, CountDownLatch release, Taker taker) {
         return new Worker(() -> taker.take(() -> {
             held.countDown();
-            release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+            release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
             return nothing();
         }));
     }

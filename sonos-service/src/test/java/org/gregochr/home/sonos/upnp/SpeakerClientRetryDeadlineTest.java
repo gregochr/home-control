@@ -37,7 +37,7 @@ class SpeakerClientRetryDeadlineTest {
 
     private static final long BIG = 1_000_000;
     /** Three network patiences: a retry that is meant to be answered has at least one left, whatever the load. */
-    private static final Duration OWN_LIMIT = TestPatience.NETWORK.multipliedBy(3);
+    private static final Duration OWN_LIMIT = TestPatience.SOCKET.multipliedBy(3);
     private static final List<SoapArg> INSTANCE = List.of(new SoapArg("InstanceID", "0"));
 
     private final ManualClock clock = new ManualClock();
@@ -49,7 +49,7 @@ class SpeakerClientRetryDeadlineTest {
     void start() {
         clock.coupleTicker(ticker);
         speaker = FakeSpeaker.start();
-        client = new SpeakerClient(clock.ticker(), TestPatience.NETWORK, OWN_LIMIT, BIG);
+        client = new SpeakerClient(clock.ticker(), TestPatience.SOCKET, OWN_LIMIT, BIG);
     }
 
     @AfterEach
@@ -116,8 +116,8 @@ class SpeakerClientRetryDeadlineTest {
     @ValueSource(longs = {3600, -3600})
     void aRetryWhoseCommandDeadlineIsUsedUpByTheFirstAttemptIsNotSentAndIsTheCommandsTimeout(long seconds)
         throws Exception {
-        CallResult<Map<String, String>> result = resetAfter(TestPatience.NETWORK, Duration.ofSeconds(seconds),
-            commandDeadline(TestPatience.NETWORK));
+        CallResult<Map<String, String>> result = resetAfter(TestPatience.SOCKET, Duration.ofSeconds(seconds),
+            commandDeadline(TestPatience.SOCKET));
 
         assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PAUSE, false));
         assertThat(speaker.requests()).hasSize(1);
@@ -126,7 +126,7 @@ class SpeakerClientRetryDeadlineTest {
     @ParameterizedTest
     @ValueSource(longs = {3600, -3600})
     void aRetryWithTimeLeftIsSentAndAnswered(long seconds) throws Exception {
-        CallResult<Map<String, String>> result = resetAfter(TestPatience.NETWORK, Duration.ofSeconds(seconds),
+        CallResult<Map<String, String>> result = resetAfter(TestPatience.SOCKET, Duration.ofSeconds(seconds),
             commandDeadline(OWN_LIMIT.plusSeconds(60)));
 
         assertThat(result).isEqualTo(new CallResult.Ok<>(Map.of()));
@@ -137,8 +137,8 @@ class SpeakerClientRetryDeadlineTest {
     @ValueSource(longs = {3600, -3600})
     void aRetryWhoseCommandHasLessLeftThanTheCallLimitButStillEnoughIsSentAndAnswered(long seconds)
         throws Exception {
-        CallResult<Map<String, String>> result = resetAfter(TestPatience.NETWORK, Duration.ofSeconds(seconds),
-            commandDeadline(TestPatience.NETWORK.multipliedBy(2)));
+        CallResult<Map<String, String>> result = resetAfter(TestPatience.SOCKET, Duration.ofSeconds(seconds),
+            commandDeadline(TestPatience.SOCKET.multipliedBy(2)));
 
         assertThat(result).isEqualTo(new CallResult.Ok<>(Map.of()));
         assertThat(speaker.requests()).hasSize(2);
@@ -152,8 +152,8 @@ class SpeakerClientRetryDeadlineTest {
     @ParameterizedTest
     @ValueSource(longs = {3600, -3600})
     void aRetryIsBoundedByWhatIsLeftOfTheCommandWhenThatIsLessThanTheCallLimit(long seconds) throws Exception {
-        CallResult<Map<String, String>> result = resetAfter(TestPatience.NETWORK, Duration.ofSeconds(seconds),
-            commandDeadline(TestPatience.NETWORK.plusSeconds(1)), new Stall());
+        CallResult<Map<String, String>> result = resetAfter(TestPatience.SOCKET, Duration.ofSeconds(seconds),
+            commandDeadline(TestPatience.SOCKET.plusSeconds(1)), new Stall());
 
         assertThat(result).isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PAUSE, false));
         assertThat(speaker.requests()).as("the retry was sent, and bounded").hasSize(2);
@@ -163,7 +163,7 @@ class SpeakerClientRetryDeadlineTest {
     @ValueSource(longs = {3600, -3600})
     void aCommandDeadlineExactlyAsFarAsTheCallLimitIsTheCallsOwnTimeout(long seconds) throws Exception {
         client.close();
-        client = new SpeakerClient(clock.ticker(), TestPatience.NETWORK, Duration.ofMillis(300), BIG);
+        client = new SpeakerClient(clock.ticker(), TestPatience.SOCKET, Duration.ofMillis(300), BIG);
         speaker.always("Play", new Stall());
         clock.jumpTo(clock.instant().plusSeconds(seconds));
 
@@ -177,7 +177,7 @@ class SpeakerClientRetryDeadlineTest {
     @ValueSource(longs = {3600, -3600})
     void aCommandDeadlineOneNanosecondInsideTheCallLimitIsTheCommandsTimeout(long seconds) throws Exception {
         client.close();
-        client = new SpeakerClient(clock.ticker(), TestPatience.NETWORK, Duration.ofMillis(300), BIG);
+        client = new SpeakerClient(clock.ticker(), TestPatience.SOCKET, Duration.ofMillis(300), BIG);
         speaker.always("Play", new Stall());
         clock.jumpTo(clock.instant().plusSeconds(seconds));
 

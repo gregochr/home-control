@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -19,8 +20,6 @@ import org.gregochr.home.platform.core.time.Scheduler;
 import org.junit.jupiter.api.Test;
 
 class ResourceQueueEdgeTest {
-
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
 
     private final QueueHarness h = new QueueHarness("lounge");
 

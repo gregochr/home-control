@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.EventService;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
@@ -33,7 +33,7 @@ class SubscriptionManagerRaceTest {
     private SubHarness h;
 
     private void start(Duration shutdownBudget) {
-        h = new SubHarness(TestTimings.of(TestPatience.NETWORK, shutdownBudget, Duration.ofSeconds(1),
+        h = new SubHarness(TestTimings.of(TestPatience.SOCKET, shutdownBudget, Duration.ofSeconds(1),
             Duration.ofMinutes(5)), true);
     }
 

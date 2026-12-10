@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Duration;
 
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.web.fixture.LampTestApplication;
 import org.gregochr.home.platform.web.fixture.ManualTime;
 import org.gregochr.home.platform.web.sse.SseSessions;
@@ -93,7 +94,7 @@ class SubscriberLimitTest {
         first.getRequest().getAsyncContext().complete();
 
         // the subscriber closes the session on its own thread
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+        await().atMost(TestPatience.NETWORK).untilAsserted(() -> {
             assertThat(sessions.count()).isEqualTo(31);
             assertThat(slots.held("10.3.1.1")).isZero();
         });

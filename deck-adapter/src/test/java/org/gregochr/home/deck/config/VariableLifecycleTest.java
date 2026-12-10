@@ -21,7 +21,7 @@ import org.gregochr.home.deck.deck.VariableSink;
 import org.gregochr.home.deck.events.LinkState;
 import org.gregochr.home.deck.events.Mirror;
 import org.gregochr.home.deck.events.ServiceName;
-import org.gregochr.home.deck.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.deck.testing.FakeCompanion;
 import org.gregochr.home.deck.testing.Layouts;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;

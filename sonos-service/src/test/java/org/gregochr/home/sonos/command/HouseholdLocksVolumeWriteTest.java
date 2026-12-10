@@ -10,12 +10,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.LinkThreads;
 import org.gregochr.home.sonos.device.PlayerId;
-import org.gregochr.home.sonos.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.junit.jupiter.api.Test;
 
@@ -44,7 +44,7 @@ class HouseholdLocksVolumeWriteTest {
             try {
                 locks.underTopologyRead(far, () -> locks.underVolumeWrite(player, far, () -> {
                     held.countDown();
-                    release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                    release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                     return nothing();
                 }));
             } catch (HouseholdLocks.LockWaitException | InterruptedException e) {

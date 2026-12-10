@@ -282,7 +282,7 @@ What the 5a build had to decide (STEP-4's convention):
   adapter process is restarted to follow the services again. Tested.
 - **Test rules.** The ArchUnit rules for tests also ban `@MockitoSettings(strictness = LENIENT)`, `@Mock(lenient =
   true)` or `@Mock(strictness = LENIENT)`, and `withSettings().strictness(..)` or `.lenient()`; a test runs each rule
-  against fixture classes that break it. The test rig's connect and headers timeouts are `TestPatience.NETWORK`;
+  against fixture classes that break it. The test rig's connect and headers timeouts are `TestPatience.SOCKET`;
   only the tests that wait the timeout out use 300 ms.
 - **PIT (deck-adapter): 94 %** (581 of 620). The survivors that remain change nothing visible: the redundant
   `signal()` and `signalAll()` calls that the interrupt from `requestStop` already covers, `HttpClient.shutdownNow` in

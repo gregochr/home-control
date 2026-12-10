@@ -2,7 +2,6 @@ package org.gregochr.home.hue.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 
 import org.gregochr.home.hue.bridge.FakeBridge;
@@ -14,6 +13,7 @@ import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -43,7 +43,7 @@ class RestorePlannerTest {
     @Test
     void theSnapshotRunsAfterTheOnAndBeforeTheRecallSoItSeesTheRoomOn() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
-        try (HueRig rig = HueRig.running(Duration.ofSeconds(20))) {
+        try (HueRig rig = HueRig.running(TestPatience.SOCKET)) {
             rig.kit.fake().enqueueAt(HueRig.groupedPath(20), FakeBridge.holdUntil(release, FakeBridge.json(200,
                 HueRig.OK)));
             rig.kit.fake().enqueueAt(HueRig.LIGHTS, FakeBridge.json(200, RestoreTestBase.lightsRead(

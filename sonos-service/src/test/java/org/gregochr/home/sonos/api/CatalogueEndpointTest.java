@@ -7,7 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.junit.jupiter.api.Test;
 
 /** {@code GET /v1/catalogue}: the rooms, the household and the favourites, from the cache and never the speakers. */

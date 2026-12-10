@@ -6,6 +6,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import org.gregochr.home.platform.core.testing.TestPatience;
 
 /**
  * A raw HTTP exchange over a socket, for requests the JDK client refuses to send (a chosen Host, an absolute-form
@@ -13,7 +14,6 @@ import java.nio.charset.StandardCharsets;
  */
 public final class RawHttp {
 
-    private static final int TIMEOUT_MILLIS = 10_000;
     private static final int CHUNK = 4096;
 
     /**
@@ -39,7 +39,7 @@ public final class RawHttp {
      */
     public static Response send(int port, String head, byte[] body) throws IOException {
         try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), port)) {
-            socket.setSoTimeout(TIMEOUT_MILLIS);
+            socket.setSoTimeout((int) TestPatience.NETWORK.toMillis());
             OutputStream out = socket.getOutputStream();
             out.write((head + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
             out.write(body);

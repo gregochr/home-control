@@ -15,7 +15,7 @@ import org.gregochr.home.sonos.command.TransportSpec.Action;
 import org.gregochr.home.sonos.command.VolumeStepSpec.Direction;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.testing.Bodies;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.SonosRig;

@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.state.Subscriber;
 import org.gregochr.home.platform.core.testing.RecordingSubscriber;
@@ -44,9 +45,17 @@ class StreamSecretsTest extends SonosApiTestBase {
         return result.getResponse();
     }
 
+    /**
+     * The context is shared by the tests of this class and by every repeat in a JVM, so a report that repeats an
+     * earlier one changes nothing and publishes nothing, and a check that nothing shows would prove nothing. Each
+     * report therefore carries a number no earlier one had.
+     */
+    private static final AtomicInteger REPORTS = new AtomicInteger();
+
     private static PlayerReport playingWithTitle(String uri, String title) {
+        String unique = title + " #" + REPORTS.incrementAndGet();
         return new PlayerReport(null, uri, SourceKind.RADIO, null, null, null,
-            new TrackState.Present(new Track(title, "Artist", null)), null, null, null);
+            new TrackState.Present(new Track(unique, "Artist", null)), null, null, null);
     }
 
     private void assertNothingShows(List<String> seen) {

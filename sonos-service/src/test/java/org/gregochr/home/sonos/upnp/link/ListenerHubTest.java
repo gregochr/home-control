@@ -115,7 +115,7 @@ class ListenerHubTest {
             public void householdChanged() {
                 inListener.countDown();
                 try {
-                    release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                    release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }

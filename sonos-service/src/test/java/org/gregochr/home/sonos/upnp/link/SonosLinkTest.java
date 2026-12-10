@@ -30,7 +30,7 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Step;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSsdpChannel;
@@ -92,7 +92,7 @@ class SonosLinkTest {
         }
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET);
         link = SonosLink.create(settings, clocks, timers, executor, channel, new SpeakerAddresses(),
             address -> Arrays.stream(ports).anyMatch(port -> port == address.getPort()));
         link.transport().addListener(heard);
@@ -147,7 +147,7 @@ class SonosLinkTest {
         link.close();
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET);
         FakeSsdpChannel silent = new FakeSsdpChannel(clock);
         link = SonosLink.create(settings, clocks, scheduler, Runnable::run, silent, new SpeakerAddresses(),
             address -> false);
@@ -179,7 +179,7 @@ class SonosLinkTest {
         link.close();
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET);
         link = SonosLink.create(settings, clocks, scheduler, Runnable::run, new FakeSsdpChannel(clock),
             new SpeakerAddresses(), address -> false);
         link.start();

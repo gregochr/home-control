@@ -15,7 +15,7 @@ import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.sonos.testing.CheckedExecutor;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.RigTime;
 import org.gregochr.home.sonos.testing.SonosRig;
@@ -42,7 +42,7 @@ class ExecutorWallClockStepTest {
                 try {
                     rig.locks.underVolume(FakeIds.player(1), rig.time.after(Duration.ofSeconds(60)), () -> {
                         held.countDown();
-                        release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                        release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                         return null;
                     });
                     holder.complete(null);

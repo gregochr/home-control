@@ -46,7 +46,12 @@ Focus on:
    must disable external entities.
 7. **Tests.** New behaviour has tests that would fail without it. Flag broad Mockito `any()` / `lenient()`,
    assertions that only check "not null", and tests that sleep or park a thread instead of waiting on a condition
-   (`TestRules`, ArchUnit, enforces the mechanical part).
+   (`TestRules`, ArchUnit, enforces the mechanical part). **Patience:** a real wait uses `TestPatience`
+   (`PATIENCE`, `NETWORK`, `READS`), never a literal; a timeout handed to the code under test or a fake server's
+   hold is `SOCKET`; a value on a manual clock is a domain value. Flag a literal wait, a wait that is shorter
+   than a real production period on its passing path (add the period as a floor), a hang guard or `@Timeout`
+   with no comment saying why it is not patience, and a wait that can pass by luck of the schedule
+   (PLAN §8, "Test patience").
 8. **Changelog.** Every PR adds a `changelog.d/YYYYMMDD-<slug>.md` entry.
 
 ## Deliberate decisions — do NOT flag these as bugs

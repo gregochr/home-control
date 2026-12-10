@@ -18,7 +18,7 @@ class GenaClientTest {
     private static final String PATH = "/MediaRenderer/AVTransport/Event";
     private static final String CALLBACK = "http://192.0.2.1:3400/notify/abc";
     private static final String SID = "uuid:FAKE-SID-1";
-    private static final java.time.Duration LONG = TestPatience.NETWORK;
+    private static final java.time.Duration LONG = TestPatience.SOCKET;
 
     private FakeSpeaker speaker;
     private GenaClient gena;
@@ -26,7 +26,7 @@ class GenaClientTest {
     @BeforeEach
     void start() {
         speaker = FakeSpeaker.start();
-        gena = new GenaClient(TestPatience.NETWORK, 1_000_000);
+        gena = new GenaClient(TestPatience.SOCKET, 1_000_000);
     }
 
     @AfterEach

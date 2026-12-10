@@ -82,7 +82,7 @@ public final class CheckedExecutor implements CommandExecutor {
         if (current != null && current.path.equals(command.resource().path())) {
             parked = null;
             current.entered.countDown();
-            if (!current.released.await(TestPatience.SECONDS, TimeUnit.SECONDS)) {
+            if (!current.released.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS)) {
                 throw new AssertionError("A parked command was never released");
             }
         }

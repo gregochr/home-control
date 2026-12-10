@@ -17,6 +17,7 @@ import org.gregochr.home.hue.bridge.BridgeResult.TimedOut;
 import org.gregochr.home.hue.bridge.BridgeResult.Unreachable;
 import org.gregochr.home.platform.core.testing.AdvancingWaiter;
 import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,7 +53,7 @@ class StreamOpenerTest {
         FakeStream stream = new FakeStream();
         rig.fake.enqueueAt(FakeStream.PATH, stream.reply());
 
-        BridgeResult<JsonNode> result = open(ClientRig.timings(Duration.ofSeconds(20)));
+        BridgeResult<JsonNode> result = open(ClientRig.timings(TestPatience.SOCKET));
 
         assertThat(result).isInstanceOf(Ok.class);
         FakeBridge.Recorded request = rig.fake.requestsTo(FakeStream.PATH).get(0);
@@ -65,18 +66,18 @@ class StreamOpenerTest {
     void theBodyIsReadByTheSubscriberAfterTheCallHasReturned() throws Exception {
         FakeStream stream = new FakeStream();
         rig.fake.enqueueAt(FakeStream.PATH, stream.reply());
-        open(ClientRig.timings(Duration.ofSeconds(20)));
+        open(ClientRig.timings(TestPatience.SOCKET));
 
         stream.pushEvent(MonitorRig.brightnessEvent(FakeIds.LIGHT_1, 5.0));
 
-        assertThat(buffer.awaitSize(1, Duration.ofSeconds(20))).isTrue();
+        assertThat(buffer.awaitSize(1, TestPatience.NETWORK)).isTrue();
     }
 
     @Test
     void aBridgeThatIsBootingIsUnreachable() throws Exception {
         rig.fake.enqueueAt(FakeStream.PATH, FakeBridge.json(503, ""));
 
-        assertThat(open(ClientRig.timings(Duration.ofSeconds(20))))
+        assertThat(open(ClientRig.timings(TestPatience.SOCKET)))
             .isEqualTo(new Unreachable<JsonNode>(Reason.BOOTING));
     }
 
@@ -84,14 +85,14 @@ class StreamOpenerTest {
     void anAnswerOf429IsRateLimited() throws Exception {
         rig.fake.enqueueAt(FakeStream.PATH, FakeBridge.json(429, ""));
 
-        assertThat(open(ClientRig.timings(Duration.ofSeconds(20)))).isEqualTo(new RateLimited<JsonNode>());
+        assertThat(open(ClientRig.timings(TestPatience.SOCKET))).isEqualTo(new RateLimited<JsonNode>());
     }
 
     @Test
     void anyOtherStatusIsABridgeErrorWithThatStatus() throws Exception {
         rig.fake.enqueueAt(FakeStream.PATH, FakeBridge.json(403, ""));
 
-        assertThat(open(ClientRig.timings(Duration.ofSeconds(20))))
+        assertThat(open(ClientRig.timings(TestPatience.SOCKET)))
             .isEqualTo(new BridgeErrors<JsonNode>(403, List.of()));
     }
 
@@ -99,7 +100,7 @@ class StreamOpenerTest {
     void aSuccessThatIsNotA200IsNotAStream() throws Exception {
         rig.fake.enqueueAt(FakeStream.PATH, FakeBridge.json(204, ""));
 
-        assertThat(open(ClientRig.timings(Duration.ofSeconds(20)))).isInstanceOf(BridgeErrors.class);
+        assertThat(open(ClientRig.timings(TestPatience.SOCKET))).isInstanceOf(BridgeErrors.class);
     }
 
     @Test
@@ -112,7 +113,7 @@ class StreamOpenerTest {
 
     @Test
     void aClosedPortIsAConnectionRefused() throws Exception {
-        BridgeTimings timings = ClientRig.timings(Duration.ofSeconds(20));
+        BridgeTimings timings = ClientRig.timings(TestPatience.SOCKET);
         BridgeClient client = new BridgeClient(rig.httpClients(timings),
             new BridgeEndpoint(URI.create("https://127.0.0.1:1"), new AppKey(ClientRig.APP_KEY)), timings,
             rig.time(0.5), rig.freeLimiter());
@@ -127,7 +128,7 @@ class StreamOpenerTest {
 
     @Test
     void aBridgeOfTheWrongIdentityIsATlsFailure() throws Exception {
-        BridgeTimings timings = ClientRig.timings(Duration.ofSeconds(20));
+        BridgeTimings timings = ClientRig.timings(TestPatience.SOCKET);
         BridgeTrust wrongBridge = new BridgeTrust(BridgeSettings.of("127.0.0.1", "1111111111111111", null), rig.clock,
             List.of(rig.root.certificate()));
         BridgeClient client = rig.client(timings, rig.freeLimiter(), 0.5, wrongBridge);
@@ -138,7 +139,7 @@ class StreamOpenerTest {
     @Test
     void anInterruptCancelsTheOpenAndIsRethrown() throws Exception {
         rig.fake.enqueueAt(FakeStream.PATH, FakeBridge.holdUntil(release, FakeBridge.json(200, "")));
-        BridgeClient client = rig.client(ClientRig.timings(Duration.ofSeconds(20)));
+        BridgeClient client = rig.client(ClientRig.timings(TestPatience.SOCKET));
         AtomicReference<Throwable> thrown = new AtomicReference<>();
         Thread caller = new Thread(() -> {
             try {
@@ -151,7 +152,7 @@ class StreamOpenerTest {
         rig.fake.awaitRequestsTo(FakeStream.PATH, 1);
 
         caller.interrupt();
-        caller.join(Duration.ofSeconds(20));
+        caller.join(TestPatience.NETWORK);
 
         assertThat(caller.isAlive()).isFalse();
         assertThat(thrown.get()).isInstanceOf(InterruptedException.class);

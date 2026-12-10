@@ -21,6 +21,7 @@ import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.web.fixture.FakeLampExecutor;
 import org.gregochr.home.platform.web.fixture.LampTestApplication;
 import org.gregochr.home.platform.web.fixture.ManualTime;
@@ -78,7 +79,7 @@ class CommandResponsesTest {
             hold.release();
         }
         executor.reset();
-        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(10))
+        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(TestPatience.NETWORK)
             .untilAsserted(() -> assertThat(queues.outcomes().recent(null, null, 200))
                 .noneMatch(listed -> listed.status().phase() != CommandStatus.Phase.FINAL));
     }

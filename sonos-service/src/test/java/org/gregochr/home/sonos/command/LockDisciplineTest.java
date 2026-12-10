@@ -29,7 +29,7 @@ import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.room.VolumeValue;
 import org.gregochr.home.sonos.testing.Bodies;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.SonosRig;
@@ -193,7 +193,7 @@ class LockDisciplineTest {
                 try {
                     rig.locks.underCoordinator(FakeIds.player(2), rig.time.after(Duration.ofSeconds(60)), () -> {
                         held.countDown();
-                        release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                        release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                         return null;
                     });
                 } catch (HouseholdLocks.LockWaitException | InterruptedException e) {

@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.deck.companion.CompanionApi;
 import org.gregochr.home.deck.companion.PushResult;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 
@@ -86,7 +87,7 @@ public final class FakeCompanion implements CompanionApi {
         if (gate != null) {
             gate.arrived.countDown();
             try {
-                if (!gate.released.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)) {
+                if (!gate.released.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS)) {
                     throw new AssertionError("A held call was never released");
                 }
             } catch (InterruptedException e) {

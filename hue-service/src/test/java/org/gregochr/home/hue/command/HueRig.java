@@ -23,6 +23,7 @@ import org.gregochr.home.platform.core.command.CommandSpec;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.state.StateStore;
+import org.gregochr.home.platform.core.testing.TestPatience;
 
 /**
  * The hue-service command side without Spring: the executor, the catalogue service, the platform's queues and state
@@ -78,7 +79,7 @@ final class HueRig implements AutoCloseable {
      * after a light call) on manual time: a call that has to wait parks until the test moves the clock.
      */
     static HueRig limited() throws Exception {
-        return new HueRig(BridgeKit.start(), Duration.ofSeconds(20), true, true);
+        return new HueRig(BridgeKit.start(), TestPatience.SOCKET, true, true);
     }
 
     /**
@@ -91,7 +92,7 @@ final class HueRig implements AutoCloseable {
 
     /** As {@link #steppable}, with the bridge's real limiter, so that a call may have to wait for its turn. */
     static HueRig steppableLimited() throws Exception {
-        return new HueRig(BridgeKit.startSteppable(), Duration.ofSeconds(20), true, true);
+        return new HueRig(BridgeKit.startSteppable(), TestPatience.SOCKET, true, true);
     }
 
     /** A rig whose queues have no workers, so commands stay queued and can be planned and inspected. */

@@ -10,14 +10,13 @@ import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
+import org.gregochr.home.platform.core.testing.TestPatience;
 
 /**
  * A lamp executor the tests script. By default every command succeeds at once. A test can make the next commands
  * wait on a {@link Hold}, fail, or ignore interruption the way a stuck device call does.
  */
 public final class FakeLampExecutor implements CommandExecutor {
-
-    private static final long MAX_HOLD_SECONDS = 30;
 
     /** What the executor does with a command. */
     @FunctionalInterface
@@ -48,11 +47,11 @@ public final class FakeLampExecutor implements CommandExecutor {
         /**
          * Waits until a command has reached the gate.
          *
-         * @return true if one did within 30 s
+         * @return true if one did within the network patience
          * @throws InterruptedException if the test thread is interrupted
          */
         public boolean awaitStarted() throws InterruptedException {
-            return started.await(MAX_HOLD_SECONDS, TimeUnit.SECONDS);
+            return started.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
         }
 
         /** Lets the held commands finish. */
@@ -63,13 +62,13 @@ public final class FakeLampExecutor implements CommandExecutor {
         Outcome.Executed pass() throws InterruptedException {
             started.countDown();
             if (!ignoreInterrupts) {
-                released.await(MAX_HOLD_SECONDS, TimeUnit.SECONDS);
+                released.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                 return result;
             }
             boolean interrupted = false;
             while (released.getCount() > 0) {
                 try {
-                    released.await(MAX_HOLD_SECONDS, TimeUnit.SECONDS);
+                    released.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     interrupted = true;
                 }

@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -28,8 +29,6 @@ import org.junit.jupiter.api.Test;
 
 /** Discovery adds rooms, zones and scenes after the queues have started. */
 class RuntimeRegisterTest {
-
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
 
     private final PolledTicker ticker = new PolledTicker();
     private final QueueHarness h = new QueueHarness(QueueConfig.DEFAULT, ticker, "lounge");
@@ -84,11 +83,11 @@ class RuntimeRegisterTest {
     void aResourceRegisteredAfterASubscriberSubscribedIsAnnouncedWithAnEmptyStateEvent() {
         RecordingSubscriber sink = new RecordingSubscriber();
         h.store.subscribe(null, sink);
-        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(sink.events()).hasSize(1));
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.events()).hasSize(1));
 
         h.queues.register(QueueHarness.room("kitchen"));
 
-        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(sink.events()).hasSize(2));
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.events()).hasSize(2));
         Event announced = sink.events().get(1);
         assertThat(announced.type()).isEqualTo(EventType.STATE);
         assertThat(announced.resource()).isEqualTo("rooms/kitchen");
@@ -150,7 +149,7 @@ class RuntimeRegisterTest {
         assertThatIllegalStateException().isThrownBy(() -> h.queues.register(QueueHarness.room("kitchen")))
             .withMessageContaining("shutdown");
         hold.countDown();
-        shutdown.orTimeout(30, TimeUnit.SECONDS).join();
+        shutdown.orTimeout(PATIENCE.toSeconds(), TimeUnit.SECONDS).join();
         assertThat(h.queues.queueFor(QueueHarness.room("kitchen"))).isEmpty();
     }
 
@@ -183,7 +182,7 @@ class RuntimeRegisterTest {
         h.queues.start();
         h.queues.register(QueueHarness.room("kitchen"));
         CommandId id = h.enqueue("kitchen", TestSpecs.on());
-        assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(started.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
         ShutdownRun run = new ShutdownRun(h.queues, Duration.ofMillis(200), ticker);
         run.advanceAndExpectRunning(Duration.ofMillis(200));
@@ -210,8 +209,8 @@ class RuntimeRegisterTest {
             }
         }, threads);
 
-        CommandId id = enqueuer.orTimeout(30, TimeUnit.SECONDS).join();
-        registrar.orTimeout(30, TimeUnit.SECONDS).join();
+        CommandId id = enqueuer.orTimeout(PATIENCE.toSeconds(), TimeUnit.SECONDS).join();
+        registrar.orTimeout(PATIENCE.toSeconds(), TimeUnit.SECONDS).join();
 
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(h.queues.status(id).orElseThrow().phase())
             .isEqualTo(CommandStatus.Phase.FINAL));
@@ -237,7 +236,7 @@ class RuntimeRegisterTest {
 
         List<CommandId> all = new ArrayList<>();
         for (CompletableFuture<List<CommandId>> future : futures) {
-            all.addAll(future.orTimeout(30, TimeUnit.SECONDS).join());
+            all.addAll(future.orTimeout(PATIENCE.toSeconds(), TimeUnit.SECONDS).join());
         }
 
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(all).allSatisfy(id ->

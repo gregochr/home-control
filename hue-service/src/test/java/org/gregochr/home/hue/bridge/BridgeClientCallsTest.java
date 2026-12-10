@@ -10,6 +10,7 @@ import org.gregochr.home.hue.bridge.BridgeResult.BridgeErrors;
 import org.gregochr.home.hue.bridge.BridgeResult.Ok;
 import org.gregochr.home.hue.bridge.BridgeResult.Reason;
 import org.gregochr.home.hue.bridge.BridgeResult.Unreachable;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,7 +27,7 @@ class BridgeClientCallsTest {
     @BeforeEach
     void start() throws Exception {
         rig = ClientRig.start();
-        client = rig.client(ClientRig.timings(Duration.ofSeconds(20)));
+        client = rig.client(ClientRig.timings(TestPatience.SOCKET));
     }
 
     @AfterEach
@@ -173,7 +174,7 @@ class BridgeClientCallsTest {
 
     @Test
     void aBodyOverTheCapFailsAsABridgeError() throws Exception {
-        BridgeTimings small = new BridgeTimings(Duration.ofSeconds(2), Duration.ofSeconds(20), Duration.ofSeconds(5),
+        BridgeTimings small = new BridgeTimings(Duration.ofSeconds(2), TestPatience.SOCKET, Duration.ofSeconds(5),
             Duration.ofMillis(250), Duration.ofSeconds(2), 50);
         BridgeClient capped = rig.client(small);
         rig.fake.enqueue(FakeBridge.json(200, "{\"errors\":[],\"data\":[\"" + "x".repeat(200) + "\"]}"));
@@ -185,7 +186,7 @@ class BridgeClientCallsTest {
     @Test
     void aBodyJustUnderTheCapIsRead() throws Exception {
         String body = "{\"errors\":[],\"data\":[]}";
-        BridgeTimings exact = new BridgeTimings(Duration.ofSeconds(2), Duration.ofSeconds(20), Duration.ofSeconds(5),
+        BridgeTimings exact = new BridgeTimings(Duration.ofSeconds(2), TestPatience.SOCKET, Duration.ofSeconds(5),
             Duration.ofMillis(250), Duration.ofSeconds(2), body.length());
         BridgeClient capped = rig.client(exact);
         rig.fake.enqueue(FakeBridge.json(200, body));

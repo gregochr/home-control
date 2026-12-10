@@ -2,6 +2,8 @@ package org.gregochr.home.platform.core.state;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
+import static org.gregochr.home.platform.core.testing.TestPatience.SOCKET_SECONDS;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -19,8 +21,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class SubscriberTest {
-
-    private static final Duration PATIENCE = Duration.ofSeconds(10);
 
     private final ManualScheduler scheduler = new ManualScheduler();
     private final RecordingSubscriber sink = new RecordingSubscriber();
@@ -293,7 +293,7 @@ class SubscriberTest {
         sink.hold();
         sink.onClose(() -> {
             try {
-                closeGate.await(10, TimeUnit.SECONDS);
+                closeGate.await(SOCKET_SECONDS, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

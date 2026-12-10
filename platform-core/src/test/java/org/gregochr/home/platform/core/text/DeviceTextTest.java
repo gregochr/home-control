@@ -136,6 +136,7 @@ class DeviceTextTest {
         String nested = "$".repeat(half) + "(".repeat(half);
         String interleaved = "$(".repeat(half) + "x";
 
+        // A linear-time assertion on CPU work, not a wait for another thread, so not TestPatience.
         assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
             assertThat(DeviceText.sanitize(nested, 100)).isEmpty();
             assertThat(DeviceText.sanitize(interleaved, 100)).isEqualTo("x");

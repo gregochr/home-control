@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -27,6 +28,7 @@ import org.gregochr.home.platform.core.state.CommandEventStatus;
 import org.gregochr.home.platform.core.state.EventType;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
 import org.gregochr.home.platform.core.testing.RecordingSubscriber;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -35,7 +37,6 @@ import org.junit.jupiter.api.Test;
  */
 class SupersedeTest {
 
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
     private static final CommandFamily LIGHTING = CommandFamily.of(TestSpecs.LIGHTING);
 
     private final QueueHarness h = new QueueHarness("lounge", "kitchen", "home");
@@ -326,6 +327,7 @@ class SupersedeTest {
         CommandId older = h.enqueue("lounge", TestSpecs.toggle());
         CommandId into = h.enqueue("home", TestSpecs.off());
         sweep("lounge", into);
+        // Virtual time on a manual scheduler, handed to the store: not patience.
         CompletableFuture<CommandStatus> future = h.queues.outcomes().await(older, Duration.ofSeconds(10));
         assertThat(future).isNotDone();
 
@@ -412,7 +414,8 @@ class SupersedeTest {
         for (String room : rooms) {
             removed += race.queues.supersedeQueued(QueueHarness.room(room), LIGHTING, into).superseded();
         }
-        CompletableFuture.allOf(enqueuers.toArray(CompletableFuture[]::new)).orTimeout(30, TimeUnit.SECONDS).join();
+        CompletableFuture.allOf(enqueuers.toArray(CompletableFuture[]::new))
+            .orTimeout(PATIENCE.toSeconds(), TimeUnit.SECONDS).join();
         threads.shutdown();
 
         long intoSequence = race.queues.queueFor(QueueHarness.room("home")).orElseThrow().sequenceOf(into)
@@ -440,7 +443,7 @@ class SupersedeTest {
 
     private static boolean awaitUnchecked(CountDownLatch latch) {
         try {
-            return latch.await(20, TimeUnit.SECONDS);
+            return latch.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while waiting for the test's latch", e);

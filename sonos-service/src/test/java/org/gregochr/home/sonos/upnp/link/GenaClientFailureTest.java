@@ -28,7 +28,7 @@ class GenaClientFailureTest {
     private static final String CALLBACK = "http://192.0.2.1:3400/notify/abc";
     private static final String SID = "uuid:FAKE-SID-1";
     private static final Duration SHORT = Duration.ofMillis(400);
-    private static final Duration LONG = TestPatience.NETWORK;
+    private static final Duration LONG = TestPatience.SOCKET;
 
     private FakeSpeaker speaker;
     private GenaClient gena;
@@ -36,7 +36,7 @@ class GenaClientFailureTest {
     @BeforeEach
     void start() {
         speaker = FakeSpeaker.start();
-        gena = new GenaClient(TestPatience.NETWORK, 1_000_000);
+        gena = new GenaClient(TestPatience.SOCKET, 1_000_000);
     }
 
     @AfterEach
@@ -89,7 +89,7 @@ class GenaClientFailureTest {
 
     @Test
     void anAnswerBiggerThanTheCapFails() {
-        try (GenaClient small = new GenaClient(TestPatience.NETWORK, 4)) {
+        try (GenaClient small = new GenaClient(TestPatience.SOCKET, 4)) {
             speaker.always(FakeSpeaker.subscribe(PATH), new Answer(200, "much more than four bytes",
                 Map.of("SID", SID)));
             assertThat(small.subscribe(speaker.address(), EventService.AV_TRANSPORT, CALLBACK, LONG))

@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 
 import com.jayway.jsonpath.JsonPath;
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.web.endpoint.CommandResponses;
 import org.gregochr.home.platform.web.fixture.FakeLampExecutor;
 import org.gregochr.home.platform.web.fixture.SseClient;
@@ -89,21 +90,22 @@ class ShutdownTest {
             CompletableFuture<HttpResponse<String>> runningWait = waitOn(port, "/v1/commands/" + running);
             CompletableFuture<HttpResponse<String>> queuedWait = waitOn(port, "/v1/commands/" + queued);
             CommandResponses responses = context.getBean(CommandResponses.class);
-            await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(10))
+            await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(TestPatience.NETWORK)
                 .until(() -> responses.pendingWaits() == 2);
 
             long started = System.nanoTime();
             context.close();
+            // A bound the shutdown itself promises (its own budget), not a wait: not patience.
             assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
 
-            HttpResponse<String> runningAnswer = runningWait.get(10, TimeUnit.SECONDS);
+            HttpResponse<String> runningAnswer = runningWait.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
             assertThat(runningAnswer.statusCode()).isEqualTo(503);
             assertThat(JsonPath.<String>read(runningAnswer.body(), "$.type")).isEqualTo(PROBLEM + "shutting-down");
             assertThat(runningAnswer.headers().firstValue("Retry-After")).hasValue("5");
-            HttpResponse<String> queuedAnswer = queuedWait.get(10, TimeUnit.SECONDS);
+            HttpResponse<String> queuedAnswer = queuedWait.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
             assertThat(queuedAnswer.statusCode()).isEqualTo(409);
             assertThat(JsonPath.<String>read(queuedAnswer.body(), "$.type")).isEqualTo(PROBLEM + "stale");
-            await().atMost(Duration.ofSeconds(5)).until(stream::ended);
+            await().atMost(TestPatience.NETWORK).until(stream::ended);
             assertThat(stream.failure()).isNull();
             assertThat(queues.abandonedWorkers()).isEmpty();
         }
@@ -119,12 +121,12 @@ class ShutdownTest {
                 .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(gate.awaitStarted()).isTrue();
         CommandResponses responses = context.getBean(CommandResponses.class);
-        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(10))
+        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(TestPatience.NETWORK)
             .until(() -> responses.pendingWaits() == 1);
 
         context.close();
 
-        HttpResponse<String> answer = waiting.get(10, TimeUnit.SECONDS);
+        HttpResponse<String> answer = waiting.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
         assertThat(answer.statusCode()).isEqualTo(503);
         assertThat(JsonPath.<String>read(answer.body(), "$.type")).isEqualTo(PROBLEM + "shutting-down");
         assertThat(answer.headers().firstValue("Retry-After")).hasValue("5");
@@ -139,14 +141,15 @@ class ShutdownTest {
         assertThat(gate.awaitStarted()).isTrue();
         CompletableFuture<HttpResponse<String>> runningWait = waitOn(port, "/v1/commands/" + running);
         CommandResponses responses = context.getBean(CommandResponses.class);
-        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(10))
+        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(TestPatience.NETWORK)
             .until(() -> responses.pendingWaits() == 1);
 
         long started = System.nanoTime();
         context.close();
+        // A bound the shutdown itself promises (its own budget), not a wait: not patience.
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
 
-        assertThat(runningWait.get(10, TimeUnit.SECONDS).statusCode()).isEqualTo(503);
+        assertThat(runningWait.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS).statusCode()).isEqualTo(503);
         assertThat(queues.abandonedWorkers()).hasSize(1);
     }
 

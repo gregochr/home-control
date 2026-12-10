@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.time;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -24,8 +25,6 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
 class ExecutorSchedulerTest {
-
-    private static final Duration PATIENCE = Duration.ofSeconds(10);
 
     /** Records what it is asked to schedule instead of scheduling it. */
     private static final class RecordingExecutor extends ScheduledThreadPoolExecutor {
@@ -93,7 +92,7 @@ class ExecutorSchedulerTest {
         try {
             CountDownLatch ran = new CountDownLatch(1);
             new ExecutorScheduler(real).schedule(ran::countDown, Duration.ofMillis(10));
-            assertThat(ran.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(ran.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
         } finally {
             real.shutdownNow();
         }
@@ -107,7 +106,7 @@ class ExecutorSchedulerTest {
             CountDownLatch ranTwice = new CountDownLatch(2);
             ScheduledHandle handle = new ExecutorScheduler(real).scheduleAtFixedRate(ranTwice::countDown,
                 Duration.ofMillis(5), Duration.ofMillis(5));
-            assertThat(ranTwice.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(ranTwice.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
             handle.cancel();
             assertThat(real.getQueue()).isEmpty();
         } finally {

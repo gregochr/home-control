@@ -44,7 +44,7 @@ class SubscriptionRestartRaceTest {
             if (armed.compareAndSet(true, false)) {
                 parked.countDown();
                 try {
-                    release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                    release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -175,7 +175,7 @@ class SubscriptionRestartRaceTest {
         CountDownLatch gate = h.speaker.gate();
         h.speaker.always(FakeSpeaker.subscribe(PATH), new FakeSpeaker.Held(gate, granted(SID, 1800)));
         Thread first = Thread.ofVirtual().start(h::ensure);
-        org.gregochr.home.sonos.testing.Eventually.await("the SUBSCRIBE to reach the speaker",
+        org.gregochr.home.platform.core.testing.Eventually.await("the SUBSCRIBE to reach the speaker",
             () -> h.seen("SUBSCRIBE").size() == 1);
         h.manager.retry(KEY, FIRST);
         assertThat(h.seen("SUBSCRIBE")).hasSize(1);

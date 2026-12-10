@@ -6,7 +6,6 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -35,8 +34,6 @@ import org.gregochr.home.platform.core.testing.TestPatience;
  * latches, never on the clock.
  */
 public final class FakeBridge implements AutoCloseable {
-
-    private static final Duration PATIENCE = TestPatience.NETWORK;
 
     /** What the fake saw of one request. */
     public record Recorded(String method, String path, Map<String, String> headers, String body) {
@@ -123,7 +120,7 @@ public final class FakeBridge implements AutoCloseable {
 
     /** Blocks until the fake has received {@code count} requests to one path. */
     public void awaitRequestsTo(String path, int count) throws InterruptedException {
-        long nanos = PATIENCE.toNanos();
+        long nanos = TestPatience.NETWORK.toNanos();
         lock.lock();
         try {
             while (requests.stream().filter(request -> request.path().equals(path)).count() < count) {
@@ -139,7 +136,7 @@ public final class FakeBridge implements AutoCloseable {
 
     /** Blocks until the fake has received {@code count} requests. */
     public void awaitRequests(int count) throws InterruptedException {
-        long nanos = PATIENCE.toNanos();
+        long nanos = TestPatience.NETWORK.toNanos();
         lock.lock();
         try {
             while (requests.size() < count) {
@@ -246,7 +243,7 @@ public final class FakeBridge implements AutoCloseable {
     /** Waits for the latch, then sends the next reply. */
     public static Reply holdUntil(CountDownLatch release, Reply then) {
         return exchange -> {
-            if (!release.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)) {
+            if (!release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS)) {
                 throw new AssertionError("The held reply was never released");
             }
             then.send(exchange);

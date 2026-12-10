@@ -4,12 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.web.fixture.LampTestApplication;
 import org.gregochr.home.platform.web.fixture.ManualTime;
 import org.gregochr.home.platform.web.fixture.RawHttp;
@@ -89,7 +89,7 @@ class BodyBypassTest {
             assertThat(chunked("PUT", "/v1/state", "application/x-www-form-urlencoded", form(20000)).status())
                 .isEqualTo(413);
             // the server logs after it has written the response, so wait for the one line
-            await().atMost(Duration.ofSeconds(10)).until(() -> !appender.list.isEmpty());
+            await().atMost(TestPatience.NETWORK).until(() -> !appender.list.isEmpty());
             assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)
                 .singleElement().asString().startsWith("PUT /v1/state 413 client=unknown");
         } finally {

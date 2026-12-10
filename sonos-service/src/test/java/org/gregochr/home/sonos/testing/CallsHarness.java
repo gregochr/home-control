@@ -21,8 +21,8 @@ public final class CallsHarness implements AutoCloseable {
 
     private final Clock clock = Clock.systemUTC();
     private final FakeSpeaker speaker = FakeSpeaker.start();
-    private final SpeakerClient client = new SpeakerClient(Ticker.system(), TestPatience.NETWORK,
-        TestPatience.NETWORK, 1_000_000);
+    private final SpeakerClient client = new SpeakerClient(Ticker.system(), TestPatience.SOCKET,
+        TestPatience.SOCKET, 1_000_000);
     private final SonosCalls calls = new SonosCalls(client,
         player -> player.equals(PLAYER) ? Optional.of(speaker.address()) : Optional.empty(),
         new ZoneGroupStateParser(SpeakerEndpointPolicy.production()), new TransportStates());
@@ -37,7 +37,7 @@ public final class CallsHarness implements AutoCloseable {
 
     /** A deadline far enough away not to matter. */
     public Deadline later() {
-        return Deadline.after(Ticker.system(), TestPatience.NETWORK);
+        return Deadline.after(Ticker.system(), TestPatience.SOCKET);
     }
 
     @Override

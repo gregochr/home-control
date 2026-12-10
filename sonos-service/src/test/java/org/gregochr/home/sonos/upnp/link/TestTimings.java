@@ -12,7 +12,7 @@ final class TestTimings {
 
     /** Production values, with a generous call limit (a real network call on loopback must not hit it). */
     static LinkTimings normal() {
-        return of(TestPatience.NETWORK, Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofMinutes(5));
+        return of(TestPatience.SOCKET, Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofMinutes(5));
     }
 
     /** Production values except for the four that tests shorten. */
@@ -26,7 +26,7 @@ final class TestTimings {
     /** Production values with the rediscovery wait bounds changed. */
     static LinkTimings rediscovery(Duration min, Duration max) {
         return new LinkTimings(3, Duration.ofMillis(500), Duration.ofMillis(3500), Duration.ofSeconds(20), min, max,
-            TestPatience.NETWORK, Duration.ofSeconds(5), Duration.ofSeconds(60), Duration.ofMinutes(5),
+            TestPatience.SOCKET, Duration.ofSeconds(5), Duration.ofSeconds(60), Duration.ofMinutes(5),
             Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ofSeconds(1), Duration.ofMinutes(5), 0.8,
             Duration.ofSeconds(2), 16, 32, 256 * 1024, Duration.ofMinutes(3));
     }

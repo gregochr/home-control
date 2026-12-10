@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.state;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -156,7 +157,7 @@ class EventLogTest {
         RecordingSubscriber sink = new RecordingSubscriber();
         log.subscribe(null, STATES, sink).start();
         Event later = log.append(EventType.STATE, "rooms/lounge", new ResourceState("later", null, null));
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(sink.events()).hasSize(2));
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.events()).hasSize(2));
         assertThat(sink.events().get(0).type()).isEqualTo(EventType.SNAPSHOT);
         assertThat(sink.events().get(0).seq()).isEqualTo(2);
         assertThat(sink.events().get(1)).isEqualTo(later);
@@ -168,7 +169,7 @@ class EventLogTest {
         List<Event> appended = append(4);
         RecordingSubscriber sink = new RecordingSubscriber();
         log.subscribe(EPOCH + "-2", STATES, sink).start();
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(sink.events()).hasSize(2));
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.events()).hasSize(2));
         assertThat(sink.events()).isEqualTo(appended.subList(2, 4));
     }
 
@@ -178,7 +179,7 @@ class EventLogTest {
         RecordingSubscriber sink = new RecordingSubscriber();
         Subscriber subscriber = log.subscribe(EPOCH + "-0", STATES, sink);
         subscriber.start();
-        await().atMost(Duration.ofSeconds(10))
+        await().atMost(PATIENCE)
             .untilAsserted(() -> assertThat(sink.events()).hasSize(EventLog.RING_CAPACITY));
         assertThat(sink.events()).isEqualTo(appended);
         assertThat(subscriber.isClosed()).isFalse();

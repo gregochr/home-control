@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.UUID;
@@ -28,8 +29,6 @@ import org.slf4j.LoggerFactory;
  * an outcome, and a half-made change is never left behind.
  */
 class ResilienceTest {
-
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
 
     private final QueueHarness h = new QueueHarness("lounge", "kitchen");
     private final ResourceId lounge = QueueHarness.room("lounge");
@@ -87,7 +86,7 @@ class ResilienceTest {
         h.enqueue("lounge", new ExplodingSpec(boom));
         CommandId kitchen = h.enqueue("kitchen", TestSpecs.plain("kitchen-command"));
         h.queues.start();
-        assertThat(blocked.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(blocked.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
         boom.set(true);
 
         h.queues.shutdown(Duration.ofMillis(100));
@@ -117,7 +116,7 @@ class ResilienceTest {
 
         h.enqueue("lounge", TestSpecs.toggle());
 
-        assertThat(idle.get(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(idle.get(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
     }
 
     @Test

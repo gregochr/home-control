@@ -123,7 +123,7 @@ class BridgeStatusFlowTest {
 
         BridgeResult<JsonNode> cutShort = cutShortCall();
         BridgeLimiter limiter = m.rig.limiter(SECOND, Duration.ofMillis(100));
-        BridgeClient starved = m.rig.client(ClientRig.timings(Duration.ofSeconds(20)), limiter);
+        BridgeClient starved = m.rig.client(ClientRig.timings(TestPatience.SOCKET), limiter);
         assertThat(limiter.acquire(CallClass.GROUP, m.rig.farDeadline())).isTrue();
         Future<BridgeResult<JsonNode>> queued = m.rig.async(
             () -> starved.getAll(m.rig.deadlineIn(Duration.ofMillis(500))));

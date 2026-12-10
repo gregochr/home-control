@@ -11,10 +11,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 
 import com.jayway.jsonpath.JsonPath;
+import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.room.RoomStates;
-import org.gregochr.home.sonos.testing.Eventually;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,8 +34,13 @@ class SonosTopologyApiTest extends SonosApiTestBase {
 
     @BeforeEach
     void aFavouriteIsListed() {
-        states.favouritesLoaded(List.of(new Favourite("FV:2/1", "Jazz Mix", FavouriteType.INSTANT_PLAY,
-            "x-sonosapi-stream:9", "<DIDL/>", "object.item.audioItem.audioBroadcast")));
+        List<Favourite> listed = List.of(new Favourite("FV:2/1", "Jazz Mix", FavouriteType.INSTANT_PLAY,
+            "x-sonosapi-stream:9", "<DIDL/>", "object.item.audioItem.audioBroadcast"));
+        // The favourites cache reads the fake in the background (at start, on a topology change, on its poll); a read
+        // that landed after the list below was told would replace it with an empty one. The fake answers the same
+        // list, so whichever lands last leaves it in place.
+        sonos.favouritesAre(new CallResult.Ok<>(listed));
+        states.favouritesLoaded(listed);
     }
 
     private MockHttpServletResponse performAndWait(MockHttpServletRequestBuilder builder) throws Exception {

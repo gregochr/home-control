@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
@@ -87,7 +88,7 @@ class PolledTickerTest {
             }
         });
         Thread reader = Thread.ofVirtual().start(ticker::getAsLong);
-        assertThat(parked.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(parked.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
         assertThat(ticker.reads()).as("the parked read is not counted").isZero();
         release.countDown();
