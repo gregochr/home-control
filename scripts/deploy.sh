@@ -110,8 +110,28 @@ fi
 # --- lock -------------------------------------------------------------------
 
 # The kernel drops the lock when this process exits, however it exits, so nothing can be left stale.
-exec 9>"$lock_file"
-flock -n 9 || fail "another deploy is running (lock $lock_file)"
+# scripts/release.sh's host-side step takes this same lock before it replaces compose.yaml and deploy.sh, and holds it
+# across this run: it leaves the lock open on file descriptor 9 and sets HC_DEPLOY_LOCK_FD=9. The lock is then
+# inherited, and it is verified, never trusted: fd 9 must be this lock file (checked where /proc exists), somebody
+# must hold the lock (a fresh open of the file cannot take it), and this very descriptor must be the holder (flock on it succeeds). Anything else
+# is refused. Run directly, with no HC_DEPLOY_LOCK_FD, the lock is taken here as always.
+if [ -n "${HC_DEPLOY_LOCK_FD:-}" ]; then
+    [ "$HC_DEPLOY_LOCK_FD" = 9 ] || fail "HC_DEPLOY_LOCK_FD must be 9, not '$HC_DEPLOY_LOCK_FD'"
+    # /proc exists on the host (Linux); where it does not (a developer's Mac running the tests), the two flock checks
+    # below still hold.
+    if [ -d /proc/self/fd ] && ! [ /proc/self/fd/9 -ef "$lock_file" ]; then
+        fail "HC_DEPLOY_LOCK_FD is set but file descriptor 9 is not $lock_file"
+    fi
+    if (flock -n 8) 8>"$lock_file"; then
+        fail "HC_DEPLOY_LOCK_FD is set but nobody holds the deploy lock $lock_file"
+    fi
+    flock -n 9 || fail "HC_DEPLOY_LOCK_FD is set but the deploy lock $lock_file is held by someone else"
+    unset HC_DEPLOY_LOCK_FD
+    log "the deploy lock is held by the caller (release.sh): inherited"
+else
+    exec 9>"$lock_file"
+    flock -n 9 || fail "another deploy is running (lock $lock_file)"
+fi
 
 # --- the previous release, and what is running ------------------------------
 

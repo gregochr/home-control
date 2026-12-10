@@ -35,7 +35,8 @@
 # deploy.sh, and then only those packages are checked), HC_POLL_INTERVAL (seconds between polls, default 5),
 # HC_RUN_WAIT_TRIES (polls for the tag's Image run to appear, default 36).
 # Exit statuses of the deploy step: deploy.sh's own; 90 (the host's /opt/home-control is missing or not writable),
-# 91 (fetching a file of the tag failed, nothing was replaced), 92 (a bad argument reached the host), 255 (ssh).
+# 91 (fetching a file of the tag failed, nothing was replaced), 92 (a bad argument reached the host), 93 (another
+# deploy holds the lock), 94 (a step of replacing the files failed; the message says what changed), 255 (ssh).
 # ============================================================================
 
 set -euo pipefail
@@ -159,6 +160,7 @@ tag_before() {
             return 0
         fi
     done <<< "$(final_tags)"
+    return 0
 }
 
 # ver_gt A B: success when X.Y.Z A is greater than X.Y.Z B.
@@ -183,15 +185,15 @@ tag_on_origin() {
 
 # entry_lines SHA PREVTAG: one "Category<TAB>title" line per changelog.d entry added since PREVTAG (all, with none).
 entry_lines() {
-    local sha="$1" prev="$2" files file content heading category title
+    local sha="$1" prev="$2" files file content heading category title line
     if [ -n "$prev" ]; then
-        files=$(git diff --no-renames --name-only --diff-filter=A "$prev" "$sha" -- changelog.d)
+        files=$(git diff --no-renames --name-only --diff-filter=A "$prev" "$sha" -- changelog.d) || die "could not list the changelog.d entries added since $prev"
     else
-        files=$(git ls-tree -r --name-only "$sha" -- changelog.d)
+        files=$(git ls-tree -r --name-only "$sha" -- changelog.d) || die "could not list the changelog.d entries at $sha"
     fi
     while IFS= read -r file; do
         [[ "$file" =~ ^changelog\.d/[0-9]{8}-[^/]+\.md$ ]] || continue
-        content=$(git show "$sha:$file")
+        content=$(git show "$sha:$file") || die "could not read $file at $sha"
         heading=""
         while IFS= read -r line; do
             if [[ "$line" == '### '* ]]; then heading="${line#\#\#\# }"; break; fi
@@ -204,26 +206,31 @@ entry_lines() {
             category="Other"
             title="$heading"
         fi
-        case "$category" in
-            Added|Changed|Fixed|Removed|Docs) ;;
-            *) category="Other"; title="$heading" ;;
-        esac
         printf '%s\t%s\n' "$category" "$title"
     done <<< "$files"
+    return 0
 }
 
-# render_notes LINES: the lines grouped by category, as markdown.
+# render_notes LINES: the lines grouped by category, as markdown. The usual categories come first, in a fixed order;
+# any other category an entry uses (CI, Ops, Tests, ...) gets its own heading after them, in order of appearance, and
+# a heading with no category is "Other". It returns 0 whatever the last comparison said.
 render_notes() {
-    local lines="$1" category title first=1
-    for category in Added Changed Fixed Removed Docs Other; do
-        grep -q "^${category}"$'\t' <<< "$lines" || continue
+    local lines="$1" category title cat first=1 categories present
+    categories=$(
+        printf '%s\n' Added Changed Fixed Removed Docs
+        printf '%s\n' "$lines" | awk -F'\t' 'BEGIN { n = split("Added Changed Fixed Removed Docs", k, " "); for (i = 1; i <= n; i++) known[k[i]] = 1 } NF > 1 && !($1 in known) && !seen[$1]++ { print $1 }'
+    )
+    present=$(printf '%s\n' "$lines" | cut -f1)
+    while IFS= read -r category; do
+        grep -q -F -x -- "$category" <<< "$present" || continue
         [ "$first" -eq 1 ] || printf '\n'
         first=0
         printf '### %s\n\n' "$category"
         while IFS=$'\t' read -r cat title; do
-            [ "$cat" = "$category" ] && printf -- '- %s\n' "$title"
+            if [ "$cat" = "$category" ]; then printf -- '- %s\n' "$title"; fi
         done <<< "$lines"
-    done
+    done <<< "$categories"
+    return 0
 }
 
 # --- the Image workflow -----------------------------------------------------
@@ -337,49 +344,60 @@ check_packages() {
 # HC_ROOT exists so the tests can run this text against a throwaway directory. It cannot be set over ssh: the
 # environment is not forwarded unless ssh is configured with SendEnv or SetEnv, and this script passes only arguments.
 # Its own exit statuses: 90 /opt/home-control is missing or not writable, 91 a file of the tag could not be fetched
-# (nothing was replaced), 92 a bad argument. Any other status is deploy.sh's, passed through.
+# (nothing was replaced), 92 a bad argument, 93 another deploy holds the lock (nothing was touched), 94 a preparation
+# step failed (the message says which files changed). Any other status is deploy.sh's, passed through.
 remote_deploy_script() {
     cat <<'REMOTE'
 set -euo pipefail
 tmp=""
 cleanup() { [ -z "$tmp" ] || rm -rf "$tmp"; }
 trap cleanup EXIT
-main() {
-    local version="$1" file base root="${HC_ROOT:-/opt/home-control}" rc=0
-    shift
-    [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "release: bad version argument" >&2; exit 92; }
-    for file in "$@"; do
-        [[ "$file" =~ ^[a-z][a-z-]*$ ]] || { echo "release: bad module argument" >&2; exit 92; }
-    done
-    if [ ! -d "$root" ] || [ ! -w "$root" ]; then
-        echo "release: $root is missing or not writable by this user: it is the owner's one-time setup (docs/SETUP.md)" >&2
-        exit 90
+fail() { echo "release: $2" >&2; exit "$1"; }
+# No step below is ever called as the left side of ||, && or an if: that would switch set -e off inside it. Every step
+# that can fail is checked on its own line.
+[ "$#" -ge 1 ] || fail 92 "no version argument"
+version="$1"
+shift
+[[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 92 "bad version argument"
+for module in "$@"; do
+    [[ "$module" =~ ^[a-z][a-z-]*$ ]] || fail 92 "bad module argument"
+done
+root="${HC_ROOT:-/opt/home-control}"
+if [ ! -d "$root" ] || [ ! -w "$root" ]; then
+    fail 90 "$root is missing or not writable by this user: it is the owner's one-time setup (docs/SETUP.md)"
+fi
+command -v flock >/dev/null 2>&1 || fail 90 "flock is not installed here (docs/SETUP.md): nothing was changed"
+cd "$root" || fail 90 "cannot enter $root"
+# The deploy lock, the one deploy.sh uses ($root/deploy.lock, flock on file descriptor 9), is taken BEFORE any file is
+# replaced and held to the end, so a deploy that is already running never sees a mixed set of files. deploy.sh is told
+# it is inherited (HC_DEPLOY_LOCK_FD) and verifies that, rather than taking the lock a second time.
+exec 9>"$root/deploy.lock" || fail 90 "cannot open $root/deploy.lock"
+flock -n 9 || fail 93 "another deploy is running (lock $root/deploy.lock): nothing was changed"
+HC_DEPLOY_LOCK_FD=9
+export HC_DEPLOY_LOCK_FD
+base="https://raw.githubusercontent.com/gregochr/home-control/$version"
+tmp=$(mktemp -d "$PWD/.release.XXXXXX") || fail 94 "could not make a temporary directory: nothing was replaced"
+for file in compose.yaml:compose.yaml deploy.sh:scripts/deploy.sh config.example.yaml:config.example.yaml; do
+    curl -fsSL -o "$tmp/${file%%:*}" "$base/${file#*:}" </dev/null || fail 91 "could not fetch ${file#*:} of $version: nothing was replaced"
+done
+chmod 0755 "$tmp/deploy.sh" || fail 94 "could not make the fetched deploy.sh executable: nothing was replaced"
+for file in compose.yaml deploy.sh; do
+    if [ -f "$file" ]; then
+        cp -p "$file" "$file.previous" || fail 94 "could not keep $file as $file.previous: nothing was replaced, deploy.sh was not run"
     fi
-    cd "$root"
-    base="https://raw.githubusercontent.com/gregochr/home-control/$version"
-    tmp=$(mktemp -d "$PWD/.release.XXXXXX")
-    for file in compose.yaml:compose.yaml deploy.sh:scripts/deploy.sh config.example.yaml:config.example.yaml; do
-        curl -fsSL -o "$tmp/${file%%:*}" "$base/${file#*:}" </dev/null || { echo "release: could not fetch ${file#*:} of $version: nothing was replaced" >&2; exit 91; }
-    done
-    chmod 0755 "$tmp/deploy.sh"
-    for file in compose.yaml deploy.sh; do
-        if [ -f "$file" ]; then cp -p "$file" "$file.previous"; fi
-    done
-    mv -f "$tmp/compose.yaml" compose.yaml
-    mv -f "$tmp/deploy.sh" deploy.sh
-    mv -f "$tmp/config.example.yaml" config.example.yaml
-    if [ "$#" -gt 0 ]; then
-        HC_MODULES="$*"
-        export HC_MODULES
-    fi
-    ./deploy.sh "$version" </dev/null || rc=$?
-    if [ "$rc" -ne 0 ]; then
-        echo "release: deploy.sh exited $rc. Its rollback uses the NEW compose.yaml. The files it replaced are kept as compose.yaml.previous and deploy.sh.previous in $root; to put them back: cd $root && mv compose.yaml.previous compose.yaml && mv deploy.sh.previous deploy.sh" >&2
-    fi
-    return "$rc"
-}
+done
+mv -f "$tmp/compose.yaml" compose.yaml || fail 94 "could not replace compose.yaml: nothing was replaced, deploy.sh was not run"
+mv -f "$tmp/deploy.sh" deploy.sh || fail 94 "could not replace deploy.sh: compose.yaml IS the new one, deploy.sh is the old one and was not run. Put compose.yaml back: cd $root && mv compose.yaml.previous compose.yaml"
+mv -f "$tmp/config.example.yaml" config.example.yaml || fail 94 "could not replace config.example.yaml: compose.yaml and deploy.sh ARE the new ones, deploy.sh was not run. Run it yourself, or put the old files back: cd $root && mv compose.yaml.previous compose.yaml && mv deploy.sh.previous deploy.sh"
+if [ "$#" -gt 0 ]; then
+    HC_MODULES="$*"
+    export HC_MODULES
+fi
 rc=0
-main "$@" || rc=$?
+./deploy.sh "$version" </dev/null || rc=$?
+if [ "$rc" -ne 0 ]; then
+    echo "release: deploy.sh exited $rc. Its rollback uses the NEW compose.yaml. The files it replaced are kept as compose.yaml.previous and deploy.sh.previous in $root; to put them back: cd $root && mv compose.yaml.previous compose.yaml && mv deploy.sh.previous deploy.sh" >&2
+fi
 exit "$rc"
 REMOTE
 }
@@ -428,6 +446,8 @@ deploy_over_ssh() {
         90) printf 'release: ERROR: /opt/home-control on %s is missing or not writable by the deploy user (exit 90): the owner'"'"'s one-time setup, docs/SETUP.md. Nothing was changed\n' "$host" >&2 ;;
         91) printf 'release: ERROR: the host could not fetch the files of %s from GitHub (exit 91). Nothing on the host was replaced\n' "$tag" >&2 ;;
         92) printf 'release: ERROR: the host rejected an argument (exit 92): a bug in this script\n' >&2 ;;
+        93) printf 'release: ERROR: another deploy is running on %s (exit 93). Nothing on the host was changed. Wait for it, then run: scripts/release.sh --redeploy %s\n' "$host" "$tag" >&2 ;;
+        94) printf 'release: ERROR: the host could not prepare the new files (exit 94). Its message above says which files, if any, were replaced; deploy.sh was not run\n' >&2 ;;
         *) printf 'release: ERROR: deploy.sh on %s failed with exit status %s: it stopped or rolled back; read its output above and docs/FIRST-DEPLOY.md. The host'"'"'s previous compose.yaml and deploy.sh are kept as *.previous\n' "$host" "$rc" >&2 ;;
     esac
     log "what the host reports now:"

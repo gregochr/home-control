@@ -372,7 +372,8 @@ jobs:
 
   # scripts/release.sh runs on the owner's Mac, whose /bin/bash is 3.2, so its test runs there too. Not a required
   # check and not in notify-failure's needs, so it cannot block a merge; it follows the docs-only skip of the other
-  # jobs. deploy.test.sh stays on Linux (it needs flock). git, jq and curl come with the macOS runner image.
+  # jobs. deploy.test.sh stays on Linux. git, jq and curl come with the macOS runner image; flock is installed with
+  # brew.
   shell-macos:
     needs: changes
     name: Shell tests — release.sh under macOS bash 3.2
@@ -385,6 +386,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         if: env.DOCS_ONLY != 'true'
+
+      # The host-side script takes the deploy lock with flock, which macOS does not ship.
+      - name: Install flock
+        if: env.DOCS_ONLY != 'true'
+        run: brew install flock
 
       - name: release.sh tests under /bin/bash
         if: env.DOCS_ONLY != 'true'

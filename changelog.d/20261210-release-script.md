@@ -9,3 +9,7 @@ reports what the host runs. The host keeps the files it replaces as `*.previous`
 `--redeploy vX.Y.Z` finishes a half-done release from wherever it stopped. Release notes now come from `changelog.d/`
 through the GitHub Release; there is no `CHANGELOG.md`. Tested by `scripts/test/release.test.sh` (also run under
 macOS's bash 3.2 in CI).
+
+The host-side step takes `deploy.sh`'s own deploy lock before it replaces any file and holds it across the deploy
+(`deploy.sh` verifies an inherited lock through `HC_DEPLOY_LOCK_FD=9`, and still takes its own when run directly), and
+every preparation step is checked on its own so a failed `mv`, `cp` or `chmod` stops before `deploy.sh` runs.

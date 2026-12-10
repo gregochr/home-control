@@ -145,7 +145,7 @@ case "$url" in
         version="${version%%/*}"
         case "$url" in
             */deploy.sh)
-                printf '#!/bin/bash\necho "stub deploy.sh $* modules=${HC_MODULES:-none}"\nexit "${STUB_DEPLOY_RC:-0}"\n' > "$out" ;;
+                printf '#!/bin/bash\necho "stub deploy.sh $* modules=${HC_MODULES:-none} lockfd=${HC_DEPLOY_LOCK_FD:-none}"\nif (flock -n 8) 8>"$HC_ROOT/deploy.lock"; then echo "lock=NOT-HELD"; else echo "lock=held"; fi\nexit "${STUB_DEPLOY_RC:-0}"\n' > "$out" ;;
             *) printf 'new %s of %s\n' "$(basename "$url")" "$version" > "$out" ;;
         esac
         ;;
@@ -161,7 +161,28 @@ cat > "$BIN/osascript" <<'STUB'
 #!/bin/bash
 echo "osascript $*" >> "$STUB_LOG"
 STUB
+# mv, cp and chmod: the real ones, except that STUB_FAIL_CMD="mv:compose.yaml" (command:file name) makes that command
+# fail when one of its arguments is that file name.
+for tool in mv cp chmod; do
+    cat > "$BIN/$tool" <<STUB
+#!/bin/bash
+for arg in "\$@"; do
+    if [ "\${STUB_FAIL_CMD:-}" = "$tool:\$(basename "\$arg")" ]; then
+        echo "$tool: injected failure" >&2
+        exit 1
+    fi
+done
+exec /bin/$tool "\$@"
+STUB
+    chmod +x "$BIN/$tool"
+done
 chmod +x "$BIN"/gh "$BIN"/ssh "$BIN"/curl "$BIN"/osascript
+
+# flock is the real one: the host-side script takes the deploy lock with it, and the lock tests need it to be real.
+if ! command -v flock >/dev/null 2>&1; then
+    echo "flock is required to run this test (Ubuntu: util-linux; macOS: brew install flock)"
+    exit 1
+fi
 
 # --- harness ----------------------------------------------------------------
 
@@ -187,7 +208,7 @@ new_case() {
     ORIGIN="$STUB_ORIGIN"
     CLONE="$CASE/work"
     SEQ=0
-    unset STUB_PRIVATE STUB_PRIVATE_FAILS STUB_PRIVATE_CODE STUB_GHCR_CODE STUB_CURL_FAIL STUB_FETCH_FAIL_N STUB_HEALTH_FAIL STUB_SSH_RC STUB_REMOTE_ROOT STUB_RELEASE_EXISTS STUB_DEPLOY_RC STUB_TAG_WATCH_RC STUB_WATCH_RC STUB_RELEASE_RC HC_MODULES HC_DEPLOY_HOST
+    unset STUB_PRIVATE STUB_PRIVATE_FAILS STUB_PRIVATE_CODE STUB_GHCR_CODE STUB_CURL_FAIL STUB_FETCH_FAIL_N STUB_HEALTH_FAIL STUB_FAIL_CMD STUB_SSH_RC STUB_REMOTE_ROOT STUB_RELEASE_EXISTS STUB_DEPLOY_RC STUB_TAG_WATCH_RC STUB_WATCH_RC STUB_RELEASE_RC HC_MODULES HC_DEPLOY_HOST
     git init -q --bare -b main "$ORIGIN"
     git init -q -b main "$CLONE"
     git -C "$CLONE" remote add origin "$ORIGIN"
@@ -562,6 +583,111 @@ STUB_RELEASE_RC=1 run_rel "2\n"
 assert_eq "a failed GitHub Release stops before the deploy" "1" "$RC"
 assert_eq "no ssh after a failed GitHub Release" "0" "$(log_count 'ssh ')"
 assert_contains "a failed GitHub Release says what it is" "$OUT" "GitHub Release is not made"
+
+# the deploy lock, and a failed preparation step, against the real host-side script
+echo "-- the host lock and failed steps"
+new_case v0.3.7
+run_rel "2\n"
+assert_contains "deploy.sh is told the lock is inherited" "$OUT" "lockfd=9"
+assert_contains "the lock is held while deploy.sh runs" "$OUT" "lock=held"
+
+new_case v0.3.7
+flock -n "$REMOTE_ROOT/deploy.lock" sleep 60 &
+HOLDER=$!
+until ! flock -n "$REMOTE_ROOT/deploy.lock" true; do :; done
+run_rel "2\n"
+kill "$HOLDER" 2>/dev/null
+wait "$HOLDER" 2>/dev/null
+assert_eq "a busy lock gives 93" "93" "$RC"
+assert_contains "a busy lock is named" "$OUT" "another deploy is running"
+assert_contains "the Mac side says nothing was changed" "$OUT" "another deploy is running on dockermacmini (exit 93)"
+assert_eq "a busy lock leaves compose.yaml byte-identical" "old compose" "$(cat "$REMOTE_ROOT/compose.yaml")"
+assert_contains "a busy lock leaves deploy.sh byte-identical" "$(cat "$REMOTE_ROOT/deploy.sh")" "echo old deploy"
+assert_eq "a busy lock adds no config.example.yaml" "no" "$([ -e "$REMOTE_ROOT/config.example.yaml" ] && echo yes || echo no)"
+assert_eq "a busy lock makes no .previous" "no" "$([ -e "$REMOTE_ROOT/compose.yaml.previous" ] && echo yes || echo no)"
+assert_eq "a busy lock fetches nothing" "0" "$(log_count 'raw.githubusercontent.com')"
+assert_not_contains "a busy lock never runs deploy.sh" "$OUT" "stub deploy.sh"
+
+# prepared_failure COMMAND:FILE DESCRIPTION: that step fails; deploy.sh must not run
+prepared_failure() {
+    new_case v0.3.7
+    STUB_FAIL_CMD="$1" run_rel "2\n"
+    assert_eq "$2: exit status 94" "94" "$RC"
+    assert_contains "$2: says it was an injected failure" "$OUT" "injected failure"
+    assert_not_contains "$2: deploy.sh was not run" "$OUT" "stub deploy.sh"
+    assert_contains "$2: the Mac side reports the step" "$OUT" "could not prepare the new files (exit 94)"
+}
+prepared_failure "chmod:deploy.sh" "a failed chmod"
+assert_contains "a failed chmod: says nothing was replaced" "$OUT" "nothing was replaced"
+assert_eq "a failed chmod: compose.yaml is the old one" "old compose" "$(cat "$REMOTE_ROOT/compose.yaml")"
+prepared_failure "cp:compose.yaml" "a failed backup"
+assert_contains "a failed backup: says nothing was replaced" "$OUT" "nothing was replaced, deploy.sh was not run"
+assert_eq "a failed backup: compose.yaml is the old one" "old compose" "$(cat "$REMOTE_ROOT/compose.yaml")"
+assert_contains "a failed backup: deploy.sh is the old one" "$(cat "$REMOTE_ROOT/deploy.sh")" "echo old deploy"
+prepared_failure "mv:compose.yaml" "a failed compose.yaml move"
+assert_contains "a failed compose.yaml move: says nothing was replaced" "$OUT" "could not replace compose.yaml: nothing was replaced"
+assert_eq "a failed compose.yaml move: compose.yaml is the old one" "old compose" "$(cat "$REMOTE_ROOT/compose.yaml")"
+assert_contains "a failed compose.yaml move: deploy.sh is the old one" "$(cat "$REMOTE_ROOT/deploy.sh")" "echo old deploy"
+prepared_failure "mv:deploy.sh" "a failed deploy.sh move"
+assert_contains "a failed deploy.sh move: says compose.yaml is the new one" "$OUT" "compose.yaml IS the new one"
+assert_eq "a failed deploy.sh move: compose.yaml is the new one" "new compose.yaml of v0.4.0" "$(cat "$REMOTE_ROOT/compose.yaml")"
+assert_eq "a failed deploy.sh move: the old compose.yaml is kept" "old compose" "$(cat "$REMOTE_ROOT/compose.yaml.previous")"
+prepared_failure "mv:config.example.yaml" "a failed config.example.yaml move"
+assert_contains "a failed config.example.yaml move: says what is new" "$OUT" "compose.yaml and deploy.sh ARE the new ones"
+assert_eq "a failed move leaves config.yaml alone" "" "$(cmp "$CASE/config.yaml.orig" "$REMOTE_ROOT/config.yaml" 2>&1)"
+assert_eq "a failed move leaves no temporary directory" "0" "$(find "$REMOTE_ROOT" -maxdepth 1 -name '.release.*' | wc -l | tr -d ' ')"
+assert_eq "a failed step does not release the lock early: it is free after exit" "free" "$(flock -n "$REMOTE_ROOT/deploy.lock" true && echo free || echo held)"
+
+# the release notes, with set -e on, from the functions in the script itself
+echo "-- release notes"
+NOTES_FUNCTIONS="$WORK/notes-functions.sh"
+sed -n '/^entry_lines() {/,/^}/p; /^render_notes() {/,/^}/p' "$SCRIPT" > "$NOTES_FUNCTIONS"
+cat > "$WORK/notes-run.sh" <<'RUNNER'
+set -euo pipefail
+die() { echo "$*" >&2; exit 1; }
+# shellcheck source=/dev/null
+. "$1"
+lines=$(entry_lines HEAD "$2")
+render_notes "$lines"
+echo "notes-done"
+RUNNER
+notes_for() { # REPO PREV: the notes of HEAD since PREV (none when empty), run as a script with errexit and pipefail on
+    ( cd "$1" && "$BASH" "$WORK/notes-run.sh" "$NOTES_FUNCTIONS" "$2" )
+}
+REPO_ROOT="$(cd "$HERE/../.." && pwd)"
+OUT=$(notes_for "$REPO_ROOT" "" 2>&1)
+RC=$?
+assert_eq "the repository's own changelog.d with no previous tag: exit 0" "0" "$RC"
+assert_contains "the repository's own changelog.d: it finished" "$OUT" "notes-done"
+assert_contains "the repository's own changelog.d: Added is there" "$OUT" "### Added"
+assert_contains "the repository's own changelog.d: Ops has its own heading" "$OUT" "### Ops"
+assert_contains "the repository's own changelog.d: Tests has its own heading" "$OUT" "### Tests"
+assert_contains "the repository's own changelog.d: CI has its own heading" "$OUT" "### CI"
+assert_contains "the repository's own changelog.d: a heading with no category is under Other" "$OUT" "### Other"
+
+new_case
+commit "$CLONE" n1 Added "Alpha"
+commit "$CLONE" n2 Fixed "Beta"
+commit "$CLONE" n3 CI "Gamma"
+commit "$CLONE" n4 Docs "Delta"
+commit "$CLONE" n5 Tests "Epsilon"
+mkdir -p "$CLONE/changelog.d"
+printf '### Plain heading without a category\n\nBody.\n' > "$CLONE/changelog.d/20261299-plain.md"
+git -C "$CLONE" add -A
+git -C "$CLONE" commit -q -m plain
+OUT=$(notes_for "$CLONE" "" 2>&1)
+RC=$?
+assert_eq "a mixed fixture ending in a non-Added category: exit 0" "0" "$RC"
+assert_contains "a mixed fixture: finished" "$OUT" "notes-done"
+assert_eq "a mixed fixture: the headings are in the order known, then appearance" "### Added ### Fixed ### Docs ### CI ### Tests ### Other" "$(grep '^### ' <<< "$OUT" | tr '\n' ' ' | sed 's/ $//')"
+assert_contains "a mixed fixture: an entry is listed under its heading" "$OUT" "- Gamma"
+assert_contains "a mixed fixture: a heading with no category is Other" "$OUT" "- Plain heading without a category"
+git -C "$CLONE" tag -a vprev -m x HEAD
+commit "$CLONE" n6 Tests "Zeta"
+OUT=$(notes_for "$CLONE" "vprev" 2>&1)
+RC=$?
+assert_eq "since a tag, with a last entry that is not Added: exit 0" "0" "$RC"
+assert_eq "since a tag: only the new entry" "### Tests  - Zeta notes-done" "$(tr '\n' ' ' <<< "$OUT" | sed 's/ $//')"
 
 # --- --no-deploy and --redeploy ---------------------------------------------
 

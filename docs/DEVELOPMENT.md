@@ -118,18 +118,24 @@ are ignored; no tag means 0.0.0). Then it:
 2. pushes an annotated tag `vX.Y.Z` (only that tag; a tag is never deleted or moved);
 3. watches the tag's Image run (its URL is printed first): all three Publish jobs must succeed;
 4. creates the GitHub Release with `gh release create --verify-tag` unless one exists, its notes built from the
-   `changelog.d/` entries added since the previous tag, grouped by category (there is no `CHANGELOG.md`);
+   `changelog.d/` entries added since the previous tag, grouped by category (the usual five first, then any other
+   category such as CI, Ops or Tests under its own heading; there is no `CHANGELOG.md`);
 5. checks that each `ghcr.io/gregochr/home-control-<module>:vX.Y.Z` is public, with an anonymous query to GHCR (a pull
    token from `ghcr.io/token`, then a HEAD of the manifest: 200 is public, 401 or 403 is private and the script waits
    while you make it public, 404 is a hard failure naming the module, and any network or tool error is a hard failure,
    never "private"). A package starts private on its first publish, and the `sha-*` packages that every push to main
    creates are already there, so on the first release you may well still have to make them public;
-6. over `ssh` to `HC_DEPLOY_HOST` (default `dockermacmini`): checks `/opt/home-control` exists and is writable, fetches
-   `compose.yaml`, `deploy.sh` and `config.example.yaml` of the tag (all three, or none are replaced), keeps the files
-   it replaces as `compose.yaml.previous` and `deploy.sh.previous`, and runs `./deploy.sh vX.Y.Z` (never touching
-   `config.yaml`). Its exit status is the script's: deploy.sh's own, or 90 (the host's setup is missing), 91 (a fetch
-   failed) or 255 (ssh itself). It then prints `release.json`, probes ports 8781 to 8783 and sends a macOS
-   notification.
+6. over `ssh` to `HC_DEPLOY_HOST` (default `dockermacmini`): checks `/opt/home-control` exists and is writable, then
+   takes the deploy lock (`deploy.lock`, the one `deploy.sh` uses) **before** it touches any file and holds it to the
+   end, so a deploy that is already running never sees a mixed set of files. It fetches `compose.yaml`, `deploy.sh`
+   and `config.example.yaml` of the tag (all three, or none are replaced), keeps the files it replaces as
+   `compose.yaml.previous` and `deploy.sh.previous`, and runs `./deploy.sh vX.Y.Z` (never touching `config.yaml`).
+   `deploy.sh` is told the lock is inherited (`HC_DEPLOY_LOCK_FD=9`) and verifies that it is: fd 9 is the lock file,
+   somebody holds the lock, and that descriptor is the holder; otherwise it refuses. Run directly, it takes the lock
+   itself as before. The script's exit status is `deploy.sh`'s own, or 90 (the host's setup is missing), 91 (a fetch
+   failed, nothing replaced), 93 (another deploy holds the lock, nothing touched), 94 (a preparation step such as the
+   backup, `chmod` or a move failed: the message says which files changed, and `deploy.sh` was not run) or 255 (ssh
+   itself). It then prints `release.json`, probes ports 8781 to 8783 and sends a macOS notification.
 
 If `deploy.sh` rolls back, the rollback ran with the new `compose.yaml`; the old files are the `*.previous` ones, and
 the script prints the two `mv` commands that put them back.
@@ -146,7 +152,7 @@ OpenAPI enforcement: while the newest release tag is `v0.x`, `openapi-diff` stay
 
 Tests: `scripts/test/release.test.sh` (it runs the host-side script for real against a throwaway directory). The script
 must work under macOS's `/bin/bash` 3.2, so run `/bin/bash scripts/test/release.test.sh` before changing it; CI does the
-same on macOS.
+same on macOS (the test needs `flock`: `brew install flock`).
 
 ## One-off repository setup
 

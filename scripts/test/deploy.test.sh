@@ -509,6 +509,55 @@ run_deploy v1.0.2
 assert_eq "the lock is free once the first deploy has exited" "0" "$RC"
 unset STUB_UP_FIFO STUB_UP_STARTED
 
+echo "an inherited lock (the caller holds it and says so with HC_DEPLOY_LOCK_FD=9)"
+new_case
+OUT=$( (exec 9>"$HC_ROOT/deploy.lock"; flock -n 9; HC_DEPLOY_LOCK_FD=9 PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0) 2>&1)
+RC=$?
+assert_eq "a deploy under a lock its caller holds succeeds" "0" "$RC"
+assert_contains "it says the lock was inherited" "$OUT" "inherited"
+assert_not_contains "it did not wait on or fight for the lock" "$OUT" "another deploy is running"
+assert_eq "release.json is written" "v1.0.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
+
+# Each refusal must stop before anything is looked up.
+refused_lock() { # DESCRIPTION NEEDLE
+    assert_eq "$1: refused" "1" "$RC"
+    assert_contains "$1: says why" "$OUT" "$2"
+    assert_file_missing "$1: no release.json" "$HC_ROOT/release.json"
+    assert_file_lacks "$1: nothing was looked up" "$STUB_LOG" "imagetools"
+}
+new_case
+OUT=$( (exec 9>"$HC_ROOT/deploy.lock"; HC_DEPLOY_LOCK_FD=9 PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0) 2>&1)
+RC=$?
+refused_lock "the marker with fd 9 open but no lock held" "HC_DEPLOY_LOCK_FD is set but"
+new_case
+OUT=$(HC_DEPLOY_LOCK_FD=9 PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0 2>&1)
+RC=$?
+refused_lock "the marker with no fd 9 at all" "HC_DEPLOY_LOCK_FD is set but"
+new_case
+OUT=$( (exec 9>"$HC_ROOT/elsewhere.lock"; flock -n 9; HC_DEPLOY_LOCK_FD=9 PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0) 2>&1)
+RC=$?
+refused_lock "the marker with fd 9 on some other file" "HC_DEPLOY_LOCK_FD is set but"
+new_case
+OUT=$( (exec 9>"$HC_ROOT/deploy.lock"; flock -n 9; HC_DEPLOY_LOCK_FD=3 PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0) 2>&1)
+RC=$?
+refused_lock "a marker other than 9" "must be 9"
+# Someone else holds the lock; the caller only has fd 9 open on the file.
+new_case
+flock -n "$HC_ROOT/deploy.lock" sleep 30 &
+HOLDER=$!
+until ! flock -n "$HC_ROOT/deploy.lock" true; do :; done
+OUT=$( (exec 9>"$HC_ROOT/deploy.lock"; HC_DEPLOY_LOCK_FD=9 PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0) 2>&1)
+RC=$?
+kill "$HOLDER" 2>/dev/null
+wait "$HOLDER" 2>/dev/null
+refused_lock "the marker while another process holds the lock" "held by someone else"
+
+echo "run directly, the lock is taken as before"
+new_case
+run_deploy v1.0.0
+assert_eq "a direct deploy succeeds and takes its own lock" "0" "$RC"
+assert_not_contains "a direct deploy does not claim an inherited lock" "$OUT" "inherited"
+
 # --- arguments and preconditions --------------------------------------------
 
 echo "bad arguments"
