@@ -10,6 +10,7 @@ import java.util.Map;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
@@ -266,7 +267,7 @@ class RoomStatesTest {
 
         sonos.publish(Topologies.of(1, 1, 2));
 
-        assertThat(sink.latest().get(SonosKinds.HOME)).isEqualTo(new HomeState(chosen, true, 2, "seed", true, true,
+        assertThat(sink.latest().get(SonosKinds.HOME)).isEqualTo(new HomeState(chosen, false, 2, "seed", true, true,
             List.of()));
     }
 

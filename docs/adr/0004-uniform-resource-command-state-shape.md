@@ -9,6 +9,9 @@ Notes: built in `platform-core` and the starter, and used by hue-service and son
 `desired` is held for at most 3 s (`QueueConfig.DEFAULT`). Grouping commands that publish their re-read before
 success (`settlesOnApply`, recorded in `AGENTS.md`) are step 4d and not in the code yet.
 
+Amended 2026-12-10 (H5 decisions D1 and D2, built in H6b): see "Amendment" below. The decision above is narrowed,
+not changed.
+
 ## Context
 
 Clients are many and varied: the deck through Companion's bodyless HTTP buttons, CineLight from a Plex webhook,
@@ -35,6 +38,20 @@ back to the old value between a press and the device's report.
   already known offline, and 409 for a self-join. Everything the device decides is a `failed` outcome.
 - Conventions: `PUT` sets a property and is idempotent, `POST` performs an action; a `POST` with an optional body
   also accepts no body and no `Content-Type`, and an empty body counts as none (STEP-5, 5.1).
+
+## Amendment, 2026-12-10: reserved members and the status resource
+
+- `online` and `gone` are platform-defined members of `reported`. `online` means "commands to this resource can
+  work": a service folds every veto it knows into it (Sonos `apiDisabled`; Hue `tlsFailed` and `keyRejected`) and
+  keeps the specific flags as diagnostics. The 503 at enqueue and the reported `online` read one source. `gone: true`
+  means "left, commands get 404". `GoneState` lives in `platform-core`, and `ReportsOnline` marks a state that
+  carries `online`. Both members are in `event-envelope.schema.json` and `docs/PLAN.md` 3.4.
+- Lifting the flags into `ResourceState`, or a platform `available` flag computed from `AvailabilityCheck`, was
+  rejected (`docs/H5-REVIEW.md` section 5): reserved members of `reported` are the smallest change that gives a
+  client one rule, and the deck no longer special-cases a service.
+- The service-status resource is the one whose key is `home` in the service's status kind. Every service has exactly
+  one; the kinds stay `bridge` and `household`. A device resource can also be keyed `home` (a room named "Home" is
+  `rooms/home`), so a client identifies the status resource by its kind as well. Reserving the key is open.
 
 ## Options considered
 

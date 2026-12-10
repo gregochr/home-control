@@ -41,7 +41,8 @@ final class StateProjector {
         PlayerParts shared = parts.getOrDefault(coordinator, PlayerParts.EMPTY);
         Played mark = played.get(coordinator);
         boolean playedNow = mark != null && mark.uri().equals(shared.avTransportUri());
-        return new RoomState(room.id(), status.online(), status.apiDisabled(), grouping.coordinator(),
+        boolean usable = status.online() && !status.apiDisabled();
+        return new RoomState(room.id(), usable, status.apiDisabled(), grouping.coordinator(),
             grouping.members(), shared.transport() == null ? null : shared.transport().name(), own.volume(),
             own.muted(), own.fixedVolume(), TrackLeaks.clean(shared.track(), mark, shared.avTransportUri()),
             source(shared.source()),
@@ -55,14 +56,14 @@ final class StateProjector {
      *
      * @param catalogue the catalogue
      * @param household what discovery knows
-     * @param online whether any player is online
+     * @param online whether any player is online (folded with {@code apiDisabled} into the reported {@code online})
      * @param apiDisabled whether any player refuses the service
      * @return the state
      */
     static HomeState home(Catalogue catalogue, HouseholdStatus household, boolean online, boolean apiDisabled) {
         List<String> unresolved = catalogue.unresolved().stream().map(Catalogue.Unresolved::label).distinct().sorted()
             .toList();
-        return new HomeState(household.chosen(), online, household.playersFound(),
+        return new HomeState(household.chosen(), online && !apiDisabled, household.playersFound(),
             household.discovery().name().toLowerCase(Locale.ROOT), apiDisabled, household.eventsSilent(),
             unresolved);
     }

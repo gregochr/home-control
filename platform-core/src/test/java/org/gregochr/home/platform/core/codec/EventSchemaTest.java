@@ -20,6 +20,7 @@ import org.gregochr.home.platform.core.state.CommandEventData;
 import org.gregochr.home.platform.core.state.CommandEventStatus;
 import org.gregochr.home.platform.core.state.Event;
 import org.gregochr.home.platform.core.state.EventType;
+import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.state.SnapshotData;
 import org.junit.jupiter.api.BeforeAll;
@@ -106,6 +107,21 @@ class EventSchemaTest {
         var node = mapper.readTree(STATE_JSON);
         ((tools.jackson.databind.node.ObjectNode) node).remove(field);
         assertThat(schema.validate(node)).isNotEmpty();
+    }
+
+    @Test
+    void theReservedMembersOnlineAndGoneAreValidWhenTheyHaveTheirMeaning() {
+        assertThat(validate(STATE_JSON.replace("{\"on\":true}", "{\"online\":true}"))).isEmpty();
+        assertThat(validate(STATE_JSON.replace("{\"on\":true}", "{\"online\":false,\"gone\":true}"))).isEmpty();
+        assertThat(validate(codec.encode(event(EventType.STATE, "rooms/lounge",
+            new ResourceState(GoneState.of("abc"), null, null))))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"online\":\"yes\"}", "{\"online\":null}", "{\"online\":1}",
+        "{\"online\":false,\"gone\":false}", "{\"online\":false,\"gone\":\"true\"}"})
+    void aReservedMemberWithTheWrongTypeOrValueFails(String reported) {
+        assertThat(validate(STATE_JSON.replace("{\"on\":true}", reported))).isNotEmpty();
     }
 
     @Test

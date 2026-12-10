@@ -10,6 +10,7 @@ import java.util.Set;
 import org.gregochr.home.hue.bridge.BridgeStatusListener;
 import org.gregochr.home.hue.bridge.CacheView;
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.state.GoneState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,8 +43,8 @@ public final class CatalogueService implements BridgeStatusListener {
     private final Set<String> warned = new HashSet<>();
     private final Snapshots snapshots = new Snapshots();
     private CacheView view = CacheView.empty();
-    private boolean tlsFailed;
-    private boolean keyRejected;
+    private volatile boolean tlsFailed;
+    private volatile boolean keyRejected;
     private volatile Catalogue catalogue;
     private volatile boolean online;
 
@@ -164,13 +165,23 @@ public final class CatalogueService implements BridgeStatusListener {
     }
 
     /**
-     * Tells whether commands can be taken: the bridge is online and a catalogue has been built. Reads only
+     * Tells whether commands can be taken: the bridge is usable (online, its identity verified, its key accepted)
+     * and a catalogue has been built. This is the same fold that {@code reported.online} shows. Reads only
      * volatile fields.
      *
      * @return true if so
      */
     public boolean ready() {
-        return online && catalogue != null;
+        return usable() && catalogue != null;
+    }
+
+    /**
+     * The one source of the reported {@code online} and of the 503 at enqueue: the event stream is caught up, the
+     * bridge's identity verified and it accepts the app key. {@code tlsFailed} and {@code keyRejected} stay in the
+     * home state as diagnostics. Reads only volatile fields.
+     */
+    private boolean usable() {
+        return online && !tlsFailed && !keyRejected;
     }
 
     private void publish() {
@@ -181,7 +192,7 @@ public final class CatalogueService implements BridgeStatusListener {
 
     private void publishGroups(Catalogue current) {
         for (Catalogue.Group group : current.groups()) {
-            sink.report(group.resource(), StateProjector.group(group, current, view, online,
+            sink.report(group.resource(), StateProjector.group(group, current, view, usable(),
                 snapshots.at(group.hueId())));
         }
     }
@@ -194,7 +205,7 @@ public final class CatalogueService implements BridgeStatusListener {
                 sink.report(resource, GoneState.of(lastIds.get(resource)));
             }
         }
-        sink.report(HueKinds.HOME, StateProjector.home(current, view, online, tlsFailed, keyRejected));
+        sink.report(HueKinds.HOME, StateProjector.home(current, view, ready(), tlsFailed, keyRejected));
     }
 
     /** Logs each resource without a usable key, and each pin that matched nothing, once. */

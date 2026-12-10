@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 
 import org.gregochr.home.platform.core.command.CommandFamily;
+import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.junit.jupiter.api.Test;
 

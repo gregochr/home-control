@@ -320,6 +320,18 @@ not new conventions.
   `docs/API.md` lists each family. Run-time-read commands use `desired` if present, else `reported` (3.3), so two
   quick presses don't both read a stale "off". A running command reads the value frozen when it started, never one
   that changes under it.
+- **Reserved members of `reported` (H5 D1, D2).** Two members mean the same in every service, so a client reads them
+  with no per-service rule. **`online`** means "commands to this resource can work". Each service folds every veto it
+  knows into it (Sonos: the speaker answers and does not refuse the service, so `apiDisabled` is folded in; Hue: the
+  event stream has caught up, a catalogue is built, the bridge's identity verified and the app key accepted, so
+  `tlsFailed` and `keyRejected` are folded in), and the specific flags stay beside it as diagnostics. The 503 at
+  enqueue (`AvailabilityCheck`) and the reported `online` read one source, so a resource that gets 503 never reports
+  `online: true`. **`gone: true`** means "left, commands get 404"; the state is then `GoneState` (`id`, `online:
+  false`, `gone: true`, from `platform-core`) and a live state omits `gone`, which reads as not gone. The
+  **service-status resource** is the one whose key is `home` in the service's status kind (`bridge/home` for Hue,
+  `household/home` for Sonos); every service has exactly one, and the kinds stay `bridge` and `household`. A room
+  named "Home" would be `rooms/home`, so a client identifies the status resource by the kind it knows as well as the
+  key. A state record that reports `online` implements `ReportsOnline`. ADR-0004, amended 2026-12-10.
 - **Settling.** A device reports a change after the command succeeds (Hue about 1 s later, spike B6). So a
   succeeded command's result stays in `desired` until the service says the report matches it (allowing for
   rounding), or 3 s pass, or a later dependent command succeeds. `desired` can therefore be non-null while
@@ -544,7 +556,7 @@ deck:
 Not in v1, noted for later: mute, seek. Setting every room of a group to one volume moved into v1 for liminal
 (2026-12-05, 5.4a). There is no proportional group volume (11, question 10).
 
-Room `reported` state: `online`, `apiDisabled`, `gone` (only when true: the player left the household; STEP-4),
+Room `reported` state: `online` (false while `apiDisabled` is true), `apiDisabled`, `gone` (only when true: the player left the household; STEP-4),
 `coordinator` (room key), `members` (every room of the group **including this one**, sorted), `playback`
 (`PLAYING`/`PAUSED`/`STOPPED`/`TRANSITIONING`/`NO_MEDIA`, mapped from Sonos's `PAUSED_PLAYBACK` and
 `NO_MEDIA_PRESENT`), `volume` (that room's own, as the speaker reports it), `muted`, `fixedVolume`, `track`
@@ -555,7 +567,7 @@ plays a known favourite), `streamTitle` (the caller's `title`, for a stream star
 track, source, favourite and stream title come from its coordinator.
 
 Service state (resource `household/home`, the Sonos counterpart of Hue's `bridge/home`): `id` (the hashed
-household id, null until chosen), `online`, `playersFound`, `unresolved` (pins, the default coordinator, per-room
+household id, null until chosen), `online` (false while any player refuses the service), `playersFound`, `unresolved` (pins, the default coordinator, per-room
 caps or the household that matched nothing), `discovery` (`ssdp`, `seed` or `none`), `apiDisabled` and
 `eventsSilent` (a subscription got no NOTIFY: check ufw and `advertise-ip`; 5.7). This is where "SSDP found 0
 players" and an unresolved name show, not in health (3.6).
@@ -793,7 +805,7 @@ replaces it without touching `room`, `command` or `api`.
   of up to about 10 minutes (owner decision 2026-12-05: the curve's shape must survive exactly; see step 9), and
   step 9 splits any longer gap into chords.
 
-Group `reported` state: `id`, `online`, `on` (true if any light is on), `brightness`, `activeScene` (the scene
+Group `reported` state: `id`, `online` (false while the bridge is unusable: offline, `tlsFailed` or `keyRejected`), `on` (true if any light is on), `brightness`, `activeScene` (the scene
 in that group whose `status.active` isn't `inactive`, else null), `snapshotAt` (ISO-8601 time of its snapshot, or null, 6.6), and `gone: true` once the group has left the
 bridge (the platform never unregisters a resource, so it stays until restart and its commands get 404). Colour
 temperature isn't reported, because the bridge returns none for groups. Bridge state (resource `bridge/home`): `id`,

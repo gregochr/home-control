@@ -8,6 +8,7 @@ import java.util.Set;
 
 import org.gregochr.home.hue.bridge.CacheView;
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.state.GoneState;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.node.ObjectNode;

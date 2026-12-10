@@ -117,17 +117,38 @@ class EnvelopeDecoderTest {
     }
 
     @Test
-    void aHouseholdWhoseSpeakersHaveTheApiSwitchedOffIsNotOnline() {
-        Envelope.Change disabled = (Envelope.Change) sonos.decode(Envelopes.state("sonos", RUN, 5,
+    void onlyTheReportedOnlineDecidesWhetherAStatusResourceIsOnline() {
+        Envelope.Change refused = (Envelope.Change) sonos.decode(Envelopes.state("sonos", RUN, 5,
+            "household/home", "{\"online\":false,\"apiDisabled\":true}", "null")).orElseThrow();
+        Envelope.Change diagnosticOnly = (Envelope.Change) sonos.decode(Envelopes.state("sonos", RUN, 5,
             "household/home", "{\"online\":true,\"apiDisabled\":true}", "null")).orElseThrow();
-        Envelope.Change enabled = (Envelope.Change) sonos.decode(Envelopes.state("sonos", RUN, 5,
-            "household/home", "{\"online\":true,\"apiDisabled\":false}", "null")).orElseThrow();
         Envelope.Change unknown = (Envelope.Change) sonos.decode(Envelopes.state("sonos", RUN, 5,
             "household/home", "{\"apiDisabled\":true}", "null")).orElseThrow();
+        Envelope.Change hueFlags = (Envelope.Change) hue.decode(Envelopes.state("hue", RUN, 5, "bridge/home",
+            "{\"online\":true,\"tlsFailed\":true,\"keyRejected\":true}", "null")).orElseThrow();
 
-        assertThat(disabled.view()).isEqualTo(new SonosHomeView(false));
-        assertThat(enabled.view()).isEqualTo(new SonosHomeView(true));
-        assertThat(unknown.view()).isEqualTo(new SonosHomeView(false));
+        assertThat(refused.view()).isEqualTo(new SonosHomeView(false));
+        assertThat(diagnosticOnly.view()).isEqualTo(new SonosHomeView(true));
+        assertThat(unknown.view()).isEqualTo(SonosHomeView.UNKNOWN);
+        assertThat(hueFlags.view()).isEqualTo(new HueHomeView(true));
+    }
+
+    @Test
+    void aSonosRoomWhoseSpeakerRefusesTheServiceArrivesOfflineWithoutAnySpecialCase() {
+        assertThat(sonosRoom("{\"online\":false,\"apiDisabled\":true}", "null").online()).isFalse();
+        assertThat(sonosRoom("{\"online\":true,\"apiDisabled\":true}", "null").online()).isTrue();
+        assertThat(sonosRoom("{\"online\":true,\"apiDisabled\":false}", "null").online()).isTrue();
+    }
+
+    @Test
+    void aRoomKeyedHomeIsARoomAndNotTheStatusResource() {
+        Envelope.Change room = (Envelope.Change) sonos.decode(Envelopes.state("sonos", RUN, 5, "rooms/home",
+            "{\"online\":true,\"gone\":false}", "null")).orElseThrow();
+        Envelope.Change hueRoom = (Envelope.Change) hue.decode(Envelopes.state("hue", RUN, 5, "rooms/home",
+            "{\"online\":true,\"gone\":false}", "null")).orElseThrow();
+
+        assertThat(room.view()).isInstanceOf(SonosRoomView.class);
+        assertThat(hueRoom.view()).isInstanceOf(HueGroupView.class);
     }
 
     @Test

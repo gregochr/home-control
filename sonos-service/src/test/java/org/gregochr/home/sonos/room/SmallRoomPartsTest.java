@@ -11,6 +11,7 @@ import org.gregochr.home.platform.core.naming.DeviceIds;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.device.HouseholdIds;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SourceKind;

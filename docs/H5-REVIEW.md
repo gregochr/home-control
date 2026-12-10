@@ -49,6 +49,9 @@ get 404". Both are documented in `event-envelope.schema.json` and PLAN §3.4, an
   `sonos/room/GoneState.java`. `HomeState` and `RoomState` carry different veto flags.
 - Raised by: extensibility, clients, coupling, spike §4.
 - Kind: structural. Size: S–M. Amend ADR-0004.
+- **Done (H6b, 2026-12-10).** `GoneState` and `ReportsOnline` are in `platform-core`; Sonos folds `apiDisabled` and Hue
+  folds `tlsFailed` and `keyRejected` (one `usable` source for both `online` and the 503); the deck reads only
+  `online` and `gone`.
 - Conflict decided: extensibility offers lifting the flags into `ResourceState`, and the spike a platform
   `available` flag computed from `AvailabilityCheck`. Both are rejected (section 5). Reserved members of `reported`
   are the smallest change that gives the deck one rule.
@@ -59,6 +62,9 @@ get 404". Both are documented in `event-envelope.schema.json` and PLAN §3.4, an
   key `home`.
 - Raised by: clients §3.1, extensibility.
 - Kind: api (a documented rule). Size: S. Amend ADR-0004.
+- **Done (H6b, 2026-12-10).** Documented in PLAN 3.4 and ADR-0004, and a test in each service pins exactly one `home`
+  key. Caveat found: a device resource can be keyed `home` too (`rooms/home`), so the deck still tells the status
+  resource by kind as well as key; reserving the key is an open question.
 
 **D3. The platform owns the device sink and the applied ledger.** The starter provides a `DeviceReports` bean
 (`register`, `report`, `occurrence`, applied in call order on one path), which resolves the queues lazily itself.

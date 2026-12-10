@@ -8,8 +8,11 @@ import tools.jackson.databind.JsonNode;
 /**
  * Reads one resource's state ({@code reported}, {@code desired}, {@code pendingCommandId}) into the view its path
  * calls for, in the services' wire names. The path decides the view: a path of a kind the adapter does not keep has
- * no view. A resource whose {@code reported} is neither an object nor null is not a break in the stream: its view
- * is all unknown, and the reader says so.
+ * no view. Availability is read from the platform's two members of {@code reported}, {@code online} and
+ * {@code gone}, and nothing else: each service folds its own vetoes into {@code online} (PLAN 3.4). The
+ * service-status resource is the one with the key {@code home}, in the kind the service names for it. A resource
+ * whose {@code reported} is neither an object nor null is not a break in the stream: its view is all unknown, and
+ * the reader says so.
  */
 final class ViewReader {
 
@@ -45,15 +48,9 @@ final class ViewReader {
             case HUE_GROUP -> hueGroup(reported, desired);
             case HUE_HOME -> new HueHomeView(Fields.bool(reported, "online"));
             case SONOS_ROOM -> sonosRoom(reported, desired);
-            case SONOS_HOME -> sonosHome(reported);
+            case SONOS_HOME -> new SonosHomeView(Fields.bool(reported, "online"));
         };
         return Optional.of(new Read(view, unexpected));
-    }
-
-    /** A household whose speakers' API is switched off is not a working one, whatever else it reports. */
-    private static SonosHomeView sonosHome(JsonNode reported) {
-        Boolean online = Fields.bool(reported, "online");
-        return new SonosHomeView(Fields.isTrue(reported, "apiDisabled") ? Boolean.FALSE : online);
     }
 
     private enum Kind { HUE_GROUP, HUE_HOME, SONOS_ROOM, SONOS_HOME }

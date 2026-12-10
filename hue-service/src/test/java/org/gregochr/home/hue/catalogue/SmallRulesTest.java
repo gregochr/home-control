@@ -8,6 +8,7 @@ import org.gregochr.home.platform.core.ResourceKind;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.state.GoneState;
 import org.junit.jupiter.api.Test;
 
 class SmallRulesTest {
