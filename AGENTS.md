@@ -362,3 +362,5 @@ Where a decision has an architecture decision record, the entry links to it (`do
   exemption to any of these rules.
 - `Settler`'s failed-command INFO and `BridgeHealth`'s TLS lines log under their lock, like the existing
   `publishCommand` and key-rejection lines; each is rare and once per episode or command.
+- Release notes come from `changelog.d/` through the GitHub Release that `scripts/release.sh` creates (the entries
+  added since the previous tag, grouped by category). There is no `CHANGELOG.md`, and none should be created.

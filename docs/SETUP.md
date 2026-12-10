@@ -364,6 +364,12 @@ The Friday runbook with every command and expected result is [FIRST-DEPLOY.md](F
 background. Do it with the owner present, after ufw (section 5) is on. The owner does everything that needs `sudo`;
 Claude does the read-only checks at the end.
 
+**The short way.** Once the box prerequisites are done (sections 1 to 8, ufw on, `config.yaml`, the Hue key and the
+`gh` token in place), `scripts/release.sh` on the owner's Mac does the tag, the GitHub Release, the public-package wait
+and the whole of this section's deploy over ssh (see "Releasing" in DEVELOPMENT.md). Note that it tags a `v*` release,
+which starts `openapi-diff` enforcement (AGENTS.md rule 4). The manual steps below are the fallback, and they also
+cover a staged first deploy.
+
 **Choose the tag, then make the three packages public (owner, on github.com).** A GHCR package exists only after its
 first publish, and it starts private. The **Image** workflow's *Publish* job runs on every push to `main` and pushes
 each service's image as `sha-<7 hex digits>` of the commit. Deploy the `sha-<short>` tag of a `main` commit whose Image

@@ -99,6 +99,38 @@ writes the code and runs the gates (`CLAUDE.md`, "Opus plans, Sonnet implements"
    the exact head commit.** The quality gate passes some code smells; they still block. Fix every Sonar issue,
    never suppress it (owner, 2026-12-08). Re-check all three just before merging.
 
+## Releasing
+
+A release is made from the owner's Mac with `scripts/release.sh` (needs `gh` logged in, `git`, `ssh` and `jq`; `docker`
+is optional). It works the version out from the git tags and asks one question:
+
+```text
+(1) major v1.0.0  (2) minor v0.4.0  (3) patch v0.3.8  [q to quit]:
+```
+
+Before asking it brings the checkout to origin/main: from another branch it runs `git switch main`, and a main that is
+only behind is fast-forwarded (each is reported). It refuses a tree with changes to tracked files (it never stashes,
+resets or discards), and a main that is ahead of or has diverged from origin (unpushed commits must not be released).
+Untracked files are ignored with a warning. The version is the highest final tag `vMAJOR.MINOR.PATCH` (prereleases
+are ignored; no tag means 0.0.0). Then it:
+
+1. checks the Image workflow succeeded for origin/main's commit (waits if it is running, refuses if it failed);
+2. pushes an annotated tag `vX.Y.Z` (only that tag; a tag is never deleted or moved);
+3. watches the tag's Image run: all three Publish jobs must succeed;
+4. creates the GitHub Release with `gh release create --verify-tag`, its notes built from the `changelog.d/` entries
+   added since the previous tag, grouped by category (there is no `CHANGELOG.md`);
+5. checks that each `ghcr.io/gregochr/home-control-<module>:vX.Y.Z` resolves without a login, and waits while you make
+   a private one public (the first release);
+6. over `ssh` to `HC_DEPLOY_HOST` (default `dockermacmini`): fetches `compose.yaml`, `deploy.sh` and
+   `config.example.yaml` of the tag into `/opt/home-control` (never `config.yaml`) and runs `./deploy.sh vX.Y.Z`; its
+   exit status is the script's. It then prints `release.json` and probes ports 8781 to 8783, and sends a macOS
+   notification.
+
+Options: `VERSION` (skip the question), `--no-deploy` (stop after step 5), `--redeploy vX.Y.Z` (only step 6, for an
+existing tag, after a deploy failed), `--yes` (never wait for a private package) and `--help`. `HC_MODULES` is passed to
+`deploy.sh` only if set. If anything fails after the tag is pushed the tag stays, and the script says so and how to
+re-run only the deploy. Tests: `scripts/test/release.test.sh`.
+
 ## One-off repository setup
 
 These are done once, by the owner, on GitHub and SonarCloud:

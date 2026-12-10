@@ -35,6 +35,11 @@ the order). Then `/opt/home-control/config.yaml` (SETUP 8): copy `config.example
 
 ## 2. Pick the tag and make the packages public
 
+**Alternative: `scripts/release.sh`.** After section 1, the owner can run `scripts/release.sh` on the Mac instead of
+sections 2 to 5b: it tags, publishes, waits for the packages to be made public and deploys all three over ssh. It
+tags a `v*` release (which starts `openapi-diff` enforcement), and it cannot stage hue and sonos before the deck: use
+`HC_MODULES="hue-service sonos-service" scripts/release.sh` for stage A. The manual steps below stay as the fallback.
+
 Find the newest `main` commit whose Image workflow succeeded (owner, from any machine with `gh` logged in):
 
 ```bash
