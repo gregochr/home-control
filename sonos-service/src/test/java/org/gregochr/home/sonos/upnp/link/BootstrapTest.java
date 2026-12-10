@@ -279,4 +279,58 @@ class BootstrapTest {
         assertThat(rig.cache.current().orElseThrow().player(FakeIds.player(1)).orElseThrow().address())
             .isEqualTo(second.address());
     }
+
+    @Test
+    void theWaitDoublesFromTheMinimumUpToTheMaximumOnlyWhenDoublingWouldPassIt() {
+        bootstrap("", TestTimings.rediscovery(Duration.ofSeconds(5), Duration.ofSeconds(30)), Runnable::run).kick();
+        assertThat(attempts()).isEqualTo(1);
+        // The waits are 5, 10, 20 and then 30 twice: 40 and 60 would pass the maximum.
+        long[] waits = {5, 10, 20, 30, 30};
+        int expected = 1;
+        for (long wait : waits) {
+            scheduler.advance(Duration.ofMillis(wait * 1000 - 1));
+            assertThat(attempts()).as("before the %d s wait ends", wait).isEqualTo(expected);
+            scheduler.advance(Duration.ofMillis(1));
+            expected++;
+            assertThat(attempts()).as("after the %d s wait ends", wait).isEqualTo(expected);
+        }
+    }
+
+    @Test
+    void aStoppedBootstrapDoesNotEvenHandAWaitingRetryToTheExecutor() {
+        List<Runnable> queued = new ArrayList<>();
+        Bootstrap bootstrap = bootstrap("", TestTimings.normal(), queued::add);
+        bootstrap.kick();
+        queued.remove(0).run();
+        assertThat(scheduler.pendingTasks()).isEqualTo(1);
+        bootstrap.stop();
+
+        scheduler.advance(Duration.ofMinutes(30));
+
+        assertThat(queued).isEmpty();
+    }
+
+    @Test
+    void theLastKnownAddressesOfTheCachedTopologyAreSearchedWhenSsdpAndSeedsFindNothing() {
+        rig.speaker(1).answer(FakeSpeaker.get(DESCRIPTION), Fixtures.text("device-description.xml"));
+
+        bootstrap("", TestTimings.normal(), Runnable::run).kick();
+
+        assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
+        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.SEED);
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void anAttemptThatFindsNothingAfterOneThatDidSaysDiscoveryFoundNothing() {
+        claim(rig.speaker(1), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
+        Bootstrap bootstrap = bootstrap("", TestTimings.normal(), Runnable::run);
+        bootstrap.kick();
+        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.SSDP);
+        rig.speaker(1).fail("GetHouseholdID", 500, "");
+
+        bootstrap.kick();
+
+        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.NONE);
+    }
 }

@@ -2,7 +2,6 @@ package org.gregochr.home.hue.api;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.stream.Stream;
@@ -66,7 +65,7 @@ class HueEmptyBodyTest extends HueApiTestBase {
     void lightRefusesAnEmptyBodyWithItsUsual400WhateverTheContentType() throws Exception {
         for (String contentType : new String[] {MediaType.TEXT_PLAIN_VALUE, MediaType.APPLICATION_JSON_VALUE, null}) {
             mvc.perform(empty(put("/v1/rooms/room_1/light"), contentType)).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.type").value(PROBLEM + "invalid-request"));
+                .andExpect(problem("invalid-request"));
         }
     }
 
@@ -74,7 +73,7 @@ class HueEmptyBodyTest extends HueApiTestBase {
     void restoreNeedsItsTimingSoAnEmptyBodyIsItsUsual400WhateverTheContentTypeNeverA415() throws Exception {
         for (String contentType : new String[] {MediaType.TEXT_PLAIN_VALUE, MediaType.APPLICATION_JSON_VALUE, null}) {
             mvc.perform(empty(post("/v1/rooms/room_1/snapshot/restore"), contentType))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.type").value(PROBLEM + "invalid-request"));
+                .andExpect(status().isBadRequest()).andExpect(problem("invalid-request"));
         }
     }
 }
