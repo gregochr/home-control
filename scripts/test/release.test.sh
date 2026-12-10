@@ -592,12 +592,9 @@ assert_contains "deploy.sh is told the lock is inherited" "$OUT" "lockfd=9"
 assert_contains "the lock is held while deploy.sh runs" "$OUT" "lock=held"
 
 new_case v0.3.7
-flock -n "$REMOTE_ROOT/deploy.lock" sleep 60 &
-HOLDER=$!
-until ! flock -n "$REMOTE_ROOT/deploy.lock" true; do :; done
+hold_lock "$REMOTE_ROOT/deploy.lock"
 run_rel "2\n"
-kill "$HOLDER" 2>/dev/null
-wait "$HOLDER" 2>/dev/null
+release_lock
 assert_eq "a busy lock gives 93" "93" "$RC"
 assert_contains "a busy lock is named" "$OUT" "another deploy is running"
 assert_contains "the Mac side says nothing was changed" "$OUT" "another deploy is running on dockermacmini (exit 93)"

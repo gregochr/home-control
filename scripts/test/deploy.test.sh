@@ -491,8 +491,18 @@ export STUB_UP_FIFO="$CASE/up.fifo"
 export STUB_UP_STARTED="$CASE/up.started"
 (PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0 > "$CASE/first.out" 2>&1; echo $? > "$CASE/first.rc") &
 FIRST=$!
-# Wait on a condition, not a delay: the stub creates this file once the first deploy is inside `up -d`.
-while [ ! -e "$STUB_UP_STARTED" ]; do :; done
+# Wait on a condition, not a delay: the stub creates this file once the first deploy is inside `up -d`. The wait is
+# bounded (about 20 s): a first deploy that never gets there fails the test instead of hanging it.
+waited=0
+while [ ! -e "$STUB_UP_STARTED" ] && [ "$waited" -lt 200 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+done
+FIRST_STARTED=yes
+if [ ! -e "$STUB_UP_STARTED" ]; then
+    bad "the first deploy never reached compose up (see $CASE/first.out)"
+    FIRST_STARTED=no
+fi
 override_before=$(cat "$HC_ROOT/compose.images.yaml")
 lookups_before=$(grep -c imagetools "$STUB_LOG")
 run_deploy v1.0.1
@@ -501,8 +511,12 @@ assert_contains "it says another deploy is running" "$OUT" "another deploy is ru
 assert_eq "it looked nothing up" "$lookups_before" "$(grep -c imagetools "$STUB_LOG")"
 assert_eq "it left the override alone" "$override_before" "$(cat "$HC_ROOT/compose.images.yaml")"
 assert_file_missing "it wrote no release.json" "$HC_ROOT/release.json"
-echo go > "$STUB_UP_FIFO"
-wait "$FIRST"
+if [ "$FIRST_STARTED" = yes ]; then
+    echo go > "$STUB_UP_FIFO"
+else
+    kill "$FIRST" 2>/dev/null
+fi
+wait "$FIRST" 2>/dev/null
 assert_eq "the first deploy still succeeds" "0" "$(cat "$CASE/first.rc")"
 assert_eq "release.json is the first deploy's" "v1.0.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
 run_deploy v1.0.2
@@ -543,13 +557,10 @@ RC=$?
 refused_lock "a marker other than 9" "must be 9"
 # Someone else holds the lock; the caller only has fd 9 open on the file.
 new_case
-flock -n "$HC_ROOT/deploy.lock" sleep 30 &
-HOLDER=$!
-until ! flock -n "$HC_ROOT/deploy.lock" true; do :; done
+hold_lock "$HC_ROOT/deploy.lock"
 OUT=$( (exec 9>"$HC_ROOT/deploy.lock"; HC_DEPLOY_LOCK_FD=9 PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0) 2>&1)
 RC=$?
-kill "$HOLDER" 2>/dev/null
-wait "$HOLDER" 2>/dev/null
+release_lock
 refused_lock "the marker while another process holds the lock" "held by someone else"
 
 echo "run directly, the lock is taken as before"
