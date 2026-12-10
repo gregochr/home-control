@@ -23,8 +23,10 @@
 x-service: &service
   network_mode: host
   restart: unless-stopped
-  mem_limit: 384m
-  pids_limit: 256
+  # 512m: the JVM heap is 75% of the limit, and metaspace, the code cache and the healthcheck JVM come on top.
+  mem_limit: 512m
+  # Tomcat's 200 threads, the JVM's own and the healthcheck JVM.
+  pids_limit: 512
   cpus: 1
   read_only: true
   tmpfs:

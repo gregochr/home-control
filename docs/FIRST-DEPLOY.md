@@ -80,7 +80,7 @@ Expected, in order: `hue-service sha-1234567 is sha256:...`, `hue-service attest
 cat /opt/home-control/release.json | jq '{version: .current.version, modules: (.current.images | keys), previous}'
 ```
 
-Expected: `"version": "sha-1234567"`, modules `["hue-service", "sonos-service"]`, `previous: null`.
+Expected: `"version": "sha-1234567"`, modules `["hue-service", "sonos-service"]`, `previous` is null, or the earlier hue-only release.
 
 **Pin** (SETUP 8). Read both catalogues:
 
@@ -199,10 +199,20 @@ jq '.' /opt/home-control/release.json
 
 Expected: three images, each `ghcr.io/gregochr/home-control-<module>@sha256:<64 hex>`.
 
+Memory and processes (each container's limit is 512 MiB and 512 processes):
+
+```bash
+docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.PIDs}}'
+```
+
+Expected: each service roughly 150 to 350 MiB (under about 70 percent) and well under 200 PIDs. If one is near its limit
+(over 85 percent or close to 512 PIDs), do not raise the limit on the box: tell Claude, who raises it in `compose.yaml`
+in a PR. A container that keeps restarting with exit code 137 was killed for memory.
+
 Log scan for identifiers (counts only; each must be `0`):
 
 ```bash
-cd /opt/home-control && for m in sonos-service hue-service deck-adapter; do printf '%s: ' "$m"; docker compose -f compose.yaml -f compose.images.yaml logs --no-color "$m" | grep -c -E 'RINCON_[0-9A-Fa-f]+|uuid:|https?://[^ "]*[0-9]'; done
+cd /opt/home-control && for m in sonos-service hue-service deck-adapter; do printf '%s: ' "$m"; docker compose -f compose.yaml -f compose.images.yaml logs --no-color "$m" | grep -v '127\.0\.0\.1' | grep -c -E 'RINCON_[0-9A-Fa-f]+|uuid:|https?://[^ "]*[0-9]'; done
 ```
 
 That pattern looks for speaker ids, UPnP uuids and URLs containing digits (device URIs, subscription callbacks and
@@ -244,7 +254,7 @@ outcome (`"status": "succeeded"`) instead of 202. Look at the Desk light as you 
 
    Expected: `"succeeded"`; the light dims to 30 percent, then brightens and goes cooler.
 
-4. **A scene** (pick a Desk scene key from the catalogue, `.scenes[] | select(.group == "desk")`; the key goes in the
+4. **A scene** (pick a Desk scene key from the catalogue, `.scenes[] | select(.group == "zones/desk")`; the key goes in the
    path):
 
    ```bash
@@ -410,7 +420,7 @@ The numbers are STEP-5 5d hardware checks.
    streams show `deck_adapter`):
 
    ```bash
-   cd /opt/home-control && docker compose -f compose.yaml -f compose.images.yaml logs --no-color --since 5m hue-service | grep -c 'client=deck'
+   cd /opt/home-control && docker compose -f compose.yaml -f compose.images.yaml logs --no-color --since 5m hue-service | grep -c 'client=deck '
    ```
 
    Expected: at least 1 (and the same for `sonos-service`). Use the same press on the other buttons the deck will

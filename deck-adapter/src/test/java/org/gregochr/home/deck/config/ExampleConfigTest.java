@@ -11,7 +11,10 @@ import java.util.List;
 import org.gregochr.home.deck.deck.DeckLayout;
 import org.gregochr.home.deck.deck.VariableNames;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.BindHandler;
+import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.bind.handler.NoUnboundElementsBindHandler;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
@@ -56,7 +59,8 @@ class ExampleConfigTest {
     private static DeckProperties bind() throws IOException {
         List<PropertySource<?>> sources = new YamlPropertySourceLoader().load("example",
             new FileSystemResource(EXAMPLE));
-        return new Binder(ConfigurationPropertySources.from(sources.getFirst()))
-            .bind("deck", DeckProperties.class).get();
+        // Strict: a key under deck that no property takes (resync-seconds, once) fails instead of being ignored.
+        return new Binder(ConfigurationPropertySources.from(sources.getFirst())).bind("deck",
+            Bindable.of(DeckProperties.class), new NoUnboundElementsBindHandler(BindHandler.DEFAULT)).get();
     }
 }

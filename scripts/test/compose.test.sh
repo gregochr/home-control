@@ -54,6 +54,10 @@ for service in deck-adapter hue-service sonos-service; do
         "$(jq "$s.image | test(\"^ghcr\\\\.io/gregochr/home-control-$service:set-by-deploy-sh\$\")" <<< "$CONFIG")"
 done
 
+echo "parity"
+assert_eq "every service is identical but its image and secrets" "true" \
+    "$(jq '[.services[] | del(.image, .secrets)] | unique | length == 1' <<< "$CONFIG")"
+
 echo "secrets"
 assert_eq "hue-service has the Hue app key" "hue.app-key" "$(jq -r '.services["hue-service"].secrets | map(.source) | join(",")' <<< "$CONFIG")"
 assert_eq "sonos-service has no secret" "false" "$(jq '.services["sonos-service"] | has("secrets")' <<< "$CONFIG")"

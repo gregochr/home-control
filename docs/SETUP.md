@@ -395,15 +395,18 @@ cd /opt/home-control && for f in compose.yaml scripts/deploy.sh config.example.y
 
 The folder then holds `compose.yaml`, `deploy.sh`, `config.example.yaml`, `config.yaml` (section 8),
 `secrets/hue.app-key` and `secrets/gh-token`. `deploy.sh` creates `compose.images.yaml` (the override with the verified
-image digests) and `release.json` (the current and previous release). Neither is edited by hand.
+image digests) and `release.json` (the current and previous release, with each module's digest and tag; a deploy of only some modules
+carries the others over unchanged, so a later rollback never removes a container it did not deploy). Neither is edited by hand.
 
 `compose.yaml` stays valid before the override exists: each service's image is a fallback tag that does not exist
 (`set-by-deploy-sh`), so `docker compose -f compose.yaml config` works anywhere, and a start without the override
 fails to pull instead of running something unverified. The override replaces it with
 `ghcr.io/gregochr/home-control-<service>@sha256:<digest>`.
 
-**Deploy in stages.** `deck-adapter` refuses to start until `config.yaml` holds a `deck` section that names keys the
-services know, and those keys come from the services' catalogues, so the first deploy is staged:
+**Deploy in stages.** The keys the deck shows come from the services' catalogues, and a key that matches nothing is
+given a 60 s grace and then reported as unresolved, so the deck would show nothing until the keys are pinned. (A
+malformed `deck` section, such as a wrong property name or a Companion URL that is not `127.0.0.1`, does stop
+`deck-adapter` at start-up.) So the first deploy is staged: services first, then pins, then the deck:
 
 1. Deploy the two device services only (`HC_MODULES` names the modules to deploy):
 
