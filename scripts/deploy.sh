@@ -54,6 +54,7 @@ usage() {
 port_for() {
     case "$1" in
         hue-service) echo 8782 ;;
+        thermostat-service) echo 8784 ;;
         *) fail "no health port known for module '$1'" ;;
     esac
 }

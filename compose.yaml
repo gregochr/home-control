@@ -62,6 +62,10 @@ services:
     secrets:
       - hue.app-key
 
+  thermostat-service:
+    <<: *service
+    image: ghcr.io/gregochr/home-control-thermostat-service:set-by-deploy-sh
+
 secrets:
   hue.app-key:
     file: ./secrets/hue.app-key

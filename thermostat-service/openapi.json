@@ -1,0 +1,561 @@
+{
+  "components" : {
+    "schemas" : {
+      "Accepted" : {
+        "properties" : {
+          "commandId" : {
+            "description" : "The command's ID",
+            "type" : "string"
+          },
+          "noop" : { },
+          "status" : {
+            "description" : "queued, or a final status",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Body" : {
+        "properties" : {
+          "schedules" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "zones" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "CommandWire" : {
+        "properties" : {
+          "clientId" : {
+            "type" : "string"
+          },
+          "command" : {
+            "type" : "string"
+          },
+          "commandId" : {
+            "type" : "string"
+          },
+          "enqueuedAt" : {
+            "type" : "string"
+          },
+          "finalStatus" : {
+            "type" : "string"
+          },
+          "finishedAt" : {
+            "type" : "string"
+          },
+          "intoCommandId" : {
+            "type" : "string"
+          },
+          "noop" : {
+            "type" : "boolean"
+          },
+          "problem" : {
+            "$ref" : "#/components/schemas/ProblemWire"
+          },
+          "resource" : {
+            "type" : "string"
+          },
+          "startedAt" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "JsonNode" : {
+        "additionalProperties" : true,
+        "description" : "A JSON object",
+        "type" : "object"
+      },
+      "ListBody" : {
+        "properties" : {
+          "commands" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CommandWire"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "Problem" : {
+        "additionalProperties" : {
+          "description" : "Extensions such as failedStep and reason",
+          "type" : "string"
+        },
+        "properties" : {
+          "detail" : {
+            "type" : "string"
+          },
+          "status" : { },
+          "title" : {
+            "type" : "string"
+          },
+          "type" : {
+            "description" : "urn:home-control:problem:<slug>",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProblemWire" : {
+        "properties" : {
+          "detail" : {
+            "type" : "string"
+          },
+          "extensions" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "status" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SseEmitter" : {
+        "properties" : {
+          "timeout" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "StateBody" : {
+        "properties" : {
+          "resources" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/StateWire"
+            },
+            "type" : "object"
+          },
+          "service" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "StateWire" : {
+        "properties" : {
+          "desired" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "pendingCommandId" : {
+            "type" : "string"
+          },
+          "reported" : { }
+        },
+        "type" : "object"
+      }
+    }
+  },
+  "info" : {
+    "description" : "REST and event API of the thermostat service. Every error is RFC 9457 problem JSON.",
+    "title" : "thermostat service API",
+    "version" : "v1"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/v1/catalogue" : {
+      "get" : {
+        "operationId" : "catalogue",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Body"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "The zones and schedules, with their keys",
+        "tags" : [ "catalogue-controller" ]
+      }
+    },
+    "/v1/commands" : {
+      "get" : {
+        "operationId" : "list",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "resource",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "client",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListBody"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Recent command outcomes, newest first (administration and debugging)",
+        "tags" : [ "command-controller" ]
+      }
+    },
+    "/v1/commands/{id}" : {
+      "get" : {
+        "operationId" : "command",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Where a command is, or its final outcome; Prefer: wait waits for it",
+        "tags" : [ "command-controller" ]
+      }
+    },
+    "/v1/events" : {
+      "get" : {
+        "operationId" : "events",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Last-Event-ID",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "X-Client-Id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/event-stream" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SseEmitter"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "A server-sent event stream: a snapshot, then changes, resumable with Last-Event-ID",
+        "tags" : [ "events-controller" ]
+      },
+      "head" : {
+        "operationId" : "eventsHead",
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "A server-sent event stream: a snapshot, then changes, resumable with Last-Event-ID",
+        "tags" : [ "events-controller" ]
+      }
+    },
+    "/v1/state" : {
+      "get" : {
+        "operationId" : "state",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StateBody"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "The state of every resource",
+        "tags" : [ "state-controller" ]
+      }
+    },
+    "/v1/zones/{key}/boost" : {
+      "post" : {
+        "operationId" : "boost",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Boost a zone for some minutes (default 30); the device ends it itself",
+        "tags" : [ "thermostat-command-controller" ]
+      }
+    },
+    "/v1/zones/{key}/mode" : {
+      "put" : {
+        "operationId" : "mode",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Set a zone's mode: off, heat or auto",
+        "tags" : [ "thermostat-command-controller" ]
+      }
+    },
+    "/v1/zones/{key}/setpoint" : {
+      "put" : {
+        "operationId" : "setpoint",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Set a zone's setpoint, optionally ramping to it over rampSeconds",
+        "tags" : [ "thermostat-command-controller" ]
+      }
+    }
+  }
+}

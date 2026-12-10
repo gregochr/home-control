@@ -240,6 +240,9 @@ jobs:
           - shard: sonos-service-rest
             module: sonos-service
             extra: '-Dpit.excludedClasses.extra=org.gregochr.home.sonos.upnp.*'
+          - shard: thermostat-service
+            module: thermostat-service
+            extra: ''
     env:
       DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
       MODULE: ${{ matrix.module }}

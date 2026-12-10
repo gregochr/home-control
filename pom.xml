@@ -25,6 +25,7 @@
         <module>deck-adapter</module>
         <module>hue-service</module>
         <module>sonos-service</module>
+        <module>thermostat-service</module>
     </modules>
 
     <properties>

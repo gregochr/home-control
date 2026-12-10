@@ -96,6 +96,8 @@ jobs:
             port: "8781"
           - module: hue-service
             port: "8782"
+          - module: thermostat-service
+            port: "8784"
           # No `m2` build context for this one, deliberately: it proves on every PR that the Dockerfile still builds
           # with a plain `docker build` (the local path docs/DEVELOPMENT.md promises, empty `m2` stage, Maven
           # downloading inside the build with the retries in .mvn/maven.config).
