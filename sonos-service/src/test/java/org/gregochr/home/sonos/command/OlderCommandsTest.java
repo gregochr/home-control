@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.testing.TestLedgers;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.testing.LogCapture;
@@ -39,7 +40,8 @@ class OlderCommandsTest {
     @Test
     void anOlderCommandThatIsNoLongerKnownIsTakenAsFinished() throws Exception {
         try (SonosRig rig = SonosRig.of(1); LogCapture log = new LogCapture()) {
-            OlderCommands.await(rig.queues, List.of(unknownOlder(rig)), rig.time.after(Duration.ofSeconds(5)));
+            OlderCommands.await(TestLedgers.over(rig.queues), List.of(unknownOlder(rig)),
+                rig.time.after(Duration.ofSeconds(5)));
 
             assertThat(log.messages()).noneMatch(message -> message.contains("still running"));
         }
@@ -48,7 +50,8 @@ class OlderCommandsTest {
     @Test
     void withNoTimeLeftTheOlderCommandIsLoggedAsStillRunning() throws Exception {
         try (SonosRig rig = SonosRig.of(1); LogCapture log = new LogCapture()) {
-            OlderCommands.await(rig.queues, List.of(unknownOlder(rig)), rig.time.after(Duration.ZERO));
+            OlderCommands.await(TestLedgers.over(rig.queues), List.of(unknownOlder(rig)),
+                rig.time.after(Duration.ZERO));
 
             assertThat(log.messages()).anyMatch(message -> message.contains("was still running"));
         }

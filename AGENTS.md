@@ -349,5 +349,16 @@ Where a decision has an architecture decision record, the entry links to it (`do
   and `command` depends on `CommandQueues`, and that only `api` and `config` depend on `StateStore`; a
   `PublicationRulesBiteTest` in each service shows each rule fails for a class that breaks it. Do not add an
   exemption to any of these rules.
+- A command reaches the applied ledger, `clearSettling` and the sweep of older commands through
+  `ExecutionContext.ledger()` (`CommandLedger`, platform-core, H6c.2), not through a bean, a supplier or the queues:
+  the queues put it in the context of each command they start, so an executor holds nothing to fetch lazily. It is left
+  out of the context's `equals`, like the ticker, and a context made without queues carries one that throws.
+  `CommandQueues` does not implement it (a package-private adapter does). `recordApplied` and `newerApplied` are each
+  atomic, but check, write and record are correct only under the device lock that serialises every writer of the
+  family on that resource (Sonos: V of the coordinator read under T read, or T write), which is why the volume runners
+  read the room's group again once V is held (B8). That leaves a window of microseconds between the check and the
+  write which an outside regroup could use; it is known, and closing it would need a lock keyed by room. The three
+  supersession methods are provisional until D13.
+  [ADR-0003](docs/adr/0003-spring-free-platform-core-and-starter.md) (amended 2026-12-10)
 - `Settler`'s failed-command INFO and `BridgeHealth`'s TLS lines log under their lock, like the existing
   `publishCommand` and key-rejection lines; each is rare and once per episode or command.

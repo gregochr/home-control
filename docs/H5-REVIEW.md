@@ -36,7 +36,7 @@ costs nothing in compatibility before v1 and something after it.
 ## 2. Decision list
 
 Kinds: **bug**, **structural**, **api**, **ops/logging**, **test-infra**, **polish**. ⚠ **OWNER** marks a product
-decision for the owner. The seven bugs are B1 to B7 in section 3.
+decision for the owner. The eight bugs are B1 to B8 in section 3.
 
 ### Before 5c
 
@@ -79,8 +79,13 @@ the `Supplier<CommandQueues>` threads through the command classes.
   caller convention (state F4).
 - Raised by: extensibility, coupling #2, state F4, spike F6 and F14.
 - Kind: structural. Size: M. Amend ADR-0003.
-- **Status:** the sink half (`DeviceReports`, both sinks deleted) is done in H6c.1. The ledger half (`AppliedLedger`
-  and the `Supplier<CommandQueues>` threads through the command classes) is H6c.2.
+- **Status: done.** The sink half (`DeviceReports`, both sinks deleted) is done in H6c.1. The ledger half is done in
+  H6c.2, with one change from the text above: the applied ledger and the supersession methods are not beans but one
+  narrow interface, `CommandLedger` (`recordApplied`, `newerApplied`, `clearSettling`, `supersedeQueued`,
+  `runningBefore`, `await`), which each command reaches through `ExecutionContext.ledger()`. The queues hand it to the
+  context when a command starts, so no executor holds the queues, and every `Supplier<CommandQueues>` and
+  `ObjectProvider<CommandQueues>` in the services' command classes and beans is deleted. The supersession methods
+  are provisional until D13.
 - Why before 5c: the 5c provider states seed resources through this sink. Moving it after 5c rewrites them.
 
 **D4. Rename the Sonos volume body field `value` to `volume`** on `PUT /volume` and `/group-volume`. **Done (H6d).**
@@ -293,7 +298,7 @@ service requires one.
 - Kind: api. Size: S. Recommendation: later, unless D28 wants Speaker accessories.
 
 **Counts:** structural 9 (D1, D3, D8, D10–D13, D25, D28); api 9 (D2, D4, D9, D14, D22, D23, D27, D29, D30);
-ops/logging 4 (D15–D18); test-infra 6 (D5–D7, D19–D21); polish 2 (D24, D26); bug 7 (B1–B7).
+ops/logging 4 (D15–D18); test-infra 6 (D5–D7, D19–D21); polish 2 (D24, D26); bug 8 (B1–B8).
 
 ## 3. H2c bug list
 
@@ -353,12 +358,33 @@ isn't cancelled and later fires a no-op `expire`.
 - Fix: schedule before `add`, or cancel after assignment when the future is already done.
 - It is harmless but an ordering edge, so under the "get it right" rule it is fixed, not parked.
 
+**B8. The volume lock is keyed by a coordinator that a link thread can change without T.** *Fixed in H6c.2.*
+- Evidence: `VolumeRunner` and `GroupVolumeRunner` read the room's coordinator from `transport.topology()` and take
+  V of that player, under T read. A regroup made outside the service (in the Sonos app) is applied by a link thread
+  with no T, so two commands for one member room can read different coordinators and hold different V locks. Both
+  pass `newerApplied`, and the older write can land last. The schedule that H6c.2's test drives: an older
+  `group-volume` on room 1 passes its `sameGroup` check (`GroupVolumeRunner.run`, under T read), the speaker is
+  regrouped, and the command then takes V of player 1 while a newer `set-volume` on room 2 reads the new group and
+  takes V of player 3. The `set-volume` writes and records, and the group write, which had passed its own check
+  first, lands last: the speaker ends at the older value. On `origin/main` that test ends at 40 where 10 is
+  expected.
+- Fix: once V is held, read the room's group again and compare its coordinator with the one whose V is held.
+  `VolumeRunner` (set and step) releases V and tries once more with the new coordinator, and a second change ends
+  the command `conflict` `group-changed` with nothing written. `GroupVolumeRunner` plans for a whole group, so it
+  does not retry: it ends `group-changed` with nothing written unless the group is still the one it planned for.
+- Limit: this closes the window between reading the topology and holding V. It cannot close the few microseconds
+  between the check under V and the device write, because a link thread takes no lock that a volume writer holds;
+  closing that too would need the link to take T for writing, or a lock keyed by room. `CommandLedger`'s Javadoc and
+  AGENTS.md say so. It needs a regroup in the Sonos app inside those microseconds, of a room that two commands are
+  writing at that moment, and the cost is one stale volume until the next write.
+- Test: `VolumeRegroupRaceTest`, gated on the volume lock's queue and on a held device call, with no sleeps.
+
 **Dropped, with reasons:**
 - **The 3 s settle timeout against ramps.** This is not a bug today: no ramp exists, and whether a Hue transition
   longer than 3 s drops `desired` early depends on whether the bridge reports the target or the current value, which
   is still an open step-3 hardware check. The fix belongs in D13 (`CommandSpec.settleTimeout`). Add the check to 5d.
-- **The `AppliedLog` check-then-act.** It is correct today under V and T (`VolumeRunner`, `PlayWrites`). The contract
-  moves into D3.
+- **The `AppliedLog` check-then-act.** It was thought correct under V and T (`VolumeRunner`, `PlayWrites`), and the
+  contract moves into D3. (Writing the contract down found B8: V was not always the lock every writer took.)
 - **Gone twins sharing an id.** This is by design (ADR-0015), so it becomes documentation in D22.
 - **The `Subscriber` volatile pair.** It is proven safe and is already in NITS. The comment goes to D24.
 
@@ -374,7 +400,7 @@ Each PR follows the usual workflow: Opus plans, Sonnet builds, Codex, and zero S
 | **H6a** | D15 logging. Do it first, so the 4e hardware session (due now) has the logs. | after H2c.1 (B4 adds the silence logs) |
 | **H6b** | D1 and D2: the reserved `online`/`gone`, `GoneState` in core, Sonos `online` folding in `apiDisabled`, the `home` rule, `ViewReader` reading only `online` and `gone`, and the schema and PLAN §3.4. | H5.4 |
 | **H6c.1** | D3, sink half: `DeviceReports`; delete both sinks. **Done.** | H6b (`GoneState` in core) |
-| **H6c.2** | D3, ledger half: the applied ledger and supersession; delete the `Supplier<CommandQueues>` threads. | H6c.1 |
+| **H6c.2** | D3, ledger half: `CommandLedger` on `ExecutionContext`; delete the `Supplier<CommandQueues>` threads; B8. **Done.** | H6c.1 |
 | **H6d** | D4: the volume field rename, `openapi.json` and the tests. **Done.** | none |
 | **H6e** | D5 and D6: `ServiceRules`, the narrowed `ClientRules`, the shared `TestRules`, and patience. | none |
 

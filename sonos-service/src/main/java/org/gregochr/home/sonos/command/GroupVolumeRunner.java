@@ -4,10 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.command.CommandId;
-import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.CommandLedger;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.EventService;
@@ -26,6 +25,11 @@ import org.slf4j.LoggerFactory;
  * could not be accepted ends the command at once, with nothing swept. A member whose output is fixed is skipped; a
  * member that fails does not stop the rest, and the first failure is the outcome. Afterwards every member's settling
  * is cleared and its state read again.
+ *
+ * <p>The volume lock is the one of the coordinator the topology showed. A link thread can regroup a speaker without T,
+ * so once V is held the group is read again; if it is no longer the one the command planned for, nothing is written
+ * and the command ends as {@code group-changed}. Without that, a newer set-volume on a member that moved to another
+ * group would hold another V, and the older group write could land after it (finding B8, docs/H5-REVIEW.md).
  */
 final class GroupVolumeRunner {
 
@@ -34,14 +38,11 @@ final class GroupVolumeRunner {
     private final SonosTransport transport;
     private final RoomStates states;
     private final HouseholdLocks locks;
-    private final Supplier<CommandQueues> queues;
 
-    GroupVolumeRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-                      Supplier<CommandQueues> queues) {
+    GroupVolumeRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks) {
         this.transport = transport;
         this.states = states;
         this.locks = locks;
-        this.queues = queues;
     }
 
     Outcome.Executed run(Run run, GroupVolumeSpec spec) throws InterruptedException,
@@ -52,11 +53,11 @@ final class GroupVolumeRunner {
             return unusable.get();
         }
         List<GroupTarget> targets = GroupTarget.of(seen.get(), states.published(), states.maxVolume());
-        CommandQueues commandQueues = queues.get();
+        CommandLedger ledger = run.context().ledger();
         // No lock is held here. An older command that a worker already took needs T for reading, and T is fair: if
         // a writer queued meanwhile, that command would wait behind it, and a read hold taken here would keep the
         // writer waiting for us.
-        OlderCommands.await(commandQueues, sweep(commandQueues, targets, run.command().id()),
+        OlderCommands.await(ledger, sweep(ledger, targets, run.command().id()),
             OlderCommands.limit(run.lockDeadline()));
         return locks.underTopologyRead(run.lockDeadline(), () -> {
             Optional<Group> current = group(run);
@@ -65,7 +66,7 @@ final class GroupVolumeRunner {
             if (nowUnusable.isPresent()) {
                 outcome = nowUnusable.get();
             } else if (sameGroup(seen.get(), current.get())) {
-                outcome = write(run, spec, seen.get(), targets, commandQueues);
+                outcome = write(run, spec, seen.get(), targets);
             } else {
                 outcome = DeviceOutcomes.groupChanged();
             }
@@ -84,24 +85,26 @@ final class GroupVolumeRunner {
     }
 
     /** Writes every member under the volume lock, then clears settling and re-reads each member's state. */
-    private Outcome.Executed write(Run run, GroupVolumeSpec spec, Group group, List<GroupTarget> targets,
-                                   CommandQueues commandQueues) throws InterruptedException,
-        HouseholdLocks.LockWaitException {
+    private Outcome.Executed write(Run run, GroupVolumeSpec spec, Group group, List<GroupTarget> targets)
+        throws InterruptedException, HouseholdLocks.LockWaitException {
         Outcome.Executed outcome = locks.underVolume(group.coordinator(), run.lockDeadline(),
-            () -> setAll(run, spec, targets));
+            () -> group(run).filter(now -> sameGroup(group, now)).isPresent() ? setAll(run, spec, targets) : null);
+        if (outcome == null) {
+            return DeviceOutcomes.groupChanged();
+        }
         targets.forEach(target -> {
-            target.resource().ifPresent(commandQueues::clearSettling);
+            target.resource().ifPresent(run.context().ledger()::clearSettling);
             transport.refresh(target.player(), EventService.RENDERING_CONTROL);
         });
         return outcome;
     }
 
     /** Removes what is queued on each keyed member and collects the older command still running on it. */
-    private static List<OlderCommands.Older> sweep(CommandQueues commandQueues, List<GroupTarget> targets,
+    private static List<OlderCommands.Older> sweep(CommandLedger ledger, List<GroupTarget> targets,
                                                    CommandId id) {
         List<OlderCommands.Older> running = new ArrayList<>();
         for (GroupTarget target : targets) {
-            target.resource().ifPresent(resource -> commandQueues.supersedeQueued(resource, SonosKinds.VOLUME, id)
+            target.resource().ifPresent(resource -> ledger.supersedeQueued(resource, SonosKinds.VOLUME, id)
                 .runningBefore().ifPresent(older -> running.add(new OlderCommands.Older(resource, older))));
         }
         return running;
@@ -136,7 +139,7 @@ final class GroupVolumeRunner {
 
     /** A newer command (a play's volume, say) has already written this member, so this older one must not. */
     private boolean newerApplied(Run run, GroupTarget target) {
-        return target.resource().map(resource -> queues.get().newerApplied(resource, SonosKinds.VOLUME,
+        return target.resource().map(resource -> run.context().ledger().newerApplied(resource, SonosKinds.VOLUME,
             run.command().id())).orElse(false);
     }
 
@@ -145,7 +148,7 @@ final class GroupVolumeRunner {
         CallResult<Void> result = transport.setVolume(target.player(), Math.min(spec.requested(), target.cap()),
             run.callDeadline());
         if (!(result instanceof CallResult.Failure<Void>)) {
-            target.resource().ifPresent(resource -> queues.get().recordApplied(resource, SonosKinds.VOLUME,
+            target.resource().ifPresent(resource -> run.context().ledger().recordApplied(resource, SonosKinds.VOLUME,
                 run.command().id()));
         }
         return result;

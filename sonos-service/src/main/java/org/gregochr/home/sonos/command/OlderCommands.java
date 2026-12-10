@@ -7,7 +7,7 @@ import java.util.concurrent.ExecutionException;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandId;
-import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.CommandLedger;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.slf4j.Logger;
@@ -51,25 +51,25 @@ final class OlderCommands {
     /**
      * Waits for each command to be final, or for {@code waitUntil}.
      *
-     * @param queues the platform's queues
+     * @param ledger the command's ledger
      * @param older the commands to wait for
      * @param waitUntil when to stop waiting, in total
      * @throws InterruptedException if interrupted while waiting
      */
-    static void await(CommandQueues queues, List<Older> older, Deadline waitUntil)
+    static void await(CommandLedger ledger, List<Older> older, Deadline waitUntil)
         throws InterruptedException {
         for (Older each : older) {
             Duration left = waitUntil.remaining();
             if (left.isPositive()) {
-                awaitOne(queues, each, left);
+                awaitOne(ledger, each, left);
             } else {
                 stillRunning(each);
             }
         }
     }
 
-    private static void awaitOne(CommandQueues queues, Older older, Duration left) throws InterruptedException {
-        CompletableFuture<CommandStatus> done = queues.outcomes().await(older.command(), left);
+    private static void awaitOne(CommandLedger ledger, Older older, Duration left) throws InterruptedException {
+        CompletableFuture<CommandStatus> done = ledger.await(older.command(), left);
         try {
             if (done.get().phase() != CommandStatus.Phase.FINAL) {
                 stillRunning(older);

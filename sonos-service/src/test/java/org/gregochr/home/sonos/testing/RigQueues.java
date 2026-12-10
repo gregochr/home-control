@@ -17,12 +17,12 @@ import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueueDependencies;
 import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.gregochr.home.platform.core.command.ReportedOnlineAvailability;
+import org.gregochr.home.platform.core.testing.TestLedgers;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
-import org.gregochr.home.sonos.command.SonosExecutor;
 import org.gregochr.home.sonos.room.SonosFamilyProjection;
 
 /** What a {@link SonosRig} needs to build the real queues and to run one command straight through the executor. */
@@ -40,11 +40,12 @@ final class RigQueues {
     }
 
     /** Runs a command accepted at {@code enqueuedAt} on the calling thread, with the given run time. */
-    static Outcome.Executed run(SonosExecutor executor, ManualClock clock, LongSupplier ticker, ResourceId resource,
-            CommandSpec spec, Instant enqueuedAt, Duration runTime) throws InterruptedException {
+    static Outcome.Executed run(SonosRig rig, ResourceId resource, CommandSpec spec, Instant enqueuedAt,
+            Duration runTime) throws InterruptedException {
         QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, enqueuedAt,
             SonosRig.CLIENT);
-        return executor.execute(command, ExecutionContext.of(null, null, resource, clock, ticker, runTime));
+        return rig.executor.execute(command, ExecutionContext.of(null, null, resource, rig.clock, rig.time.ticker(),
+            runTime, TestLedgers.over(rig.queues)));
     }
 
     /** Queues a command, which a rig with no workers leaves alone, then runs it here under its own id. */
@@ -53,7 +54,7 @@ final class RigQueues {
         CommandId id = rig.queues.enqueue(resource, spec, SonosRig.CLIENT);
         QueuedCommand command = new QueuedCommand(spec, id, resource, rig.clock.instant(), SonosRig.CLIENT);
         return rig.executor.execute(command, ExecutionContext.of(null, null, resource, rig.clock,
-            rig.time.ticker(), Duration.ofSeconds(30)));
+            rig.time.ticker(), Duration.ofSeconds(30), TestLedgers.over(rig.queues)));
     }
 
     /** Waits for a queued command to be final. */

@@ -1,0 +1,52 @@
+package org.gregochr.home.platform.core.command;
+
+import java.time.Duration;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+
+import org.gregochr.home.platform.core.ResourceId;
+
+/**
+ * The {@link CommandLedger} over one service's {@link CommandQueues}. It is an adapter and not an implementation on
+ * {@code CommandQueues} itself, so the queues' public surface (which callers inject) does not grow and an injection
+ * by type cannot find two.
+ */
+final class QueuesLedger implements CommandLedger {
+
+    private final CommandQueues queues;
+
+    QueuesLedger(CommandQueues queues) {
+        this.queues = Objects.requireNonNull(queues, "queues");
+    }
+
+    @Override
+    public void recordApplied(ResourceId resource, CommandFamily family, CommandId by) {
+        queues.recordApplied(resource, family, by);
+    }
+
+    @Override
+    public boolean newerApplied(ResourceId resource, CommandFamily family, CommandId command) {
+        return queues.newerApplied(resource, family, command);
+    }
+
+    @Override
+    public void clearSettling(ResourceId resource) {
+        queues.clearSettling(resource);
+    }
+
+    @Override
+    public Sweep supersedeQueued(ResourceId resource, CommandFamily family, CommandId into) {
+        return queues.supersedeQueued(resource, family, into);
+    }
+
+    @Override
+    public Optional<CommandId> runningBefore(ResourceId resource, CommandFamily family, CommandId into) {
+        return queues.runningBefore(resource, family, into);
+    }
+
+    @Override
+    public CompletableFuture<CommandStatus> await(CommandId id, Duration patience) {
+        return queues.outcomes().await(id, patience);
+    }
+}

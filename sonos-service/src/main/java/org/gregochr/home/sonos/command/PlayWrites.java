@@ -7,10 +7,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.ResourceKey;
-import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.CommandLedger;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.EventService;
@@ -55,13 +54,11 @@ final class PlayWrites {
 
     private final SonosTransport transport;
     private final RoomStates states;
-    private final Supplier<CommandQueues> queues;
     private final TopologyWork work;
 
-    PlayWrites(SonosTransport transport, RoomStates states, Supplier<CommandQueues> queues, TopologyWork work) {
+    PlayWrites(SonosTransport transport, RoomStates states, TopologyWork work) {
         this.transport = transport;
         this.states = states;
-        this.queues = queues;
         this.work = work;
     }
 
@@ -85,14 +82,14 @@ final class PlayWrites {
         List<GroupTarget> targets = spec.members() == null
             ? group.map(seen -> GroupTarget.of(seen, published, states.maxVolume())).orElse(List.of())
             : named(run, spec, catalogue);
-        CommandQueues commandQueues = queues.get();
+        CommandLedger ledger = run.context().ledger();
         List<OlderCommands.Older> older = new ArrayList<>();
         for (GroupTarget target : targets) {
-            target.resource().ifPresent(resource -> commandQueues
+            target.resource().ifPresent(resource -> ledger
                 .runningBefore(resource, SonosKinds.VOLUME, run.command().id())
                 .ifPresent(command -> older.add(new OlderCommands.Older(resource, command))));
         }
-        OlderCommands.await(commandQueues, older, OlderCommands.limit(run.lockDeadline()));
+        OlderCommands.await(ledger, older, OlderCommands.limit(run.lockDeadline()));
         return spec.members() == null && group.isPresent() ? Set.copyOf(group.get().members()) : Set.of();
     }
 
@@ -109,7 +106,7 @@ final class PlayWrites {
         List<PlayerId> volumeSet = new ArrayList<>();
         Written written = steps(run, spec, waited, volumeSet);
         if (written.failure() != null && !written.published()) {
-            release(volumeSet);
+            release(run, volumeSet);
         }
         return written;
     }
@@ -118,10 +115,10 @@ final class PlayWrites {
      * After a failure that published nothing: the rooms whose volume had been written still get their settling cleared
      * and their volume read again, so state shows what the speakers now have.
      */
-    private void release(List<PlayerId> volumeSet) {
+    private void release(Run run, List<PlayerId> volumeSet) {
         Catalogue catalogue = states.catalogue();
         for (PlayerId player : volumeSet) {
-            catalogue.roomOf(player).ifPresent(room -> queues.get().clearSettling(room.resource()));
+            catalogue.roomOf(player).ifPresent(room -> run.context().ledger().clearSettling(room.resource()));
             transport.refresh(player, EventService.RENDERING_CONTROL);
         }
     }
@@ -209,26 +206,26 @@ final class PlayWrites {
      */
     private Optional<Outcome.Executed> volumes(Run run, int volume, List<GroupTarget> target,
                                                List<PlayerId> volumeSet) {
-        CommandQueues commandQueues = queues.get();
+        CommandLedger ledger = run.context().ledger();
         for (GroupTarget room : target) {
             if (states.fixedVolume(room.player())) {
                 LOG.info("Play volume skipped a fixed-volume room room={}", room.label());
                 continue;
             }
-            if (room.resource().map(resource -> commandQueues.newerApplied(resource, SonosKinds.VOLUME,
+            if (room.resource().map(resource -> ledger.newerApplied(resource, SonosKinds.VOLUME,
                 run.command().id())).orElse(false)) {
                 LOG.info("Play volume skipped a room a newer command already wrote room={}", room.label());
                 continue;
             }
             room.resource().ifPresent(resource ->
-                commandQueues.supersedeQueued(resource, SonosKinds.VOLUME, run.command().id()));
+                ledger.supersedeQueued(resource, SonosKinds.VOLUME, run.command().id()));
             CallResult<Void> result = transport.setVolume(room.player(), Math.min(volume, room.cap()),
                 run.callDeadline());
             if (result instanceof CallResult.Failure<Void> failure) {
                 return Optional.of(DeviceOutcomes.failed(failure, "volume/" + room.label()));
             }
             room.resource().ifPresent(resource ->
-                commandQueues.recordApplied(resource, SonosKinds.VOLUME, run.command().id()));
+                ledger.recordApplied(resource, SonosKinds.VOLUME, run.command().id()));
             volumeSet.add(room.player());
         }
         return Optional.empty();

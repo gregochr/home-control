@@ -24,6 +24,7 @@ import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.OutcomeStore;
 import org.gregochr.home.platform.core.command.Sweep;
+import org.gregochr.home.platform.core.testing.TestLedgers;
 import org.gregochr.home.platform.core.time.Ticker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,13 +49,13 @@ class AllOffRunnerTest {
         rig.close();
     }
 
-    private ExecutionContext context() {
+    private ExecutionContext context(CommandQueues queues) {
         return ExecutionContext.of(null, null, rig.service.catalogue().orElseThrow().groups().get(0).resource(),
-            rig.kit.clock(), rig.kit.clock().ticker(), Duration.ofSeconds(30));
+            rig.kit.clock(), rig.kit.clock().ticker(), Duration.ofSeconds(30), TestLedgers.over(queues));
     }
 
-    private AllOffRunner runner(java.util.function.Supplier<CommandQueues> queues, Duration slack) {
-        return new AllOffRunner(rig.client, new BridgeOutcomes(rig.health, () -> { }), queues, slack);
+    private AllOffRunner runner(Duration slack) {
+        return new AllOffRunner(rig.client, new BridgeOutcomes(rig.health, () -> { }), slack);
     }
 
     @Test
@@ -74,8 +75,8 @@ class AllOffRunnerTest {
             id -> Optional.empty()));
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
-            Outcome outcome = runner(() -> queues, Duration.ofSeconds(2)).run(allOff, new AllOffSpec(null),
-                context(), catalogue);
+            Outcome outcome = runner(Duration.ofSeconds(2)).run(allOff, new AllOffSpec(null),
+                context(queues), catalogue);
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
             assertThat(log.everything()).noneMatch(line -> line.contains("still running"));
         }
@@ -93,7 +94,7 @@ class AllOffRunnerTest {
         Duration slack = AllOffRunner.RUNNING_WAIT.negated().plusMillis(50);
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
-            Outcome outcome = runner(() -> rig.queues, slack).run(known, new AllOffSpec(null), context(),
+            Outcome outcome = runner(slack).run(known, new AllOffSpec(null), context(rig.queues),
                 Fx.catalogue());
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
             assertThat(log.everything()).anySatisfy(line -> assertThat(line).contains("rooms/room_1")
@@ -129,8 +130,8 @@ class AllOffRunnerTest {
         when(queues.outcomes()).thenReturn(store);
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
-            Outcome outcome = runner(() -> queues, Duration.ofSeconds(2)).run(allOff, new AllOffSpec(null),
-                context(), catalogue);
+            Outcome outcome = runner(Duration.ofSeconds(2)).run(allOff, new AllOffSpec(null),
+                context(queues), catalogue);
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
             assertThat(log.everything().stream().filter(line -> line.contains("still running")))
                 .as("only the one reached after the deadline").hasSize(1).allSatisfy(line ->

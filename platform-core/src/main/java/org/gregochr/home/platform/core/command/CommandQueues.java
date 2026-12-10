@@ -50,6 +50,7 @@ public final class CommandQueues {
     private final Map<ResourceId, ResourceQueue> queues = new LinkedHashMap<>();
     private final OutcomeStore outcomes;
     private final AppliedLog applied = new AppliedLog();
+    private final CommandLedger ledger = new QueuesLedger(this);
     private final LongSupplier nanoTime;
     private final AtomicLong sequence = new AtomicLong();
     private volatile boolean accepting = true;
@@ -103,7 +104,8 @@ public final class CommandQueues {
         if (queues.containsKey(resource)) {
             throw new IllegalStateException("Resource already registered: " + resource);
         }
-        ResourceQueue queue = new ResourceQueue(resource, deps, outcomes, config, sequence::incrementAndGet);
+        ResourceQueue queue = new ResourceQueue(resource, deps, outcomes, config,
+            new QueueLinks(sequence::incrementAndGet, ledger));
         Thread worker = started ? deps.threads().newThread(new QueueWorker(queue)) : null;
         deps.store().update(resource, state -> state);
         QueueLiveness.register(deps.liveness(), queue, deps.ticker(), config);

@@ -167,7 +167,7 @@ class HueExecutorAnswersTest extends ExecutorTestBase {
     @Test
     void beforeAnyCatalogueExistsACommandFailsAsUnknownWithNoCall() throws Exception {
         CatalogueService bare = new CatalogueService(Pins.NONE, new NoReports());
-        HueExecutor executor = new HueExecutor(rig.client, rig.health, bare, () -> rig.queues, () -> { });
+        HueExecutor executor = new HueExecutor(rig.client, rig.health, bare, () -> { });
         Instant now = rig.kit.clock().instant();
         QueuedCommand command = new QueuedCommand(new OnSpec(null), new CommandId(UUID.randomUUID()), Fx.ROOM_1, now,
             "c", 0L, rig.kit.clock().ticker().getAsLong());

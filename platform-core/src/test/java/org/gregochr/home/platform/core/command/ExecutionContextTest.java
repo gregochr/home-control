@@ -124,4 +124,46 @@ class ExecutionContextTest {
             .isEqualTo(ExecutionContext.of(null, null, LOUNGE, clock, ticker, RUN))
             .isNotEqualTo(base);
     }
+
+    @Test
+    void theLedgerIsAHandleLeftOutOfEquality() {
+        ManualTicker ticker = new ManualTicker(5L);
+        CommandLedger other = new QueuesLedger(new QueueHarness("lounge").queues);
+
+        ExecutionContext plain = ExecutionContext.of("b", "t", LOUNGE, clock, ticker, RUN);
+        ExecutionContext withLedger = ExecutionContext.of("b", "t", LOUNGE, clock, ticker, RUN, other);
+
+        assertThat(withLedger.ledger()).isSameAs(other);
+        assertThat(plain).isEqualTo(withLedger).hasSameHashCodeAs(withLedger);
+    }
+
+    @Test
+    void aContextMadeWithoutQueuesCarriesTheLedgerThatThrows() {
+        ManualTicker ticker = new ManualTicker();
+
+        assertThat(ExecutionContext.of(null, null, LOUNGE, clock, ticker, RUN).ledger())
+            .isSameAs(CommandLedger.unavailable());
+        assertThat(new ExecutionContext(null, null, LOUNGE, clock, ticker, 0L).ledger())
+            .isSameAs(CommandLedger.unavailable());
+    }
+
+    @Test
+    void theFactoryWithALedgerDerivesTheSameDeadlineAsTheOneWithout() {
+        ManualTicker ticker = new ManualTicker(1_000L);
+
+        ExecutionContext context = ExecutionContext.of(null, null, LOUNGE, clock, ticker, RUN,
+            CommandLedger.unavailable());
+
+        assertThat(context.deadlineTick()).isEqualTo(1_000L + RUN.toNanos());
+    }
+
+    @Test
+    void aMissingLedgerIsNamed() {
+        ManualTicker ticker = new ManualTicker();
+
+        assertThatNullPointerException().isThrownBy(() -> new ExecutionContext(null, null, LOUNGE, clock, ticker, 0L,
+            null)).withMessage("ledger");
+        assertThatNullPointerException().isThrownBy(() -> ExecutionContext.of(null, null, LOUNGE, clock, ticker, RUN,
+            null)).withMessage("ledger");
+    }
 }
