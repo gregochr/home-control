@@ -71,12 +71,12 @@ public class TestNetwork {
     public static LinkSettings settings(List<InetSocketAddress> seeds) {
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkTimings timings = new LinkTimings(1, Duration.ofMillis(10), Duration.ofMillis(50), Duration.ofSeconds(5),
-            Duration.ofMillis(100), Duration.ofSeconds(1), TestPatience.NETWORK, Duration.ofSeconds(5),
+            Duration.ofMillis(100), Duration.ofSeconds(1), TestPatience.SOCKET, Duration.ofSeconds(5),
             Duration.ofSeconds(60), Duration.ofMinutes(5), Duration.ofSeconds(10), Duration.ofSeconds(10),
             Duration.ofSeconds(1), Duration.ofMinutes(5), 0.8, Duration.ofSeconds(2), 16, 32, 256 * 1024,
             Duration.ofMinutes(3));
         return new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), seeds, timings, TestPatience.NETWORK);
+            new InetSocketAddress(loopback, 0), seeds, timings, TestPatience.SOCKET);
     }
 
     @Bean

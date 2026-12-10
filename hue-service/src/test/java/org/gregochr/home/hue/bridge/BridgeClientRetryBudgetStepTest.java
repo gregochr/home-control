@@ -53,7 +53,7 @@ class BridgeClientRetryBudgetStepTest {
     }
 
     private BridgeTimings timings(Duration retryBudget) {
-        return new BridgeTimings(Duration.ofSeconds(2), Duration.ofSeconds(20), retryBudget, BACKOFF,
+        return new BridgeTimings(Duration.ofSeconds(2), TestPatience.SOCKET, retryBudget, BACKOFF,
             Duration.ofSeconds(2), 4L * 1024 * 1024);
     }
 

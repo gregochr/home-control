@@ -14,7 +14,7 @@ import com.jayway.jsonpath.JsonPath;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.room.RoomStates;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

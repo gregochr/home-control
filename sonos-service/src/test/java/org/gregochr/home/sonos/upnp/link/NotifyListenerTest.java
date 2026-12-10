@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.sonos.device.EventService;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Ip;
 import org.gregochr.home.sonos.testing.LogCapture;

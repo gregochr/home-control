@@ -15,7 +15,7 @@ import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.sonos.testing.CheckedExecutor;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.RigTime;
 import org.gregochr.home.sonos.testing.SonosRig;

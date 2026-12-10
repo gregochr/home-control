@@ -81,8 +81,8 @@ final class LinkRig implements AutoCloseable {
     final LastTold told = new LastTold();
     final List<LinkKey> refreshes = new ArrayList<>();
     final AtomicInteger topologyTriggers = new AtomicInteger();
-    final SpeakerClient client = new SpeakerClient(ticker, TestPatience.NETWORK,
-        TestPatience.NETWORK, 1_000_000);
+    final SpeakerClient client = new SpeakerClient(ticker, TestPatience.SOCKET,
+        TestPatience.SOCKET, 1_000_000);
     final SonosCalls calls = new SonosCalls(client, cache, new ZoneGroupStateParser(address -> true),
         new TransportStates());
     final LinkedTransport transport;
@@ -137,7 +137,7 @@ final class LinkRig implements AutoCloseable {
     }
 
     Deadline later() {
-        return Deadline.after(ticker, TestPatience.NETWORK);
+        return Deadline.after(ticker, TestPatience.SOCKET);
     }
 
     /** The number of requests of an action every speaker has seen. */

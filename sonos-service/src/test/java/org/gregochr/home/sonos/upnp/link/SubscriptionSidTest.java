@@ -15,7 +15,7 @@ import java.util.concurrent.RejectedExecutionException;
 
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Topology;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;

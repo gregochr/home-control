@@ -20,7 +20,7 @@ import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.TransportState;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
 import org.gregochr.home.sonos.testing.Fixtures;

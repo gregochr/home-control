@@ -10,7 +10,7 @@ import java.util.concurrent.Executors;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualTicker;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
 import org.junit.jupiter.api.AfterEach;

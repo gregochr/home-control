@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import ch.qos.logback.classic.Level;
-import org.gregochr.home.deck.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.deck.testing.FakeCompanion.Gate;
 import org.gregochr.home.deck.testing.LogCapture;
 import org.gregochr.home.platform.core.testing.TestPatience;

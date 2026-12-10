@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -34,8 +35,6 @@ import org.slf4j.LoggerFactory;
  * make a healthy queue look stuck.
  */
 class StuckShutdownTest {
-
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
 
     private final PolledTicker ticker = new PolledTicker();
     private final QueueHarness h = new QueueHarness(QueueConfig.DEFAULT, ticker, "lounge", "kitchen", "hall", "study");

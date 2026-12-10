@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Properties;
 
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 
 class NotifyServerFactoryTest {
@@ -23,6 +24,13 @@ class NotifyServerFactoryTest {
     private static final String REQ = "sun.net.httpserver.maxReqTime";
     private static final String RSP = "sun.net.httpserver.maxRspTime";
     private static final String CONNECTIONS = "jdk.httpserver.maxConnections";
+
+    /**
+     * How long the server takes to close a client that trickles its headers or stalls its body: the factory's own
+     * five second {@code maxReqTime}, which a real wait here must outlast, so it is the floor under the network
+     * patience and not part of it.
+     */
+    private static final Duration CLOSES_AFTER = Duration.ofSeconds(5);
 
     @Test
     void defaultsAreSetOnlyWhereNothingIsSet() {
@@ -57,6 +65,10 @@ class NotifyServerFactoryTest {
         return Integer.parseInt(out.readLine().trim());
     }
 
+    private static Duration limit() {
+        return TestPatience.NETWORK.plus(CLOSES_AFTER);
+    }
+
     private static boolean closedWithin(Socket socket, Duration limit, byte[] first, byte[] drip) throws IOException {
         socket.setSoTimeout(1000);
         OutputStream out = socket.getOutputStream();
@@ -84,7 +96,7 @@ class NotifyServerFactoryTest {
         Process process = fork();
         try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), portOf(process))) {
             byte[] first = "NOTIFY /notify/x HTTP/1.1\r\nHost: a\r\n".getBytes(StandardCharsets.ISO_8859_1);
-            assertThat(closedWithin(socket, Duration.ofSeconds(20), first, "X".getBytes(StandardCharsets.ISO_8859_1)))
+            assertThat(closedWithin(socket, limit(), first, "X".getBytes(StandardCharsets.ISO_8859_1)))
                 .isTrue();
         } finally {
             process.destroyForcibly();
@@ -97,7 +109,7 @@ class NotifyServerFactoryTest {
         try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), portOf(process))) {
             byte[] first = ("NOTIFY /notify/x HTTP/1.1\r\nHost: a\r\nContent-Length: 1000\r\n\r\nabc")
                 .getBytes(StandardCharsets.ISO_8859_1);
-            assertThat(closedWithin(socket, Duration.ofSeconds(20), first, "d".getBytes(StandardCharsets.ISO_8859_1)))
+            assertThat(closedWithin(socket, limit(), first, "d".getBytes(StandardCharsets.ISO_8859_1)))
                 .isTrue();
         } finally {
             process.destroyForcibly();

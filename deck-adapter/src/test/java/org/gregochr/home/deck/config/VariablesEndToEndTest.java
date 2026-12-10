@@ -8,7 +8,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -16,10 +15,11 @@ import java.util.Map;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.gregochr.home.deck.testing.Envelopes;
 import org.gregochr.home.deck.testing.Envelopes.Cmd;
-import org.gregochr.home.deck.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.deck.testing.FakeCompanionServer;
 import org.gregochr.home.deck.testing.FakeEventServer;
 import org.gregochr.home.deck.testing.LogCapture;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.web.spi.DeviceStatusProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,7 +93,7 @@ class VariablesEndToEndTest {
     private String get(String path, String... headers) throws Exception {
         String port = context.getEnvironment().getProperty("local.server.port");
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
-            .timeout(Duration.ofSeconds(10));
+            .timeout(TestPatience.NETWORK);
         if (headers.length > 0) {
             request.header(headers[0], headers[1]);
         }

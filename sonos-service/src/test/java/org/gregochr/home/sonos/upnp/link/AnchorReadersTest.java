@@ -71,7 +71,7 @@ class AnchorReadersTest {
         LinkRig.answerEverything(speaker);
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET);
         ManualClock clock = new ManualClock();
         LinkCore core = new LinkCore(settings, new LinkClocks(clock, clock.ticker()), Runnable::run,
             SpeakerEndpointPolicy.production(), () -> null, () -> null);

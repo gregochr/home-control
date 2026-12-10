@@ -2,6 +2,7 @@ package org.gregochr.home.platform.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
@@ -11,6 +12,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.liveness.Watchdog;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Scheduler;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -26,7 +28,8 @@ import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 @Tag("spring")
 class WatchdogThreadTest {
 
-    private static final long WAIT_SECONDS = 30;
+    /** The wait for a tick: the first comes a whole real watchdog period after the start, so that is its floor. */
+    private static final Duration TICK_WAIT = PATIENCE.plus(Duration.ofSeconds(Watchdog.PERIOD_SECONDS));
 
     private final WebApplicationContextRunner web = new WebApplicationContextRunner()
         .withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration.class,
@@ -47,13 +50,14 @@ class WatchdogThreadTest {
             shared.schedule(() -> {
                 parked.countDown();
                 try {
-                    release.await(WAIT_SECONDS, TimeUnit.SECONDS);
+                    release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
             }, Duration.ZERO);
         }
-        assertThat(parked.await(WAIT_SECONDS, TimeUnit.SECONDS)).as("both scheduler threads are parked").isTrue();
+        assertThat(parked.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).as("both scheduler threads are parked")
+            .isTrue();
         return release;
     }
 
@@ -69,7 +73,7 @@ class WatchdogThreadTest {
             });
             CountDownLatch release = blockEverySchedulerThread(context.getBean(Scheduler.class));
             try {
-                assertThat(ticked.await(WAIT_SECONDS, TimeUnit.SECONDS)).as("the watchdog ticked").isTrue();
+                assertThat(ticked.await(TICK_WAIT.toSeconds(), TimeUnit.SECONDS)).as("the watchdog ticked").isTrue();
                 assertThat(thread.get()).isEqualTo(Watchdog.THREAD_NAME);
             } finally {
                 release.countDown();
@@ -84,6 +88,6 @@ class WatchdogThreadTest {
         web.run(context -> assertThat(watchdogThreads()).as("one more while the context is up")
             .isEqualTo(before + 1));
 
-        await().atMost(Duration.ofSeconds(WAIT_SECONDS)).until(() -> watchdogThreads() == before);
+        await().atMost(PATIENCE).until(() -> watchdogThreads() == before);
     }
 }

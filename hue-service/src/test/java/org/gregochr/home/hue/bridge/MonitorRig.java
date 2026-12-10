@@ -9,6 +9,7 @@ import org.gregochr.home.platform.core.testing.AdvancingWaiter;
 import org.gregochr.home.platform.core.testing.FixedRandom;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.ParkingWaiter;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -58,7 +59,7 @@ final class MonitorRig implements AutoCloseable {
 
     /** A rig with a generous request deadline, so no test of the loop depends on real time. */
     static MonitorRig create(int bufferSize) throws Exception {
-        BridgeTimings generous = ClientRig.timings(Duration.ofSeconds(20));
+        BridgeTimings generous = ClientRig.timings(TestPatience.SOCKET);
         return new MonitorRig(ClientRig.start(), generous, generous, settings(bufferSize));
     }
 
@@ -67,7 +68,7 @@ final class MonitorRig implements AutoCloseable {
      * reconciliation keep a generous one, so only the probe's calls can time out.
      */
     static MonitorRig createWithShortProbe(int bufferSize, BridgeTimings probeTimings) throws Exception {
-        return new MonitorRig(ClientRig.start(), ClientRig.timings(Duration.ofSeconds(20)), probeTimings,
+        return new MonitorRig(ClientRig.start(), ClientRig.timings(TestPatience.SOCKET), probeTimings,
             settings(bufferSize));
     }
 
@@ -76,12 +77,12 @@ final class MonitorRig implements AutoCloseable {
      * {@code jumpTo} while {@code advance} moves both, as real time does.
      */
     static MonitorRig createSteppable(int bufferSize) throws Exception {
-        BridgeTimings generous = ClientRig.timings(Duration.ofSeconds(20));
+        BridgeTimings generous = ClientRig.timings(TestPatience.SOCKET);
         return new MonitorRig(ClientRig.startSteppable(), generous, generous, settings(bufferSize));
     }
 
     static MonitorRig create(MonitorSettings settings) throws Exception {
-        BridgeTimings generous = ClientRig.timings(Duration.ofSeconds(20));
+        BridgeTimings generous = ClientRig.timings(TestPatience.SOCKET);
         return new MonitorRig(ClientRig.start(), generous, generous, settings);
     }
 

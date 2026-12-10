@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 /** The probe and reconciliation on their own, without the loop: what they feed, skip, drop and preserve. */
 class BackgroundReadsTest {
 
-    private static final Duration LONG = Duration.ofSeconds(20);
+    private static final Duration LONG = TestPatience.SOCKET;
 
     private final CountDownLatch release = new CountDownLatch(1);
     private final RecordingListener listener = new RecordingListener();

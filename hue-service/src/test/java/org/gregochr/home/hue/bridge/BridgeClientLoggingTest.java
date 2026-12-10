@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 
 import ch.qos.logback.classic.Level;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
@@ -40,7 +41,7 @@ class BridgeClientLoggingTest {
             TestPki.Issued stranger = TestPki.root("Stranger");
             BridgeTrust distrust = new BridgeTrust(BridgeSettings.of("127.0.0.1", ClientRig.BRIDGE_ID, null),
                 rig.clock, List.of(stranger.certificate()));
-            rig.client(ClientRig.timings(Duration.ofSeconds(20)), rig.freeLimiter(), 0.5, distrust)
+            rig.client(ClientRig.timings(TestPatience.SOCKET), rig.freeLimiter(), 0.5, distrust)
                 .getAll(rig.farDeadline());
 
             assertNoSecrets(logs);
@@ -55,7 +56,7 @@ class BridgeClientLoggingTest {
             BridgeTrust distrust = new BridgeTrust(BridgeSettings.of("127.0.0.1", ClientRig.BRIDGE_ID, null),
                 rig.clock, List.of(stranger.certificate()));
 
-            rig.client(ClientRig.timings(Duration.ofSeconds(20)), rig.freeLimiter(), 0.5, distrust)
+            rig.client(ClientRig.timings(TestPatience.SOCKET), rig.freeLimiter(), 0.5, distrust)
                 .getAll(rig.farDeadline());
 
             assertNoSecrets(logs);

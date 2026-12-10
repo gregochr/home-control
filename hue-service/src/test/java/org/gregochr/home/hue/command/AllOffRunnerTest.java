@@ -24,6 +24,7 @@ import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.OutcomeStore;
 import org.gregochr.home.platform.core.command.Sweep;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Ticker;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,7 +40,7 @@ class AllOffRunnerTest {
 
     @BeforeEach
     void start() throws Exception {
-        rig = HueRig.running(Duration.ofSeconds(20));
+        rig = HueRig.running(TestPatience.SOCKET);
     }
 
     @AfterEach

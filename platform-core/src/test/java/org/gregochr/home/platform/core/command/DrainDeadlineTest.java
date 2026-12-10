@@ -2,8 +2,8 @@ package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
-import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -18,8 +18,6 @@ import org.junit.jupiter.api.Test;
  * what a manual time source can be made to show.
  */
 class DrainDeadlineTest {
-
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
 
     private final CountDownLatch started = new CountDownLatch(1);
 
@@ -52,7 +50,7 @@ class DrainDeadlineTest {
         watched.set(queues.queueFor(QueueHarness.room("lounge")).orElseThrow());
         queues.enqueue(QueueHarness.room("lounge"), TestSpecs.on(), "c");
         queues.start();
-        assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(started.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
         queues.shutdown(CommandQueues.DEFAULT_DRAIN);
 

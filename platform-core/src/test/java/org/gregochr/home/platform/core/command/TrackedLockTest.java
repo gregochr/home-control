@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.OptionalLong;
@@ -22,8 +23,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class TrackedLockTest {
-
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
 
     private final ManualTicker ticker = new ManualTicker(1_000L);
     private final TrackedLock lock = new TrackedLock(ticker);

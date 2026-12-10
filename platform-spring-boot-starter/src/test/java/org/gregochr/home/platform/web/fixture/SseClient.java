@@ -5,7 +5,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -13,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import org.gregochr.home.platform.core.testing.TestPatience;
 
 /**
  * A minimal event-stream client over the JDK's HTTP client: it reads on a virtual thread and hands frames to the
@@ -32,8 +32,6 @@ public final class SseClient implements AutoCloseable {
             return comment != null;
         }
     }
-
-    private static final Duration PATIENCE = Duration.ofSeconds(10);
 
     private final BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
     private final AtomicBoolean ended = new AtomicBoolean();
@@ -76,7 +74,7 @@ public final class SseClient implements AutoCloseable {
      * @throws Exception if the request failed or took too long
      */
     public int status() throws Exception {
-        return response.get(PATIENCE.toSeconds(), TimeUnit.SECONDS).statusCode();
+        return response.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS).statusCode();
     }
 
     /**
@@ -87,9 +85,9 @@ public final class SseClient implements AutoCloseable {
      * @throws IllegalStateException if none came in time
      */
     public Frame next() throws InterruptedException {
-        Frame frame = frames.poll(PATIENCE.toSeconds(), TimeUnit.SECONDS);
+        Frame frame = frames.poll(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
         if (frame == null) {
-            throw new IllegalStateException("No frame arrived within " + PATIENCE);
+            throw new IllegalStateException("No frame arrived within " + TestPatience.NETWORK);
         }
         return frame;
     }

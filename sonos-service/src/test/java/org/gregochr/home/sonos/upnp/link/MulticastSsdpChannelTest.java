@@ -21,7 +21,11 @@ import org.gregochr.home.sonos.testing.Ip;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/** The production channel, covered with unicast on loopback; a real multicast send is a hardware check. */
+/**
+ * The production channel, covered with unicast on loopback; a real multicast send is a hardware check. The
+ * {@code @Timeout(30)} on the tests that bind a real socket is a hang guard on the whole test, not a wait for
+ * anything, so it is not patience and PIT does not shorten it.
+ */
 class MulticastSsdpChannelTest {
 
     private final LongSupplier ticker = Ticker.system();

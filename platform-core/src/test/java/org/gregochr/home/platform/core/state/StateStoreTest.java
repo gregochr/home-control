@@ -5,8 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -27,8 +27,6 @@ import org.gregochr.home.platform.core.testing.RecordingSubscriber;
 import org.junit.jupiter.api.Test;
 
 class StateStoreTest {
-
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
 
     private final ManualScheduler scheduler = new ManualScheduler();
     private final StateStore store = new StateStore(TestData.HUE, scheduler.clock(), scheduler, TestData.EPOCH);

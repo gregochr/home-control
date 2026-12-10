@@ -10,6 +10,7 @@ import java.util.stream.Stream;
 import org.gregochr.home.hue.bridge.FakeBridge;
 import org.gregochr.home.hue.catalogue.Fx;
 import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -30,7 +31,7 @@ class RestoreRunnerFadeStepTest extends RestoreTestBase {
     @BeforeEach
     @Override
     void start() throws Exception {
-        rig = HueRig.steppable(Duration.ofSeconds(20));
+        rig = HueRig.steppable(TestPatience.SOCKET);
     }
 
     private ManualClock clock() {

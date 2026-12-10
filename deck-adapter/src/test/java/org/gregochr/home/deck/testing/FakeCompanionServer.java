@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.TestPatience;
 
 /**

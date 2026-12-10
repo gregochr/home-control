@@ -71,7 +71,7 @@ class LightReadsTest {
 
     @Test
     void aBodyBuiltFromTheMomentTheLimiterGaveTheTurnSeesTheTimeAfterTheWait() throws Exception {
-        BridgeClient client = rig.client(ClientRig.patientTimings(Duration.ofSeconds(20)),
+        BridgeClient client = rig.client(ClientRig.patientTimings(TestPatience.SOCKET),
             rig.limiter(Duration.ofSeconds(1), LIGHT));
         rig.fake.enqueue(FakeBridge.json(200, OK), FakeBridge.json(200, OK));
         Instant start = rig.clock.instant();
@@ -97,7 +97,7 @@ class LightReadsTest {
 
     @Test
     void aRateLimitedRetryBuildsTheBodyAgainFromTheLaterTime() throws Exception {
-        BridgeClient client = rig.client(ClientRig.patientTimings(Duration.ofSeconds(20)));
+        BridgeClient client = rig.client(ClientRig.patientTimings(TestPatience.SOCKET));
         rig.fake.enqueue(FakeBridge.json(429, ""), FakeBridge.json(200, OK));
         Instant start = rig.clock.instant();
         List<Instant> seen = new ArrayList<>();
@@ -118,7 +118,7 @@ class LightReadsTest {
 
     @Test
     void aLightIdThatIsNotSafeInAPathIsRefusedBeforeAnyCall() {
-        BridgeClient client = rig.client(ClientRig.patientTimings(Duration.ofSeconds(20)));
+        BridgeClient client = rig.client(ClientRig.patientTimings(TestPatience.SOCKET));
         assertThatIllegalArgumentException().isThrownBy(() -> client.putLight("a/b", () -> body(rig.clock.instant()),
             rig.farDeadline()));
         assertThat(rig.fake.requests()).isEmpty();

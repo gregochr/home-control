@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Test;
  */
 class LockOrderStressTest {
 
+    /** The length of a stress run, not patience: 3000 rounds need real time whatever PIT's patience is. */
     private static final Duration LIMIT = Duration.ofSeconds(60);
     private static final int ROUNDS = 3000;
     private static final Duration STEP = Duration.ofMillis(100);

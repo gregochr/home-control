@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -63,7 +64,8 @@ public final class FakeSpeaker implements AutoCloseable {
     private final List<Recorded> requests = new CopyOnWriteArrayList<>();
     private final BlockingQueue<Recorded> arrivals = new LinkedBlockingQueue<>();
     private final CountDownLatch release = new CountDownLatch(1);
-    private final List<CountDownLatch> gates = new CopyOnWriteArrayList<>();
+    private final Set<CountDownLatch> gates = ConcurrentHashMap.newKeySet();
+    private volatile boolean closed;
 
     private FakeSpeaker(HttpServer server) {
         this.server = server;
@@ -133,7 +135,10 @@ public final class FakeSpeaker implements AutoCloseable {
         return "UNSUBSCRIBE " + path;
     }
 
-    /** A gate for a {@link Held} reply; it is opened by the test, or when the speaker closes. */
+    /**
+     * A gate for a {@link Held} reply; it is opened by the test, or when the speaker closes. A gate made any other
+     * way is also opened when the speaker closes, once a request holds on it.
+     */
     public CountDownLatch gate() {
         CountDownLatch gate = new CountDownLatch(1);
         gates.add(gate);
@@ -147,6 +152,7 @@ public final class FakeSpeaker implements AutoCloseable {
 
     @Override
     public void close() {
+        closed = true;
         release.countDown();
         gates.forEach(CountDownLatch::countDown);
         server.stop(0);
@@ -174,8 +180,12 @@ public final class FakeSpeaker implements AutoCloseable {
             case Reset reset -> exchange.close();
             case Stall stall -> stall(exchange);
             case Held held -> {
+                gates.add(held.gate());
+                if (closed) {
+                    held.gate().countDown();
+                }
                 try {
-                    held.gate().await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+                    held.gate().await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -212,7 +222,7 @@ public final class FakeSpeaker implements AutoCloseable {
         out.write("<partial".getBytes(StandardCharsets.UTF_8));
         out.flush();
         try {
-            release.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+            release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.time;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -144,7 +145,7 @@ class ClockWaiterTest {
             }
         });
 
-        Awaitility.await().atMost(Duration.ofSeconds(20)).until(() -> {
+        Awaitility.await().atMost(PATIENCE).until(() -> {
             lock.lock();
             try {
                 return lock.hasWaiters(condition);

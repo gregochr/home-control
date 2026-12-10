@@ -2,7 +2,6 @@ package org.gregochr.home.hue.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Duration;
 import java.util.Map;
 
 import org.gregochr.home.hue.bridge.FakeBridge;
@@ -12,6 +11,7 @@ import org.gregochr.home.hue.catalogue.Lighting;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,7 +28,7 @@ class OverlapSettlingTest {
 
     @BeforeEach
     void start() throws Exception {
-        rig = HueRig.running(Duration.ofSeconds(20));
+        rig = HueRig.running(TestPatience.SOCKET);
     }
 
     @AfterEach

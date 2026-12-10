@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 
-import org.gregochr.home.deck.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.deck.testing.FakeEventServer;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.testing.FixedRandom;
@@ -48,12 +48,12 @@ final class StreamRig implements AutoCloseable {
     volatile CountDownLatch hold;
 
     /**
-     * Settings whose connect and headers timeouts are as patient as any network wait in a test, so a loaded machine
-     * never turns a slow answer into a failed connection; only the join timeout is {@code join} (it is waited out in
-     * real time). The production manual-time settings are used for everything else.
+     * Settings whose connect and headers timeouts are {@code TestPatience.SOCKET}, so a loaded machine never turns a
+     * slow answer into a failed connection; only the join timeout is {@code join} (it is waited out in real time).
+     * The production manual-time settings are used for everything else.
      */
     static StreamSettings settings(Duration join, long maxEventBytes, int maxResources) {
-        return build(TestPatience.NETWORK, join, maxEventBytes, maxResources);
+        return build(TestPatience.SOCKET, join, maxEventBytes, maxResources);
     }
 
     /** As {@link #settings} but with {@code short} connect and headers timeouts, for the tests that exercise them. */
@@ -137,7 +137,7 @@ final class StreamRig implements AutoCloseable {
         CountDownLatch latch = hold;
         if (latch != null) {
             try {
-                latch.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+                latch.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

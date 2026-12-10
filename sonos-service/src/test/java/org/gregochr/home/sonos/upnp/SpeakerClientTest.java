@@ -46,11 +46,11 @@ class SpeakerClientTest {
     }
 
     private SpeakerClient client(Duration callTimeout, long maxBody) {
-        return new SpeakerClient(ticker, TestPatience.NETWORK, callTimeout, maxBody);
+        return new SpeakerClient(ticker, TestPatience.SOCKET, callTimeout, maxBody);
     }
 
     private Deadline later() {
-        return Deadline.after(ticker, TestPatience.NETWORK);
+        return Deadline.after(ticker, TestPatience.SOCKET);
     }
 
     private CallResult<Map<String, String>> soap(SpeakerClient client, Action action, Deadline deadline) {
@@ -60,7 +60,7 @@ class SpeakerClientTest {
     @Test
     void aSuccessfulCallSendsTheEnvelopeWithItsHeadersAndGivesTheArguments() throws Exception {
         speaker.answer("GetTransportInfo", Fixtures.text("soap/transport-info.xml"));
-        try (SpeakerClient client = client(TestPatience.NETWORK, BIG)) {
+        try (SpeakerClient client = client(TestPatience.SOCKET, BIG)) {
             CallResult<Map<String, String>> result = soap(client, Action.GET_TRANSPORT_INFO, later());
 
             assertThat(result).isInstanceOf(CallResult.Ok.class);
@@ -77,7 +77,7 @@ class SpeakerClientTest {
     @Test
     void aGetReturnsTheBodyAndAnythingButOkIsABadAnswer() throws Exception {
         speaker.answer(FakeSpeaker.get("/xml/device_description.xml"), "<root/>");
-        try (SpeakerClient client = client(TestPatience.NETWORK, BIG)) {
+        try (SpeakerClient client = client(TestPatience.SOCKET, BIG)) {
             assertThat(client.get(speaker.address(), "/xml/device_description.xml", Step.DEVICE_DESCRIPTION, later()))
                 .isEqualTo(new CallResult.Ok<>("<root/>"));
             assertThat(client.get(speaker.address(), "/missing", Step.DEVICE_DESCRIPTION, later()))
@@ -88,7 +88,7 @@ class SpeakerClientTest {
 
     @Test
     void statusesMapToTheirResults() throws Exception {
-        try (SpeakerClient client = client(TestPatience.NETWORK, BIG)) {
+        try (SpeakerClient client = client(TestPatience.SOCKET, BIG)) {
             speaker.fail("Play", 401, "");
             assertThat(soap(client, Action.PLAY, later())).isEqualTo(new CallResult.ApiDisabled<>(Step.PLAY));
             speaker.fail("Play", 403, "");
@@ -117,7 +117,7 @@ class SpeakerClientTest {
     @Test
     void aBodyOverTheCapIsTooLarge() throws Exception {
         speaker.answer("GetTransportInfo", Fixtures.text("soap/transport-info.xml"));
-        try (SpeakerClient client = client(TestPatience.NETWORK, 100)) {
+        try (SpeakerClient client = client(TestPatience.SOCKET, 100)) {
             assertThat(soap(client, Action.GET_TRANSPORT_INFO, later())).isEqualTo(
                 new CallResult.BadAnswer<Map<String, String>>(Step.TRANSPORT_INFO, BadReason.TOO_LARGE));
         }
@@ -147,7 +147,7 @@ class SpeakerClientTest {
     @Test
     void aStalledBodyTimesOutAtTheCommandDeadlineWhenThatComesFirst() throws Exception {
         speaker.always("Play", new Stall());
-        try (SpeakerClient client = client(TestPatience.NETWORK, BIG)) {
+        try (SpeakerClient client = client(TestPatience.SOCKET, BIG)) {
             assertThat(soap(client, Action.PLAY, Deadline.after(ticker, SHORT)))
                 .isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PLAY, false));
         }
@@ -155,7 +155,7 @@ class SpeakerClientTest {
 
     @Test
     void aDeadlineThatHasPassedSendsNothing() throws Exception {
-        try (SpeakerClient client = client(TestPatience.NETWORK, BIG)) {
+        try (SpeakerClient client = client(TestPatience.SOCKET, BIG)) {
             assertThat(soap(client, Action.PLAY, Deadline.after(ticker, Duration.ofSeconds(-1))))
                 .isEqualTo(new CallResult.TimedOut<Map<String, String>>(Step.PLAY, false));
         }
@@ -166,7 +166,7 @@ class SpeakerClientTest {
     void aStaleConnectionIsRetriedOnceForAnIdempotentAction() throws Exception {
         speaker.once("Pause", new Reset());
         speaker.answer("Pause", Fixtures.text("soap/pause-response.xml"));
-        try (SpeakerClient client = client(TestPatience.NETWORK, BIG)) {
+        try (SpeakerClient client = client(TestPatience.SOCKET, BIG)) {
             assertThat(soap(client, Action.PAUSE, later())).isEqualTo(new CallResult.Ok<>(Map.of()));
         }
         assertThat(speaker.requests()).hasSize(2);
@@ -175,7 +175,7 @@ class SpeakerClientTest {
     @Test
     void twoResetsInARowAreUnreachableForAnIdempotentAction() throws Exception {
         speaker.always("Pause", new Reset());
-        try (SpeakerClient client = client(TestPatience.NETWORK, BIG)) {
+        try (SpeakerClient client = client(TestPatience.SOCKET, BIG)) {
             assertThat(soap(client, Action.PAUSE, later()))
                 .isEqualTo(new CallResult.Unreachable<Map<String, String>>(Reason.RESET, Step.PAUSE));
         }
@@ -186,7 +186,7 @@ class SpeakerClientTest {
     void aResetIsNeverRetriedForNextOrPrevious() throws Exception {
         speaker.always("Next", new Reset());
         speaker.always("Previous", new Reset());
-        try (SpeakerClient client = client(TestPatience.NETWORK, BIG)) {
+        try (SpeakerClient client = client(TestPatience.SOCKET, BIG)) {
             assertThat(soap(client, Action.NEXT, later()))
                 .isEqualTo(new CallResult.BadAnswer<Map<String, String>>(Step.NEXT, BadReason.CONNECTION_RESET));
             assertThat(soap(client, Action.PREVIOUS, later())).isEqualTo(
@@ -199,7 +199,7 @@ class SpeakerClientTest {
     void aSpeakerThatIsNotListeningIsConnectRefused() throws Exception {
         InetSocketAddress closed = speaker.address();
         speaker.close();
-        try (SpeakerClient client = client(TestPatience.NETWORK, BIG)) {
+        try (SpeakerClient client = client(TestPatience.SOCKET, BIG)) {
             assertThat(client.soap(closed, Action.PLAY, INSTANCE, later()))
                 .isEqualTo(new CallResult.Unreachable<Map<String, String>>(Reason.CONNECT_REFUSED, Step.PLAY));
         }
@@ -208,7 +208,7 @@ class SpeakerClientTest {
     @Test
     void anInterruptedCallStopsAndKeepsTheInterruptFlag() throws Exception {
         speaker.always("Play", new Stall());
-        try (SpeakerClient client = client(TestPatience.NETWORK, BIG)) {
+        try (SpeakerClient client = client(TestPatience.SOCKET, BIG)) {
             Thread.currentThread().interrupt();
             CallResult<Map<String, String>> result = soap(client, Action.PLAY, later());
 

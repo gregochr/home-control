@@ -21,7 +21,7 @@ import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.TransportSpec;
 import org.gregochr.home.sonos.device.EventService;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
@@ -59,7 +59,7 @@ class WholeApplicationTest {
 
     private static FakeSpeaker speaker;
     private ConfigurableApplicationContext context;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(TestPatience.NETWORK).build();
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(TestPatience.SOCKET).build();
 
     /** Wiring for a speaker that is reached through the seed, on the one port the fake listens on. */
     @TestConfiguration(proxyBeanMethods = false)

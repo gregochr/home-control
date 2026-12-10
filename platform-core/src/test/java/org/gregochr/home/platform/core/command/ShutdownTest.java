@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.List;
@@ -26,8 +27,6 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
 class ShutdownTest {
-
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
 
     private final PolledTicker ticker = new PolledTicker();
     private final QueueHarness h = new QueueHarness(QueueConfig.DEFAULT, ticker, "lounge", "kitchen");
@@ -85,7 +84,7 @@ class ShutdownTest {
         CommandId queued = h.enqueue("lounge", TestSpecs.group());
         CommandId other = h.enqueue("lounge", TestSpecs.setVolume(3));
         h.queues.start();
-        assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(started.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
         ShutdownRun run = new ShutdownRun(h.queues, Duration.ofMillis(300), ticker);
         run.advanceAndExpectRunning(Duration.ofMillis(300).minusNanos(1));
@@ -107,7 +106,7 @@ class ShutdownTest {
         h.behaviour = this::stuck;
         CommandId id = h.enqueue("lounge", TestSpecs.on());
         h.queues.start();
-        assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(started.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
         ShutdownRun run = new ShutdownRun(h.queues, Duration.ofMillis(200), ticker);
         run.advanceAndExpectRunning(Duration.ofMillis(200).minusNanos(1));
@@ -141,7 +140,7 @@ class ShutdownTest {
         h.enqueue("lounge", TestSpecs.on());
         h.enqueue("kitchen", TestSpecs.on());
         h.queues.start();
-        assertThat(both.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(both.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
         ShutdownRun run = new ShutdownRun(h.queues, Duration.ofMillis(100), ticker);
         run.advanceAndExpectRunning(Duration.ofMillis(100));
@@ -231,7 +230,7 @@ class ShutdownTest {
         });
         CompletableFuture<ShutdownRun> constructing = CompletableFuture
             .supplyAsync(() -> new ShutdownRun(h.queues, Duration.ofMillis(200), ticker));
-        assertThat(parked.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(parked.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
         await().during(Duration.ofMillis(300)).atMost(PATIENCE).until(() -> !constructing.isDone());
         ticker.beforeCounted(() -> { });
@@ -247,7 +246,7 @@ class ShutdownTest {
         real.behaviour = this::stuck;
         real.enqueue("lounge", TestSpecs.on());
         real.queues.start();
-        assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(started.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
         Thread shutdown = new Thread(() -> real.queues.shutdown(Duration.ZERO), "test-real-shutdown");
         shutdown.setDaemon(true);
@@ -295,7 +294,7 @@ class ShutdownTest {
         h.behaviour = this::stuck;
         h.enqueue("lounge", TestSpecs.on());
         h.queues.start();
-        assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(started.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
         ShutdownRun run = new ShutdownRun(h.queues, Duration.ofMillis(100), ticker, true);
         run.settle();
@@ -313,7 +312,7 @@ class ShutdownTest {
         h.behaviour = this::stuck;
         h.enqueue("lounge", TestSpecs.on());
         h.queues.start();
-        assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(started.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
         ShutdownRun run = new ShutdownRun(h.queues, Duration.ZERO, ticker);
         run.settle();
 
@@ -336,7 +335,7 @@ class ShutdownTest {
         h.enqueue("lounge", TestSpecs.on());
         h.enqueue("kitchen", TestSpecs.on());
         h.queues.start();
-        assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(started.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
         ShutdownRun run = new ShutdownRun(h.queues, Duration.ofMillis(400), ticker);
         run.advanceAndExpectRunning(Duration.ofMillis(400).minusNanos(1));

@@ -82,8 +82,9 @@ class StreamStopTest {
 
             rig.loop.markStopped();
 
-            // The held listener lets go only after TestPatience.NETWORK, so a thread that ends within seconds ended
-            // because of the stop (one join round is 300 ms), not because the old connection finally let go.
+            // The held listener lets go only after TestPatience.SOCKET, so a thread that ends within 5 s (not
+            // patience: it must stay well under the hold) ended because of the stop (one join round is 300 ms),
+            // not because the old connection finally let go.
             loopThread.join(Duration.ofSeconds(5));
             assertThat(loopThread.isAlive()).as("the loop thread ended although the old connection is stuck")
                 .isFalse();

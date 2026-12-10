@@ -155,7 +155,7 @@ class BridgeLimiterTest {
         for (int round = 1; round <= 5; round++) {
             clock.advance(SECOND);
             int expected = round;
-            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(20))
+            org.awaitility.Awaitility.await().atMost(TestPatience.PATIENCE)
                 .until(() -> served.size() >= expected);
         }
 

@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.liveness;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -222,9 +223,9 @@ class WatchdogTest {
         assertThat(created).hasSize(1);
         assertThat(created.getFirst().getName()).isEqualTo("home-watchdog");
         assertThat(created.getFirst().isDaemon()).isTrue();
-        await().atMost(Duration.ofSeconds(20)).until(() -> created.getFirst().isAlive());
+        await().atMost(PATIENCE).until(() -> created.getFirst().isAlive());
         stop.cancel();
-        await().atMost(Duration.ofSeconds(20)).until(() -> !created.getFirst().isAlive());
+        await().atMost(PATIENCE).until(() -> !created.getFirst().isAlive());
     }
 
     @Test
@@ -235,7 +236,7 @@ class WatchdogTest {
 
         assertThat(watchdogThreads()).hasSize(1).allMatch(Thread::isDaemon);
         stop.cancel();
-        await().atMost(Duration.ofSeconds(20)).until(() -> watchdogThreads().isEmpty());
+        await().atMost(PATIENCE).until(() -> watchdogThreads().isEmpty());
     }
 
     private static List<Thread> watchdogThreads() {

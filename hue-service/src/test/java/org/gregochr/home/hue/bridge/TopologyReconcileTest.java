@@ -37,7 +37,7 @@ class TopologyReconcileTest {
     @BeforeEach
     void readTheFixture() throws Exception {
         rig = ClientRig.start();
-        reconciler = new Reconciler(rig.client(ClientRig.timings(TestPatience.NETWORK)), cache, health);
+        reconciler = new Reconciler(rig.client(ClientRig.timings(TestPatience.SOCKET)), cache, health);
         cache.replace(Fixtures.json(Fixtures.RESOURCES));
         serveEveryType(null);
     }

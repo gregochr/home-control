@@ -26,6 +26,9 @@ class SonosFixtureScannerTest {
 
     private static final String HEX = "0123456789abcdef";
 
+    /** A bound on CPU work (a scan that backtracks takes minutes), not a wait for a thread: not patience. */
+    private static final Duration LINEAR_TIME_BOUND = Duration.ofSeconds(10);
+
     private final Random random = new Random(20_261_207L);
 
     private String hex(int length) {
@@ -146,10 +149,10 @@ class SonosFixtureScannerTest {
         String endedByALetter = "a:".repeat(10_000) + "g";
         String endedByADot = "1234:".repeat(4_000) + ".";
         String longAddress = "1234:".repeat(4_000) + "1234";
-        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(colons))).isEmpty();
-        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(endedByALetter))).isEmpty();
-        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(endedByADot))).isEmpty();
-        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(longAddress))).hasSize(1);
+        assertThat(assertTimeoutPreemptively(LINEAR_TIME_BOUND, () -> problems(colons))).isEmpty();
+        assertThat(assertTimeoutPreemptively(LINEAR_TIME_BOUND, () -> problems(endedByALetter))).isEmpty();
+        assertThat(assertTimeoutPreemptively(LINEAR_TIME_BOUND, () -> problems(endedByADot))).isEmpty();
+        assertThat(assertTimeoutPreemptively(LINEAR_TIME_BOUND, () -> problems(longAddress))).hasSize(1);
     }
 
     @Test
@@ -190,7 +193,7 @@ class SonosFixtureScannerTest {
         assertFinds("owner@mail." + label + ".net.", "owner@mail." + label + ".net");
         assertThat(problems("a@b.example.com. and a@" + "example.org-x")).hasSize(1);
         String run = "a.".repeat(5_000);
-        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(run + "-" + run))).isEmpty();
+        assertThat(assertTimeoutPreemptively(LINEAR_TIME_BOUND, () -> problems(run + "-" + run))).isEmpty();
     }
 
     @Test
@@ -210,9 +213,9 @@ class SonosFixtureScannerTest {
         String noAtSign = "a".repeat(20_000);
         String atSigns = "a@".repeat(10_000);
         String dotted = "a@a.".repeat(5_000);
-        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(noAtSign))).isEmpty();
-        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(atSigns))).isEmpty();
-        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(dotted))).isNotEmpty();
+        assertThat(assertTimeoutPreemptively(LINEAR_TIME_BOUND, () -> problems(noAtSign))).isEmpty();
+        assertThat(assertTimeoutPreemptively(LINEAR_TIME_BOUND, () -> problems(atSigns))).isEmpty();
+        assertThat(assertTimeoutPreemptively(LINEAR_TIME_BOUND, () -> problems(dotted))).isNotEmpty();
     }
 
     @Test
@@ -228,7 +231,7 @@ class SonosFixtureScannerTest {
         assertFinds(spotify + "a%3A0", "music-service id");
         assertFinds(spotify + "1:0", "music-service id");
         String groups = spotify + "a:".repeat(20_000) + "0";
-        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> problems(groups))).isEmpty();
+        assertThat(assertTimeoutPreemptively(LINEAR_TIME_BOUND, () -> problems(groups))).isEmpty();
     }
 
     @Test
@@ -242,7 +245,7 @@ class SonosFixtureScannerTest {
             assertFinds(element("dc:title", name), "placeholder list");
         }
         String punctuation = "Track 1 " + "&".repeat(20_000);
-        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10),
+        assertThat(assertTimeoutPreemptively(LINEAR_TIME_BOUND,
             () -> problems(element("dc:title", punctuation)))).isEmpty();
     }
 
@@ -366,11 +369,11 @@ class SonosFixtureScannerTest {
         String dotted = "1.".repeat(50_000) + "1";
         String spaced = "192.0.2.1 ".repeat(20_000);
         String longRuns = "1.".repeat(10_000) + "192.0.2.1";
-        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10),
+        assertThat(assertTimeoutPreemptively(LINEAR_TIME_BOUND,
             () -> Ipv4Addresses.in(dotted))).isEmpty();
-        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10),
+        assertThat(assertTimeoutPreemptively(LINEAR_TIME_BOUND,
             () -> Ipv4Addresses.in(spaced))).hasSize(20_000);
-        assertThat(assertTimeoutPreemptively(Duration.ofSeconds(10),
+        assertThat(assertTimeoutPreemptively(LINEAR_TIME_BOUND,
             () -> Ipv4Addresses.in(longRuns))).isEmpty();
         assertThat(Ipv4Addresses.in(dotted)).isEqualTo(oracleIpv4(dotted.substring(0, 200)));
     }

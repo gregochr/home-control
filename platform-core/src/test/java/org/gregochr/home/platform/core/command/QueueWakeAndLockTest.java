@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.Map;
@@ -19,7 +20,7 @@ import org.junit.jupiter.api.Test;
  */
 class QueueWakeAndLockTest {
 
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
+    /** Handed to the outcome store and never waited out in real time: virtual time, not patience. */
     private static final Duration WAIT = Duration.ofSeconds(10);
 
     private final QueueHarness h = new QueueHarness("lounge", "kitchen");
@@ -37,7 +38,7 @@ class QueueWakeAndLockTest {
             h.store.get(lounge);
             h.store.seq();
         });
-        assertThat(other.orTimeout(10, TimeUnit.SECONDS)).succeedsWithin(Duration.ofSeconds(15));
+        assertThat(other.orTimeout(PATIENCE.toSeconds(), TimeUnit.SECONDS)).succeedsWithin(PATIENCE.plusSeconds(5));
     }
 
     @Test
@@ -120,7 +121,8 @@ class QueueWakeAndLockTest {
                 Thread.currentThread().interrupt();
             }
         });
-        assertThat(queuedWork.orTimeout(10, TimeUnit.SECONDS)).succeedsWithin(Duration.ofSeconds(15));
+        assertThat(queuedWork.orTimeout(PATIENCE.toSeconds(), TimeUnit.SECONDS))
+            .succeedsWithin(PATIENCE.plusSeconds(5));
 
         QueueAborts.abort(h, "lounge");
         CompletableFuture<Void> closedWork = CompletableFuture.runAsync(() -> {
@@ -130,7 +132,8 @@ class QueueWakeAndLockTest {
                 Thread.currentThread().interrupt();
             }
         });
-        assertThat(closedWork.orTimeout(10, TimeUnit.SECONDS)).succeedsWithin(Duration.ofSeconds(15));
+        assertThat(closedWork.orTimeout(PATIENCE.toSeconds(), TimeUnit.SECONDS))
+            .succeedsWithin(PATIENCE.plusSeconds(5));
         assertLockFree();
     }
 

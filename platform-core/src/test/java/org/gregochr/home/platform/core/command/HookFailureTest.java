@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.Optional;
@@ -20,8 +21,6 @@ import org.junit.jupiter.api.Test;
 
 /** A failing service hook or scheduler fails one command at most: the worker survives and every command ends. */
 class HookFailureTest {
-
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
 
     private final QueueHarness h = new QueueHarness("lounge");
     private final ResourceId lounge = QueueHarness.room("lounge");
@@ -127,7 +126,8 @@ class HookFailureTest {
         CommandId id = h.enqueue("lounge", flaky);
 
         CompletableFuture<CommandStatus> done = h.queues.outcomes().await(id, Duration.ofSeconds(15));
-        assertThat(done.orTimeout(20, TimeUnit.SECONDS).join().outcome()).isEqualTo(internalFailure());
+        assertThat(done.orTimeout(PATIENCE.toSeconds(), TimeUnit.SECONDS).join().outcome())
+            .isEqualTo(internalFailure());
         h.queues.shutdown(Duration.ofSeconds(1));
     }
 

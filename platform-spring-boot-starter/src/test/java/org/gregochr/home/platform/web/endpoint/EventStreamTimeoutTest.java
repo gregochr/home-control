@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.Map;
 
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.web.fixture.LampController;
 import org.gregochr.home.platform.web.fixture.LampTestApplication;
 import org.gregochr.home.platform.web.fixture.ManualTime;
@@ -36,7 +37,9 @@ class EventStreamTimeoutTest {
         try (SseClient client = SseClient.open(port, null)) {
             assertThat(client.status()).isEqualTo(200);
             client.nextEvent();
-            await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(6)).until(() -> !client.ended());
+            // The 2 s is how long the stream must stay open past the async request timeout, a span the test
+            // needs whatever the patience is, so it is not patience; only the limit on it is.
+            await().during(Duration.ofSeconds(2)).atMost(TestPatience.NETWORK).until(() -> !client.ended());
             queues.updateReported(LampController.lamp("hall"), Map.of("power", "on"));
             SseClient.Frame frame = client.nextEvent();
             assertThat(frame.data()).contains("\"type\":\"state\"").contains("lamps/hall");

@@ -205,7 +205,7 @@ public final class FakeEventServer implements AutoCloseable {
     /** Holds the response headers until the latch is released, then opens a stream. */
     public Reply holdHeaders(CountDownLatch release) {
         return (socket, connection) -> {
-            release.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+            release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
             stream().serve(socket, connection);
         };
     }

@@ -19,7 +19,7 @@ import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TransportState;
-import org.gregochr.home.sonos.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
 import org.gregochr.home.sonos.testing.Fixtures;
@@ -182,7 +182,7 @@ class LinkedTransportTest {
         }
         ManualScheduler scheduler = new ManualScheduler(rig.clock);
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
-             GenaClient gena = new GenaClient(TestPatience.NETWORK, 1000)) {
+             GenaClient gena = new GenaClient(TestPatience.SOCKET, 1000)) {
             SubscriptionManager manager = new SubscriptionManager(gena, rig.clocks, scheduler, pool,
                 TestTimings.normal(), rig.health, new SubscriptionManager.Owner() {
                     @Override

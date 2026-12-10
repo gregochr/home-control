@@ -20,7 +20,7 @@ class GenaTcpResetTest {
      */
     @Test
     void aTcpResetIsAFailureNotAnAnswer() throws Exception {
-        try (GenaClient gena = new GenaClient(TestPatience.NETWORK, 1_000_000);
+        try (GenaClient gena = new GenaClient(TestPatience.SOCKET, 1_000_000);
              ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             Thread resetter = Thread.ofVirtual().start(() -> {
                 try (Socket accepted = server.accept()) {
@@ -32,7 +32,7 @@ class GenaTcpResetTest {
             });
             InetSocketAddress target = new InetSocketAddress(InetAddress.getLoopbackAddress(),
                 server.getLocalPort());
-            assertThat(gena.subscribe(target, EventService.AV_TRANSPORT, "http://192.0.2.1:3400/notify/abc", TestPatience.NETWORK))
+            assertThat(gena.subscribe(target, EventService.AV_TRANSPORT, "http://192.0.2.1:3400/notify/abc", TestPatience.SOCKET))
                 .isInstanceOf(GenaResult.Failed.class);
             resetter.join(TestPatience.NETWORK);
         }

@@ -24,7 +24,7 @@ class ReconcilerReconnectLogTest {
     @BeforeEach
     void start() throws Exception {
         rig = ClientRig.start();
-        reconciler = new Reconciler(rig.client(ClientRig.timings(TestPatience.NETWORK)), cache, health);
+        reconciler = new Reconciler(rig.client(ClientRig.timings(TestPatience.SOCKET)), cache, health);
         health.onForcedReconnect(reconnects::incrementAndGet);
         cache.replace(Fixtures.json(Fixtures.RESOURCES));
     }

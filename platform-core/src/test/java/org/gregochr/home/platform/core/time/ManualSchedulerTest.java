@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -19,6 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.ManualTicker;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 
 /** Tests the test fixture itself, because every other test trusts it. */
@@ -146,11 +148,11 @@ class ManualSchedulerTest {
                 scheduler2.set(Thread.currentThread());
                 scheduler.schedule(() -> log.add("late"), Duration.ofSeconds(1));
             }));
-            await().atMost(Duration.ofSeconds(20)).until(() -> scheduling.get().isDone() || isBlocked(scheduler2));
+            await().atMost(PATIENCE).until(() -> scheduling.get().isDone() || isBlocked(scheduler2));
         });
 
         scheduler.advance(Duration.ofSeconds(10));
-        scheduling.get().get(20, TimeUnit.SECONDS);
+        scheduling.get().get(PATIENCE.toSeconds(), TimeUnit.SECONDS);
 
         // Scheduled before the move it would be due at +1 s, behind a clock already at +10 s, and the next advance
         // would run it at once. Scheduled after it, it is due at +11 s.
@@ -182,7 +184,7 @@ class ManualSchedulerTest {
         });
 
         scheduler.advance(Duration.ofSeconds(10));
-        scheduling.get(20, TimeUnit.SECONDS);
+        scheduling.get(PATIENCE.toSeconds(), TimeUnit.SECONDS);
 
         assertThat(log).containsExactly("first", "second");
         assertThat(scheduler.clock().instant()).isEqualTo(ManualClock.DEFAULT_START.plusSeconds(10));
@@ -212,11 +214,11 @@ class ManualSchedulerTest {
         }, Duration.ofSeconds(5));
         ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
         Future<?> first = threads.submit(() -> scheduler.advance(Duration.ofSeconds(10)));
-        assertThat(running.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(running.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
         scheduler.advance(Duration.ofSeconds(20));
         otherDone.countDown();
-        first.get(20, TimeUnit.SECONDS);
+        first.get(PATIENCE.toSeconds(), TimeUnit.SECONDS);
 
         assertThat(scheduler.failures()).isEmpty();
         assertThat(scheduler.clock().instant()).isEqualTo(ManualClock.DEFAULT_START.plusSeconds(25));
@@ -340,7 +342,7 @@ class ManualSchedulerTest {
 
     private static void awaitQuietly(CountDownLatch latch) {
         try {
-            latch.await(20, TimeUnit.SECONDS);
+            latch.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

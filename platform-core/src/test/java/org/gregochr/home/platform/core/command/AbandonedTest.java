@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -26,7 +27,7 @@ class AbandonedTest {
         CommandId running = h.enqueue("lounge", TestSpecs.on());
         CommandId queued = h.enqueue("lounge", TestSpecs.group());
         h.queues.start();
-        assertThat(started.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(started.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
         Instant startedAt = h.clock.instant();
         h.clock.advance(Duration.ofSeconds(3));
         CompletableFuture<CommandStatus> future = h.queues.outcomes().await(running, Duration.ofSeconds(30));

@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.List;
 
 import com.jayway.jsonpath.JsonPath;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.web.fixture.LampTestApplication;
 import org.gregochr.home.platform.web.fixture.ManualTime;
 import org.junit.jupiter.api.Tag;
@@ -45,7 +46,7 @@ class CommandListingTest {
     /** The listing is fed as the workers record outcomes, so wait until it holds the expected number. */
     private String listing(int expected, MockHttpServletRequestBuilder request) {
         String[] body = new String[1];
-        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(10))
+        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5)).atMost(TestPatience.NETWORK)
             .untilAsserted(() -> {
                 body[0] = mvc.perform(request).andExpect(status().isOk())
                     .andExpect(jsonPath("$.commands.length()").value(expected)).andReturn().getResponse()

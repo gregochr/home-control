@@ -16,9 +16,10 @@ import java.util.Map;
 import org.gregochr.home.deck.deck.DeckLayout;
 import org.gregochr.home.deck.events.ServiceName;
 import org.gregochr.home.deck.testing.Envelopes;
-import org.gregochr.home.deck.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.deck.testing.FakeCompanionServer;
 import org.gregochr.home.deck.testing.FakeEventServer;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
@@ -196,7 +197,7 @@ class StartupTest {
             for (String path : List.of("/actuator/env", "/actuator/configprops", "/actuator/beans",
                 "/actuator/mappings", "/actuator/loggers", "/actuator/heapdump")) {
                 HttpResponse<String> response = client.send(HttpRequest.newBuilder(
-                    URI.create("http://127.0.0.1:" + port + path)).timeout(Duration.ofSeconds(10)).build(),
+                    URI.create("http://127.0.0.1:" + port + path)).timeout(TestPatience.NETWORK).build(),
                     HttpResponse.BodyHandlers.ofString());
                 assertThat(response.statusCode()).as(path).isEqualTo(404);
             }
@@ -210,7 +211,7 @@ class StartupTest {
             String port = context.getEnvironment().getProperty("local.server.port");
             HttpResponse<String> response = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/actuator/health"))
-                    .timeout(Duration.ofSeconds(10)).build(), HttpResponse.BodyHandlers.ofString());
+                    .timeout(TestPatience.NETWORK).build(), HttpResponse.BodyHandlers.ofString());
 
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.body()).contains("\"UP\"");

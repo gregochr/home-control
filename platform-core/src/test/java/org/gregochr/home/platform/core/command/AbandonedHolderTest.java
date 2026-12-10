@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.time.Duration;
@@ -35,8 +36,11 @@ import org.junit.jupiter.api.Test;
  */
 class AbandonedHolderTest {
 
-    private static final Duration PATIENCE = Duration.ofSeconds(20);
-    /** A guard against a hang, not a bound on the speed of anything: it is far above what these tests need. */
+    /**
+     * A hang guard, not a latency assertion and not TestPatience: it only turns a hang into a failure, it is
+     * far above what these tests need, and PIT must not shorten it, or a slow mutant would fail on the guard
+     * and not on the assertion that should kill it.
+     */
     private static final Duration BUDGET = Duration.ofSeconds(10);
     private static final int FLUSH_EVERY = 50;
 

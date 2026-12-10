@@ -152,7 +152,7 @@ class StreamRobustnessTest {
             if (armed.compareAndSet(true, false)) {
                 entered.countDown();
                 try {
-                    release.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+                    release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }

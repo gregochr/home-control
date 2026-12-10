@@ -1050,6 +1050,23 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   (`ManualScheduler` with its clock, a recording subscriber, a command-spec builder) ship in
   `platform-core`'s test-fixtures jar (package `…platform.core.testing` only), and services depend on it in test
   scope. The Dockerfile therefore builds with `-DskipTests`, not `-Dmaven.test.skip=true`, so that jar exists.
+- **Test patience** (`TestPatience` in the fixtures jar; H6e.2, D6). A test never waits with a hard-coded number.
+  A passing test waits for none of these; each only turns a hang into a failure. Four values:
+  - `PATIENCE` is `-Dhome.test.patience` in seconds, 20 by default and 3 under PIT: a hand-off between threads.
+  - `NETWORK` is `max(PATIENCE, 8 s)`: a wait that depends on the JDK HTTP client, a fake server or a thread that
+    does I/O. It is 8 s under PIT, more than twice the 3 s a first TLS exchange can take.
+  - `READS` is `max(2 s, PATIENCE / 10)`: how long a thread may take to read a ticker a few more times.
+  - `SOCKET` is a fixed 20 s that PIT never shortens: a timeout handed to the code under test, and how long a fake
+    server holds a connection, which must outlast the test's own wait. (The test JVMs also set
+    `-Dsun.net.httpserver.maxRspTime=5`, which cuts a JDK fake server's holds at 5 s.)
+
+  **The sort rule** for a literal duration in a test: a real wait on real time uses one of the first three; a
+  value handed to the code under test, or a fake's hold, is `SOCKET`; a value on a manual or virtual clock is a
+  domain value and stays literal; a hang guard (`assertTimeoutPreemptively`, `@Timeout`) or a bound on CPU work is
+  named with a comment saying why it is not patience. A wait whose passing path includes a real production period
+  of 3 s or more adds that period as a floor (`PATIENCE.plus(Watchdog.PERIOD_SECONDS)`), and a pair of waits that
+  belong together is converted together (`orTimeout(PATIENCE)` with `succeedsWithin(PATIENCE + 5 s)`, so the
+  clearer timeout fires first). `Eventually.await(what, condition)` in the fixtures waits on `NETWORK`.
 - **Sonos XML fixtures:** topology (a stereo pair, a sub, surrounds, two households), `LastChange` events,
   favourites (radio, Spotify, playlist, container), SOAP faults, DIDL titles containing `&`, `<` and `]]>`, and an
   XXE payload that must be rejected. **Fixtures, pacts and examples use placeholder names** (`lounge`, `bed1`,

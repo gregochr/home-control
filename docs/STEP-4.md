@@ -107,11 +107,13 @@ As STEP-3, plus the lessons of step 3:
   Stress tests (seeded random mixes) assert invariants only (no rule violation, and a final outcome for every
   command, whatever it is); no branch may rely on them for coverage.
 - **Real network in tests.** Every test server binds `127.0.0.1:0`. The test rig's **connect timeout is generous**
-  (`TestPatience.NETWORK`, 20 s), never production's 2 s: a cold socket under a loaded runner outlasted 2 s in step
+  (`TestPatience.SOCKET`, a fixed 20 s since H6e.2), never production's 2 s: a cold socket under a loaded runner outlasted 2 s in step
   3. Only tests *about* a deadline use a short real deadline (about 200 ms) against a stalling fake, and they assert
   the result, never a measured duration.
 - **PIT patience.** `TestPatience.PATIENCE` (from `home.test.patience`, 3 s under the `pit` profile) for pure thread
-  hand-offs; `TestPatience.NETWORK` (fixed, 20 s) for anything that waits on a socket. 4.0 moves the class into
+  hand-offs; `TestPatience.NETWORK` (`max(PATIENCE, 8 s)`, so 8 s under PIT) for anything that waits on a socket;
+  `TestPatience.SOCKET` (fixed, 20 s) for a timeout handed to the code under test and a fake server's holds
+  (H6e.2; PLAN §8). 4.0 moves the class into
   `platform-core`'s test fixtures. sonos-service's pom overrides the `pit` profile as hue's does: `targetTests`
   `org.gregochr.home.sonos.*` and `-Dhome.test.patience=3`.
 - **`api` and `config` still need 95% lines and 90% branches.** JaCoCo excludes only `*Application`; PIT's

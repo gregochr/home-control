@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.state;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -14,6 +15,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.testing.ManualScheduler;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +25,6 @@ import org.junit.jupiter.api.Test;
  */
 class SubscriberStallReadTest {
 
-    private static final Duration PATIENCE = Duration.ofSeconds(10);
     private static final long LIMIT_NANOS = Duration.ofSeconds(Subscriber.STALL_LIMIT_SECONDS).toNanos();
 
     private final ManualScheduler scheduler = new ManualScheduler();
@@ -50,7 +51,7 @@ class SubscriberStallReadTest {
             sender = Thread.currentThread();
             entered.countDown();
             try {
-                if (!gate.await(30, TimeUnit.SECONDS)) {
+                if (!gate.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS)) {
                     throw new IOException("held too long");
                 }
             } catch (InterruptedException e) {
@@ -87,7 +88,7 @@ class SubscriberStallReadTest {
         Subscriber subscriber = new Subscriber(sink, this::read, scheduler, released::add, List.of());
         subscriber.start();
         subscriber.offer(TestData.stateEvent(1, "a"));
-        assertThat(sink.entered.await(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(sink.entered.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
         return subscriber;
     }
 

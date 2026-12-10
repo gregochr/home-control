@@ -9,7 +9,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-import org.gregochr.home.deck.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.deck.testing.FakeCompanion;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.testing.BlockingWaiter;
@@ -135,7 +135,7 @@ class PusherWakeTest {
         Pusher dying = new Pusher(PusherRig.NAMES, (name, value, deadline) -> {
             inCall.countDown();
             try {
-                release.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
+                release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
