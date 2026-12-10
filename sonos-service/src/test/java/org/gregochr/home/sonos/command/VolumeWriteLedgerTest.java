@@ -106,6 +106,11 @@ class VolumeWriteLedgerTest {
         return new TransportSpec(TransportSpec.Action.PAUSE);
     }
 
+    /**
+     * Structural: under T write a newer volume command cannot really interleave between a play's first check and its
+     * check under W, since every volume command takes T for reading. The spy ledger stands in for that, to show the
+     * check under W is the one that decides.
+     */
     @Test
     void aRoomAnotherCommandWroteBetweenAPlaysFirstCheckAndItsCheckUnderTheRoomsLockIsSkipped() throws Exception {
         try (SonosRig rig = rig()) {

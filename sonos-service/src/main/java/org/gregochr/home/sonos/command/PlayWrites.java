@@ -226,7 +226,6 @@ final class PlayWrites {
                 ledger.supersedeQueued(resource, SonosKinds.VOLUME, run.command().id()));
             Optional<CallResult<Void>> result = writeRoom(run, volume, room);
             if (result.isEmpty()) {
-                LOG.info("Play volume skipped a room a newer command already wrote room={}", room.label());
                 continue;
             }
             if (result.get() instanceof CallResult.Failure<Void> failure) {

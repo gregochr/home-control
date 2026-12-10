@@ -103,7 +103,7 @@ class VolumeRegroupRaceTest {
                 regroup(rig, TWO, THREE);
                 newer.set(rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT));
                 Eventually.await("the newer set-volume to wait for W of player 2 or to end",
-                    () -> rig.locks.volumeWriteQueueLength(TWO) == 1 || rig.outcomeOf(newer.get()) != null);
+                    () -> rig.locks.probe().volumeWriteQueueLength(TWO) == 1 || rig.outcomeOf(newer.get()) != null);
             });
             CommandId older = rig.commands.groupVolume("room_1", Bodies.value(40), SonosRig.CLIENT);
 
@@ -116,8 +116,13 @@ class VolumeRegroupRaceTest {
         }
     }
 
+    /**
+     * A lock-level proof, not a schedule that can happen as staged: a set-volume and a step on one room share that
+     * room's queue and so run one after the other. The newer set-volume stands in for a group volume that has passed
+     * the {@code OlderCommands} running-wait timeout, and so reaches the room while the older step is still running.
+     */
     @Test
-    void anOlderStepWhoseRoomWasRegroupedAndWrittenByANewerSetVolumeDuringItsReadWritesFirstAndTheNewerValueWins()
+    void aNewerWriteOfARegroupedRoomThatReachesItDuringAnOlderStepsReadWaitsForTheStepsWriteAndWins()
         throws Exception {
         // No workers: the test runs both commands itself, under the ids the queues gave them.
         try (SonosRig rig = prepared(SonosRig.planning(1, 2, 3))) {
@@ -137,8 +142,7 @@ class VolumeRegroupRaceTest {
                     newerThread.set(Thread.ofVirtual().start(() -> newerOutcome.set(run(rig, newerId,
                         new SetVolumeSpec(10, 60)))));
                     Eventually.await("the newer set-volume to wait for W of player 2 or to end",
-                        () -> newerThread.get().getState() == Thread.State.TIMED_WAITING
-                            || !newerThread.get().isAlive());
+                        () -> rig.locks.probe().volumeWriteQueueLength(TWO) == 1 || !newerThread.get().isAlive());
                 }
             });
 
@@ -174,7 +178,7 @@ class VolumeRegroupRaceTest {
                 () -> rig.locks.underVolume(ONE, rig.time.after(patience), () -> {
                     CommandId queued = rig.commands.setVolume("room_2", Bodies.value(25), SonosRig.CLIENT);
                     Eventually.await("the set-volume to wait for the volume lock of player 1",
-                        () -> rig.locks.volumeQueueLength(ONE) == 1);
+                        () -> rig.locks.probe().volumeQueueLength(ONE) == 1);
                     regroup(rig, TWO, THREE);
                     return queued;
                 }));
@@ -196,7 +200,7 @@ class VolumeRegroupRaceTest {
             // The same two players are then coordinated by 2: the members are the same, the coordinator is not.
             CommandId group = rig.locks.underTopologyWrite(rig.time.after(patience), () -> {
                 CommandId queued = rig.commands.groupVolume("room_1", Bodies.value(40), SonosRig.CLIENT);
-                Eventually.await("the group volume to wait for T", () -> rig.locks.topologyQueueLength() == 1);
+                Eventually.await("the group volume to wait for T", () -> rig.locks.probe().topologyQueueLength() == 1);
                 rig.sonos.publish(Topologies.groups(3, new int[] {2, 1}, new int[] {3}));
                 return queued;
             });
@@ -215,7 +219,7 @@ class VolumeRegroupRaceTest {
             Duration patience = Duration.ofSeconds(60);
             CommandId group = rig.locks.underTopologyWrite(rig.time.after(patience), () -> {
                 CommandId queued = rig.commands.groupVolume("room_1", Bodies.value(40), SonosRig.CLIENT);
-                Eventually.await("the group volume to wait for T", () -> rig.locks.topologyQueueLength() == 1);
+                Eventually.await("the group volume to wait for T", () -> rig.locks.probe().topologyQueueLength() == 1);
                 rig.sonos.publish(Topologies.groups(3, new int[] {1, 2}, new int[] {3}));
                 return queued;
             });

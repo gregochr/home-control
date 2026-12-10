@@ -112,7 +112,7 @@ final class GroupVolumeRunner {
     private Outcome.Executed setAll(Run run, GroupVolumeSpec spec, List<GroupTarget> targets)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         Outcome.Executed first = null;
-        int attempted = 0;
+        boolean wrote = false;
         int stale = 0;
         for (GroupTarget target : targets) {
             if (states.fixedVolume(target.player())) {
@@ -125,7 +125,7 @@ final class GroupVolumeRunner {
                 stale++;
                 continue;
             }
-            attempted++;
+            wrote = true;
             if (first == null && result.get() instanceof CallResult.Failure<Void> failure) {
                 first = DeviceOutcomes.failed(failure, "volume/" + target.label());
             }
@@ -133,7 +133,7 @@ final class GroupVolumeRunner {
         if (first != null) {
             return first;
         }
-        if (attempted == 0) {
+        if (!wrote) {
             return stale > 0 ? new Outcome.DroppedStale() : DeviceOutcomes.fixedVolume();
         }
         return new Outcome.Succeeded(false, null);

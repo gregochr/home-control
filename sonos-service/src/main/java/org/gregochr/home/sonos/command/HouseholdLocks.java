@@ -306,8 +306,8 @@ public final class HouseholdLocks {
 
     /**
      * Runs a body holding the volume-write lock of a player, W(p): the check that no newer command wrote the room,
-     * the device write and the record of it are one atomic step under it. It is level 3 (below C and V, above the
-     * assembler's lock), requested only while holding T, never while holding another W, never on a link thread.
+     * the device write and the record of it are one atomic step under it. It is level 3 (taken after C or V, before
+     * the assembler's lock), requested only while holding T, never while holding another W, never on a link thread.
      * Nothing in a W body takes V or C or a queue lock, so with one W per thread there is no cycle. Under T write it
      * is always free ({@code tryLock(0)}) and failing it is a bug.
      *
@@ -386,8 +386,8 @@ public final class HouseholdLocks {
     }
 
     /**
-     * The room assembler's lock, level 3. Unlike T, C and V it may be taken on a link thread, which is where the
-     * assembler runs. It may be taken while holding T, C or V, and not while holding itself.
+     * The room assembler's lock, level 4. Unlike T, C and V it may be taken on a link thread, which is where the
+     * assembler runs. It may be taken while holding T, C, V or W, and not while holding itself.
      *
      * @return the lock
      */
@@ -413,56 +413,34 @@ public final class HouseholdLocks {
         };
     }
 
-    /** For tests: the lock queue state asked for by its name. */
+    /**
+     * Tells whether the calling thread holds none of these locks. For tests.
+     *
+     * @return true when its record is empty
+     */
     public boolean holdsNothing() {
         Held held = holds.get();
         return held == null || held.nothing();
     }
 
-    /** For tests: the lock queue state asked for by its name. */
+    /**
+     * Tells whether the calling thread holds a player's coordinator lock. For tests.
+     *
+     * @param player the coordinator
+     * @return true if this thread holds that player's C
+     */
     public boolean holdsCoordinator(PlayerId player) {
         Held held = holds.get();
         return held != null && player.equals(held.coordinator);
     }
 
-    /** For tests: the lock queue state asked for by its name. */
-    public boolean topologyHasQueuedThread(Thread thread) {
-        return topology.hasQueuedThread(thread);
-    }
-
-    /** For tests: the lock queue state asked for by its name. */
-    public int topologyQueueLength() {
-        return topology.getQueueLength();
-    }
-
-    /** For tests: the lock queue state asked for by its name. */
-    public boolean coordinatorHasQueuedThread(PlayerId player, Thread thread) {
-        ReentrantLock lock = coordinators.get(player);
-        return lock != null && lock.hasQueuedThread(thread);
-    }
-
-    /** For tests: the lock queue state asked for by its name. */
-    public int coordinatorQueueLength(PlayerId player) {
-        ReentrantLock lock = coordinators.get(player);
-        return lock == null ? 0 : lock.getQueueLength();
-    }
-
-    /** For tests: the lock queue state asked for by its name. */
-    public boolean volumeHasQueuedThread(PlayerId player, Thread thread) {
-        ReentrantLock lock = volumes.get(player);
-        return lock != null && lock.hasQueuedThread(thread);
-    }
-
-    /** For tests: the lock queue state asked for by its name. */
-    public int volumeQueueLength(PlayerId player) {
-        ReentrantLock lock = volumes.get(player);
-        return lock == null ? 0 : lock.getQueueLength();
-    }
-
-    /** For tests: the lock queue state asked for by its name. */
-    public int volumeWriteQueueLength(PlayerId player) {
-        ReentrantLock lock = volumeWrites.get(player);
-        return lock == null ? 0 : lock.getQueueLength();
+    /**
+     * The queue state of the locks, which tests wait on instead of sleeping.
+     *
+     * @return the probe
+     */
+    HouseholdLocksProbe probe() {
+        return new HouseholdLocksProbe(topology, coordinators, volumes, volumeWrites);
     }
 
     private Held begin(String lock) {
@@ -488,7 +466,7 @@ public final class HouseholdLocks {
 
     private static void levelTwo(Held held, String lock) {
         if (held.state) {
-            throw new IllegalStateException(lock + " cannot be taken while holding the state lock (level 3)");
+            throw new IllegalStateException(lock + " cannot be taken while holding the state lock (level 4)");
         }
         if (held.volumeWrite != null) {
             throw new IllegalStateException(lock + " cannot be taken while holding a volume-write lock (level 3)");

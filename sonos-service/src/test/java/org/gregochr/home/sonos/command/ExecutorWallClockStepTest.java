@@ -58,7 +58,7 @@ class ExecutorWallClockStepTest {
             rig.clock.jumpTo(rig.clock.instant().plusSeconds(seconds));
             parked.release();
             Eventually.await("the command to queue for the volume lock",
-                () -> rig.locks.volumeQueueLength(FakeIds.player(1)) == 1);
+                () -> rig.locks.probe().volumeQueueLength(FakeIds.player(1)) == 1);
             release.countDown();
 
             assertThat(rig.await(command).outcome()).isInstanceOf(Outcome.Succeeded.class);

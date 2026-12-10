@@ -195,16 +195,16 @@ class HouseholdLocksVolumeWriteTest {
                 throw new AssertionError(e);
             }
         });
-        Eventually.await("a waiter for W", () -> locks.volumeWriteQueueLength(P1) == 1);
+        Eventually.await("a waiter for W", () -> locks.probe().volumeWriteQueueLength(P1) == 1);
 
-        assertThat(locks.volumeWriteQueueLength(P2)).isZero();
+        assertThat(locks.probe().volumeWriteQueueLength(P2)).isZero();
         assertThat(got.get()).isFalse();
         release.countDown();
         waiter.join();
         holder.join();
 
         assertThat(got.get()).isTrue();
-        assertThat(locks.volumeWriteQueueLength(P1)).isZero();
+        assertThat(locks.probe().volumeWriteQueueLength(P1)).isZero();
     }
 
     @Test

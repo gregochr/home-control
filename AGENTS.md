@@ -367,7 +367,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
   out of the context's `equals`, like the ticker, and a context made without queues carries one that throws.
   `CommandQueues` does not implement it (a package-private adapter does). `recordApplied` and `newerApplied` are each
   atomic, but check, write and record are correct only under the device lock that serialises every writer of the
-  family on that resource. On Sonos that is W(p), the per-player volume-write lock, level 3 below V and C: the check,
+  family on that resource. On Sonos that is W(p), the per-player volume-write lock, level 3, taken after V or C: the check,
   the device write and the record are atomic under it, and T write also suffices because W is only taken under T. V
   alone is not enough, because it is keyed by a coordinator an outside regroup can change without T (B8). Every
   volume writer (set-volume, step, each member of a group volume, each room of a play) takes the W of the room it
