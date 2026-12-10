@@ -86,6 +86,17 @@ class SubscriptionBookTest {
         assertThat(book.closed()).isTrue();
     }
 
+    @Test
+    void refusalsAreNotedOncePerKeyClearedByAGrantAndForgottenOnClose() {
+        assertThat(book.addRefused(key(1))).isTrue();
+        assertThat(book.addRefused(key(1))).isFalse();
+        assertThat(book.removeRefused(key(1))).isTrue();
+        assertThat(book.removeRefused(key(1))).isFalse();
+        book.addRefused(key(2));
+        book.close(clocks, Deadline.after(clock.ticker(), Duration.ofSeconds(5)));
+        assertThat(book.removeRefused(key(2))).isFalse();
+    }
+
     /** What a lane's sink was told. */
     private static final class Recorder implements Lane.Sink {
         private final List<Long> applied = new ArrayList<>();

@@ -23,8 +23,12 @@ import org.gregochr.home.sonos.upnp.PlayerLocator;
  */
 final class TopologyCache implements PlayerLocator {
 
+    /** An address discovery confirmed, and the number of the read it was confirmed for. */
+    private record Confirmed(InetSocketAddress address, long readSeq) {
+    }
+
     private final AtomicLong readSeq = new AtomicLong();
-    private final Map<PlayerId, InetSocketAddress> bootstrap = new ConcurrentHashMap<>();
+    private final Map<PlayerId, Confirmed> bootstrap = new ConcurrentHashMap<>();
     private final Consumer<Topology> published;
     private volatile Topology current;
 
@@ -53,7 +57,6 @@ final class TopologyCache implements PlayerLocator {
                 return false;
             }
             current = topology;
-            bootstrap.clear();
             // Under the lock, so the publications are told in the order they were made. The publisher only
             // enqueues, so this never runs a listener's work while holding it.
             published.accept(topology);
@@ -71,27 +74,51 @@ final class TopologyCache implements PlayerLocator {
     }
 
     /**
-     * Remembers a speaker discovery found, so a first read can be addressed to it before any topology names it.
+     * Remembers a speaker discovery found, so a first read can be addressed to it before any topology names it. The
+     * address is tagged with the number of the read it was found for ({@link #startRead()}), and serves only while no
+     * published topology is as new as that read: a publication that lands first, or a later one, outranks it. A
+     * confirmation already older than the topology held is not kept.
      *
      * @param id the player
      * @param address where it is
+     * @param readSeq the number the read of this address was given
      */
-    void bootstrap(PlayerId id, InetSocketAddress address) {
-        bootstrap.put(id, address);
+    void bootstrap(PlayerId id, InetSocketAddress address, long readSeq) {
+        synchronized (this) {
+            bootstrap.put(id, new Confirmed(address, readSeq));
+        }
     }
 
     /**
-     * Where a player is: the address discovery just confirmed if there is one (it is newer than any topology, which
-     * may name an address the speaker has since left), else the published topology's. A publication clears the
-     * confirmed addresses, so the topology it carries is used from then on.
+     * Forgets the address a read was confirmed for, because the read failed. An address confirmed for a newer read
+     * stays.
+     *
+     * @param id the player
+     * @param readSeq the number the failed read was given
+     */
+    void forget(PlayerId id, long readSeq) {
+        synchronized (this) {
+            Confirmed held = bootstrap.get(id);
+            if (held != null && held.readSeq() == readSeq) {
+                bootstrap.remove(id);
+            }
+        }
+    }
+
+    /**
+     * Where a player is: the address discovery just confirmed if a read for it is newer than the published topology
+     * (the address is newer than that topology, which may name one the speaker has since left), else the published
+     * topology's. A topology published by that read, or any later one, outranks the confirmed address.
      */
     @Override
     public Optional<InetSocketAddress> addressOf(PlayerId player) {
-        InetSocketAddress confirmed = bootstrap.get(player);
-        if (confirmed != null) {
-            return Optional.of(confirmed);
-        }
+        // The confirmation first, then the topology: a publication between the two can only make the confirmation
+        // older than the topology, never the other way, so the pair is never torn.
+        Confirmed confirmed = bootstrap.get(player);
         Topology topology = current;
+        if (confirmed != null && (topology == null || confirmed.readSeq() > topology.readSeq())) {
+            return Optional.of(confirmed.address());
+        }
         return topology == null ? Optional.empty() : topology.player(player).map(Player::address);
     }
 }

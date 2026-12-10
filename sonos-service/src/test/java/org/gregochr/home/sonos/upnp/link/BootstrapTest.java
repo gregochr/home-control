@@ -333,4 +333,48 @@ class BootstrapTest {
 
         assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.NONE);
     }
+
+    @Test
+    void aSpeakerFoundAtANewAddressWhoseReadFailsDoesNotOverrideTheTopologysAddress() {
+        FakeSpeaker oldHome = rig.speaker(1);
+        answer(second, FakeIds.HOUSEHOLD_1, 1);
+        second.fail("GetZoneGroupState", 500, "");
+        claim(second, FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
+
+        bootstrap("", TestTimings.normal(), Runnable::run).kick();
+
+        assertThat(second.requests()).as("the read was tried at the new address").anyMatch(request ->
+            request.soapAction() != null && request.soapAction().contains("#GetZoneGroupState"));
+        assertThat(rig.cache.addressOf(FakeIds.player(1))).contains(oldHome.address());
+        assertThat(scheduler.pendingTasks()).isEqualTo(1);
+    }
+
+    @Test
+    void discoveryFindingNothingIsLoggedOnceForARunOfMissesAndAgainAfterAFind() {
+        Bootstrap bootstrap = bootstrap("", TestTimings.rediscovery(Duration.ofSeconds(5), Duration.ofSeconds(7)),
+            Runnable::run);
+        try (LogCapture log = new LogCapture()) {
+            bootstrap.kick();
+            scheduler.advance(Duration.ofMillis(5000));
+            scheduler.advance(Duration.ofMillis(7000));
+            assertThat(attempts()).isEqualTo(3);
+            assertThat(nothingFound(log)).hasSize(1);
+            assertThat(nothingFound(log).get(0)).startsWith("INFO ").contains("PT7S");
+            assertThat(log.everything()).as("no address or id").noneMatch(line -> line.contains("127.0.0.1")
+                || line.contains(FakeIds.PLAYER_1) || line.contains(FakeIds.HOUSEHOLD_1));
+
+            claim(rig.speaker(1), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
+            scheduler.advance(Duration.ofMillis(7000));
+            assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
+            assertThat(nothingFound(log)).as("a find says nothing").hasSize(1);
+
+            bootstrap.kick();
+            assertThat(nothingFound(log)).as("a new run of misses").hasSize(2);
+        }
+    }
+
+    private static List<String> nothingFound(LogCapture log) {
+        return log.events().stream().filter(event -> event.getFormattedMessage().startsWith("Discovery found no"))
+            .map(event -> event.getLevel() + " " + event.getFormattedMessage()).toList();
+    }
 }

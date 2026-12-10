@@ -2,10 +2,13 @@ package org.gregochr.home.sonos.upnp.link;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Level;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.sonos.device.BadReason;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -23,7 +26,8 @@ class PlayerHealthTest {
     private static final PlayerId TWO = FakeIds.player(2);
 
     private final List<PlayerId> changes = new ArrayList<>();
-    private final PlayerHealth health = new PlayerHealth(changes::add);
+    private final ManualClock clock = new ManualClock();
+    private final PlayerHealth health = new PlayerHealth(changes::add, clock.ticker());
 
     private PlayerHealthTest track() {
         health.track(ONE);
@@ -74,7 +78,7 @@ class PlayerHealthTest {
     @Test
     void everyUnreachableReasonIsAHardFailure() {
         for (Reason reason : Reason.values()) {
-            PlayerHealth local = new PlayerHealth(player -> { });
+            PlayerHealth local = new PlayerHealth(player -> { }, clock.ticker());
             local.track(ONE);
             local.record(ONE, ok());
             local.record(ONE, new CallResult.Unreachable<String>(reason, Step.PLAY));
@@ -188,5 +192,89 @@ class PlayerHealthTest {
         health.record(ONE, new CallResult.ApiDisabled<String>(Step.PLAY));
         assertThat(health.usable(ONE)).isFalse();
         assertThat(health.usable(TWO)).isFalse();
+    }
+
+    private static List<String> available(LogCapture log) {
+        return log.events().stream().filter(event -> event.getLevel().equals(Level.INFO))
+            .map(event -> event.getFormattedMessage()).toList();
+    }
+
+    @Test
+    void aPlayerGoingOfflineAndComingBackIsLoggedOnceEachAtInfoByItsHashedIdOnly() {
+        track();
+        health.reachable(ONE);
+        try (LogCapture log = new LogCapture()) {
+            health.hardFailure(ONE);
+            assertThat(available(log)).containsExactly("A speaker went offline player=" + ONE.hashed());
+            health.hardFailure(ONE);
+            health.timedOut(ONE);
+            assertThat(available(log)).as("still offline: nothing more").hasSize(1);
+            health.reachable(ONE);
+            health.reachable(ONE);
+            assertThat(available(log)).containsExactly("A speaker went offline player=" + ONE.hashed(),
+                "A speaker is back online player=" + ONE.hashed());
+            assertThat(log.everything()).noneMatch(line -> line.contains(FakeIds.PLAYER_1));
+        }
+    }
+
+    @Test
+    void aPlayerThatFirstComesOnlineAfterTrackingIsNotLoggedAsBackAndOneOfflineAtTheStartIsNotLoggedAsGone() {
+        track();
+        try (LogCapture log = new LogCapture()) {
+            health.hardFailure(ONE);
+            health.reachable(ONE);
+            assertThat(available(log)).isEmpty();
+        }
+    }
+
+    @Test
+    void twoTimeoutsInARowAreLoggedAsOfflineToo() {
+        track();
+        health.reachable(ONE);
+        try (LogCapture log = new LogCapture()) {
+            health.timedOut(ONE);
+            assertThat(available(log)).isEmpty();
+            health.timedOut(ONE);
+            assertThat(available(log)).containsExactly("A speaker went offline player=" + ONE.hashed());
+        }
+    }
+
+    @Test
+    void aFlappingPlayerIsLoggedAtMostOncePerGapAndAReturnIsOnlyLoggedForAnOfflineThatWas() {
+        track();
+        health.reachable(ONE);
+        try (LogCapture log = new LogCapture()) {
+            health.hardFailure(ONE);
+            health.reachable(ONE);
+            assertThat(available(log)).hasSize(2);
+
+            clock.advance(PlayerHealth.LOG_GAP.minusMillis(1));
+            health.hardFailure(ONE);
+            health.reachable(ONE);
+            health.hardFailure(ONE);
+            health.reachable(ONE);
+            assertThat(available(log)).as("inside the gap: nothing, and no stray 'back'").hasSize(2);
+
+            clock.advance(Duration.ofMillis(1));
+            health.hardFailure(ONE);
+            assertThat(available(log)).hasSize(3);
+            health.reachable(ONE);
+            assertThat(available(log)).hasSize(4);
+            assertThat(health.status(ONE).online()).isTrue();
+        }
+    }
+
+    @Test
+    void eachPlayerHasItsOwnGap() {
+        track();
+        health.track(TWO);
+        health.reachable(ONE);
+        health.reachable(TWO);
+        try (LogCapture log = new LogCapture()) {
+            health.hardFailure(ONE);
+            health.hardFailure(TWO);
+            assertThat(available(log)).containsExactly("A speaker went offline player=" + ONE.hashed(),
+                "A speaker went offline player=" + TWO.hashed());
+        }
     }
 }

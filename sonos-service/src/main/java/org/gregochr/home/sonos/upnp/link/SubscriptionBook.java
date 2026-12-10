@@ -30,6 +30,8 @@ final class SubscriptionBook {
         SubState state = new SubState.Absent();
         Lane lane;
         boolean notified;
+        /** Whether this SUBSCRIBE was granted after refusals, so it is silent already and its read is still due. */
+        boolean afterRefusal;
         Duration backoff;
         Deadline retryAt;
         ScheduledHandle renewTimer = () -> { };
@@ -85,6 +87,7 @@ final class SubscriptionBook {
     private final Map<String, Entry> byToken = new HashMap<>();
     private final List<Lapsing> lapsing = new ArrayList<>();
     private final Set<LinkKey> silent = new HashSet<>();
+    private final Set<LinkKey> refused = new HashSet<>();
     private long generations;
     private boolean closed;
     private Deadline shutdownEnd;
@@ -120,6 +123,7 @@ final class SubscriptionBook {
         entry.bootSeq = bootSeq;
         entry.generation = ++generations;
         entry.notified = false;
+        entry.afterRefusal = false;
         entry.retryAt = null;
         entry.state = new SubState.Subscribing(token);
         entry.lane = lane;
@@ -145,6 +149,7 @@ final class SubscriptionBook {
             entry.lane.close();
         }
         entries.remove(entry.key);
+        refused.remove(entry.key);
         return silent.remove(entry.key);
     }
 
@@ -154,6 +159,16 @@ final class SubscriptionBook {
 
     synchronized boolean removeSilent(LinkKey key) {
         return silent.remove(key);
+    }
+
+    /** Notes that a SUBSCRIBE was refused or went unanswered. Returns true if the key was not already so. */
+    synchronized boolean addRefused(LinkKey key) {
+        return refused.add(key);
+    }
+
+    /** Notes that a SUBSCRIBE was granted. Returns true if the key had been refused. */
+    synchronized boolean removeRefused(LinkKey key) {
+        return refused.remove(key);
     }
 
     synchronized boolean anySilent() {
@@ -275,6 +290,7 @@ final class SubscriptionBook {
         byToken.clear();
         lapsing.clear();
         silent.clear();
+        refused.clear();
         return targets;
     }
 

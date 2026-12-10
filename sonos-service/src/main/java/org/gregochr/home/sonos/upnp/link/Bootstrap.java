@@ -39,6 +39,7 @@ final class Bootstrap {
     private final Runnable changed;
     private final AtomicBoolean active = new AtomicBoolean();
     private volatile boolean stopped;
+    private boolean nothingLogged;
     private Duration backoff;
 
     Bootstrap(HouseholdFinder finder, HouseholdState state, String pin, TopologyCache cache,
@@ -103,8 +104,15 @@ final class Bootstrap {
             household -> HouseholdSelection.wanted(pin, chosen, household), HouseholdSelection.open(pin, chosen));
         if (result.confirmed().isEmpty()) {
             state.none();
+            if (!nothingLogged) {
+                // Once for a run of misses, not once per try: the wait between tries is short at first.
+                nothingLogged = true;
+                LOG.info("Discovery found no speaker; it is tried again with a growing wait, up to {}",
+                    timings.rediscoveryMax());
+            }
             return false;
         }
+        nothingLogged = false;
         state.confirm(Set.copyOf(result.confirmed().stream().map(SsdpReplies.Found::household).toList()));
         HouseholdSelection.Selection selection = HouseholdSelection.select(pin, state.confirmed(), state.chosen());
         state.apply(selection, result.method());
@@ -120,8 +128,13 @@ final class Bootstrap {
     }
 
     private boolean readFrom(SsdpReplies.Found found) {
-        cache.bootstrap(found.id(), found.address());
-        return transport.readTopology(found.id(), Deadline.after(ticker, timings.confirmTimeout()))
+        long readSeq = cache.startRead();
+        cache.bootstrap(found.id(), found.address(), readSeq);
+        boolean read = transport.readTopology(found.id(), Deadline.after(ticker, timings.confirmTimeout()))
             instanceof CallResult.Ok<Topology>;
+        // Done with it either way: a read that failed must not keep overriding the address the topology gives the
+        // speaker, and one that succeeded has published a topology that outranks it.
+        cache.forget(found.id(), readSeq);
+        return read;
     }
 }

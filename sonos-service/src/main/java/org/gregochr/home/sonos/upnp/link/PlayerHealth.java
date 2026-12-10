@@ -1,9 +1,12 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerStatus;
@@ -21,6 +24,10 @@ import org.slf4j.LoggerFactory;
  * here takes a NOTIFY. A 401 or 403 sets {@code apiDisabled}, logged once at WARN, and the next success clears it.
  * Only players the topology names are tracked; a call to any other is ignored.
  *
+ * <p>A player going offline, and coming back, is logged at INFO (by its hashed id, never an address). A player that
+ * flaps is logged at most once per {@link #LOG_GAP}: a further offline inside the gap is not logged, and so is not
+ * followed by a "back" line.
+ *
  * <p>The listener is told after the lock is released, and only to enqueue work.
  */
 final class PlayerHealth {
@@ -37,19 +44,27 @@ final class PlayerHealth {
 
     private static final Logger LOG = LoggerFactory.getLogger(PlayerHealth.class);
     private static final int TIMEOUTS_FOR_OFFLINE = 2;
+    /** The least time between two "went offline" lines for one player. */
+    static final Duration LOG_GAP = Duration.ofMinutes(1);
 
     /** What is known about one player. */
     private static final class State {
         private boolean online;
         private boolean apiDisabled;
         private int timeouts;
+        /** Whether the log last said this player is offline, so that its return is worth a line. */
+        private boolean loggedOffline;
+        /** The end of the gap after a "went offline" line; null until one has been written. */
+        private Deadline quietUntil;
     }
 
     private final Map<PlayerId, State> players = new HashMap<>();
     private final Consumer<PlayerId> changed;
+    private final LongSupplier ticker;
 
-    PlayerHealth(Consumer<PlayerId> changed) {
+    PlayerHealth(Consumer<PlayerId> changed, LongSupplier ticker) {
         this.changed = changed;
+        this.ticker = ticker;
     }
 
     /**
@@ -195,6 +210,7 @@ final class PlayerHealth {
 
     private void update(PlayerId player, Consumer<State> rule) {
         boolean notify;
+        String line = null;
         synchronized (this) {
             State state = players.get(player);
             if (state == null) {
@@ -204,6 +220,17 @@ final class PlayerHealth {
             boolean wasDisabled = state.apiDisabled;
             rule.accept(state);
             notify = wasOnline != state.online || wasDisabled != state.apiDisabled;
+            if (wasOnline && !state.online && (state.quietUntil == null || state.quietUntil.hasPassed())) {
+                state.loggedOffline = true;
+                state.quietUntil = Deadline.after(ticker, LOG_GAP);
+                line = "A speaker went offline player={}";
+            } else if (state.online && state.loggedOffline) {
+                state.loggedOffline = false;
+                line = "A speaker is back online player={}";
+            }
+        }
+        if (line != null) {
+            LOG.info(line, player.hashed());
         }
         if (notify) {
             changed.accept(player);

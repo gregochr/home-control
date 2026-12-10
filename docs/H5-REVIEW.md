@@ -165,7 +165,7 @@ constant. PLAN §3.4 gains a rule: an occurrence a client must not miss across a
 - Raised by: extensibility #2.
 - Kind: api. Size: S. Amend ADR-0008.
 
-**D15. Log the transitions.**
+**D15. Log the transitions.** *Partly done in H2c.1 (the Sonos half):* `PlayerHealth` logs offline and back (INFO, hashed id, at most one "offline" per player per minute), `Bootstrap` logs "discovery found no speaker" once per run of misses, and B4 logs refused subscriptions. Still open: the adapter's "stream is back", the platform's failed-command outcomes, and Hue's TLS rejection at ERROR (H6a).
 - Sonos: a player going offline (WARN) and coming back (INFO), with the hashed id; "SSDP found nothing, retrying in
   N"; `eventsSilent` turning on and off.
 - The adapter: "stream is back".
@@ -296,7 +296,7 @@ Each was checked against `main` at `c7ae42b`.
   persistence (D25, owner).
 - Test: a restart with a pinned sleeping portable, then a command gets 503.
 
-**B2. `TopologyCache.bootstrap` is guarded two ways.**
+**B2. `TopologyCache.bootstrap` is guarded two ways.** *Fixed in H2c.1:* the entry is put under the monitor, tagged with the read's `startRead()` number; `addressOf` ignores it once the topology is no newer; a failed read removes its own entry (`forget`). Tests: `TopologyCacheTest` (interleavings) and `BootstrapTest` (a failed read leaves no override).
 - Evidence: `offer` clears the map under the monitor (`TopologyCache.java:51-56`). `bootstrap` puts without it
   (`:79-81`), and `addressOf` prefers a bootstrap entry (`:89-93`). `Bootstrap.readFrom` (`Bootstrap.java:122-126`)
   puts the entry before the read and leaves it when the read fails. So a put that lands after a concurrent `offer`,
@@ -312,7 +312,7 @@ Each was checked against `main` at `c7ae42b`.
 - Fix: publish `(catalogue, topology)` as one volatile record where `catalogue = next` is set (`:231`), and read it
   once.
 
-**B4. A refused GENA SUBSCRIBE is silent and isn't counted as `eventsSilent`.**
+**B4. A refused GENA SUBSCRIBE is silent and isn't counted as `eventsSilent`.** *Fixed in H2c.1:* the retrying `fail` flags the key silent and logs one WARN with the result kind, one INFO on the grant (`SubscriptionManagerRefusalTest`, `EventingTest`). A grant after refusals keeps its one full read (`Entry.afterRefusal`).
 - Evidence: `PRECONDITION_FAILED` and `OTHER` (`SubscriptionManager.java:325`) and `TIMED_OUT` (`:321-324`) only call
   `fail(…, true, …)`, which schedules a retry (`:341-353`). `checkInitial` flags silence only for an *active* entry
   (`:366-367`). `SubscriptionManager` has no logger, so the household reports `eventsSilent: false` while no events
@@ -328,7 +328,7 @@ Each was checked against `main` at `c7ae42b`.
 - Fix: Sonos's order (live states, then the catalogue, then the gone states and home, then the occurrence). State the
   invariant once in PLAN §3.4, for every service.
 
-**B6. `Eventing.hostAndPort()` reads the volatile `local` twice** (`Eventing.java:136-141`). It is safe today only
+**B6. `Eventing.hostAndPort()` reads the volatile `local` twice** (`Eventing.java:136-141`). *Fixed in H2c.1:* it reads `local` once into a local; no test, as no seam swaps `local` between two reads without a hook in production code (see the PR). It is safe today only
 because `rechooseOnce` swaps one accepted choice for another (`:125-128`).
 - Fix: read it once into a local.
 
