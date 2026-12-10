@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -29,6 +30,9 @@ class EventStreamTimeoutTest {
     @LocalServerPort
     private int port;
 
+    /** The context is shared by every run in a JVM, so each run reports a value the store has not seen. */
+    private static final AtomicInteger RUNS = new AtomicInteger();
+
     @Autowired
     private CommandQueues queues;
 
@@ -40,7 +44,7 @@ class EventStreamTimeoutTest {
             // The 2 s is how long the stream must stay open past the async request timeout, a span the test
             // needs whatever the patience is, so it is not patience; only the limit on it is.
             await().during(Duration.ofSeconds(2)).atMost(TestPatience.NETWORK).until(() -> !client.ended());
-            queues.updateReported(LampController.lamp("hall"), Map.of("power", "on"));
+            queues.updateReported(LampController.lamp("hall"), Map.of("power", "v" + RUNS.incrementAndGet()));
             SseClient.Frame frame = client.nextEvent();
             assertThat(frame.data()).contains("\"type\":\"state\"").contains("lamps/hall");
         }
