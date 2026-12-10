@@ -36,7 +36,7 @@ public final class RoomStates implements DeviceListener {
      * @param catalogue the catalogue
      * @param topology the topology it was built from, or null before the first
      */
-    private record Built(Catalogue catalogue, Topology topology) {
+    public record Published(Catalogue catalogue, Topology topology) {
     }
 
     static final Map<String, String> CATALOGUE_CHANGED = Map.of("name", "catalogue-changed");
@@ -56,7 +56,7 @@ public final class RoomStates implements DeviceListener {
     private Topology topology;
     private long lastReadSeq = Long.MIN_VALUE;
     private Catalogue published;
-    private volatile Built built = new Built(Catalogue.EMPTY, null);
+    private volatile Published built = new Published(Catalogue.EMPTY, null);
 
     /**
      * Creates the assembler. Nothing is registered until {@link #start()}.
@@ -101,12 +101,22 @@ public final class RoomStates implements DeviceListener {
     }
 
     /**
+     * The catalogue and the topology it was built from, read once, for a caller that needs both to agree (the
+     * members of a group and each one's cap).
+     *
+     * @return the pair; never null
+     */
+    public Published published() {
+        return built;
+    }
+
+    /**
      * The body of {@code GET /v1/catalogue}, served from memory: it never causes speaker traffic.
      *
      * @return the body
      */
     public CatalogueBody catalogueBody() {
-        Built read = built;
+        Published read = built;
         return CatalogueBody.of(read.catalogue(), read.topology());
     }
 
@@ -239,7 +249,7 @@ public final class RoomStates implements DeviceListener {
         // there must not still be told it is live: the live rooms' states first, then the catalogue, then the gone
         // states and the household, then the occurrence that tells clients to read the catalogue.
         publishRooms(next);
-        built = new Built(next, topology);
+        built = new Published(next, topology);
         publishGoneAndHome(next);
         warnAboutUnresolved(next);
         if (!next.equals(published)) {

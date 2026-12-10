@@ -596,8 +596,8 @@ players" and an unresolved name show, not in health (3.6).
   reported to send reduced state in events. ZoneGroupTopology is subscribed on one player only.
 - A room whose player leaves the topology (or is listed in `VanishedDevices`) is never unregistered: it reports
   `gone: true`, its commands get 404, and it returns if the player does (as Hue, STEP-3). A player listed with
-  reason `sleeping` (a portable asleep) is offline instead (503), not gone (STEP-4, owner question 6). Players with
-  `IsZoneBridge="1"` (Bridge, Boost) are never rooms.
+  reason `sleeping` (a portable asleep) is offline instead (503), not gone (STEP-4, owner question 6); a pinned one that was asleep at startup shows
+  its key as its `name` until it wakes. Players with `IsZoneBridge="1"` (Bridge, Boost) are never rooms.
 
 ### 5.4 Grouping
 

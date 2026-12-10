@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -76,7 +77,7 @@ class CatalogueServiceTest {
     @Test
     void noReaderEverFindsAGroupInTheCatalogueBeforeItsLiveState() {
         List<String> windows = new ArrayList<>();
-        Map<ResourceId, Object> latest = new java.util.HashMap<>();
+        Map<ResourceId, Object> latest = new HashMap<>();
         AtomicReference<CatalogueService> holder = new AtomicReference<>();
         Runnable check = () -> holder.get().catalogue().ifPresent(catalogue -> catalogue.groups().stream()
             .filter(group -> !(latest.get(group.resource()) instanceof GroupState))

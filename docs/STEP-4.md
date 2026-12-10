@@ -1683,7 +1683,12 @@ PR.
 19. **Sleeping portables** (`VanishedDevices` reason `sleeping`) stay registered offline (503); other vanished
     players are `gone` (404). Owner question 6. A restart loses the key a portable had, so one that is asleep at
     startup is registered only if it is pinned (key from the pin, name from the key); an unpinned one is 404 until it
-    wakes (holding its name across restarts needs persistence, which is out of scope).
+    wakes (holding its name across restarts needs persistence, which is out of scope). Until it wakes, a pinned sleeping
+    room's `name` in the catalogue is its key (the real name is not known); it takes the real name when it wakes.
+    A group volume writes only the members the catalogue has seen (it reads the catalogue and its topology as one
+    publication): a member the link's cache has but the assembler has not catalogued yet is left out, because its cap
+    is not known, rather than written at a global cap above its own. A member the assembler has seen but gave no key
+    is still written under the global cap.
     `GET /v1/catalogue` reads the catalogue and the topology it was built from as one publication, so a room's
     `coordinator` never comes from a newer topology than the room list.
 20. **Discovery hardening**: a household counts only after `GetHouseholdID` over TCP confirms it, and speaker

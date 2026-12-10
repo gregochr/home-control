@@ -5,3 +5,6 @@ A pinned Sonos portable that is asleep at startup is now registered offline, so 
 and the topology it came from, so a room's coordinator can no longer come from a newer topology. Hue now reports its
 groups' states before it publishes the catalogue and `catalogue-changed`, the same order as Sonos (PLAN §3.4).
 `OutcomeStore.await` schedules its deadline before the waiter becomes visible to a wake.
+
+A group volume now reads the catalogue and the topology it was built from as one publication, and leaves out a member
+the catalogue has not seen yet instead of writing it at the global cap, which can be above its own.

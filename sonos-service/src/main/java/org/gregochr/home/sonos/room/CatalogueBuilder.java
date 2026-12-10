@@ -114,10 +114,20 @@ public final class CatalogueBuilder {
             .filter(room -> asleep.containsKey(room.player()) && topology.player(room.player()).isEmpty()).toList());
         Set<String> known = new HashSet<>();
         sleeping.forEach(room -> known.add(room.id()));
-        roomPins.forEach((key, id) -> asleep.keySet().stream()
-            .filter(player -> player.hashed().equals(id) && topology.player(player).isEmpty() && known.add(id))
-            .forEach(player -> sleeping.add(new Catalogue.RoomEntry(ResourceKey.of(key), id, player,
-                DeviceText.sanitize(key, NAME_LENGTH), inputs.models().get(player), 0, true))));
+        for (Map.Entry<String, String> pin : roomPins.entrySet()) {
+            String id = pin.getValue();
+            if (known.contains(id)) {
+                continue;
+            }
+            for (PlayerId player : asleep.keySet()) {
+                if (player.hashed().equals(id) && topology.player(player).isEmpty()) {
+                    sleeping.add(new Catalogue.RoomEntry(ResourceKey.of(pin.getKey()), id, player,
+                        DeviceText.sanitize(pin.getKey(), NAME_LENGTH), inputs.models().get(player), 0, true));
+                    known.add(id);
+                    break;
+                }
+            }
+        }
         return sleeping;
     }
 
