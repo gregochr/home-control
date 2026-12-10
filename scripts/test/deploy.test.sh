@@ -14,6 +14,8 @@ NEW_HEX=$(printf 'a%.0s' $(seq 1 64))
 OLD_HEX=$(printf 'b%.0s' $(seq 1 64))
 TOKEN_VALUE="stub-token-value-0123"
 IMAGE="ghcr.io/gregochr/home-control-hue-service"
+ALL_MODULES="sonos-service hue-service deck-adapter"
+read -ra ALL_MODULE_LIST <<< "$ALL_MODULES"
 
 # --- stubs ------------------------------------------------------------------
 
@@ -92,7 +94,8 @@ fi
 
 # --- harness ----------------------------------------------------------------
 
-# new_case: a fresh root with the files the script needs.
+# new_case: a fresh root with the files the script needs. Most cases deploy hue-service alone (HC_MODULES) so that
+# one module's behaviour is easy to read; new_case_all leaves HC_MODULES unset, which is the script's real default.
 new_case() {
     CASE=$(mktemp -d "$WORK/case.XXXXXX")
     export HC_ROOT="$CASE/root"
@@ -106,6 +109,12 @@ new_case() {
     export HC_POLL_INTERVAL=0.1
     export HC_HEALTH_TIMEOUT=1
     unset STUB_GH_FAIL STUB_CURL_FAIL STUB_BAD_HEX STUB_BAD_STATE STUB_BAD_AFTER_FIRST STUB_UP_FAIL_ON
+    export HC_MODULES="hue-service"
+}
+
+new_case_all() {
+    new_case
+    unset HC_MODULES
 }
 
 # run_deploy ARGS...: OUT is stdout and stderr together, RC the exit code.
@@ -114,32 +123,51 @@ run_deploy() {
     RC=$?
 }
 
-# release_with_current VERSION HEX: a release.json as a previous successful deploy would have left it.
+# release_with_current VERSION HEX [MODULE...]: a release.json as a previous successful deploy would have left it,
+# for hue-service alone unless modules are named.
 release_with_current() {
-    jq -n --arg v "$1" --arg ref "$IMAGE@sha256:$2" \
-        '{current: {version: $v, deployedAt: "2026-12-01T00:00:00Z", images: {"hue-service": $ref}}, previous: null}' \
+    local version="$1" hex="$2" module images="{}"
+    shift 2
+    [ "$#" -gt 0 ] || set -- hue-service
+    for module in "$@"; do
+        images=$(jq -c --arg m "$module" --arg ref "ghcr.io/gregochr/home-control-$module@sha256:$hex" \
+            '. + {($m): $ref}' <<< "$images")
+    done
+    jq -n --arg v "$version" --argjson images "$images" \
+        '{current: {version: $v, deployedAt: "2026-12-01T00:00:00Z", images: $images}, previous: null}' \
         > "$HC_ROOT/release.json"
 }
 
+# up_lines: how many times the stub saw `compose up -d`; last_up: the final such line's arguments.
+up_lines() { grep -c ' up -d' "$STUB_LOG"; }
+last_up() { grep ' up -d' "$STUB_LOG" | tail -n 1 | sed 's/.* up -d//'; }
+
 # --- happy path -------------------------------------------------------------
 
-echo "happy path"
-new_case
+echo "happy path, all three modules (the default)"
+new_case_all
 release_with_current v0.9.0 "$OLD_HEX"
 run_deploy v1.0.0
 assert_eq "a healthy deploy exits 0" "0" "$RC"
 assert_contains "it says the version is live" "$OUT" "v1.0.0 is live"
-assert_file_has "it verifies the attestation of the digest" "$STUB_LOG" \
-    "gh attestation verify oci://$IMAGE@sha256:$NEW_HEX --repo gregochr/home-control --signer-workflow gregochr/home-control/.github/workflows/image.yml"
-assert_file_has "the override pins the image by digest" "$HC_ROOT/compose.images.yaml" "image: $IMAGE@sha256:$NEW_HEX"
+for module in $ALL_MODULES; do
+    ref="ghcr.io/gregochr/home-control-$module@sha256:$NEW_HEX"
+    assert_file_has "it verifies the attestation of $module's digest" "$STUB_LOG" \
+        "gh attestation verify oci://$ref --repo gregochr/home-control --signer-workflow gregochr/home-control/.github/workflows/image.yml"
+    assert_file_has "the override pins $module by digest" "$HC_ROOT/compose.images.yaml" "image: $ref"
+    assert_eq "release.json current has $module's digest" "$ref" "$(jq -r --arg m "$module" '.current.images[$m]' "$HC_ROOT/release.json")"
+done
+assert_eq "release.json current holds exactly three images" "3" "$(jq '.current.images | length' "$HC_ROOT/release.json")"
+assert_eq "the override holds exactly three images" "3" "$(grep -c 'image:' "$HC_ROOT/compose.images.yaml")"
+assert_eq "the one up -d names all three modules" " $ALL_MODULES" "$(last_up)"
 assert_file_lacks "the override has no tag" "$HC_ROOT/compose.images.yaml" ":v1.0.0"
 assert_file_has "it brings the stack up" "$STUB_LOG" "up -d"
 assert_eq "release.json current is the new version" "v1.0.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
-assert_eq "release.json current has the new digest" "$IMAGE@sha256:$NEW_HEX" \
-    "$(jq -r '.current.images["hue-service"]' "$HC_ROOT/release.json")"
 assert_eq "release.json previous is the old version" "v0.9.0" "$(jq -r .previous.version "$HC_ROOT/release.json")"
 assert_file_has "it recorded the RestartCount" "$STUB_LOG" "docker inspect"
-assert_file_has "it probed the liveness endpoint" "$STUB_LOG" "http://127.0.0.1:8782/actuator/health/liveness"
+for port in 8781 8782 8783; do
+    assert_file_has "it probed the liveness endpoint on $port" "$STUB_LOG" "http://127.0.0.1:$port/actuator/health/liveness"
+done
 if flock -n "$HC_ROOT/deploy.lock" true; then ok "the lock is released"; else bad "the lock is still held"; fi
 
 echo "the token"
@@ -153,6 +181,36 @@ new_case
 run_deploy v1.0.0
 assert_eq "a first deploy exits 0" "0" "$RC"
 assert_eq "release.json previous is null" "null" "$(jq -c .previous "$HC_ROOT/release.json")"
+
+# --- modules ----------------------------------------------------------------
+
+echo "a subset of the modules (a staged first deploy)"
+new_case
+export HC_MODULES="hue-service sonos-service"
+run_deploy v1.0.0
+assert_eq "a staged deploy exits 0" "0" "$RC"
+assert_eq "it brings up only the named modules" " hue-service sonos-service" "$(last_up)"
+assert_file_has "it probed 8782" "$STUB_LOG" "http://127.0.0.1:8782/actuator/health/liveness"
+assert_file_has "it probed 8781" "$STUB_LOG" "http://127.0.0.1:8781/actuator/health/liveness"
+assert_file_lacks "it did not probe 8783" "$STUB_LOG" ":8783/"
+assert_file_lacks "it looked nothing up for deck-adapter" "$STUB_LOG" "home-control-deck-adapter"
+assert_eq "release.json holds the two images" "2" "$(jq '.current.images | length' "$HC_ROOT/release.json")"
+assert_file_lacks "the override has no deck-adapter" "$HC_ROOT/compose.images.yaml" "deck-adapter"
+
+echo "an unknown module fails before any lookup"
+new_case
+export HC_MODULES="hue-service bogus-service"
+run_deploy v1.0.0
+assert_eq "an unknown module exits non-zero" "1" "$RC"
+assert_contains "it names the module" "$OUT" "no health port known for module 'bogus-service'"
+assert_file_lacks "nothing was looked up" "$STUB_LOG" "imagetools"
+assert_file_lacks "nothing was verified" "$STUB_LOG" "attestation"
+assert_file_lacks "compose never ran" "$STUB_LOG" "compose"
+assert_file_missing "no override is written" "$HC_ROOT/compose.images.yaml"
+export HC_MODULES=" "
+run_deploy v1.0.0
+assert_eq "a blank module list exits non-zero" "1" "$RC"
+assert_contains "it says so" "$OUT" "names no module"
 
 # --- attestation failure ----------------------------------------------------
 
@@ -217,6 +275,55 @@ assert_contains "it says there is nothing to roll back to" "$OUT" "nothing to ro
 assert_file_has "it stops the containers" "$STUB_LOG" "compose --project-directory"
 assert_file_has "the stop is a compose stop" "$STUB_LOG" " stop"
 assert_file_missing "no release.json is written" "$HC_ROOT/release.json"
+
+# --- rollback across an added module ------------------------------------------
+
+echo "a release that adds modules rolls back without them"
+new_case_all
+release_with_current v0.9.0 "$OLD_HEX" hue-service
+export STUB_BAD_HEX="$NEW_HEX"
+export STUB_BAD_STATE="running starting 0"
+run_deploy v1.0.0
+assert_eq "the failed release exits non-zero" "1" "$RC"
+assert_contains "it rolls back" "$OUT" "rolling back to v0.9.0"
+assert_contains "it says what it removed" "$OUT" "removed sonos-service deck-adapter: not in the previous release"
+assert_contains "it says what it restored" "$OUT" "restoring hue-service"
+assert_contains "the rollback is healthy" "$OUT" "rolled back to v0.9.0, which is healthy"
+assert_file_has "the new modules' containers are removed" "$STUB_LOG" " rm -sf sonos-service deck-adapter"
+assert_eq "only the restored module is brought up" " hue-service" "$(last_up)"
+assert_eq "up -d ran twice: the release and the rollback" "2" "$(up_lines)"
+assert_file_has "the override restores hue-service's old digest" "$HC_ROOT/compose.images.yaml" "sha256:$OLD_HEX"
+assert_file_lacks "the override has no sonos-service line" "$HC_ROOT/compose.images.yaml" "sonos-service"
+assert_file_lacks "the override has no deck-adapter line" "$HC_ROOT/compose.images.yaml" "deck-adapter"
+assert_eq "release.json still names the old release" "v0.9.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
+
+echo "a release of all three rolls back to all three"
+new_case_all
+release_with_current v0.9.0 "$OLD_HEX" "${ALL_MODULE_LIST[@]}"
+export STUB_BAD_HEX="$NEW_HEX"
+export STUB_BAD_STATE="running starting 0"
+run_deploy v1.0.0
+assert_eq "the failed release exits non-zero" "1" "$RC"
+assert_contains "the rollback is healthy" "$OUT" "rolled back to v0.9.0, which is healthy"
+assert_file_lacks "nothing is removed" "$STUB_LOG" " rm "
+assert_not_contains "it says nothing was removed" "$OUT" "removed "
+assert_eq "all three are brought up again" " $ALL_MODULES" "$(last_up)"
+assert_eq "up -d ran twice" "2" "$(up_lines)"
+for module in $ALL_MODULES; do
+    assert_file_has "the override restores $module" "$HC_ROOT/compose.images.yaml" "home-control-$module@sha256:$OLD_HEX"
+done
+assert_file_lacks "the new digest is gone" "$HC_ROOT/compose.images.yaml" "sha256:$NEW_HEX"
+
+echo "a previous release with none of the modules restores nothing"
+new_case
+release_with_current v0.9.0 "$OLD_HEX" sonos-service
+export STUB_BAD_HEX="$NEW_HEX"
+export STUB_BAD_STATE="running starting 0"
+run_deploy v1.0.0
+assert_eq "it exits non-zero" "1" "$RC"
+assert_contains "it says nothing was restored" "$OUT" "nothing was restored"
+assert_file_has "it removes the new module" "$STUB_LOG" " rm -sf hue-service"
+assert_eq "no bare up -d follows the failure" "1" "$(up_lines)"
 
 # --- compose up fails ---------------------------------------------------------
 
@@ -293,6 +400,22 @@ assert_eq "two arguments are rejected" "2" "$RC"
 assert_file_lacks "nothing ran" "$STUB_LOG" "docker"
 assert_file_missing "no override is written" "$HC_ROOT/compose.images.yaml"
 assert_file_missing "no lock is left" "$HC_ROOT/deploy.lock"
+
+echo "a sha tag is a version"
+new_case
+run_deploy sha-abc1234
+assert_eq "sha-abc1234 deploys" "0" "$RC"
+assert_file_has "the lookup uses the sha tag" "$STUB_LOG" "imagetools inspect $IMAGE:sha-abc1234"
+assert_file_has "the attestation is still verified" "$STUB_LOG" "gh attestation verify oci://$IMAGE@sha256:$NEW_HEX"
+assert_eq "release.json records the sha tag" "sha-abc1234" "$(jq -r .current.version "$HC_ROOT/release.json")"
+
+echo "tags that are not versions"
+new_case
+for bad in sha-ABC sha-ABC1234 sha-abc123 sha-abc12345 sha-abc123g sha- latest v1.2 "sha-abc1234; true"; do
+    run_deploy "$bad"
+    assert_eq "'$bad' is rejected with usage" "2" "$RC"
+done
+assert_file_lacks "nothing was looked up" "$STUB_LOG" "imagetools"
 
 echo "missing token file"
 new_case

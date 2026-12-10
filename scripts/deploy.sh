@@ -1,14 +1,18 @@
 #!/bin/bash
 # ============================================================================
-# scripts/deploy.sh vX.Y.Z: deploy a released set of images to this host (docs/PLAN.md section 9, STEP-3 3d).
+# scripts/deploy.sh <tag>: deploy a released set of images to this host (docs/PLAN.md section 9, STEP-3 3d).
 #
 # The owner runs it over Tailscale SSH, as the deploy user, never as root. It:
-#   1. looks up the digest of each image tagged vX.Y.Z in GHCR (the tag is only used to find the digest);
+#   1. looks up the digest of each image tagged <tag> in GHCR (the tag is only used to find the digest). <tag> is
+#      vX.Y.Z (a release) or sha-<7 lowercase hex digits> (the immutable tag every main commit's Image workflow
+#      publishes). The attestation check in step 2 runs on the digest either way;
 #   2. verifies each image's build attestation with `gh attestation verify`, pinned to this repository and to the
 #      publish workflow, and stops before touching anything if one fails;
 #   3. writes the digests (never tags) into the compose override file;
-#   4. runs `docker compose up -d`, records each container's RestartCount, and polls for up to 180 s;
-#   5. on failure, redeploys the previous release from release.json (or, with none, stops the containers);
+#   4. runs `docker compose up -d <modules>`, records each container's RestartCount, and polls for up to 180 s;
+#   5. on failure, redeploys the previous release from release.json: the modules that release had are restored, the
+#      modules that are new in this one are stopped and removed (they have no previous image), and only the
+#      restored ones are waited for. With no release.json it stops the containers;
 #   6. on success, records the release in release.json (current and previous).
 # An flock on $HC_ROOT/deploy.lock, held for the life of the process, stops two deploys overlapping.
 #
@@ -18,6 +22,10 @@
 # The GitHub token (a fine-grained token with no permissions, enough to read a public repository's attestations) is
 # read from a file into a shell variable and handed to the one `gh` call that needs it. It is never exported, put
 # on a command line or printed.
+#
+# HC_MODULES (space-separated, default all three) may also be used on a first deploy to stage it, for example
+# HC_MODULES="hue-service sonos-service" ./deploy.sh sha-1234567 before the deck's config exists (docs/FIRST-DEPLOY.md).
+# An unknown module fails at once.
 #
 # Overridable for tests (scripts/test/deploy.test.sh): HC_ROOT, HC_REPO, HC_REGISTRY, HC_MODULES, HC_WORKFLOW,
 # HC_GH_TOKEN_FILE, HC_HEALTH_TIMEOUT, HC_POLL_INTERVAL. gh, docker, curl and jq are found on PATH.
@@ -31,7 +39,7 @@ unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN
 root="${HC_ROOT:-/opt/home-control}"
 repo="${HC_REPO:-gregochr/home-control}"
 registry="${HC_REGISTRY:-ghcr.io/gregochr}"
-modules="${HC_MODULES:-hue-service}"
+modules="${HC_MODULES:-sonos-service hue-service deck-adapter}"
 workflow="${HC_WORKFLOW:-image.yml}"
 token_file="${HC_GH_TOKEN_FILE:-$root/secrets/gh-token}"
 health_timeout="${HC_HEALTH_TIMEOUT:-180}"
@@ -46,14 +54,16 @@ log() { printf 'deploy: %s\n' "$*"; }
 fail() { printf 'deploy: ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    printf 'usage: %s vX.Y.Z\n' "${0##*/}" >&2
+    printf 'usage: %s vX.Y.Z | sha-<7 hex digits>\n' "${0##*/}" >&2
     exit 2
 }
 
 # The port each service's liveness endpoint listens on (host networking publishes it on the loopback address too).
 port_for() {
     case "$1" in
+        sonos-service) echo 8781 ;;
         hue-service) echo 8782 ;;
+        deck-adapter) echo 8783 ;;
         *) fail "no health port known for module '$1'" ;;
     esac
 }
@@ -66,10 +76,18 @@ compose() {
 
 [ "$#" -eq 1 ] || usage
 version="$1"
-if ! [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    printf 'deploy: ERROR: "%s" is not a version like v1.2.3\n' "$version" >&2
+if ! [[ "$version" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|sha-[0-9a-f]{7})$ ]]; then
+    printf 'deploy: ERROR: "%s" is not a version like v1.2.3 or a tag like sha-1234567 (7 lowercase hex digits)\n' "$version" >&2
     usage
 fi
+
+# Every module must be one this script knows, checked before anything is looked up. port_for is called outside a
+# command substitution so that its `fail` ends the script rather than a subshell.
+read -ra module_list <<< "$modules"
+[ "${#module_list[@]}" -gt 0 ] || fail "HC_MODULES names no module"
+for module in "${module_list[@]}"; do
+    port_for "$module" >/dev/null
+done
 
 # --- preconditions ----------------------------------------------------------
 
@@ -98,7 +116,7 @@ token=$(<"$token_file")
 
 # new_images: one "module=image@digest" line per module.
 new_images=""
-for module in $modules; do
+for module in "${module_list[@]}"; do
     image="$registry/home-control-$module"
     digest=$(docker buildx imagetools inspect "$image:$version" --format '{{.Manifest.Digest}}' 2>/dev/null) \
         || fail "could not look up $image:$version (is the tag published, and the package public?)"
@@ -197,9 +215,9 @@ fi
 
 log "deploying $version"
 write_override "$new_images"
-if ! compose up -d; then
+if ! compose up -d "${module_list[@]}"; then
     log "docker compose up -d failed"
-elif wait_healthy "$modules"; then
+elif wait_healthy "${module_list[*]}"; then
     images_json=$(printf '%s' "$new_images" | jq -R -s 'split("\n") | map(select(length > 0) | split("=") | {(.[0]): .[1]}) | add')
     tmp="$release_file.tmp.$$"
     jq -n --arg v "$version" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson images "$images_json" \
@@ -215,8 +233,27 @@ fi
 log "$version FAILED"
 if [ -n "$previous_images" ]; then
     log "rolling back to ${previous_version:-the previous release} from $release_file"
+    # A module with no image in the previous release (new in this one) cannot be restored: its override line would
+    # fall back to the unpullable set-by-deploy-sh tag. Remove its container instead, and bring up only the rest.
+    restored=()
+    removed=()
+    for module in "${module_list[@]}"; do
+        if grep -q "^${module}=" <<< "$previous_images"; then
+            restored+=("$module")
+        else
+            removed+=("$module")
+        fi
+    done
     write_override "$previous_images"
-    if compose up -d && wait_healthy "$modules"; then
+    if [ "${#removed[@]}" -gt 0 ]; then
+        compose rm -sf "${removed[@]}" || true
+        log "removed ${removed[*]}: not in the previous release"
+    fi
+    if [ "${#restored[@]}" -eq 0 ]; then
+        fail "$version failed, and the previous release had none of ${module_list[*]}: they are removed and nothing was restored"
+    fi
+    log "restoring ${restored[*]}"
+    if compose up -d "${restored[@]}" && wait_healthy "${restored[*]}"; then
         fail "$version failed to start healthy; rolled back to ${previous_version:-the previous release}, which is healthy"
     fi
     fail "$version failed and the rollback to ${previous_version:-the previous release} is not healthy either: fix this by hand"

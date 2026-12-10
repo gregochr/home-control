@@ -135,7 +135,8 @@ jobs:
 
   # The only job with `packages: write`. Each matrix entry pushes sha-<short> (immutable) and, on a v* tag, the tag
   # itself, then signs the pushed digest. The GHCR package must be public so the host needs no registry token
-  # (docs/SETUP.md). A later service joins by adding a matrix entry.
+  # (docs/SETUP.md). All three services are published; a later service joins by adding a matrix entry here, in
+  # compose.yaml and in scripts/deploy.sh together.
   publish:
     needs: deps
     if: ${{ !cancelled() && github.event_name == 'push' }}
@@ -151,8 +152,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - module: sonos-service
+            port: "8781"
           - module: hue-service
             port: "8782"
+          - module: deck-adapter
+            port: "8783"
     steps:
       - uses: actions/checkout@v4
 

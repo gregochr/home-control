@@ -67,12 +67,15 @@ then appears as `Elgato Stream Deck Mini` and its keys light up.
 `deck-adapter` sets Companion custom variables through `POST /api/custom-variable/<name>/value`. From the host:
 
 ```bash
-curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8000/api/custom-variable/does_not_exist/value
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8000/api/custom-variable/does_not_exist/value
 ```
 
 `404` is the right answer for a variable that does not exist: the API is reachable and needs no token. Every
-variable `deck-adapter` pushes must be created in Companion first (**Variables → Custom variables**), or importing
-the config in `companion/` does it.
+variable `deck-adapter` pushes must be created in Companion first (**Variables → Custom variables**); section 10
+says how. There is no Companion export yet (build step 6), so for the first deploy they are made by hand.
+
+Use `127.0.0.1`, never `localhost`: `deck-adapter` accepts no other host for Companion, and `localhost` may resolve to
+`::1`, where Companion does not listen.
 
 ## 4. The Hue application key
 
@@ -169,7 +172,28 @@ owner, in a session that has a second SSH connection open:
    sudo ufw allow in on tailscale0 to any port 8782 proto tcp
    ```
 
-4. Turn it on, and check from a second terminal that SSH still connects before closing the first:
+4. Then `sonos-service`'s ports. 8781 is its API, from the LAN and from Tailscale only. 3400/tcp is where the speakers
+   call back with their events: allow it from the **speaker subnet only** (the speakers and this host are normally
+   on the same LAN). 1905/udp takes the replies to the SSDP search; they come from random source ports, so the rule
+   is by **destination port only**, from the LAN. Replace `192.0.2.0/24` with the real LAN subnet.
+
+   ```bash
+   sudo ufw allow from 192.0.2.0/24 to any port 8781 proto tcp
+   ```
+
+   ```bash
+   sudo ufw allow in on tailscale0 to any port 8781 proto tcp
+   ```
+
+   ```bash
+   sudo ufw allow from 192.0.2.0/24 to any port 3400 proto tcp
+   ```
+
+   ```bash
+   sudo ufw allow from 192.0.2.0/24 to any port 1905 proto udp
+   ```
+
+5. Turn it on, and check from a second terminal that SSH still connects before closing the first:
 
    ```bash
    sudo ufw enable
@@ -179,9 +203,9 @@ owner, in a session that has a second SSH connection open:
    sudo ufw status verbose
    ```
 
-Port 8000 (Companion) is **not** opened: it is bound to the loopback address, below. The Sonos ports (8781, 3400 and
-the SSDP source port) are added when `sonos-service` arrives. These containers use the host network and publish no
-ports, so ufw's rules apply to them as to any host process.
+Ports 8000 (Companion) and 8783 (`deck-adapter`) get **no rule**: both are bound to the loopback address (section 6;
+`deck-adapter` listens on `127.0.0.1` only), so nothing off the box can reach them. These containers use the host
+network and publish no ports, so ufw's rules apply to them as to any host process.
 
 ## 6. Companion on 127.0.0.1
 
@@ -195,7 +219,8 @@ ss -ltn | grep ':8000'
 ```
 
 The listening address must read `127.0.0.1:8000`, never `0.0.0.0:8000` or `*:8000`. `deck-adapter` and the alerting
-timer reach Companion on `localhost`, so nothing else changes.
+timer reach Companion on `127.0.0.1` (`deck-adapter` refuses any other host in `deck.companion-url`), so nothing else
+changes.
 
 ## 7. The `gh` token
 
@@ -232,23 +257,79 @@ It holds no secrets. Then set:
 - `hue.bridge-ip`: the bridge's LAN address (give it a DHCP reservation on the router).
 - `hue.bridge-id`: the 16-character bridge ID (the certificate's CN; the Hue app shows it under the bridge's settings).
 - `hue.app-key-file`: leave as `/run/secrets/hue.app-key`.
-- `home.rooms`, `hue.pins` and the rest as you want them (next part).
+- `sonos`: the defaults suit a single household. Set `sonos.default-coordinator` to the key of the room that `group`
+  joins by default (an unknown key is only listed as `unresolved` in the catalogue, it does not stop the service).
+  `sonos.max-volume` caps every room (60 in the example); `sonos.max-volume-per-room` overrides it per room key.
+  `sonos.seed-ips` and `sonos.advertise-ip` take IPv4 addresses (the example's `192.0.2.x` are placeholders, from
+  RFC 5737).
+- `deck`: see "The `deck` section" below. It must name keys that exist, so fill it in after pinning.
+- `home.allowed-hosts`: leave empty. Callers use an IP address (`127.0.0.1`), which always passes the Host check;
+  list a name here (a MagicDNS name, say) only if a caller must use it.
+- `hue.pins`, `sonos.pins` and the rest as you want them (next part).
 
+Compose mounts the **whole** `config.yaml` into every container, `deck-adapter` included; each service reads only
+`home` and its own section. The file holds no secret (the Hue key is the separate secret file).
+
+### Which address the speakers call back on (`sonos.advertise-ip`)
+
+`sonos-service` tells each speaker the host address to send its events to, taken from the route to that speaker. On a
+host that is also on Tailscale, make sure the route to a speaker leaves through the LAN interface, not `tailscale0`
+(replace `192.0.2.31` with a speaker's address, which the Sonos app shows under **About My System**):
+
+```bash
+ip route get 192.0.2.31
+```
+
+The `dev` it prints must be the LAN interface, and `src` this host's LAN address. If it is `tailscale0`, or the
+`src` is wrong, set `sonos.advertise-ip` to the LAN address. A wrong address shows as `household/home` with
+`eventsSilent: true` (below).
 ### Pinning keys to ids from `GET /v1/catalogue`
 
-Keys for rooms, zones, scenes and lights are derived from their names. A key stays put only if it is pinned to the
-resource's hashed `id`, so a rename in the Hue app does not change an API path. Once the service is running:
+Keys for rooms, zones, scenes, lights and favourites are derived from their names. A key stays put only if it is
+pinned to the resource's hashed `id`, so a rename in the Hue or Sonos app does not change an API path or a button.
+Once the services are running, read each catalogue:
 
 ```bash
-curl -s http://127.0.0.1:8782/v1/catalogue | jq '.'
+curl -s http://127.0.0.1:8782/v1/catalogue | jq '{rooms: [.rooms[] | {key, id, name}], zones: [.zones[] | {key, id, name}], scenes: [.scenes[] | {key, id, name, group}], unresolved}'
 ```
-
-Copy the `id` of each resource you rely on into `hue.pins` under the key you want (`rooms`, `zones`, `scenes` or
-`lights`; see the comments in `config.example.yaml`), then restart the service:
 
 ```bash
-cd /opt/home-control && docker compose -f compose.yaml -f compose.images.yaml restart hue-service
+curl -s http://127.0.0.1:8781/v1/catalogue | jq '{rooms: [.rooms[] | {key, id, name}], favourites: [.favourites[] | {key, id, name, playable}], households, unresolved}'
 ```
+
+Copy the `id` of each resource you rely on into the pins, under the key you want, as in `config.example.yaml`:
+`hue.pins.rooms`, `.zones`, `.scenes` and `.lights`; `sonos.pins.rooms` and `.favourites`. For example
+`office: "<the id from the catalogue>"`. Pin everything the deck uses (the `deck.variables` keys, and the scene keys,
+which are `<group key>_<scene key>`). Then restart the services you changed:
+
+```bash
+cd /opt/home-control && docker compose -f compose.yaml -f compose.images.yaml restart hue-service sonos-service
+```
+
+A pin that matches nothing is listed under `unresolved` and retried, and does not stop the service.
+
+### The `deck` section
+
+`deck-adapter` checks its section at start-up and refuses to start on a wrong value, which fails the whole release
+(`deploy.sh` rolls back, section 9). The example already has the right shape:
+
+- `deck.companion-url` must be exactly `http://127.0.0.1:8000`; `deck.sonos-url` and `deck.hue-url` the services on
+  `127.0.0.1`.
+- `deck.resync-period` (10 s to 10 min) and `deck.sync-period` (5 s to 30 s) are durations such as `60s`.
+- `deck.client-id` is the buttons' `X-Client-Id` (a key, not `deck_adapter`).
+- `deck.variables.sonos-rooms`, `hue-rooms`, `hue-zones` and `hue-scenes` list the keys the deck shows, from the
+  catalogues above. Each key becomes Companion variables (section 10).
+
+### What `household/home` can tell you about Sonos
+
+```bash
+curl -s http://127.0.0.1:8781/v1/state | jq '.resources["household/home"].reported'
+```
+
+- `eventsSilent: true`: the speakers' events are not arriving. Check ufw allows 3400/tcp from the speaker subnet
+  (section 5), and `ip route get` above, then set `sonos.advertise-ip`. Commands still work; state comes from polling.
+- `apiDisabled: true`: a speaker refuses the service. In the Sonos app, check the **Connection Security** (authorisation)
+  setting, which blocks local control when it is on.
 
 ### If the bridge's certificate is rejected
 
@@ -279,56 +360,78 @@ allowed), restart, and check that `bridge/home` leaves `tlsFailed`.
 
 ## 9. The first deploy
 
-Do this with the owner present, after ufw (section 5) is on. The owner does everything that needs `sudo`; Claude does
-the read-only checks at the end.
+The Friday runbook with every command and expected result is [FIRST-DEPLOY.md](FIRST-DEPLOY.md); this section is the
+background. Do it with the owner present, after ufw (section 5) is on. The owner does everything that needs `sudo`;
+Claude does the read-only checks at the end.
 
-**Publish the image, then make it public (owner, on github.com).** A GHCR package exists only after its first
-publish, and it starts private. Tag a release from `main` and wait for the **Image** workflow's *Publish* job:
-
-```bash
-git tag v0.1.0 && git push origin v0.1.0
-```
-
-Then open the package (github.com, the owner's profile, **Packages**, `home-control-hue-service`, **Package
-settings**, **Change visibility**, **Public**). The images hold nothing secret (`.dockerignore` keeps `.env`,
-`config.yaml` and `secrets/` out), and a public package is why the host needs no registry token. Check it from a
-machine that is not logged in to GHCR:
+**Choose the tag, then make the three packages public (owner, on github.com).** A GHCR package exists only after its
+first publish, and it starts private. The **Image** workflow's *Publish* job runs on every push to `main` and pushes
+each service's image as `sha-<7 hex digits>` of the commit. Deploy the `sha-<short>` tag of a `main` commit whose Image
+workflow passed. A `v*` tag also publishes, but it starts `openapi-diff` enforcement (AGENTS.md rule 4), so tagging a
+release is the owner's decision, not part of a first deploy. Find the commit and its tag:
 
 ```bash
-docker buildx imagetools inspect ghcr.io/gregochr/home-control-hue-service:v0.1.0
+gh run list --workflow=image.yml --branch main --limit 5 --json headSha,conclusion,displayTitle --jq '.[] | "\(.headSha[0:7]) \(.conclusion) \(.displayTitle)"'
 ```
 
-**Put the files on the host.** `deploy.sh` and `compose.yaml` come from the tag you are deploying (read the script
-once before running it; it runs no `sudo`):
+The tag is `sha-` plus those seven characters, from the newest line whose conclusion is `success`.
+
+Then open each package (github.com, the owner's profile, **Packages**: `home-control-sonos-service`,
+`home-control-hue-service`, `home-control-deck-adapter`, then **Package settings**, **Change visibility**, **Public**).
+The images hold nothing secret (`.dockerignore` keeps `.env`, `config.yaml` and `secrets/` out), and a public package
+is why the host needs no registry token. Check each from a machine that is not logged in to GHCR (replace `sha-1234567`
+with the tag):
 
 ```bash
-cd /opt/home-control && for f in compose.yaml scripts/deploy.sh; do curl -fsSL -o "$(basename "$f")" "https://raw.githubusercontent.com/gregochr/home-control/v0.1.0/$f"; done && chmod 0755 deploy.sh
+for m in sonos-service hue-service deck-adapter; do docker buildx imagetools inspect ghcr.io/gregochr/home-control-$m:sha-1234567 | head -n 3; done
 ```
 
-The folder then holds `compose.yaml`, `deploy.sh`, `config.yaml`, `secrets/hue.app-key` and `secrets/gh-token`.
-`deploy.sh` creates `compose.images.yaml` (the override with the verified image digests) and `release.json` (the
-current and previous release). Neither is edited by hand.
+**Put the files on the host.** `deploy.sh`, `compose.yaml` and `config.example.yaml` come from the commit you are
+deploying (read the script once before running it; it runs no `sudo`). Replace `<full commit sha>`:
 
-`compose.yaml` stays valid before the override exists: its `hue-service` image is a fallback tag that does not exist
+```bash
+cd /opt/home-control && for f in compose.yaml scripts/deploy.sh config.example.yaml; do curl -fsSL -o "$(basename "$f")" "https://raw.githubusercontent.com/gregochr/home-control/<full commit sha>/$f"; done && chmod 0755 deploy.sh
+```
+
+The folder then holds `compose.yaml`, `deploy.sh`, `config.example.yaml`, `config.yaml` (section 8),
+`secrets/hue.app-key` and `secrets/gh-token`. `deploy.sh` creates `compose.images.yaml` (the override with the verified
+image digests) and `release.json` (the current and previous release). Neither is edited by hand.
+
+`compose.yaml` stays valid before the override exists: each service's image is a fallback tag that does not exist
 (`set-by-deploy-sh`), so `docker compose -f compose.yaml config` works anywhere, and a start without the override
 fails to pull instead of running something unverified. The override replaces it with
-`ghcr.io/gregochr/home-control-hue-service@sha256:<digest>`.
+`ghcr.io/gregochr/home-control-<service>@sha256:<digest>`.
 
-**Deploy:**
+**Deploy in stages.** `deck-adapter` refuses to start until `config.yaml` holds a `deck` section that names keys the
+services know, and those keys come from the services' catalogues, so the first deploy is staged:
 
-```bash
-/opt/home-control/deploy.sh v0.1.0
-```
+1. Deploy the two device services only (`HC_MODULES` names the modules to deploy):
 
-It looks up the tag's digest, verifies the attestation (`--repo gregochr/home-control` and the publish workflow as
-signer), writes the override, starts the service, waits up to 180 s for it to be healthy and, if it is not, rolls back
-to the previous release in `release.json` (or stops, on a first deploy). If it needs root (Docker access, `jq`), it
-says which command the owner runs; it never runs `sudo` itself.
+   ```bash
+   HC_MODULES="hue-service sonos-service" /opt/home-control/deploy.sh sha-1234567
+   ```
+
+2. Pin the keys from the two catalogues (section 8).
+3. Fill in the `deck` section (section 8).
+4. Deploy all three (the default). The release is one unit: if `deck-adapter` fails its start-up checks, the release
+   fails and rolls back, and the rollback removes the adapter's container and restores hue and sonos from
+   `release.json`.
+
+   ```bash
+   /opt/home-control/deploy.sh sha-1234567
+   ```
+
+5. Create the Companion variables (section 10).
+
+`deploy.sh` looks up the tag's digest for every module, verifies each attestation (`--repo gregochr/home-control` and
+the publish workflow as signer), writes the override, starts the modules, waits up to 180 s for them to be healthy
+and, if one is not, rolls back to the previous release in `release.json` (or stops, on a first deploy). If it needs
+root (Docker access, `jq`), it says which command the owner runs; it never runs `sudo` itself.
 
 **Read-only checks (Claude, over Tailscale SSH):**
 
 ```bash
-curl -s http://127.0.0.1:8782/actuator/health
+for port in 8781 8782 8783; do curl -s http://127.0.0.1:$port/actuator/health; echo; done
 ```
 
 ```bash
@@ -336,7 +439,7 @@ curl -s http://127.0.0.1:8782/v1/state | jq '.'
 ```
 
 ```bash
-curl -s http://127.0.0.1:8782/v1/catalogue | jq '.'
+curl -s http://127.0.0.1:8781/v1/state | jq '.'
 ```
 
 **Scan the logs for the app key (owner).** Only uid 10001 can read the key file, so the owner runs this and reports the
@@ -349,3 +452,52 @@ cd /opt/home-control && docker compose -f compose.yaml -f compose.images.yaml lo
 The service's own TLS handshake with the bridge is the check that the Java certificate path works against the real
 bridge: `bridge/home` in `/v1/state` must report the bridge reachable, with no `tlsFailed`. When that holds, finish
 section 4 (destroy the spike's copies of the key).
+
+## 10. Companion variables
+
+`deck-adapter` sets Companion custom variables with `POST /api/custom-variable/<name>/value`. Companion answers 404
+until the variable exists, so the adapter reports it as `missing` and keeps pushing the others. There is no Companion
+export yet (build step 6), so the owner creates the variables by hand: in the web UI, **Variables → Custom variables**,
+add one per name, with an empty default value. The list on the box is the source of truth, because it follows the
+`deck` section of the real `config.yaml`:
+
+```bash
+curl -s http://127.0.0.1:8783/v1/variables | jq -r '.variables[].name'
+```
+
+For the example configuration (`sonos-rooms: [office]`, `hue-zones: [desk]`, no Hue rooms or scenes) the names are:
+
+```
+deck_last_error
+deck_sync_ts
+hue_link
+hue_online
+hue_sync_ts
+hue_zone_desk_brightness
+hue_zone_desk_on
+sonos_link
+sonos_online
+sonos_room_office_grouped
+sonos_room_office_online
+sonos_room_office_playing
+sonos_room_office_track
+sonos_room_office_volume
+sonos_sync_ts
+```
+
+Other keys give the same shapes: `hue_room_<key>_on` and `_brightness`, `hue_zone_<key>_on` and `_brightness`,
+`hue_scene_<key>_active`, and `sonos_room_<key>_online`, `_playing`, `_grouped`, `_volume` and `_track`.
+
+A variable created late is picked up at the next resync (`deck.resync-period`, 60 s by default). Check that none is
+left over: every entry should be `ok`. `missing` is a variable not yet created in Companion; `pending`, `parked` and
+`unpushed` mean the push has not succeeded yet, and a minute later they should have become `ok`:
+
+```bash
+curl -s http://127.0.0.1:8783/v1/variables | jq -r '.variables[] | select(.status != "ok") | "\(.name) \(.status)"'
+```
+
+An empty answer means all are `ok`. And the sync variable advances every `deck.sync-period` (15 s by default):
+
+```bash
+curl -s http://127.0.0.1:8000/api/custom-variable/deck_sync_ts/value
+```

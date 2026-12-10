@@ -15,13 +15,13 @@ sonos:
   server-port: 8781
   event-port: 3400
   ssdp-port: 1905              # fixed M-SEARCH source port, so the firewall can allow the replies
-  advertise-ip: ""             # blank: the source address used to reach a speaker
-  seed-ips: []                 # optional: speakers (IP literals) to ask for the topology if SSDP finds nothing
+  advertise-ip: ""             # blank: the route's source address; else the LAN address, e.g. 192.0.2.20
+  seed-ips: []                 # optional: speakers (IP literals) to ask if SSDP finds nothing, e.g. [192.0.2.31]
   household: ""                # blank: the only household found; else its hashed id from GET /v1/catalogue
   volume-step: 3
   max-volume: 60               # every volume command clamps to this
   max-volume-per-room: {}      # optional: room key -> cap (0-100), replacing max-volume for that room
-  default-coordinator: lounge  # a room key: the group that `group` and `group/toggle` join by default
+  default-coordinator: office  # a room key: the group that `group` and `group/toggle` join by default
   favourites-refresh: 10m      # fallback poll of the favourites list
   pins:                        # optional: pin (or rename) a key to a resource's hashed id from GET /v1/catalogue
     rooms: {}                  # e.g. lounge: "0123456789abcdef"
@@ -29,7 +29,7 @@ sonos:
 
 hue:
   server-port: 8782
-  bridge-ip: 192.168.1.10
+  bridge-ip: 192.0.2.10        # the bridge's LAN address (an RFC 5737 example)
   bridge-id: "001788fffeXXXXXX"
   tls:
     pin-sha256: ""             # optional SPKI SHA-256 pin, for a bridge the bundled CA can't verify
@@ -42,12 +42,14 @@ hue:
 
 deck:
   server-port: 8783            # bound to 127.0.0.1
-  companion-url: http://localhost:8000
-  sonos-url: http://localhost:8781
-  hue-url: http://localhost:8782
-  resync-seconds: 60
-  variables:                   # which resources this deck shows (a Mini has 6 keys)
-    sonos-rooms: [lounge]
-    hue-rooms: [lounge]
-    hue-zones: []
+  client-id: deck              # the buttons' X-Client-Id (a key; not deck_adapter, which the adapter's own streams use)
+  companion-url: http://127.0.0.1:8000   # exactly 127.0.0.1: Companion's API has no authentication
+  sonos-url: http://127.0.0.1:8781
+  hue-url: http://127.0.0.1:8782
+  resync-period: 60s           # every variable is pushed again from the cache (10s to 10m)
+  sync-period: 15s             # the sync timestamps are pushed (5s to 30s)
+  variables:                   # which resources this deck shows (a Mini has 6 keys); keys come from GET /v1/catalogue
+    sonos-rooms: [office]
+    hue-rooms: []
+    hue-zones: [desk]
     hue-scenes: []             # scene keys are <group key>_<scene key>, e.g. desk_relax

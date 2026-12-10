@@ -1,7 +1,6 @@
 # All services run on the host network: Sonos discovery uses SSDP multicast, and speakers call the event
 # listener back on the host's own address. Each service reads its section of the shared config.yaml.
-# Only hue-service is here so far; sonos-service gets an entry (with deploy.sh support) in build step 4e and
-# deck-adapter in step 5.
+# All three services are here: sonos-service, hue-service and deck-adapter.
 #
 # Images are digests, never tags. scripts/deploy.sh verifies each image's attestation, then writes the digests into a
 # compose override file (compose.images.yaml, next to this file on the host) and runs
@@ -10,11 +9,16 @@
 # yet (a fresh checkout, CI). Its tag does not exist, so starting from it fails to pull; it is never `latest`.
 # Do not edit the override by hand. Its shape, for reference:
 #   services:
+#     sonos-service:
+#       image: ghcr.io/gregochr/home-control-sonos-service@sha256:<64 hex digits>
 #     hue-service:
 #       image: ghcr.io/gregochr/home-control-hue-service@sha256:<64 hex digits>
+#     deck-adapter:
+#       image: ghcr.io/gregochr/home-control-deck-adapter@sha256:<64 hex digits>
 #
-# Security: no shared env_file. The Hue app key is a compose secret given to hue-service only, so it never appears
-# in `docker inspect` or /proc/<pid>/environ. The key file is mode 0400, owned by uid 10001 (docs/SETUP.md).
+# Security: no shared env_file. The Hue app key is a compose secret given to hue-service only (sonos-service and
+# deck-adapter get no secret), so it never appears in `docker inspect` or /proc/<pid>/environ. The key file is mode
+# 0400, owned by uid 10001 (docs/SETUP.md).
 
 x-service: &service
   network_mode: host
@@ -56,11 +60,23 @@ x-service: &service
     retries: 3
 
 services:
+  # Host ports (ufw rules in docs/SETUP.md section 5): 8781 the API, 3400/tcp the speakers' UPnP NOTIFY callbacks,
+  # and 1905/udp the SSDP replies.
+  sonos-service:
+    <<: *service
+    image: ghcr.io/gregochr/home-control-sonos-service:set-by-deploy-sh
+
   hue-service:
     <<: *service
     image: ghcr.io/gregochr/home-control-hue-service:set-by-deploy-sh
     secrets:
       - hue.app-key
+
+  # Binds 127.0.0.1:8783 only, and reaches Companion on 127.0.0.1:8000: neither needs a ufw rule. No depends_on: it
+  # copes with either service being down at any time, and health is process-only (ADR-0023, docs/STEP-5.md 5d).
+  deck-adapter:
+    <<: *service
+    image: ghcr.io/gregochr/home-control-deck-adapter:set-by-deploy-sh
 
 secrets:
   hue.app-key:
