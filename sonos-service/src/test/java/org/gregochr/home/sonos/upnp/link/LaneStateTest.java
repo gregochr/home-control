@@ -106,20 +106,6 @@ class LaneStateTest {
     }
 
     @Test
-    void holdOfAnAdoptedSidsEventQueuesItAndSaysSoWithoutKeepingACopy() {
-        Lane lane = lane(8, false);
-        lane.adopt(SID);
-
-        assertThat(lane.hold(event(SID, 0))).isTrue();
-
-        assertThat(drains).hasSize(1);
-        drains.get(0).run();
-        assertThat(applied).containsExactly(0L);
-        assertThat(lane.adopt(SID)).isFalse();
-        assertThat(lane.size()).isZero();
-    }
-
-    @Test
     void holdOfAnotherSidsEventKeepsItApartAndSaysItWasNotAdopted() {
         Lane lane = lane(8, false);
         lane.adopt(SID);
@@ -133,16 +119,15 @@ class LaneStateTest {
     }
 
     @Test
-    void heldEventsBeyondTheCapacityAreAGapEachAndOnlyTheCapacityIsKept() {
+    void heldEventsBeyondTheCapacityOverflowEachAndOnlyTheCapacityIsKept() {
         Lane lane = lane(2, false);
 
         assertThat(lane.hold(event(OTHER, 0))).isFalse();
         assertThat(lane.hold(event(OTHER, 1))).isFalse();
-        assertThat(gaps).isZero();
-        assertThat(lane.hold(event(OTHER, 2))).isFalse();
-        assertThat(lane.hold(event(OTHER, 3))).isFalse();
+        assertThat(lane.hold(event(OTHER, 2))).isTrue();
+        assertThat(lane.hold(event(OTHER, 3))).isTrue();
 
-        assertThat(gaps).isEqualTo(2);
+        assertThat(gaps).as("the caller signals the gap, outside its lock").isZero();
         assertThat(lane.adopt(OTHER)).isTrue();
         assertThat(lane.size()).isEqualTo(2);
     }

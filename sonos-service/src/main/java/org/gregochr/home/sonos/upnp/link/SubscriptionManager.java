@@ -20,15 +20,13 @@ import org.gregochr.home.sonos.upnp.link.SubscriptionBook.Lapsing;
 
 /**
  * The GENA subscriptions (PLAN 5.7, STEP-4 "Subscriptions"): one SID per (player, service), in the states of the
- * table in STEP-4. Every transition happens under the {@link SubscriptionBook}'s lock, which is never held during
- * I/O. Each entry carries a generation: a result for an older generation is discarded, and a SID it returns is
- * unsubscribed.
+ * table in STEP-4. Every transition happens under the {@link SubscriptionBook}'s lock, never held during I/O. Each
+ * entry carries a generation: a result for an older generation is discarded, and a SID it returns is unsubscribed.
  *
  * <p>A failed renewal does not end the speaker's lease, so the old SID is kept as a <em>lapsing</em> SID until its
  * lease would have ended, and is unsubscribed when the entry's next SUBSCRIBE succeeds or at shutdown. At shutdown
  * the book is closed and every generation bumped, so nothing new starts and no late result can reactivate an entry;
- * then every SID held (active, renewing, or lapsing and unexpired) is unsubscribed in parallel within the shutdown
- * budget.
+ * then every SID held (active, renewing, or lapsing and unexpired) is unsubscribed in parallel within the budget.
  */
 final class SubscriptionManager {
 
@@ -45,9 +43,9 @@ final class SubscriptionManager {
     interface Owner {
 
         /**
-         * The start of the callback URL.
+         * The start of the callback URL: {@code http://<advertise>:<event-port>}, or empty while eventing is off.
          *
-         * @return {@code http://<advertise>:<event-port>}, or empty while eventing is off
+         * @return the start of the URL
          */
         Optional<String> callbackBase();
 
@@ -96,8 +94,8 @@ final class SubscriptionManager {
 
     /**
      * Makes sure a subscription is held or being made. It does nothing while one is live at the same address and
-     * boot sequence (so a burst of topology events sends no second SUBSCRIBE), while a failed SUBSCRIBE's backoff
-     * has not ended (the retry timer does it then), while eventing is off, or after close.
+     * boot sequence, while a failed SUBSCRIBE's backoff has not ended (the retry timer does it), while eventing is
+     * off, or after close.
      *
      * @param key the player and service
      * @param address the player's address
@@ -137,10 +135,8 @@ final class SubscriptionManager {
     }
 
     /**
-     * Subscribes again an entry that is {@code Absent} under this generation, and only that: the entry's address and
-     * boot sequence are read, and the new SUBSCRIBE claimed, in one step under the lock. If the entry has been
-     * removed, replaced (a newer generation) or restarted since the caller decided to restart it, nothing happens,
-     * so a late timer or result can neither recreate an unwanted subscription nor drop a replacement.
+     * Subscribes again an entry that is {@code Absent} under this generation, and only that, so a late timer or
+     * result can neither recreate a removed subscription nor drop a replacement.
      */
     private void restart(LinkKey key, long generation) {
         Optional<String> base = owner.callbackBase();
@@ -168,10 +164,9 @@ final class SubscriptionManager {
 
     /**
      * Brings the subscriptions in line with the topology. An entry whose address or boot sequence changed, or whose
-     * player has left, is dropped with no UNSUBSCRIBE (the SID died with the reboot, or lives at an address that may
-     * now be another device). An entry no longer wanted whose player is still there at the same address (the anchor
-     * moved) is dropped and, if that player is online, its SIDs, live and lapsing, are unsubscribed, so the
-     * lease does not run out (an offline player gets no request). Then each wanted online key is ensured.
+     * player has left, is dropped with no UNSUBSCRIBE (its SID died, or lives at an address that may now be another
+     * device). An entry no longer wanted whose online player is still there (the anchor moved) is dropped and its
+     * SIDs, live and lapsing, are unsubscribed. Then each wanted online key is ensured.
      *
      * @param wanted every subscription the topology calls for
      * @param online those of them whose player is online
@@ -251,14 +246,9 @@ final class SubscriptionManager {
         return book.anySilent();
     }
 
-    /** How many entries the book holds, in any state (a test seam). */
-    int entryCount() {
-        return book.all().size();
-    }
-
-    /** How many released SIDs still wait for their renewal's answer (a test seam). */
-    int releasedCount() {
-        return book.releasedCount();
+    /** The book (a test seam). */
+    SubscriptionBook book() {
+        return book;
     }
 
     /** How many SUBSCRIBEs and renewals have not come back. */
@@ -272,9 +262,8 @@ final class SubscriptionManager {
     }
 
     /**
-     * Closes the manager and unsubscribes every SID it holds, in parallel, within the shutdown budget. A SUBSCRIBE
-     * or renewal still in flight that answers inside the budget has its SID unsubscribed too; one that answers
-     * later is left to expire. Later calls do nothing.
+     * Closes the manager and unsubscribes every SID it holds, in parallel, within the shutdown budget, and the SID
+     * of a call in flight that answers inside it; later answers are left to expire. Later calls do nothing.
      */
     void closeAndUnsubscribe() {
         List<Lapsing> targets;
@@ -417,25 +406,12 @@ final class SubscriptionManager {
             Entry entry = book.get(key);
             if (book.closed() || entry == null || entry.generation != generation
                 || !(entry.state instanceof SubState.Renewing renewing)) {
-                staleRenewal(key, address, sid, sent, after);
+                unsubscriber.ifGrantedUnlessReleased(address, key.service(), sid, sent.result(), after);
             } else {
                 renewal(entry, renewing, sent, after);
             }
         }
         after.forEach(Runnable::run);
-    }
-
-    /**
-     * A renewal's answer for an entry that is gone. If {@link #drop} or the shutdown already unsubscribed the SID
-     * the renewal was for, a grant of that same SID is not unsubscribed again (the speaker would answer 412); a grant
-     * of any other SID is, as for any stale result.
-     */
-    private void staleRenewal(LinkKey key, InetSocketAddress address, String sid, Sent sent, List<Runnable> after) {
-        boolean released = book.settleReleased(sid);
-        boolean sameSid = sent.result() instanceof GenaResult.Granted granted && granted.sid().equals(sid);
-        if (!(released && sameSid)) {
-            unsubscriber.ifGranted(address, key.service(), sent.result(), after);
-        }
     }
 
     private void renewal(Entry entry, SubState.Renewing renewing, Sent sent, List<Runnable> after) {
@@ -504,9 +480,8 @@ final class SubscriptionManager {
     // ---- unsubscribing and bookkeeping ----
 
     /**
-     * Drops an entry; with {@code release} its SIDs (live and lapsing) are unsubscribed, else forgotten. If the
-     * entry is renewing, its live SID is noted as released, so the renewal's own late grant of the same SID is not
-     * unsubscribed again ({@link #staleRenewal}).
+     * Drops an entry; with {@code release} its SIDs (live and lapsing) are unsubscribed, else forgotten. A renewing
+     * entry's live SID is noted as released ({@link Unsubscriber#ifGrantedUnlessReleased}).
      */
     private void drop(Entry entry, boolean release, List<Runnable> after) {
         List<Lapsing> held = book.takeSids(entry, clocks);

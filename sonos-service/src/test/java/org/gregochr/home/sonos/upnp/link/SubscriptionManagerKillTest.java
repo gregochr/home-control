@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
@@ -57,7 +58,7 @@ class SubscriptionManagerKillTest {
 
         assertThat(h.seen("SUBSCRIBE")).hasSize(subscribes);
         assertThat(h.manager.activeCount()).isZero();
-        assertThat(h.manager.entryCount()).as("no entry is begun after shutdown").isZero();
+        assertThat(h.manager.book().all().size()).as("no entry is begun after shutdown").isZero();
     }
 
     @Test
@@ -119,8 +120,7 @@ class SubscriptionManagerKillTest {
         active();
 
         h.manager.checkInitial(KEY, 99);
-        h.manager.checkInitial(new LinkKey(SubHarness.PLAYER, org.gregochr.home.sonos.device.EventService.RENDERING_CONTROL),
-            1);
+        h.manager.checkInitial(new LinkKey(SubHarness.PLAYER, EventService.RENDERING_CONTROL), 1);
 
         assertThat(h.manager.anySilent()).isFalse();
         assertThat(h.fullReads).isEmpty();
@@ -245,8 +245,7 @@ class SubscriptionManagerKillTest {
         active();
         int subscribes = h.seen("SUBSCRIBE").size();
 
-        h.manager.renew(new LinkKey(SubHarness.PLAYER, org.gregochr.home.sonos.device.EventService.RENDERING_CONTROL),
-            1);
+        h.manager.renew(new LinkKey(SubHarness.PLAYER, EventService.RENDERING_CONTROL), 1);
         h.manager.renew(KEY, 99);
 
         assertThat(h.seen("SUBSCRIBE")).hasSize(subscribes);

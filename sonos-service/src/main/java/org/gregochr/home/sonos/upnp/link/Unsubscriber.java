@@ -59,6 +59,20 @@ final class Unsubscriber {
     }
 
     /**
+     * A renewal's answer for an entry that is gone. If a drop or the shutdown already unsubscribed the SID the
+     * renewal was for, a grant of that same SID is not unsubscribed again (the speaker would answer 412); a grant of
+     * any other SID is, as for any stale result.
+     */
+    void ifGrantedUnlessReleased(InetSocketAddress address, EventService service, String renewedSid,
+                                 GenaResult result, List<Runnable> after) {
+        boolean released = book.settleReleased(renewedSid);
+        boolean sameSid = result instanceof GenaResult.Granted granted && granted.sid().equals(renewedSid);
+        if (!(released && sameSid)) {
+            ifGranted(address, service, result, after);
+        }
+    }
+
+    /**
      * Unsubscribes every target in parallel and waits, with the calls still in flight, for the shutdown budget.
      *
      * @param targets the SIDs that may hold a lease

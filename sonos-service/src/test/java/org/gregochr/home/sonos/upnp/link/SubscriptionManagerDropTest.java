@@ -134,12 +134,12 @@ class SubscriptionManagerDropTest {
         renewalInFlight(new Answer(500, "", Map.of()));
         h.manager.sync(Map.of(KEY, here()), Set.of(KEY));
         Eventually.await("the UNSUBSCRIBE of the live SID", () -> unsubscribesOf(SID_2) == 1);
-        assertThat(h.manager.releasedCount()).isEqualTo(1);
+        assertThat(h.manager.book().releasedCount()).isEqualTo(1);
 
         gate.countDown();
         awaitAllCallsDone();
 
-        assertThat(h.manager.releasedCount()).isZero();
+        assertThat(h.manager.book().releasedCount()).isZero();
         assertThat(unsubscribesOf(SID_2)).isEqualTo(1);
     }
 
@@ -149,7 +149,7 @@ class SubscriptionManagerDropTest {
         h.clock.advance(Duration.ofSeconds(1801));
         h.manager.sync(Map.of(KEY, here()), Set.of(KEY));
         assertThat(h.unsubscribedSids()).isEmpty();
-        assertThat(h.manager.releasedCount()).isZero();
+        assertThat(h.manager.book().releasedCount()).isZero();
         gate.countDown();
         awaitAllCallsDone();
         assertThat(h.unsubscribedSids()).containsExactly(SID_2);
