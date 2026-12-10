@@ -14,11 +14,11 @@ import java.util.Objects;
  */
 public record IntegerBody(String schema, String field, int minimum, int maximum, int example) {
 
-    /** Checks the names and that the range holds the example. */
+    /** Checks the names and that the example lies within the range, which also rules out an empty range. */
     public IntegerBody {
         Objects.requireNonNull(schema, "schema");
         Objects.requireNonNull(field, "field");
-        if (minimum > maximum || example < minimum || example > maximum) {
+        if (example < minimum || example > maximum) {
             throw new IllegalArgumentException("The example must lie within the range minimum to maximum");
         }
     }

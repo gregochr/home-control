@@ -91,6 +91,13 @@ class PlatformOpenApiTest {
     }
 
     @Test
+    void anIntegerBodyAcceptsAnExampleAtEitherEndOfItsRangeAndARangeOfOne() {
+        assertThat(new IntegerBody("S", "f", 0, 10, 0).example()).isZero();
+        assertThat(new IntegerBody("S", "f", 0, 10, 10).example()).isEqualTo(10);
+        assertThat(new IntegerBody("S", "f", 5, 5, 5).example()).isEqualTo(5);
+    }
+
+    @Test
     void anIntegerBodyMustHoldItsExample() {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> new IntegerBody("S", "f", 0, 10, 11))
             .isInstanceOf(IllegalArgumentException.class);
