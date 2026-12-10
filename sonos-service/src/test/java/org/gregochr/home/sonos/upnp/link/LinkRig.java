@@ -76,7 +76,7 @@ final class LinkRig implements AutoCloseable {
     final Heard heard = new Heard();
     final ListenerHub hub = new ListenerHub(Runnable::run);
     final TopologyCache cache = new TopologyCache(hub::topologyChanged);
-    final PlayerHealth health = new PlayerHealth(hub::statusChanged);
+    final PlayerHealth health = new PlayerHealth(hub::statusChanged, ticker);
     final AppliedCounters applied = new AppliedCounters();
     final LastTold told = new LastTold();
     final List<LinkKey> refreshes = new ArrayList<>();

@@ -51,6 +51,8 @@ Focus on:
 
 Where a decision has an architecture decision record, the entry links to it (`docs/adr/README.md`).
 
+- A Sonos player going offline, and coming back, is logged at INFO, not WARN: portables sleep and players reboot, so
+  offline is normal, not a fault (H2c.1). A refused or unanswered GENA SUBSCRIBE stays WARN.
 - `online` and `gone` are reserved members of every resource's `reported`: `online` means "commands can work" and
   folds in each service's own vetoes (Sonos `apiDisabled`; Hue `tlsFailed`, `keyRejected`), with the specific flags
   kept as diagnostics; `gone: true` means commands get 404 (`GoneState`, in `platform-core`). The service-status

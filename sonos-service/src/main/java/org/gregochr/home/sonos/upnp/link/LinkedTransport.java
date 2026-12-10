@@ -65,7 +65,19 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
 
     @Override
     public CallResult<Topology> readTopology(PlayerId from, Deadline deadline) {
-        long seq = cache.startRead();
+        return readTopology(from, deadline, cache.startRead());
+    }
+
+    /**
+     * As {@link #readTopology(PlayerId, Deadline)}, for a read whose number was taken earlier from the cache, so that
+     * what was recorded for the read (a discovered address) carries the number the read publishes under.
+     *
+     * @param from the player to ask
+     * @param deadline when to give up
+     * @param seq the read's number, from {@link TopologyCache#startRead()}
+     * @return the topology, numbered, or why there is none
+     */
+    CallResult<Topology> readTopology(PlayerId from, Deadline deadline, long seq) {
         CallResult<Topology> result = tracked(from, calls.readTopology(from, deadline));
         if (result instanceof CallResult.Ok<Topology> ok) {
             Topology numbered = ok.value().withReadSeq(seq);

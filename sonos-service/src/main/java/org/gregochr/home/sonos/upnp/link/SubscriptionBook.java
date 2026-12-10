@@ -30,6 +30,8 @@ final class SubscriptionBook {
         SubState state = new SubState.Absent();
         Lane lane;
         boolean notified;
+        /** Whether this SUBSCRIBE was granted after refusals, so it is silent already and its read is still due. */
+        boolean afterRefusal;
         Duration backoff;
         Deadline retryAt;
         ScheduledHandle renewTimer = () -> { };
@@ -85,9 +87,15 @@ final class SubscriptionBook {
     private final Map<String, Entry> byToken = new HashMap<>();
     private final List<Lapsing> lapsing = new ArrayList<>();
     private final Set<LinkKey> silent = new HashSet<>();
+    private final SilenceLog silence = new SilenceLog();
     private long generations;
     private boolean closed;
     private Deadline shutdownEnd;
+
+    /** What is logged about silence; its refused-key set is guarded by this book's lock, which callers hold. */
+    SilenceLog silence() {
+        return silence;
+    }
 
     synchronized boolean closed() {
         return closed;
@@ -120,6 +128,7 @@ final class SubscriptionBook {
         entry.bootSeq = bootSeq;
         entry.generation = ++generations;
         entry.notified = false;
+        entry.afterRefusal = false;
         entry.retryAt = null;
         entry.state = new SubState.Subscribing(token);
         entry.lane = lane;
@@ -145,6 +154,7 @@ final class SubscriptionBook {
             entry.lane.close();
         }
         entries.remove(entry.key);
+        silence.forget(entry.key);
         return silent.remove(entry.key);
     }
 
@@ -225,13 +235,23 @@ final class SubscriptionBook {
         }
         boolean held = entry.state instanceof SubState.Renewing renewing && !event.sid().equals(renewing.sid());
         entry.notified |= !held;
+        if (!held) {
+            entry.afterRefusal = false;
+        }
         boolean cleared = !held && silent.remove(entry.key);
+        Runnable endedLine = endOfSilence(cleared, entry.key);
         return Optional.of(() -> {
             deliver.run();
             if (cleared) {
+                endedLine.run();
                 silenceChanged.run();
             }
         });
+    }
+
+    /** The line for a silence that just ended (nothing to run if it did not), decided under the lock. */
+    private Runnable endOfSilence(boolean cleared, LinkKey key) {
+        return cleared ? silence.ended(key) : () -> { };
     }
 
     synchronized int activeCount() {
@@ -275,6 +295,7 @@ final class SubscriptionBook {
         byToken.clear();
         lapsing.clear();
         silent.clear();
+        silence.clear();
         return targets;
     }
 
