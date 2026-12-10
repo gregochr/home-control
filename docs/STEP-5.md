@@ -852,6 +852,14 @@ consumer test feeds the message's content through the real `EnvelopeDecoder` int
 | sonos | a snapshot with a playing grouped room and the household | `room lounge plays a track in a group with bed1, the household is online` |
 | sonos | a state event for a room with pending volume and grouping | `room lounge has a volume and a group command queued` |
 | sonos | a failed command event from the deck | `a playpause from client deck failed with device-offline` |
+| hue | a succeeded command event from the deck | `a toggle from client deck succeeded` |
+| hue | a state event for the bridge going offline | `the bridge is unreachable` |
+| sonos | a state event for a room that has gone | `room bed1 has left the household` |
+| sonos | a succeeded command event from the deck | `a playpause from client deck succeeded` |
+| sonos | a state event for the household going offline | `the household's speakers are unreachable` |
+
+The last five rows come from the H5 design review (`docs/H5-REVIEW.md` D7): the deck must read a gone room, a
+success and the status resource going offline from each service, not only from one.
 
 `epoch` and the times use regex matchers with **fixed examples**; `seq` an integer matcher with a fixed example.
 

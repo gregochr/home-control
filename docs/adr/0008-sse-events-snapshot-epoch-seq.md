@@ -10,6 +10,11 @@ Notes: matches the code (`EventLog`: a 1,000-event ring, at most 32 subscribers;
 the starter's SSE endpoint with an 8-per-address cap and a 15 s heartbeat). The only client today is planned:
 deck-adapter (step 5a).
 
+Amended 2026-12-10 (H5 design review, `docs/H5-REVIEW.md` D14): an occurrence's `data` always carries a `name`
+(required in the envelope schema), and `catalogue-changed` is a platform constant rather than a string each service
+writes. An occurrence a client must not miss across a reconnect is also recorded in state, because occurrences are
+not replayed past the 1,000-event ring and a snapshot does not repeat them.
+
 ## Context
 
 Clients need current state and every change to it: the deck must reflect a press made in the Sonos app; liminal
