@@ -7,6 +7,7 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import org.gregochr.home.hue.catalogue.CatalogueService;
+import org.gregochr.home.hue.command.HueCommands;
 import org.gregochr.home.platform.core.testing.ServiceRules;
 
 /**
@@ -34,7 +35,8 @@ class HueArchitectureTest {
         ServiceRules.deviceReportsOnlyIn(BASE, CatalogueService.class);
 
     @ArchTest
-    static final ArchRule ONLY_CONFIG_API_AND_COMMAND_USE_THE_COMMAND_QUEUES = ServiceRules.commandQueuesOnlyIn(BASE);
+    static final ArchRule ONLY_CONFIG_API_AND_HUE_COMMANDS_USE_THE_COMMAND_QUEUES =
+        ServiceRules.commandQueuesOnlyIn(BASE, HueCommands.class);
 
     @ArchTest
     static final ArchRule ONLY_API_AND_CONFIG_USE_THE_STATE_STORE = ServiceRules.stateStoreOnlyIn(BASE);

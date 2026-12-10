@@ -209,7 +209,20 @@ not new conventions.
   rule in code, and shows the order is acyclic. Tests: two
   `group-volume` commands on two rooms of one group, interleaved deterministically through the client fake, leave
   every room at the later value; a room-local set during a `group-volume` lands before or after the whole sequence,
-  never inside it.
+  never inside it. The coordinator is read from a topology that a link thread can change without T (a regroup in the
+  Sonos app), so V alone does not order two writers of one room (H5 finding B8). Each room's write is therefore one
+  atomic step under W(player), a fair per-player lock at level 3 (T, then C or V, then W, then the state lock): the
+  check for a newer write, the device call and the record. W is taken only under T, never twice, never by a link
+  thread, and nothing takes V or C while holding it. No volume command gains an outcome from it.
+- **The applied ledger (H6c.2).** A command that may be overtaken on the device records what it applied, so an older
+  command of the family that gets there late ends `dropped_stale` instead of overwriting it. A command reaches the
+  ledger, `clearSettling` and the sweep of older commands through `ExecutionContext.ledger()` (`CommandLedger`), never
+  through the queues. Lock contract: `recordApplied` and `newerApplied` are each atomic (a max-merge, never lowered; an
+  unknown or expired command is never found stale), and check, device write and record are correct only while the
+  caller holds the device lock that serialises every writer of the family on that resource (Sonos: W of the player,
+  or T write, which excludes every W). `clearSettling` takes the queue lock itself and may race a report; the queue lock
+  serialises them and `desired` is right either way. `supersedeQueued`, `runningBefore` and `await` take at most one
+  queue lock at a time, and `await` must be called holding no device lock. The sweep methods are provisional until D13.
 - **Hue** queues are keyed by the group a command acts on: a scene recall is queued on its group's resource
   (`zones/cinema`), not on `scenes/movie`; `all-off` is queued on `bridge/home`. All of them then pass one FIFO
   bridge limiter (6.2).

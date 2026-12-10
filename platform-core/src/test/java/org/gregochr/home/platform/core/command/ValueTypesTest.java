@@ -158,10 +158,11 @@ class ValueTypesTest {
         assertThatNullPointerException().isThrownBy(() -> new QueuedCommand(spec, ID, resource, now, null));
         java.time.Clock clock = java.time.Clock.systemUTC();
         java.util.function.LongSupplier ticker = () -> 0L;
-        assertThatNullPointerException().isThrownBy(() -> new ExecutionContext(null, null, null, clock, ticker, 0L));
+        assertThatNullPointerException().isThrownBy(() -> new ExecutionContext(null, null, null, clock, ticker, 0L,
+            CommandLedger.unavailable()));
         assertThatNullPointerException().isThrownBy(() -> new ExecutionContext(null, null, resource, null, ticker,
-            0L));
+            0L, CommandLedger.unavailable()));
         assertThatNullPointerException().isThrownBy(() -> new ExecutionContext(null, null, resource, clock, null,
-            0L));
+            0L, CommandLedger.unavailable()));
     }
 }

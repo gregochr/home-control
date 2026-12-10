@@ -169,13 +169,12 @@ public final class SonosRig implements AutoCloseable {
 
     /** Runs a command that was accepted at {@code enqueuedAt}. */
     public Outcome.Executed runAt(int number, CommandSpec spec, Instant enqueuedAt) throws InterruptedException {
-        return RigQueues.run(executor, clock, time.ticker(), room(number), spec, enqueuedAt,
-            Duration.ofSeconds(30));
+        return RigQueues.run(this, room(number), spec, enqueuedAt, Duration.ofSeconds(30));
     }
 
     /** Runs a command through the executor on the calling thread, with the given run time. */
     public Outcome.Executed runUntil(int number, CommandSpec spec, Duration runTime) throws InterruptedException {
-        return RigQueues.run(executor, clock, time.ticker(), room(number), spec, clock.instant(), runTime);
+        return RigQueues.run(this, room(number), spec, clock.instant(), runTime);
     }
 
     /** Queues a command on a numbered player's room through the real queues and waits for its outcome. */

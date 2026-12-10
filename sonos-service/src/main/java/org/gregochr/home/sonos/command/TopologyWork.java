@@ -3,11 +3,10 @@ package org.gregochr.home.sonos.command;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
-import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.CommandLedger;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Waiter;
@@ -38,15 +37,12 @@ final class TopologyWork {
 
     private final SonosTransport transport;
     private final RoomStates states;
-    private final Supplier<CommandQueues> queues;
     private final Waiter waiter;
     private final Duration verifyCap;
 
-    TopologyWork(SonosTransport transport, RoomStates states, Supplier<CommandQueues> queues, Waiter waiter,
-                 Duration verifyCap) {
+    TopologyWork(SonosTransport transport, RoomStates states, Waiter waiter, Duration verifyCap) {
         this.transport = transport;
         this.states = states;
-        this.queues = queues;
         this.waiter = waiter;
         this.verifyCap = verifyCap;
     }
@@ -126,11 +122,11 @@ final class TopologyWork {
         // One catalogue is read and applied to both command topologies, so the comparison of the grouping before and
         // after is like for like; no topology the assembler holds is joined to it.
         Catalogue catalogue = states.catalogue();
-        CommandQueues commandQueues = queues.get();
+        CommandLedger ledger = run.context().ledger();
         for (Catalogue.RoomEntry room : catalogue.rooms()) {
             boolean volumeChanged = volumeSet.contains(room.player());
             if (volumeChanged || changed(catalogue, before, after, room.player())) {
-                commandQueues.clearSettling(room.resource());
+                ledger.clearSettling(room.resource());
             }
             if (volumeChanged) {
                 transport.refresh(room.player(), EventService.RENDERING_CONTROL);

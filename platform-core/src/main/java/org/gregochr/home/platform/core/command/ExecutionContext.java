@@ -26,19 +26,22 @@ import org.gregochr.home.platform.core.time.Deadline;
  * @param deadlineTick when the command's run time ({@code max-run}) is up, on that source, in nanoseconds. Decide
  *     how long to wait from {@link #runDeadline()}, for timed lock and limiter waits, and fail the command when it
  *     passes; the platform never interrupts a running command for it
+ * @param ledger what the command may ask of the queues (the applied ledger, settling and the sweep); like the
+ *     ticker it is left out of equality, because it is a handle with no equality of its own
  */
 public record ExecutionContext(Object before, Object target, ResourceId resource, Clock clock, LongSupplier ticker,
-        long deadlineTick) {
+        long deadlineTick, CommandLedger ledger) {
 
     /**
      * Checks the required components.
      *
-     * @throws NullPointerException if the resource, clock or ticker is null
+     * @throws NullPointerException if the resource, clock, ticker or ledger is null
      */
     public ExecutionContext {
         Objects.requireNonNull(resource, "resource");
         Objects.requireNonNull(clock, "clock");
         Objects.requireNonNull(ticker, "ticker");
+        Objects.requireNonNull(ledger, "ledger");
     }
 
     /**
@@ -51,12 +54,33 @@ public record ExecutionContext(Object before, Object target, ResourceId resource
      * @param clock the platform's wall clock
      * @param ticker the monotonic source the deadline is measured on
      * @param runTime how long the command may run, from now on the ticker
-     * @return the context
+     * @return the context, with a ledger that throws if used (for an executor that never touches the ledger, and for
+     *     tests)
      * @throws NullPointerException if the ticker or the run time is null
      */
     public static ExecutionContext of(Object before, Object target, ResourceId resource, Clock clock,
             LongSupplier ticker, Duration runTime) {
-        return new ExecutionContext(before, target, resource, clock, ticker, Deadline.after(ticker, runTime).tick());
+        return of(before, target, resource, clock, ticker, runTime, CommandLedger.unavailable());
+    }
+
+    /**
+     * As {@link #of(Object, Object, ResourceId, Clock, LongSupplier, Duration)}, with the ledger the command is to
+     * reach its queues through.
+     *
+     * @param before the family state just before the command
+     * @param target the command's target
+     * @param resource the resource the command acts on
+     * @param clock the platform's wall clock
+     * @param ticker the monotonic source the deadline is measured on
+     * @param runTime how long the command may run, from now on the ticker
+     * @param ledger what the command may ask of the queues
+     * @return the context
+     * @throws NullPointerException if the ticker, the run time or the ledger is null
+     */
+    public static ExecutionContext of(Object before, Object target, ResourceId resource, Clock clock,
+            LongSupplier ticker, Duration runTime, CommandLedger ledger) {
+        return new ExecutionContext(before, target, resource, clock, ticker, Deadline.after(ticker, runTime).tick(),
+            ledger);
     }
 
     @Override

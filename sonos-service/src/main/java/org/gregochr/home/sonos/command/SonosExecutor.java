@@ -2,10 +2,8 @@ package org.gregochr.home.sonos.command;
 
 import java.time.Duration;
 import java.util.Optional;
-import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.command.CommandExecutor;
-import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
@@ -40,12 +38,11 @@ public final class SonosExecutor implements CommandExecutor {
      * @param transport the speakers
      * @param states the assembler, for the catalogue and reported fixed output
      * @param locks the household's locks
-     * @param queues the platform's queues, which the executor reaches only when a command runs
      * @param refreshFavourites asks the favourites cache for one coalesced read, for a favourite found gone
      */
     public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-                         Supplier<CommandQueues> queues, Runnable refreshFavourites) {
-        this(transport, states, locks, queues, refreshFavourites, new ClockWaiter(), Timing.DEFAULT);
+                         Runnable refreshFavourites) {
+        this(transport, states, locks, refreshFavourites, new ClockWaiter(), Timing.DEFAULT);
     }
 
     /**
@@ -54,16 +51,15 @@ public final class SonosExecutor implements CommandExecutor {
      * @param transport the device calls
      * @param states the assembler
      * @param locks the household's locks
-     * @param queues the platform's queues, which the executor reaches only when a command runs
      * @param refreshFavourites asks the favourites cache for one coalesced read
      * @param waiter how a regroup's verifying reads wait between polls
      * @param timing the longest a relative command waits for locks, and how long a regroup is verified for
      */
     public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-                         Supplier<CommandQueues> queues, Runnable refreshFavourites, Waiter waiter, Timing timing) {
+                         Runnable refreshFavourites, Waiter waiter, Timing timing) {
         this.relativeLockWait = timing.relativeLockWait();
         this.states = states;
-        this.runners = new CommandRunners(transport, states, locks, queues, refreshFavourites, waiter,
+        this.runners = new CommandRunners(transport, states, locks, refreshFavourites, waiter,
             timing.verifyCap());
     }
 

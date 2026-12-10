@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Supplier;
 
 import org.gregochr.home.hue.bridge.BridgeClient;
 import org.gregochr.home.hue.bridge.BridgeResult;
@@ -17,7 +16,6 @@ import org.gregochr.home.hue.catalogue.HueIds;
 import org.gregochr.home.hue.catalogue.HueProblems;
 import org.gregochr.home.hue.catalogue.LightSnapshot;
 import org.gregochr.home.hue.catalogue.Snapshot;
-import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
@@ -52,14 +50,11 @@ final class RestoreRunner {
     private final BridgeClient client;
     private final BridgeOutcomes outcomes;
     private final CatalogueService catalogue;
-    private final Supplier<CommandQueues> queues;
 
-    RestoreRunner(BridgeClient client, BridgeOutcomes outcomes, CatalogueService catalogue,
-            Supplier<CommandQueues> queues) {
+    RestoreRunner(BridgeClient client, BridgeOutcomes outcomes, CatalogueService catalogue) {
         this.client = client;
         this.outcomes = outcomes;
         this.catalogue = catalogue;
-        this.queues = queues;
     }
 
     Outcome.Executed run(QueuedCommand command, RestoreSpec spec, ExecutionContext context, Catalogue current,
@@ -80,12 +75,11 @@ final class RestoreRunner {
                 first = withStep(failed, step.key());
             }
         }
-        CommandQueues commandQueues = queues.get();
         if (first != null) {
-            commandQueues.clearSettling(group.resource());
+            context.ledger().clearSettling(group.resource());
             return first;
         }
-        current.overlap().of(group.resource()).forEach(commandQueues::clearSettling);
+        current.overlap().of(group.resource()).forEach(context.ledger()::clearSettling);
         return new Outcome.Succeeded(false, null);
     }
 

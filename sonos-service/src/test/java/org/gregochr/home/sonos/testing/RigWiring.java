@@ -52,7 +52,7 @@ final class RigWiring {
     /** The executor, with manual time for the waits between a regroup's reads. */
     SonosExecutor executor(FakeSonos sonos, RoomStates states, HouseholdLocks locks, ManualClock clock,
                            Duration relativeLockWait) {
-        return new SonosExecutor(sonos, states, locks, queues(), refresh(), wakingWaiter(clock),
+        return new SonosExecutor(sonos, states, locks, refresh(), wakingWaiter(clock),
             new SonosExecutor.Timing(relativeLockWait, Duration.ofSeconds(2)));
     }
 
