@@ -3,6 +3,7 @@ package org.gregochr.home.hue.catalogue;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 import org.gregochr.home.hue.bridge.CacheView;
 import org.gregochr.home.platform.core.ResourceId;
@@ -104,8 +105,8 @@ class CatalogueDetailsTest {
         return StateProjector.group(catalogue.group(Fx.ROOM_1).orElseThrow(), catalogue, view, true, null);
     }
 
-    private static CacheView withRoomScenes(java.util.function.Consumer<ObjectNode> first,
-            java.util.function.Consumer<ObjectNode> second) {
+    private static CacheView withRoomScenes(Consumer<ObjectNode> first,
+            Consumer<ObjectNode> second) {
         return Fx.changed(data -> {
             first.accept(Fx.find(data, 301));
             second.accept(Fx.find(data, 302));

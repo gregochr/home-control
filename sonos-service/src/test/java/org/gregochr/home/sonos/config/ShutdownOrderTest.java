@@ -8,6 +8,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
+import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.sonos.command.TransportSpec;
 import org.gregochr.home.sonos.room.SonosKinds;
 import org.gregochr.home.sonos.upnp.link.SonosLink;
@@ -61,13 +62,17 @@ class ShutdownOrderTest {
             return result;
         }
 
-        /** Whether a command enqueued now is refused because the platform is shutting down. */
+        /**
+         * Whether the queues still take commands. {@code CommandQueues.enqueue} checks that it is accepting before
+         * anything else, so SHUTTING_DOWN means they have stopped and any other outcome (an accepted command, or an
+         * offline or unknown resource, which only a later check raises) means they have not.
+         */
         private static String acceptance(CommandQueues queues) {
             try {
                 queues.enqueue(SonosKinds.HOME, new TransportSpec(TransportSpec.Action.PAUSE), "probe");
                 return "accept";
             } catch (CommandRejectedException refused) {
-                return "refuse with " + refused.problem().type();
+                return ProblemType.SHUTTING_DOWN == refused.problem().type() ? "refuse" : "accept";
             }
         }
     }
@@ -81,11 +86,9 @@ class ShutdownOrderTest {
 
         context.close();
 
-        assertThat(EVENTS).hasSizeGreaterThanOrEqualTo(3);
-        assertThat(EVENTS.get(0)).startsWith("stopScheduling while the queues refuse with DEVICE_OFFLINE")
-            .doesNotContain("SHUTTING_DOWN");
-        assertThat(EVENTS.subList(1, 3)).containsExactly(
-            "unsubscribeAll while the queues refuse with SHUTTING_DOWN",
-            "stopListener while the queues refuse with SHUTTING_DOWN");
+        assertThat(EVENTS).containsExactly(
+            "stopScheduling while the queues accept",
+            "unsubscribeAll while the queues refuse",
+            "stopListener while the queues refuse");
     }
 }

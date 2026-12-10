@@ -75,7 +75,7 @@ before the PR that raised them merges.
 ### H2a (the behaviour items, this PR)
 
 - [x] `SonosSettings`: a per-room cap with no value failed with a `NullPointerException` that did not name the key.
-  It now fails at config binding naming `sonos.max-volume-per-room.<room>`.
+  It now fails in `SonosProperties.settings()` naming `sonos.max-volume-per-room.<room>`.
 - [x] `SonosApiErrorsTest` (no body, not JSON): checked only the status. They, and every other API error test in
   sonos-service and hue-service that checked only a status, now assert `application/problem+json` and the problem
   type (`problem(...)` in each `*ApiTestBase`). The `/actuator` 404 tests are left: those are Spring Boot's own

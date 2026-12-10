@@ -51,7 +51,7 @@ class HueApiErrorsTest extends HueApiTestBase {
         MockHttpServletRequestBuilder builder = method.equals("PUT") ? put(path) : post(path);
         mvc.perform(json(builder, body)).andExpect(status().isBadRequest())
             .andExpect(header().string("Content-Type", "application/problem+json"))
-            .andExpect(jsonPath("$.type").value(PROBLEM + "invalid-request")).andExpect(jsonPath("$.status")
+            .andExpect(problem("invalid-request")).andExpect(jsonPath("$.status")
                 .value(400)).andExpect(jsonPath("$.detail").isNotEmpty());
         assertThat(StubBeans.RUN).isEmpty();
     }
@@ -69,7 +69,7 @@ class HueApiErrorsTest extends HueApiTestBase {
         "/v1/zones/Bad%20Key/snapshot/restore"})
     void anUnknownNameIs404UnknownResource(String path) throws Exception {
         mvc.perform(post(path)).andExpect(status().isNotFound())
-            .andExpect(jsonPath("$.type").value(PROBLEM + "unknown-resource"));
+            .andExpect(problem("unknown-resource"));
         assertThat(StubBeans.RUN).isEmpty();
     }
 
@@ -98,7 +98,7 @@ class HueApiErrorsTest extends HueApiTestBase {
             "/v1/scenes/room_1_scene_1/recall", "/v1/bridge/home/all-off", "/v1/rooms/room_1/snapshot",
             "/v1/zones/zone_a/snapshot/restore"}) {
             mvc.perform(post(path)).andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.type").value(PROBLEM + "device-offline"))
+                .andExpect(problem("device-offline"))
                 .andExpect(header().exists("Retry-After"));
         }
         mvc.perform(json(put("/v1/rooms/room_1/light"), "{\"on\":true}")).andExpect(status().isServiceUnavailable())

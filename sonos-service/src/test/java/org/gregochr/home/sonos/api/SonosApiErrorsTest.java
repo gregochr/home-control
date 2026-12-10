@@ -40,7 +40,7 @@ class SonosApiErrorsTest extends SonosApiTestBase {
     void aBadBodyIs400ProblemJsonAndRunsNothing(String path, String body) throws Exception {
         mvc.perform(json(put(path), body)).andExpect(status().isBadRequest())
             .andExpect(header().string("Content-Type", "application/problem+json"))
-            .andExpect(jsonPath("$.type").value(PROBLEM + "invalid-request"))
+            .andExpect(problem("invalid-request"))
             .andExpect(jsonPath("$.status").value(400)).andExpect(jsonPath("$.detail").isNotEmpty());
         assertThat(sonos.calls()).isEmpty();
     }
@@ -63,7 +63,7 @@ class SonosApiErrorsTest extends SonosApiTestBase {
         "/v1/rooms/nowhere/volume/down"})
     void anUnknownNameIs404UnknownResource(String path) throws Exception {
         mvc.perform(post(path)).andExpect(status().isNotFound())
-            .andExpect(jsonPath("$.type").value(PROBLEM + "unknown-resource"));
+            .andExpect(problem("unknown-resource"));
     }
 
     @Test
@@ -96,7 +96,7 @@ class SonosApiErrorsTest extends SonosApiTestBase {
             "/v1/rooms/room_2/playpause", "/v1/rooms/room_2/next", "/v1/rooms/room_2/previous",
             "/v1/rooms/room_2/volume/up", "/v1/rooms/room_2/volume/down"}) {
             mvc.perform(post(path)).andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.type").value(PROBLEM + "device-offline"))
+                .andExpect(problem("device-offline"))
                 .andExpect(header().exists("Retry-After"));
         }
         for (String path : new String[] {"/v1/rooms/room_2/volume", "/v1/rooms/room_2/group-volume"}) {

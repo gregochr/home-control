@@ -36,6 +36,8 @@ abstract class SonosApiTestBase {
 
     protected static final String PROBLEM = "urn:home-control:problem:";
 
+    private static final AtomicLong READ_SEQ = new AtomicLong(1);
+
     /**
      * Matches a problem response: {@code application/problem+json} and the given problem type.
      *
@@ -48,7 +50,6 @@ abstract class SonosApiTestBase {
             MockMvcResultMatchers.jsonPath("$.type").value(PROBLEM + slug).match(result);
         };
     }
-    private static final AtomicLong READ_SEQ = new AtomicLong(1);
 
     @Autowired
     protected MockMvc mvc;

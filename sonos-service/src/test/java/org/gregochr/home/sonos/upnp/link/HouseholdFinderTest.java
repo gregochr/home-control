@@ -7,7 +7,9 @@ import java.net.InetSocketAddress;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.Predicate;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
@@ -59,7 +61,7 @@ class HouseholdFinderTest {
 
     private HouseholdFinder finderWith(List<InetSocketAddress> seeds) {
         Set<Integer> ports = Set.of(speaker.address().getPort(), other.address().getPort());
-        SonosCalls calls = new SonosCalls(client, player -> java.util.Optional.empty(),
+        SonosCalls calls = new SonosCalls(client, player -> Optional.empty(),
             new ZoneGroupStateParser(address -> true), new TransportStates());
         SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> ports.contains(address.getPort()), 3,
             Duration.ofMillis(500), Duration.ofMillis(3500));
@@ -286,7 +288,7 @@ class HouseholdFinderTest {
     }
 
     private HouseholdFinder finderRefusing(List<InetSocketAddress> seeds, FakeSpeaker refused) {
-        SonosCalls calls = new SonosCalls(client, player -> java.util.Optional.empty(),
+        SonosCalls calls = new SonosCalls(client, player -> Optional.empty(),
             new ZoneGroupStateParser(address -> true), new TransportStates());
         SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> true, 3, Duration.ofMillis(500),
             Duration.ofMillis(3500));
@@ -360,7 +362,7 @@ class HouseholdFinderTest {
     void aSearchThatIsInterruptedWhileConfirmingFindsNothingAndKeepsTheInterrupt() {
         claim(speaker, FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
         Thread caller = Thread.currentThread();
-        SonosCalls calls = new SonosCalls(client, player -> java.util.Optional.empty(),
+        SonosCalls calls = new SonosCalls(client, player -> Optional.empty(),
             new ZoneGroupStateParser(address -> true), new TransportStates());
         SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> true, 3, Duration.ofMillis(500),
             Duration.ofMillis(3500));
@@ -369,11 +371,11 @@ class HouseholdFinderTest {
                 // The answer never comes, so the caller is still waiting for it when its interrupt is noticed.
                 caller.interrupt();
                 try {
-                    new java.util.concurrent.CountDownLatch(1).await();
+                    new CountDownLatch(1).await();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
-                return java.util.Optional.empty();
+                return Optional.empty();
             });
 
         try {

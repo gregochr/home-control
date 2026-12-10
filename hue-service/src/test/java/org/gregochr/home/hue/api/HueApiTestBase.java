@@ -39,6 +39,16 @@ abstract class HueApiTestBase {
 
     protected static final String PROBLEM = "urn:home-control:problem:";
 
+    private static final Path KEY = StubBeans.keyFile();
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("hue.app-key-file", KEY::toString);
+    }
+
+    @MockitoBean
+    private BridgeMonitor monitor;
+
     /**
      * Matches a problem response: {@code application/problem+json} and the given problem type.
      *
@@ -51,15 +61,6 @@ abstract class HueApiTestBase {
             MockMvcResultMatchers.jsonPath("$.type").value(PROBLEM + slug).match(result);
         };
     }
-    private static final Path KEY = StubBeans.keyFile();
-
-    @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
-        registry.add("hue.app-key-file", KEY::toString);
-    }
-
-    @MockitoBean
-    private BridgeMonitor monitor;
 
     @Autowired
     protected MockMvc mvc;
