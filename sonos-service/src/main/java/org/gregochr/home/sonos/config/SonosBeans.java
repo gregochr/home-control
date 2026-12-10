@@ -4,15 +4,14 @@ import org.gregochr.home.platform.core.command.AvailabilityCheck;
 import org.gregochr.home.platform.core.command.ReportedOnlineAvailability;
 import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.command.FamilyProjection;
-import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.gregochr.home.platform.web.openapi.ApiSummaries;
 import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.SonosExecutor;
 import org.gregochr.home.sonos.device.SonosTransport;
-import org.gregochr.home.sonos.room.DeviceSink;
 import org.gregochr.home.sonos.room.FavouritesCache;
 import org.gregochr.home.sonos.room.RoomLookup;
 import org.gregochr.home.sonos.room.RoomStates;
@@ -54,18 +53,6 @@ public class SonosBeans {
     }
 
     /**
-     * Where registrations, reports and occurrences go.
-     *
-     * @param queues the command queues, fetched when first used
-     * @param store the state store
-     * @return the sink
-     */
-    @Bean
-    DeviceSink deviceSink(ObjectProvider<CommandQueues> queues, StateStore store) {
-        return new QueueSink(queues, store);
-    }
-
-    /**
      * The household's locks, which every command takes in the one order.
      *
      * @return the locks
@@ -79,15 +66,15 @@ public class SonosBeans {
      * The state assembler: the catalogue and each room's state, from what the speakers report.
      *
      * @param transport the speakers
-     * @param sink where its work goes
+     * @param reports where its work goes
      * @param settings the owner's configuration
      * @param locks the household's locks, one of which guards the assembler
      * @return the assembler
      */
     @Bean
-    RoomStates roomStates(SonosTransport transport, DeviceSink sink, SonosSettings settings,
+    RoomStates roomStates(SonosTransport transport, DeviceReports reports, SonosSettings settings,
             HouseholdLocks locks) {
-        return new RoomStates(transport, sink, settings, locks.stateLock());
+        return new RoomStates(transport, reports, settings, locks.stateLock());
     }
 
     /**

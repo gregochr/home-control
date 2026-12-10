@@ -79,6 +79,8 @@ the `Supplier<CommandQueues>` threads through the command classes.
   caller convention (state F4).
 - Raised by: extensibility, coupling #2, state F4, spike F6 and F14.
 - Kind: structural. Size: M. Amend ADR-0003.
+- **Status:** the sink half (`DeviceReports`, both sinks deleted) is done in H6c.1. The ledger half (`AppliedLedger`
+  and the `Supplier<CommandQueues>` threads through the command classes) is H6c.2.
 - Why before 5c: the 5c provider states seed resources through this sink. Moving it after 5c rewrites them.
 
 **D4. Rename the Sonos volume body field `value` to `volume`** on `PUT /volume` and `/group-volume`.
@@ -367,7 +369,8 @@ Each PR follows the usual workflow: Opus plans, Sonnet builds, Codex, and zero S
 | **H2c.2** | Catalogue and platform bugs: B1, B3, B5, B7. | none |
 | **H6a** | D15 logging. Do it first, so the 4e hardware session (due now) has the logs. | after H2c.1 (B4 adds the silence logs) |
 | **H6b** | D1 and D2: the reserved `online`/`gone`, `GoneState` in core, Sonos `online` folding in `apiDisabled`, the `home` rule, `ViewReader` reading only `online` and `gone`, and the schema and PLAN §3.4. | H5.4 |
-| **H6c** | D3: `DeviceReports` and `AppliedLedger`; delete both sinks and the `Supplier<CommandQueues>` threads. | H6b (`GoneState` in core) |
+| **H6c.1** | D3, sink half: `DeviceReports`; delete both sinks. **Done.** | H6b (`GoneState` in core) |
+| **H6c.2** | D3, ledger half: the applied ledger and supersession; delete the `Supplier<CommandQueues>` threads. | H6c.1 |
 | **H6d** | D4: the volume field rename, `openapi.json` and the tests. | none |
 | **H6e** | D5 and D6: `ServiceRules`, the narrowed `ClientRules`, the shared `TestRules`, and patience. | none |
 

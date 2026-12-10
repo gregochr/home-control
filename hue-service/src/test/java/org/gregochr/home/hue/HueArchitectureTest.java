@@ -33,6 +33,22 @@ class HueArchitectureTest {
             "org.gregochr.home.platform.core..");
 
     @ArchTest
+    static final ArchRule ONLY_THE_CATALOGUE_SERVICE_AND_THE_WIRING_USE_DEVICE_REPORTS = noClasses()
+        .that().resideOutsideOfPackage("org.gregochr.home.hue.config..")
+        .and().doNotHaveSimpleName("CatalogueService")
+        .should().dependOnClassesThat().haveFullyQualifiedName(
+            "org.gregochr.home.platform.core.command.DeviceReports")
+        .because("only the assembler reports what the device layer learns, so one lock can order every publication");
+
+    @ArchTest
+    static final ArchRule ONLY_CONFIG_API_AND_COMMAND_USE_THE_COMMAND_QUEUES = noClasses()
+        .that().resideOutsideOfPackages("org.gregochr.home.hue.config..", "org.gregochr.home.hue.api..",
+            "org.gregochr.home.hue.command..")
+        .should().dependOnClassesThat().haveFullyQualifiedName(
+            "org.gregochr.home.platform.core.command.CommandQueues")
+        .because("device state reaches the queues only through DeviceReports, under the service's publication lock");
+
+    @ArchTest
     static final ArchRule ONLY_API_AND_CONFIG_TOUCH_THE_STARTERS_WEB_PACKAGE = noClasses()
         .that().resideOutsideOfPackages("org.gregochr.home.hue.api..", "org.gregochr.home.hue.config..")
         .should().dependOnClassesThat().resideInAPackage("org.gregochr.home.platform.web..");

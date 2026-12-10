@@ -14,10 +14,11 @@ import org.gregochr.home.hue.bridge.BridgeKit;
 import org.gregochr.home.hue.bridge.FakeBridge;
 import org.gregochr.home.hue.bridge.LogCapture;
 import org.gregochr.home.hue.catalogue.CatalogueService;
-import org.gregochr.home.hue.catalogue.DeviceSink;
 import org.gregochr.home.hue.catalogue.Fx;
 import org.gregochr.home.hue.catalogue.Pins;
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.command.DeviceReports;
+import org.gregochr.home.platform.core.state.ReportsOnline;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
@@ -165,7 +166,7 @@ class HueExecutorAnswersTest extends ExecutorTestBase {
 
     @Test
     void beforeAnyCatalogueExistsACommandFailsAsUnknownWithNoCall() throws Exception {
-        CatalogueService bare = new CatalogueService(Pins.NONE, new NoSink());
+        CatalogueService bare = new CatalogueService(Pins.NONE, new NoReports());
         HueExecutor executor = new HueExecutor(rig.client, rig.health, bare, () -> rig.queues, () -> { });
         Instant now = rig.kit.clock().instant();
         QueuedCommand command = new QueuedCommand(new OnSpec(null), new CommandId(UUID.randomUUID()), Fx.ROOM_1, now,
@@ -177,13 +178,13 @@ class HueExecutorAnswersTest extends ExecutorTestBase {
     }
 
     /** A sink that ignores everything. */
-    private static final class NoSink implements DeviceSink {
+    private static final class NoReports implements DeviceReports {
         @Override
         public void register(ResourceId resource) {
         }
 
         @Override
-        public void report(ResourceId resource, Object reported) {
+        public void report(ResourceId resource, ReportsOnline reported) {
         }
 
         @Override

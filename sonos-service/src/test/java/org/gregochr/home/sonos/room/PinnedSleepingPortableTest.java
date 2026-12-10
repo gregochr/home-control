@@ -18,7 +18,7 @@ import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.VanishedDevice;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
-import org.gregochr.home.sonos.testing.RecordingSink;
+import org.gregochr.home.sonos.testing.RecordingReports;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.testing.Topologies;
@@ -50,7 +50,7 @@ class PinnedSleepingPortableTest {
     void aPinnedSleepingPortableThatWakesKeepsItsKeyTakesItsRealNameAndIsNeverGone() {
         SonosSettings pinned = TestSettings.pinned(Map.of("move", FakeIds.player(2).hashed()), Map.of());
         FakeSonos sonos = new FakeSonos();
-        RecordingSink sink = new RecordingSink();
+        RecordingReports sink = new RecordingReports();
         RoomStates states = new RoomStates(sonos, sink, pinned, StateLock.plain());
         sonos.addListener(states);
         states.start();

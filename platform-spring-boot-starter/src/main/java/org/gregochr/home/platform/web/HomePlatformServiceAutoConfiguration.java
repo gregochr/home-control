@@ -9,6 +9,7 @@ import org.gregochr.home.platform.core.codec.EventCodec;
 import org.gregochr.home.platform.core.command.AvailabilityCheck;
 import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.command.FamilyProjection;
 import org.gregochr.home.platform.core.command.QueueConfig;
 import org.gregochr.home.platform.core.command.QueueDependencies;
@@ -108,6 +109,22 @@ public class HomePlatformServiceAutoConfiguration {
         @Bean
         CommandQueues commandQueues(QueueDependencies dependencies, QueueConfig config) {
             return new CommandQueues(dependencies, config);
+        }
+    }
+
+    /**
+     * What a service's device layer reports into. The bean is lazy about the queues (the executor that the queues
+     * are built from needs the service's assembler, which needs these reports), so it takes an
+     * {@link ObjectProvider} and resolves it on first use. It has no {@code @ConditionalOnMissingBean}, deliberately:
+     * a service must not replace the platform's path to the queues and the store, since that is what keeps settling
+     * and the order of {@code seq}. A test that wants a different one builds it with {@link DeviceReports#of}.
+     */
+    @Configuration(proxyBeanMethods = false)
+    static class DeviceConfiguration {
+
+        @Bean
+        DeviceReports deviceReports(ObjectProvider<CommandQueues> queues) {
+            return DeviceReports.of(queues::getObject);
         }
     }
 

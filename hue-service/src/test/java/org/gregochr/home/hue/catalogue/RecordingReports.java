@@ -4,9 +4,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.command.DeviceReports;
+import org.gregochr.home.platform.core.state.ReportsOnline;
 
-/** A {@link DeviceSink} that writes down every call in order. */
-class RecordingSink implements DeviceSink {
+/** A {@link DeviceReports} that writes down every call in order. */
+class RecordingReports implements DeviceReports {
 
     record Call(String what, ResourceId resource, Object data) {
     }
@@ -19,7 +21,7 @@ class RecordingSink implements DeviceSink {
     }
 
     @Override
-    public void report(ResourceId resource, Object reported) {
+    public void report(ResourceId resource, ReportsOnline reported) {
         calls.add(new Call("report", resource, reported));
     }
 

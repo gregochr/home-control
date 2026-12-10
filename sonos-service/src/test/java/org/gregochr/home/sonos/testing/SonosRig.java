@@ -63,7 +63,7 @@ public final class SonosRig implements AutoCloseable {
         this.scheduler = new ManualScheduler(clock);
         this.store = new StateStore(SonosKinds.SERVICE, clock, time.ticker(), scheduler, UUID.randomUUID());
         this.settings = settings;
-        this.states = new RoomStates(sonos, wiring.sink(store), settings, locks.stateLock());
+        this.states = new RoomStates(sonos, wiring.sink(), settings, locks.stateLock());
         this.executor = wiring.executor(sonos, states, locks, clock, relativeLockWait);
         this.checks = new CheckedExecutor(executor, locks);
         this.queues = RigQueues.of(store, clock, time.ticker(), scheduler, checks);

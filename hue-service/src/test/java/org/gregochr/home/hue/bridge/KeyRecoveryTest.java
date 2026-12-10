@@ -8,12 +8,13 @@ import java.util.List;
 import org.gregochr.home.hue.bridge.BridgeResult.BridgeErrors;
 import org.gregochr.home.hue.bridge.BridgeResult.Ok;
 import org.gregochr.home.hue.catalogue.CatalogueService;
-import org.gregochr.home.hue.catalogue.DeviceSink;
 import org.gregochr.home.hue.catalogue.HomeState;
 import org.gregochr.home.hue.catalogue.HueAvailability;
 import org.gregochr.home.hue.catalogue.HueKinds;
 import org.gregochr.home.hue.catalogue.Pins;
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.command.DeviceReports;
+import org.gregochr.home.platform.core.state.ReportsOnline;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.junit.jupiter.api.Test;
 
@@ -24,14 +25,14 @@ import org.junit.jupiter.api.Test;
 class KeyRecoveryTest {
 
     private final List<HomeState> homeReports = new ArrayList<>();
-    private final CatalogueService service = new CatalogueService(Pins.NONE, new DeviceSink() {
+    private final CatalogueService service = new CatalogueService(Pins.NONE, new DeviceReports() {
         @Override
         public void register(ResourceId resource) {
             // Nothing to keep.
         }
 
         @Override
-        public void report(ResourceId resource, Object reported) {
+        public void report(ResourceId resource, ReportsOnline reported) {
             if (reported instanceof HomeState home) {
                 homeReports.add(home);
             }

@@ -4,7 +4,6 @@ import org.gregochr.home.hue.bridge.BridgeClient;
 import org.gregochr.home.hue.bridge.BridgeHealth;
 import org.gregochr.home.hue.bridge.BridgeMonitor;
 import org.gregochr.home.hue.catalogue.CatalogueService;
-import org.gregochr.home.hue.catalogue.DeviceSink;
 import org.gregochr.home.hue.catalogue.HueAvailability;
 import org.gregochr.home.hue.catalogue.HueFamilyProjection;
 import org.gregochr.home.hue.catalogue.HueKinds;
@@ -15,8 +14,8 @@ import org.gregochr.home.hue.command.HueExecutor;
 import org.gregochr.home.platform.core.command.AvailabilityCheck;
 import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.command.FamilyProjection;
-import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.gregochr.home.platform.web.openapi.ApiSummaries;
 import org.springframework.beans.factory.ObjectProvider;
@@ -56,27 +55,15 @@ public class HueBeans {
     }
 
     /**
-     * Where registrations, reports and occurrences go.
-     *
-     * @param queues the command queues, fetched when first used
-     * @param store the state store
-     * @return the sink
-     */
-    @Bean
-    DeviceSink deviceSink(ObjectProvider<CommandQueues> queues, StateStore store) {
-        return new QueueSink(queues, store);
-    }
-
-    /**
      * The catalogue and the bridge's status, which the bridge client reports to.
      *
      * @param pins the owner's pins
-     * @param sink where its work goes
+     * @param reports where its work goes
      * @return the service
      */
     @Bean
-    CatalogueService catalogueService(Pins pins, DeviceSink sink) {
-        return new CatalogueService(pins, sink);
+    CatalogueService catalogueService(Pins pins, DeviceReports reports) {
+        return new CatalogueService(pins, reports);
     }
 
     /**

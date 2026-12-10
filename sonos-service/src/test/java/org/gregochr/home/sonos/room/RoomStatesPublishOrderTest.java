@@ -7,12 +7,14 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.command.DeviceReports;
+import org.gregochr.home.platform.core.state.ReportsOnline;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.testing.FakeSonos;
-import org.gregochr.home.sonos.testing.RecordingSink;
+import org.gregochr.home.sonos.testing.RecordingReports;
 import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
@@ -32,13 +34,13 @@ class RoomStatesPublishOrderTest {
     @Test
     void noReaderEverFindsARoomInTheCatalogueBeforeItsState() {
         FakeSonos fake = new FakeSonos();
-        RecordingSink own = new RecordingSink();
+        RecordingReports own = new RecordingReports();
         List<String> windows = new ArrayList<>();
         AtomicReference<RoomStates> assembler = new AtomicReference<>();
         Runnable check = () -> assembler.get().catalogue().rooms().stream()
             .filter(room -> !(own.latest().get(room.resource()) instanceof RoomState))
             .forEach(room -> windows.add(room.resource().path() + " is in the catalogue without a live state"));
-        DeviceSink checking = new DeviceSink() {
+        DeviceReports checking = new DeviceReports() {
             @Override
             public void register(ResourceId resource) {
                 own.register(resource);
@@ -46,7 +48,7 @@ class RoomStatesPublishOrderTest {
             }
 
             @Override
-            public void report(ResourceId resource, Object reported) {
+            public void report(ResourceId resource, ReportsOnline reported) {
                 own.report(resource, reported);
                 check.run();
             }

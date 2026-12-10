@@ -29,7 +29,7 @@ import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.LogCapture;
-import org.gregochr.home.sonos.testing.RecordingSink;
+import org.gregochr.home.sonos.testing.RecordingReports;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.testing.Topologies;
@@ -45,7 +45,7 @@ class RoomStatesTest {
     private static final ResourceId ROOM_2 = SonosKinds.room(ResourceKey.of("room_2"));
 
     private final FakeSonos sonos = new FakeSonos();
-    private final RecordingSink sink = new RecordingSink();
+    private final RecordingReports sink = new RecordingReports();
     private RoomStates states;
 
     @BeforeEach
@@ -80,28 +80,17 @@ class RoomStatesTest {
     @Test
     void aRegisterThatFailsIsRetriedOnTheNextRefreshInsteadOfBeingRememberedAsDone() {
         FakeSonos fake = new FakeSonos();
-        RecordingSink own = new RecordingSink();
         AtomicInteger failures = new AtomicInteger(1);
-        DeviceSink flaky = new DeviceSink() {
+        RecordingReports own = new RecordingReports() {
             @Override
             public void register(ResourceId resource) {
                 if (resource.equals(ROOM_1) && failures.getAndDecrement() > 0) {
                     throw new IllegalStateException("not now");
                 }
-                own.register(resource);
-            }
-
-            @Override
-            public void report(ResourceId resource, Object reported) {
-                own.report(resource, reported);
-            }
-
-            @Override
-            public void occurrence(ResourceId resource, Object data) {
-                own.occurrence(resource, data);
+                super.register(resource);
             }
         };
-        RoomStates flakyStates = new RoomStates(fake, flaky, TestSettings.defaults(), StateLock.plain());
+        RoomStates flakyStates = new RoomStates(fake, own, TestSettings.defaults(), StateLock.plain());
         fake.addListener(flakyStates);
         flakyStates.start();
 
@@ -282,8 +271,8 @@ class RoomStatesTest {
 
     @Test
     void whatCannotBeResolvedIsWarnedAboutOnceEach() {
-        RoomStates strict = new RoomStates(sonos, new RecordingSink(), TestSettings.of(3, 60, Map.of("attic", 20), "",
-            Map.of(), Map.of()), StateLock.plain());
+        RoomStates strict = new RoomStates(sonos, new RecordingReports(),
+            TestSettings.of(3, 60, Map.of("attic", 20), "", Map.of(), Map.of()), StateLock.plain());
         sonos.addListener(strict);
 
         try (LogCapture log = new LogCapture()) {

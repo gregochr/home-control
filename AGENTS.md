@@ -333,3 +333,12 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - The Sonos anchor (the player ZoneGroupTopology and ContentDirectory are subscribed on) is sticky: it stays while it
   is in the household and online, and moves only when it is gone or offline. It is not "always the lowest hashed
   id": a lower id appearing does not move it, because each move costs two SUBSCRIBEs and two UNSUBSCRIBEs.
+- `DeviceReports` (platform-core, H6c.1) takes no lock of its own, deliberately: a call runs on the caller's thread
+  and its order is the store's `seq`. A service keeps a run of calls in order by making every call under its one
+  publication lock (Sonos `StateLock`, Hue's `CatalogueService` monitor). The lock order is that lock, then the
+  `CommandQueues` monitor, then a queue lock, then the store lock, and the platform never holds the monitor while it
+  takes a queue lock. `clearSettling` and a worker's `finish` republish `reported()` without the service's lock, which
+  is a known and accepted exemption (they carry nothing newer than the store). The starter's bean has no
+  `@ConditionalOnMissingBean`, so a service cannot replace the path to the queues and the store. ArchUnit pins that
+  only `RoomStates` and `CatalogueService` (plus `config`) depend on `DeviceReports`, and that nothing outside
+  `config`, `api` and `command` depends on `CommandQueues`. Do not add an exemption to either rule.

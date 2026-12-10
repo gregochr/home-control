@@ -47,7 +47,7 @@ class EnvelopeSchemaTest {
 
     @Test
     void everyKindOfReportedStateIsValid() {
-        RecordingSink sink = new RecordingSink();
+        RecordingReports sink = new RecordingReports();
         CatalogueService service = new CatalogueService(Pins.NONE, sink);
         service.start();
         service.online(true);

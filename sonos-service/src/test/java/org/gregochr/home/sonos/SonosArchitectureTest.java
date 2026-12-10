@@ -76,6 +76,22 @@ class SonosArchitectureTest {
         .because("the lock order is kept in one place, and only the executor and its wiring take locks");
 
     @ArchTest
+    static final ArchRule ONLY_THE_ROOM_STATES_AND_THE_WIRING_USE_DEVICE_REPORTS = noClasses()
+        .that().resideOutsideOfPackage("org.gregochr.home.sonos.config..")
+        .and().doNotHaveSimpleName("RoomStates")
+        .should().dependOnClassesThat().haveFullyQualifiedName(
+            "org.gregochr.home.platform.core.command.DeviceReports")
+        .because("only the assembler reports what the device layer learns, so one lock can order every publication");
+
+    @ArchTest
+    static final ArchRule ONLY_CONFIG_API_AND_COMMAND_USE_THE_COMMAND_QUEUES = noClasses()
+        .that().resideOutsideOfPackages("org.gregochr.home.sonos.config..", "org.gregochr.home.sonos.api..",
+            "org.gregochr.home.sonos.command..")
+        .should().dependOnClassesThat().haveFullyQualifiedName(
+            "org.gregochr.home.platform.core.command.CommandQueues")
+        .because("device state reaches the queues only through DeviceReports, under the service's publication lock");
+
+    @ArchTest
     static final ArchRule NO_SERVICE_DEPENDS_ON_ANOTHER = noClasses()
         .should().dependOnClassesThat().resideInAnyPackage("org.gregochr.home.hue..", "org.gregochr.home.deck..");
 

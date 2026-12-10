@@ -128,8 +128,8 @@ public class LinkBeans {
     /**
      * Once every bean exists, and before the link starts: registers {@code household/home}, lets the assembler,
      * the favourites cache and the model reader hear the link, and registers the link's liveness checks. It
-     * cannot happen when the assembler is built: registering needs the queues, which need the executor, which
-     * needs the assembler.
+     * cannot happen when the assembler is built: registering goes through the platform's
+     * {@code DeviceReports}, which need the queues, which need the executor, which needs the assembler.
      *
      * @param states the assembler
      * @param favourites the favourites cache
