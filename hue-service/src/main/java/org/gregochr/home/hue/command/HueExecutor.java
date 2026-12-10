@@ -1,7 +1,6 @@
 package org.gregochr.home.hue.command;
 
 import java.util.Optional;
-import java.util.function.Supplier;
 
 import org.gregochr.home.hue.bridge.BridgeClient;
 import org.gregochr.home.hue.bridge.BridgeHealth;
@@ -9,9 +8,7 @@ import org.gregochr.home.hue.bridge.BridgeResult;
 import org.gregochr.home.hue.catalogue.Catalogue;
 import org.gregochr.home.hue.catalogue.CatalogueService;
 import org.gregochr.home.hue.catalogue.HueProblems;
-import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandExecutor;
-import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
@@ -29,13 +26,13 @@ import tools.jackson.databind.JsonNode;
  * success it clears the settling values of every group that overlaps the one it changed, because their state
  * changes too (PLAN 6.2).
  *
- * <p>The queues are supplied lazily because they are built from this executor.
+ * <p>The executor holds no queues: what it asks of them (sweeping, awaiting, clearing settling) it reaches through
+ * the {@link ExecutionContext#ledger() ledger} of each command's context.
  */
 public final class HueExecutor implements CommandExecutor {
 
     private final BridgeClient client;
     private final CatalogueService catalogue;
-    private final Supplier<CommandQueues> queues;
     private final BridgeOutcomes outcomes;
     private final AllOffRunner allOff;
     private final SnapshotCommands snapshots;
@@ -46,17 +43,15 @@ public final class HueExecutor implements CommandExecutor {
      * @param client the bridge client
      * @param health told the result of every call
      * @param catalogue the current catalogue
-     * @param queues the service's queues, for sweeping, awaiting and clearing settling
      * @param refreshCache starts a reconciliation when the bridge says a resource the cache holds is gone
      */
     public HueExecutor(BridgeClient client, BridgeHealth health, CatalogueService catalogue,
-            Supplier<CommandQueues> queues, Runnable refreshCache) {
+            Runnable refreshCache) {
         this.client = client;
         this.catalogue = catalogue;
-        this.queues = queues;
         this.outcomes = new BridgeOutcomes(health, refreshCache);
-        this.allOff = new AllOffRunner(client, outcomes, queues);
-        this.snapshots = new SnapshotCommands(client, outcomes, catalogue, queues);
+        this.allOff = new AllOffRunner(client, outcomes);
+        this.snapshots = new SnapshotCommands(client, outcomes, catalogue);
     }
 
     @Override
@@ -84,7 +79,7 @@ public final class HueExecutor implements CommandExecutor {
         }
         long since = outcomes.mark();
         return finish(client.putGroupedLight(group.get().groupedLightId(), PutBodies.groupedLight(spec,
-            context.target()), context.runDeadline()), since, current.get(), context.resource());
+            context.target()), context.runDeadline()), since, current.get(), context);
     }
 
     private Outcome.Executed recall(RecallSpec spec, Catalogue.Group group, Catalogue current,
@@ -95,15 +90,14 @@ public final class HueExecutor implements CommandExecutor {
         }
         long since = outcomes.mark();
         return finish(client.recallScene(scene.get().hueId(), PutBodies.recall(spec), context.runDeadline()), since,
-            current, context.resource());
+            current, context);
     }
 
     private Outcome.Executed finish(BridgeResult<JsonNode> result, long since, Catalogue current,
-            ResourceId resource) {
+            ExecutionContext context) {
         Outcome.Executed outcome = outcomes.settle(result, since);
         if (outcome instanceof Outcome.Succeeded) {
-            CommandQueues commandQueues = queues.get();
-            current.overlap().of(resource).forEach(commandQueues::clearSettling);
+            current.overlap().of(context.resource()).forEach(context.ledger()::clearSettling);
         }
         return outcome;
     }

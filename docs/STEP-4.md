@@ -971,8 +971,9 @@ The C and V maps are `ConcurrentHashMap.computeIfAbsent` and never shrink (bound
 
 **The rules.** `HouseholdLocks` keeps a per-thread record of what the thread holds and throws
 `IllegalStateException` on a violation, so a wrong order fails a test instead of deadlocking one day. It enforces
-rules 1–4, 6 and 7, and level 3 of rule 5 (the `RoomStates` lock is taken through `HouseholdLocks` too). Rule 5's
-levels 4 and 5 are STEP-2's platform locks, and rules 8 and 9 hold **by structure**: ArchUnit forbids `upnp..` and
+rules 1–4, 6 and 7, and levels 3 and 4 of rule 5 (W, and the `RoomStates` lock, which is taken through
+`HouseholdLocks` too). Rule 5's
+levels 5 and 6 are STEP-2's platform locks, and rules 8 and 9 hold **by structure**: ArchUnit forbids `upnp..` and
 `room` from depending on `command`, link threads come from the link's thread factory, which marks them with a
 thread-local that `HouseholdLocks` checks (a link thread asking for T, C or V throws), and link callbacks only hand
 work to link threads (4b). A violation thrown part-way through an acquisition leaves the record empty, so the next
@@ -984,9 +985,12 @@ command on the same worker starts clean.
    `ReentrantReadWriteLock` grants at once to the write holder. The record allows a T-read request while holding T
    write **and** a C taken under it (5.4a's step 8): it is a non-blocking downgrade, not a T-after-C request.
 4. **At most one of C and V, and at most one of either.** Never C and V together, never two Cs, never two Vs.
-5. **Levels.** Locks are taken in strictly increasing level: T (1) → C or V (2) → the `RoomStates` lock (3) → a
-   platform queue lock (4, through `updateReported` or `clearSettling`) → the state-store lock (5). Levels 3–5 are
-   held briefly and never across I/O; levels 4 and 5 are taken one at a time by the platform.
+5. **Levels.** Locks are taken in strictly increasing level: T (1) → C or V (2) → W (3, the per-player
+   volume-write lock, added in H6c.2 for finding B8) → the `RoomStates` lock (4) → a platform queue lock (5, through
+   `updateReported` or `clearSettling`) → the state-store lock (6). Levels 3–6 are held briefly and never across I/O;
+   levels 5 and 6 are taken one at a time by the platform. W is requested only while holding T, never twice, never on
+   a link thread, and nothing takes V or C while holding it; its body takes no queue lock. Under T write it is
+   `tryLock(0)`, as C and V are.
 6. **Timed waits.** Every T, C and V acquisition is `tryLock(remaining, NANOSECONDS)`, where `remaining` is
    `deadline.remainingNanos()`, measured on the monotonic ticker the deadline carries (a step of the wall clock
    neither cuts nor stretches a wait; `HouseholdLocks` holds no clock); a deadline already passed becomes
@@ -1009,7 +1013,7 @@ command on the same worker starts clean.
 
 **Why it can't deadlock.** A deadlock needs a cycle of threads, each waiting for a lock another holds. By rule 5
 every thread acquires locks in strictly increasing level, with one exception, the downgrade (rule 3), which never
-blocks; nothing re-enters a lock it holds. Platform and link threads start at level 3 or above and never go back down
+blocks; nothing re-enters a lock it holds. Platform and link threads start at level 4 or above and never go back down
 (rules 8 and 9). Order the locks by level, and within level 2 note that no thread holds two (rule 4). In any
 wait-for cycle, each thread waits for a lock at a level strictly above every lock it holds; following the cycle, the
 levels strictly increase all the way round and return to the start, which is impossible. So there is no cycle.

@@ -45,7 +45,7 @@ final class DirectRuns {
         QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, enqueuedAt,
             HueRig.CLIENT, 0L, enqueuedTick);
         return rig.executor.execute(command, ExecutionContext.of(before, target, resource, clock,
-            clock.ticker(), Duration.ofSeconds(30)));
+            clock.ticker(), Duration.ofSeconds(30), rig.queues.ledger()));
     }
 
     static <T> Future<T> async(Callable<T> call) {

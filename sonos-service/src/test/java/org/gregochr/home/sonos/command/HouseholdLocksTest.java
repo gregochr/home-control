@@ -415,34 +415,34 @@ class HouseholdLocksTest {
         }));
         locks.underTopologyRead(far, () -> {
             writer.start();
-            Eventually.await("the writer to queue for T", () -> locks.topologyHasQueuedThread(writer.thread));
-            assertThat(locks.topologyQueueLength()).isEqualTo(1);
+            Eventually.await("the writer to queue for T", () -> locks.probe().topologyHasQueuedThread(writer.thread));
+            assertThat(locks.probe().topologyQueueLength()).isEqualTo(1);
             assertThat(got).isFalse();
             return nothing();
         });
         writer.join();
 
         assertThat(got).isTrue();
-        assertThat(locks.topologyQueueLength()).isZero();
+        assertThat(locks.probe().topologyQueueLength()).isZero();
     }
 
     @Test
     void coordinatorAndVolumeWaitersAreCountedToo() throws Exception {
         CountDownLatch release = holder(body -> locks.underCoordinator(P1, far, body));
         Worker waiter = new Worker(() -> locks.underCoordinator(P1, far, HouseholdLocksTest::nothing)).start();
-        Eventually.await("a waiter for C", () -> locks.coordinatorHasQueuedThread(P1, waiter.thread));
-        assertThat(locks.coordinatorQueueLength(P1)).isEqualTo(1);
-        assertThat(locks.coordinatorQueueLength(P2)).isZero();
-        assertThat(locks.coordinatorHasQueuedThread(P2, waiter.thread)).isFalse();
+        Eventually.await("a waiter for C", () -> locks.probe().coordinatorHasQueuedThread(P1, waiter.thread));
+        assertThat(locks.probe().coordinatorQueueLength(P1)).isEqualTo(1);
+        assertThat(locks.probe().coordinatorQueueLength(P2)).isZero();
+        assertThat(locks.probe().coordinatorHasQueuedThread(P2, waiter.thread)).isFalse();
         release.countDown();
         waiter.join();
 
         CountDownLatch releaseV = holder(body -> locks.underVolume(P1, far, body));
         Worker waiterV = new Worker(() -> locks.underVolume(P1, far, HouseholdLocksTest::nothing)).start();
-        Eventually.await("a waiter for V", () -> locks.volumeHasQueuedThread(P1, waiterV.thread));
-        assertThat(locks.volumeQueueLength(P1)).isEqualTo(1);
-        assertThat(locks.volumeQueueLength(P2)).isZero();
-        assertThat(locks.volumeHasQueuedThread(P2, waiterV.thread)).isFalse();
+        Eventually.await("a waiter for V", () -> locks.probe().volumeHasQueuedThread(P1, waiterV.thread));
+        assertThat(locks.probe().volumeQueueLength(P1)).isEqualTo(1);
+        assertThat(locks.probe().volumeQueueLength(P2)).isZero();
+        assertThat(locks.probe().volumeHasQueuedThread(P2, waiterV.thread)).isFalse();
         releaseV.countDown();
         waiterV.join();
     }
@@ -460,7 +460,7 @@ class HouseholdLocksTest {
         });
         locks.underTopologyRead(far, () -> {
             writer.start();
-            Eventually.await("the writer to queue for T", () -> locks.topologyHasQueuedThread(writer.thread));
+            Eventually.await("the writer to queue for T", () -> locks.probe().topologyHasQueuedThread(writer.thread));
 
             writer.thread.interrupt();
 

@@ -357,8 +357,22 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `@ConditionalOnMissingBean`, so a service cannot replace the path to the queues and the store. A report or an occurrence for a
   resource that is not registered throws `IllegalArgumentException`. ArchUnit pins, by fully qualified name, that only
   `RoomStates` and `CatalogueService` (plus `config`) depend on `DeviceReports`, that nothing outside `config`, `api`
-  and `command` depends on `CommandQueues`, and that only `api` and `config` depend on `StateStore`; a
+  and the one class that enqueues (`SonosCommands`, `HueCommands`) depends on `CommandQueues`, so a runner cannot regain
+  the queues, and that only `api` and `config` depend on `StateStore`; a
   `PublicationRulesBiteTest` in each service shows each rule fails for a class that breaks it. Do not add an
   exemption to any of these rules.
+- A command reaches the applied ledger, `clearSettling` and the sweep of older commands through
+  `ExecutionContext.ledger()` (`CommandLedger`, platform-core, H6c.2), not through a bean, a supplier or the queues:
+  the queues put it in the context of each command they start, so an executor holds nothing to fetch lazily. It is left
+  out of the context's `equals`, like the ticker, and a context made without queues carries one that throws.
+  `CommandQueues` does not implement it (a package-private adapter does). `recordApplied` and `newerApplied` are each
+  atomic, but check, write and record are correct only under the device lock that serialises every writer of the
+  family on that resource. On Sonos that is W(p), the per-player volume-write lock, level 3, taken after V or C: the check,
+  the device write and the record are atomic under it, and T write also suffices because W is only taken under T. V
+  alone is not enough, because it is keyed by a coordinator an outside regroup can change without T (B8). Every
+  volume writer (set-volume, step, each member of a group volume, each room of a play) takes the W of the room it
+  writes, never two at once, and nothing takes V or C while holding W. The three supersession methods are
+  provisional until D13.
+  [ADR-0003](docs/adr/0003-spring-free-platform-core-and-starter.md) (amended 2026-12-10)
 - `Settler`'s failed-command INFO and `BridgeHealth`'s TLS lines log under their lock, like the existing
   `publishCommand` and key-rejection lines; each is rare and once per episode or command.

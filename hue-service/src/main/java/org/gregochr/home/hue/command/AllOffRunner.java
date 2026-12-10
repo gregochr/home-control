@@ -8,7 +8,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Supplier;
 
 import org.gregochr.home.hue.bridge.BridgeClient;
 import org.gregochr.home.hue.bridge.BridgeResult;
@@ -16,7 +15,7 @@ import org.gregochr.home.hue.catalogue.Catalogue;
 import org.gregochr.home.hue.catalogue.HueFamilyProjection;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandId;
-import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.CommandLedger;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
@@ -52,27 +51,24 @@ final class AllOffRunner {
 
     private final BridgeClient client;
     private final BridgeOutcomes outcomes;
-    private final Supplier<CommandQueues> queues;
     private final Duration futureSlack;
 
-    AllOffRunner(BridgeClient client, BridgeOutcomes outcomes, Supplier<CommandQueues> queues) {
-        this(client, outcomes, queues, FUTURE_SLACK);
+    AllOffRunner(BridgeClient client, BridgeOutcomes outcomes) {
+        this(client, outcomes, FUTURE_SLACK);
     }
 
     /** As above, with the real time allowed past a wait's deadline for the scheduler to complete it. */
-    AllOffRunner(BridgeClient client, BridgeOutcomes outcomes, Supplier<CommandQueues> queues,
-            Duration futureSlack) {
+    AllOffRunner(BridgeClient client, BridgeOutcomes outcomes, Duration futureSlack) {
         this.client = client;
         this.outcomes = outcomes;
-        this.queues = queues;
         this.futureSlack = futureSlack;
     }
 
     Outcome.Executed run(CommandId id, AllOffSpec spec, ExecutionContext context, Catalogue catalogue)
             throws InterruptedException {
-        CommandQueues commandQueues = queues.get();
+        CommandLedger ledger = context.ledger();
         Deadline waitUntil = Deadline.after(context.ticker(), RUNNING_WAIT);
-        awaitOlder(commandQueues, sweep(commandQueues, catalogue, id), waitUntil, context);
+        awaitOlder(ledger, sweep(ledger, catalogue, id), waitUntil, context);
         if (catalogue.homeGroupedLightId() == null) {
             return new Outcome.Failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
                 "The bridge has no group for the whole home", Map.of()));
@@ -82,22 +78,22 @@ final class AllOffRunner {
             PutBodies.groupedLight(spec, null), context.runDeadline());
         Outcome.Executed outcome = outcomes.settle(result, since);
         if (outcome instanceof Outcome.Succeeded) {
-            catalogue.groups().forEach(group -> commandQueues.clearSettling(group.resource()));
+            catalogue.groups().forEach(group -> ledger.clearSettling(group.resource()));
         }
         return outcome;
     }
 
     /** One queue lock at a time: every room and zone, and the older command still running on it, if any. */
-    private static List<Older> sweep(CommandQueues commandQueues, Catalogue catalogue, CommandId id) {
+    private static List<Older> sweep(CommandLedger ledger, Catalogue catalogue, CommandId id) {
         List<Older> running = new ArrayList<>();
         for (Catalogue.Group group : catalogue.groups()) {
-            Sweep swept = commandQueues.supersedeQueued(group.resource(), HueFamilyProjection.LIGHTING, id);
+            Sweep swept = ledger.supersedeQueued(group.resource(), HueFamilyProjection.LIGHTING, id);
             swept.runningBefore().ifPresent(older -> running.add(new Older(group.resource(), older)));
         }
         return running;
     }
 
-    private void awaitOlder(CommandQueues commandQueues, List<Older> running, Deadline waitUntil,
+    private void awaitOlder(CommandLedger ledger, List<Older> running, Deadline waitUntil,
             ExecutionContext context) throws InterruptedException {
         for (Older older : running) {
             Duration left = waitUntil.remaining();
@@ -105,7 +101,7 @@ final class AllOffRunner {
                 stillRunning(older);
                 continue;
             }
-            CompletableFuture<CommandStatus> done = commandQueues.outcomes().await(older.command(), left);
+            CompletableFuture<CommandStatus> done = ledger.await(older.command(), left);
             try {
                 CommandStatus status = done.get(left.plus(futureSlack).toMillis(), TimeUnit.MILLISECONDS);
                 if (status.phase() != CommandStatus.Phase.FINAL) {

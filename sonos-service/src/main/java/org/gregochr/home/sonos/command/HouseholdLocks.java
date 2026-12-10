@@ -21,25 +21,28 @@ import org.gregochr.home.sonos.room.StateLock;
  * <p>There are three kinds. <strong>T</strong>, the topology lock, is one fair read-write lock: a group change
  * takes it for writing, every command that acts on a coordinator for reading. <strong>C(p)</strong> is a fair lock
  * per coordinator, held for a whole transport sequence. <strong>V(p)</strong> is another per coordinator, held for
- * every volume write. A fourth, the room assembler's lock, is taken through {@link #stateLock()} so it is part of
- * the same order.
+ * every volume write. <strong>W(p)</strong> is a fair lock per player, held around one room's stale check, device
+ * volume write and record. A last one, the room assembler's lock, is taken through {@link #stateLock()} so it is
+ * part of the same order.
  *
  * <p>A lock is never handed out: the code that needs it is a {@link Body} passed to {@code underTopologyRead},
- * {@code underTopologyWrite}, {@code underCoordinator} or {@code underVolume}, which takes the lock, runs the body
- * and releases the lock in a {@code finally}, so a lock cannot outlive the call that took it. Nesting the calls
- * is how more than one lock is held: {@code underTopologyRead(d, () -> underVolume(p, d, body))}.
+ * {@code underTopologyWrite}, {@code underCoordinator}, {@code underVolume} or {@code underVolumeWrite}, which takes
+ * the lock, runs the body and releases the lock in a {@code finally}, so a lock cannot outlive the call that took
+ * it. Nesting the calls is how more than one lock is held:
+ * {@code underTopologyRead(d, () -> underVolume(p, d, body))}.
  *
- * <p>The locks are always taken in one order: T (level 1), then one C or one V (level 2), then the assembler's lock
- * (level 3), then the platform's own (levels 4 and 5, which it takes itself). The class keeps, per thread, a record
- * of what the thread holds and throws {@link IllegalStateException} for any request that breaks the order, so a bug
- * fails a test instead of deadlocking one day:
+ * <p>The locks are always taken in one order: T (level 1), then one C or one V (level 2), then one W (level 3), then
+ * the assembler's lock (level 4), then the platform's own (levels 5 and 6, which it takes itself). W is requested
+ * only while holding T, never twice, and never on a link thread; nothing takes V or C while holding W. The class
+ * keeps, per thread, a record of what the thread holds and throws {@link IllegalStateException} for any request that
+ * breaks the order, so a bug fails a test instead of deadlocking one day:
  * <ol>
  *   <li>T is never requested while holding any other lock, T included;
  *   <li>a read hold is never upgraded to write;
  *   <li>write to read is a downgrade ({@link #writeThenRead}), which never blocks;
- *   <li>never two of C and V together, never two Cs, never two Vs;
+ *   <li>never two of C and V together, never two Cs, never two Vs, never two Ws, and W only under T;
  *   <li>a lock of a lower level is never requested while holding one of a higher level;
- *   <li>every T, C and V wait is timed and fair ({@code tryLock(timeout)}, never the barging {@code tryLock()});
+ *   <li>every T, C, V and W wait is timed and fair ({@code tryLock(timeout)}, never the barging {@code tryLock()});
  *       a lock taken under T write is always free and uses {@code tryLock(0)}, and failing it is a bug;
  *   <li>an interrupted wait rethrows, leaves nothing held, and every hold is released in a {@code finally}.
  * </ol>
@@ -98,16 +101,18 @@ public final class HouseholdLocks {
         private Mode topology;
         private PlayerId coordinator;
         private PlayerId volume;
+        private PlayerId volumeWrite;
         private boolean state;
 
         private boolean nothing() {
-            return topology == null && coordinator == null && volume == null && !state;
+            return topology == null && coordinator == null && volume == null && volumeWrite == null && !state;
         }
     }
 
     private final ReentrantReadWriteLock topology = new ReentrantReadWriteLock(true);
     private final Map<PlayerId, ReentrantLock> coordinators = new ConcurrentHashMap<>();
     private final Map<PlayerId, ReentrantLock> volumes = new ConcurrentHashMap<>();
+    private final Map<PlayerId, ReentrantLock> volumeWrites = new ConcurrentHashMap<>();
     private final ReentrantLock state = new ReentrantLock();
     private final ThreadLocal<Held> holds = new ThreadLocal<>();
     private volatile Runnable betweenReleases = () -> { };
@@ -300,7 +305,46 @@ public final class HouseholdLocks {
     }
 
     /**
-     * The one place a T, C or V lock is taken and released: it waits for the lock (timed and fair, or at once when
+     * Runs a body holding the volume-write lock of a player, W(p): the check that no newer command wrote the room,
+     * the device write and the record of it are one atomic step under it. It is level 3 (taken after C or V, before
+     * the assembler's lock), requested only while holding T, never while holding another W, never on a link thread.
+     * Nothing in a W body takes V or C or a queue lock, so with one W per thread there is no cycle. Under T write it
+     * is always free ({@code tryLock(0)}) and failing it is a bug.
+     *
+     * @param player the room whose volume is written
+     * @param deadline when to stop waiting (ignored under T write, where the lock is always free)
+     * @param body what to run
+     * @param <R> what the body returns
+     * @return the body's result
+     * @throws LockWaitException if the deadline passed first
+     * @throws InterruptedException if interrupted while waiting
+     */
+    public <R> R underVolumeWrite(PlayerId player, Deadline deadline, Body<R> body) throws LockWaitException,
+        InterruptedException {
+        Held held = begin("W");
+        ReentrantLock lock = volumeWrites.computeIfAbsent(player, key -> new ReentrantLock(true));
+        checkVolumeWrite(held);
+        return locked(lock, held, deadline, held.topology == Mode.WRITE, "volume-write",
+            on -> held.volumeWrite = on ? player : null, body);
+    }
+
+    private void checkVolumeWrite(Held held) {
+        String refusal = null;
+        if (held.topology == null) {
+            refusal = "W is taken only while holding T";
+        } else if (held.volumeWrite != null) {
+            refusal = "W cannot be taken while holding another W";
+        } else if (held.state) {
+            refusal = "W cannot be taken while holding the state lock (level 4)";
+        }
+        if (refusal != null) {
+            tidy(held);
+            throw new IllegalStateException(refusal);
+        }
+    }
+
+    /**
+     * The one place a T, C, V or W lock is taken and released: it waits for the lock (timed and fair, or at once when
      * the lock is free by construction under T write), runs the body, and releases the lock in a {@code finally}.
      */
     private <R> R locked(Lock lock, Held held, Deadline deadline, boolean free, String name,
@@ -342,8 +386,8 @@ public final class HouseholdLocks {
     }
 
     /**
-     * The room assembler's lock, level 3. Unlike T, C and V it may be taken on a link thread, which is where the
-     * assembler runs. It may be taken while holding T, C or V, and not while holding itself.
+     * The room assembler's lock, level 4. Unlike T, C and V it may be taken on a link thread, which is where the
+     * assembler runs. It may be taken while holding T, C, V or W, and not while holding itself.
      *
      * @return the lock
      */
@@ -391,68 +435,12 @@ public final class HouseholdLocks {
     }
 
     /**
-     * Tells whether a thread is queued for T. For tests, which wait on it instead of sleeping.
+     * The queue state of the locks, which tests wait on instead of sleeping.
      *
-     * @param thread the thread
-     * @return true if it is parked waiting for T
+     * @return the probe
      */
-    public boolean topologyHasQueuedThread(Thread thread) {
-        return topology.hasQueuedThread(thread);
-    }
-
-    /**
-     * How many threads are queued for T. For tests.
-     *
-     * @return the number
-     */
-    public int topologyQueueLength() {
-        return topology.getQueueLength();
-    }
-
-    /**
-     * Tells whether a thread is queued for a player's coordinator lock. For tests.
-     *
-     * @param player the coordinator
-     * @param thread the thread
-     * @return true if it is parked waiting for the lock
-     */
-    public boolean coordinatorHasQueuedThread(PlayerId player, Thread thread) {
-        ReentrantLock lock = coordinators.get(player);
-        return lock != null && lock.hasQueuedThread(thread);
-    }
-
-    /**
-     * How many threads are queued for a player's coordinator lock. For tests.
-     *
-     * @param player the coordinator
-     * @return the number
-     */
-    public int coordinatorQueueLength(PlayerId player) {
-        ReentrantLock lock = coordinators.get(player);
-        return lock == null ? 0 : lock.getQueueLength();
-    }
-
-    /**
-     * Tells whether a thread is queued for a player's volume lock. For tests.
-     *
-     * @param player the coordinator
-     * @param thread the thread
-     * @return true if it is parked waiting for the lock
-     */
-    public boolean volumeHasQueuedThread(PlayerId player, Thread thread) {
-        ReentrantLock lock = volumes.get(player);
-        return lock != null && lock.hasQueuedThread(thread);
-    }
-
-    /**
-     * How many threads are queued for a player's volume lock. For tests.
-     *
-     * @param player the coordinator
-     * @return the number
-     */
-    public int volumeQueueLength(PlayerId player) {
-        ReentrantLock lock = volumes.get(player);
-        return lock == null ? 0 : lock.getQueueLength();
+    HouseholdLocksProbe probe() {
+        return new HouseholdLocksProbe(topology, coordinators, volumes, volumeWrites);
     }
 
     private Held begin(String lock) {
@@ -478,7 +466,10 @@ public final class HouseholdLocks {
 
     private static void levelTwo(Held held, String lock) {
         if (held.state) {
-            throw new IllegalStateException(lock + " cannot be taken while holding the state lock (level 3)");
+            throw new IllegalStateException(lock + " cannot be taken while holding the state lock (level 4)");
+        }
+        if (held.volumeWrite != null) {
+            throw new IllegalStateException(lock + " cannot be taken while holding a volume-write lock (level 3)");
         }
         if (held.coordinator != null || held.volume != null) {
             throw new IllegalStateException(lock + " cannot be taken while holding a coordinator or volume lock");

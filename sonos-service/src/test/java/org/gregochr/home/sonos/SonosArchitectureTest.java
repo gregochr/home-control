@@ -28,6 +28,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import org.gregochr.home.platform.core.testing.ServiceRules;
 import org.gregochr.home.sonos.command.HouseholdLocks;
+import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.upnp.DidlWriter;
 import org.gregochr.home.sonos.upnp.SecureXml;
@@ -79,7 +80,8 @@ class SonosArchitectureTest {
         ServiceRules.deviceReportsOnlyIn(BASE, RoomStates.class);
 
     @ArchTest
-    static final ArchRule ONLY_CONFIG_API_AND_COMMAND_USE_THE_COMMAND_QUEUES = ServiceRules.commandQueuesOnlyIn(BASE);
+    static final ArchRule ONLY_CONFIG_API_AND_SONOS_COMMANDS_USE_THE_COMMAND_QUEUES =
+        ServiceRules.commandQueuesOnlyIn(BASE, SonosCommands.class);
 
     @ArchTest
     static final ArchRule ONLY_API_AND_CONFIG_USE_THE_STATE_STORE = ServiceRules.stateStoreOnlyIn(BASE);

@@ -70,7 +70,7 @@ class ExecutorPlayCoordinatorTest {
             CommandId second = rig.queues.enqueue(rig.room(2), new FavouriteSpec("fav_b", "FV:2/2", null, null),
                 SonosRig.CLIENT);
             Eventually.await("the second play to wait for the coordinator",
-                () -> rig.locks.coordinatorQueueLength(FakeIds.player(1)) == 1);
+                () -> rig.locks.probe().coordinatorQueueLength(FakeIds.player(1)) == 1);
             assertThat(heldAtReport).isEmpty();
 
             audio.release();

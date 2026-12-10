@@ -92,7 +92,7 @@ class ExecutorGroupVolumeSafetyTest {
             });
             CommandId group = rig.locks.underTopologyRead(rig.time.after(Duration.ofSeconds(60)), () -> {
                 writer.start();
-                Eventually.await("the writer to queue for T", () -> rig.locks.topologyQueueLength() == 1);
+                Eventually.await("the writer to queue for T", () -> rig.locks.probe().topologyQueueLength() == 1);
                 int waiting = rig.scheduler.pendingTasks();
 
                 CommandId queued = rig.commands.groupVolume("room_1", Bodies.value(40), SonosRig.CLIENT);
@@ -100,7 +100,7 @@ class ExecutorGroupVolumeSafetyTest {
                     () -> rig.scheduler.pendingTasks() > waiting);
                 parked.release();
                 Eventually.await("the older command to queue behind the writer",
-                    () -> rig.locks.topologyQueueLength() == 2);
+                    () -> rig.locks.probe().topologyQueueLength() == 2);
                 return queued;
             });
 

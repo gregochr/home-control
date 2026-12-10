@@ -95,7 +95,7 @@ class TopologyVerifyStepTest {
     }
 
     private TopologyWork work(Waiter waiter, Duration verifyCap) {
-        return new TopologyWork(rig.sonos, rig.states, () -> rig.queues, waiter, verifyCap);
+        return new TopologyWork(rig.sonos, rig.states, waiter, verifyCap);
     }
 
     private long reads() {

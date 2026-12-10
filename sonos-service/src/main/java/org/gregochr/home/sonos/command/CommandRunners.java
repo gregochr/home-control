@@ -1,9 +1,7 @@
 package org.gregochr.home.sonos.command;
 
 import java.time.Duration;
-import java.util.function.Supplier;
 
-import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.time.Waiter;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -19,13 +17,13 @@ final class CommandRunners {
     private final PlayRunner plays;
 
     CommandRunners(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-                   Supplier<CommandQueues> queues, Runnable refreshFavourites, Waiter waiter, Duration verifyCap) {
-        TopologyWork work = new TopologyWork(transport, states, queues, waiter, verifyCap);
+                   Runnable refreshFavourites, Waiter waiter, Duration verifyCap) {
+        TopologyWork work = new TopologyWork(transport, states, waiter, verifyCap);
         this.transports = new TransportRunner(transport, locks);
-        this.volumes = new VolumeRunner(transport, states, locks, queues);
-        this.groupVolumes = new GroupVolumeRunner(transport, states, locks, queues);
+        this.volumes = new VolumeRunner(transport, states, locks);
+        this.groupVolumes = new GroupVolumeRunner(transport, states, locks);
         this.groupings = new GroupRunner(transport, states, locks, work);
-        this.plays = new PlayRunner(transport, states, locks, new PlayWrites(transport, states, queues, work),
+        this.plays = new PlayRunner(transport, states, locks, new PlayWrites(transport, states, work, locks),
             refreshFavourites);
     }
 
