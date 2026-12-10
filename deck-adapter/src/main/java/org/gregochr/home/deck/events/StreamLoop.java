@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -27,7 +28,9 @@ import org.slf4j.LoggerFactory;
  * <p>After a connection ends the loop waits a jittered backoff from 1 s doubling to 30 s, reset only once a
  * connection has stayed caught up for 60 s. A 503 waits the larger of the backoff and its {@code Retry-After}, held
  * to 30 s; a 403 (the Host check refused the URL, a configuration error) waits the longest backoff. A protocol error
- * never resets the backoff. Logs name the service and the kind of failure, never a body or a payload.
+ * never resets the backoff. When a stream that was logged as down gets its snapshot again, the loop logs one INFO
+ * "back" line for that outage (the first connect logs nothing). Logs name the service and the kind of failure,
+ * never a body or a payload.
  */
 public final class StreamLoop implements AutoCloseable {
 
@@ -55,6 +58,8 @@ public final class StreamLoop implements AutoCloseable {
     private Thread thread;
     private int attempt;
     private boolean failureLogged;
+    /** True from an outage's "down" line until its "back" line; set by the loop thread, cleared by a stream one. */
+    private final AtomicBoolean downLogged = new AtomicBoolean();
     private boolean forbiddenLogged;
 
     /**
@@ -88,7 +93,8 @@ public final class StreamLoop implements AutoCloseable {
         this.http = new LoopHttp(service, settings);
         this.progress = new LoopProgress(environment, settings.livenessLimit(), service.wire());
         this.parts = new StreamSession.Parts(http.client(), eventsUri, settings, environment, applier,
-            new EnvelopeDecoder(service), freshness, progress::touch, openConnections, service, beforeTail);
+            new EnvelopeDecoder(service), freshness, progress::touch, openConnections, service, beforeTail,
+            this::caughtUp);
         environment.liveness().register("deck-events-" + service.wire(), () -> progress.check(started && !stopped));
     }
 
@@ -255,9 +261,17 @@ public final class StreamLoop implements AutoCloseable {
             }
         } else if (!failureLogged) {
             failureLogged = true;
+            downLogged.set(true);
             LOG.warn("The {} event stream is down: {}", service.wire(), result.reason());
         } else {
             LOG.debug("The {} event stream is still down: {}", service.wire(), result.reason());
+        }
+    }
+
+    /** A connection has its snapshot: if the stream was logged as down, this is the one line that says it is back. */
+    private void caughtUp() {
+        if (downLogged.compareAndSet(true, false)) {
+            LOG.info("The {} event stream is back: it has its snapshot", service.wire());
         }
     }
 

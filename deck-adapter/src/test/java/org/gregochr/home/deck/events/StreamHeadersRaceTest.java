@@ -38,7 +38,7 @@ class StreamHeadersRaceTest {
             new Mirror(ServiceName.HUE, 10, changed -> { }), "deck");
         StreamSession.Parts parts = new StreamSession.Parts(http, rig.server.eventsUri(),
             StreamRig.shortTimeouts(Duration.ofMillis(1), 1_048_576L, 10), rig.environment(), applier,
-            new EnvelopeDecoder(ServiceName.HUE), freshness, () -> { }, open, ServiceName.HUE, () -> { });
+            new EnvelopeDecoder(ServiceName.HUE), freshness, () -> { }, open, ServiceName.HUE, () -> { }, () -> { });
         session = new StreamSession(parts, applier.begin(false), null);
     }
 
