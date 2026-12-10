@@ -6,13 +6,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.command.CommandQueues;
-import org.gregochr.home.platform.core.state.StateStore;
+import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.testing.AdvancingWaiter;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.time.Waiter;
 import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.command.SonosExecutor;
-import org.gregochr.home.sonos.room.DeviceSink;
 import org.gregochr.home.sonos.room.RoomStates;
 
 /**
@@ -26,8 +25,8 @@ final class RigWiring {
     private volatile Runnable reportHook = () -> { };
 
     /** The sink of the rig's room states; it runs the report hook, on the publishing thread, for every report. */
-    DeviceSink sink(StateStore store) {
-        return new RigSink(store, queues(), () -> reportHook.run());
+    DeviceReports sink() {
+        return new RigSink(queues(), () -> reportHook.run());
     }
 
     void onReport(Runnable action) {

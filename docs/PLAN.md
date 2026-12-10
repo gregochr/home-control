@@ -340,8 +340,9 @@ not new conventions.
   rounding), or 3 s pass, or a later dependent command succeeds. `desired` can therefore be non-null while
   `pendingCommandId` is null. The cost, accepted: an outside change (from the Hue app) is hidden for up to 3 s
   after one of ours. A failed command never settles.
-- **Publish order.** Every service that keeps a catalogue publishes a change in this order, so no reader sees a
-  resource named before its state exists: new resources are registered, then the live resources' states, then the
+- **Publish order.** Every service that keeps a catalogue publishes a change, through the platform's `DeviceReports`,
+  under the service's one publication lock (Sonos `StateLock`, Hue's `CatalogueService` monitor), in this order, so
+  no reader sees a resource named before its state exists: new resources are registered, then the live resources' states, then the
   catalogue, then the gone resources' states and the home resource, then the `catalogue-changed` occurrence. A
   resource the catalogue lists therefore always has a live, non-gone state, and a client that reacts to the
   occurrence finds both. The catalogue's body is served from one immutable publication of the catalogue and what

@@ -28,6 +28,10 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.gregochr.home.sonos.room.RoomStates;
+import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.DeviceReports;
+import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.sonos.upnp.DidlWriter;
 import org.gregochr.home.sonos.upnp.SecureXml;
 import org.gregochr.home.sonos.upnp.SoapEnvelopeWriter;
@@ -74,6 +78,26 @@ class SonosArchitectureTest {
         .that().resideOutsideOfPackages("org.gregochr.home.sonos.command..", "org.gregochr.home.sonos.config..")
         .should().dependOnClassesThat().haveSimpleName("HouseholdLocks")
         .because("the lock order is kept in one place, and only the executor and its wiring take locks");
+
+    @ArchTest
+    static final ArchRule ONLY_THE_ROOM_STATES_AND_THE_WIRING_USE_DEVICE_REPORTS = noClasses()
+        .that().resideOutsideOfPackage("org.gregochr.home.sonos.config..")
+        .and().doNotHaveFullyQualifiedName(RoomStates.class.getName())
+        .should().dependOnClassesThat().haveFullyQualifiedName(DeviceReports.class.getName())
+        .because("only the assembler reports what the device layer learns, so one lock can order every publication");
+
+    @ArchTest
+    static final ArchRule ONLY_CONFIG_API_AND_COMMAND_USE_THE_COMMAND_QUEUES = noClasses()
+        .that().resideOutsideOfPackages("org.gregochr.home.sonos.config..", "org.gregochr.home.sonos.api..",
+            "org.gregochr.home.sonos.command..")
+        .should().dependOnClassesThat().haveFullyQualifiedName(CommandQueues.class.getName())
+        .because("device state reaches the queues only through DeviceReports, under the service's publication lock");
+
+    @ArchTest
+    static final ArchRule ONLY_API_AND_CONFIG_USE_THE_STATE_STORE = noClasses()
+        .that().resideOutsideOfPackages("org.gregochr.home.sonos.config..", "org.gregochr.home.sonos.api..")
+        .should().dependOnClassesThat().haveFullyQualifiedName(StateStore.class.getName())
+        .because("what a device reports reaches the store only through DeviceReports; only endpoints read it");
 
     @ArchTest
     static final ArchRule NO_SERVICE_DEPENDS_ON_ANOTHER = noClasses()

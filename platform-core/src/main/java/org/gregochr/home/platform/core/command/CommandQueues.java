@@ -251,6 +251,19 @@ public final class CommandQueues {
     }
 
     /**
+     * Publishes an occurrence through the queues' own state store, for {@link DeviceReports}. It takes the store lock
+     * only.
+     *
+     * @param resource the resource it concerns, which must be registered
+     * @param data the event's data
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    void publishOccurrence(ResourceId resource, Object data) {
+        requireQueue(resource);
+        deps.store().publishOccurrence(resource, data);
+    }
+
+    /**
      * Gives up a resource's settling values, for effects that cross resources (all-off clears every room).
      *
      * @param resource the resource

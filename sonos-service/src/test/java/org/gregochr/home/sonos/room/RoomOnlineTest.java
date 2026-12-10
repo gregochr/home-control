@@ -19,7 +19,7 @@ import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
-import org.gregochr.home.sonos.testing.RecordingSink;
+import org.gregochr.home.sonos.testing.RecordingReports;
 import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,7 +34,7 @@ class RoomOnlineTest {
     private static final ResourceId ROOM_2 = SonosKinds.room(ResourceKey.of("room_2"));
 
     private final FakeSonos sonos = new FakeSonos();
-    private final RecordingSink sink = new RecordingSink();
+    private final RecordingReports sink = new RecordingReports();
 
     @BeforeEach
     void start() {

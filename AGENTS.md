@@ -337,5 +337,17 @@ Where a decision has an architecture decision record, the entry links to it (`do
   is in the household and online, and moves only when it is gone or offline. It is not "always the lowest hashed
   id": a lower id appearing does not move it, because each move costs two SUBSCRIBEs and two UNSUBSCRIBEs.
 - Breaking API changes before the first `v*` release are allowed when decided (2026-12-10, H5 review D4).
+- `DeviceReports` (platform-core, H6c.1) takes no lock of its own, deliberately: a call runs on the caller's thread
+  and its order is the store's `seq`. A service keeps a run of calls in order by making every call under its one
+  publication lock (Sonos `StateLock`, Hue's `CatalogueService` monitor). The lock order is that lock, then the
+  `CommandQueues` monitor, then a queue lock, then the store lock, and the platform never holds the monitor while it
+  takes a queue lock. `clearSettling` and a worker's `finish` republish `reported()` without the service's lock, which
+  is a known and accepted exemption (they carry nothing newer than the store). The starter's bean has no
+  `@ConditionalOnMissingBean`, so a service cannot replace the path to the queues and the store. A report or an occurrence for a
+  resource that is not registered throws `IllegalArgumentException`. ArchUnit pins, by fully qualified name, that only
+  `RoomStates` and `CatalogueService` (plus `config`) depend on `DeviceReports`, that nothing outside `config`, `api`
+  and `command` depends on `CommandQueues`, and that only `api` and `config` depend on `StateStore`; a
+  `PublicationRulesBiteTest` in each service shows each rule fails for a class that breaks it. Do not add an
+  exemption to any of these rules.
 - `Settler`'s failed-command INFO and `BridgeHealth`'s TLS lines log under their lock, like the existing
   `publishCommand` and key-rejection lines; each is rare and once per episode or command.

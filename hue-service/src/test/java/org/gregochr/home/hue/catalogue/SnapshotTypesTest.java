@@ -240,20 +240,20 @@ class SnapshotTypesTest {
 
     @Test
     void aNewServiceHasNoSnapshotsSoARestartLosesThem() {
-        CatalogueService service = new CatalogueService(Pins.NONE, new RecordingSink());
+        CatalogueService service = new CatalogueService(Pins.NONE, new RecordingReports());
         service.cacheChanged(Fx.view());
         Catalogue.Group room = service.catalogue().orElseThrow().group(Fx.ROOM_1).orElseThrow();
         service.snapshotTaken(room, Snapshot.capture(AT, Set.of(Fx.id(100)), List.of(plain(Fx.id(100)))).snapshot());
         assertThat(service.snapshot(room)).isPresent();
 
-        CatalogueService restarted = new CatalogueService(Pins.NONE, new RecordingSink());
+        CatalogueService restarted = new CatalogueService(Pins.NONE, new RecordingReports());
         restarted.cacheChanged(Fx.view());
         assertThat(restarted.snapshot(restarted.catalogue().orElseThrow().group(Fx.ROOM_1).orElseThrow())).isEmpty();
     }
 
     @Test
     void takingASnapshotReportsTheGroupAgainWithItsTimeAndNoOtherGroup() {
-        RecordingSink sink = new RecordingSink();
+        RecordingReports sink = new RecordingReports();
         CatalogueService service = new CatalogueService(Pins.NONE, sink);
         service.start();
         service.online(true);

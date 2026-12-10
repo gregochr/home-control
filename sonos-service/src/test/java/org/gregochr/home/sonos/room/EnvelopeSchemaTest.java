@@ -20,7 +20,7 @@ import org.gregochr.home.platform.core.state.EventType;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.sonos.testing.FakeSonos;
-import org.gregochr.home.sonos.testing.RecordingSink;
+import org.gregochr.home.sonos.testing.RecordingReports;
 import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.BeforeAll;
@@ -52,7 +52,7 @@ class EnvelopeSchemaTest {
     @Test
     void everyKindOfReportedStateIsValid() {
         FakeSonos sonos = new FakeSonos();
-        RecordingSink sink = new RecordingSink();
+        RecordingReports sink = new RecordingReports();
         RoomStates states = new RoomStates(sonos, sink, TestSettings.defaults(), StateLock.plain());
         sonos.addListener(states);
         states.start();

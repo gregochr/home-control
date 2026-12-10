@@ -14,6 +14,7 @@ import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.command.QueueDependencies;
 import org.gregochr.home.platform.core.command.FamilyProjection;
 import org.gregochr.home.platform.core.liveness.Halter;
@@ -23,6 +24,7 @@ import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.web.endpoint.CommandResponses;
 import org.gregochr.home.platform.web.fixture.FakeLampExecutor;
+import org.gregochr.home.platform.web.fixture.LampController;
 import org.gregochr.home.platform.web.fixture.LampSpecs;
 import org.gregochr.home.platform.web.health.DevicesHealthIndicator;
 import org.gregochr.home.platform.web.lifecycle.ServiceLifecycle;
@@ -174,6 +176,29 @@ class AutoConfigurationTest {
         service().withBean(HomePlatformWebAutoConfiguration.TICKER, LongSupplier.class, () -> mine).run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context.getBean(QueueDependencies.class).ticker()).isSameAs(mine);
+        });
+    }
+
+    @Test
+    void aDescriptorGivesTheDeviceReportsAndAWebOnlyApplicationDoesNot() {
+        service().run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).hasSingleBean(DeviceReports.class);
+        });
+        web.run(context -> assertThat(context).doesNotHaveBean(DeviceReports.class));
+    }
+
+    @Test
+    void theDeviceReportsReachTheContextsOwnQueuesAndStore() {
+        service().run(context -> {
+            DeviceReports reports = context.getBean(DeviceReports.class);
+            StateStore store = context.getBean(StateStore.class);
+            long before = store.seq();
+
+            reports.register(LampController.lamp("porch"));
+
+            assertThat(store.seq()).isEqualTo(before + 1);
+            assertThat(store.snapshot()).containsKey(LampController.lamp("porch").path());
         });
     }
 }

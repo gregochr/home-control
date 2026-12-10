@@ -9,6 +9,8 @@ Notes: matches the code. `PlatformArchitectureTest` allows `platform-core` only 
 customiser touch springdoc types. Shared pieces moved into `platform-core` in steps 4.0 (HTTP deadline exchange,
 key derivation, hashed ids, pin checks, test waiters) and 5.0 (SSE parser, body subscriber, backoff).
 
+Amended 2026-12-10 (H5 decision D3, first half, built in H6c.1): see "Amendment" below.
+
 ## Context
 
 Every device service must look the same to clients (ADR-0004): the same queues, outcomes, state store, event
@@ -64,3 +66,22 @@ fast and replaced if a vendor changes its API.
 - `docs/PLAN.md` §2 ("What goes in platform modules") and §8 (PIT scope); `docs/STEP-2.md` ("Concurrency rules",
   2c "Two auto-configurations"); `docs/STEP-4.md` 4.0; `docs/STEP-5.md` 5.0.
 - ADR-0004, ADR-0005, ADR-0008, ADR-0017.
+
+## Amendment, 2026-12-10: the platform owns the device sink
+
+H5 decision D3 (first half, H6c.1). Each service wrote the same `QueueSink` and `DeviceSink` to hand what its device
+layer learns (registrations, reported states, occurrences) to the queues and the store. That sink now lives in
+`platform-core` as `core.command.DeviceReports`, and the starter provides one bean of it for any service that declares
+a `ServiceDescriptor`. It resolves the service's `CommandQueues` lazily, once, on its first call, because the queues
+are built from an executor that needs the service's assembler, which needs the reports. A report always goes through
+the resource's queue (so settling applies), and an occurrence goes through the queues' own store, so no second store
+can be passed in.
+
+What stays with each service: the platform adds no lock, so keeping a run of calls in order (register, live states,
+catalogue, gone and home, `catalogue-changed`) is the service's job, by making every call under its one publication
+lock (Sonos `StateLock`, Hue's `CatalogueService` monitor), which ranks above the platform's own. The full order is
+the service's lock, then the `CommandQueues` monitor, then a queue lock, then the store lock. ArchUnit in each service
+lets only the assembler (and the wiring) depend on `DeviceReports`, and keeps `CommandQueues` out of everything but
+`config`, `api` and `command`, and the store out of everything but `api` and `config`.
+The second half of D3 (the applied ledger and the `Supplier<CommandQueues>` threads in
+the command classes) is H6c.2.

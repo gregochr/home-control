@@ -10,6 +10,7 @@ import java.util.Set;
 import org.gregochr.home.hue.bridge.BridgeStatusListener;
 import org.gregochr.home.hue.bridge.CacheView;
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,7 +38,7 @@ public final class CatalogueService implements BridgeStatusListener {
     private static final Logger LOG = LoggerFactory.getLogger(CatalogueService.class);
 
     private final Pins pins;
-    private final DeviceSink sink;
+    private final DeviceReports reports;
     private final Set<ResourceId> registered = new HashSet<>();
     private final Map<ResourceId, String> lastIds = new HashMap<>();
     private final Set<String> warned = new HashSet<>();
@@ -52,11 +53,11 @@ public final class CatalogueService implements BridgeStatusListener {
      * Creates the service. It does nothing until {@link #start()}.
      *
      * @param pins the owner's pins
-     * @param sink where registrations, reports and occurrences go
+     * @param reports where registrations, reports and occurrences go
      */
-    public CatalogueService(Pins pins, DeviceSink sink) {
+    public CatalogueService(Pins pins, DeviceReports reports) {
         this.pins = Objects.requireNonNull(pins, "pins");
-        this.sink = Objects.requireNonNull(sink, "sink");
+        this.reports = Objects.requireNonNull(reports, "reports");
     }
 
     /**
@@ -64,7 +65,7 @@ public final class CatalogueService implements BridgeStatusListener {
      * and {@code online: false} show even when the bridge was never reachable.
      */
     public synchronized void start() {
-        sink.register(HueKinds.HOME);
+        reports.register(HueKinds.HOME);
         registered.add(HueKinds.HOME);
         publish();
     }
@@ -93,7 +94,7 @@ public final class CatalogueService implements BridgeStatusListener {
         Catalogue previous = catalogue;
         next.groups().forEach(group -> {
             if (!registered.contains(group.resource())) {
-                sink.register(group.resource());
+                reports.register(group.resource());
                 registered.add(group.resource());
             }
             lastIds.put(group.resource(), group.id());
@@ -110,7 +111,7 @@ public final class CatalogueService implements BridgeStatusListener {
                 CatalogueDiff.renames(previous, next).forEach(rename -> LOG.info(
                     "key changed kind={} from={} to={}", rename.kind(), rename.from(), rename.to()));
             }
-            sink.occurrence(HueKinds.HOME, CATALOGUE_CHANGED);
+            reports.occurrence(HueKinds.HOME, CATALOGUE_CHANGED);
         }
     }
 
@@ -192,7 +193,7 @@ public final class CatalogueService implements BridgeStatusListener {
 
     private void publishGroups(Catalogue current) {
         for (Catalogue.Group group : current.groups()) {
-            sink.report(group.resource(), StateProjector.group(group, current, view, usable(),
+            reports.report(group.resource(), StateProjector.group(group, current, view, usable(),
                 snapshots.at(group.hueId())));
         }
     }
@@ -202,10 +203,10 @@ public final class CatalogueService implements BridgeStatusListener {
         current.groups().forEach(group -> live.add(group.resource()));
         for (ResourceId resource : registered) {
             if (!HueKinds.HOME.equals(resource) && !live.contains(resource)) {
-                sink.report(resource, GoneState.of(lastIds.get(resource)));
+                reports.report(resource, GoneState.of(lastIds.get(resource)));
             }
         }
-        sink.report(HueKinds.HOME, StateProjector.home(current, view, ready(), tlsFailed, keyRejected));
+        reports.report(HueKinds.HOME, StateProjector.home(current, view, ready(), tlsFailed, keyRejected));
     }
 
     /** Logs each resource without a usable key, and each pin that matched nothing, once. */

@@ -19,7 +19,7 @@ import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
-import org.gregochr.home.sonos.testing.RecordingSink;
+import org.gregochr.home.sonos.testing.RecordingReports;
 import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
@@ -129,7 +129,7 @@ class SmallRoomPartsTest {
 
     @Test
     void theLookupFindsARoomAndRefusesAnythingElseWith404() {
-        RecordingSink sink = new RecordingSink();
+        RecordingReports sink = new RecordingReports();
         FakeSonos sonos = new FakeSonos();
         RoomStates states = new RoomStates(sonos, sink, TestSettings.defaults(), StateLock.plain());
         sonos.addListener(states);

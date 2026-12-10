@@ -4,35 +4,33 @@ import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandQueues;
-import org.gregochr.home.platform.core.state.StateStore;
-import org.gregochr.home.sonos.room.DeviceSink;
+import org.gregochr.home.platform.core.command.DeviceReports;
+import org.gregochr.home.platform.core.state.ReportsOnline;
 
-/** The sink of a {@link SonosRig}: reports go to the rig's queues, occurrences straight to its store. */
-final class RigSink implements DeviceSink {
+/** The reports of a {@link SonosRig}: the platform's own, with a hook that runs before every report. */
+final class RigSink implements DeviceReports {
 
-    private final StateStore store;
-    private final Supplier<CommandQueues> queues;
+    private final DeviceReports reports;
     private final Runnable onReport;
 
-    RigSink(StateStore store, Supplier<CommandQueues> queues, Runnable onReport) {
+    RigSink(Supplier<CommandQueues> queues, Runnable onReport) {
+        this.reports = DeviceReports.of(queues);
         this.onReport = onReport;
-        this.store = store;
-        this.queues = queues;
     }
 
     @Override
     public void register(ResourceId resource) {
-        queues.get().register(resource);
+        reports.register(resource);
     }
 
     @Override
-    public void report(ResourceId resource, Object reported) {
+    public void report(ResourceId resource, ReportsOnline reported) {
         onReport.run();
-        queues.get().updateReported(resource, reported);
+        reports.report(resource, reported);
     }
 
     @Override
     public void occurrence(ResourceId resource, Object data) {
-        store.publishOccurrence(resource, data);
+        reports.occurrence(resource, data);
     }
 }

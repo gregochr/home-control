@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.gregochr.home.hue.bridge.CacheView;
 import org.gregochr.home.hue.bridge.LogCapture;
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.state.ReportsOnline;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.state.GoneState;
@@ -20,13 +21,13 @@ import org.junit.jupiter.api.Test;
 
 class CatalogueServiceTest {
 
-    private final RecordingSink sink = new RecordingSink();
+    private final RecordingReports sink = new RecordingReports();
     private final CatalogueService service = new CatalogueService(Pins.NONE, sink);
 
     @Test
     void startRegistersTheHomeAndReportsItOffline() {
         service.start();
-        assertThat(sink.of("register")).extracting(RecordingSink.Call::resource).containsExactly(HueKinds.HOME);
+        assertThat(sink.of("register")).extracting(RecordingReports.Call::resource).containsExactly(HueKinds.HOME);
         assertThat(sink.lastReport(HueKinds.HOME)).isEqualTo(HomeState.initial());
         assertThat(service.catalogue()).isEmpty();
         assertThat(service.ready()).isFalse();
@@ -122,7 +123,7 @@ class CatalogueServiceTest {
         service.cacheChanged(Fx.changed(Fx.rename(10, "Home")));
 
         ResourceId roomHome = Fx.group(HueKinds.ROOMS, "home");
-        assertThat(sink.of("register")).extracting(RecordingSink.Call::resource).contains(HueKinds.HOME, roomHome);
+        assertThat(sink.of("register")).extracting(RecordingReports.Call::resource).contains(HueKinds.HOME, roomHome);
         assertThat(HueKinds.HOME.path()).isEqualTo("bridge/home");
         assertThat(roomHome.path()).isEqualTo("rooms/home");
         assertThat(sink.lastReport(HueKinds.HOME)).isInstanceOf(HomeState.class);
@@ -133,7 +134,7 @@ class CatalogueServiceTest {
     void everyGroupIsRegisteredBeforeTheCatalogueIsPublished() {
         List<Boolean> catalogueVisibleAtRegistration = new ArrayList<>();
         AtomicReference<CatalogueService> holder = new AtomicReference<>();
-        CatalogueService checking = new CatalogueService(Pins.NONE, new RecordingSink() {
+        CatalogueService checking = new CatalogueService(Pins.NONE, new RecordingReports() {
             @Override
             public void register(ResourceId resource) {
                 super.register(resource);
@@ -160,7 +161,7 @@ class CatalogueServiceTest {
         Runnable check = () -> holder.get().catalogue().ifPresent(catalogue -> catalogue.groups().stream()
             .filter(group -> !(latest.get(group.resource()) instanceof GroupState))
             .forEach(group -> windows.add(group.resource().path() + " is in the catalogue without a live state")));
-        CatalogueService checking = new CatalogueService(Pins.NONE, new RecordingSink() {
+        CatalogueService checking = new CatalogueService(Pins.NONE, new RecordingReports() {
             @Override
             public void register(ResourceId resource) {
                 super.register(resource);
@@ -168,7 +169,7 @@ class CatalogueServiceTest {
             }
 
             @Override
-            public void report(ResourceId resource, Object reported) {
+            public void report(ResourceId resource, ReportsOnline reported) {
                 super.report(resource, reported);
                 latest.put(resource, reported);
                 check.run();
@@ -220,11 +221,11 @@ class CatalogueServiceTest {
     void registrationsComeBeforeTheFirstReportOfAGroup() {
         service.start();
         service.cacheChanged(Fx.view());
-        List<RecordingSink.Call> calls = sink.calls;
+        List<RecordingReports.Call> calls = sink.calls;
         int lastRegister = 0;
         int firstGroupReport = Integer.MAX_VALUE;
         for (int index = 0; index < calls.size(); index++) {
-            RecordingSink.Call call = calls.get(index);
+            RecordingReports.Call call = calls.get(index);
             if (call.what().equals("register")) {
                 lastRegister = index;
             } else if (call.what().equals("report") && call.data() instanceof GroupState) {
@@ -297,7 +298,7 @@ class CatalogueServiceTest {
         service.cacheChanged(Fx.view());
         service.cacheChanged(Fx.changed(Fx.rename(301, "Another name")));
         assertThat(sink.of("occurrence")).hasSize(2);
-        RecordingSink.Call call = sink.of("occurrence").get(1);
+        RecordingReports.Call call = sink.of("occurrence").get(1);
         assertThat(call.resource()).isEqualTo(HueKinds.HOME);
         assertThat(call.data()).isEqualTo(Map.of("name", "catalogue-changed"));
     }
@@ -404,7 +405,7 @@ class CatalogueServiceTest {
         pinned.start();
         pinned.cacheChanged(Fx.view());
         assertThat(pinned.catalogue().orElseThrow().rooms().get(0).key().value()).isEqualTo("lounge");
-        assertThat(sink.of("register")).extracting(RecordingSink.Call::resource)
+        assertThat(sink.of("register")).extracting(RecordingReports.Call::resource)
             .contains(Fx.group(HueKinds.ROOMS, "lounge"));
     }
 

@@ -6,10 +6,11 @@ import java.util.List;
 import java.util.Map;
 
 import org.gregochr.home.platform.core.ResourceId;
-import org.gregochr.home.sonos.room.DeviceSink;
+import org.gregochr.home.platform.core.command.DeviceReports;
+import org.gregochr.home.platform.core.state.ReportsOnline;
 
-/** A {@link DeviceSink} that writes down what it is given. */
-public final class RecordingSink implements DeviceSink {
+/** A {@link DeviceReports} that writes down what it is given. */
+public class RecordingReports implements DeviceReports {
 
     /** One report. */
     public record Report(ResourceId resource, Object state) {
@@ -28,7 +29,7 @@ public final class RecordingSink implements DeviceSink {
     }
 
     @Override
-    public synchronized void report(ResourceId resource, Object reported) {
+    public synchronized void report(ResourceId resource, ReportsOnline reported) {
         reports.add(new Report(resource, reported));
         latest.put(resource, reported);
         order.add("report " + resource.path());

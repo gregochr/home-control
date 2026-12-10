@@ -18,6 +18,9 @@ final class MapProjection implements FamilyProjection {
 
     @Override
     public Object reported(Object reportedState, CommandFamily family) {
+        if (reportedState instanceof Lamp lamp) {
+            return lamp.lighting();
+        }
         return reportedState instanceof Map<?, ?> map ? map.get(family.name()) : null;
     }
 
