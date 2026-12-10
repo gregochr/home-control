@@ -5,6 +5,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -60,6 +61,10 @@ public final class FakeSonos implements SonosTransport {
     /** One call the fake received. */
     public record Call(String text, Deadline deadline) {
     }
+
+    /** The kinds of call that only read a device, whatever caused them. Every other kind is a command. */
+    private static final Set<String> READ_ONLY = Set.of("readTopology", "transportInfo", "volume", "favourites",
+        "model", "refresh");
 
     private final List<DeviceListener> listeners = new CopyOnWriteArrayList<>();
     private final List<Call> calls = new CopyOnWriteArrayList<>();
@@ -189,6 +194,19 @@ public final class FakeSonos implements SonosTransport {
     /** The calls received so far, as text such as {@code setVolume(2,35)}. */
     public List<String> calls() {
         return calls.stream().map(Call::text).toList();
+    }
+
+    /**
+     * The calls made since a snapshot of {@link #calls()} that are not one of the read-only kinds, so a background
+     * read does not count and a write kind added later does.
+     *
+     * @param snapshot the result of {@link #calls()} taken before the request
+     * @return the commands sent to a device since then
+     */
+    public List<String> commandsSince(List<String> snapshot) {
+        return calls().stream().skip(snapshot.size())
+            .filter(call -> !READ_ONLY.contains(call.substring(0, call.indexOf('(') < 0 ? call.length()
+                : call.indexOf('(')))).toList();
     }
 
     /** Every call received so far, with its deadline. */

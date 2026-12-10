@@ -76,7 +76,7 @@ class SonosTopologyApiTest extends SonosApiTestBase {
         mvc.perform(post("/v1/rooms/room_2/group")).andExpect(status().isBadRequest())
             .andExpect(problem("invalid-request"))
             .andExpect(jsonPath("$.reason").value("no-default-coordinator"));
-        assertThat(sonos.calls()).isEqualTo(before);
+        assertThat(sonos.commandsSince(before)).isEmpty();
     }
 
     @Test
@@ -149,7 +149,7 @@ class SonosTopologyApiTest extends SonosApiTestBase {
         List<String> before = sonos.calls();
         mvc.perform(json(post("/v1/rooms/room_1/stream"), body)).andExpect(status().isBadRequest())
             .andExpect(problem("invalid-request"));
-        assertThat(sonos.calls()).isEqualTo(before);
+        assertThat(sonos.commandsSince(before)).isEmpty();
     }
 
     @Test

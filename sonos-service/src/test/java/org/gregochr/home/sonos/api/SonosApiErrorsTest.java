@@ -46,7 +46,7 @@ class SonosApiErrorsTest extends SonosApiTestBase {
             .andExpect(header().string("Content-Type", "application/problem+json"))
             .andExpect(problem("invalid-request"))
             .andExpect(jsonPath("$.status").value(400)).andExpect(jsonPath("$.detail").isNotEmpty());
-        assertThat(sonos.calls()).isEqualTo(before);
+        assertThat(sonos.commandsSince(before)).isEmpty();
     }
 
     @ParameterizedTest
@@ -56,7 +56,7 @@ class SonosApiErrorsTest extends SonosApiTestBase {
         mvc.perform(json(put(path), "{\"value\":30}")).andExpect(status().isBadRequest())
             .andExpect(problem("invalid-request"))
             .andExpect(jsonPath("$.detail").value("volume must be an integer from 0 to 100"));
-        assertThat(sonos.calls()).isEqualTo(before);
+        assertThat(sonos.commandsSince(before)).isEmpty();
     }
 
     @Test
