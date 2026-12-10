@@ -94,13 +94,88 @@ assert_file_lacks "c is not diffed" "$STUB_LOG" "/c.json"
 
 echo "release tag: a breaking change fails"
 setup
-release v0.9.0
+release v1.0.0
 echo '{"breaking":true}' > "$CLONE/a/openapi.json"
 commit_change
 check
 assert_eq "exits 1" 1 "$RC"
 assert_not_contains "no advisory notice" "$OUT" "::notice::"
 assert_file_has "diffs with --fail-on-incompatible" "$STUB_LOG" "--fail-on-incompatible"
+
+echo "v0.x release: a breaking change is advisory, against that tag"
+setup
+release v0.3.0
+echo '{"breaking":true}' > "$CLONE/a/openapi.json"
+commit_change
+check
+assert_eq "exits 0" 0 "$RC"
+assert_contains "notice says v0.x may break and enforcement starts at v1.0.0" "$OUT" "::notice::The newest release is v0.3.0, and v0.x releases may break the API"
+assert_contains "notice names v1.0.0" "$OUT" "enforced from v1.0.0"
+assert_file_has "a is diffed" "$STUB_LOG" "/a.json "
+assert_file_has "b is diffed" "$STUB_LOG" "/b.json "
+assert_file_lacks "no spec is diffed with --fail-on-incompatible" "$STUB_LOG" "--fail-on-incompatible"
+
+echo "v0.x release: the baseline is the v0.x tag, not the base branch"
+setup
+release v0.3.0
+echo '{"breaking":true}' > "$CLONE/a/openapi.json"
+commit_change
+g push -q origin pr:main
+check
+assert_eq "exits 0" 0 "$RC"
+assert_contains "the notice names the tag" "$OUT" "change log against v0.3.0"
+assert_not_contains "the base branch is not the baseline" "$OUT" "against main"
+
+echo "release v1.0.0: a breaking change fails"
+setup
+release v1.0.0
+echo '{"breaking":true}' > "$CLONE/a/openapi.json"
+commit_change
+check
+assert_eq "exits 1" 1 "$RC"
+assert_not_contains "no advisory notice" "$OUT" "::notice::"
+
+echo "release v1.2.3: a breaking change fails"
+setup
+release v1.2.3
+echo '{"breaking":true}' > "$CLONE/a/openapi.json"
+commit_change
+check
+assert_eq "exits 1" 1 "$RC"
+assert_file_has "strict diff" "$STUB_LOG" "--fail-on-incompatible"
+
+echo "v0.9.9 and a v1.0.0-rc1 prerelease: advisory, the prerelease is ignored"
+setup
+release v0.9.9
+echo '{"v":2}' > "$CLONE/a/openapi.json"
+commit_change
+release v1.0.0-rc1
+echo '{"breaking":true}' > "$CLONE/a/openapi.json"
+commit_change
+check
+assert_eq "exits 0" 0 "$RC"
+assert_contains "advisory notice for v0.9.9" "$OUT" "::notice::The newest release is v0.9.9"
+assert_file_lacks "no strict diff" "$STUB_LOG" "--fail-on-incompatible"
+
+echo "v0.x release: a deleted spec is advisory"
+setup
+release v0.3.0
+g rm -q b/openapi.json
+commit_change
+check
+assert_eq "exits 0" 0 "$RC"
+assert_contains "the notice says a deleted spec is included" "$OUT" "a deleted spec included"
+assert_contains "a warning names the spec" "$OUT" "::warning::b/openapi.json exists in release v0.3.0 but this change deletes it."
+assert_not_contains "no error" "$OUT" "::error::"
+
+echo "v1 release: a deleted spec fails"
+setup
+release v1.0.0
+g rm -q b/openapi.json
+commit_change
+check
+assert_eq "exits 1" 1 "$RC"
+assert_contains "names the spec and the release" "$OUT" "::error::b/openapi.json exists in release v1.0.0 but this change deletes it."
 
 echo "release tag: a non-breaking change passes"
 setup

@@ -5,14 +5,17 @@
 #
 # Usage: ci-openapi-diff.sh BASE_REF
 #
-# The rule (owner, 2026-12-08): a breaking change is judged against the latest RELEASE, the newest `v*` tag in
-# semantic version order, because that is the contract callers actually hold.
-#   - With a release tag: a spec in the release must still exist here, and every spec present in both is diffed
-#     with --fail-on-incompatible. A spec the release lacks (a new service) passes.
-#   - With no release tag (true until v1): nobody consumes the API yet, so the diff is advisory. Each spec that
-#     exists on the PR's base branch is diffed against it WITHOUT --fail-on-incompatible, which prints the full
-#     change log for review, and a ::notice says the contract is enforced from the first v* release. The check
-#     that a spec on the base is not deleted stays a hard failure.
+# The rule (owner, 2026-12-08, narrowed 2026-12-10): a breaking change is judged against the latest RELEASE, the
+# newest final `vX.Y.Z` tag in semantic version order, because that is the contract callers actually hold. It is
+# enforced only from v1.0.0 (semver: a 0.x release may break the API; ADR-0028).
+#   - Newest final tag is v1.0.0 or higher: a spec in the release must still exist here, and every spec present in
+#     both is diffed with --fail-on-incompatible. A spec the release lacks (a new service) passes.
+#   - Newest final tag is v0.x.y: the same comparison against that tag, but advisory. No --fail-on-incompatible, the
+#     full change log is printed, and a ::notice says v0.x releases may break the API and enforcement starts at
+#     v1.0.0. Deleting a published spec is a breaking change too, so it is advisory here as well (a ::warning names it).
+#   - No tag at all (true until the first release): each spec that exists on the PR's base branch is diffed against it
+#     WITHOUT --fail-on-incompatible, and a ::notice says so. The check that a spec on the base is not deleted stays
+#     a hard failure.
 #
 # OPENAPI_DIFF_CMD (optional) replaces the pinned docker image; it is called as: CMD BASE.json HEAD.json [FLAG].
 # The shell tests use it to stub the tool.
@@ -44,11 +47,20 @@ run_diff() { # BASE.json MODULE [FLAG]
 # "no release yet"; only the grep, which exits 1 when nothing matches, is allowed to fail.
 tags="$(git ls-remote --tags --refs --sort=-v:refname origin 'v*')"
 tag="$(printf '%s\n' "$tags" | sed 's|.*refs/tags/||' | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sed -n 1p)"
+enforce=true
 if [ -n "$tag" ]; then
     git fetch --no-tags --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
     baseline="refs/tags/$tag"
     label="release $tag"
-    flag=--fail-on-incompatible
+    major="${tag#v}"
+    major="${major%%.*}"
+    if [ "$major" -ge 1 ]; then
+        flag=--fail-on-incompatible
+    else
+        enforce=false
+        flag=
+        echo "::notice::The newest release is $tag, and v0.x releases may break the API, so the OpenAPI contract is advisory: the change log against $tag is printed for review, and a breaking change (a deleted spec included) is enforced from v1.0.0."
+    fi
 else
     git fetch --no-tags --depth=1 origin "$BASE_REF"
     baseline="$(git rev-parse FETCH_HEAD)"
@@ -57,11 +69,15 @@ else
     echo "::notice::No v* release yet, so the OpenAPI contract is advisory: the change log against $BASE_REF is printed for review, and a breaking change is enforced from the first v* release."
 fi
 
-# A published contract is not deleted: a spec in the baseline must still exist here.
+# A published contract is not deleted: a spec in the baseline must still exist here. Before v1.0.0 a release is
+# allowed to break the API, and deleting a spec is breaking, so against a v0.x release it only warns.
 while IFS= read -r spec; do
     if [ ! -f "$spec" ]; then
-        echo "::error::$spec exists in $label but this change deletes it."
-        exit 1
+        if [ "$enforce" = true ]; then
+            echo "::error::$spec exists in $label but this change deletes it."
+            exit 1
+        fi
+        echo "::warning::$spec exists in $label but this change deletes it. That is allowed before v1.0.0."
     fi
 done < <(git ls-tree -r --name-only "$baseline" | grep -E '^[^/]+/openapi\.json$' || true)
 

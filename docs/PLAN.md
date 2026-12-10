@@ -1066,9 +1066,10 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   (`docs/H5-REVIEW.md` D21).
 - **Contracts:**
   - **OpenAPI is the published contract.** Each service's generated `openapi.json` is committed, a test fails when
-    the running service drifts from it, and CI runs `openapi-diff` against the latest `v*` release and fails on a breaking `/v1`
-    change or a deleted spec (owner, 2026-12-08). Until the first `v*` tag it is advisory: it diffs against the base
-    branch and prints the change log, failing only on a deleted spec.
+    the running service drifts from it, and CI runs `openapi-diff` against the latest final `v*` release and, from `v1.0.0`, fails on a breaking `/v1`
+    change or a deleted spec (owner, 2026-12-08; enforcement starts at v1.0.0, owner, 2026-12-10, ADR-0028). Against a
+    `v0.x.y` release it is advisory: it prints the change log and a notice, and a deleted spec only warns. With no
+    final tag it diffs against the base branch, advisory, failing only on a deleted spec.
   - **Pact** (owner's choice) checks what each consumer actually relies on. Consumer tests in deck-adapter write to
     the committed `pacts/` folder (`pact.rootDir=${maven.multiModuleProjectDirectory}/pacts`); providers read it
     with `@PactFolder`, and a missing pact fails. CI fails if
@@ -1234,7 +1235,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
      endpoints and SSE (including a per-address cap), health, lifecycle, defaults.
 3. hue-service, planned in `docs/STEP-3.md` as five PRs (3a.1 bridge client: TLS, HTTP, limiter, model, cache;
    3a.2 event stream, probe, reconciliation; 3b the service; 3c snapshot and restore; 3d operations and the first
-   deploy), with the OpenAPI drift test, `openapi-diff` in CI (since 2026-12-08 against the latest `v*` release) and the starter's springdoc metadata (moved from
+   deploy), with the OpenAPI drift test, `openapi-diff` in CI (since 2026-12-08 against the latest final `v*` release, enforced from v1.0.0) and the starter's springdoc metadata (moved from
    step 2: they need a service's `openapi.json`). Then `docs/SETUP.md` (app key as a secret, ufw, Companion password, compose) and the first real
    deploy with `scripts/deploy.sh`. `docs/SETUP.md` also covers binding Companion to `127.0.0.1` (3.5), as an owner
    follow-up.
