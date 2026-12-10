@@ -57,11 +57,23 @@ record GroupTarget(PlayerId player, Catalogue.RoomEntry room, String label, int 
         Catalogue catalogue = published.catalogue();
         Topology seen = published.topology();
         return group.members().stream()
-            .filter(player -> catalogue.roomOf(player).isPresent()
-                || (seen != null && seen.player(player).isPresent()))
+            .filter(player -> known(catalogue, seen, player))
             .map(player -> catalogue.roomOf(player)
                 .map(GroupTarget::keyed)
                 .orElseGet(() -> new GroupTarget(player, null, player.hashed(), maxVolume)))
             .sorted(ORDER).toList();
+    }
+
+    /**
+     * Whether the assembler knows the player: it has a room in the catalogue (a key and a cap, even if the player is
+     * not visible in the topology the catalogue was built from), or the topology it has seen shows the player (so a
+     * member with no key is written under the global cap). A player in neither is one the link's cache has and the
+     * assembler has not seen yet.
+     */
+    private static boolean known(Catalogue catalogue, Topology seen, PlayerId player) {
+        if (catalogue.roomOf(player).isPresent()) {
+            return true;
+        }
+        return seen != null && seen.player(player).isPresent();
     }
 }

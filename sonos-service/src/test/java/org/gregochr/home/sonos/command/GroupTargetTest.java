@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
 import java.util.Map;
@@ -46,6 +47,20 @@ class GroupTargetTest {
         List<GroupTarget> targets = GroupTarget.of(GROUP, published(Topologies.grouped(1, 1, 2)), 50);
 
         assertThat(targets).extracting(GroupTarget::player).containsExactly(FakeIds.player(1), FakeIds.player(2));
+    }
+
+    @Test
+    void aMemberTheCatalogueKnowsIsWrittenUnderItsOwnCapEvenIfItsTopologyDoesNotShowItAsVisible() {
+        // A room that was asleep is in the catalogue with its key and cap, though its player is not visible in the
+        // topology the catalogue was built from; the link's cache now shows it in the group.
+        Catalogue withAll = CatalogueBuilder.build(new CatalogueBuilder.Inputs(Topologies.grouped(1, 1, 2, 3),
+            List.of(), Map.of(), FOUND, Catalogue.EMPTY), TestSettings.volumes(3, 60, Map.of("room_3", 20)));
+        RoomStates.Published published = new RoomStates.Published(withAll, Topologies.grouped(2, 1, 2));
+
+        List<GroupTarget> targets = GroupTarget.of(GROUP, published, 50);
+
+        assertThat(targets).extracting(GroupTarget::label, GroupTarget::cap).containsExactly(
+            tuple("room_1", 60), tuple("room_2", 60), tuple("room_3", 20));
     }
 
     @Test
