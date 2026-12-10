@@ -123,6 +123,8 @@ final class TopologyWork {
      */
     void publish(Run run, Topology before, Topology after, Collection<PlayerId> volumeSet) {
         states.applyTopology(after);
+        // One catalogue is read and applied to both command topologies, so the comparison of the grouping before and
+        // after is like for like; no topology the assembler holds is joined to it.
         Catalogue catalogue = states.catalogue();
         CommandQueues commandQueues = queues.get();
         for (Catalogue.RoomEntry room : catalogue.rooms()) {

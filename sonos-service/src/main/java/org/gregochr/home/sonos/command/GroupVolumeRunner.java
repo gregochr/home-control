@@ -51,7 +51,7 @@ final class GroupVolumeRunner {
         if (unusable.isPresent()) {
             return unusable.get();
         }
-        List<GroupTarget> targets = GroupTarget.of(seen.get(), states.catalogue(), states.maxVolume());
+        List<GroupTarget> targets = GroupTarget.of(seen.get(), states.published(), states.maxVolume());
         CommandQueues commandQueues = queues.get();
         // No lock is held here. An older command that a worker already took needs T for reading, and T is fair: if
         // a writer queued meanwhile, that command would wait behind it, and a read hold taken here would keep the

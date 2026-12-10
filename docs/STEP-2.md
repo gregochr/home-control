@@ -355,7 +355,9 @@ succeeds (spike B6), and a second toggle in that window would otherwise read the
 - **Merge chains are path-compressed.** When a command is merged or superseded, every earlier `into` that pointed
   at it is rewritten to point at the survivor, so a chain is always one hop.
 - `await(id, Duration)` returns `CompletableFuture<CommandStatus>`:
-  - it registers its waiter **before** checking for a final outcome, so no wake-up is lost;
+  - it registers its waiter **before** checking for a final outcome, so no wake-up is lost, and it schedules the
+    deadline **before** the waiter is visible to a wake, so a wake that finishes the waiter always finds the timer to
+    cancel;
   - **It follows replacements** (PLAN §3.2, Codex on PR #14). If the awaited command is `Merged` or
     `Superseded`, the waiter moves to the survivor and keeps its original deadline. It completes only on a
     terminal outcome: `succeeded` (including `noop`), `failed` or `dropped_stale`. A `CancelOut` pair is terminal

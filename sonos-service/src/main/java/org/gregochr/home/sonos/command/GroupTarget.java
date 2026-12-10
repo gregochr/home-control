@@ -7,12 +7,14 @@ import java.util.Optional;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.room.Catalogue;
+import org.gregochr.home.sonos.room.RoomStates;
 
 /**
  * One member of a group that a group volume writes to. The members come from the topology, so a visible room that
  * has no catalogue key (a name collision, say) is still written; it has no command queue to sweep, and it is capped
- * at the global maximum because it has no cap of its own.
+ * at the global maximum because it has no cap of its own. A member the catalogue has not seen yet is not written.
  *
  * @param player the member's player
  * @param room the member's room, or null when it has no key
@@ -41,17 +43,37 @@ record GroupTarget(PlayerId player, Catalogue.RoomEntry room, String label, int 
     }
 
     /**
-     * Every member of a group, in write order.
+     * Every member of a group that the catalogue knows about, in write order. A member with a key has its own cap.
+     * A member the assembler has seen but gave no key (a name collision, say) is capped at {@code maxVolume}. A
+     * member the assembler has not seen yet (the link's cache is ahead of the catalogue) is left out: its cap is not
+     * known, so it is not written, rather than written at a cap that may be above its own.
      *
-     * @param group the group
-     * @param catalogue the catalogue, for keys and caps
+     * @param group the group, from the link's cache
+     * @param published the catalogue and the topology it was built from, read together
      * @param maxVolume the cap of a member with no key
      * @return the targets
      */
-    static List<GroupTarget> of(Group group, Catalogue catalogue, int maxVolume) {
-        return group.members().stream().map(player -> catalogue.roomOf(player)
+    static List<GroupTarget> of(Group group, RoomStates.Published published, int maxVolume) {
+        Catalogue catalogue = published.catalogue();
+        Topology seen = published.topology();
+        return group.members().stream()
+            .filter(player -> known(catalogue, seen, player))
+            .map(player -> catalogue.roomOf(player)
                 .map(GroupTarget::keyed)
                 .orElseGet(() -> new GroupTarget(player, null, player.hashed(), maxVolume)))
             .sorted(ORDER).toList();
+    }
+
+    /**
+     * Whether the assembler knows the player: it has a room in the catalogue (a key and a cap, even if the player is
+     * not visible in the topology the catalogue was built from), or the topology it has seen shows the player (so a
+     * member with no key is written under the global cap). A player in neither is one the link's cache has and the
+     * assembler has not seen yet.
+     */
+    private static boolean known(Catalogue catalogue, Topology seen, PlayerId player) {
+        if (catalogue.roomOf(player).isPresent()) {
+            return true;
+        }
+        return seen != null && seen.player(player).isPresent();
     }
 }

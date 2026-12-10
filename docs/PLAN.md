@@ -325,6 +325,12 @@ not new conventions.
   rounding), or 3 s pass, or a later dependent command succeeds. `desired` can therefore be non-null while
   `pendingCommandId` is null. The cost, accepted: an outside change (from the Hue app) is hidden for up to 3 s
   after one of ours. A failed command never settles.
+- **Publish order.** Every service that keeps a catalogue publishes a change in this order, so no reader sees a
+  resource named before its state exists: new resources are registered, then the live resources' states, then the
+  catalogue, then the gone resources' states and the home resource, then the `catalogue-changed` occurrence. A
+  resource the catalogue lists therefore always has a live, non-gone state, and a client that reacts to the
+  occurrence finds both. The catalogue's body is served from one immutable publication of the catalogue and what
+  it was built from, read once, so it is never a join of two moments.
 - **Event envelope**, defined once in `platform-core`:
   `{"type":"snapshot|state|occurrence|command","service":"hue","resource":"rooms/lounge","seq":n,"epoch":"…",
   "ts":"…","data":{…}}`.
@@ -590,8 +596,8 @@ players" and an unresolved name show, not in health (3.6).
   reported to send reduced state in events. ZoneGroupTopology is subscribed on one player only.
 - A room whose player leaves the topology (or is listed in `VanishedDevices`) is never unregistered: it reports
   `gone: true`, its commands get 404, and it returns if the player does (as Hue, STEP-3). A player listed with
-  reason `sleeping` (a portable asleep) is offline instead (503), not gone (STEP-4, owner question 6). Players with
-  `IsZoneBridge="1"` (Bridge, Boost) are never rooms.
+  reason `sleeping` (a portable asleep) is offline instead (503), not gone (STEP-4, owner question 6); a pinned one that was asleep at startup shows
+  its key as its `name` until it wakes. Players with `IsZoneBridge="1"` (Bridge, Boost) are never rooms.
 
 ### 5.4 Grouping
 

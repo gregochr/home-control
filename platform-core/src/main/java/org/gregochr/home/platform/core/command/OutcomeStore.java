@@ -227,7 +227,8 @@ public final class OutcomeStore {
 
     /**
      * Waits for a command's terminal outcome. The waiter is registered before the first check, so no wake-up is
-     * lost. It follows a merge or supersession to the survivor, keeping the original deadline, and completes only
+     * lost, and its deadline is scheduled before it is registered, so a wake never finishes it without the timer.
+     * It follows a merge or supersession to the survivor, keeping the original deadline, and completes only
      * on {@code succeeded} (including noop), {@code failed}, {@code dropped_stale} or {@code abandoned}, with the
      * original command's ID
      * in the status. At the deadline it completes with the latest status of the command it is following. A command
@@ -239,8 +240,11 @@ public final class OutcomeStore {
      */
     public CompletableFuture<CommandStatus> await(CommandId id, Duration wait) {
         Waiter waiter = new Waiter(id);
-        waiters.add(waiter);
+        // The deadline is set before the waiter is visible to a wake, so a wake that finishes it always finds the
+        // timer to cancel. A deadline that fires before the waiter is added leaves a finished waiter, which the
+        // evaluation below removes.
         waiter.deadline = scheduler.schedule(waiter::expire, wait);
+        waiters.add(waiter);
         waiter.evaluate();
         return waiter.future;
     }

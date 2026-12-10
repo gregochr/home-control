@@ -115,6 +115,11 @@ final class GroupRunner {
 
     private Outcome.Executed finish(Run run, Topology before, Topology after, boolean noop) {
         work.publish(run, before, after, Set.of());
+        // The outcome reports the grouping this command observed and verified in {@code after}, keyed by the
+        // catalogue as it is now. It is deliberately not taken from the assembler's own topology: when the assembler
+        // is already ahead of this read it ignores the read, and reporting its newer grouping would contradict the
+        // noop or success this command is returning. Keys are stable per player, so no key is ever wrong; a member
+        // that has left the catalogue since is simply not listed.
         GroupingValue applied = GroupingValue.of(states.catalogue(), after, run.room().player());
         return new Outcome.Succeeded(noop, applied);
     }

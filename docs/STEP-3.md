@@ -469,7 +469,8 @@ stuck offline.
     key that isn't a valid `ResourceKey`; an `id` that isn't 16 hex characters.
 - **Renames.** When a rebuild gives a resource (same Hue id) a new key:
   - log `INFO key changed kind=rooms from=<old> to=<new>`. Keys are public API; device names are never logged;
-  - emit `catalogue-changed`.
+  - emit `catalogue-changed`, after every group's state is reported (PLAN §3.4, "Publish order"): the live groups'
+    states, then the catalogue, then the gone states and `bridge/home`, then the occurrence.
 - **PLAN §4.** The `rooms`, `zones` and `scenes` name maps are **replaced** by `pins`. PLAN §4 and
   `config.example.yaml` are rewritten in this PR, with placeholder ids.
 
