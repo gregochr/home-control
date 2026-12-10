@@ -24,9 +24,12 @@ import org.slf4j.LoggerFactory;
  * here takes a NOTIFY. A 401 or 403 sets {@code apiDisabled}, logged once at WARN, and the next success clears it.
  * Only players the topology names are tracked; a call to any other is ignored.
  *
- * <p>A player going offline, and coming back, is logged at INFO (by its hashed id, never an address). A player that
- * flaps is logged at most once per {@link #LOG_GAP}: a further offline inside the gap is not logged, and so is not
- * followed by a "back" line.
+ * <p>A player going offline, and coming back, is logged at INFO (by its hashed id, never an address), not WARN:
+ * portables sleep and players reboot, so offline is normal. A player that flaps gets at most one "offline" line per
+ * {@link #LOG_GAP}. An offline inside the gap is held back, and the next update of that player after the gap (the
+ * probe visits every visible player, offline ones too) writes it as "still offline" if the player is still offline,
+ * so the log never ends on "back online" for a player that is not. A held-back offline that ended before then is
+ * never written, and so is not followed by a "back" line.
  *
  * <p>The listener is told after the lock is released, and only to enqueue work.
  */
@@ -54,7 +57,9 @@ final class PlayerHealth {
         private int timeouts;
         /** Whether the log last said this player is offline, so that its return is worth a line. */
         private boolean loggedOffline;
-        /** The end of the gap after a "went offline" line; null until one has been written. */
+        /** Whether the player went offline and no line has said so yet (the gap was still running). */
+        private boolean unloggedOffline;
+        /** The end of the gap after an "offline" line; null until one has been written. */
         private Deadline quietUntil;
     }
 
@@ -220,14 +225,7 @@ final class PlayerHealth {
             boolean wasDisabled = state.apiDisabled;
             rule.accept(state);
             notify = wasOnline != state.online || wasDisabled != state.apiDisabled;
-            if (wasOnline && !state.online && (state.quietUntil == null || state.quietUntil.hasPassed())) {
-                state.loggedOffline = true;
-                state.quietUntil = Deadline.after(ticker, LOG_GAP);
-                line = "A speaker went offline player={}";
-            } else if (state.online && state.loggedOffline) {
-                state.loggedOffline = false;
-                line = "A speaker is back online player={}";
-            }
+            line = logLine(state, wasOnline);
         }
         if (line != null) {
             LOG.info(line, player.hashed());
@@ -235,5 +233,29 @@ final class PlayerHealth {
         if (notify) {
             changed.accept(player);
         }
+    }
+
+    /** What to log about a player after an update, and the bookkeeping that goes with it (the lock is held). */
+    private String logLine(State state, boolean wasOnline) {
+        if (state.online) {
+            state.unloggedOffline = false;
+            if (state.loggedOffline) {
+                state.loggedOffline = false;
+                return "A speaker is back online player={}";
+            }
+            return null;
+        }
+        if (!wasOnline && !state.unloggedOffline) {
+            return null;
+        }
+        if (state.quietUntil != null && !state.quietUntil.hasPassed()) {
+            state.unloggedOffline = true;
+            return null;
+        }
+        state.unloggedOffline = false;
+        state.loggedOffline = true;
+        state.quietUntil = Deadline.after(ticker, LOG_GAP);
+        return wasOnline ? "A speaker went offline player={}"
+            : "A speaker is still offline; a change in the last minute was not logged player={}";
     }
 }

@@ -75,9 +75,9 @@ final class TopologyCache implements PlayerLocator {
 
     /**
      * Remembers a speaker discovery found, so a first read can be addressed to it before any topology names it. The
-     * address is tagged with the number of the read it was found for ({@link #startRead()}), and serves only while no
-     * published topology is as new as that read: a publication that lands first, or a later one, outranks it. A
-     * confirmation already older than the topology held is not kept.
+     * address is tagged with the number of the read made to it ({@link #startRead()}, passed to that read), and
+     * serves only while the published topology is older than that read: the read's own publication, or any later
+     * one, outranks it. One that is no newer than the topology held is not kept at all.
      *
      * @param id the player
      * @param address where it is
@@ -85,16 +85,20 @@ final class TopologyCache implements PlayerLocator {
      */
     void bootstrap(PlayerId id, InetSocketAddress address, long readSeq) {
         synchronized (this) {
-            bootstrap.put(id, new Confirmed(address, readSeq));
+            Topology held = current;
+            if (held == null || readSeq > held.readSeq()) {
+                bootstrap.put(id, new Confirmed(address, readSeq));
+            }
         }
     }
 
     /**
-     * Forgets the address a read was confirmed for, because the read failed. An address confirmed for a newer read
-     * stays.
+     * Forgets the address a read was confirmed for, once the read is over, whether it failed (the address must not
+     * keep overriding the topology's) or published (the topology outranks it already). An address confirmed for a
+     * newer read stays.
      *
      * @param id the player
-     * @param readSeq the number the failed read was given
+     * @param readSeq the number the read was given
      */
     void forget(PlayerId id, long readSeq) {
         synchronized (this) {
@@ -120,5 +124,10 @@ final class TopologyCache implements PlayerLocator {
             return Optional.of(confirmed.address());
         }
         return topology == null ? Optional.empty() : topology.player(player).map(Player::address);
+    }
+
+    /** How many confirmed addresses are kept, served or not (a test seam). */
+    int confirmedCount() {
+        return bootstrap.size();
     }
 }

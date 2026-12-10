@@ -52,8 +52,8 @@ public final class SonosLink implements AutoCloseable {
         HouseholdFinder finder = new HouseholdFinder(new SsdpSearch(channel, clocks.ticker(), policy,
             timings.ssdpSends(), timings.ssdpInterval(), timings.ssdpWindow()), core.calls,
             settings.seeds(), policy, clocks.ticker(), timings.confirmTimeout());
-        this.bootstrap = new Bootstrap(finder, household, settings.householdPin(), core.cache, core.transport,
-            scheduler, executor, clocks.ticker(), timings, core.hub::householdChanged);
+        this.bootstrap = new Bootstrap(finder, household, settings.householdPin(), core.cache,
+            core.transport::readTopology, scheduler, executor, clocks.ticker(), timings, core.hub::householdChanged);
         this.recovery = new Recovery(core.transport, core.cache, core.health, core.anchors, core.told,
             core.reads::request, executor, scheduler, clocks, timings);
         core.hub.onOverflow(recovery::onOverflow);

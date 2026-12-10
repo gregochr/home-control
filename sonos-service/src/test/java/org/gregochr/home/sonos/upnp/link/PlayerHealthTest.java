@@ -265,6 +265,47 @@ class PlayerHealthTest {
     }
 
     @Test
+    void aFlapThatEndsOfflineIsCaughtUpByTheNextUpdateAfterTheGapSoTheLogNeverEndsOnBack() {
+        track();
+        health.reachable(ONE);
+        try (LogCapture log = new LogCapture()) {
+            health.hardFailure(ONE);
+            health.reachable(ONE);
+            health.hardFailure(ONE);
+            assertThat(available(log)).as("offline, back; the second offline is held back").hasSize(2);
+
+            health.hardFailure(ONE);
+            assertThat(available(log)).as("inside the gap").hasSize(2);
+
+            clock.advance(PlayerHealth.LOG_GAP);
+            health.hardFailure(ONE);
+            assertThat(available(log)).hasSize(3);
+            assertThat(available(log).get(2)).contains("still offline").contains("player=" + ONE.hashed());
+
+            clock.advance(PlayerHealth.LOG_GAP);
+            health.hardFailure(ONE);
+            assertThat(available(log)).as("said once").hasSize(3);
+        }
+    }
+
+    @Test
+    void anOfflineHeldBackThatEndedBeforeTheGapDoesNotLeaveABackLineOrACatchUp() {
+        track();
+        health.reachable(ONE);
+        try (LogCapture log = new LogCapture()) {
+            health.hardFailure(ONE);
+            health.reachable(ONE);
+            health.hardFailure(ONE);
+            health.reachable(ONE);
+            clock.advance(PlayerHealth.LOG_GAP);
+            health.reachable(ONE);
+            health.hardFailure(ONE);
+            assertThat(available(log)).hasSize(3);
+            assertThat(available(log).get(2)).contains("went offline");
+        }
+    }
+
+    @Test
     void eachPlayerHasItsOwnGap() {
         track();
         health.track(TWO);

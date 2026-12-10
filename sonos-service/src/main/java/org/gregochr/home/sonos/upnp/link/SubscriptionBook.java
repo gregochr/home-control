@@ -87,10 +87,15 @@ final class SubscriptionBook {
     private final Map<String, Entry> byToken = new HashMap<>();
     private final List<Lapsing> lapsing = new ArrayList<>();
     private final Set<LinkKey> silent = new HashSet<>();
-    private final Set<LinkKey> refused = new HashSet<>();
+    private final SilenceLog silence = new SilenceLog();
     private long generations;
     private boolean closed;
     private Deadline shutdownEnd;
+
+    /** What is logged about silence; its refused-key set is guarded by this book's lock, which callers hold. */
+    SilenceLog silence() {
+        return silence;
+    }
 
     synchronized boolean closed() {
         return closed;
@@ -149,7 +154,7 @@ final class SubscriptionBook {
             entry.lane.close();
         }
         entries.remove(entry.key);
-        refused.remove(entry.key);
+        silence.forget(entry.key);
         return silent.remove(entry.key);
     }
 
@@ -159,16 +164,6 @@ final class SubscriptionBook {
 
     synchronized boolean removeSilent(LinkKey key) {
         return silent.remove(key);
-    }
-
-    /** Notes that a SUBSCRIBE was refused or went unanswered. Returns true if the key was not already so. */
-    synchronized boolean addRefused(LinkKey key) {
-        return refused.add(key);
-    }
-
-    /** Notes that a SUBSCRIBE was granted. Returns true if the key had been refused. */
-    synchronized boolean removeRefused(LinkKey key) {
-        return refused.remove(key);
     }
 
     synchronized boolean anySilent() {
@@ -240,10 +235,15 @@ final class SubscriptionBook {
         }
         boolean held = entry.state instanceof SubState.Renewing renewing && !event.sid().equals(renewing.sid());
         entry.notified |= !held;
+        if (!held) {
+            entry.afterRefusal = false;
+        }
         boolean cleared = !held && silent.remove(entry.key);
+        LinkKey key = entry.key;
         return Optional.of(() -> {
             deliver.run();
             if (cleared) {
+                silence.heard(key);
                 silenceChanged.run();
             }
         });
@@ -290,7 +290,7 @@ final class SubscriptionBook {
         byToken.clear();
         lapsing.clear();
         silent.clear();
-        refused.clear();
+        silence.clear();
         return targets;
     }
 

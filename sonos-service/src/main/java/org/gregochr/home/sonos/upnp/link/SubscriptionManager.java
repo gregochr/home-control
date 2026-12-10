@@ -105,8 +105,8 @@ final class SubscriptionManager {
             }
 
             @Override
-            public void fail(Entry entry, boolean retry, String cause, List<Runnable> after) {
-                SubscriptionManager.this.fail(entry, retry, cause, after);
+            public void fail(Entry entry, boolean retry, Sent answer, List<Runnable> after) {
+                SubscriptionManager.this.fail(entry, retry, answer, after);
             }
 
             @Override
@@ -288,6 +288,14 @@ final class SubscriptionManager {
         return book.all().size();
     }
 
+    /** The generation of a key's entry, or -1 if it has none (a test seam). */
+    long generationOf(LinkKey key) {
+        synchronized (book) {
+            Entry entry = book.get(key);
+            return entry == null ? -1 : entry.generation;
+        }
+    }
+
     /** How many SUBSCRIBEs and renewals have not come back. */
     int inFlight() {
         return calls.size();
@@ -336,7 +344,6 @@ final class SubscriptionManager {
     private void subscribed(Entry entry, String token, Sent sent, List<Runnable> after) {
         LinkKey key = entry.key;
         long generation = entry.generation;
-        String cause = sent.result().kind().name();
         switch (sent.result().kind()) {
             case GRANTED -> {
                 GenaResult.Granted granted = (GenaResult.Granted) sent.result();
@@ -344,27 +351,27 @@ final class SubscriptionManager {
                 activate(entry, token, granted, sent);
                 entry.initialTimer = later(timings.initialEventWait(), () -> checkInitial(key, generation));
                 after.add(() -> health.reachable(key.player()));
-                if (book.removeRefused(key)) {
-                    entry.afterRefusal = true;
-                    after.add(Refusals.recovered(key));
+                entry.afterRefusal = book.silence().grant(key);
+                if (entry.afterRefusal) {
+                    after.add(book.silence().grantedLine(key));
                 }
                 after.add(() -> lane.resolve(granted.sid()));
                 book.takeLapsing(key, clocks).forEach(lapse -> after.add(
                     () -> unsubscriber.unsubscribe(lapse.address(), lapse.key().service(), lapse.sid())));
             }
             case DISABLED -> {
-                fail(entry, false, cause, after);
+                fail(entry, false, sent, after);
                 after.add(() -> health.apiDisabled(key.player()));
             }
             case UNREACHABLE -> {
-                fail(entry, false, cause, after);
+                fail(entry, false, sent, after);
                 after.add(() -> health.hardFailure(key.player()));
             }
             case TIMED_OUT -> {
-                fail(entry, true, cause, after);
+                fail(entry, true, sent, after);
                 after.add(() -> health.timedOut(key.player()));
             }
-            case PRECONDITION_FAILED, OTHER -> fail(entry, true, cause, after);
+            case PRECONDITION_FAILED, OTHER -> fail(entry, true, sent, after);
         }
     }
 
@@ -382,9 +389,11 @@ final class SubscriptionManager {
     /**
      * Leaves the entry {@code Absent}: its token is forgotten, its lane discarded, and optionally a retry set. A
      * retry means no events can arrive until a SUBSCRIBE is granted, so the key is silent from now, and the first
-     * refusal is logged (once, with its kind, until a grant); the first event clears the silence, as ever.
+     * refusal is logged (once, with its kind, until a grant); the first event clears the silence, as ever. With no
+     * retry (the API disabled, the speaker unreachable) the key is not silent: player health says why, and a
+     * silence left over from an earlier refusal ends here. The refusal stays noted, so a later grant is logged.
      */
-    private void fail(Entry entry, boolean retry, String cause, List<Runnable> after) {
+    private void fail(Entry entry, boolean retry, Sent answer, List<Runnable> after) {
         Lane lane = book.absent(entry);
         after.add(lane::discard);
         after.add(lane::close);
@@ -393,8 +402,8 @@ final class SubscriptionManager {
             if (book.addSilent(failed)) {
                 after.add(owner::silenceChanged);
             }
-            if (book.addRefused(failed)) {
-                after.add(Refusals.refused(failed, cause));
+            if (book.silence().refuse(failed)) {
+                after.add(book.silence().refusedLine(failed, answer.result()));
             }
             Duration wait = entry.backoff;
             entry.retryAt = Deadline.after(clocks.ticker(), wait);
@@ -403,6 +412,9 @@ final class SubscriptionManager {
             LinkKey key = entry.key;
             long generation = entry.generation;
             entry.retryTimer = later(wait, () -> retry(key, generation));
+        } else if (book.removeSilent(entry.key)) {
+            // Not retried, so no refusal is waiting to be granted: player health reports why, not silence.
+            after.add(owner::silenceChanged);
         }
     }
 
@@ -429,6 +441,7 @@ final class SubscriptionManager {
             owner.fullRead(key);
         }
         if (newlySilent) {
+            book.silence().unheard(key);
             owner.silenceChanged();
         }
     }

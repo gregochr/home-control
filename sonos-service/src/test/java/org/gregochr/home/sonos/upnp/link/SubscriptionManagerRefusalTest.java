@@ -34,6 +34,8 @@ class SubscriptionManagerRefusalTest {
     private static final String SID_1 = "uuid:FAKE-SID-1";
     private static final String SID_2 = "uuid:FAKE-SID-2";
     private static final String WARNING = "A speaker did not accept a subscription";
+    private static final String HEARD = "A silent subscription delivered an event";
+    private static final String UNHEARD = "A subscription has delivered no event yet";
     private static final String RECOVERY = "A speaker accepted a subscription it had refused";
 
     private SubHarness h;
@@ -89,7 +91,8 @@ class SubscriptionManagerRefusalTest {
             assertThat(warnings).hasSize(1);
             assertThat(warnings.get(0).getLevel()).isEqualTo(Level.WARN);
             assertThat(warnings.get(0).getFormattedMessage()).contains("result=" + kind)
-                .contains("player=" + PLAYER.hashed());
+                .contains("player=" + PLAYER.hashed()).contains("service=" + KEY.service());
+            assertThat(lines(log, HEARD)).as("the first event ends the silence").hasSize(1);
             assertThat(lines(log, RECOVERY).get(0).getLevel()).isEqualTo(Level.INFO);
             assertThat(log.everything()).as("no sid, token, callback or address").noneMatch(line ->
                 line.contains(SID_1) || line.contains(token) || line.contains("/notify/")
@@ -110,7 +113,7 @@ class SubscriptionManagerRefusalTest {
         h.scheduler.advance(Duration.ofSeconds(10));
 
         assertThat(h.fullReads).as("the silent subscription is read in full").containsExactly(KEY);
-        h.manager.checkInitial(KEY, 2);
+        h.manager.checkInitial(KEY, h.manager.generationOf(KEY));
         assertThat(h.fullReads).as("once").hasSize(1);
         assertThat(h.manager.anySilent()).isTrue();
         assertThat(h.silenceChanges.get()).as("already silent: not told again").isEqualTo(1);
@@ -230,5 +233,88 @@ class SubscriptionManagerRefusalTest {
         h.manager.checkInitial(KEY, 1);
         assertThat(h.fullReads).isEmpty();
         assertThat(h.manager.anySilent()).isFalse();
+    }
+
+    @Test
+    void aGrantedSubscriptionThatHearsNothingWarnsOnceAndTheFirstEventIsLogged() {
+        start(Duration.ofSeconds(20));
+        h.grant(SID_1, 1800);
+        try (LogCapture log = new LogCapture()) {
+            h.ensure();
+            h.scheduler.advance(Duration.ofSeconds(10));
+            assertThat(h.manager.anySilent()).isTrue();
+            assertThat(lines(log, UNHEARD)).hasSize(1);
+            assertThat(lines(log, UNHEARD).get(0).getLevel()).isEqualTo(Level.WARN);
+            assertThat(lines(log, UNHEARD).get(0).getFormattedMessage()).contains("player=" + PLAYER.hashed())
+                .contains("service=" + KEY.service());
+            assertThat(lines(log, WARNING)).as("not a refusal").isEmpty();
+
+            h.manager.deliver(h.token(0), event(SID_1, 0));
+
+            assertThat(lines(log, HEARD)).hasSize(1);
+            assertThat(lines(log, HEARD).get(0).getLevel()).isEqualTo(Level.INFO);
+            h.manager.deliver(h.token(0), event(SID_1, 1));
+            assertThat(lines(log, HEARD)).as("only the first").hasSize(1);
+        }
+    }
+
+    @Test
+    void aRefusedKeyWhoseRetryIsAnsweredWithTheApiDisabledIsNoLongerSilent() {
+        start(Duration.ofSeconds(20));
+        h.speaker.once(FakeSpeaker.subscribe(PATH), new Answer(500, "", Map.of()));
+        h.speaker.always(FakeSpeaker.subscribe(PATH), new Answer(403, "", Map.of()));
+        h.ensure();
+        assertThat(h.manager.anySilent()).isTrue();
+
+        h.scheduler.advance(Duration.ofSeconds(1));
+
+        assertThat(h.health.status(PLAYER).apiDisabled()).isTrue();
+        assertThat(h.manager.anySilent()).as("not retried: player health speaks for it").isFalse();
+        assertThat(h.silenceChanges.get()).isEqualTo(2);
+    }
+
+    @Test
+    void aRefusedKeyWhoseRetryCannotConnectIsNoLongerSilent() {
+        start(Duration.ofSeconds(20));
+        h.health.reachable(PLAYER);
+        h.speaker.once(FakeSpeaker.subscribe(PATH), new Answer(500, "", Map.of()));
+        h.ensure();
+        assertThat(h.manager.anySilent()).isTrue();
+        h.speaker.close();
+
+        h.scheduler.advance(Duration.ofSeconds(1));
+
+        assertThat(h.health.status(PLAYER).online()).isFalse();
+        assertThat(h.manager.anySilent()).isFalse();
+        assertThat(h.silenceChanges.get()).isEqualTo(2);
+    }
+
+    @Test
+    void aKeyThatWentUnreachableFirstIsNeverSilent() {
+        start(Duration.ofSeconds(20));
+        h.health.reachable(PLAYER);
+        h.speaker.close();
+        h.ensure();
+        assertThat(h.manager.anySilent()).isFalse();
+        assertThat(h.silenceChanges.get()).isZero();
+    }
+
+    @Test
+    void anInitialEventCheckOfAnotherGenerationDoesNothingAndTheRightOneFlagsTheKey() {
+        start(Duration.ofSeconds(20));
+        assertThat(h.manager.generationOf(KEY)).isEqualTo(-1);
+        h.grant(SID_1, 1800);
+        h.ensure();
+        long generation = h.manager.generationOf(KEY);
+        assertThat(generation).isPositive();
+
+        h.manager.checkInitial(KEY, generation + 1);
+        h.manager.checkInitial(KEY, generation - 1);
+        assertThat(h.fullReads).isEmpty();
+        assertThat(h.manager.anySilent()).isFalse();
+
+        h.manager.checkInitial(KEY, generation);
+        assertThat(h.fullReads).containsExactly(KEY);
+        assertThat(h.manager.anySilent()).isTrue();
     }
 }

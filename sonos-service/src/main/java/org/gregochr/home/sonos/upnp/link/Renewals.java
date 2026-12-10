@@ -35,10 +35,10 @@ final class Renewals {
          *
          * @param entry the entry
          * @param retry whether to set a retry timer
-         * @param cause what the speaker's answer was, for the log of a retry
+         * @param answer what the speaker answered, for the log of a retry
          * @param after what to run once the lock is released
          */
-        void fail(Entry entry, boolean retry, String cause, List<Runnable> after);
+        void fail(Entry entry, boolean retry, Sent answer, List<Runnable> after);
 
         /**
          * Subscribes again an entry that is {@code Absent} under this generation.
@@ -154,17 +154,17 @@ final class Renewals {
             }
             case PRECONDITION_FAILED -> {
                 long generation = entry.generation;
-                steps.fail(entry, false, "PRECONDITION_FAILED", after);
+                steps.fail(entry, false, sent, after);
                 after.add(() -> steps.restart(key, generation));
             }
             case UNREACHABLE -> {
-                lapse(entry, renewing, false, "UNREACHABLE", after);
+                lapse(entry, renewing, false, sent, after);
                 after.add(() -> health.hardFailure(key.player()));
             }
             case TIMED_OUT -> {
                 after.add(() -> health.timedOut(key.player()));
                 if (renewing.retried()) {
-                    lapse(entry, renewing, true, "TIMED_OUT", after);
+                    lapse(entry, renewing, true, sent, after);
                 } else {
                     entry.state = new SubState.Renewing(renewing.sid(), renewing.token(), renewing.lease(), true);
                     long generation = entry.generation;
@@ -172,10 +172,10 @@ final class Renewals {
                 }
             }
             case DISABLED -> {
-                lapse(entry, renewing, false, "DISABLED", after);
+                lapse(entry, renewing, false, sent, after);
                 after.add(() -> health.apiDisabled(key.player()));
             }
-            case OTHER -> lapse(entry, renewing, true, "OTHER", after);
+            case OTHER -> lapse(entry, renewing, true, sent, after);
         }
     }
 
@@ -196,9 +196,9 @@ final class Renewals {
     }
 
     /** A renewal failed for good: its SID may still hold a lease, so it is kept as lapsing. */
-    private void lapse(Entry entry, SubState.Renewing renewing, boolean retry, String cause,
+    private void lapse(Entry entry, SubState.Renewing renewing, boolean retry, Sent answer,
                        List<Runnable> after) {
         book.addLapsing(new Lapsing(entry.key, entry.address, renewing.sid(), renewing.lease()));
-        steps.fail(entry, retry, cause, after);
+        steps.fail(entry, retry, answer, after);
     }
 }

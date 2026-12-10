@@ -13,6 +13,7 @@ import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.HouseholdIds;
 import org.gregochr.home.sonos.device.Player;
+import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Topology;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,11 +28,26 @@ final class Bootstrap {
 
     private static final Logger LOG = LoggerFactory.getLogger(Bootstrap.class);
 
+    /** Reads the topology from a player, publishing it under the number given. */
+    @FunctionalInterface
+    interface TopologyReader {
+
+        /**
+         * Reads the topology.
+         *
+         * @param from the player to ask
+         * @param deadline when to give up
+         * @param readSeq the read's number
+         * @return the result
+         */
+        CallResult<Topology> read(PlayerId from, Deadline deadline, long readSeq);
+    }
+
     private final HouseholdFinder finder;
     private final HouseholdState state;
     private final String pin;
     private final TopologyCache cache;
-    private final LinkedTransport transport;
+    private final TopologyReader reader;
     private final Scheduler scheduler;
     private final Executor executor;
     private final LongSupplier ticker;
@@ -43,13 +59,13 @@ final class Bootstrap {
     private Duration backoff;
 
     Bootstrap(HouseholdFinder finder, HouseholdState state, String pin, TopologyCache cache,
-              LinkedTransport transport, Scheduler scheduler, Executor executor, LongSupplier ticker,
+              TopologyReader reader, Scheduler scheduler, Executor executor, LongSupplier ticker,
               LinkTimings timings, Runnable changed) {
         this.finder = finder;
         this.state = state;
         this.pin = pin;
         this.cache = cache;
-        this.transport = transport;
+        this.reader = reader;
         this.scheduler = scheduler;
         this.executor = executor;
         this.ticker = ticker;
@@ -130,11 +146,13 @@ final class Bootstrap {
     private boolean readFrom(SsdpReplies.Found found) {
         long readSeq = cache.startRead();
         cache.bootstrap(found.id(), found.address(), readSeq);
-        boolean read = transport.readTopology(found.id(), Deadline.after(ticker, timings.confirmTimeout()))
-            instanceof CallResult.Ok<Topology>;
-        // Done with it either way: a read that failed must not keep overriding the address the topology gives the
-        // speaker, and one that succeeded has published a topology that outranks it.
-        cache.forget(found.id(), readSeq);
-        return read;
+        try {
+            return reader.read(found.id(), Deadline.after(ticker, timings.confirmTimeout()), readSeq)
+                instanceof CallResult.Ok<Topology>;
+        } finally {
+            // Done with it however the read ended, an exception included: a read that failed must not keep
+            // overriding the address the topology gives the speaker, and one that published outranks it already.
+            cache.forget(found.id(), readSeq);
+        }
     }
 }

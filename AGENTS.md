@@ -50,6 +50,8 @@ Focus on:
 
 Where a decision has an architecture decision record, the entry links to it (`docs/adr/README.md`).
 
+- A Sonos player going offline, and coming back, is logged at INFO, not WARN: portables sleep and players reboot, so
+  offline is normal, not a fault (H2c.1). A refused or unanswered GENA SUBSCRIBE stays WARN.
 - A PR merges only with zero open SonarCloud issues, code smells included, not just a passing quality gate
   (owner, 2026-12-08). A Sonar issue is never a nit and never suppressed.
   [ADR-0020](docs/adr/0020-nits-ledger-and-get-it-right.md)

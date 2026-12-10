@@ -93,7 +93,8 @@ class TopologyCacheTest {
         cache.bootstrap(FakeIds.player(3), stale, confirmedFor);
 
         assertThat(cache.addressOf(FakeIds.player(1))).contains(topology.players().get(0).address());
-        assertThat(cache.addressOf(FakeIds.player(3))).as("not kept at all").isEmpty();
+        assertThat(cache.addressOf(FakeIds.player(3))).isEmpty();
+        assertThat(cache.confirmedCount()).as("a confirmation no newer than the topology is not kept").isZero();
     }
 
     @Test
@@ -134,12 +135,15 @@ class TopologyCacheTest {
         InetSocketAddress newer = new InetSocketAddress(Ip.doc(9), 1400);
         long failed = cache.startRead();
         cache.bootstrap(FakeIds.player(3), moved, failed);
+        assertThat(cache.confirmedCount()).isEqualTo(1);
         cache.forget(FakeIds.player(3), failed);
         assertThat(cache.addressOf(FakeIds.player(3))).isEmpty();
+        assertThat(cache.confirmedCount()).isZero();
 
         cache.bootstrap(FakeIds.player(3), newer, cache.startRead());
         cache.forget(FakeIds.player(3), failed);
         assertThat(cache.addressOf(FakeIds.player(3))).contains(newer);
+        assertThat(cache.confirmedCount()).isEqualTo(1);
     }
 
     @Test
@@ -154,6 +158,18 @@ class TopologyCacheTest {
         Topology topology = Topologies.of(read, 1);
         cache.offer(topology);
         cache.bootstrap(FakeIds.player(1), new InetSocketAddress(Ip.doc(8), 1400), read);
+        assertThat(cache.addressOf(FakeIds.player(1))).contains(topology.players().get(0).address());
+        assertThat(cache.confirmedCount()).as("the same read: not kept").isZero();
+    }
+
+    @Test
+    void aConfirmationIsOutrankedByTheTopologyItsOwnReadPublishes() {
+        InetSocketAddress moved = new InetSocketAddress(Ip.doc(8), 1400);
+        long read = cache.startRead();
+        cache.bootstrap(FakeIds.player(1), moved, read);
+        assertThat(cache.addressOf(FakeIds.player(1))).contains(moved);
+        Topology topology = Topologies.of(read, 1);
+        cache.offer(topology);
         assertThat(cache.addressOf(FakeIds.player(1))).contains(topology.players().get(0).address());
     }
 }
