@@ -1,16 +1,20 @@
 package org.gregochr.home.platform.web.openapi;
 
+import java.math.BigDecimal;
 import java.util.Map;
+import java.util.Set;
 
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.Content;
+import io.swagger.v3.oas.models.media.IntegerSchema;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.ObjectSchema;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
 import org.gregochr.home.platform.web.spi.ServiceDescriptor;
@@ -62,12 +66,13 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
         openApi.getComponents().addSchemas(JSON_NODE, new ObjectSchema().additionalProperties(true)
             .description("A JSON object"));
         if (openApi.getPaths() != null) {
-            openApi.getPaths().forEach(this::describe);
+            openApi.getPaths().forEach((path, item) -> describe(openApi, path, item));
         }
     }
 
-    private void describe(String path, PathItem item) {
+    private void describe(OpenAPI openApi, String path, PathItem item) {
         item.readOperationsMap().forEach((method, operation) -> {
+            serviceSummaries.bodyOf(method.name(), path).ifPresent(body -> typedBody(openApi, operation, body));
             String summary = serviceSummaries.of(method.name(), path).orElse(SUMMARIES.get(path));
             if (summary != null && operation.getSummary() == null) {
                 operation.setSummary(summary);
@@ -83,6 +88,16 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
             responses(operation).addApiResponse("default", new ApiResponse().description("A problem (RFC 9457)")
                 .content(json(PROBLEM_JSON, PROBLEM)));
         });
+    }
+
+    private static void typedBody(OpenAPI openApi, Operation operation, IntegerBody body) {
+        openApi.getComponents().addSchemas(body.schema(), new Schema<>().types(Set.of("object"))
+            .addRequiredItem(body.field())
+            .addProperty(body.field(), new IntegerSchema().format("int32")
+                .minimum(BigDecimal.valueOf(body.minimum())).maximum(BigDecimal.valueOf(body.maximum())))
+            .example(Map.of(body.field(), body.example())));
+        operation.setRequestBody(new RequestBody().required(true)
+            .content(json("application/json", body.schema())));
     }
 
     private static ApiResponses responses(Operation operation) {

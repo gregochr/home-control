@@ -3,11 +3,13 @@ package org.gregochr.home.sonos.config;
 import java.util.Map;
 
 import org.gregochr.home.platform.web.openapi.ApiSummaries;
+import org.gregochr.home.platform.web.openapi.IntegerBody;
 
 /** The one-line summaries of sonos-service's operations, for the OpenAPI document. */
 final class SonosApiSummaries {
 
     private static final String ROOM = "/v1/rooms/{room}";
+    private static final IntegerBody VOLUME_BODY = new IntegerBody("VolumeRequest", "volume", 0, 100, 30);
 
     private SonosApiSummaries() {
     }
@@ -36,6 +38,7 @@ final class SonosApiSummaries {
                 + "set before audio starts"),
             Map.entry("GET " + ROOM, "One room's reported and desired state"),
             Map.entry("GET /v1/catalogue", "The rooms, favourites and households, with their keys, ids and "
-                + "names")));
+                + "names")),
+            Map.of("PUT " + ROOM + "/volume", VOLUME_BODY, "PUT " + ROOM + "/group-volume", VOLUME_BODY));
     }
 }
