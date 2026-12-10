@@ -17,6 +17,8 @@ final class SonosPacts {
 
     static final String SNAPSHOT = "a snapshot with a playing grouped room and the household";
     static final String PENDING = "a state event for a room with pending volume and grouping";
+    static final String STREAM_TITLE = "a state event for a room that plays a stream and has no track";
+    static final String STALE = "a dropped-stale command event from the deck";
     static final String ROOM_GONE = "a state event for a room that has gone";
     static final String FAILED = "a failed command event from the deck";
     static final String SUCCEEDED = "a succeeded command event from the deck";
@@ -26,6 +28,8 @@ final class SonosPacts {
 
     private static final String PLAYING = "room lounge plays a track in a group with bed1 and the household is "
         + "online";
+    private static final String STREAMING = "room lounge plays a stream started through the service";
+    private static final String STALE_NEXT = "room lounge plays and its next command is dropped as stale";
     private static final String IDLE = "room lounge is in a group with bed1";
     private static final String HAS_BED1 = "room bed1 is in the household";
     private static final String SPEAKER_STOPS = "room lounge plays and its speaker stops answering while a command "
@@ -68,6 +72,14 @@ final class SonosPacts {
                     members -> members.stringValue("bed1").stringValue("lounge")));
             });
         }));
+        PactBodies.message(builder, STREAM_TITLE, STREAMING, PactBodies.state(8, "rooms/lounge", data ->
+            data.object("reported", reported -> {
+                reported.booleanValue("online", true);
+                reported.stringValue("playback", "PLAYING");
+                reported.stringType("streamTitle", "Stream A");
+            })));
+        PactBodies.message(builder, STALE, STALE_NEXT,
+            PactBodies.command(9, "rooms/lounge", "set-volume", "dropped_stale", null));
         PactBodies.message(builder, ROOM_GONE, HAS_BED1, PactBodies.stateReporting(3, "rooms/bed1", "gone", true));
         PactBodies.message(builder, FAILED, SPEAKER_STOPS,
             PactBodies.failedCommand(4, "rooms/lounge", "playpause", "device-offline"));

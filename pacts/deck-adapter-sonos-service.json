@@ -40,6 +40,10 @@
             "matchers": [
               {
                 "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
               }
             ]
           }
@@ -113,6 +117,10 @@
             "matchers": [
               {
                 "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
               }
             ]
           }
@@ -125,6 +133,74 @@
       "providerStates": [
         {
           "name": "room lounge is in a group with bed1"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.SonosEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "reported": {
+              "online": true,
+              "playback": "PLAYING",
+              "streamTitle": "Stream A"
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 8,
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for a room that plays a stream and has no track",
+      "key": "a2ef147e",
+      "matchingRules": {
+        "body": {
+          "$.data.reported.streamTitle": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge plays a stream started through the service"
         }
       ],
       "transport": "http",
@@ -218,6 +294,10 @@
             "matchers": [
               {
                 "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
               }
             ]
           }
@@ -230,6 +310,74 @@
       "providerStates": [
         {
           "name": "room lounge plays a track in a group with bed1 and the household is online"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.SonosEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "clientId": "deck",
+            "command": "set-volume",
+            "finishedAt": "2026-12-10T12:00:00.000Z",
+            "status": "dropped_stale"
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 9,
+          "type": "command"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a dropped-stale command event from the deck",
+      "key": "d32b288",
+      "matchingRules": {
+        "body": {
+          "$.data.finishedAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge plays and its next command is dropped as stale"
         }
       ],
       "transport": "http",
@@ -282,6 +430,10 @@
             "matchers": [
               {
                 "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
               }
             ]
           }
@@ -349,6 +501,10 @@
             "matchers": [
               {
                 "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
               }
             ]
           }
@@ -397,6 +553,10 @@
             "matchers": [
               {
                 "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
               }
             ]
           }
@@ -451,6 +611,10 @@
             "matchers": [
               {
                 "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
               }
             ]
           }
@@ -505,7 +669,7 @@
               "matchers": [
                 {
                   "match": "regex",
-                  "regex": "\\d+"
+                  "regex": "\\d{1,6}"
                 }
               ]
             }

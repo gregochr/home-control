@@ -6,6 +6,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Tags;
 
 /**
  * Classes marked the way Pact's consumer and provider tests are, outside the analysed packages; the tests of
@@ -67,6 +68,35 @@ public final class PactFixtures {
     @OnClass
     @Tag("spring")
     public static class WrongTag {
+    }
+
+    /** Marked on the class and tagged through a {@code @Tags} container: allowed. */
+    @OnClass
+    @Tags({@Tag("spring"), @Tag("pact")})
+    public static class TagsContainer {
+    }
+
+    /** A tag that carries the pact tag itself. */
+    @Retention(RetentionPolicy.RUNTIME)
+    @Tag("pact")
+    public @interface PactTagged {
+    }
+
+    /** Marked on the class and tagged through a meta-annotation: allowed. */
+    @OnClass
+    @PactTagged
+    public static class MetaTagged {
+    }
+
+    /** Marked on the class, tagged only through its tagged superclass: allowed, as JUnit inherits the tag. */
+    @OnClass
+    public static class Inherits extends ClassTagged {
+    }
+
+    /** Marked on the class, with a {@code @Tags} container that has no pact tag: refused. */
+    @OnClass
+    @Tags({@Tag("spring"), @Tag("slow")})
+    public static class TagsWithoutPact {
     }
 
     /** Not marked at all, and not tagged: not a pact test. */

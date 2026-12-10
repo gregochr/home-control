@@ -17,6 +17,9 @@ final class HuePacts {
 
     static final String SNAPSHOT = "a snapshot with a lit room, a zone showing a scene and the bridge";
     static final String PENDING = "a state event for a room with a pending lighting change";
+    static final String RECALL_PENDING = "a state event for a zone with a pending scene recall";
+    static final String BRIGHTNESS_PENDING = "a state event for a room with a pending brightness change";
+    static final String STALE = "a dropped-stale command event from the deck";
     static final String ZONE_GONE = "a state event for a zone that has gone";
     static final String FAILED = "a failed command event from the deck";
     static final String SUCCEEDED = "a succeeded command event from the deck";
@@ -26,6 +29,8 @@ final class HuePacts {
 
     private static final String LIT = "room lounge is on, zone guest_room shows scene guest_room_relax and the "
         + "bridge is online";
+    private static final String ZONE_RECALL = "zone guest_room has a scene guest_room_relax";
+    private static final String STALE_NEXT = "room lounge is on the bridge and its next command is dropped as stale";
     private static final String ROOM_OFF = "room lounge is off";
     private static final String ZONE_THERE = "zone guest_room is on the bridge";
     private static final String BRIDGE_STOPS = "room lounge is on the bridge and the bridge stops answering while "
@@ -63,6 +68,21 @@ final class HuePacts {
             data.object("desired", desired -> desired.object("lighting",
                 lighting -> lighting.booleanValue("on", true)));
         }));
+        PactBodies.message(builder, RECALL_PENDING, ZONE_RECALL, PactBodies.state(8, "zones/guest_room", data -> {
+            data.object("reported", reported -> reported.booleanValue("online", true));
+            data.object("desired", desired -> desired.object("lighting",
+                lighting -> lighting.stringValue("activeScene", "guest_room_relax")));
+        }));
+        // A manual change has no activeScene: the deck reads "desired.lighting without activeScene" as "a manual
+        // change cleared the scene". Pact cannot say a member is absent, so the consumer test asserts the decoded
+        // view and HuePactVerificationTest asserts the service's bytes have none.
+        PactBodies.message(builder, BRIGHTNESS_PENDING, ROOM_OFF, PactBodies.state(9, "rooms/lounge", data -> {
+            data.object("reported", reported -> reported.booleanValue("online", true));
+            data.object("desired", desired -> desired.object("lighting",
+                lighting -> lighting.numberType("brightness", 60.0)));
+        }));
+        PactBodies.message(builder, STALE, STALE_NEXT,
+            PactBodies.command(10, "rooms/lounge", "toggle", "dropped_stale", null));
         PactBodies.message(builder, ZONE_GONE, ZONE_THERE,
             PactBodies.stateReporting(3, "zones/guest_room", "gone", true));
         PactBodies.message(builder, FAILED, BRIDGE_STOPS,

@@ -16,10 +16,10 @@ import au.com.dius.pact.consumer.dsl.RegexpMatcher;
  *
  * <p>What a pact says is only what {@link EnvelopeDecoder} and its views read. A discriminator or a value the
  * interaction is named for is a <em>literal</em> (so a provider that sends another one fails), and only an incidental
- * value (a brightness, a volume, a title) is matched by type. {@code epoch} and {@code finishedAt} are matched by
- * regular expression and {@code seq} by an integer, each with a fixed example, so that every run writes the same
- * bytes. {@code ts}, {@code id} and {@code pendingCommandId} are not read and are not in the pacts, so the services
- * stay free to change them.
+ * value (a brightness, a volume, a title) is matched by type. {@code epoch}, {@code finishedAt} and {@code seq} are
+ * matched by regular expression (a {@code seq} is any non-negative integer), each with a fixed example, so that every
+ * run writes the same bytes. {@code ts}, {@code id} and {@code pendingCommandId} are not read and are not in the
+ * pacts, so the services stay free to change them.
  */
 final class PactBodies {
 
@@ -47,7 +47,7 @@ final class PactBodies {
     private static DslPart envelope(String type, int seq, String resource, Consumer<LambdaDslObject> data) {
         return LambdaDsl.newJsonBody(body -> {
             body.stringValue("type", type);
-            body.integerType("seq", seq);
+            body.integerMatching("seq", "\\d+", seq);
             body.stringMatcher("epoch", UUID_REGEX, EPOCH);
             if (resource != null) {
                 body.stringValue("resource", resource);
@@ -168,6 +168,6 @@ final class PactBodies {
             .withRequest(request -> request.method("GET").path("/v1/events")
                 .header("Accept", "text/event-stream").header("X-Client-Id", "deck_adapter"))
             .willRespondWith(response -> response.status(503)
-                .header("Retry-After", new RegexpMatcher("\\d+", Long.toString(RETRY_AFTER.toSeconds())))));
+                .header("Retry-After", new RegexpMatcher("\\d{1,6}", Long.toString(RETRY_AFTER.toSeconds())))));
     }
 }

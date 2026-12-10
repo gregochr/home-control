@@ -89,13 +89,13 @@ final class PactFeed {
      */
     static StreamSession.Result openAgainst(ServiceName service, MockServer server) throws Exception {
         HttpClient client = HttpClient.newHttpClient();
-        try (StreamRig rig = new StreamRig(service, StreamRig.settings(Duration.ofMillis(300), 1_048_576L,
-            1_000))) {
+        StreamSettings settings = StreamRig.settings(Duration.ofMillis(300), 1_048_576L, 1_000);
+        try (StreamRig rig = new StreamRig(service, settings)) {
             Mirror mirror = new Mirror(service, 10, changed -> { });
             StreamApplier applier = new StreamApplier(service, mirror, PactBodies.DECK);
             Freshness freshness = new Freshness(Duration.ofSeconds(30), rig.clock.ticker());
             StreamSession.Parts parts = new StreamSession.Parts(client, URI.create(server.getUrl() + "/v1/events"),
-                StreamSettings.defaults(), rig.environment(), applier, new EnvelopeDecoder(service), freshness,
+                settings, rig.environment(), applier, new EnvelopeDecoder(service), freshness,
                 () -> { }, new AtomicInteger(), service, () -> { }, () -> { });
             StreamSession.Result result = new StreamSession(parts, applier.begin(false), null).run();
             assertThat(mirror.views()).as("a refused open leaves the mirror empty").isEmpty();

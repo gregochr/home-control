@@ -7,6 +7,7 @@ import java.util.List;
 
 import au.com.dius.pact.consumer.MockServer;
 import au.com.dius.pact.consumer.dsl.PactBuilder;
+import au.com.dius.pact.consumer.junit.MockServerConfig;
 import au.com.dius.pact.consumer.junit5.PactConsumerTestExt;
 import au.com.dius.pact.consumer.junit5.PactTestFor;
 import au.com.dius.pact.core.model.PactSpecVersion;
@@ -31,9 +32,11 @@ class SonosEventsPactTest {
     private static final List<String> BOTH = List.of("bed1", "lounge");
 
     @Test
-    void thePactHasTheSevenMessagesAndTheRefusal() {
+    void thePactHasTheNineMessagesAndTheRefusal() {
         assertThat(PACT.getInteractions()).extracting(interaction -> interaction.getDescription())
-            .containsExactlyInAnyOrder(SonosPacts.SNAPSHOT, SonosPacts.PENDING, SonosPacts.ROOM_GONE,
+            .containsExactlyInAnyOrder(SonosPacts.SNAPSHOT, SonosPacts.PENDING, SonosPacts.STREAM_TITLE,
+                SonosPacts.STALE,
+                SonosPacts.ROOM_GONE,
                 SonosPacts.FAILED, SonosPacts.SUCCEEDED, SonosPacts.HOUSEHOLD_OFFLINE, SonosPacts.OCCURRENCE,
                 SonosPacts.REFUSED);
     }
@@ -60,6 +63,28 @@ class SonosEventsPactTest {
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new SonosRoomView(true, false, null, null, null, null, null,
             null, null, 35, BOTH));
+    }
+
+    @Test
+    void aRoomThatPlaysAStreamWithNoTrackShowsTheStreamTitle() {
+        PactFeed feed = new PactFeed(ServiceName.SONOS, PACT);
+        feed.apply(SonosPacts.SNAPSHOT);
+
+        assertThat(feed.apply(SonosPacts.STREAM_TITLE)).isEqualTo(StreamApplier.Result.STATE);
+
+        assertThat(feed.mirror().view("rooms/lounge")).hasValue(new SonosRoomView(true, false, "PLAYING", null, null,
+            null, null, null, "Stream A", null, null));
+    }
+
+    @Test
+    void aDroppedStaleCommandFromTheDeckIsKeptAsAFailureWithoutAProblem() {
+        PactFeed feed = new PactFeed(ServiceName.SONOS, PACT);
+        feed.apply(SonosPacts.SNAPSHOT);
+
+        assertThat(feed.apply(SonosPacts.STALE)).isEqualTo(StreamApplier.Result.COMMAND);
+
+        assertThat(feed.mirror().latestFailure()).isEqualTo(new CommandOutcome("rooms/lounge", "set-volume",
+            "dropped_stale", null, PactBodies.DECK, Instant.parse("2026-12-10T12:00:00Z")));
     }
 
     @Test
@@ -136,8 +161,8 @@ class SonosEventsPactTest {
         }
 
         @Test
-        @PactTestFor(providerName = SonosPacts.PROVIDER, pactMethod = "eventsPact", pactVersion = PactSpecVersion.V4,
-            hostInterface = "127.0.0.1", port = "0")
+        @PactTestFor(providerName = SonosPacts.PROVIDER, pactMethod = "eventsPact", pactVersion = PactSpecVersion.V4)
+        @MockServerConfig(hostInterface = "127.0.0.1", port = "0")
         void aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer server) throws Exception {
             StreamSession.Result result = PactFeed.openAgainst(ServiceName.SONOS, server);
 

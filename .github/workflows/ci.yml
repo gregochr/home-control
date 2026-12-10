@@ -145,7 +145,7 @@ jobs:
         run: |
           changed="$(git status --porcelain -- pacts/)"
           if [ -n "$changed" ]; then
-            echo "::error::The pacts differ from the committed files. Regenerate them with ./mvnw -pl deck-adapter -am test -Dgroups=pact and commit:"
+            echo "::error::The pacts differ from the committed files. Regenerate and commit them (docs/DEVELOPMENT.md)."
             echo "$changed"
             exit 1
           fi

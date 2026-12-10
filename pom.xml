@@ -37,6 +37,7 @@
         <!-- Library versions not managed by Spring Boot -->
         <archunit.version>1.5.1</archunit.version>
         <pact.version>4.7.7</pact.version>
+        <guava.version>33.7.2-jre</guava.version>
         <springdoc.version>3.2.1</springdoc.version>
         <!-- The OpenAPI model classes the starter's customiser uses; springdoc brings this version in. -->
         <swagger.version>3.0.0</swagger.version>
@@ -125,6 +126,13 @@
                 <groupId>com.networknt</groupId>
                 <artifactId>json-schema-validator</artifactId>
                 <version>${json-schema-validator.version}</version>
+            </dependency>
+            <!-- Pact's plugin driver pulls a vulnerable guava (GHSA-xxph-c9ww-hj94); managed, so the version does not
+                 depend on the order of the dependencies in a pom. -->
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>${guava.version}</version>
             </dependency>
             <dependency>
                 <groupId>au.com.dius.pact.consumer</groupId>

@@ -120,8 +120,15 @@ class TestRulesBiteTest {
     }
 
     @Test
-    void thePactRuleIsPartOfTheCombinedRule() {
-        assertThat(TestRules.all().getDescription()).contains("every test class that uses Pact should be tagged pact");
+    void theTagMayComeFromAContainerAMetaAnnotationOrASuperclass() {
+        RuleBites.assertAccepts(TestRules.pactTestsAreTagged(PACT_MARKERS), PactFixtures.TagsContainer.class,
+            PactFixtures.MetaTagged.class, PactFixtures.Inherits.class, PactFixtures.ClassTagged.class);
+    }
+
+    @Test
+    void aContainerWithoutThePactTagIsRefused() {
+        RuleBites.assertRejects(TestRules.pactTestsAreTagged(PACT_MARKERS), "is not tagged @Tag(\"pact\")",
+            PactFixtures.TagsWithoutPact.class, PactFixtures.ClassTagged.class);
     }
 
     @Test

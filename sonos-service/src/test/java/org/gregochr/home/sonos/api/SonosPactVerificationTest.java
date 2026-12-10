@@ -1,7 +1,6 @@
 package org.gregochr.home.sonos.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -19,13 +18,14 @@ import au.com.dius.pact.provider.junitsupport.loader.PactFolder;
 import au.com.dius.pact.provider.spring.spring7.Spring7MockMvcTestTarget;
 import com.jayway.jsonpath.JsonPath;
 import org.gregochr.home.platform.core.codec.EventCodec;
+import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.state.CommandEventStatus;
-import org.gregochr.home.platform.core.state.GoneState;
-import org.gregochr.home.platform.core.state.ReportsOnline;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.EventProbe;
 import org.gregochr.home.platform.web.sse.SubscriberSlots;
 import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,9 +40,12 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  *
  * <p>Every message is made by the running service: a subscriber of the service's own state store, the change a
  * provider state names made through the in-memory speakers or the service's own command endpoints (which run on the
- * real queues and executor), the first event that is the message's (by type, resource and a field of its data, never
- * "the last one"), written by the service's own codec. The one HTTP interaction goes through MockMvc with the real
- * filters, after the state has filled the address's subscriber slots, and the state's teardown gives them back.
+ * real queues and executor), the first event that is the message's (by type, resource, command and a field of its
+ * data, never "the last one"), written by the service's own codec. A pending state is held (a gate on the speaker's
+ * call) until the probe has it, because a subscriber's queue replaces a state event with a newer one of the resource,
+ * and every test starts and ends with no command in flight, so a late result cannot be taken for the next
+ * interaction's event. The one HTTP interaction goes through MockMvc with the real filters, after the state has
+ * filled the address's subscriber slots, and the state's teardown gives them back.
  */
 @Tag("pact")
 @Provider("sonos-service")
@@ -52,6 +55,7 @@ class SonosPactVerificationTest extends SonosApiTestBase {
 
     private static final String ADDRESS = "127.0.0.1";
     private static final String LOUNGE = "rooms/lounge";
+    private static final String DECK = "deck";
 
     @Autowired
     private EventCodec codec;
@@ -59,16 +63,21 @@ class SonosPactVerificationTest extends SonosApiTestBase {
     @Autowired
     private SubscriberSlots slots;
 
+    @Autowired
+    private CommandQueues queues;
+
     @BeforeEach
     void chooseTheTarget(PactVerificationContext context) {
         sonos.clearFailures();
+        EventProbe.awaitNoneInFlight(store);
         Interaction interaction = context.getInteraction();
         context.setTarget(interaction.isAsynchronousMessage() ? new MessageTestTarget()
             : new Spring7MockMvcTestTarget(mvc));
     }
 
     @AfterEach
-    void everySlotIsGivenBack() {
+    void nothingIsLeftHeldOrInFlight() {
+        EventProbe.awaitNoneInFlight(store);
         int held = slots.held(ADDRESS);
         for (int i = 0; i < held; i++) {
             slots.release(ADDRESS);
@@ -84,41 +93,53 @@ class SonosPactVerificationTest extends SonosApiTestBase {
 
     @State("room lounge plays a track in a group with bed1 and the household is online")
     void playingInAGroup() {
-        sonos.publish(PactHousehold.of(true, "Lounge", "Bed1"));
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
         sonos.report(1, PactHousehold.playing());
     }
 
     @State("room lounge is in a group with bed1")
     void groupedWithBed1() {
-        sonos.publish(PactHousehold.of(true, "Lounge", "Bed1"));
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
     }
 
     @State("room bed1 is in the household")
     void bed1IsThere() {
-        sonos.publish(PactHousehold.of(true, "Lounge", "Bed1"));
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
+    }
+
+    @State("room lounge plays a stream started through the service")
+    void streamStarted() {
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
     }
 
     @State("room lounge plays and its speaker stops answering while a command runs")
     void speakerStopsAnswering() {
-        sonos.publish(PactHousehold.of(true, "Lounge", "Bed1"));
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
         sonos.report(1, PactHousehold.playing());
         sonos.failNext(Step.TRANSPORT_INFO, 1, PactHousehold.silent(Step.TRANSPORT_INFO));
     }
 
+    @State("room lounge plays and its next command is dropped as stale")
+    void nextCommandStale() {
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
+        sonos.transportOf(1, TransportState.PLAYING);
+        sonos.report(1, PactHousehold.playing());
+    }
+
     @State("room lounge plays and its speaker answers commands")
     void speakerAnswers() {
-        sonos.publish(PactHousehold.of(true, "Lounge", "Bed1"));
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
         sonos.report(1, PactHousehold.playing());
     }
 
     @State("the household's speakers are reachable")
     void speakersReachable() {
-        sonos.publish(PactHousehold.of(true, "Lounge", "Bed1"));
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
     }
 
     @State("the household's catalogue is known")
     void catalogueKnown() {
-        sonos.publish(PactHousehold.of(true, "Lounge", "Bed1"));
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
     }
 
     @State("this address already holds 8 event streams")
@@ -151,26 +172,56 @@ class SonosPactVerificationTest extends SonosApiTestBase {
                 && state.desired().containsKey("grouping"))));
         } finally {
             gate.release();
-            Eventually.await("the lounge's commands to finish", () -> pendingCommand() == null);
+            EventProbe.awaitNoneInFlight(store);
         }
+    }
+
+    @PactVerifyProvider("a state event for a room that plays a stream and has no track")
+    String streamTitle() throws InterruptedException {
+        String json = codec.encode(EventProbe.firstMatching(store, this::startAStream,
+            EventProbe.state(LOUNGE, PactHousehold.streaming())));
+        PactHousehold.assertNoTrack(json);
+        return json;
     }
 
     @PactVerifyProvider("a state event for a room that has gone")
     String roomGone() throws InterruptedException {
-        return codec.encode(EventProbe.firstMatching(store, () -> sonos.publish(PactHousehold.of(false, "Lounge")),
-            EventProbe.state("rooms/bed1", state -> state.reported() instanceof GoneState gone && gone.gone())));
+        return codec.encode(EventProbe.firstMatching(store,
+            () -> PactHousehold.publish(sonos, store, false, "Lounge"),
+            EventProbe.state("rooms/bed1", PactHousehold.gone())));
     }
 
     @PactVerifyProvider("a failed command event from the deck")
     String failedCommand() throws InterruptedException {
-        return codec.encode(EventProbe.firstMatching(store, () -> send(post("/v1/rooms/lounge/playpause")),
-            EventProbe.command(LOUNGE, CommandEventStatus.FAILED, "deck")));
+        return finished("playpause", CommandEventStatus.FAILED);
     }
 
     @PactVerifyProvider("a succeeded command event from the deck")
     String succeededCommand() throws InterruptedException {
-        return codec.encode(EventProbe.firstMatching(store, () -> send(post("/v1/rooms/lounge/playpause")),
-            EventProbe.command(LOUNGE, CommandEventStatus.SUCCEEDED, "deck")));
+        return finished("playpause", CommandEventStatus.SUCCEEDED);
+    }
+
+    /**
+     * A volume write that a newer command of the room's volume family has overtaken ends {@code dropped_stale}
+     * without writing. The play/pause in front of it is held at the speaker, a newer command is accepted and recorded
+     * as having written the room's volume, and the play/pause is then let go.
+     */
+    @PactVerifyProvider("a dropped-stale command event from the deck")
+    String staleCommand() throws InterruptedException {
+        FakeSonos.Gate gate = sonos.hold(Step.PAUSE, 1);
+        try {
+            return codec.encode(EventProbe.firstMatching(store, () -> {
+                send(post("/v1/rooms/lounge/playpause"));
+                awaitEntered(gate);
+                send(put("/v1/rooms/lounge/volume").contentType("application/json").content("{\"volume\":40}"));
+                CommandId newer = send(post("/v1/rooms/bed1/volume/up"));
+                queues.recordApplied(PactHousehold.room("lounge"), PactHousehold.VOLUME, newer);
+                gate.release();
+            }, EventProbe.command(LOUNGE, "set-volume", CommandEventStatus.DROPPED_STALE, DECK)));
+        } finally {
+            gate.release();
+            EventProbe.awaitNoneInFlight(store);
+        }
     }
 
     @PactVerifyProvider("a state event for the household going offline")
@@ -179,32 +230,46 @@ class SonosPactVerificationTest extends SonosApiTestBase {
             sonos.statusOf(1, false, false);
             sonos.statusOf(2, false, false);
             sonos.statusChanged(1);
-        }, EventProbe.state("household/home", state -> state.reported() instanceof ReportsOnline home
-            && !home.online())));
+        }, EventProbe.state("household/home", PactHousehold.offline())));
     }
 
     @PactVerifyProvider("an occurrence for a catalogue change")
     String occurrence() throws InterruptedException {
         return codec.encode(EventProbe.firstMatching(store,
-            () -> sonos.publish(PactHousehold.of(true, "Lounge", "Bed2")),
+            () -> PactHousehold.publish(sonos, store, true, "Lounge", "Bed2"),
             EventProbe.occurrence("household/home")));
     }
 
-    /** The deck presses a button: a command of client {@code deck}, which the service answers with 202. */
-    private void send(MockHttpServletRequestBuilder request) {
+    /** The final event of the one command of the deck on the lounge that the state has arranged an end for. */
+    private String finished(String command, CommandEventStatus status) throws InterruptedException {
+        return codec.encode(EventProbe.firstMatching(store, () -> send(post("/v1/rooms/lounge/playpause")),
+            EventProbe.command(LOUNGE, command, status, DECK)));
+    }
+
+    private void startAStream() {
+        send(post("/v1/rooms/lounge/stream").contentType("application/json")
+            .content("{\"url\":\"http://stream.example.com/a\",\"title\":\"Stream A\"}"));
+        Eventually.await("the stream to be started", () -> !sonos.streams().isEmpty());
+        sonos.report(1, PactHousehold.playingStream(sonos.streams().get(sonos.streams().size() - 1).uri()));
+    }
+
+    private static void awaitEntered(FakeSonos.Gate gate) {
         try {
-            mvc.perform(request.header("X-Client-Id", "deck")).andExpect(status().isAccepted());
-        } catch (Exception e) {
-            throw new AssertionError("The command was not accepted", e);
+            gate.awaitEntered();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while waiting for the speaker call", e);
         }
     }
 
-    private String pendingCommand() {
+    /** The deck presses a button: a command of client {@code deck}, which the service answers with 202. */
+    private CommandId send(MockHttpServletRequestBuilder request) {
         try {
-            String body = mvc.perform(get("/v1/rooms/lounge")).andReturn().getResponse().getContentAsString();
-            return JsonPath.read(body, "$.pendingCommandId");
+            String body = mvc.perform(request.header("X-Client-Id", DECK)).andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+            return CommandId.parse(JsonPath.read(body, "$.commandId")).orElseThrow();
         } catch (Exception e) {
-            throw new AssertionError("The lounge could not be read", e);
+            throw new AssertionError("The command was not accepted", e);
         }
     }
 }

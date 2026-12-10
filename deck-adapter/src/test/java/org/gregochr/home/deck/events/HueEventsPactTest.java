@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 
 import au.com.dius.pact.consumer.MockServer;
+import au.com.dius.pact.consumer.junit.MockServerConfig;
 import au.com.dius.pact.consumer.junit5.PactConsumerTestExt;
 import au.com.dius.pact.consumer.junit5.PactTestFor;
 import au.com.dius.pact.core.model.PactSpecVersion;
@@ -29,9 +30,11 @@ class HueEventsPactTest {
     private static final String LOUNGE = "rooms/lounge";
 
     @Test
-    void thePactHasTheSevenMessagesAndTheRefusal() {
+    void thePactHasTheTenMessagesAndTheRefusal() {
         assertThat(PACT.getInteractions()).extracting(interaction -> interaction.getDescription())
-            .containsExactlyInAnyOrder(HuePacts.SNAPSHOT, HuePacts.PENDING, HuePacts.ZONE_GONE, HuePacts.FAILED,
+            .containsExactlyInAnyOrder(HuePacts.SNAPSHOT, HuePacts.PENDING, HuePacts.RECALL_PENDING,
+                HuePacts.BRIGHTNESS_PENDING,
+                HuePacts.STALE, HuePacts.ZONE_GONE, HuePacts.FAILED,
                 HuePacts.SUCCEEDED, HuePacts.BRIDGE_OFFLINE, HuePacts.OCCURRENCE, HuePacts.REFUSED);
     }
 
@@ -59,6 +62,39 @@ class HueEventsPactTest {
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new HueGroupView(true, false, null, null, null, true, null,
             null, true));
+    }
+
+    @Test
+    void aPendingSceneRecallShowsTheSceneAsDesired() {
+        PactFeed feed = new PactFeed(ServiceName.HUE, PACT);
+        feed.apply(HuePacts.SNAPSHOT);
+
+        assertThat(feed.apply(HuePacts.RECALL_PENDING)).isEqualTo(StreamApplier.Result.STATE);
+
+        assertThat(feed.mirror().view("zones/guest_room")).hasValue(new HueGroupView(true, false, null, null, null,
+            null, null, "guest_room_relax", true));
+    }
+
+    @Test
+    void aPendingBrightnessChangeHasNoDesiredSceneBecauseAManualChangeClearedIt() {
+        PactFeed feed = new PactFeed(ServiceName.HUE, PACT);
+        feed.apply(HuePacts.SNAPSHOT);
+
+        assertThat(feed.apply(HuePacts.BRIGHTNESS_PENDING)).isEqualTo(StreamApplier.Result.STATE);
+
+        assertThat(feed.mirror().view(LOUNGE)).hasValue(new HueGroupView(true, false, null, null, null, null, 60.0,
+            null, true));
+    }
+
+    @Test
+    void aDroppedStaleCommandFromTheDeckIsKeptAsAFailureWithoutAProblem() {
+        PactFeed feed = new PactFeed(ServiceName.HUE, PACT);
+        feed.apply(HuePacts.SNAPSHOT);
+
+        assertThat(feed.apply(HuePacts.STALE)).isEqualTo(StreamApplier.Result.COMMAND);
+
+        assertThat(feed.mirror().latestFailure()).isEqualTo(new CommandOutcome(LOUNGE, "toggle", "dropped_stale",
+            null, PactBodies.DECK, Instant.parse("2026-12-10T12:00:00Z")));
     }
 
     @Test
@@ -135,8 +171,8 @@ class HueEventsPactTest {
         }
 
         @Test
-        @PactTestFor(providerName = HuePacts.PROVIDER, pactMethod = "eventsPact", pactVersion = PactSpecVersion.V4,
-            hostInterface = "127.0.0.1", port = "0")
+        @PactTestFor(providerName = HuePacts.PROVIDER, pactMethod = "eventsPact", pactVersion = PactSpecVersion.V4)
+        @MockServerConfig(hostInterface = "127.0.0.1", port = "0")
         void aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer server) throws Exception {
             StreamSession.Result result = PactFeed.openAgainst(ServiceName.HUE, server);
 

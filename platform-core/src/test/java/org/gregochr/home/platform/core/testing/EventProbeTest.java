@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.testing;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 
@@ -13,6 +14,7 @@ import org.gregochr.home.platform.core.state.CommandEventData;
 import org.gregochr.home.platform.core.state.CommandEventStatus;
 import org.gregochr.home.platform.core.state.Event;
 import org.gregochr.home.platform.core.state.EventType;
+import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.junit.jupiter.api.Test;
 
@@ -30,7 +32,11 @@ class EventProbeTest {
     }
 
     private static CommandEventData command(CommandEventStatus status, String clientId) {
-        return new CommandEventData("c1", "toggle", status, null, null, null, clientId, null, null, null);
+        return command("toggle", status, clientId);
+    }
+
+    private static CommandEventData command(String name, CommandEventStatus status, String clientId) {
+        return new CommandEventData("c1", name, status, null, null, null, clientId, null, null, null);
     }
 
     @Test
@@ -71,10 +77,39 @@ class EventProbeTest {
             store.publishCommand(lounge, command(CommandEventStatus.FAILED, "deck"));
             store.publishCommand(kitchen, command(CommandEventStatus.SUCCEEDED, "deck"));
             store.publishCommand(lounge, command(CommandEventStatus.SUCCEEDED, "other"));
+            store.publishCommand(lounge, command("on", CommandEventStatus.SUCCEEDED, "deck"));
             store.publishCommand(lounge, command(CommandEventStatus.SUCCEEDED, "deck"));
-        }, EventProbe.command("rooms/lounge", CommandEventStatus.SUCCEEDED, "deck"));
+        }, EventProbe.command("rooms/lounge", "toggle", CommandEventStatus.SUCCEEDED, "deck"));
 
-        assertThat(event.seq()).isEqualTo(4);
+        assertThat(event.seq()).isEqualTo(5);
+    }
+
+    @Test
+    void nothingIsInFlightOnceTheLastPendingCommandHasFinished() {
+        store.update(lounge, state -> new ResourceState(null, null, "c1"));
+        Thread.ofVirtual().start(() -> store.update(lounge, state -> new ResourceState(null, null, null)));
+
+        EventProbe.awaitNoneInFlight(store);
+
+        assertThat(store.get(lounge).pendingCommandId()).isNull();
+    }
+
+    @Test
+    void ofTwoMatchingEventsTheEarlierIsReturned() throws InterruptedException {
+        Event event = EventProbe.firstMatching(store, () -> {
+            store.publishCommand(lounge, command(CommandEventStatus.SUCCEEDED, "deck"));
+            store.publishCommand(lounge, command(CommandEventStatus.SUCCEEDED, "deck"));
+        }, EventProbe.command("rooms/lounge", "toggle", CommandEventStatus.SUCCEEDED, "deck"));
+
+        assertThat(event.seq()).isEqualTo(1);
+    }
+
+    @Test
+    void anEventThatNeverComesFailsTheProbeAtTheBoundGiven() {
+        assertThatThrownBy(() -> EventProbe.firstMatching(store, () -> { }, EventProbe.occurrence("bridge/home"),
+            Duration.ofMillis(200))).isInstanceOf(AssertionError.class).hasMessageContaining("PT0.2S");
+
+        assertThat(store.subscriberCount()).isZero();
     }
 
     @Test
