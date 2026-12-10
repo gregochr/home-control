@@ -146,8 +146,8 @@ class SubscriptionManagerAbsentTest {
             () -> h.seen("SUBSCRIBE").stream().filter(r -> r.path().equals(TOPOLOGY_PATH)).count() == 2);
         h.callbackBase = Optional.empty();
         gate.countDown();
-        Eventually.await("the 412 to leave the entry absent", () -> h.manager.inFlight() == 0
-            && h.manager.activeCount() == 0);
+        Eventually.await("the 412 to come back", () -> h.manager.inFlight() == 0);
+        assertThat(h.manager.activeCount()).as("the 412 left the entry absent").isZero();
         int subscribes = h.seen("SUBSCRIBE").size();
 
         h.manager.renew(TOPOLOGY, 1);

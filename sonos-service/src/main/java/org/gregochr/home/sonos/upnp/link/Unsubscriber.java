@@ -39,8 +39,9 @@ final class Unsubscriber {
         synchronized (book) {
             within = book.closed() ? book.shutdownEnd().remaining() : timings.callTimeout();
         }
-        if (within.isPositive()
-            && gena.unsubscribe(address, service, sid, within) instanceof GenaResult.PreconditionFailed) {
+        // A budget that is gone sends nothing: the exchange sends no request for a zero or negative time.
+        GenaResult result = gena.unsubscribe(address, service, sid, within);
+        if (result instanceof GenaResult.PreconditionFailed) {
             LOG.debug("An UNSUBSCRIBE found its SID already gone");
         }
     }

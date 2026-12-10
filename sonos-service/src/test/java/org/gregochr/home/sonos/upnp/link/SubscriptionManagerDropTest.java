@@ -126,14 +126,18 @@ class SubscriptionManagerDropTest {
         h.speaker.once(FakeSpeaker.unsubscribe(TOPOLOGY_PATH), SERVER_ERROR);
         h.speaker.always(FakeSpeaker.unsubscribe(TOPOLOGY_PATH), EMPTY_200);
         renewalInFlight(granted(SID_2, 1800));
-        dropWithRelease();
-        Eventually.await("the failed UNSUBSCRIBE", () -> unsubscribesOf(SID_2) == 1);
+        try (LogCapture log = new LogCapture()) {
+            dropWithRelease();
+            Eventually.await("the failed UNSUBSCRIBE", () -> unsubscribesOf(SID_2) == 1);
 
-        gate.countDown();
-        awaitAllCallsDone();
+            gate.countDown();
+            awaitAllCallsDone();
 
-        assertThat(h.seen("UNSUBSCRIBE").stream().filter(r -> SID_2.equals(r.headers().get("sid"))).count())
-            .as("the late grant was unsubscribed, and that one was answered 200").isEqualTo(2);
+            assertThat(h.seen("UNSUBSCRIBE").stream().filter(r -> SID_2.equals(r.headers().get("sid"))).count())
+                .as("the late grant was unsubscribed, and that one was answered 200").isEqualTo(2);
+            assertThat(log.messages()).as("a 500 is not the expected 412")
+                .doesNotContain("An UNSUBSCRIBE found its SID already gone");
+        }
     }
 
     @Test
