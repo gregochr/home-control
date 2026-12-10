@@ -50,7 +50,7 @@ class StreamSessionDirectTest {
         applier = new StreamApplier(ServiceName.HUE, mirror, "deck");
         StreamSession.Parts parts = new StreamSession.Parts(client, rig.server.eventsUri(),
             StreamSettings.defaults(), rig.environment(), applier, new EnvelopeDecoder(ServiceName.HUE), freshness,
-            progressCalls::incrementAndGet, open, ServiceName.HUE, () -> beforeTail.run());
+            progressCalls::incrementAndGet, open, ServiceName.HUE, () -> beforeTail.run(), () -> { });
         session = new StreamSession(parts, applier.begin(resumed), resumed ? RUN + "-1" : null);
         return session;
     }
@@ -202,7 +202,7 @@ class StreamSessionDirectTest {
         Freshness other = new Freshness(Duration.ofSeconds(30), rig.clock.ticker());
         StreamSession.Parts parts = new StreamSession.Parts(client, rig.server.eventsUri(),
             StreamSettings.defaults(), rig.environment(), applier, new EnvelopeDecoder(ServiceName.HUE), other,
-            () -> { }, new AtomicInteger(), ServiceName.HUE, () -> { });
+            () -> { }, new AtomicInteger(), ServiceName.HUE, () -> { }, () -> { });
         StreamSession fresh = new StreamSession(parts, applier.begin(false), null);
         StreamSession resumedSession = new StreamSession(parts, applier.begin(true), RUN + "-1");
         other.opened();

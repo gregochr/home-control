@@ -230,7 +230,8 @@ class StreamEdgesTest {
         StreamSession.Parts parts = new StreamSession.Parts(java.net.http.HttpClient.newHttpClient(),
             rig.server.eventsUri(), StreamSettings.defaults(),
             rig.environment(),
-            applier, new EnvelopeDecoder(ServiceName.HUE), freshness, () -> { }, open, ServiceName.HUE, () -> { });
+            applier, new EnvelopeDecoder(ServiceName.HUE), freshness, () -> { }, open, ServiceName.HUE, () -> { },
+            () -> { });
         return new StreamSession(parts, generation, null);
     }
 

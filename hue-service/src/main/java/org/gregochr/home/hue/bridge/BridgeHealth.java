@@ -342,6 +342,12 @@ public final class BridgeHealth {
         boolean now = tlsRejected || identityMismatch;
         if (tlsReported != now) {
             tlsReported = now;
+            if (now) {
+                LOG.error("The Hue bridge's TLS check failed: its certificate or identity is not the expected one. "
+                    + "The bridge is treated as offline until the check passes again.");
+            } else {
+                LOG.info("The Hue bridge's TLS check passes again");
+            }
             pending.add(l -> l.tlsFailed(now));
         }
     }

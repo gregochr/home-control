@@ -177,9 +177,13 @@ constant. PLAN §3.4 gains a rule: an occurrence a client must not miss across a
 **D15. Log the transitions.** *Partly done in H2c.1 (the Sonos half):* `PlayerHealth` logs offline and back (**INFO, not WARN, by decision: portables sleep and players reboot, so offline is normal; a refused subscription stays WARN**; hashed id; at most one "offline" per player per minute, with a held-back offline written as "still offline" by the next update), `Bootstrap` logs "discovery found no speaker" once per run of misses, and B4 logs refused subscriptions and `eventsSilent` turning on and off. A hashed id in these lines maps to a room through `GET /v1/catalogue` (note for the 4e checklist). Still open: the adapter's "stream is back", the platform's failed-command outcomes, and Hue's TLS rejection at ERROR (H6a).
 - Sonos: a player going offline (WARN) and coming back (INFO), with the hashed id; "SSDP found nothing, retrying in
   N"; `eventsSilent` turning on and off.
-- The adapter: "stream is back".
-- The platform: failed command outcomes at INFO (command, resource, problem type and client; no values).
-- Hue: the TLS rejection raised to ERROR, like the key rejection.
+- The adapter: "stream is back". **Done in H6a:** `StreamLoop` logs one INFO "The <service> event stream is back" per
+  outage, when a stream logged as down gets its snapshot (or, on a resume, its first heartbeat); nothing at first connect.
+- The platform: failed command outcomes at INFO (command, resource, problem type and client; no values). **Done in
+  H6a:** `Settler` logs one INFO line when a command settles as `Failed`; superseded, merged, dropped stale and
+  abandoned are not failures and log nothing.
+- Hue: the TLS rejection raised to ERROR, like the key rejection. **Done in H6a:** `BridgeHealth` logs ERROR once
+  per episode (a TLS rejection or an identity mismatch) and INFO when it clears; no certificate, id or address.
 - Evidence: `PlayerHealth.java` logs only the 401/403 WARN (`:132`). `StreamLoop` WARNs "down" (`:258`) and never
   "back".
 - Raised by: failure #1, #6 and #7.

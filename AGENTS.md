@@ -337,3 +337,5 @@ Where a decision has an architecture decision record, the entry links to it (`do
   is in the household and online, and moves only when it is gone or offline. It is not "always the lowest hashed
   id": a lower id appearing does not move it, because each move costs two SUBSCRIBEs and two UNSUBSCRIBEs.
 - Breaking API changes before the first `v*` release are allowed when decided (2026-12-10, H5 review D4).
+- `Settler`'s failed-command INFO and `BridgeHealth`'s TLS lines log under their lock, like the existing
+  `publishCommand` and key-rejection lines; each is rare and once per episode or command.

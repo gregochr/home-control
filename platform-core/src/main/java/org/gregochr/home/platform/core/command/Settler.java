@@ -3,6 +3,8 @@ package org.gregochr.home.platform.core.command;
 import java.time.Instant;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Gives a command its one final outcome and emits its {@code command} event. The first settle of a command wins,
@@ -10,8 +12,15 @@ import org.gregochr.home.platform.core.ResourceId;
  * outcome history can reset; any later one (the shutdown fallback and a lock holder that was stalled in a hook,
  * both settling the same command) does nothing, so a real result is never overwritten by an abandoned one and no
  * event is sent twice.
+ *
+ * <p>A command that fails is logged once at INFO, by the settle that wins, so a failure is in the log with the
+ * client that caused it. Only {@link Outcome.Failed} counts as a failure: a success, a supersession or merge (normal
+ * flow), a drop as stale and an abandonment on shutdown are not logged here. The line carries the command's name,
+ * the resource path, the problem type URI and the client, and never the problem's detail or any command value.
  */
 final class Settler {
+
+    private static final Logger LOG = LoggerFactory.getLogger(Settler.class);
 
     private final QueueDependencies deps;
     private final OutcomeStore outcomes;
@@ -30,6 +39,10 @@ final class Settler {
         }
         Instant finishedAt = deps.clock().instant();
         outcomes.record(command, outcome, startedAt, finishedAt);
+        if (outcome instanceof Outcome.Failed failed) {
+            LOG.info("Command {} on {} failed with {} (client {})", command.spec().name(), resource.path(),
+                failed.problem().typeUri(), command.clientId());
+        }
         deps.store().publishCommand(resource, outcome.event(command.id(), command.spec().name())
             .withCaller(command.clientId(), command.enqueuedAt(), startedAt, finishedAt));
     }
