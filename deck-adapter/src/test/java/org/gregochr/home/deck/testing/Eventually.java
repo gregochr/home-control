@@ -1,10 +1,12 @@
 package org.gregochr.home.deck.testing;
 
 import java.time.Duration;
-import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 
+import org.gregochr.home.platform.core.testing.Pause;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 
 /**
  * Waits for a condition that another thread makes true, up to {@link TestPatience#NETWORK}. A passing test waits only
@@ -12,7 +14,7 @@ import org.gregochr.home.platform.core.testing.TestPatience;
  */
 public final class Eventually {
 
-    private static final long STEP_NANOS = Duration.ofMillis(2).toNanos();
+    private static final Duration STEP = Duration.ofMillis(2);
 
     private Eventually() {
     }
@@ -24,7 +26,7 @@ public final class Eventually {
             if (System.nanoTime() > limit) {
                 throw new AssertionError("Gave up waiting for " + what);
             }
-            LockSupport.parkNanos(STEP_NANOS);
+            Pause.until(Deadline.after(Ticker.system(), STEP));
         }
     }
 }

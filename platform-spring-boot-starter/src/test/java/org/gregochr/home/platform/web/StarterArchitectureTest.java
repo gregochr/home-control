@@ -1,16 +1,12 @@
 package org.gregochr.home.platform.web;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
-import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS;
-import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
-import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_JAVA_UTIL_LOGGING;
 
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.gregochr.home.platform.core.testing.ServiceRules;
 import org.junit.jupiter.api.Tag;
 
 /**
@@ -46,19 +42,8 @@ class StarterArchitectureTest {
             "jakarta.servlet..", "io.swagger.v3.oas.models..", "org.springdoc.core.customizers..");
 
     @ArchTest
-    static final ArchRule DEPENDS_ON_NO_SERVICE = noClasses()
-        .should().dependOnClassesThat()
-        .resideInAnyPackage("org.gregochr.home.sonos..", "org.gregochr.home.hue..", "org.gregochr.home.deck..");
+    static final ArchRule DEPENDS_ON_NO_SERVICE = ServiceRules.noSiblingServices("org.gregochr.home.platform");
 
     @ArchTest
-    static final ArchRule NO_STANDARD_STREAMS = NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
-
-    @ArchTest
-    static final ArchRule NO_GENERIC_EXCEPTIONS = NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS;
-
-    @ArchTest
-    static final ArchRule NO_JAVA_UTIL_LOGGING = NO_CLASSES_SHOULD_USE_JAVA_UTIL_LOGGING;
-
-    @ArchTest
-    static final ArchRule NO_FIELD_INJECTION = NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
+    static final ArchRule THE_CODING_RULES_HOLD = ServiceRules.codingRules();
 }

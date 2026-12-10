@@ -78,7 +78,7 @@ Packages under `org.gregochr.home.sonos`:
   - no service depends on another (`..hue..`, `..deck..`);
   - the shared rules: no standard streams, generic exceptions, java.util.logging or field injection.
 
-  `SonosTestRulesArchitectureTest` copies hue's test rules (no `Thread.sleep` in tests).
+  `SonosTestRulesArchitectureTest` applies the shared `TestRules.all()` (ADR-0026, H6e.1).
 - **No Jackson in the client.** The client speaks XML only; Jackson appears in `api` and the state records'
   serialisation through the starter.
 

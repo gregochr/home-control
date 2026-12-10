@@ -3,11 +3,6 @@ package org.gregochr.home.deck;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
-import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS;
-import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
-import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_JAVA_UTIL_LOGGING;
 
 import java.util.Set;
 
@@ -18,6 +13,7 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.testing.ServiceRules;
 
 /**
  * What each deck-adapter package may import (STEP-5, "Module layout"). The direction between packages is in
@@ -26,21 +22,14 @@ import org.gregochr.home.platform.core.ResourceKey;
 @AnalyzeClasses(packages = "org.gregochr.home.deck", importOptions = ImportOption.DoNotIncludeTests.class)
 class DeckArchitectureTest {
 
-    @ArchTest
-    static final ArchRule ONLY_API_AND_CONFIG_USE_SPRING = noClasses()
-        .that().resideOutsideOfPackages("org.gregochr.home.deck.api..", "org.gregochr.home.deck.config..")
-        .should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "org.springframework.boot..");
+    private static final String BASE = "org.gregochr.home.deck";
 
     @ArchTest
-    static final ArchRule ONLY_API_AND_CONFIG_TOUCH_THE_STARTERS_WEB_PACKAGE = noClasses()
-        .that().resideOutsideOfPackages("org.gregochr.home.deck.api..", "org.gregochr.home.deck.config..")
-        .should().dependOnClassesThat().resideInAPackage("org.gregochr.home.platform.web..");
+    static final ArchRule ONLY_API_AND_CONFIG_USE_SPRING = ServiceRules.springOnlyIn(BASE, "api", "config");
 
     @ArchTest
-    static final ArchRule NO_DEVICE_SERVICE_PLUMBING_IS_USED = noClasses()
-        .should().dependOnClassesThat().resideInAnyPackage("org.gregochr.home.platform.core.state..",
-            "org.gregochr.home.platform.core.codec..", "org.gregochr.home.platform.core.command..")
-        .because("the adapter is a client: it reads the wire shape itself and owns no device state or commands");
+    static final ArchRule ONLY_API_AND_CONFIG_TOUCH_THE_STARTERS_WEB_PACKAGE =
+        ServiceRules.starterWebOnlyIn(BASE, "api", "config");
 
     @ArchTest
     static final ArchRule EVENTS_USE_ONLY_THE_JDK_JACKSON_SLF4J_AND_FOUR_PARTS_OF_PLATFORM_CORE = classes()
@@ -81,14 +70,5 @@ class DeckArchitectureTest {
         .because("the projection is pure Java over the mirror's read-only views; the module table lists these");
 
     @ArchTest
-    static final ArchRule NO_STANDARD_STREAMS = NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
-
-    @ArchTest
-    static final ArchRule NO_GENERIC_EXCEPTIONS = NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS;
-
-    @ArchTest
-    static final ArchRule NO_JAVA_UTIL_LOGGING = NO_CLASSES_SHOULD_USE_JAVA_UTIL_LOGGING;
-
-    @ArchTest
-    static final ArchRule NO_FIELD_INJECTION = NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
+    static final ArchRule THE_CODING_RULES_HOLD = ServiceRules.codingRules();
 }

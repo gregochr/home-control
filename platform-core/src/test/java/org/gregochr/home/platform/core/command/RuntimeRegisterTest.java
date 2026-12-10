@@ -13,7 +13,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.locks.LockSupport;
 
 import org.gregochr.home.platform.core.liveness.LivenessReport;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
@@ -23,6 +22,7 @@ import org.gregochr.home.platform.core.state.EventType;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.testing.PolledTicker;
 import org.gregochr.home.platform.core.testing.RecordingSubscriber;
+import org.gregochr.home.platform.core.testing.Stubborn;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -52,10 +52,7 @@ class RuntimeRegisterTest {
     /** An executor that ignores interruption until the test releases it. */
     private Outcome.Executed stuck(QueuedCommand command, ExecutionContext context) {
         started.countDown();
-        while (!release.get()) {
-            Thread.interrupted();
-            LockSupport.parkNanos(Duration.ofMillis(5).toNanos());
-        }
+        Stubborn.spinUntil(release::get);
         return new Outcome.Succeeded(false, null);
     }
 
