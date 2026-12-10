@@ -40,7 +40,8 @@ class PublicationRulesBiteTest {
 
     @Test
     void aClassNestedInTheAssemblerIsNotTheAssemblerAndMayNotDependOnDeviceReports() {
-        RuleBites.assertRejects(ServiceRules.deviceReportsOnlyIn(BASE, Assembler.class), REPORTS, Assembler.Nested.class,
+        RuleBites.assertRejects(
+            ServiceRules.deviceReportsOnlyIn(BASE, Assembler.class), REPORTS, Assembler.Nested.class,
             Assembler.class, Wiring.class);
     }
 

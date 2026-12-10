@@ -14,7 +14,8 @@ class LenientRulesBiteTest {
 
     @Test
     void aLenientSettingsAnnotationOnAClassIsRefusedAndAStrictOneIsNot() {
-        RuleBites.assertRejects(TestRules.noLenient(), "is annotated with @MockitoSettings", LenientFixtures.SettingsOnTheClass.class,
+        RuleBites.assertRejects(
+            TestRules.noLenient(), "is annotated with @MockitoSettings", LenientFixtures.SettingsOnTheClass.class,
             LenientFixtures.StrictSettingsOnTheClass.class);
         RuleBites.assertAccepts(TestRules.noLenient(), LenientFixtures.StrictSettingsOnTheClass.class);
     }

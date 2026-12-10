@@ -24,7 +24,8 @@ class ServiceRulesSpringTest {
 
     @Test
     void aClassOutsideApiAndConfigMayNotUseSpring() {
-        RuleBites.assertRejects(ServiceRules.springOnlyIn(BASE, "api", "config"), SPRING, UsesSpring.class, Plain.class);
+        RuleBites.assertRejects(ServiceRules.springOnlyIn(BASE, "api", "config"), SPRING, UsesSpring.class,
+            Plain.class);
     }
 
     @Test

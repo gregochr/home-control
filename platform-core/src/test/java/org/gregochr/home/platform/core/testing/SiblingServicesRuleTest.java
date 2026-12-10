@@ -31,7 +31,8 @@ class SiblingServicesRuleTest {
 
     @Test
     void thePlatformItselfIsAValidBase() {
-        RuleBites.assertRejects(ServiceRules.noSiblingServices("org.gregochr.home.platform"), NEIGHBOUR, Offender.class);
+        RuleBites.assertRejects(
+            ServiceRules.noSiblingServices("org.gregochr.home.platform"), NEIGHBOUR, Offender.class);
     }
 
     @Test

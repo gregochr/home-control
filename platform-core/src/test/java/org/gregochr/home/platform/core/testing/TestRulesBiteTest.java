@@ -39,7 +39,8 @@ class TestRulesBiteTest {
 
     @Test
     void aReferenceToParkIsRefused() {
-        RuleBites.assertRejects(TestRules.noParking(), "references method <java.util.concurrent.locks.LockSupport.park()>",
+        RuleBites.assertRejects(
+            TestRules.noParking(), "references method <java.util.concurrent.locks.LockSupport.park()>",
             WaitFixtures.ParksByReference.class);
     }
 
@@ -58,7 +59,8 @@ class TestRulesBiteTest {
 
     @Test
     void aReferenceToAnyMatcherIsRefused() {
-        RuleBites.assertRejects(TestRules.noBroadMatchers(), "references method <org.mockito.ArgumentMatchers.anyInt()>",
+        RuleBites.assertRejects(
+            TestRules.noBroadMatchers(), "references method <org.mockito.ArgumentMatchers.anyInt()>",
             MatcherFixtures.AnyByReference.class);
     }
 
@@ -71,9 +73,13 @@ class TestRulesBiteTest {
     void theCombinedRuleRefusesEachBannedThing() {
         RuleBites.assertRejects(TestRules.all(), "references method <java.lang.Thread.sleep(long)>",
             WaitFixtures.SleepsByReference.class, WaitFixtures.Awaits.class);
-        RuleBites.assertRejects(TestRules.all(), "calls method <java.util.concurrent.locks.LockSupport.parkNanos(long)>", WaitFixtures.ParksForNanos.class,
+        RuleBites.assertRejects(
+            TestRules.all(), "calls method <java.util.concurrent.locks.LockSupport.parkNanos(long)>",
+            WaitFixtures.ParksForNanos.class,
             WaitFixtures.Awaits.class);
-        RuleBites.assertRejects(TestRules.all(), "calls method <org.mockito.Mockito.any(java.lang.Class)>", MatcherFixtures.AnyFromMockito.class,
+        RuleBites.assertRejects(
+            TestRules.all(), "calls method <org.mockito.Mockito.any(java.lang.Class)>",
+            MatcherFixtures.AnyFromMockito.class,
             WaitFixtures.Awaits.class);
     }
 
