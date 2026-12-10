@@ -55,7 +55,7 @@ final class LinkCore {
     }
 
     private Optional<PlayerId> anchorId() {
-        return cache.current().flatMap(topology -> anchors.of(topology, health::usable))
+        return cache.current().flatMap(topology -> anchors.peek(topology, health::usable))
             .map(Player::id);
     }
 }

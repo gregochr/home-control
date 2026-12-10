@@ -194,7 +194,7 @@ final class Recovery {
 
     private List<LinkKey> sweepKeys(Topology topology, boolean withFavourites) {
         List<LinkKey> keys = new ArrayList<>();
-        anchors.of(topology, health::usable).ifPresent(anchor -> {
+        anchors.peek(topology, health::usable).ifPresent(anchor -> {
             keys.add(new LinkKey(anchor.id(), EventService.ZONE_GROUP_TOPOLOGY));
             if (withFavourites) {
                 keys.add(new LinkKey(anchor.id(), EventService.CONTENT_DIRECTORY));

@@ -44,6 +44,8 @@ public final class Subscriber {
 
     private static final Logger LOG = LoggerFactory.getLogger(Subscriber.class);
     private static final long STALL_LIMIT_NANOS = Duration.ofSeconds(STALL_LIMIT_SECONDS).toNanos();
+    /** What {@code sendStartedTick} holds while no delivery is in progress. */
+    private static final long IDLE = Long.MIN_VALUE;
     private static final Duration STALL_CHECK_PERIOD = Duration.ofSeconds(1);
     private static final Duration HEARTBEAT_PERIOD = Duration.ofSeconds(HEARTBEAT_PERIOD_SECONDS);
 
@@ -70,8 +72,8 @@ public final class Subscriber {
     private final ArrayDeque<Entry> queue = new ArrayDeque<>();
     private final List<ScheduledHandle> timers = new ArrayList<>();
     private final AtomicBoolean closed = new AtomicBoolean();
-    private volatile boolean sending;
-    private volatile long sendStartedTick;
+    /** The tick the delivery in progress started at, or {@link #IDLE} between deliveries: one value, one read. */
+    private volatile long sendStartedTick = IDLE;
 
     /**
      * Creates a subscriber whose stall check runs on a monotonic ticker, so a step of the wall clock cannot close
@@ -192,7 +194,11 @@ public final class Subscriber {
     }
 
     private void checkStall() {
-        if (sending && ticker.getAsLong() - sendStartedTick >= STALL_LIMIT_NANOS) {
+        // The ticker is read first and the start tick once, so a delivery that ends or starts in between can only
+        // make the check see idle or a negative wait, never a stale start tick paired with a finished delivery.
+        long now = ticker.getAsLong();
+        long started = sendStartedTick;
+        if (started != IDLE && now - started >= STALL_LIMIT_NANOS) {
             LOG.warn("Closing an event subscriber blocked for {} s", STALL_LIMIT_SECONDS);
             close();
         }
@@ -201,8 +207,9 @@ public final class Subscriber {
     private void runSender() {
         Entry next = take();
         while (next != null) {
-            sendStartedTick = ticker.getAsLong();
-            sending = true;
+            long started = ticker.getAsLong();
+            // A tick equal to the marker is shifted by 1 ns, so it cannot read as idle.
+            sendStartedTick = started == IDLE ? started + 1 : started;
             try {
                 deliver(next);
             } catch (IOException | RuntimeException e) {
@@ -210,7 +217,7 @@ public final class Subscriber {
                 close();
                 return;
             } finally {
-                sending = false;
+                sendStartedTick = IDLE;
             }
             next = take();
         }

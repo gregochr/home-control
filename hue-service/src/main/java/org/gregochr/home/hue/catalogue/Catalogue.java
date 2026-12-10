@@ -136,6 +136,16 @@ public record Catalogue(List<Group> rooms, List<Group> zones, List<SceneEntry> s
     }
 
     /**
+     * Finds a light by the bridge's own id.
+     *
+     * @param hueId the bridge's id of the light
+     * @return the light, or empty if it has no key now (it may have left the bridge)
+     */
+    public Optional<LightEntry> lightByHueId(String hueId) {
+        return lights.stream().filter(light -> light.hueId().equals(hueId)).findFirst();
+    }
+
+    /**
      * Returns every room and zone.
      *
      * @return the rooms, then the zones

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -129,9 +130,19 @@ final class HouseholdFinder {
         if (!ssdpWanted && !anyWanted(probed, wanted)) {
             probed = Stream.concat(probed.stream(), probe(lastKnown).stream()).toList();
         }
-        List<SsdpReplies.Found> found = new ArrayList<>(ssdpFound);
-        probed.stream().filter(seen -> !found.contains(seen)).forEach(found::add);
-        return new Result(methodOf(ssdpFound, probed, wanted), found);
+        return new Result(methodOf(ssdpFound, probed, wanted), onePerSpeaker(ssdpFound, probed));
+    }
+
+    /**
+     * Merges what SSDP confirmed and what was probed, one entry per speaker (its id, from the UDN or USN). A speaker
+     * reached at two addresses keeps the one SSDP heard it on, which is where it announced itself; otherwise the one
+     * probed first (the seeds, in their order, before the last known addresses).
+     */
+    private static List<SsdpReplies.Found> onePerSpeaker(List<SsdpReplies.Found> ssdpFound,
+                                                         List<SsdpReplies.Found> probed) {
+        Map<PlayerId, SsdpReplies.Found> byId = new LinkedHashMap<>();
+        Stream.concat(ssdpFound.stream(), probed.stream()).forEach(found -> byId.putIfAbsent(found.id(), found));
+        return List.copyOf(byId.values());
     }
 
     private static Discovery methodOf(List<SsdpReplies.Found> ssdpFound, List<SsdpReplies.Found> probed,

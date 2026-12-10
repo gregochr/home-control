@@ -251,6 +251,16 @@ final class SubscriptionManager {
         return book.anySilent();
     }
 
+    /** How many entries the book holds, in any state (a test seam). */
+    int entryCount() {
+        return book.all().size();
+    }
+
+    /** How many released SIDs still wait for their renewal's answer (a test seam). */
+    int releasedCount() {
+        return book.releasedCount();
+    }
+
     /** How many SUBSCRIBEs and renewals have not come back. */
     int inFlight() {
         return calls.size();
@@ -397,22 +407,35 @@ final class SubscriptionManager {
             }
             done = calls.begin();
         }
-        calls.submit(done, () -> renewed(key, generation, address,
+        calls.submit(done, () -> renewed(key, generation, address, sid,
             Sent.of(clocks, () -> gena.renew(address, key.service(), sid, timings.callTimeout()))));
     }
 
-    private void renewed(LinkKey key, long generation, InetSocketAddress address, Sent sent) {
+    private void renewed(LinkKey key, long generation, InetSocketAddress address, String sid, Sent sent) {
         List<Runnable> after = new ArrayList<>();
         synchronized (book) {
             Entry entry = book.get(key);
             if (book.closed() || entry == null || entry.generation != generation
                 || !(entry.state instanceof SubState.Renewing renewing)) {
-                unsubscriber.ifGranted(address, key.service(), sent.result(), after);
+                staleRenewal(key, address, sid, sent, after);
             } else {
                 renewal(entry, renewing, sent, after);
             }
         }
         after.forEach(Runnable::run);
+    }
+
+    /**
+     * A renewal's answer for an entry that is gone. If {@link #drop} or the shutdown already unsubscribed the SID
+     * the renewal was for, a grant of that same SID is not unsubscribed again (the speaker would answer 412); a grant
+     * of any other SID is, as for any stale result.
+     */
+    private void staleRenewal(LinkKey key, InetSocketAddress address, String sid, Sent sent, List<Runnable> after) {
+        boolean released = book.settleReleased(sid);
+        boolean sameSid = sent.result() instanceof GenaResult.Granted granted && granted.sid().equals(sid);
+        if (!(released && sameSid)) {
+            unsubscriber.ifGranted(address, key.service(), sent.result(), after);
+        }
     }
 
     private void renewal(Entry entry, SubState.Renewing renewing, Sent sent, List<Runnable> after) {
@@ -480,13 +503,18 @@ final class SubscriptionManager {
 
     // ---- unsubscribing and bookkeeping ----
 
-    /** Drops an entry; with {@code release} its SIDs (live and lapsing) are unsubscribed, else forgotten. */
+    /**
+     * Drops an entry; with {@code release} its SIDs (live and lapsing) are unsubscribed, else forgotten. If the
+     * entry is renewing, its live SID is noted as released, so the renewal's own late grant of the same SID is not
+     * unsubscribed again ({@link #staleRenewal}).
+     */
     private void drop(Entry entry, boolean release, List<Runnable> after) {
         List<Lapsing> held = book.takeSids(entry, clocks);
         if (book.drop(entry)) {
             after.add(owner::silenceChanged);
         }
         if (release) {
+            book.noteReleased(entry, held);
             unsubscriber.inBackground(calls, held, after);
         }
     }

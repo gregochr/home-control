@@ -63,7 +63,7 @@ final class LinkReactions implements DeviceListener {
     public void statusChanged(PlayerId player) {
         resync();
         if (health.usable(player)) {
-            Optional<Player> anchor = cache.current().flatMap(topology -> anchors.of(topology, health::usable));
+            Optional<Player> anchor = cache.current().flatMap(topology -> anchors.peek(topology, health::usable));
             PER_PLAYER.forEach(service -> reads.accept(new LinkKey(player, service)));
             if (anchor.isPresent() && anchor.get().id().equals(player)) {
                 ANCHORED.forEach(service -> reads.accept(new LinkKey(player, service)));

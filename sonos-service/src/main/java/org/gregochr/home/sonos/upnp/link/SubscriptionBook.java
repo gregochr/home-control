@@ -85,6 +85,8 @@ final class SubscriptionBook {
     private final Map<String, Entry> byToken = new HashMap<>();
     private final List<Lapsing> lapsing = new ArrayList<>();
     private final Set<LinkKey> silent = new HashSet<>();
+    /** SIDs unsubscribed while their renewal was in flight, until that renewal answers. */
+    private final Set<String> released = new HashSet<>();
     private long generations;
     private boolean closed;
     private Deadline shutdownEnd;
@@ -184,6 +186,35 @@ final class SubscriptionBook {
         return sids;
     }
 
+    /**
+     * Notes that an entry's live SID is being unsubscribed while its renewal is in flight, so the renewal's own late
+     * grant of the same SID is not unsubscribed a second time. Does nothing unless the entry is {@code Renewing} and
+     * that SID is among the ones about to be unsubscribed (a SID whose lease has ended is not).
+     *
+     * @param entry the entry being dropped
+     * @param unsubscribing what {@link #takeSids} returned for it
+     */
+    synchronized void noteReleased(Entry entry, List<Lapsing> unsubscribing) {
+        if (entry.state instanceof SubState.Renewing renewing
+            && unsubscribing.stream().anyMatch(lapse -> lapse.sid().equals(renewing.sid()))) {
+            released.add(renewing.sid());
+        }
+    }
+
+    /**
+     * Forgets the note for a SID, because the renewal that could grant it again has answered.
+     *
+     * @return whether the SID had been noted as released
+     */
+    synchronized boolean settleReleased(String sid) {
+        return released.remove(sid);
+    }
+
+    /** How many SIDs are noted as released and wait for their renewal (a test seam). */
+    synchronized int releasedCount() {
+        return released.size();
+    }
+
     synchronized Optional<TokenInfo> lookup(String token) {
         Entry entry = byToken.get(token);
         if (entry == null) {
@@ -199,8 +230,9 @@ final class SubscriptionBook {
     /**
      * Decides what a NOTIFY does, against the subscription's state now: a SUBSCRIBE in flight queues it (the lane
      * filters by the granted SID), an active subscription takes only its own SID, and a renewal in flight queues
-     * its own SID and holds any other. A queued event counts as the subscription's first event; a held one counts
-     * only if the renewal adopts its SID.
+     * its own SID and holds any other, at once and under this lock, so that the renewal's adoption (which runs under
+     * it too) queues a held event ahead of every event that arrives after it. A queued event counts as the
+     * subscription's first event; a held one counts only if the renewal adopts its SID.
      *
      * @param token the callback token
      * @param event the event
@@ -218,11 +250,7 @@ final class SubscriptionBook {
         Runnable deliver = switch (entry.state) {
             case SubState.Active active -> event.sid().equals(active.sid()) ? () -> lane.offer(event) : null;
             case SubState.Renewing renewing -> event.sid().equals(renewing.sid()) ? () -> lane.offer(event)
-                : () -> {
-                    if (lane.hold(event) && heard(key, generation, event.sid())) {
-                        silenceChanged.run();
-                    }
-                };
+                : lane.hold(event) ? lane::gap : () -> { };
             default -> () -> lane.offer(event);
         };
         if (deliver == null) {
@@ -237,22 +265,6 @@ final class SubscriptionBook {
                 silenceChanged.run();
             }
         });
-    }
-
-    /**
-     * An event that was held for a renewal turned out to be the adopted SID's: the subscription has now heard from
-     * the speaker. It counts only if the entry is still the same generation and still active under that SID.
-     *
-     * @return whether the subscription was silent and no longer is
-     */
-    private synchronized boolean heard(LinkKey key, long generation, String sid) {
-        Entry entry = entries.get(key);
-        if (entry == null || entry.generation != generation || !(entry.state instanceof SubState.Active active)
-            || !active.sid().equals(sid)) {
-            return false;
-        }
-        entry.notified = true;
-        return silent.remove(key);
     }
 
     synchronized int activeCount() {
@@ -289,6 +301,7 @@ final class SubscriptionBook {
             }
             if (liveSid(entry) != null && !leaseOf(entry).ended(clocks)) {
                 targets.add(new Lapsing(entry.key, entry.address, liveSid(entry), leaseOf(entry)));
+                noteReleased(entry, targets);
             }
         }
         lapsing.stream().filter(lapse -> !lapse.lease().ended(clocks)).forEach(targets::add);
@@ -296,6 +309,7 @@ final class SubscriptionBook {
         byToken.clear();
         lapsing.clear();
         silent.clear();
+        // `released` is kept: a renewal still in flight settles its own note when it answers.
         return targets;
     }
 

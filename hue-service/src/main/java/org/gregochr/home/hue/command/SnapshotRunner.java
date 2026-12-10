@@ -1,6 +1,5 @@
 package org.gregochr.home.hue.command;
 
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -73,10 +72,9 @@ final class SnapshotRunner {
 
     /** A snapshot that lacks a light is no use for a restore, so it is not kept and the earlier one stays. */
     private static Outcome.Failed unreadable(Catalogue current, List<String> hueIds) {
-        Map<String, String> keys = new HashMap<>();
-        current.lights().forEach(light -> keys.put(light.hueId(), light.key().value()));
-        String first = hueIds.stream().map(id -> keys.getOrDefault(id, HueIds.of(id))).sorted().findFirst()
-            .orElseThrow();
+        String first = hueIds.stream()
+            .map(id -> current.lightByHueId(id).map(light -> light.key().value()).orElseGet(() -> HueIds.of(id)))
+            .sorted().findFirst().orElseThrow();
         LOG.warn("A snapshot was not kept: {} light(s) of the group could not be read", hueIds.size());
         return new Outcome.Failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
             "The bridge's answer did not describe every light of the group, so no snapshot was kept",
