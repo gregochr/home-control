@@ -14,8 +14,8 @@
 #     full change log is printed, and a ::notice says v0.x releases may break the API and enforcement starts at
 #     v1.0.0. Deleting a published spec is a breaking change too, so it is advisory here as well (a ::warning names it).
 #   - No tag at all (true until the first release): each spec that exists on the PR's base branch is diffed against it
-#     WITHOUT --fail-on-incompatible, and a ::notice says so. The check that a spec on the base is not deleted stays
-#     a hard failure.
+#     WITHOUT --fail-on-incompatible, and a ::notice says so. A deleted spec only warns here as well.
+# Nothing is enforced before v1.0.0.
 #
 # OPENAPI_DIFF_CMD (optional) replaces the pinned docker image; it is called as: CMD BASE.json HEAD.json [FLAG].
 # The shell tests use it to stub the tool.
@@ -66,11 +66,12 @@ else
     baseline="$(git rev-parse FETCH_HEAD)"
     label="$BASE_REF"
     flag=
+    enforce=false
     echo "::notice::No v* release yet, so the OpenAPI contract is advisory: the change log against $BASE_REF is printed for review, and a breaking change is enforced from the first v* release."
 fi
 
 # A published contract is not deleted: a spec in the baseline must still exist here. Before v1.0.0 a release is
-# allowed to break the API, and deleting a spec is breaking, so against a v0.x release it only warns.
+# allowed to break the API, and deleting a spec is breaking, so before v1.0.0 (a v0.x release or none) it only warns.
 while IFS= read -r spec; do
     if [ ! -f "$spec" ]; then
         if [ "$enforce" = true ]; then

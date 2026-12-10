@@ -1069,7 +1069,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
     the running service drifts from it, and CI runs `openapi-diff` against the latest final `v*` release and, from `v1.0.0`, fails on a breaking `/v1`
     change or a deleted spec (owner, 2026-12-08; enforcement starts at v1.0.0, owner, 2026-12-10, ADR-0028). Against a
     `v0.x.y` release it is advisory: it prints the change log and a notice, and a deleted spec only warns. With no
-    final tag it diffs against the base branch, advisory, failing only on a deleted spec.
+    final tag it diffs against the base branch, advisory too (a deleted spec warns). Nothing is enforced before v1.0.0.
   - **Pact** (owner's choice) checks what each consumer actually relies on. Consumer tests in deck-adapter write to
     the committed `pacts/` folder (`pact.rootDir=${maven.multiModuleProjectDirectory}/pacts`); providers read it
     with `@PactFolder`, and a missing pact fails. CI fails if

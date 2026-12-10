@@ -74,13 +74,14 @@ assert_file_has "diffs a against main" "$STUB_LOG" "/a.json "
 assert_file_has "diffs b against main" "$STUB_LOG" "/b.json "
 assert_file_lacks "no spec is diffed with --fail-on-incompatible" "$STUB_LOG" "--fail-on-incompatible"
 
-echo "no release tag: a deleted spec still fails"
+echo "no release tag: a deleted spec is advisory"
 setup
 g rm -q b/openapi.json
 commit_change
 check
-assert_eq "exits 1" 1 "$RC"
-assert_contains "names the spec and the base" "$OUT" "::error::b/openapi.json exists in main but this change deletes it."
+assert_eq "exits 0" 0 "$RC"
+assert_contains "a warning names the spec and the base" "$OUT" "::warning::b/openapi.json exists in main but this change deletes it."
+assert_not_contains "no error" "$OUT" "::error::"
 
 echo "no release tag: a new spec has nothing to compare"
 setup

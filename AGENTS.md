@@ -243,9 +243,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - Breaking OpenAPI changes are judged against the latest `v*` release, not the PR's base branch (owner, 2026-12-08;
   nobody consumes the API yet). Enforcement starts at `v1.0.0` (owner, 2026-12-10,
   [ADR-0028](docs/adr/0028-api-breaking-change-enforcement-from-v1.md)). With no final `v*` tag `openapi-diff` is
-  advisory against the base branch and prints the change log and a `::notice`; a spec on the base branch that a change
-  deletes still fails there. With a newest final tag of `v0.x.y` it is advisory against that tag (change log and
-  `::notice`), and a deleted spec only warns. With a newest final tag of `v1.0.0` or higher a breaking change fails,
+  advisory against the base branch and prints the change log and a `::notice`. With a newest final tag of `v0.x.y` it
+  is advisory against that tag (change log and `::notice`). In both, a deleted spec only warns: nothing is enforced
+  before `v1.0.0`. With a newest final tag of `v1.0.0` or higher a breaking change fails,
   and so does deleting a spec in the release. Prerelease tags are ignored.
 - A scene's `level` is the mean brightness of its actions (off counts as 0; actions with no brightness are skipped;
   two decimals, half up; null when none has one). `activeScene` is the single non-inactive scene that has a key.

@@ -23,7 +23,8 @@ outside the repository relies on.
   full change log without `--fail-on-incompatible`, and emits a `::notice::` saying v0.x releases may break the API
   and enforcement starts at v1.0.0.
 - **Deleting a whole spec is breaking, so it is advisory there too:** a `::warning::` names it. With no final tag at
-  all the behaviour is unchanged: advisory against the base branch, with a deleted spec still a failure.
+  all the check is advisory against the base branch, and a deleted spec warns the same way.
+- **Nothing is enforced before v1.0.0.**
 - Prerelease tags such as `v1.0.0-rc1` are ignored, as before.
 
 ## Options considered
@@ -40,8 +41,6 @@ outside the repository relies on.
 - Good: the rule is one comparison on the tag's major number, tested in `scripts/test/ci-openapi-diff.test.sh`.
 - Bad: a client written against a v0.x release can be broken without CI saying so. The advisory change log, the
   `changelog.d/` entry marked breaking and review are the only guards until v1.0.0.
-- Risk accepted: the no-tag case still fails a deleted spec while a v0.x tag only warns, an inconsistency kept so
-  that the no-tag behaviour stays as it was.
 
 ## Related
 
