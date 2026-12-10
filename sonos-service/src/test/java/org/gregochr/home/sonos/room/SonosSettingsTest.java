@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.net.InetAddress;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -224,6 +225,13 @@ class SonosSettingsTest {
             .hasMessageContaining("sonos.max-volume-per-room").hasMessageContaining("Kitchen!");
         assertThatThrownBy(() -> SonosSettings.parse(raw(b -> b.caps(Map.of("kitchen", 101)))))
             .hasMessageContaining("sonos.max-volume-per-room.kitchen");
+    }
+
+    @Test
+    void aPerRoomCapWithNoValueIsRefusedNamingTheKeyNotANullPointer() {
+        assertThatThrownBy(() -> SonosSettings.parse(raw(b -> b.caps(Collections.singletonMap("kitchen", null)))))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("sonos.max-volume-per-room.kitchen").hasMessageContaining("no value");
     }
 
     @Test

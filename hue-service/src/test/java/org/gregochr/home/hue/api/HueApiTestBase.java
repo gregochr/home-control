@@ -23,7 +23,9 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 
 /** The running service for the endpoint tests: the whole app with a stub executor, the bridge online and cached. */
 @Tag("spring")
@@ -36,6 +38,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 abstract class HueApiTestBase {
 
     protected static final String PROBLEM = "urn:home-control:problem:";
+
     private static final Path KEY = StubBeans.keyFile();
 
     @DynamicPropertySource
@@ -45,6 +48,19 @@ abstract class HueApiTestBase {
 
     @MockitoBean
     private BridgeMonitor monitor;
+
+    /**
+     * Matches a problem response: {@code application/problem+json} and the given problem type.
+     *
+     * @param slug the last segment of the problem type URN
+     * @return the matcher
+     */
+    protected static ResultMatcher problem(String slug) {
+        return result -> {
+            MockMvcResultMatchers.header().string("Content-Type", "application/problem+json").match(result);
+            MockMvcResultMatchers.jsonPath("$.type").value(PROBLEM + slug).match(result);
+        };
+    }
 
     @Autowired
     protected MockMvc mvc;

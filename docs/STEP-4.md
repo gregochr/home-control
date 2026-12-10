@@ -1167,6 +1167,10 @@ Shutdown, in order (as PLAN §3.3, and as hue's `ShutdownOrderTest` checks):
 3. every SID is unsubscribed, 2 s in total;
 4. the NOTIFY listener stops; lanes are discarded.
 
+`ShutdownOrderTest` (H2a) checks steps 1 to 4 in one context: a spy on the link notes, at each of its three shutdown
+calls, whether a command enqueued at that moment is still accepted. `RoomStates.refresh` publishes every room's
+state before it makes the new catalogue visible, so a reader that finds a room in the catalogue finds its state.
+
 ### OpenAPI
 
 As hue's (STEP-3): springdoc in test scope, `sonos-service/openapi.json` committed, the drift test (tagged

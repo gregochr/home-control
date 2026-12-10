@@ -1,7 +1,6 @@
 package org.gregochr.home.sonos.api;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
@@ -31,7 +30,7 @@ class SonosEmptyBodyTest extends SonosApiTestBase {
         for (String path : PATHS) {
             for (String type : TYPES) {
                 mvc.perform(empty(path, type)).andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.type").value(PROBLEM + "invalid-request"));
+                    .andExpect(problem("invalid-request"));
             }
         }
     }

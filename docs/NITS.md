@@ -20,13 +20,6 @@ before the PR that raised them merges.
 
 ### Step 3 (hue-service)
 
-- [ ] `PutBodies` line 29: three PIT survivors on the `case RecallSpec _, SnapshotSpec _, RestoreSpec _` arm.
-  They look like equivalent mutants in compiler-generated switch code. Confirm, then close with that reason or
-  kill them. (#36)
-- [ ] `AllOffRunner` lines 103 and 110: two PIT survivors on branches that only change a WARN log line. Kill them
-  with log capture. (#36)
-- [ ] `catalogue` package PIT survivors: `CatalogueBuilder` 8, `StateProjector` 5, `Catalogue` 1, `CatalogueBody` 6,
-  and 1 `CatalogueBody` mutant with no coverage. (#36)
 - [ ] `HueIds` is kept as a thin wrapper over `DeviceIds.of("hue:", …)` (4.0, #37). Decide whether to inline it at
   its call sites.
 
@@ -36,14 +29,6 @@ before the PR that raised them merges.
   part to `platform-core` once a third service needs it. (4c)
 - [ ] `HouseholdLocks` carries test-only queue hooks (`hasQueuedThread`, `getQueueLength`) so lock tests wait without
   sleeping. Consider a narrower test seam. (4c)
-
-### Step 4 (4c review round 1)
-
-- [ ] `SonosSettings` line 154: a null per-room cap gives an NPE that does not name the key.
-- [ ] `SonosApiErrorsTest` (no-body and not-JSON 400 tests): they check only the status, not the problem+json type.
-- [ ] `RoomStates.refresh`: the catalogue is published before the new room's `RoomState`, so there is a
-  microsecond 503 window.
-- [ ] Shutdown step 1 (the link stops scheduling) before step 2 (the queues drain) is untested.
 
 ### H3 (platform-core hardening, #63)
 
@@ -81,6 +66,26 @@ before the PR that raised them merges.
   SSDP address, else the first probed. (H2b)
 - [x] The `Reconciler` says in its INFO log that it is reconnecting the event stream. (H2b)
 - [x] `SnapshotRunner.unreadable` uses `Catalogue.lightByHueId`. (H2b)
+
+### H2a (the behaviour items, this PR)
+
+- [x] `SonosSettings`: a per-room cap with no value failed with a `NullPointerException` that did not name the key.
+  It now fails in `SonosProperties.settings()` naming `sonos.max-volume-per-room.<room>`.
+- [x] `SonosApiErrorsTest` (no body, not JSON): checked only the status. They, and every other API error test in
+  sonos-service and hue-service that checked only a status, now assert `application/problem+json` and the problem
+  type (`problem(...)` in each `*ApiTestBase`). The `/actuator` 404 tests are left: those are Spring Boot's own
+  disabled-endpoint 404s, not the platform's problem responses.
+- [x] `RoomStates.refresh`: the new room's state is published before the catalogue is made visible
+  (`RoomStatesPublishOrderTest`).
+- [x] Shutdown step 1 before step 2 is tested (`ShutdownOrderTest`).
+- [x] `PutBodies` line 29: three PIT survivors on the `case RecallSpec _, SnapshotSpec _, RestoreSpec _` arm. They
+  are equivalent mutants: javac compiles the shared arm to a type switch whose cases 5 to 7 all jump to a chain of
+  three `instanceof` tests (`ifeq` to the next test, `goto` the body), and the type switch has already established
+  that the value is one of the three, so making any `ifeq` fall through reaches the same body. The `bipush 8; goto`
+  path after the chain is dead. Closed as equivalent.
+- [x] `AllOffRunner` lines 103 and 110: no survivors on main (killed by #71); the class is at 100%.
+- [x] `catalogue` package PIT survivors: all killed (`CatalogueDetailsTest`); the package is at 100% apart from the
+  equivalent `PutBodies` mutants above.
 
 
 ### Step 4 (4d)

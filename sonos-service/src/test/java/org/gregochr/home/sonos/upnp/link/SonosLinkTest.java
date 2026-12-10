@@ -6,18 +6,23 @@ import static org.gregochr.home.sonos.upnp.link.SubHarness.granted;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.ScheduledHandle;
+import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.EventService;
@@ -78,13 +83,17 @@ class SonosLinkTest {
     }
 
     private void linkAccepting(Executor executor, int... ports) {
+        linkAccepting(scheduler, executor, ports);
+    }
+
+    private void linkAccepting(Scheduler timers, Executor executor, int... ports) {
         if (link != null) {
             link.close();
         }
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
             new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.NETWORK);
-        link = SonosLink.create(settings, clocks, scheduler, executor, channel, new SpeakerAddresses(),
+        link = SonosLink.create(settings, clocks, timers, executor, channel, new SpeakerAddresses(),
             address -> Arrays.stream(ports).anyMatch(port -> port == address.getPort()));
         link.transport().addListener(heard);
     }
@@ -308,5 +317,103 @@ class SonosLinkTest {
             Deadline.after(clock.ticker(), Duration.ofSeconds(5)));
         assertThat(result).isInstanceOf(CallResult.Unreachable.class);
         assertThat(((CallResult.Unreachable<?>) result).step()).isEqualTo(Step.TRANSPORT_INFO);
+    }
+
+    /** A scheduler that passes everything on and counts how often each periodic task, by its period, has fired. */
+    private static final class FiringScheduler implements Scheduler {
+
+        private final Scheduler inner;
+        private final Map<Duration, AtomicInteger> fired = new ConcurrentHashMap<>();
+
+        FiringScheduler(Scheduler inner) {
+            this.inner = inner;
+        }
+
+        @Override
+        public ScheduledHandle schedule(Runnable task, Duration delay) {
+            return inner.schedule(task, delay);
+        }
+
+        @Override
+        public ScheduledHandle scheduleAtFixedRate(Runnable task, Duration initialDelay, Duration period) {
+            AtomicInteger count = fired.computeIfAbsent(period, key -> new AtomicInteger());
+            return inner.scheduleAtFixedRate(() -> {
+                count.incrementAndGet();
+                task.run();
+            }, initialDelay, period);
+        }
+
+        int firings(Duration period) {
+            AtomicInteger count = fired.get(period);
+            return count == null ? 0 : count.get();
+        }
+    }
+
+    @Test
+    void theProbeFiresEveryPeriodAndTheReconciliationEveryReconcilePeriod() {
+        FiringScheduler firing = new FiringScheduler(scheduler);
+        linkAccepting(firing, Runnable::run, speaker.address().getPort());
+        LinkTimings timings = TestTimings.normal();
+        Instant started = clock.instant();
+        link.start();
+
+        // The search inside start() moved the clock, so the periods are counted from where start() began.
+        scheduler.advance(Duration.between(clock.instant(), started.plus(timings.probePeriod()).minusMillis(1)));
+        assertThat(firing.firings(timings.probePeriod())).as("the probe, a millisecond early").isZero();
+        scheduler.advance(Duration.ofMillis(1));
+        assertThat(firing.firings(timings.probePeriod())).as("the probe at the end of its period").isOne();
+
+        scheduler.advance(Duration.between(clock.instant(), started.plus(timings.reconcilePeriod()).minusMillis(1)));
+        assertThat(firing.firings(timings.reconcilePeriod())).as("the reconciliation, a millisecond early").isZero();
+        scheduler.advance(Duration.ofMillis(1));
+        assertThat(firing.firings(timings.reconcilePeriod())).as("the reconciliation at the end of its period")
+            .isOne();
+        assertThat(firing.firings(timings.probePeriod())).as("the probe in every minute of the five")
+            .isEqualTo((int) (timings.reconcilePeriod().toMillis() / timings.probePeriod().toMillis()));
+    }
+
+    @Test
+    void theTicksKeepTheLinkLiveForAsLongAsSchedulingRuns() {
+        link.start();
+
+        scheduler.advance(Duration.ofMinutes(10));
+
+        // The liveness window is three minutes: only the tick, every minute, keeps it from stalling.
+        assertThat(link.linkLiveness()).isEqualTo(Liveness.OK);
+    }
+
+    @Test
+    void stoppingSchedulingCancelsTheProbeAndTheReconciliationAtOnce() {
+        FiringScheduler firing = new FiringScheduler(scheduler);
+        linkAccepting(firing, Runnable::run, speaker.address().getPort());
+        LinkTimings timings = TestTimings.normal();
+        link.start();
+        scheduler.advance(timings.reconcilePeriod());
+        int probes = firing.firings(timings.probePeriod());
+        int reconciliations = firing.firings(timings.reconcilePeriod());
+        assertThat(probes).as("the probe was running").isPositive();
+        assertThat(reconciliations).as("the reconciliation was running").isPositive();
+
+        link.stopScheduling();
+        scheduler.advance(timings.reconcilePeriod().multipliedBy(2));
+
+        assertThat(firing.firings(timings.probePeriod())).isEqualTo(probes);
+        assertThat(firing.firings(timings.reconcilePeriod())).isEqualTo(reconciliations);
+    }
+
+    @Test
+    void closingTheLinkOnItsOwnStopsEverythingInTheOrderOfTheStepsAndThenCloses() {
+        link.start();
+        scheduler.advance(Duration.ofSeconds(60));
+        Eventually.await("a subscription", () -> speaker.requests().stream()
+            .anyMatch(request -> request.method().equals("SUBSCRIBE")));
+
+        link.close();
+
+        assertThat(speaker.requests()).extracting(FakeSpeaker.Recorded::method).contains("UNSUBSCRIBE");
+        assertThat(link.listenerLiveness().healthy()).isFalse();
+        int seen = speaker.requests().size();
+        scheduler.advance(Duration.ofMinutes(15));
+        assertThat(speaker.requests()).hasSize(seen);
     }
 }

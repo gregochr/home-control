@@ -224,17 +224,33 @@ public final class RoomStates implements DeviceListener {
             }
             lastIds.put(room.resource(), room.id());
         });
+        // A reader that finds a room in the catalogue must find its live state, and one that no longer finds a room
+        // there must not still be told it is live: the live rooms' states first, then the catalogue, then the gone
+        // states and the household, then the occurrence that tells clients to read the catalogue.
+        publishRooms(next);
         catalogue = next;
+        publishGoneAndHome(next);
         warnAboutUnresolved(next);
         if (!next.equals(published)) {
             published = next;
             sink.occurrence(SonosKinds.HOME, CATALOGUE_CHANGED);
         }
-        publish();
     }
 
     private void publish() {
         Catalogue current = catalogue;
+        publishRooms(current);
+        publishGoneAndHome(current);
+    }
+
+    private void publishRooms(Catalogue current) {
+        for (Catalogue.RoomEntry room : current.rooms()) {
+            PlayerStatus status = transport.status(room.player());
+            sink.report(room.resource(), StateProjector.room(room, current, topology, parts, played, status));
+        }
+    }
+
+    private void publishGoneAndHome(Catalogue current) {
         boolean online = false;
         boolean apiDisabled = false;
         for (Player player : topology == null ? List.<Player>of() : topology.players()) {
@@ -243,11 +259,7 @@ public final class RoomStates implements DeviceListener {
             apiDisabled |= status.apiDisabled();
         }
         Set<ResourceId> live = new HashSet<>();
-        for (Catalogue.RoomEntry room : current.rooms()) {
-            PlayerStatus status = transport.status(room.player());
-            live.add(room.resource());
-            sink.report(room.resource(), StateProjector.room(room, current, topology, parts, played, status));
-        }
+        current.rooms().forEach(room -> live.add(room.resource()));
         for (ResourceId resource : registered) {
             if (!SonosKinds.HOME.equals(resource) && !live.contains(resource)) {
                 sink.report(resource, GoneState.of(lastIds.get(resource)));

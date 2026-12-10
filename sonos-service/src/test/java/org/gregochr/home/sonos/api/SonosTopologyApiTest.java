@@ -67,13 +67,13 @@ class SonosTopologyApiTest extends SonosApiTestBase {
     @Test
     void aToggleWithNoConfiguredDefaultCoordinatorIs400() throws Exception {
         mvc.perform(post("/v1/rooms/room_2/group/toggle")).andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.reason").value("no-default-coordinator"));
+            .andExpect(problem("invalid-request")).andExpect(jsonPath("$.reason").value("no-default-coordinator"));
     }
 
     @Test
     void aGroupWithNoTargetAndNoConfiguredDefaultIs400WithItsReason() throws Exception {
         mvc.perform(post("/v1/rooms/room_2/group")).andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.type").value(PROBLEM + "invalid-request"))
+            .andExpect(problem("invalid-request"))
             .andExpect(jsonPath("$.reason").value("no-default-coordinator"));
         assertThat(sonos.calls()).isEmpty();
     }
@@ -81,9 +81,10 @@ class SonosTopologyApiTest extends SonosApiTestBase {
     @Test
     void aTargetThatIsNotARoomIs400AndAGroupOfItselfIs409() throws Exception {
         mvc.perform(json(post("/v1/rooms/room_2/group"), "{\"to\":\"kitchen\"}"))
-            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.reason").value("unknown-target"));
+            .andExpect(status().isBadRequest()).andExpect(problem("invalid-request"))
+            .andExpect(jsonPath("$.reason").value("unknown-target"));
         mvc.perform(json(post("/v1/rooms/room_2/group"), "{\"to\":\"room_2\"}"))
-            .andExpect(status().isConflict()).andExpect(jsonPath("$.type").value(PROBLEM + "conflict"))
+            .andExpect(status().isConflict()).andExpect(problem("conflict"))
             .andExpect(jsonPath("$.reason").value("self-join"));
     }
 
@@ -92,7 +93,7 @@ class SonosTopologyApiTest extends SonosApiTestBase {
         "/v1/rooms/nowhere/stream", "/v1/rooms/nowhere/favourites/jazz_mix"})
     void anUnknownRoomIs404OnEveryTopologyEndpoint(String path) throws Exception {
         mvc.perform(post(path)).andExpect(status().isNotFound())
-            .andExpect(jsonPath("$.type").value(PROBLEM + "unknown-resource"));
+            .andExpect(problem("unknown-resource"));
     }
 
     @Test
@@ -114,21 +115,22 @@ class SonosTopologyApiTest extends SonosApiTestBase {
     @Test
     void anUnknownFavouriteIs404() throws Exception {
         mvc.perform(post("/v1/rooms/room_1/favourites/nothing")).andExpect(status().isNotFound())
-            .andExpect(jsonPath("$.type").value(PROBLEM + "unknown-resource"));
+            .andExpect(problem("unknown-resource"));
         assertThat(sonos.calls()).doesNotContain("playFavourite(1)");
     }
 
     @Test
     void membersThatAreNotRoomsAre400WithTheOffendingKeys() throws Exception {
         mvc.perform(json(post("/v1/rooms/room_1/favourites/jazz_mix"), "{\"members\":[\"zzz\",\"aaa\"]}"))
-            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.invalidMembers").value("aaa,zzz"));
+            .andExpect(status().isBadRequest()).andExpect(problem("invalid-request"))
+            .andExpect(jsonPath("$.invalidMembers").value("aaa,zzz"));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"{\"volume\":101}", "{\"members\":\"room_2\"}", "{\"members\":[\"room_1\"]}", "[]"})
     void aBadPlayBodyIs400(String body) throws Exception {
         mvc.perform(json(post("/v1/rooms/room_1/favourites/jazz_mix"), body)).andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.type").value(PROBLEM + "invalid-request"));
+            .andExpect(problem("invalid-request"));
     }
 
     @Test
@@ -144,7 +146,7 @@ class SonosTopologyApiTest extends SonosApiTestBase {
         "{\"url\":\"http://h.example.com/a\"}", "{\"url\":\"http://h.example.com/a\",\"title\":\"\"}"})
     void aBadStreamBodyIs400AndNothingIsSent(String body) throws Exception {
         mvc.perform(json(post("/v1/rooms/room_1/stream"), body)).andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.type").value(PROBLEM + "invalid-request"));
+            .andExpect(problem("invalid-request"));
         assertThat(sonos.calls()).isEmpty();
     }
 
@@ -163,11 +165,11 @@ class SonosTopologyApiTest extends SonosApiTestBase {
 
         for (String path : new String[] {"/v1/rooms/room_2/ungroup", "/v1/rooms/room_2/favourites/jazz_mix"}) {
             mvc.perform(post(path)).andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.type").value(PROBLEM + "device-offline"));
+                .andExpect(problem("device-offline"));
         }
         mvc.perform(json(post("/v1/rooms/room_2/stream"), "{\"url\":\"http://h.example.com/a\",\"title\":\"T\"}"))
-            .andExpect(status().isServiceUnavailable());
+            .andExpect(status().isServiceUnavailable()).andExpect(problem("device-offline"));
         mvc.perform(json(post("/v1/rooms/room_1/group"), "{\"to\":\"room_2\"}"))
-            .andExpect(status().isServiceUnavailable());
+            .andExpect(status().isServiceUnavailable()).andExpect(problem("device-offline"));
     }
 }
