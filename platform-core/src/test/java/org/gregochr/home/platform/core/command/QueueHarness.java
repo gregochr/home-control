@@ -41,6 +41,7 @@ final class QueueHarness {
     final MapProjection projection = new MapProjection();
     volatile AvailabilityCheck availability = (resource, cached) -> offline.contains(resource);
     final CommandQueues queues;
+    final QueueDependencies deps;
 
     /**
      * Wires the queues on the clock's ticker, which follows the clock until a test calls
@@ -55,7 +56,7 @@ final class QueueHarness {
      * abort and the joins), which a test moves, or steps, instead of waiting for real.
      */
     QueueHarness(QueueConfig config, LongSupplier shutdownTicker, String... rooms) {
-        QueueDependencies deps = new QueueDependencies(store, clock, scheduler, (command, context) -> {
+        deps = new QueueDependencies(store, clock, scheduler, (command, context) -> {
             seen.add(new Seen(command.spec().name(), context.before(), context.target(), context));
             return behaviour.execute(command, context);
         }, projection,

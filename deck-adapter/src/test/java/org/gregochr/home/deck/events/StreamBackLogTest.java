@@ -31,12 +31,13 @@ class StreamBackLogTest {
     }
 
     private static List<ILoggingEvent> backLines(LogCapture log) {
-        return log.events().stream().filter(event -> event.getFormattedMessage().contains("is back")).toList();
+        return log.events().stream()
+            .filter(event -> event.getFormattedMessage().contains("The hue event stream is back")).toList();
     }
 
     private static long outages(LogCapture log) {
         return log.events().stream().filter(event -> event.getLevel() == Level.WARN
-            && event.getFormattedMessage().contains("event stream is down")).count();
+            && event.getFormattedMessage().contains("The hue event stream is down")).count();
     }
 
     private static String dim() {
@@ -53,6 +54,8 @@ class StreamBackLogTest {
             StreamRig.until("the idle watch to be scheduled", () -> rig.scheduler.pendingTasks() > 0);
             connection.send(SNAPSHOT);
             StreamRig.until("the stream to be fresh", () -> rig.link() == LinkState.OK);
+            connection.send(dim());
+            rig.awaitAnnouncements(1);
 
             assertThat(backLines(log)).isEmpty();
         }
@@ -105,6 +108,28 @@ class StreamBackLogTest {
             StreamRig.until("the second back line", () -> backLines(log).size() == 2);
 
             assertThat(backLines(log)).extracting(ILoggingEvent::getLevel).containsOnly(Level.INFO);
+        }
+    }
+
+    @Test
+    void aStreamRefusedForItsHostIsBackOnceTheHostIsFixed() throws Exception {
+        try (LogCapture log = new LogCapture()) {
+            rig = StreamRig.hue();
+            rig.server.script(FakeEventServer.status(403, null));
+            rig.loop.start();
+            StreamRig.until("the refusal to be logged", () -> log.events().stream()
+                .anyMatch(event -> event.getLevel() == Level.ERROR));
+            assertThat(backLines(log)).isEmpty();
+            rig.reconnect(Duration.ofSeconds(30));
+            Connection connection = rig.server.awaitConnection(1);
+            StreamRig.until("the idle watch to be scheduled", () -> rig.scheduler.pendingTasks() > 0);
+
+            connection.send(SNAPSHOT);
+            StreamRig.until("the stream to be fresh", () -> rig.link() == LinkState.OK);
+            connection.send(dim());
+            rig.awaitAnnouncements(1);
+
+            assertThat(backLines(log)).hasSize(1);
         }
     }
 }

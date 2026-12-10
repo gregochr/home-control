@@ -107,4 +107,16 @@ class BridgeTlsLogTest {
             assertThat(at(log, Level.ERROR)).isEmpty();
         }
     }
+
+    @Test
+    void aMismatchThenARejectionThenACatchUpIsOneErrorAndOneInfo() {
+        try (LogCapture log = LogCapture.of(BridgeHealth.class)) {
+            health.identityMismatch();
+            health.record(new Unreachable<>(Reason.TLS));
+            health.caughtUp();
+
+            assertThat(at(log, Level.ERROR)).hasSize(1);
+            assertThat(at(log, Level.INFO)).hasSize(1);
+        }
+    }
 }

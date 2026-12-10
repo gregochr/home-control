@@ -254,6 +254,7 @@ public final class StreamLoop implements AutoCloseable {
 
     private void logEnd(StreamSession.Result result) {
         if (result.end() == StreamSession.End.FORBIDDEN) {
+            downLogged.set(true);
             if (!forbiddenLogged) {
                 forbiddenLogged = true;
                 LOG.error("The {} service refused the adapter's Host: use an IP literal in its URL or add the name to "

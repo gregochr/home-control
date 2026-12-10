@@ -123,4 +123,31 @@ class SettlerLogTest {
 
         assertThat(lines()).isEmpty();
     }
+
+    @Test
+    void aMergedCommandIsNormalFlowAndLogsNothing() {
+        FakeCommandSpec second = FakeCommandSpec.named("second").family("brightness").combine(earlier ->
+            java.util.Optional.of(new Combination.Merged(FakeCommandSpec.named("merged").family("brightness")
+                .build()))).build();
+        CommandId first = h.enqueue("lounge", brightness());
+        h.enqueue("lounge", second);
+
+        assertThat(h.queues.status(first).orElseThrow().outcome()).isInstanceOf(Outcome.Merged.class);
+        h.runNext("lounge");
+
+        assertThat(lines()).isEmpty();
+    }
+
+    @Test
+    void aCommandSettledTwiceIsLoggedOnce() {
+        QueuedCommand command = new QueuedCommand(brightness(), new CommandId(new java.util.UUID(0, 99)),
+            QueueHarness.room("lounge"), h.clock.instant(), "test-client");
+        Settler settler = new Settler(h.deps, h.queues.outcomes(), QueueHarness.room("lounge"));
+        Outcome failed = new Outcome.Failed(new Problem(ProblemType.DEVICE_ERROR, "Device error", null, null));
+
+        settler.settle(command, failed, null);
+        settler.settle(command, failed, null);
+
+        assertThat(lines()).hasSize(1);
+    }
 }
