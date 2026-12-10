@@ -26,7 +26,7 @@ class ExecutorDeadlineTest {
                 try {
                     rig.locks.underTopologyWrite(rig.time.after(Duration.ofSeconds(60)), () -> {
                         held.countDown();
-                        release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                        release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                         return null;
                     });
                 } catch (HouseholdLocks.LockWaitException | InterruptedException e) {

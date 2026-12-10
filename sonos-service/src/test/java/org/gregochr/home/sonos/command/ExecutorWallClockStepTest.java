@@ -42,7 +42,7 @@ class ExecutorWallClockStepTest {
                 try {
                     rig.locks.underVolume(FakeIds.player(1), rig.time.after(Duration.ofSeconds(60)), () -> {
                         held.countDown();
-                        release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                        release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                         return null;
                     });
                     holder.complete(null);

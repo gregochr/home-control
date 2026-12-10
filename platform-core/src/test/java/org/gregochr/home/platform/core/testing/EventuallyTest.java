@@ -40,6 +40,8 @@ class EventuallyTest {
             return false;
         })).isInstanceOf(AssertionError.class).hasMessage("Gave up waiting for a thing that never happens");
 
-        assertThat(checks.get()).isGreaterThan(1);
+        // How many polls fit in the 20 ms depends on the schedule, so only that it looked at least once is claimed;
+        // that it keeps polling is proved by returnsAsSoonAsTheConditionHolds, which needs three checks.
+        assertThat(checks.get()).isPositive();
     }
 }

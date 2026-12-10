@@ -92,7 +92,7 @@ class HouseholdLocksTest {
     private Worker holding(CountDownLatch held, CountDownLatch release, Taker taker) {
         return new Worker(() -> taker.take(() -> {
             held.countDown();
-            release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+            release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
             return nothing();
         }));
     }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
+import static org.gregochr.home.platform.core.testing.TestPatience.SOCKET_SECONDS;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -78,7 +79,7 @@ class StuckShutdownTest {
     private boolean park(CountDownLatch parked) {
         parked.countDown();
         try {
-            release.await(PATIENCE.toSeconds(), TimeUnit.SECONDS);
+            release.await(SOCKET_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

@@ -89,7 +89,7 @@ class HouseholdLocksWallClockStepTest {
                 try {
                     hold(kind, () -> {
                         held.countDown();
-                        release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                        release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                         return null;
                     });
                     done.complete(null);

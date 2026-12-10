@@ -44,7 +44,7 @@ class SubscriptionRestartRaceTest {
             if (armed.compareAndSet(true, false)) {
                 parked.countDown();
                 try {
-                    release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                    release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }

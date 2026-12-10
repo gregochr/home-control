@@ -1077,7 +1077,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   value handed to the code under test, or a fake's hold, is `SOCKET`; a value on a manual or virtual clock is a
   domain value and stays literal; a hang guard (`assertTimeoutPreemptively`, `@Timeout`) or a bound on CPU work is
   named with a comment saying why it is not patience. A wait whose passing path includes a real production period
-  of 3 s or more adds that period as a floor (`PATIENCE.plus(Watchdog.PERIOD_SECONDS)`), and a pair of waits that
+  of 3 s or more adds that period as a floor (`PATIENCE.plus(Duration.ofSeconds(Watchdog.PERIOD_SECONDS))`), and a pair of waits that
   belong together is converted together (`orTimeout(PATIENCE)` with `succeedsWithin(PATIENCE + 5 s)`, so the
   clearer timeout fires first). `Eventually.await(what, condition)` in the fixtures waits on `NETWORK`.
 - **Sonos XML fixtures:** topology (a stereo pair, a sub, surrounds, two households), `LastChange` events,

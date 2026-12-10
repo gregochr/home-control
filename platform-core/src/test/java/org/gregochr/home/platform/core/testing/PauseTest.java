@@ -29,12 +29,11 @@ class PauseTest {
     void anInterruptEndsTheWaitAndLeavesTheFlagSet() {
         Thread.currentThread().interrupt();
         try {
-            long start = Ticker.system().getAsLong();
+            Deadline deadline = Deadline.after(Ticker.system(), TestPatience.SOCKET);
 
-            Pause.until(Deadline.after(Ticker.system(), TestPatience.PATIENCE.multipliedBy(2)));
+            Pause.until(deadline);
 
-            assertThat(Ticker.system().getAsLong() - start).as("returned at the interrupt, not the deadline")
-                .isLessThan(TestPatience.PATIENCE.toNanos());
+            assertThat(deadline.hasPassed()).as("returned at the interrupt, not the deadline").isFalse();
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
             Thread.interrupted();
@@ -43,7 +42,7 @@ class PauseTest {
 
     @Test
     void aLongDeadlineKeepsTheThreadParkedUntilItIsUnparked() throws Exception {
-        Thread waiter = new Thread(() -> Pause.until(Deadline.after(Ticker.system(), TestPatience.PATIENCE)));
+        Thread waiter = new Thread(() -> Pause.until(Deadline.after(Ticker.system(), TestPatience.SOCKET)));
         waiter.start();
         Deadline limit = Deadline.after(Ticker.system(), TestPatience.PATIENCE);
         while (waiter.getState() != Thread.State.TIMED_WAITING && !limit.hasPassed()) {

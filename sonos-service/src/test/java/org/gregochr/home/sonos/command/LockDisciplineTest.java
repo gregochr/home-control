@@ -193,7 +193,7 @@ class LockDisciplineTest {
                 try {
                     rig.locks.underCoordinator(FakeIds.player(2), rig.time.after(Duration.ofSeconds(60)), () -> {
                         held.countDown();
-                        release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                        release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                         return null;
                     });
                 } catch (HouseholdLocks.LockWaitException | InterruptedException e) {

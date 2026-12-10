@@ -123,8 +123,10 @@ class WholeApplicationTest {
 
     private String get(String path) throws Exception {
         int port = ((WebServerApplicationContext) context).getWebServer().getPort();
-        return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
-            HttpResponse.BodyHandlers.ofString()).body();
+        // A request limit: without one, a connection that is accepted and never answered would hang the test inside
+        // Eventually, which can only stop between checks. A timeout is an exception, which safeGet turns into a retry.
+        return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+            .timeout(TestPatience.NETWORK).build(), HttpResponse.BodyHandlers.ofString()).body();
     }
 
     private boolean subscribedTo(EventService service) {
@@ -174,7 +176,8 @@ class WholeApplicationTest {
         int port = ((WebServerApplicationContext) context).getWebServer().getPort();
         HttpResponse<String> response = http.send(HttpRequest.newBuilder(
             URI.create("http://127.0.0.1:" + port + "/v1/rooms/lounge/pause"))
-            .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+            .timeout(TestPatience.NETWORK).POST(HttpRequest.BodyPublishers.noBody()).build(),
+            HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).isEqualTo(202);
         Eventually.await("the pause", () -> speaker.requests().stream()
             .anyMatch(request -> request.soapAction() != null && request.soapAction().contains("#Pause")));

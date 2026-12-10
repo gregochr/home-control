@@ -44,7 +44,7 @@ class HouseholdLocksVolumeWriteTest {
             try {
                 locks.underTopologyRead(far, () -> locks.underVolumeWrite(player, far, () -> {
                     held.countDown();
-                    release.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                    release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
                     return nothing();
                 }));
             } catch (HouseholdLocks.LockWaitException | InterruptedException e) {

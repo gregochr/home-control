@@ -30,6 +30,9 @@ class WatchdogThreadTest {
 
     /** The wait for a tick: the first comes a whole real watchdog period after the start, so that is its floor. */
     private static final Duration TICK_WAIT = PATIENCE.plus(Duration.ofSeconds(Watchdog.PERIOD_SECONDS));
+    private static final Duration HOLD = TestPatience.SOCKET.plus(Duration.ofSeconds(Watchdog.PERIOD_SECONDS));
+    /** How long a parked scheduler task holds: past the first real tick, which it must outlast to be seen stuck. */
+
 
     private final WebApplicationContextRunner web = new WebApplicationContextRunner()
         .withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration.class,
@@ -50,7 +53,7 @@ class WatchdogThreadTest {
             shared.schedule(() -> {
                 parked.countDown();
                 try {
-                    release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
+                    release.await(HOLD.toSeconds(), TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }

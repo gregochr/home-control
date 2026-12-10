@@ -21,15 +21,16 @@ class FakeSpeakerTest {
         CountDownLatch gate = new CountDownLatch(1);
         FakeSpeaker speaker = FakeSpeaker.start();
         speaker.always(FakeSpeaker.get("/held"), new Held(gate, new Answer(200, "")));
-        HttpClient client = HttpClient.newHttpClient();
-        client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + speaker.address().getPort() + "/held"))
-            .build(), HttpResponse.BodyHandlers.ofString()).exceptionally(failure -> null);
-        speaker.awaitRequest();
-        assertThat(gate.getCount()).as("held until the speaker closes").isEqualTo(1);
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + speaker.address().getPort()
+                + "/held")).build(), HttpResponse.BodyHandlers.ofString()).exceptionally(failure -> null);
+            speaker.awaitRequest();
+            assertThat(gate.getCount()).as("held until the speaker closes").isEqualTo(1);
 
-        speaker.close();
+            speaker.close();
 
-        Eventually.await("the held gate to open", () -> gate.getCount() == 0);
+            Eventually.await("the held gate to open", () -> gate.getCount() == 0);
+        }
     }
 
     @Test
