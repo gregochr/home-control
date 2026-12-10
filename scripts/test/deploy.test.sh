@@ -491,8 +491,18 @@ export STUB_UP_FIFO="$CASE/up.fifo"
 export STUB_UP_STARTED="$CASE/up.started"
 (PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0 > "$CASE/first.out" 2>&1; echo $? > "$CASE/first.rc") &
 FIRST=$!
-# Wait on a condition, not a delay: the stub creates this file once the first deploy is inside `up -d`.
-while [ ! -e "$STUB_UP_STARTED" ]; do :; done
+# Wait on a condition, not a delay: the stub creates this file once the first deploy is inside `up -d`. The wait is
+# bounded (about 20 s): a first deploy that never gets there fails the test instead of hanging it.
+waited=0
+while [ ! -e "$STUB_UP_STARTED" ] && [ "$waited" -lt 200 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+done
+FIRST_STARTED=yes
+if [ ! -e "$STUB_UP_STARTED" ]; then
+    bad "the first deploy never reached compose up (see $CASE/first.out)"
+    FIRST_STARTED=no
+fi
 override_before=$(cat "$HC_ROOT/compose.images.yaml")
 lookups_before=$(grep -c imagetools "$STUB_LOG")
 run_deploy v1.0.1
@@ -501,13 +511,63 @@ assert_contains "it says another deploy is running" "$OUT" "another deploy is ru
 assert_eq "it looked nothing up" "$lookups_before" "$(grep -c imagetools "$STUB_LOG")"
 assert_eq "it left the override alone" "$override_before" "$(cat "$HC_ROOT/compose.images.yaml")"
 assert_file_missing "it wrote no release.json" "$HC_ROOT/release.json"
-echo go > "$STUB_UP_FIFO"
-wait "$FIRST"
+if [ "$FIRST_STARTED" = yes ]; then
+    echo go > "$STUB_UP_FIFO"
+else
+    kill "$FIRST" 2>/dev/null
+fi
+wait "$FIRST" 2>/dev/null
 assert_eq "the first deploy still succeeds" "0" "$(cat "$CASE/first.rc")"
 assert_eq "release.json is the first deploy's" "v1.0.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
 run_deploy v1.0.2
 assert_eq "the lock is free once the first deploy has exited" "0" "$RC"
 unset STUB_UP_FIFO STUB_UP_STARTED
+
+echo "an inherited lock (the caller holds it and says so with HC_DEPLOY_LOCK_FD=9)"
+new_case
+OUT=$( (exec 9>"$HC_ROOT/deploy.lock"; flock -n 9; HC_DEPLOY_LOCK_FD=9 PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0) 2>&1)
+RC=$?
+assert_eq "a deploy under a lock its caller holds succeeds" "0" "$RC"
+assert_contains "it says the lock was inherited" "$OUT" "inherited"
+assert_not_contains "it did not wait on or fight for the lock" "$OUT" "another deploy is running"
+assert_eq "release.json is written" "v1.0.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
+
+# Each refusal must stop before anything is looked up.
+refused_lock() { # DESCRIPTION NEEDLE
+    assert_eq "$1: refused" "1" "$RC"
+    assert_contains "$1: says why" "$OUT" "$2"
+    assert_file_missing "$1: no release.json" "$HC_ROOT/release.json"
+    assert_file_lacks "$1: nothing was looked up" "$STUB_LOG" "imagetools"
+}
+new_case
+OUT=$( (exec 9>"$HC_ROOT/deploy.lock"; HC_DEPLOY_LOCK_FD=9 PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0) 2>&1)
+RC=$?
+refused_lock "the marker with fd 9 open but no lock held" "HC_DEPLOY_LOCK_FD is set but"
+new_case
+OUT=$(HC_DEPLOY_LOCK_FD=9 PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0 2>&1)
+RC=$?
+refused_lock "the marker with no fd 9 at all" "HC_DEPLOY_LOCK_FD is set but"
+new_case
+OUT=$( (exec 9>"$HC_ROOT/elsewhere.lock"; flock -n 9; HC_DEPLOY_LOCK_FD=9 PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0) 2>&1)
+RC=$?
+refused_lock "the marker with fd 9 on some other file" "HC_DEPLOY_LOCK_FD is set but"
+new_case
+OUT=$( (exec 9>"$HC_ROOT/deploy.lock"; flock -n 9; HC_DEPLOY_LOCK_FD=3 PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0) 2>&1)
+RC=$?
+refused_lock "a marker other than 9" "must be 9"
+# Someone else holds the lock; the caller only has fd 9 open on the file.
+new_case
+hold_lock "$HC_ROOT/deploy.lock"
+OUT=$( (exec 9>"$HC_ROOT/deploy.lock"; HC_DEPLOY_LOCK_FD=9 PATH="$BIN:$PATH" bash "$SCRIPT" v1.0.0) 2>&1)
+RC=$?
+release_lock
+refused_lock "the marker while another process holds the lock" "held by someone else"
+
+echo "run directly, the lock is taken as before"
+new_case
+run_deploy v1.0.0
+assert_eq "a direct deploy succeeds and takes its own lock" "0" "$RC"
+assert_not_contains "a direct deploy does not claim an inherited lock" "$OUT" "inherited"
 
 # --- arguments and preconditions --------------------------------------------
 

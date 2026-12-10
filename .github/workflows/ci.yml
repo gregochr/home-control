@@ -370,6 +370,36 @@ jobs:
         if: env.DOCS_ONLY == 'true'
         run: echo "Every changed path is documentation; the suite was skipped and this check reports success."
 
+  # scripts/release.sh runs on the owner's Mac, whose /bin/bash is 3.2, so its test runs there too. Not a required
+  # check and not in notify-failure's needs, so it cannot block a merge; it follows the docs-only skip of the other
+  # jobs. deploy.test.sh stays on Linux. git, jq and curl come with the macOS runner image; flock is installed with
+  # brew.
+  shell-macos:
+    needs: changes
+    name: Shell tests — release.sh under macOS bash 3.2
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.DOCS_ONLY != 'true'
+
+      # The host-side script takes the deploy lock with flock, which macOS does not ship.
+      - name: Install flock
+        if: env.DOCS_ONLY != 'true'
+        run: brew install flock
+
+      - name: release.sh tests under /bin/bash
+        if: env.DOCS_ONLY != 'true'
+        run: /bin/bash scripts/test/release.test.sh
+
+      - name: Documentation-only change — suite skipped
+        if: env.DOCS_ONLY == 'true'
+        run: echo "Every changed path is documentation; the suite was skipped and this check reports success."
+
   # A failure on main opens (or updates) an issue; ci-failure-issue.yml holds no house data. PR failures are
   # already visible on the PR, so this fires only for pushes to main.
   notify-failure:

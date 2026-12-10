@@ -75,6 +75,42 @@ assert_file_missing() {
     if [ -e "$2" ]; then bad "$1 ($2 exists)"; else ok "$1"; fi
 }
 
+# hold_lock LOCKFILE: a background process takes the flock on LOCKFILE (it waits for it, it does not give up) and writes
+# a "ready" file once it holds it; this returns when that file exists, which is the only proof the lock is held. It
+# gives up after about 20 s with a failed check and a message, never a hang. The holder keeps the lock until
+# release_lock creates its "release" file (or it times out itself after about 60 s) and is then reaped.
+# Nothing here takes the lock to see whether it is held.
+hold_lock() {
+    local lock="$1" tries=0
+    HOLD_DIR=$(mktemp -d)
+    (
+        exec 9>"$lock"
+        flock 9
+        : > "$HOLD_DIR/ready"
+        n=0
+        while [ ! -e "$HOLD_DIR/release" ] && [ "$n" -lt 600 ]; do
+            sleep 0.1
+            n=$((n + 1))
+        done
+    ) &
+    HOLD_PID=$!
+    while [ ! -e "$HOLD_DIR/ready" ] && [ "$tries" -lt 200 ]; do
+        sleep 0.1
+        tries=$((tries + 1))
+    done
+    if [ ! -e "$HOLD_DIR/ready" ]; then
+        bad "the lock holder never reported that it holds $lock"
+        return 1
+    fi
+}
+
+# release_lock: lets the holder go and reaps it.
+release_lock() {
+    : > "$HOLD_DIR/release"
+    wait "$HOLD_PID" 2>/dev/null
+    rm -rf "$HOLD_DIR"
+}
+
 finish_tests() {
     echo ""
     echo "$(basename "$0"): ${T_PASS} passed, ${T_FAIL} failed"

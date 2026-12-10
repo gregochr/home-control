@@ -247,6 +247,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
   is advisory against that tag (change log and `::notice`). In both, a deleted spec only warns: nothing is enforced
   before `v1.0.0`. With a newest final tag of `v1.0.0` or higher a breaking change fails,
   and so does deleting a spec in the release. Prerelease tags are ignored.
+  `scripts/release.sh` therefore offers v0.x versions freely: only v1.0.0 starts enforcement.
 - A scene's `level` is the mean brightness of its actions (off counts as 0; actions with no brightness are skipped;
   two decimals, half up; null when none has one). `activeScene` is the single non-inactive scene that has a key.
 - The all-off settling value on `bridge/home` is `lighting: {on: false}`; it settles when the bridge's home group
@@ -382,3 +383,5 @@ Where a decision has an architecture decision record, the entry links to it (`do
   [ADR-0003](docs/adr/0003-spring-free-platform-core-and-starter.md) (amended 2026-12-10)
 - `Settler`'s failed-command INFO and `BridgeHealth`'s TLS lines log under their lock, like the existing
   `publishCommand` and key-rejection lines; each is rare and once per episode or command.
+- Release notes come from `changelog.d/` through the GitHub Release that `scripts/release.sh` creates (the entries
+  added since the previous tag, grouped by category). There is no `CHANGELOG.md`, and none should be created.

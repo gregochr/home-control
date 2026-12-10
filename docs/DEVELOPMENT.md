@@ -32,7 +32,7 @@ Gate on Maven's exit code, never on grepping its output. Reports land in each mo
 | Dependency-Check | fails at CVSS 7 | root `pom.xml`, `security-scan.yml` |
 | CodeQL | Java and Actions, default queries | `codeql.yml` |
 | Lint | actionlint, hadolint, yamllint (strict), ShellCheck | `ci.yml` "Lint" job |
-| OpenAPI contract | `openapi-diff` of each `*/openapi.json` against the newest `v*` release: a breaking change or a deleted spec fails. Before the first `v*` tag it is advisory (the change log against the base branch is printed), but a deleted spec still fails | `scripts/ci-openapi-diff.sh`, run by the `ci.yml` "Lint" job |
+| OpenAPI contract | `openapi-diff` of each `*/openapi.json` against the newest release: from `v1.0.0` a breaking change or a deleted spec fails. While no `v1.0.0` or later release exists it is advisory (the change log is printed), but a deleted spec still fails; it enforces from `v1.0.0` | `scripts/ci-openapi-diff.sh`, run by the `ci.yml` "Lint" job |
 
 **Never lower a threshold, or add an exclusion or suppression, to make a build pass without the owner's say-so.**
 
@@ -98,6 +98,61 @@ writes the code and runs the gates (`CLAUDE.md`, "Opus plans, Sonnet implements"
 5. **Squash-merge only when CI is green, SonarCloud shows zero open issues on the PR, and Codex has given 👍 on
    the exact head commit.** The quality gate passes some code smells; they still block. Fix every Sonar issue,
    never suppress it (owner, 2026-12-08). Re-check all three just before merging.
+
+## Releasing
+
+A release is made from the owner's Mac with `scripts/release.sh` (needs `gh` logged in, `git`, `ssh`, `jq` and `curl`;
+no docker). It works the version out from the git tags and asks one question:
+
+```text
+(1) major v1.0.0  (2) minor v0.4.0  (3) patch v0.3.8  [q to quit]:
+```
+
+Before asking it brings the checkout to origin/main: from another branch it runs `git switch main`, and a main that is
+only behind is fast-forwarded (each is reported). It refuses a tree with changes to tracked files (it never stashes,
+resets or discards), and a main that is ahead of or has diverged from origin (unpushed commits must not be released).
+Untracked files are ignored with a warning. The version is the highest final tag `vMAJOR.MINOR.PATCH` (prereleases
+are ignored; no tag means 0.0.0). Then it:
+
+1. checks the Image workflow succeeded for origin/main's commit (waits if it is running, refuses if it failed);
+2. pushes an annotated tag `vX.Y.Z` (only that tag; a tag is never deleted or moved);
+3. watches the tag's Image run (its URL is printed first): all three Publish jobs must succeed;
+4. creates the GitHub Release with `gh release create --verify-tag` unless one exists, its notes built from the
+   `changelog.d/` entries added since the previous tag, grouped by category (the usual five first, then any other
+   category such as CI, Ops or Tests under its own heading; there is no `CHANGELOG.md`);
+5. checks that each `ghcr.io/gregochr/home-control-<module>:vX.Y.Z` is public, with an anonymous query to GHCR (a pull
+   token from `ghcr.io/token`, then a HEAD of the manifest: 200 is public, 401 or 403 is private and the script waits
+   while you make it public, 404 is a hard failure naming the module, and any network or tool error is a hard failure,
+   never "private"). A package starts private on its first publish, and the `sha-*` packages that every push to main
+   creates are already there, so on the first release you may well still have to make them public;
+6. over `ssh` to `HC_DEPLOY_HOST` (default `dockermacmini`): checks `/opt/home-control` exists and is writable, then
+   takes the deploy lock (`deploy.lock`, the one `deploy.sh` uses) **before** it touches any file and holds it to the
+   end, so a deploy that is already running never sees a mixed set of files. It fetches `compose.yaml`, `deploy.sh`
+   and `config.example.yaml` of the tag (all three, or none are replaced), keeps the files it replaces as
+   `compose.yaml.previous` and `deploy.sh.previous`, and runs `./deploy.sh vX.Y.Z` (never touching `config.yaml`).
+   `deploy.sh` is told the lock is inherited (`HC_DEPLOY_LOCK_FD=9`) and verifies that it is: fd 9 is the lock file,
+   somebody holds the lock, and that descriptor is the holder; otherwise it refuses. Run directly, it takes the lock
+   itself as before. The script's exit status is `deploy.sh`'s own, or 90 (the host's setup is missing), 91 (a fetch
+   failed, nothing replaced), 93 (another deploy holds the lock, nothing touched), 94 (a preparation step such as the
+   backup, `chmod` or a move failed: the message says which files changed, and `deploy.sh` was not run) or 255 (ssh
+   itself). It then prints `release.json`, probes ports 8781 to 8783 and sends a macOS notification.
+
+If `deploy.sh` rolls back, the rollback ran with the new `compose.yaml`; the old files are the `*.previous` ones, and
+the script prints the two `mv` commands that put them back.
+
+Options: `VERSION` (skip the question), `--no-deploy` (stop after step 5), `--yes` (never wait for a private package)
+and `--help`. **`--redeploy vX.Y.Z`** finishes a release that stopped part way, from whatever point it stopped. It
+needs the tag to exist: on origin, or only locally on a commit of origin/main, in which case it pushes it. Then it
+repeats steps 3 to 6, each skipped or satisfied if already done (a Release that exists is left alone). Every failure
+message names this one command. `HC_MODULES` is passed to `deploy.sh` only if set, and then only those packages are
+checked.
+
+OpenAPI enforcement: while the newest release tag is `v0.x`, `openapi-diff` stays advisory, and it enforces from
+`v1.0.0`. Until then choose minor or patch.
+
+Tests: `scripts/test/release.test.sh` (it runs the host-side script for real against a throwaway directory). The script
+must work under macOS's `/bin/bash` 3.2, so run `/bin/bash scripts/test/release.test.sh` before changing it; CI does the
+same on macOS (the test needs `flock`: `brew install flock`).
 
 ## One-off repository setup
 
