@@ -194,8 +194,7 @@ final class PlayerHealth {
      * @return true if it is usable
      */
     boolean usable(PlayerId player) {
-        PlayerStatus status = status(player);
-        return status.online() && !status.apiDisabled();
+        return status(player).usable();
     }
 
     /**

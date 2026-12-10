@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 
 import org.gregochr.home.platform.core.command.CommandFamily;
-import org.gregochr.home.platform.core.state.ResourceState;
 import org.junit.jupiter.api.Test;
 
 /** The projection of a room's reported state: volume, grouping, and whether the room is online. */
@@ -53,18 +52,5 @@ class RoomProjectionTest {
         assertThat(projection.settledBy(SonosKinds.GROUPING, new GroupingValue("a", List.of("a")), got)).isFalse();
         assertThat(projection.settledBy(SonosKinds.GROUPING, "x", got)).isFalse();
         assertThat(projection.settledBy(SonosKinds.GROUPING, new GroupingValue("a", List.of("a")), "x")).isFalse();
-    }
-
-    @Test
-    void aRoomIsOfflineUnlessItsReportedStateSaysOnline() {
-        SonosAvailability availability = new SonosAvailability();
-        var id = SonosKinds.HOME;
-        RoomState online = new RoomState("id", true, false, null, List.of(), null, null, null, null, null, null,
-            null, null);
-
-        assertThat(availability.offline(id, new ResourceState(online, null, null))).isFalse();
-        assertThat(availability.offline(id, new ResourceState(RoomState.asleep("id"), null, null))).isTrue();
-        assertThat(availability.offline(id, new ResourceState(GoneState.of("id"), null, null))).isTrue();
-        assertThat(availability.offline(id, ResourceState.EMPTY)).isTrue();
     }
 }

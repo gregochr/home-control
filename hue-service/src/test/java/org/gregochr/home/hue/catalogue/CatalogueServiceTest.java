@@ -14,6 +14,8 @@ import org.gregochr.home.hue.bridge.LogCapture;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.state.GoneState;
+import org.gregochr.home.platform.core.state.ResourceState;
 import org.junit.jupiter.api.Test;
 
 class CatalogueServiceTest {
@@ -49,6 +51,82 @@ class CatalogueServiceTest {
         assertThat(service.ready()).isFalse();
         assertThat(service.online()).isFalse();
         assertThat(service.catalogue()).isPresent();
+    }
+
+    @Test
+    void aBridgeThatRefusedTheKeyIsOfflineEverywhereAndCommandsGet503FromTheSameSource() {
+        HueAvailability availability = new HueAvailability(service);
+        service.start();
+        service.online(true);
+        service.cacheChanged(Fx.view());
+        assertThat(((GroupState) sink.lastReport(Fx.ROOM_1)).online()).isTrue();
+        assertThat(availability.offline(Fx.ROOM_1, ResourceState.EMPTY)).isFalse();
+
+        service.keyRejected(true);
+
+        assertThat(((GroupState) sink.lastReport(Fx.ROOM_1)).online()).isFalse();
+        assertThat(((GroupState) sink.lastReport(Fx.ZONE_A)).online()).isFalse();
+        HomeState home = (HomeState) sink.lastReport(HueKinds.HOME);
+        assertThat(home.online()).isFalse();
+        assertThat(home.keyRejected()).isTrue();
+        assertThat(availability.offline(Fx.ROOM_1, ResourceState.EMPTY)).isTrue();
+        assertThat(service.ready()).isFalse();
+
+        service.keyRejected(false);
+
+        assertThat(((GroupState) sink.lastReport(Fx.ROOM_1)).online()).isTrue();
+        assertThat(((HomeState) sink.lastReport(HueKinds.HOME)).online()).isTrue();
+        assertThat(availability.offline(Fx.ROOM_1, ResourceState.EMPTY)).isFalse();
+    }
+
+    @Test
+    void aBridgeWhoseIdentityDidNotVerifyIsOfflineEvenIfTheStreamLooksCaughtUp() {
+        HueAvailability availability = new HueAvailability(service);
+        service.start();
+        service.online(true);
+        service.cacheChanged(Fx.view());
+
+        service.tlsFailed(true);
+
+        HomeState home = (HomeState) sink.lastReport(HueKinds.HOME);
+        assertThat(home.online()).isFalse();
+        assertThat(home.tlsFailed()).isTrue();
+        assertThat(((GroupState) sink.lastReport(Fx.ROOM_1)).online()).isFalse();
+        assertThat(availability.offline(Fx.ROOM_1, ResourceState.EMPTY)).isTrue();
+
+        service.tlsFailed(false);
+
+        assertThat(((HomeState) sink.lastReport(HueKinds.HOME)).online()).isTrue();
+        assertThat(availability.offline(Fx.ROOM_1, ResourceState.EMPTY)).isFalse();
+    }
+
+    @Test
+    void theHomeIsOnlineOnlyWhenCommandsCanWorkSoNotBeforeACatalogueExists() {
+        service.start();
+
+        service.online(true);
+
+        assertThat(((HomeState) sink.lastReport(HueKinds.HOME)).online()).isFalse();
+        assertThat(service.ready()).isFalse();
+
+        service.cacheChanged(Fx.view());
+
+        assertThat(((HomeState) sink.lastReport(HueKinds.HOME)).online()).isTrue();
+        assertThat(service.ready()).isTrue();
+    }
+
+    @Test
+    void theStatusResourceIsBridgeHomeAndARoomNamedHomeIsARoomBesideIt() {
+        service.start();
+        service.cacheChanged(Fx.view());
+        service.cacheChanged(Fx.changed(Fx.rename(10, "Home")));
+
+        ResourceId roomHome = Fx.group(HueKinds.ROOMS, "home");
+        assertThat(sink.of("register")).extracting(RecordingSink.Call::resource).contains(HueKinds.HOME, roomHome);
+        assertThat(HueKinds.HOME.path()).isEqualTo("bridge/home");
+        assertThat(roomHome.path()).isEqualTo("rooms/home");
+        assertThat(sink.lastReport(HueKinds.HOME)).isInstanceOf(HomeState.class);
+        assertThat(sink.lastReport(roomHome)).isInstanceOf(GroupState.class);
     }
 
     @Test

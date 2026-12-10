@@ -2,21 +2,25 @@ package org.gregochr.home.sonos.room;
 
 import java.util.List;
 
+import org.gregochr.home.platform.core.state.ReportsOnline;
+
 /**
  * The state of {@code household/home}: what discovery and eventing know, where "found 0 players" and an unresolved
  * name show.
  *
  * @param id the household's hashed id, or null until one is followed
- * @param online true while any player of the household is online
+ * @param online the platform's member: true while any player of the household is usable (it answers and does not
+ *     refuse the service), so commands to some room can work. The household's command check refuses only when
+ *     every player refuses
  * @param playersFound how many visible players the last topology had
  * @param discovery {@code ssdp}, {@code seed} or {@code none}
- * @param apiDisabled true while any player refuses the service
+ * @param apiDisabled true while any player refuses the service (a diagnostic; not folded into {@code online})
  * @param eventsSilent true if a subscription has not delivered its first event (check the firewall and
  *     {@code advertise-ip})
  * @param unresolved what matched nothing or collided, as {@code kind/key} labels, sorted
  */
 public record HomeState(String id, boolean online, int playersFound, String discovery, boolean apiDisabled,
-                        boolean eventsSilent, List<String> unresolved) {
+                        boolean eventsSilent, List<String> unresolved) implements ReportsOnline {
 
     /**
      * Copies the unresolved list.

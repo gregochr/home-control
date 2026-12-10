@@ -8,4 +8,14 @@ package org.gregochr.home.sonos.device;
  * @param apiDisabled whether the player answered 401 or 403, which means its UPnP API is off or needs a login
  */
 public record PlayerStatus(boolean online, boolean apiDisabled) {
+
+    /**
+     * Whether commands to the player can work: it answers and does not refuse the service. The one rule behind a
+     * room's reported {@code online}, the household's, the subscriptions and a command's check.
+     *
+     * @return true if so
+     */
+    public boolean usable() {
+        return online && !apiDisabled;
+    }
 }

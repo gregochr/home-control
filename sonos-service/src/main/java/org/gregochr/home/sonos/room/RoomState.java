@@ -2,14 +2,17 @@ package org.gregochr.home.sonos.room;
 
 import java.util.List;
 
+import org.gregochr.home.platform.core.state.ReportsOnline;
 import org.gregochr.home.sonos.device.Track;
 
 /**
  * A room's reported state (docs/PLAN.md section 5.1). Nothing here is a URI or a device id: {@code id} is a hash.
  *
  * @param id the room's hashed id
- * @param online true while the room's speaker answers
- * @param apiDisabled true while the speaker refuses the service
+ * @param online the platform's member: true while commands to the room can work, so the speaker answers and does
+ *     not refuse the service
+ * @param apiDisabled true while the speaker refuses the service (a diagnostic: it is already folded into
+ *     {@code online})
  * @param coordinator the key of the room's group coordinator, or null if it has no key
  * @param members every room of the group including this one, sorted by key
  * @param playback {@code PLAYING}, {@code PAUSED}, {@code STOPPED}, {@code TRANSITIONING} or {@code NO_MEDIA}
@@ -23,7 +26,7 @@ import org.gregochr.home.sonos.device.Track;
  */
 public record RoomState(String id, boolean online, boolean apiDisabled, String coordinator, List<String> members,
                         String playback, Integer volume, Boolean muted, Boolean fixedVolume, Track track,
-                        String source, String favourite, String streamTitle) {
+                        String source, String favourite, String streamTitle) implements ReportsOnline {
 
     /**
      * Copies the members.

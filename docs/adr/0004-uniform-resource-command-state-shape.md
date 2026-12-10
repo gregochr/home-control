@@ -9,6 +9,9 @@ Notes: built in `platform-core` and the starter, and used by hue-service and son
 `desired` is held for at most 3 s (`QueueConfig.DEFAULT`). Grouping commands that publish their re-read before
 success (`settlesOnApply`, recorded in `AGENTS.md`) are step 4d and not in the code yet.
 
+Amended 2026-12-10 (H5 decisions D1 and D2, built in H6b): see "Amendment" below. The decision above is narrowed,
+not changed.
+
 ## Context
 
 Clients are many and varied: the deck through Companion's bodyless HTTP buttons, CineLight from a Plex webhook,
@@ -35,6 +38,26 @@ back to the old value between a press and the device's report.
   already known offline, and 409 for a self-join. Everything the device decides is a `failed` outcome.
 - Conventions: `PUT` sets a property and is idempotent, `POST` performs an action; a `POST` with an optional body
   also accepts no body and no `Content-Type`, and an empty body counts as none (STEP-5, 5.1).
+
+## Amendment, 2026-12-10: reserved members and the status resource
+
+- `online` and `gone` are platform-defined members of `reported`. `online` means "commands to this resource's own
+  device can work": a service folds every veto it knows into it (Sonos `apiDisabled`; Hue `tlsFailed` and
+  `keyRejected`) and keeps the specific flags as diagnostics. The check at enqueue follows the same rule (Sonos reads
+  the reported `online`, Hue the same live flags). It is not one guarantee: a command that also needs another
+  resource (a Sonos transport, favourite or stream command needs the group's coordinator, and `members` names other
+  rooms) can get 503 for that resource. `gone: true` means "left, commands get 404". `GoneState` lives in
+  `platform-core`, and `ReportsOnline` marks a state that carries `online`. Both members are in
+  `event-envelope.schema.json` and `docs/PLAN.md` 3.4.
+- The Sonos household's `online` is true while any player is usable, as its command check refuses only when every
+  player refuses; `apiDisabled` (any player refuses) stays a diagnostic.
+- Lifting the flags into `ResourceState`, or a platform `available` flag computed from `AvailabilityCheck`, was
+  rejected (`docs/H5-REVIEW.md` section 5): reserved members of `reported` are the smallest change that gives a
+  client one rule, and the deck no longer special-cases a service.
+- The service-status resource is `<statusKind>/home`. Every service has exactly one; the kinds stay `bridge` and
+  `household`. **Decided:** `home` is not a reserved key, since reserving it would rename a real "Home" room. A room
+  named "Home" is `rooms/home` beside the status resource, so a client identifies the status resource by its kind as
+  well as its key.
 
 ## Options considered
 

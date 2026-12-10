@@ -273,7 +273,8 @@ What the 5a build had to decide (STEP-4's convention):
 - **Only the deck's own failures count.** `StreamApplier` is given `deck.client-id` and keeps a failed or
   `dropped_stale` command only if its `clientId` is that one, so a CineLight failure never becomes
   `deck_last_error` and never replaces the deck's own.
-- **`apiDisabled` is not online** for `household/home` (see the view table).
+- **The deck reads only `online` and `gone`** (H5 D1). A Sonos household or room that refuses the API reports
+  `online: false` itself; the deck has no `apiDisabled` rule.
 - **Listeners are told one by one.** `DeckStreams.announce` catches each listener's exception, logs its class only,
   and goes on to the next.
 - **A restart after a stop is a logged no-op.** The loops are one-way (closing one shuts its client down and
@@ -411,7 +412,7 @@ current immutable map without locking. Views (field names are the services' wire
 | Hue `rooms/<key>`, `zones/<key>` | `HueGroupView(online, gone, reportedOn, reportedBrightness, reportedActiveScene, desiredOn, desiredBrightness, desiredActiveScene, desiredLighting)` from `reported` and `desired.lighting` |
 | Hue `bridge/home` | `HueHomeView(online)` |
 | Sonos `rooms/<key>` | `SonosRoomView(online, gone, playback, reportedVolume, fixedVolume, reportedMembers, trackTitle, trackArtist, streamTitle, desiredVolume, desiredMembers)` from `reported`, `desired.volume.volume` and `desired.grouping.members` |
-| Sonos `household/home` | `SonosHomeView(online)`, where `online` reads `false` whenever `reported.apiDisabled` is `true` (a household whose speakers refuse the API is not a working one, so `sonos_online` shows `0`) |
+| Sonos `household/home` | `SonosHomeView(online)`, from `reported.online` alone; the service folds `apiDisabled` into it (a household whose speakers refuse the API is not a working one, so `sonos_online` shows `0`) |
 | Anything else | not kept |
 
 A missing or `null` field is `null` in the view ("unknown"); `gone` is `true` only when the service says so. A view
