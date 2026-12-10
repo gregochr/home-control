@@ -668,7 +668,7 @@ included (as hue's `BridgeHealth`):
   player health already reports it. The first refusal of a key is logged at WARN with the result kind (never the SID,
   token, callback URL or an address) and the next ones are not, until the key is granted: then one INFO says so. The
   first event clears the silence as ever. A grant that follows refusals still makes its full read once if it hears
-  nothing in time, though the key was silent already. The key's first event after that is logged at INFO. A
+  nothing in time, though the key was silent already. One INFO says the key is no longer silent, on whichever path ends it (the first event, a renewal that adopts a held event, the sweep, a failure that is not retried), once per episode; dropping the key or closing the book ends an episode with no line. A
   subscription that is granted but hears nothing in time (no refusal before it) logs a WARN pointing at the
   firewall, and the same INFO on its first event.
 - **Discovery logs** one INFO when an attempt finds no speaker, once per run of misses (a find resets it), with the

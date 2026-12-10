@@ -188,6 +188,7 @@ final class Renewals {
         if (lane.adopt(sid)) {
             entry.notified = true;
             if (book.removeSilent(key)) {
+                after.add(book.silence().ended(key));
                 after.add(owner::silenceChanged);
             }
         }

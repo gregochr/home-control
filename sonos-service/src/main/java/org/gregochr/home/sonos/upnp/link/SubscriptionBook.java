@@ -239,14 +239,19 @@ final class SubscriptionBook {
             entry.afterRefusal = false;
         }
         boolean cleared = !held && silent.remove(entry.key);
-        LinkKey key = entry.key;
+        Runnable endedLine = endOfSilence(cleared, entry.key);
         return Optional.of(() -> {
             deliver.run();
             if (cleared) {
-                silence.heard(key);
+                endedLine.run();
                 silenceChanged.run();
             }
         });
+    }
+
+    /** The line for a silence that just ended (nothing to run if it did not), decided under the lock. */
+    private Runnable endOfSilence(boolean cleared, LinkKey key) {
+        return cleared ? silence.ended(key) : () -> { };
     }
 
     synchronized int activeCount() {

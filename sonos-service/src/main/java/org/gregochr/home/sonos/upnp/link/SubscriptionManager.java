@@ -264,6 +264,7 @@ final class SubscriptionManager {
                 after.add(lane::discard);
                 after.add(lane::close);
                 if (wasSilent) {
+                    after.add(book.silence().ended(entry.key));
                     after.add(owner::silenceChanged);
                 }
                 restarts.put(entry.key, entry.generation);
@@ -414,6 +415,7 @@ final class SubscriptionManager {
             entry.retryTimer = later(wait, () -> retry(key, generation));
         } else if (book.removeSilent(entry.key)) {
             // Not retried, so no refusal is waiting to be granted: player health reports why, not silence.
+            after.add(book.silence().ended(entry.key));
             after.add(owner::silenceChanged);
         }
     }
@@ -427,11 +429,15 @@ final class SubscriptionManager {
     void checkInitial(LinkKey key, long generation) {
         boolean read = false;
         boolean newlySilent = false;
+        Runnable warning = () -> { };
         synchronized (book) {
             Entry entry = book.get(key);
             if (!book.closed() && entry != null && entry.generation == generation && !entry.notified
                 && entry.active()) {
                 newlySilent = book.addSilent(key);
+                if (newlySilent) {
+                    warning = book.silence().unheard(key);
+                }
                 // A SUBSCRIBE granted after refusals found the key silent already: its read is still due, once.
                 read = newlySilent || entry.afterRefusal;
                 entry.afterRefusal = false;
@@ -441,7 +447,7 @@ final class SubscriptionManager {
             owner.fullRead(key);
         }
         if (newlySilent) {
-            book.silence().unheard(key);
+            warning.run();
             owner.silenceChanged();
         }
     }

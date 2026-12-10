@@ -49,6 +49,8 @@ final class PlayerHealth {
     private static final int TIMEOUTS_FOR_OFFLINE = 2;
     /** The least time between two "went offline" lines for one player. */
     static final Duration LOG_GAP = Duration.ofMinutes(1);
+    private static final String STILL_OFFLINE = "A speaker is still offline; a change in the last "
+        + LOG_GAP.toSeconds() + " s was not logged player={}";
 
     /** What is known about one player. */
     private static final class State {
@@ -256,6 +258,6 @@ final class PlayerHealth {
         state.loggedOffline = true;
         state.quietUntil = Deadline.after(ticker, LOG_GAP);
         return wasOnline ? "A speaker went offline player={}"
-            : "A speaker is still offline; a change in the last minute was not logged player={}";
+            : STILL_OFFLINE;
     }
 }

@@ -7,17 +7,21 @@ import org.slf4j.LoggerFactory;
 
 /**
  * What the subscriptions log about silence: a key whose SUBSCRIBE a speaker refused or did not answer (one WARN until
- * it is granted, then one INFO), a granted key that then hears nothing (a WARN with the usual cause), and the first
- * event that ends that (an INFO). Nothing it logs names an address, a SID, a token or a callback URL.
+ * it is granted, then one INFO), a granted key that then hears nothing (a WARN with the usual cause), and one INFO
+ * when a key that was warned about stops being silent, by whatever path (a first event, a renewal that adopts a held
+ * one, the sweep, a failure that is not retried). Nothing it logs names an address, a SID, a token or a callback URL.
  *
- * <p>The set of refused keys is guarded by the lock of the {@link SubscriptionBook} the manager works under: the
- * methods that touch it are called with that lock held, and the lines they hand back are run once it is released.
+ * <p>Its sets are guarded by the lock of the {@link SubscriptionBook} the manager works under: the methods that touch
+ * them are called with that lock held, and the lines they hand back are run once it is released. A key is in
+ * {@code warned} from the WARN to the INFO that ends the episode, so an episode gets one "ended" line however many
+ * paths end it.
  */
 final class SilenceLog {
 
     private static final Logger LOG = LoggerFactory.getLogger(SilenceLog.class);
 
     private final Set<LinkKey> refused = new HashSet<>();
+    private final Set<LinkKey> warned = new HashSet<>();
 
     /**
      * Notes that a SUBSCRIBE was refused or went unanswered and will be retried.
@@ -26,7 +30,11 @@ final class SilenceLog {
      * @return true if this is the first refusal since the key was last granted, so it is worth a line
      */
     boolean refuse(LinkKey key) {
-        return refused.add(key);
+        boolean first = refused.add(key);
+        if (first) {
+            warned.add(key);
+        }
+        return first;
     }
 
     /**
@@ -40,17 +48,19 @@ final class SilenceLog {
     }
 
     /**
-     * Forgets a key that was dropped.
+     * Forgets a key that was dropped, with no line.
      *
      * @param key the player and service
      */
     void forget(LinkKey key) {
         refused.remove(key);
+        warned.remove(key);
     }
 
     /** Forgets every key, as the book is closed. */
     void clear() {
         refused.clear();
+        warned.clear();
     }
 
     /**
@@ -81,19 +91,26 @@ final class SilenceLog {
      * A granted subscription has heard nothing in time.
      *
      * @param key the player and service
+     * @return the WARN, to run outside the lock
      */
-    void unheard(LinkKey key) {
-        LOG.warn("A subscription has delivered no event yet, so its events are silent; check the firewall "
-            + "(docs/SETUP.md) player={} service={}", key.player().hashed(), key.service());
+    Runnable unheard(LinkKey key) {
+        warned.add(key);
+        return () -> LOG.warn("A subscription has delivered no event yet, so its events are silent; check the "
+            + "firewall (docs/SETUP.md) player={} service={}", key.player().hashed(), key.service());
     }
 
     /**
-     * The first event of a silent subscription arrived.
+     * A key stopped being silent, by whatever path.
      *
      * @param key the player and service
+     * @return the INFO if the key had been warned about (once per episode), else a line that does nothing; to run
+     *     outside the lock
      */
-    void heard(LinkKey key) {
-        LOG.info("A silent subscription delivered an event; its events are no longer silent player={} service={}",
-            key.player().hashed(), key.service());
+    Runnable ended(LinkKey key) {
+        if (!warned.remove(key)) {
+            return () -> { };
+        }
+        return () -> LOG.info("A subscription is no longer silent player={} service={}", key.player().hashed(),
+            key.service());
     }
 }

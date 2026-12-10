@@ -34,7 +34,7 @@ class SubscriptionManagerRefusalTest {
     private static final String SID_1 = "uuid:FAKE-SID-1";
     private static final String SID_2 = "uuid:FAKE-SID-2";
     private static final String WARNING = "A speaker did not accept a subscription";
-    private static final String HEARD = "A silent subscription delivered an event";
+    private static final String HEARD = "A subscription is no longer silent";
     private static final String UNHEARD = "A subscription has delivered no event yet";
     private static final String RECOVERY = "A speaker accepted a subscription it had refused";
 
@@ -316,5 +316,49 @@ class SubscriptionManagerRefusalTest {
         h.manager.checkInitial(KEY, generation);
         assertThat(h.fullReads).containsExactly(KEY);
         assertThat(h.manager.anySilent()).isTrue();
+    }
+
+    @Test
+    void theSweepEndingAnUnheardKeysSilenceLogsItsEndOnce() {
+        start(Duration.ofSeconds(20));
+        h.grant(SID_1, 100);
+        try (LogCapture log = new LogCapture()) {
+            h.ensure();
+            h.scheduler.advance(Duration.ofSeconds(10));
+            assertThat(h.manager.anySilent()).isTrue();
+            assertThat(lines(log, UNHEARD)).hasSize(1);
+            assertThat(lines(log, HEARD)).isEmpty();
+
+            h.clock.advance(Duration.ofSeconds(200));
+            h.manager.sweep();
+
+            assertThat(lines(log, HEARD)).as("the sweep ended the silence").hasSize(1);
+            assertThat(lines(log, HEARD).get(0).getLevel()).isEqualTo(Level.INFO);
+            h.manager.sweep();
+            assertThat(lines(log, HEARD)).as("once per episode").hasSize(1);
+        }
+    }
+
+    @Test
+    void aFailureThatIsNotRetriedEndsAnUnheardKeysSilenceWithOneLineAndALaterGrantAndEventAddNone() {
+        start(Duration.ofSeconds(20));
+        h.speaker.once(FakeSpeaker.subscribe(PATH), granted(SID_1, 1800));
+        h.speaker.once(FakeSpeaker.subscribe(PATH), new Answer(403, "", Map.of()));
+        h.speaker.always(FakeSpeaker.subscribe(PATH), granted(SID_2, 1800));
+        try (LogCapture log = new LogCapture()) {
+            h.ensure();
+            h.scheduler.advance(Duration.ofSeconds(10));
+            assertThat(h.manager.anySilent()).isTrue();
+            assertThat(lines(log, UNHEARD)).hasSize(1);
+
+            h.scheduler.advance(Duration.ofSeconds(1430));
+            assertThat(h.health.status(PLAYER).apiDisabled()).isTrue();
+            assertThat(h.manager.anySilent()).isFalse();
+            assertThat(lines(log, HEARD)).as("ended by the failure").hasSize(1);
+
+            h.ensure();
+            h.manager.deliver(h.token(1), event(SID_2, 0));
+            assertThat(lines(log, HEARD)).as("the later event adds none").hasSize(1);
+        }
     }
 }
