@@ -349,3 +349,5 @@ Where a decision has an architecture decision record, the entry links to it (`do
   and `command` depends on `CommandQueues`, and that only `api` and `config` depend on `StateStore`; a
   `PublicationRulesBiteTest` in each service shows each rule fails for a class that breaks it. Do not add an
   exemption to any of these rules.
+- `Settler`'s failed-command INFO and `BridgeHealth`'s TLS lines log under their lock, like the existing
+  `publishCommand` and key-rejection lines; each is rare and once per episode or command.

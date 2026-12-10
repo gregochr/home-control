@@ -1172,7 +1172,9 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
 - **Companion's bind:** the owner binds Companion to `127.0.0.1` (3.5); the web UI is reached through an SSH tunnel
   or `tailscale serve`. The alerting timer reads Companion's variables on `localhost`, so it is unaffected.
 - **Logs:** JSON, with `room`, `command`, `device`, `client` and remote address fields; Docker's `local` log driver with rotation
-  (10 MB × 5).
+  (10 MB × 5). Transitions are logged once each (H6a): a failed command at INFO (command, resource, problem type URI and
+  client, never a value); the adapter's event stream down at WARN and back at INFO; the Hue key rejection and the Hue
+  TLS rejection at ERROR when they start and INFO when they clear, with no key, certificate, bridge id or address.
 - **Backups:** Companion's config is exported to `companion/` after each change. A nightly copy of Companion's
   config directory and the host's `config.yaml` (location agreed in step 7) **excludes** `secrets/`. Re-creating
   the Hue key takes a minute with the link button; `docs/SETUP.md` explains that and how to revoke the old key. If

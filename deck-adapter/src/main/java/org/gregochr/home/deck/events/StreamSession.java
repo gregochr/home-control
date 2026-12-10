@@ -68,7 +68,7 @@ final class StreamSession {
     /** What every connection of a loop shares. */
     record Parts(HttpClient client, URI uri, StreamSettings settings, StreamEnvironment environment,
             StreamApplier applier, EnvelopeDecoder decoder, Freshness freshness, Runnable progress,
-            AtomicInteger openConnections, ServiceName service, Runnable beforeTail) {
+            AtomicInteger openConnections, ServiceName service, Runnable beforeTail, Runnable onCaughtUp) {
     }
 
     private static final int OK = 200;
@@ -367,6 +367,7 @@ final class StreamSession {
             lock.unlock();
         }
         parts.freshness().caughtUp();
+        parts.onCaughtUp().run();
     }
 
     /**
