@@ -44,7 +44,8 @@ Focus on:
    an environment variable). Hue TLS verification must not be weakened. XML from speakers is untrusted: parsers
    must disable external entities.
 7. **Tests.** New behaviour has tests that would fail without it. Flag broad Mockito `any()` / `lenient()`,
-   assertions that only check "not null", and tests that sleep instead of waiting on a condition.
+   assertions that only check "not null", and tests that sleep or park a thread instead of waiting on a condition
+   (`TestRules`, ArchUnit, enforces the mechanical part).
 8. **Changelog.** Every PR adds a `changelog.d/YYYYMMDD-<slug>.md` entry.
 
 ## Deliberate decisions — do NOT flag these as bugs
@@ -84,8 +85,18 @@ Where a decision has an architecture decision record, the entry links to it (`do
   (`PackageSlices`, which also slices the root package and nested packages). No ArchUnit rule anywhere uses
   `allowEmptyShould`, freezing or a suppression. A client (`deck-adapter`) may depend only on platform-core and the
   starter's public wiring (the `spi` types and `HomePlatformWebAutoConfiguration`, by the shared `ClientRules` in
-  platform-core's test fixtures), never on a service's code or the rest of the starter; its pom bans every
-  `org.gregochr.home` module except platform-core and the starter through the enforcer.
+  platform-core's test fixtures, which also bans platform-core's `state`, `codec` and `command` plumbing), never on a
+  service's code or the rest of the starter; its pom bans every `org.gregochr.home` module except platform-core and
+  the starter through the enforcer. The rules every module shares are written once in platform-core's test fixtures
+  (H6e.1, D5): `ServiceRules` (no sibling services, Spring and the starter's `web` package only in `api` and `config`,
+  the four general coding rules, and `DeviceReports`, `CommandQueues`, `StateStore` and `HouseholdLocks` kept to the
+  packages and the one assembler that may use them, each matched by exact fully qualified name, plus `Name$`
+  nested types for the restricted type, never by simple name) and
+  `TestRules` (no `Thread.sleep` or `TimeUnit.sleep`, no `LockSupport.park*` outside the fixtures, no `any*` matcher
+  including `Mockito.any()`, and every form of lenient mock; each sees method references as well as calls). A new
+  service states its design with those, plus only what is its own; do not copy a rule into a module, and do not
+  narrow a shared rule for one module. Each rule has a bite test (`RuleBites`) with fixtures under
+  `org.gregochr.home.archfixtures`, outside every analysed package.
   `maven-dependency-plugin:analyze-only` runs at `verify` with `failOnWarning`: the ignore entries in the poms are
   exact artifacts, each with its reason, and are reviewed like a threshold. The layers record today's packages as
   reviewed, not a claim that the design is final (H5 validates it). Don't

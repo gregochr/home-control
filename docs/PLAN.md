@@ -1056,8 +1056,11 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
 - **Unit tests** for everything in `core/`, `upnp/`, `client/`, `events/`, `companion/` and the platform modules,
   with fakes for device clients.
 - **Time:** every class that waits, schedules or measures age takes a `java.time.Clock` and a scheduler; tests
-  advance a manual clock. `Thread.sleep` is banned in `src/test` (ArchUnit). Awaitility only for hand-offs between
-  threads. The fakes (`ManualScheduler` with its clock, a recording subscriber, a command-spec builder) ship in
+  advance a manual clock. `Thread.sleep`, `TimeUnit.sleep` and `LockSupport.park*` are banned in `src/test` outside
+  the fixtures (the shared `TestRules`, ArchUnit; a real-time wait uses `Stubborn.spinUntil` or `Pause.until` from
+  the fixtures, and every module's architecture rules are the shared `ServiceRules`, `ClientRules` and `TestRules`,
+  each with a bite test: ADR-0026, H6e.1). Awaitility only for hand-offs between threads. The fakes
+  (`ManualScheduler` with its clock, a recording subscriber, a command-spec builder) ship in
   `platform-core`'s test-fixtures jar (package `…platform.core.testing` only), and services depend on it in test
   scope. The Dockerfile therefore builds with `-DskipTests`, not `-Dmaven.test.skip=true`, so that jar exists.
 - **Sonos XML fixtures:** topology (a stereo pair, a sub, surrounds, two households), `LastChange` events,
