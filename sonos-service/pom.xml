@@ -15,6 +15,12 @@
     <description>The Sonos service: the UPnP client, the rooms and favourites catalogue and the REST and event API.</description>
 
     <dependencies>
+        <!-- Validates real reported states against the envelope schema (EnvelopeSchemaTest). -->
+        <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.gregochr.home</groupId>
             <artifactId>platform-core</artifactId>

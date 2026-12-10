@@ -11,6 +11,7 @@ import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.command.TransportSpec;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.Topology;

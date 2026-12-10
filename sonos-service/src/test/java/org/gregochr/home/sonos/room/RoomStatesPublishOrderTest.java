@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.testing.FakeSonos;

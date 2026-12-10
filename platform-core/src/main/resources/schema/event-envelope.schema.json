@@ -81,7 +81,13 @@
       "type": "object",
       "required": ["reported", "desired", "pendingCommandId"],
       "properties": {
-        "reported": {},
+        "reported": {
+          "description": "From the device. Two members are reserved and mean the same in every service. online: commands to this resource can work (each service folds its own vetoes into it and keeps the specific flags as diagnostics). gone: true means the resource has left and commands get 404; absent means not gone.",
+          "properties": {
+            "online": {"type": "boolean"},
+            "gone": {"const": true}
+          }
+        },
         "desired": {
           "type": ["object", "null"]
         },

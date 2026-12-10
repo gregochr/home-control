@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.config;
 
 import org.gregochr.home.platform.core.command.AvailabilityCheck;
+import org.gregochr.home.platform.core.command.ReportedOnlineAvailability;
 import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.FamilyProjection;
@@ -15,7 +16,6 @@ import org.gregochr.home.sonos.room.DeviceSink;
 import org.gregochr.home.sonos.room.FavouritesCache;
 import org.gregochr.home.sonos.room.RoomLookup;
 import org.gregochr.home.sonos.room.RoomStates;
-import org.gregochr.home.sonos.room.SonosAvailability;
 import org.gregochr.home.sonos.room.SonosFamilyProjection;
 import org.gregochr.home.sonos.room.SonosKinds;
 import org.gregochr.home.sonos.room.SonosSettings;
@@ -108,7 +108,7 @@ public class SonosBeans {
      */
     @Bean
     AvailabilityCheck availabilityCheck() {
-        return new SonosAvailability();
+        return new ReportedOnlineAvailability();
     }
 
     /**

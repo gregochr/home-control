@@ -105,7 +105,6 @@ class SmallRoomPartsTest {
         assertThat(HomeState.initial().discovery()).isEqualTo("none");
         assertThat(RoomState.asleep("id").online()).isFalse();
         assertThat(RoomState.asleep("id").members()).isEmpty();
-        assertThat(GoneState.of("id")).isEqualTo(new GoneState("id", false, true));
         assertThat(new Pins(Map.of("a", "b"), Map.of()).rooms()).containsEntry("a", "b");
         assertThat(Pins.NONE.favourites()).isEmpty();
     }

@@ -69,11 +69,6 @@ class SmallRulesTest {
     }
 
     @Test
-    void aGoneStateIsOfflineAndGone() {
-        assertThat(GoneState.of("abc")).isEqualTo(new GoneState("abc", false, true));
-    }
-
-    @Test
     void theProblemsHaveTheirTypesAndStatuses() {
         assertThat(HueProblems.bridgeOffline().problem().type()).isEqualTo(ProblemType.DEVICE_OFFLINE);
         assertThat(HueProblems.unknownResource().problem().type()).isEqualTo(ProblemType.UNKNOWN_RESOURCE);
