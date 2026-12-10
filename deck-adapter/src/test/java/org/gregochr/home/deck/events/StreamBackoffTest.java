@@ -296,10 +296,12 @@ class StreamBackoffTest {
             rig.hold = new CountDownLatch(1);
             rig.loop.start();
             Connection first = rig.server.awaitConnection(1);
+            // The idle watch is scheduled once the loop has the response headers. Wait for that before the snapshot
+            // is sent: the held listener blocks the thread that delivers the body, and the headers' answer may be
+            // queued behind it, so with the snapshot sent first the watch might never be scheduled.
+            StreamRig.until("the idle watch to be scheduled", () -> rig.scheduler.pendingTasks() > 0);
             first.send(SNAPSHOT);
             rig.awaitAnnouncements(1);
-
-            StreamRig.until("the idle watch to be scheduled", () -> rig.scheduler.pendingTasks() > 0);
             rig.scheduler.advance(seconds(45));
             StreamRig.until("the join to give up once",
                 () -> log.messages().stream().anyMatch(message -> message.contains("did not stop within")));
