@@ -97,7 +97,7 @@ public final class SonosCommands {
      * Queues setting one room's volume.
      *
      * @param room the room key
-     * @param body {@code {"value": 0-100}}
+     * @param body {@code {"volume": 0-100}}
      * @param clientId the caller
      * @return the command's id
      */
@@ -113,7 +113,7 @@ public final class SonosCommands {
      * Queues setting every room of the room's group to one volume.
      *
      * @param room the room key
-     * @param body {@code {"value": 0-100}}
+     * @param body {@code {"volume": 0-100}}
      * @param clientId the caller
      * @return the command's id
      */

@@ -44,8 +44,8 @@ class SonosApiTest extends SonosApiTestBase {
             Arguments.of("POST", "/v1/rooms/room_1/previous", null, "previous(1)"),
             Arguments.of("POST", "/v1/rooms/room_1/volume/up", null, "setVolume(1,23)"),
             Arguments.of("POST", "/v1/rooms/room_2/volume/down", null, "setVolume(2,17)"),
-            Arguments.of("PUT", "/v1/rooms/room_1/volume", "{\"value\":35}", "setVolume(1,35)"),
-            Arguments.of("PUT", "/v1/rooms/room_1/group-volume", "{\"value\":30}", "setVolume(2,30)"));
+            Arguments.of("PUT", "/v1/rooms/room_1/volume", "{\"volume\":35}", "setVolume(1,35)"),
+            Arguments.of("PUT", "/v1/rooms/room_1/group-volume", "{\"volume\":30}", "setVolume(2,30)"));
     }
 
     @ParameterizedTest
@@ -68,7 +68,7 @@ class SonosApiTest extends SonosApiTestBase {
     @Test
     void preferWaitAnswers200WithTheFinalOutcomeOnceTheCommandHasRun() throws Exception {
         MockHttpServletResponse response = performAndWait(put("/v1/rooms/room_1/volume")
-            .contentType("application/json").content("{\"value\":41}"));
+            .contentType("application/json").content("{\"volume\":41}"));
 
         assertThat(response.getStatus()).isEqualTo(200);
         assertThat((String) JsonPath.read(response.getContentAsString(), "$.status")).isEqualTo("succeeded");
