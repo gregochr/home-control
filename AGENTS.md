@@ -240,9 +240,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
   silently dropped. The first catalogue emits `catalogue-changed` too, so a client after a restart learns it is available; later
   changes emit one each.
 - Breaking OpenAPI changes are judged against the latest `v*` release, not the PR's base branch (owner, 2026-12-08;
-  nobody consumes the API yet). Before the first `v*` tag `openapi-diff` is advisory: it prints the full change log
-  against the base branch and a `::notice`, and fails nothing. From the first tag a breaking change fails. Deleting a
-  spec that exists in the baseline (the release, or the base branch before v1) always fails.
+  nobody consumes the API yet). While no release of v1.0.0 or later exists (v0.x tags included) `openapi-diff` is
+  advisory: it prints the full change log and fails nothing. From v1.0.0 a breaking change fails. Deleting a spec that
+  exists in the baseline always fails. `scripts/release.sh` therefore offers v0.x versions freely: only v1.0.0
+  starts enforcement.
 - A scene's `level` is the mean brightness of its actions (off counts as 0; actions with no brightness are skipped;
   two decimals, half up; null when none has one). `activeScene` is the single non-inactive scene that has a key.
 - The all-off settling value on `bridge/home` is `lighting: {on: false}`; it settles when the bridge's home group

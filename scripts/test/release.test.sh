@@ -1,7 +1,8 @@
 #!/bin/bash
-# Tests scripts/release.sh with stub gh, ssh, docker and osascript on PATH. git is the real one, working in a throwaway
+# Tests scripts/release.sh with stub gh, ssh, curl and osascript on PATH. git is the real one, working in a throwaway
 # clone of a throwaway bare "origin", so the tags, the fetch, ahead/behind and the push are the real thing. Nothing
-# here touches GitHub, GHCR, Docker, a host or the network.
+# here touches GitHub, GHCR, a host or the network. The stub ssh runs the script it is sent for real, with bash, in a
+# throwaway directory standing in for /opt/home-control (HC_ROOT), against the stub curl.
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null
@@ -42,7 +43,12 @@ case "$1 $2" in
                 cat "$f"
                 ;;
             *--branch*)
-                printf '[{"databaseId":777,"headSha":"%s"}]\n' "$(git -C "$STUB_ORIGIN" rev-parse main)"
+                all="$*"
+                ref="${all#*--branch }"
+                ref="${ref%% *}"
+                if [ "$ref" != main ]; then
+                    printf '[{"databaseId":777,"headSha":"%s"}]\n' "$(git -C "$STUB_ORIGIN" rev-parse "$ref^{commit}")"
+                fi
                 ;;
         esac
         ;;
@@ -56,6 +62,10 @@ case "$1 $2" in
             *) cat "$STUB_DIR/tag-run-view.json" ;;
         esac
         ;;
+    "release view")
+        [ -n "${STUB_RELEASE_EXISTS:-}" ]
+        exit $?
+        ;;
     "release create")
         while [ "$#" -gt 0 ]; do
             if [ "$1" = "--notes-file" ]; then cp "$2" "$STUB_DIR/release-notes.md"; fi
@@ -67,48 +77,91 @@ esac
 exit 0
 STUB
 
-# ssh: one numbered file of stdin per call; the deploy call (its payload runs ./deploy.sh) exits STUB_DEPLOY_RC, the
-# call after it STUB_AFTER_RC.
+# ssh: one numbered file of stdin per call. The script it is sent is run for real with bash, as the host would, in
+# STUB_REMOTE_ROOT (HC_ROOT) with the arguments after `bash -s --`. STUB_SSH_RC (255) makes ssh itself fail instead.
 cat > "$BIN/ssh" <<'STUB'
 #!/bin/bash
 n=$(( $(cat "$STUB_DIR/ssh-calls" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$STUB_DIR/ssh-calls"
 echo "ssh $*" >> "$STUB_LOG"
 cat > "$STUB_DIR/ssh-stdin.$n"
-if grep -q './deploy.sh' "$STUB_DIR/ssh-stdin.$n"; then
-    echo "deploy.sh output here"
-    exit "${STUB_DEPLOY_RC:-0}"
-fi
-echo "deployed release: stub"
-exit "${STUB_AFTER_RC:-0}"
+if [ -n "${STUB_SSH_RC:-}" ]; then exit "$STUB_SSH_RC"; fi
+shift 4
+HC_ROOT="${STUB_REMOTE_ROOT:-$STUB_DIR/remote}" bash -s -- "$@" < "$STUB_DIR/ssh-stdin.$n"
 STUB
 
-# docker: buildx imagetools inspect <image:tag>. A module in STUB_PRIVATE fails its first STUB_PRIVATE_FAILS calls.
-cat > "$BIN/docker" <<'STUB'
+# curl, for both sides. GHCR: the token endpoint, then a HEAD of the manifest, which must carry no credentials but
+# the token just handed out (anything else is logged as ANON_VIOLATION and fails). A module in STUB_PRIVATE answers
+# STUB_PRIVATE_CODE (default 401) for its first STUB_PRIVATE_FAILS manifest calls; STUB_GHCR_CODE ("module=code ...")
+# fixes a module's answer; STUB_CURL_FAIL=token|manifest makes that call fail like a network error. raw.github: writes
+# the file named by -o (the stub deploy.sh exits STUB_DEPLOY_RC); STUB_FETCH_FAIL_N=n fails the nth fetch. The
+# loopback health probe fails when STUB_HEALTH_FAIL is set.
+cat > "$BIN/curl" <<'STUB'
 #!/bin/bash
-ref="${*: -1}"
-echo "docker $*" >> "$STUB_LOG"
-if [ -d "${DOCKER_CONFIG:-}" ] && [ -z "$(ls -A "$DOCKER_CONFIG")" ]; then
-    echo "DOCKER_CONFIG=empty-dir" >> "$STUB_LOG"
-fi
-module="${ref##*home-control-}"
-module="${module%%:*}"
-if [[ " ${STUB_PRIVATE:-} " == *" $module "* ]]; then
-    n=$(( $(cat "$STUB_DIR/private-$module" 2>/dev/null || echo 0) + 1 ))
-    echo "$n" > "$STUB_DIR/private-$module"
-    if [ "$n" -le "${STUB_PRIVATE_FAILS:-1}" ]; then
-        echo "unauthorized" >&2
-        exit 1
-    fi
-fi
-echo "Name: $ref"
+echo "curl $*" >> "$STUB_LOG"
+url="${*: -1}"
+out=""
+auth=""
+anon=1
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+    case "${args[$i]}" in
+        -o) out="${args[$((i + 1))]}" ;;
+        -H) case "${args[$((i + 1))]}" in Authorization:*) auth="${args[$((i + 1))]}" ;; esac ;;
+        -u|--user|-n|--netrc|--oauth2-bearer|-b|--cookie|--netrc-file) anon=0 ;;
+    esac
+done
+case "$url" in
+    *ghcr.io/token*)
+        [ -z "$auth" ] || anon=0
+        if [ "$anon" -eq 0 ]; then echo "ANON_VIOLATION token" >> "$STUB_LOG"; exit 1; fi
+        [ "${STUB_CURL_FAIL:-}" != token ] || exit 6
+        echo '{"token":"stub-token"}'
+        ;;
+    *ghcr.io/v2/*/manifests/*)
+        if [ "$anon" -eq 0 ] || [ "$auth" != "Authorization: Bearer stub-token" ]; then
+            echo "ANON_VIOLATION manifest" >> "$STUB_LOG"
+            exit 1
+        fi
+        [ "${STUB_CURL_FAIL:-}" != manifest ] || exit 6
+        module="${url#*home-control-}"
+        module="${module%%/*}"
+        code=200
+        if [[ " ${STUB_PRIVATE:-} " == *" $module "* ]]; then
+            n=$(( $(cat "$STUB_DIR/private-$module" 2>/dev/null || echo 0) + 1 ))
+            echo "$n" > "$STUB_DIR/private-$module"
+            [ "$n" -gt "${STUB_PRIVATE_FAILS:-1}" ] || code="${STUB_PRIVATE_CODE:-401}"
+        fi
+        for pair in ${STUB_GHCR_CODE:-}; do
+            [ "${pair%%=*}" != "$module" ] || code="${pair#*=}"
+        done
+        printf '%s' "$code"
+        ;;
+    *raw.githubusercontent.com*)
+        n=$(( $(cat "$STUB_DIR/raw-calls" 2>/dev/null || echo 0) + 1 ))
+        echo "$n" > "$STUB_DIR/raw-calls"
+        if [ "${STUB_FETCH_FAIL_N:-0}" = "$n" ]; then exit 22; fi
+        version="${url#*home-control/}"
+        version="${version%%/*}"
+        case "$url" in
+            */deploy.sh)
+                printf '#!/bin/bash\necho "stub deploy.sh $* modules=${HC_MODULES:-none}"\nexit "${STUB_DEPLOY_RC:-0}"\n' > "$out" ;;
+            *) printf 'new %s of %s\n' "$(basename "$url")" "$version" > "$out" ;;
+        esac
+        ;;
+    *127.0.0.1*)
+        [ -z "${STUB_HEALTH_FAIL:-}" ]
+        exit $?
+        ;;
+esac
+exit 0
 STUB
 
 cat > "$BIN/osascript" <<'STUB'
 #!/bin/bash
 echo "osascript $*" >> "$STUB_LOG"
 STUB
-chmod +x "$BIN"/gh "$BIN"/ssh "$BIN"/docker "$BIN"/osascript
+chmod +x "$BIN"/gh "$BIN"/ssh "$BIN"/curl "$BIN"/osascript
 
 # --- harness ----------------------------------------------------------------
 
@@ -134,7 +187,7 @@ new_case() {
     ORIGIN="$STUB_ORIGIN"
     CLONE="$CASE/work"
     SEQ=0
-    unset STUB_PRIVATE STUB_PRIVATE_FAILS STUB_DEPLOY_RC STUB_AFTER_RC STUB_TAG_WATCH_RC STUB_WATCH_RC STUB_RELEASE_RC HC_MODULES HC_DEPLOY_HOST
+    unset STUB_PRIVATE STUB_PRIVATE_FAILS STUB_PRIVATE_CODE STUB_GHCR_CODE STUB_CURL_FAIL STUB_FETCH_FAIL_N STUB_HEALTH_FAIL STUB_SSH_RC STUB_REMOTE_ROOT STUB_RELEASE_EXISTS STUB_DEPLOY_RC STUB_TAG_WATCH_RC STUB_WATCH_RC STUB_RELEASE_RC HC_MODULES HC_DEPLOY_HOST
     git init -q --bare -b main "$ORIGIN"
     git init -q -b main "$CLONE"
     git -C "$CLONE" remote add origin "$ORIGIN"
@@ -151,6 +204,15 @@ new_case() {
     mkdir -p "$CLONE/secrets"
     echo "canary-config-content" > "$CLONE/config.yaml"
     echo "canary-secret-content" > "$CLONE/secrets/gh-token"
+    REMOTE_ROOT="$CASE/remote"
+    mkdir -p "$REMOTE_ROOT/secrets"
+    printf 'old compose\n' > "$REMOTE_ROOT/compose.yaml"
+    printf '#!/bin/bash\necho old deploy\n' > "$REMOTE_ROOT/deploy.sh"
+    chmod 0755 "$REMOTE_ROOT/deploy.sh"
+    printf 'remote-config-content\n' > "$REMOTE_ROOT/config.yaml"
+    printf 'remote-secret\n' > "$REMOTE_ROOT/secrets/gh-token"
+    printf '{"current":{"version":"v0.3.7","versions":{"hue-service":"v0.3.7"}}}\n' > "$REMOTE_ROOT/release.json"
+    cp "$REMOTE_ROOT/config.yaml" "$CASE/config.yaml.orig"
     cat > "$CASE/commit-runs.1" <<'JSON'
 [{"databaseId":100,"status":"completed","conclusion":"success","url":"https://example.test/run/100"}]
 JSON
@@ -167,8 +229,9 @@ JSON
 run_rel() {
     local input="$1"
     shift
-    OUT=$(cd "$CLONE" && printf '%b' "$input" | GH_TOKEN=canary-env-token PATH="$BIN:$PATH" bash "$SCRIPT" "$@" 2>&1)
+    OUT=$(cd "$CLONE" && printf '%b' "$input" | GH_TOKEN=canary-env-token PATH="$BIN:$PATH" "$BASH" "$SCRIPT" "$@" 2>&1)
     RC=$?
+    if [ -n "${HC_TEST_VERBOSE:-}" ]; then printf '%s\n' "$OUT" | sed 's/^/    | /'; fi
 }
 
 origin_tags() { git -C "$ORIGIN" tag -l | sort | tr '\n' ' ' | sed 's/ $//'; }
@@ -361,25 +424,31 @@ tag_message=$(git -C "$ORIGIN" tag -l --format='%(contents)' v0.4.0)
 assert_contains "the tag message names the release" "$tag_message" "Release v0.4.0"
 assert_contains "the tag message lists the changelog titles" "$tag_message" "- Added: Second thing"
 assert_contains "the tag message lists every title" "$tag_message" "- Fixed: Third thing"
+assert_contains "the Image check before tagging is for main" "$(cat "$STUB_LOG")" "--commit $(git -C "$ORIGIN" rev-parse main) --branch main --event push"
 assert_contains "gh release create is verified against the tag" "$(cat "$STUB_LOG")" "gh release create v0.4.0 --verify-tag"
 notes=$(cat "$CASE/release-notes.md")
 assert_contains "the notes group Added" "$notes" "### Added"
 assert_contains "the notes list an Added entry" "$notes" "- Second thing"
 assert_contains "the notes group Fixed" "$notes" "### Fixed"
 assert_not_contains "the notes leave out an entry from before the previous tag" "$notes" "First thing"
+assert_contains "the run URL is printed before the watch" "$OUT" "watching run 777: https://example.test/run/777"
 assert_contains "the Image run of the tag is watched" "$(cat "$STUB_LOG")" "gh run watch 777 --exit-status"
-assert_contains "the packages are looked up" "$(cat "$STUB_LOG")" "docker buildx imagetools inspect ghcr.io/gregochr/home-control-hue-service:v0.4.0"
-assert_contains "the packages are looked up with no login" "$(cat "$STUB_LOG")" "DOCKER_CONFIG=empty-dir"
+assert_contains "the packages are looked up on GHCR" "$(cat "$STUB_LOG")" "https://ghcr.io/v2/gregochr/home-control-hue-service/manifests/v0.4.0"
+assert_contains "the manifest query is a HEAD asking for the index types" "$(cat "$STUB_LOG")" "-I -H Authorization: Bearer stub-token -H Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json"
+assert_contains "the token is asked for with a pull scope" "$(cat "$STUB_LOG")" "https://ghcr.io/token?scope=repository:gregochr/home-control-hue-service:pull"
+assert_file_lacks "every GHCR request was anonymous" "$STUB_LOG" "ANON_VIOLATION"
 assert_contains "ssh goes to the default host with the version as an argument" "$(cat "$STUB_LOG")" "ssh dockermacmini bash -s -- v0.4.0"
 assert_eq "ssh is called twice: the deploy and the report" "2" "$(cat "$CASE/ssh-calls")"
-assert_contains "the deploy output streams through" "$OUT" "deploy.sh output here"
-assert_contains "the host's report is printed" "$OUT" "deployed release: stub"
+assert_contains "the deploy output streams through" "$OUT" "stub deploy.sh v0.4.0 modules=none"
+assert_contains "the host's report is printed" "$OUT" "deployed release: v0.3.7"
+assert_contains "every service is probed" "$OUT" "deck-adapter (port 8783): up"
 assert_contains "a macOS notification is sent" "$(cat "$STUB_LOG")" "osascript"
 assert_contains "the bell rings" "$OUT" "$(printf '\a')"
 
 payload=$(cat "$CASE/ssh-stdin.1")
 assert_contains "the payload fetches from the tag" "$payload" "raw.githubusercontent.com/gregochr/home-control/\$version"
 assert_contains "the payload runs deploy.sh with the argument" "$payload" "./deploy.sh \"\$version\""
+assert_contains "the payload's root defaults to production" "$payload" "\${HC_ROOT:-/opt/home-control}"
 assert_not_contains "the version is not interpolated into the payload" "$payload" "v0.4.0"
 assert_not_contains "the payload has no sudo" "$payload" "sudo"
 assert_not_contains "the payload never touches config.yaml" "$payload" "config.yaml"
@@ -389,6 +458,18 @@ assert_file_lacks "ssh calls carry no token" "$STUB_LOG" "canary-env-token"
 assert_not_contains "no payload carries config content" "$(cat "$CASE"/ssh-stdin.*)" "canary-config-content"
 assert_not_contains "no payload carries secret content" "$(cat "$CASE"/ssh-stdin.*)" "canary-secret-content"
 assert_not_contains "no payload carries the token" "$(cat "$CASE"/ssh-stdin.*)" "canary-env-token"
+assert_not_contains "nothing of the host's config reaches the output" "$OUT" "remote-config-content"
+
+# the payload, run for real against the throwaway root
+assert_eq "the files are moved into place: compose.yaml" "new compose.yaml of v0.4.0" "$(cat "$REMOTE_ROOT/compose.yaml")"
+assert_eq "the files are moved into place: config.example.yaml" "new config.example.yaml of v0.4.0" "$(cat "$REMOTE_ROOT/config.example.yaml")"
+assert_contains "the files are moved into place: deploy.sh" "$(cat "$REMOTE_ROOT/deploy.sh")" "stub deploy.sh"
+assert_eq "deploy.sh is executable" "755" "$(stat -c %a "$REMOTE_ROOT/deploy.sh" 2>/dev/null || stat -f %Lp "$REMOTE_ROOT/deploy.sh")"
+assert_eq "config.yaml is byte-identical" "" "$(cmp "$CASE/config.yaml.orig" "$REMOTE_ROOT/config.yaml" 2>&1)"
+assert_eq "the secrets are untouched" "remote-secret" "$(cat "$REMOTE_ROOT/secrets/gh-token")"
+assert_eq "the previous compose.yaml is kept" "old compose" "$(cat "$REMOTE_ROOT/compose.yaml.previous")"
+assert_contains "the previous deploy.sh is kept" "$(cat "$REMOTE_ROOT/deploy.sh.previous")" "echo old deploy"
+assert_eq "no temporary directory is left behind" "0" "$(find "$REMOTE_ROOT" -maxdepth 1 -name '.release.*' | wc -l | tr -d ' ')"
 
 new_case v0.3.7
 HC_DEPLOY_HOST=otherbox run_rel "" 1.0.0
@@ -398,24 +479,61 @@ assert_not_contains "HC_MODULES unset: no module is passed" "$(cat "$STUB_LOG")"
 new_case v0.3.7
 HC_MODULES="hue-service sonos-service" run_rel "" 1.0.0
 assert_contains "HC_MODULES is passed through when set" "$(cat "$STUB_LOG")" "ssh dockermacmini bash -s -- v1.0.0 hue-service sonos-service"
-assert_not_contains "only the named packages are checked" "$(cat "$STUB_LOG")" "home-control-deck-adapter:v1.0.0"
+assert_contains "HC_MODULES reaches deploy.sh on the host" "$OUT" "modules=hue-service sonos-service"
+assert_not_contains "only the named packages are checked" "$(cat "$STUB_LOG")" "home-control-deck-adapter/manifests"
+assert_not_contains "only the named modules are probed" "$OUT" "deck-adapter (port"
 
 new_case v0.3.7
 STUB_DEPLOY_RC=3 run_rel "2\n"
 assert_eq "the deploy's exit status is the script's" "3" "$RC"
 assert_eq "the tag stays after a failed deploy" "v0.3.7 v0.4.0" "$(origin_tags)"
-assert_contains "a failed deploy says how to re-run only the deploy" "$OUT" "scripts/release.sh --redeploy v0.4.0"
+assert_contains "a failed deploy says how to re-run only the rest" "$OUT" "scripts/release.sh --redeploy v0.4.0"
 assert_contains "a failed deploy says the tag stays" "$OUT" "tag v0.4.0 stays"
 assert_contains "a failed notification is sent" "$(cat "$STUB_LOG")" "FAILED (exit 3)"
+assert_contains "a failed deploy says where the previous files are" "$OUT" "compose.yaml.previous"
+assert_contains "a failed deploy says how to put them back" "$OUT" "mv compose.yaml.previous compose.yaml && mv deploy.sh.previous deploy.sh"
+assert_eq "the previous compose.yaml is there to restore" "old compose" "$(cat "$REMOTE_ROOT/compose.yaml.previous")"
+assert_contains "the Mac side reports a deploy.sh failure" "$OUT" "deploy.sh on dockermacmini failed with exit status 3"
 
 new_case v0.3.7
-STUB_DEPLOY_RC=255 run_rel "2\n"
+STUB_SSH_RC=255 run_rel "2\n"
 assert_eq "an ssh failure is propagated" "255" "$RC"
 assert_contains "an ssh failure points at Tailscale" "$OUT" "is Tailscale up"
 
 new_case v0.3.7
-STUB_AFTER_RC=1 run_rel "2\n"
+STUB_REMOTE_ROOT="$CASE/not-there" run_rel "2\n"
+assert_eq "a missing /opt/home-control gives 90" "90" "$RC"
+assert_contains "the host says it is the owner's setup" "$OUT" "is missing or not writable by this user"
+assert_contains "the Mac side reports the setup case" "$OUT" "one-time setup, docs/SETUP.md. Nothing was changed"
+assert_eq "nothing was created at the missing root" "no" "$([ -e "$CASE/not-there" ] && echo yes || echo no)"
+
+new_case v0.3.7
+chmod 0555 "$REMOTE_ROOT"
+run_rel "2\n"
+chmod 0755 "$REMOTE_ROOT"
+if [ "$(id -u)" -ne 0 ]; then
+    assert_eq "a root that is not writable gives 90" "90" "$RC"
+else
+    ok "a root that is not writable gives 90 (skipped as root)"
+fi
+
+new_case v0.3.7
+STUB_FETCH_FAIL_N=2 run_rel "2\n"
+assert_eq "a failed fetch gives 91" "91" "$RC"
+assert_contains "the host says nothing was replaced" "$OUT" "nothing was replaced"
+assert_contains "the Mac side reports the fetch case" "$OUT" "could not fetch the files of v0.4.0"
+assert_eq "a failed second fetch leaves compose.yaml alone" "old compose" "$(cat "$REMOTE_ROOT/compose.yaml")"
+assert_contains "a failed second fetch leaves deploy.sh alone" "$(cat "$REMOTE_ROOT/deploy.sh")" "echo old deploy"
+assert_eq "a failed fetch adds no config.example.yaml" "no" "$([ -e "$REMOTE_ROOT/config.example.yaml" ] && echo yes || echo no)"
+assert_eq "a failed fetch keeps no .previous" "no" "$([ -e "$REMOTE_ROOT/compose.yaml.previous" ] && echo yes || echo no)"
+assert_eq "a failed fetch leaves no temporary directory" "0" "$(find "$REMOTE_ROOT" -maxdepth 1 -name '.release.*' | wc -l | tr -d ' ')"
+assert_eq "a failed fetch leaves config.yaml alone" "" "$(cmp "$CASE/config.yaml.orig" "$REMOTE_ROOT/config.yaml" 2>&1)"
+assert_eq "the tag stays after a failed fetch" "v0.3.7 v0.4.0" "$(origin_tags)"
+
+new_case v0.3.7
+STUB_HEALTH_FAIL=1 run_rel "2\n"
 assert_eq "a service not answering after a good deploy fails the release" "1" "$RC"
+assert_contains "the service that is down is named" "$OUT" "NOT answering"
 
 new_case v0.3.7
 cat > "$CASE/tag-run-view.json" <<'JSON'
@@ -430,7 +548,8 @@ assert_contains "a failed Publish job names the run" "$OUT" "2 of 3 Publish jobs
 assert_eq "no GitHub Release for a failed publish" "0" "$(log_count 'release create')"
 assert_eq "no ssh for a failed publish" "0" "$(log_count 'ssh ')"
 assert_eq "the tag stays after a failed publish" "v0.3.7 v0.4.0" "$(origin_tags)"
-assert_contains "a failed publish says how to redeploy" "$OUT" "--redeploy v0.4.0"
+assert_contains "a failed publish says how to carry on" "$OUT" "Re-run its failed jobs on GitHub"
+assert_contains "a failed publish names the command" "$OUT" "scripts/release.sh --redeploy v0.4.0"
 
 new_case v0.3.7
 STUB_TAG_WATCH_RC=1 run_rel "2\n"
@@ -442,6 +561,7 @@ new_case v0.3.7
 STUB_RELEASE_RC=1 run_rel "2\n"
 assert_eq "a failed GitHub Release stops before the deploy" "1" "$RC"
 assert_eq "no ssh after a failed GitHub Release" "0" "$(log_count 'ssh ')"
+assert_contains "a failed GitHub Release says what it is" "$OUT" "GitHub Release is not made"
 
 # --- --no-deploy and --redeploy ---------------------------------------------
 
@@ -451,7 +571,7 @@ run_rel "2\n" --no-deploy
 assert_eq "--no-deploy: exit status 0" "0" "$RC"
 assert_eq "--no-deploy: the tag is pushed" "v0.3.7 v0.4.0" "$(origin_tags)"
 assert_eq "--no-deploy: the release is created" "1" "$(log_count 'release create')"
-assert_eq "--no-deploy: the packages are checked" "3" "$(log_count 'docker buildx')"
+assert_eq "--no-deploy: the packages are checked" "3" "$(log_count '/manifests/v0.4.0')"
 assert_eq "--no-deploy: ssh is never called" "0" "$(log_count 'ssh ')"
 assert_contains "--no-deploy: says how to deploy later" "$OUT" "--redeploy v0.4.0"
 
@@ -461,15 +581,22 @@ echo dirty > "$CLONE/untracked.txt"
 run_rel "" --redeploy v0.3.7
 assert_eq "--redeploy: needs neither main nor a clean tree" "0" "$RC"
 assert_eq "--redeploy: makes no tag" "v0.3.7" "$(origin_tags)"
-assert_eq "--redeploy: asks nothing of the Image workflow" "0" "$(log_count 'gh ')"
-assert_eq "--redeploy: makes no release" "0" "$(log_count 'release create')"
+assert_eq "--redeploy: skips the Image check before tagging" "0" "$(log_count '--commit')"
+assert_eq "--redeploy: makes the Release when there is none" "1" "$(log_count 'release create v0.3.7')"
 assert_contains "--redeploy: deploys the tag" "$(cat "$STUB_LOG")" "ssh dockermacmini bash -s -- v0.3.7"
-assert_eq "--redeploy: checks the packages" "3" "$(log_count 'docker buildx')"
+assert_eq "--redeploy: checks the packages" "3" "$(log_count '/manifests/v0.3.7')"
+assert_contains "--redeploy: the notes cover the entries since the tag before it" "$(cat "$CASE/release-notes.md")" "First thing"
+
+new_case v0.3.7
+STUB_RELEASE_EXISTS=1 run_rel "" --redeploy v0.3.7
+assert_eq "--redeploy: a Release that exists is not recreated" "0" "$(log_count 'release create')"
+assert_contains "--redeploy: says the Release exists" "$OUT" "already exists: leaving it as it is"
+assert_eq "--redeploy: still deploys" "0" "$RC"
 
 new_case v0.3.7
 run_rel "" --redeploy v0.5.0
 assert_eq "--redeploy: a tag that does not exist is refused" "1" "$RC"
-assert_contains "--redeploy: says the tag is missing" "$OUT" "does not exist on origin"
+assert_contains "--redeploy: says the tag is missing" "$OUT" "exists neither here nor on origin"
 assert_eq "--redeploy: no ssh for a missing tag" "0" "$(log_count 'ssh ')"
 run_rel "" --redeploy 'v0.3.7;ls'
 assert_eq "--redeploy: a hostile tag is refused" "1" "$RC"
@@ -478,45 +605,107 @@ new_case v0.3.7
 STUB_DEPLOY_RC=4 run_rel "" --redeploy v0.3.7
 assert_eq "--redeploy: the deploy's exit status is the script's" "4" "$RC"
 
+# a tag run that failed, then the resume
+new_case v0.3.7
+STUB_TAG_WATCH_RC=1 run_rel "2\n"
+assert_eq "resume: the first run stops at the failed tag run" "1" "$RC"
+assert_contains "resume: names the command" "$OUT" "scripts/release.sh --redeploy v0.4.0"
+run_rel "" --redeploy v0.4.0
+assert_eq "resume: finishes after the tag run is fixed" "0" "$RC"
+assert_eq "resume: the Release is created now" "1" "$(log_count 'release create v0.4.0')"
+assert_eq "resume: the tag was not made again" "v0.3.7 v0.4.0" "$(origin_tags)"
+assert_contains "resume: deploys" "$OUT" "stub deploy.sh v0.4.0"
+
+# a tag push that failed: origin refuses tags until the hook's flag file is removed
+new_case v0.3.7
+cat > "$ORIGIN/hooks/pre-receive" <<'HOOK'
+#!/bin/bash
+while read -r old new ref; do
+    if [[ "$ref" == refs/tags/* ]] && [ -e "$STUB_DIR/reject-tags" ]; then exit 1; fi
+done
+HOOK
+chmod +x "$ORIGIN/hooks/pre-receive"
+: > "$CASE/reject-tags"
+run_rel "2\n"
+assert_eq "resume: a failed push stops the release" "1" "$RC"
+assert_eq "resume: the tag is only local" "v0.3.7" "$(origin_tags)"
+assert_eq "resume: the local tag exists" "v0.3.7 v0.4.0" "$(git -C "$CLONE" tag -l | sort | tr '\n' ' ' | sed 's/ $//')"
+assert_contains "resume: says it is only a local tag" "$OUT" "only a local tag so far"
+assert_eq "resume: no release for an unpushed tag" "0" "$(log_count 'release create')"
+rm "$CASE/reject-tags"
+run_rel "" --redeploy v0.4.0
+assert_eq "resume: pushes the tag and carries on" "0" "$RC"
+assert_eq "resume: the tag is on origin now" "v0.3.7 v0.4.0" "$(origin_tags)"
+assert_eq "resume: the Release is created" "1" "$(log_count 'release create v0.4.0')"
+assert_contains "resume: says it pushed" "$OUT" "pushing that tag"
+
+# a local-only tag on a commit origin/main lacks is not pushed
+new_case v0.3.7
+commit "$CLONE" unpushed
+git -C "$CLONE" tag -a v0.4.0 -m x
+run_rel "" --redeploy v0.4.0
+assert_eq "resume: a tag off origin/main is refused" "1" "$RC"
+assert_contains "resume: says why" "$OUT" "not on origin/main"
+assert_eq "resume: the tag was not pushed" "v0.3.7" "$(origin_tags)"
+
 # --- private packages -------------------------------------------------------
 
-echo "-- private packages"
+echo "-- the packages check"
 new_case v0.3.7
 STUB_PRIVATE="hue-service deck-adapter" STUB_PRIVATE_FAILS=1 run_rel "2\n\n" --no-deploy
 assert_eq "private package: the script waits and then goes on" "0" "$RC"
 assert_contains "private package: names the package" "$OUT" "ghcr.io/gregochr/home-control-hue-service:v0.4.0"
 assert_contains "private package: names the other package" "$OUT" "ghcr.io/gregochr/home-control-deck-adapter:v0.4.0"
+assert_not_contains "private package: leaves the public one out" "$OUT" "home-control-sonos-service:v0.4.0"
 assert_contains "private package: says where to make it public" "$OUT" "Change visibility, Public"
-assert_contains "private package: re-checks and finds them public" "$OUT" "every image resolves anonymously"
-assert_eq "private package: the re-check looked again" "6" "$(log_count 'docker buildx')"
+assert_contains "private package: re-checks and finds them public" "$OUT" "every image is public"
+assert_eq "private package: the re-check looked again" "6" "$(log_count '/manifests/v0.4.0')"
+assert_file_lacks "private package: every request was anonymous" "$STUB_LOG" "ANON_VIOLATION"
+
+new_case v0.3.7
+STUB_PRIVATE="hue-service" STUB_PRIVATE_FAILS=1 STUB_PRIVATE_CODE=403 run_rel "2\n\n" --no-deploy
+assert_eq "403 is private too: the script waits and goes on" "0" "$RC"
+assert_contains "403 is private too: names the package" "$OUT" "home-control-hue-service:v0.4.0"
 
 new_case v0.3.7
 STUB_PRIVATE="hue-service" STUB_PRIVATE_FAILS=9 run_rel "2\nq\n"
 assert_eq "private package: q stops" "1" "$RC"
 assert_eq "private package: no ssh after q" "0" "$(log_count 'ssh ')"
 assert_contains "private package: q says how to carry on" "$OUT" "--redeploy v0.4.0"
+assert_contains "private package: the stage hint" "$OUT" "images are not all public"
 
 new_case v0.3.7
 STUB_PRIVATE="hue-service" STUB_PRIVATE_FAILS=9 run_rel "" 1.0.0 --yes
 assert_eq "private package: --yes never waits" "1" "$RC"
 assert_eq "private package: --yes does not deploy" "0" "$(log_count 'ssh ')"
+assert_not_contains "private package: --yes does not ask" "$OUT" "Press Enter"
 
-# --- docker missing ---------------------------------------------------------
-
-echo "-- no docker"
-NODOCKER="$WORK/nodocker-bin"
-mkdir -p "$NODOCKER"
-for tool in gh ssh osascript; do ln -s "$BIN/$tool" "$NODOCKER/$tool"; done
-for tool in git jq sed grep mktemp rm cat sleep mkdir sort tr ls bash env sh head tail cp wc dirname basename date uname; do
-    real=$(command -v "$tool" 2>/dev/null || true)
-    [ -n "$real" ] && [ -x "$real" ] && ln -sf "$real" "$NODOCKER/$tool"
-done
 new_case v0.3.7
-OUT=$(cd "$CLONE" && printf '' | PATH="$NODOCKER" "$NODOCKER/bash" "$SCRIPT" 1.0.0 2>&1)
-RC=$?
-assert_eq "no docker: the check is skipped and the release goes on" "0" "$RC"
-assert_contains "no docker: says the check was skipped" "$OUT" "docker is not installed here"
-assert_contains "no docker: still deploys" "$(cat "$STUB_LOG")" "ssh dockermacmini bash -s -- v1.0.0"
+STUB_GHCR_CODE="deck-adapter=404" run_rel "2\n"
+assert_eq "404 is a hard failure" "1" "$RC"
+assert_contains "404 names the module" "$OUT" "home-control-deck-adapter:v0.4.0 is not published (HTTP 404)"
+assert_not_contains "404 is not waited on as private" "$OUT" "Press Enter"
+assert_eq "404 does not deploy" "0" "$(log_count 'ssh ')"
+
+new_case v0.3.7
+STUB_GHCR_CODE="hue-service=500" run_rel "2\n"
+assert_eq "an unexpected status is a hard failure" "1" "$RC"
+assert_contains "an unexpected status says the code" "$OUT" "answered HTTP 500"
+assert_not_contains "an unexpected status is not waited on" "$OUT" "Press Enter"
+
+new_case v0.3.7
+STUB_CURL_FAIL=manifest run_rel "2\n"
+assert_eq "a curl error on the manifest is a hard failure" "1" "$RC"
+assert_contains "a curl error says it is not about visibility" "$OUT" "says nothing about whether the package is public"
+assert_not_contains "a curl error is never reported as private" "$OUT" "are private"
+assert_not_contains "a curl error does not wait" "$OUT" "Press Enter"
+assert_eq "a curl error does not deploy" "0" "$(log_count 'ssh ')"
+
+new_case v0.3.7
+STUB_CURL_FAIL=token run_rel "2\n"
+assert_eq "a curl error on the token is a hard failure" "1" "$RC"
+assert_contains "a token error says so" "$OUT" "could not get an anonymous pull token"
+assert_not_contains "a token error is never reported as private" "$OUT" "are private"
 
 # --- help -------------------------------------------------------------------
 

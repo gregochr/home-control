@@ -36,9 +36,17 @@ the order). Then `/opt/home-control/config.yaml` (SETUP 8): copy `config.example
 ## 2. Pick the tag and make the packages public
 
 **Alternative: `scripts/release.sh`.** After section 1, the owner can run `scripts/release.sh` on the Mac instead of
-sections 2 to 5b: it tags, publishes, waits for the packages to be made public and deploys all three over ssh. It
-tags a `v*` release (which starts `openapi-diff` enforcement), and it cannot stage hue and sonos before the deck: use
-`HC_MODULES="hue-service sonos-service" scripts/release.sh` for stage A. The manual steps below stay as the fallback.
+sections 2 to 5b: it tags, publishes, waits for the packages to be made public and deploys over ssh. Choose minor or
+patch: a `v0.x` tag keeps the OpenAPI check advisory, and only `v1.0.0` starts enforcement. The manual steps below stay
+as the fallback.
+
+Staged, as the manual runbook is: run `HC_MODULES="hue-service sonos-service" scripts/release.sh` for stage A (it tags
+the release, so the tag exists before stage B). After pinning the keys and filling in the `deck` section, stage B is
+`scripts/release.sh --redeploy vX.Y.Z` with `HC_MODULES` unset: it finishes the same release and deploys all three.
+
+If a deploy rolls back, the rollback ran with the new `compose.yaml`. The script keeps the files it replaced as
+`compose.yaml.previous` and `deploy.sh.previous` in `/opt/home-control` and prints how to put them back:
+`cd /opt/home-control && mv compose.yaml.previous compose.yaml && mv deploy.sh.previous deploy.sh`.
 
 Find the newest `main` commit whose Image workflow succeeded (owner, from any machine with `gh` logged in):
 
@@ -46,8 +54,8 @@ Find the newest `main` commit whose Image workflow succeeded (owner, from any ma
 gh run list --workflow=image.yml --branch main --limit 5 --json headSha,conclusion,displayTitle --jq '.[] | "\(.headSha[0:7]) \(.conclusion) \(.displayTitle)"'
 ```
 
-Expected: lines of `<7 hex> success <title>`. The tag is `sha-` plus the first `success` line's seven characters. Do
-not create a `v*` tag: that starts `openapi-diff` enforcement (AGENTS.md rule 4), which is the owner's call later.
+Expected: lines of `<7 hex> success <title>`. The tag is `sha-` plus the first `success` line's seven characters. A
+`v*` tag is fine for the first deploy if it is `v0.x` (the OpenAPI check stays advisory until `v1.0.0`).
 
 The three packages are private until made public (github.com, the owner's profile, **Packages**, each of
 `home-control-sonos-service`, `home-control-hue-service` and `home-control-deck-adapter`, **Package settings**,

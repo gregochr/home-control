@@ -11,9 +11,9 @@
 #      main that is ahead of or has diverged from origin; it never stashes or resets; untracked files get a warning),
 #      and checks that the Image workflow succeeded for that commit;
 #   2. creates the annotated tag vX.Y.Z on origin/main's commit and pushes that one tag;
-#   3. watches the Image workflow's three Publish jobs for the tag;
+#   3. watches the Image workflow's three Publish jobs for the tag (the tag's run URL is printed first);
 #   4. creates the GitHub Release, its notes built from the changelog.d entries added since the previous tag;
-#   5. checks that ghcr.io/gregochr/home-control-<module>:vX.Y.Z resolves anonymously (skipped without docker);
+#   5. checks that ghcr.io/gregochr/home-control-<module>:vX.Y.Z is public, with an anonymous query to GHCR (curl);
 #   6. over ssh, fetches compose.yaml, deploy.sh and config.example.yaml of that tag into /opt/home-control and runs
 #      ./deploy.sh vX.Y.Z there (config.yaml is never touched), then prints release.json and probes ports 8781-8783.
 # The exit status of deploy.sh is this script's exit status for the deploy. It never runs sudo, never deletes or
@@ -21,8 +21,11 @@
 #
 # Options:
 #   --no-deploy       stop after the packages check (step 5)
-#   --redeploy vX.Y.Z skip steps 1 to 4: deploy an existing tag (it must exist on origin). For a deploy that failed
-#                     after the tag was pushed
+#   --redeploy vX.Y.Z finish a release that stopped part way. It skips the version question and the Image check, and
+#                     is safe to repeat: the tag must exist (on origin, or only here and then on a commit of
+#                     origin/main, in which case it is pushed). Then the Publish check, the GitHub Release (only if
+#                     it does not exist), the packages check and the deploy. The one command every failure message
+#                     names
 #   --yes             never wait out a private package: stop and say what to do. It never answers the version
 #                     question (give VERSION for that)
 #   --help            this text
@@ -31,6 +34,8 @@
 # Environment: HC_DEPLOY_HOST (default dockermacmini; an ssh destination), HC_MODULES (only if set: passed to
 # deploy.sh, and then only those packages are checked), HC_POLL_INTERVAL (seconds between polls, default 5),
 # HC_RUN_WAIT_TRIES (polls for the tag's Image run to appear, default 36).
+# Exit statuses of the deploy step: deploy.sh's own; 90 (the host's /opt/home-control is missing or not writable),
+# 91 (fetching a file of the tag failed, nothing was replaced), 92 (a bad argument reached the host), 255 (ssh).
 # ============================================================================
 
 set -euo pipefail
@@ -48,6 +53,7 @@ redeploy=""
 version_arg=""
 
 tag_created=""
+stage=""
 notify_on=0
 tmp_dir=""
 
@@ -62,7 +68,14 @@ on_exit() {
     local rc=$?
     [ -z "$tmp_dir" ] || rm -rf "$tmp_dir"
     if [ "$rc" -ne 0 ] && [ -n "$tag_created" ]; then
-        printf '\nrelease: the tag %s stays: it is never deleted or moved. Fix what failed, then re-run only the deploy with:\n' "$tag_created" >&2
+        printf '\nrelease: the tag %s stays: it is never deleted or moved.\n' "$tag_created" >&2
+        case "$stage" in
+            push) printf 'release: it is only a local tag so far: the push failed. Fix the cause, then run this, which pushes it and carries on:\n' >&2 ;;
+            publish) printf 'release: the Image workflow did not publish all three images. Re-run its failed jobs on GitHub, then run this, which carries on from there:\n' >&2 ;;
+            release) printf 'release: the images are published but the GitHub Release is not made. Run this, which makes it and carries on:\n' >&2 ;;
+            packages) printf 'release: the images are not all public. Fix that, then run this, which carries on from there:\n' >&2 ;;
+            *) printf 'release: fix what failed (deploy.sh left the host as its output above says), then re-run only the rest, which is safe to repeat:\n' >&2 ;;
+        esac
         printf '  scripts/release.sh --redeploy %s\n' "$tag_created" >&2
     fi
     if [ "$notify_on" -eq 1 ]; then
@@ -115,7 +128,7 @@ fi
 
 # --- tools ------------------------------------------------------------------
 
-for tool in gh git ssh jq; do
+for tool in gh git ssh jq curl; do
     command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed. Install it first (macOS: brew install $tool)"
 done
 git rev-parse --show-toplevel >/dev/null 2>&1 || die "not inside a git checkout of the repository"
@@ -125,11 +138,27 @@ cd "$(git rev-parse --show-toplevel)"
 
 # The highest final tag on origin, vMAJOR.MINOR.PATCH, in version order. ls-remote runs on its own so that a network
 # failure stops the script instead of looking like "no release yet"; only grep, which exits 1 on no match, may fail.
-latest_final_tag() {
+final_tags() {
     local tags
     tags=$(git ls-remote --tags --refs --sort=-v:refname origin 'v*') || die "could not list the tags on origin (network or auth?)"
     printf '%s\n' "$tags" | sed 's|.*refs/tags/||' \
-        | { grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || true; } | sed -n 1p
+        | { grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || true; }
+}
+
+latest_final_tag() {
+    final_tags | sed -n 1p
+}
+
+# tag_before TAG: the highest final tag on origin that is lower than TAG (empty when there is none).
+tag_before() {
+    local candidate
+    while IFS= read -r candidate; do
+        [ -n "$candidate" ] || continue
+        if ver_gt "${1#v}" "${candidate#v}"; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done <<< "$(final_tags)"
 }
 
 # ver_gt A B: success when X.Y.Z A is greater than X.Y.Z B.
@@ -204,7 +233,7 @@ render_notes() {
 await_image_for_sha() {
     local sha="$1" runs attempt id
     for attempt in 1 2 3; do
-        runs=$(gh run list --workflow="$workflow" --commit "$sha" --event push --json databaseId,status,conclusion,url --limit 20) \
+        runs=$(gh run list --workflow="$workflow" --commit "$sha" --branch main --event push --json databaseId,status,conclusion,url --limit 20) \
             || die "could not list the Image workflow runs (gh logged in? try: gh auth status)"
         if [ "$(jq '[.[] | select(.conclusion == "success")] | length' <<< "$runs")" -gt 0 ]; then
             log "the Image workflow succeeded for ${sha:0:7}"
@@ -212,7 +241,7 @@ await_image_for_sha() {
         fi
         id=$(jq -r '[.[] | select(.status != "completed")][0].databaseId // empty' <<< "$runs")
         if [ -n "$id" ]; then
-            log "the Image workflow is still running for ${sha:0:7}: waiting for run $id"
+            log "the Image workflow is still running for ${sha:0:7}: waiting for run $id ($(jq -r --arg id "$id" '[.[] | select((.databaseId | tostring) == $id)][0].url // "no url"' <<< "$runs"))"
             gh run watch "$id" --exit-status >/dev/null || true
             continue
         fi
@@ -243,41 +272,52 @@ await_tag_run() {
 
 # --- packages ---------------------------------------------------------------
 
-# private_modules TAG: prints each module whose image does not resolve anonymously.
-private_modules() {
-    local tag="$1" module
-    local checked
-    read -ra checked <<< "$all_modules"
-    [ "${#module_args[@]}" -eq 0 ] || checked=("${module_args[@]}")
-    for module in "${checked[@]}"; do
-        DOCKER_CONFIG="$tmp_dir/docker-config" docker buildx imagetools inspect "$registry/home-control-$module:$tag" >/dev/null 2>&1 \
-            || printf '%s\n' "$module"
-    done
+ghcr_accept='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
+
+# package_state MODULE TAG: prints "public" or "private". The query is anonymous on purpose (a token from ghcr.io's
+# token endpoint, no login): that is what the host will do. Anything other than a plain answer stops the script, so a
+# network or tool error is never mistaken for "private" (which would send the owner round an endless wait).
+package_state() {
+    local module="$1" tag="$2" repo="gregochr/home-control-$1" body token code
+    body=$(curl -sS -f -m 20 "https://ghcr.io/token?scope=repository:$repo:pull") \
+        || die "could not get an anonymous pull token from ghcr.io for $module (network?). That says nothing about whether the package is public"
+    token=$(jq -r '.token // empty' <<< "$body") || die "ghcr.io's token answer for $module was not JSON"
+    [ -n "$token" ] || die "ghcr.io gave no token for $module"
+    code=$(curl -sS -m 20 -o /dev/null -w '%{http_code}' -I \
+        -H "Authorization: Bearer $token" -H "Accept: $ghcr_accept" "https://ghcr.io/v2/$repo/manifests/$tag") \
+        || die "the query to ghcr.io for $registry/home-control-$module:$tag failed (network?). That says nothing about whether the package is public"
+    case "$code" in
+        200) printf 'public\n' ;;
+        401|403) printf 'private\n' ;;
+        404) die "$registry/home-control-$module:$tag is not published (HTTP 404): did that module's Publish job push it? Look at the tag's Image run" ;;
+        *) die "ghcr.io answered HTTP $code for $registry/home-control-$module:$tag, which this script does not understand" ;;
+    esac
 }
 
 check_packages() {
-    local tag="$1" missing
-    if ! command -v docker >/dev/null 2>&1; then
-        log "docker is not installed here: skipping the check that the packages are public. Check them by hand (docs/SETUP.md section 9)"
-        return 0
-    fi
-    mkdir -p "$tmp_dir/docker-config"
+    local tag="$1" missing module state checked answer
+    stage="packages"
+    read -ra checked <<< "$all_modules"
+    [ "${#module_args[@]}" -eq 0 ] || checked=("${module_args[@]}")
     while :; do
-        missing=$(private_modules "$tag")
+        missing=""
+        for module in "${checked[@]}"; do
+            state=$(package_state "$module" "$tag")
+            [ "$state" = "public" ] || missing="$missing$module"$'\n'
+        done
         if [ -z "$missing" ]; then
-            log "every image resolves anonymously at $tag"
+            log "every image is public at $tag"
             return 0
         fi
-        printf '\nrelease: these packages do not resolve without a login (private, as a new package is, or not published):\n' >&2
+        printf '\nrelease: these packages are private (a new package starts private):\n' >&2
         while IFS= read -r module; do
-            printf '  %s/home-control-%s:%s\n' "$registry" "$module" "$tag" >&2
+            [ -z "$module" ] || printf '  %s/home-control-%s:%s\n' "$registry" "$module" "$tag" >&2
         done <<< "$missing"
         printf 'Make each public: github.com, your profile, Packages, the package, Package settings, Change visibility, Public.\n' >&2
         if [ "$assume_yes" -eq 1 ]; then
             die "stopping rather than waiting (--yes). Make them public, then run: scripts/release.sh --redeploy $tag"
         fi
         printf 'Press Enter when done to check again, or q to stop: '
-        local answer
         if ! IFS= read -r answer; then
             printf '\n'
             die "no answer (end of input). Make them public, then run: scripts/release.sh --redeploy $tag"
@@ -294,6 +334,10 @@ check_packages() {
 # Fixed text, run by bash on the host with the version (checked here and again there) and the module names as
 # arguments. Nothing from this checkout, config or secrets goes in. It never uses sudo. The whole text is parsed before
 # main runs, and the stdin of everything it starts is /dev/null, so nothing it runs can eat the rest of the script.
+# HC_ROOT exists so the tests can run this text against a throwaway directory. It cannot be set over ssh: the
+# environment is not forwarded unless ssh is configured with SendEnv or SetEnv, and this script passes only arguments.
+# Its own exit statuses: 90 /opt/home-control is missing or not writable, 91 a file of the tag could not be fetched
+# (nothing was replaced), 92 a bad argument. Any other status is deploy.sh's, passed through.
 remote_deploy_script() {
     cat <<'REMOTE'
 set -euo pipefail
@@ -301,19 +345,26 @@ tmp=""
 cleanup() { [ -z "$tmp" ] || rm -rf "$tmp"; }
 trap cleanup EXIT
 main() {
-    local version="$1" file base
+    local version="$1" file base root="${HC_ROOT:-/opt/home-control}" rc=0
     shift
-    [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "release: bad version argument" >&2; exit 2; }
+    [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "release: bad version argument" >&2; exit 92; }
     for file in "$@"; do
-        [[ "$file" =~ ^[a-z][a-z-]*$ ]] || { echo "release: bad module argument" >&2; exit 2; }
+        [[ "$file" =~ ^[a-z][a-z-]*$ ]] || { echo "release: bad module argument" >&2; exit 92; }
     done
-    cd /opt/home-control
+    if [ ! -d "$root" ] || [ ! -w "$root" ]; then
+        echo "release: $root is missing or not writable by this user: it is the owner's one-time setup (docs/SETUP.md)" >&2
+        exit 90
+    fi
+    cd "$root"
     base="https://raw.githubusercontent.com/gregochr/home-control/$version"
     tmp=$(mktemp -d "$PWD/.release.XXXXXX")
-    curl -fsSL -o "$tmp/compose.yaml" "$base/compose.yaml" </dev/null
-    curl -fsSL -o "$tmp/deploy.sh" "$base/scripts/deploy.sh" </dev/null
-    curl -fsSL -o "$tmp/config.example.yaml" "$base/config.example.yaml" </dev/null
+    for file in compose.yaml:compose.yaml deploy.sh:scripts/deploy.sh config.example.yaml:config.example.yaml; do
+        curl -fsSL -o "$tmp/${file%%:*}" "$base/${file#*:}" </dev/null || { echo "release: could not fetch ${file#*:} of $version: nothing was replaced" >&2; exit 91; }
+    done
     chmod 0755 "$tmp/deploy.sh"
+    for file in compose.yaml deploy.sh; do
+        if [ -f "$file" ]; then cp -p "$file" "$file.previous"; fi
+    done
     mv -f "$tmp/compose.yaml" compose.yaml
     mv -f "$tmp/deploy.sh" deploy.sh
     mv -f "$tmp/config.example.yaml" config.example.yaml
@@ -321,17 +372,22 @@ main() {
         HC_MODULES="$*"
         export HC_MODULES
     fi
-    ./deploy.sh "$version" </dev/null
+    ./deploy.sh "$version" </dev/null || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "release: deploy.sh exited $rc. Its rollback uses the NEW compose.yaml. The files it replaced are kept as compose.yaml.previous and deploy.sh.previous in $root; to put them back: cd $root && mv compose.yaml.previous compose.yaml && mv deploy.sh.previous deploy.sh" >&2
+    fi
+    return "$rc"
 }
-main "$@"
-exit 0
+rc=0
+main "$@" || rc=$?
+exit "$rc"
 REMOTE
 }
 
 remote_after_script() {
     cat <<'REMOTE'
 set -uo pipefail
-root=/opt/home-control
+root="${HC_ROOT:-/opt/home-control}"
 if [ -r "$root/release.json" ] && jq -e . "$root/release.json" >/dev/null 2>&1; then
     jq -r '.current | "deployed release: \(.version)", ((.versions // {}) | to_entries[] | "  \(.key): \(.value)")' "$root/release.json"
 else
@@ -358,20 +414,22 @@ exit "$status"
 REMOTE
 }
 
-# deploy_over_ssh TAG: the exit status of deploy.sh (or of ssh) is this script's exit status for the step.
+# deploy_over_ssh TAG: the exit status of deploy.sh (or of the host's setup, or ssh) is this script's exit status for
+# the step.
 deploy_over_ssh() {
     local tag="$1" rc=0 after_rc=0
+    stage="deploy"
     [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "internal error: '$tag' is not a version tag"
     log "deploying $tag on $host (output below is the host's)"
     remote_deploy_script | ssh "$host" bash -s -- "$tag" ${module_args[@]+"${module_args[@]}"} || rc=$?
-    if [ "$rc" -ne 0 ]; then
-        printf 'release: ERROR: the deploy on %s failed with exit status %s.\n' "$host" "$rc" >&2
-        if [ "$rc" -eq 255 ]; then
-            printf 'release: ssh itself failed: is Tailscale up, and does %s resolve? Try: ssh %s true\n' "$host" "$host" >&2
-        else
-            printf 'release: deploy.sh stopped or rolled back; read its output above and docs/FIRST-DEPLOY.md.\n' >&2
-        fi
-    fi
+    case "$rc" in
+        0) ;;
+        255) printf 'release: ERROR: ssh itself failed (exit 255): is Tailscale up, and does %s resolve? Try: ssh %s true\n' "$host" "$host" >&2 ;;
+        90) printf 'release: ERROR: /opt/home-control on %s is missing or not writable by the deploy user (exit 90): the owner'"'"'s one-time setup, docs/SETUP.md. Nothing was changed\n' "$host" >&2 ;;
+        91) printf 'release: ERROR: the host could not fetch the files of %s from GitHub (exit 91). Nothing on the host was replaced\n' "$tag" >&2 ;;
+        92) printf 'release: ERROR: the host rejected an argument (exit 92): a bug in this script\n' >&2 ;;
+        *) printf 'release: ERROR: deploy.sh on %s failed with exit status %s: it stopped or rolled back; read its output above and docs/FIRST-DEPLOY.md. The host'"'"'s previous compose.yaml and deploy.sh are kept as *.previous\n' "$host" "$rc" >&2 ;;
+    esac
     log "what the host reports now:"
     remote_after_script | ssh "$host" bash -s -- ${module_args[@]+"${module_args[@]}"} || after_rc=$?
     if [ "$rc" -eq 0 ] && [ "$after_rc" -ne 0 ]; then
@@ -381,16 +439,79 @@ deploy_over_ssh() {
     return "$rc"
 }
 
-# --- redeploy ---------------------------------------------------------------
+# --- the rest of a release --------------------------------------------------
+
+# await_publish TAG SHA: the tag's Image run must have run all three Publish jobs to success.
+await_publish() {
+    local tag="$1" sha="$2" run_id run_url run_json publish_total publish_ok
+    stage="publish"
+    log "waiting for the Image workflow of the tag"
+    run_id=$(await_tag_run "$tag" "$sha")
+    run_url=$(gh run view "$run_id" --json url --jq .url || true)
+    log "watching run $run_id: ${run_url:-no url}"
+    if ! gh run watch "$run_id" --exit-status >/dev/null; then
+        die "the Image workflow failed for $tag: ${run_url:-run $run_id}. Re-run the failed jobs there"
+    fi
+    run_json=$(gh run view "$run_id" --json url,jobs) || die "could not read the Image workflow run $run_id"
+    publish_total=$(jq '[.jobs[] | select(.name | startswith("Publish"))] | length' <<< "$run_json")
+    publish_ok=$(jq '[.jobs[] | select((.name | startswith("Publish")) and .conclusion == "success")] | length' <<< "$run_json")
+    if [ "$publish_total" -ne 3 ] || [ "$publish_ok" -ne 3 ]; then
+        die "$publish_ok of $publish_total Publish jobs succeeded (3 expected): $(jq -r .url <<< "$run_json"). Re-run the failed jobs there"
+    fi
+    log "all three Publish jobs succeeded"
+}
+
+# ensure_release TAG SHA PREV: the GitHub Release, made only if there is none, its notes from the changelog.d entries
+# added since PREV.
+ensure_release() {
+    local tag="$1" sha="$2" prev="$3" entries
+    stage="release"
+    if gh release view "$tag" >/dev/null 2>&1; then
+        log "the GitHub Release $tag already exists: leaving it as it is"
+        return 0
+    fi
+    entries=$(entry_lines "$sha" "$prev")
+    render_notes "$entries" > "$tmp_dir/notes.md"
+    [ -s "$tmp_dir/notes.md" ] || printf 'No changelog.d entries were added since %s.\n' "${prev:-the start}" > "$tmp_dir/notes.md"
+    gh release create "$tag" --verify-tag --title "$tag" --notes-file "$tmp_dir/notes.md" \
+        || die "creating the GitHub Release failed. The tag and images are fine"
+    log "GitHub Release $tag created"
+}
+
+# finish_release TAG SHA PREV: everything after the tag is on origin. Safe to repeat.
+finish_release() {
+    local tag="$1" sha="$2" prev="$3"
+    await_publish "$tag" "$sha"
+    ensure_release "$tag" "$sha" "$prev"
+    check_packages "$tag"
+    if [ "$no_deploy" -eq 1 ]; then
+        log "--no-deploy: stopping here. Deploy later with: scripts/release.sh --redeploy $tag"
+        exit 0
+    fi
+    deploy_over_ssh "$tag"
+}
+
+# --- resume -----------------------------------------------------------------
 
 tmp_dir=$(mktemp -d)
 
 if [ -n "$redeploy" ]; then
-    tag_on_origin "$redeploy" || die "the tag $redeploy does not exist on origin, so there is nothing to redeploy. A release is made with scripts/release.sh and no arguments"
     notify_on=1
-    log "redeploying the existing tag $redeploy (steps 1 to 4 skipped)"
-    check_packages "$redeploy"
-    deploy_over_ssh "$redeploy"
+    log "finishing the release $redeploy (the version question and the Image check are skipped)"
+    git fetch origin main --tags || die "git fetch failed (network or auth?)"
+    if ! git rev-parse -q --verify "refs/tags/$redeploy^{commit}" >/dev/null; then
+        die "the tag $redeploy exists neither here nor on origin, so there is nothing to finish. A release is made with scripts/release.sh and no arguments"
+    fi
+    tag_created="$redeploy"
+    tag_sha=$(git rev-parse "refs/tags/$redeploy^{commit}")
+    if ! tag_on_origin "$redeploy"; then
+        git merge-base --is-ancestor "$tag_sha" origin/main \
+            || die "the tag $redeploy exists only here, and its commit is not on origin/main, so it is not pushed. This script never moves a tag: look at it by hand"
+        stage="push"
+        log "$redeploy exists only here, on a commit of origin/main: pushing that tag"
+        git push origin "refs/tags/$redeploy" || die "pushing the tag failed"
+    fi
+    finish_release "$redeploy" "$tag_sha" "$(tag_before "$redeploy")"
     exit 0
 fi
 
@@ -505,7 +626,6 @@ tag_on_origin "$tag" && die "the tag $tag already exists on origin. It is never 
 
 await_image_for_sha "$target"
 
-notes=$(render_notes "$entries")
 message="Release $tag"
 if [ -n "$entries" ]; then
     message="$message"$'\n\n'"$(while IFS=$'\t' read -r cat title; do printf -- '- %s: %s\n' "$cat" "$title"; done <<< "$entries")"
@@ -513,36 +633,8 @@ fi
 
 log "tagging $tag on $(git log -1 --oneline "$target") and pushing only that tag"
 git tag -a "$tag" -m "$message" "$target"
-git push origin "refs/tags/$tag" || die "pushing the tag failed. The local tag stays; once the cause is fixed, push it with: git push origin refs/tags/$tag"
 tag_created="$tag"
+stage="push"
+git push origin "refs/tags/$tag" || die "pushing the tag failed"
 
-log "waiting for the Image workflow of the tag"
-run_id=$(await_tag_run "$tag" "$target")
-if ! gh run watch "$run_id" --exit-status >/dev/null; then
-    run_url=$(gh run view "$run_id" --json url --jq .url || true)
-    die "the Image workflow failed for $tag: $run_url. Re-run the failed jobs there"
-fi
-run_json=$(gh run view "$run_id" --json url,jobs) || die "could not read the Image workflow run $run_id"
-publish_total=$(jq '[.jobs[] | select(.name | startswith("Publish"))] | length' <<< "$run_json")
-publish_ok=$(jq '[.jobs[] | select((.name | startswith("Publish")) and .conclusion == "success")] | length' <<< "$run_json")
-if [ "$publish_total" -ne 3 ] || [ "$publish_ok" -ne 3 ]; then
-    die "$publish_ok of $publish_total Publish jobs succeeded (3 expected): $(jq -r .url <<< "$run_json"). Re-run the failed jobs there"
-fi
-log "all three Publish jobs succeeded"
-
-# --- the GitHub Release -----------------------------------------------------
-
-printf '%s\n' "${notes:-No changelog.d entries were added since ${current_tag:-the start}.}" > "$tmp_dir/notes.md"
-if ! gh release create "$tag" --verify-tag --title "$tag" --notes-file "$tmp_dir/notes.md"; then
-    die "creating the GitHub Release failed. The tag and images are fine. Create it by hand (gh release create $tag --verify-tag), then run: scripts/release.sh --redeploy $tag"
-fi
-log "GitHub Release $tag created"
-
-check_packages "$tag"
-
-if [ "$no_deploy" -eq 1 ]; then
-    log "--no-deploy: stopping here. Deploy later with: scripts/release.sh --redeploy $tag"
-    exit 0
-fi
-
-deploy_over_ssh "$tag"
+finish_release "$tag" "$target" "$current_tag"
