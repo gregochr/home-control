@@ -342,8 +342,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - The Companion push uses a `RestClient` on a request factory backed by `DeadlineExchange`: the factory gives one
   overall deadline per push, and the `RestClient` lets `MockRestServiceServer` check the request. Both of the
   adapter's JDK HTTP clients are pinned to HTTP/1.1 (no `Upgrade: h2c` on plain http).
-- No Pact consumer stands in for Companion's buttons: the only consumer is `deck-adapter` (event messages, one test
-  class per pact file). The buttons are covered by the services' bodyless-request tests and hardware checks.
+- No Pact consumer stands in for Companion's buttons: the only consumer is `deck-adapter` (event messages, and one
+  HTTP interaction per provider, the 503 refused open of `GET /v1/events`, which reverses the earlier "no HTTP
+  pact"; one test per pact file writes it, the message tests only read it). The buttons are covered by the services' bodyless-request tests and hardware checks.
   deck-adapter sits before the services in `<modules>`, and CI deletes `pacts/*.json` before the build so an orphaned
   file fails the stale check. A Pact version bump changes the pact files' metadata, so a Dependabot Pact PR fails the
   stale check until someone commits the regenerated files; that is intended.

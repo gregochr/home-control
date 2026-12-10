@@ -112,7 +112,7 @@ its own named constant.
 - Raised by: testability #1.
 - Kind: test-infra. Size: S. No ADR.
 
-**D7. Widen the 5c message pacts:** a Sonos room-gone message, a succeeded command event, and a home-resource offline
+**D7. Widen the 5c message pacts (done in 5c.2):** a Sonos room-gone message, a succeeded command event, and a home-resource offline
 transition for each service.
 - Evidence: the table in STEP-5 §5c has only a failed command event and a Hue removal.
 - Raised by: testability #3.
@@ -134,8 +134,8 @@ transition for each service.
 - Evidence: `RoomController.java:37`. Hue has no single-resource GET, which contradicts ADR-0004's uniform shape.
 - Raised by: extensibility #4, clients #4, coupling.
 - Kind: api (additive for Hue). Size: S. ADR-0004 becomes true; no amendment needed.
-- Timing: before step 8. Extensibility asks for before 5c, but 5c has no HTTP pact (STEP-5: "There is no HTTP pact"),
-  so nothing freezes this earlier. The admin screens are its first user.
+- Timing: before step 8. Extensibility asks for before 5c, but 5c's only HTTP pact is the refused open of
+  `GET /v1/events` (STEP-5), which touches no resource shape, so nothing freezes this earlier. The admin screens are its first user.
 
 **D10. An explicit, enforced service SPI.**
 - Into `spi`: `TICKER`, a lifecycle hook or the phase constants (replacing `@DependsOn("serviceLifecycle")` at

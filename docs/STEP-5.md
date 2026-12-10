@@ -809,7 +809,32 @@ a missing variable or a stopped Companion degrades as above; every gate is green
 
 ### Decided in the build (5c)
 
-Empty until 5c is built.
+- **The spike passed with no pin, suppression or analysis ignore.** Pact 4.7.7 runs on Boot 4.1's managed
+  kotlin-stdlib and Jackson 3 (Pact uses its own JSON, so there is no clash); V4 message and HTTP interactions live in
+  one consumer class and one file; `@PactFolder("${pact.rootDir}")` expands; a `@State` TEARDOWN is called.
+  deck-adapter declares `core:model` before `consumer` so that Maven's nearest-wins rule takes guava 33.7.2 (the
+  version hue-service already resolves) instead of the 33.4.8 that Pact's plugin driver brings in (GHSA-xxph-c9ww-hj94,
+  fixed in 33.7.2). OWASP Dependency-Check could not run locally (NVD refuses a keyless run), so CI's
+  `security-scan.yml` is the check.
+- **One HTTP interaction per provider, reversing "no HTTP pact".** `GET /v1/events` with `Accept: text/event-stream`
+  and `X-Client-Id: deck_adapter`, from an address that already holds eight event streams (provider state; its
+  TEARDOWN gives the slots back and an `@AfterEach` fails if any stay held). The response matches only status 503 and
+  `Retry-After` (`\d+`), which is what makes the adapter's session end as refused and wait. No frame-level pact is
+  needed: `SseSession` writes `id:` plus `data:` with no event name and `SseParser` ignores names, and the 200 stream
+  open stays with `StreamCompatibilityTest`.
+- **Counts.** hue-service: 7 messages (snapshot, pending lighting, zone gone, failed command, succeeded command,
+  bridge offline, catalogue-change occurrence) and the refusal. sonos-service: 7 messages (snapshot, pending volume and
+  grouping, room gone, failed command, succeeded command, household offline, occurrence) and the refusal. `ts`, `id`
+  and `pendingCommandId` are left out of every body.
+- **Writing.** The refusal test (a `@Nested` class holding Pact's extension) is the only test that writes a file, so
+  the bytes do not depend on test order; the message tests decode the same built pact with the real `EnvelopeDecoder`.
+  `pact_do_not_track=true` is set in the root surefire configuration.
+- **Providers** get every message from the production path: `EventProbe.firstMatching` (platform-core test code)
+  subscribes to the service's `StateStore`, runs the trigger, waits (bounded, never a sleep) for the first event of the
+  right type, resource and data, and the service's own `EventCodec` writes it. hue's failed command uses a switch in
+  `StubBeans`; sonos fails a `TRANSPORT_INFO` call through `FakeSonos.failNext`.
+- **`TestRules.pactTestsAreTagged()`** (ArchUnit, with a bite test) requires `@Tag("pact")` on every class that uses
+  `@PactTestFor`, `@Provider` or `@PactVerifyProvider`.
 
 ### First: the compatibility spike
 
@@ -829,9 +854,10 @@ added to get past it.
 | `deck-adapter` | `hue-service` | V4 asynchronous messages: the event envelopes the adapter reads | `pacts/deck-adapter-hue-service.json` |
 | `deck-adapter` | `sonos-service` | V4 asynchronous messages | `pacts/deck-adapter-sonos-service.json` |
 
-There is **no HTTP pact**. The adapter reads no REST endpoint, and the requests the deck's buttons send are covered
-by the services' own bodyless-request tests (below) and hardware checks 1 and 2, not by a stand-in consumer
-(coordinator, 2026-12-07; interpretation 9).
+There is **one HTTP interaction per provider** (the refused open of `GET /v1/events`, see "Decided in the build"),
+and no stand-in consumer for the deck's buttons: those requests are covered by the services' own bodyless-request
+tests (below) and hardware checks 1 and 2 (coordinator, 2026-12-07; interpretation 9; the refusal interaction reverses
+the earlier "no HTTP pact", 2026-12-10).
 
 ### Consumer: event messages (`deck-adapter`)
 

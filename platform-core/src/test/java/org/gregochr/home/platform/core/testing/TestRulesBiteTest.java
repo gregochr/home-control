@@ -1,6 +1,11 @@
 package org.gregochr.home.platform.core.testing;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+
 import org.gregochr.home.archfixtures.testrules.MatcherFixtures;
+import org.gregochr.home.archfixtures.testrules.PactFixtures;
 import org.gregochr.home.archfixtures.testrules.WaitFixtures;
 import org.junit.jupiter.api.Test;
 
@@ -86,5 +91,43 @@ class TestRulesBiteTest {
     @Test
     void theCombinedRulePassesForCleanTests() {
         RuleBites.assertAccepts(TestRules.all(), WaitFixtures.Awaits.class, MatcherFixtures.ExactMatcher.class);
+    }
+
+    private static final List<String> PACT_MARKERS = List.of(PactFixtures.ON_CLASS, PactFixtures.ON_METHOD);
+
+    @Test
+    void aClassMarkedForPactAndNotTaggedIsRefused() {
+        RuleBites.assertRejects(TestRules.pactTestsAreTagged(PACT_MARKERS), "is not tagged @Tag(\"pact\")",
+            PactFixtures.ClassUntagged.class, PactFixtures.ClassTagged.class, PactFixtures.Unmarked.class);
+    }
+
+    @Test
+    void aClassWithAMarkedMethodAndNoTagIsRefused() {
+        RuleBites.assertRejects(TestRules.pactTestsAreTagged(PACT_MARKERS), "is not tagged @Tag(\"pact\")",
+            PactFixtures.MethodUntagged.class, PactFixtures.MethodTagged.class);
+    }
+
+    @Test
+    void anotherTagIsNotThePactTag() {
+        RuleBites.assertRejects(TestRules.pactTestsAreTagged(PACT_MARKERS), "is not tagged @Tag(\"pact\")",
+            PactFixtures.WrongTag.class, PactFixtures.ClassTagged.class);
+    }
+
+    @Test
+    void taggedPactClassesAndUnmarkedClassesPass() {
+        RuleBites.assertAccepts(TestRules.pactTestsAreTagged(PACT_MARKERS), PactFixtures.ClassTagged.class,
+            PactFixtures.MethodTagged.class, PactFixtures.Unmarked.class);
+    }
+
+    @Test
+    void thePactRuleIsPartOfTheCombinedRule() {
+        assertThat(TestRules.all().getDescription()).contains("every test class that uses Pact should be tagged pact");
+    }
+
+    @Test
+    void thePactRuleNamesPactsOwnAnnotations() {
+        assertThat(TestRules.pactTestsAreTagged().getDescription())
+            .startsWith("every test class that uses Pact should be tagged pact")
+            .contains("PIT excludes the pact group");
     }
 }

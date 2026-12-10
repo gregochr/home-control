@@ -91,6 +91,26 @@
             <classifier>tests</classifier>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>org.jetbrains.kotlin</groupId>
+            <artifactId>kotlin-stdlib</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>au.com.dius.pact.core</groupId>
+            <artifactId>model</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>au.com.dius.pact.consumer</groupId>
+            <artifactId>junit5</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>au.com.dius.pact</groupId>
+            <artifactId>consumer</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- Run time for the service, and the tests name them (log capture): runtime scope keeps them in the fat jar. -->
         <dependency>
             <groupId>ch.qos.logback</groupId>
@@ -201,6 +221,17 @@ device service's code.</message>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+            <!-- The consumer tests write pacts/ and overwrite what is there, so a pact that no longer has a test, or
+                 an interaction that was taken out, does not live on in a merged file. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <systemPropertyVariables>
+                        <pact.writer.overwrite>true</pact.writer.overwrite>
+                    </systemPropertyVariables>
+                </configuration>
             </plugin>
         </plugins>
     </build>

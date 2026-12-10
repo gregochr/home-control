@@ -4,6 +4,7 @@ import static com.tngtech.archunit.lang.SimpleConditionEvent.violated;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Predicate;
@@ -35,6 +36,9 @@ public final class TestRules {
     private static final String ARGUMENT_MATCHERS = "org.mockito.ArgumentMatchers";
     private static final String MOCK = "org.mockito.Mock";
     private static final String MOCKITO_SETTINGS = "org.mockito.junit.jupiter.MockitoSettings";
+    private static final String JUNIT_TAG = "org.junit.jupiter.api.Tag";
+    private static final List<String> PACT_ANNOTATIONS = List.of("au.com.dius.pact.consumer.junit5.PactTestFor",
+        "au.com.dius.pact.provider.junitsupport.Provider", "au.com.dius.pact.provider.PactVerifyProvider");
 
     private TestRules() {
     }
@@ -45,7 +49,57 @@ public final class TestRules {
      * @return the rule
      */
     public static ArchRule all() {
-        return CompositeArchRule.of(noSleep()).and(noParking()).and(noBroadMatchers()).and(noLenient());
+        return CompositeArchRule.of(noSleep()).and(noParking()).and(noBroadMatchers()).and(noLenient())
+            .and(pactTestsAreTagged());
+    }
+
+    /**
+     * A class that uses Pact (marked with {@code @PactTestFor} or {@code @Provider}, or with a method marked
+     * {@code @PactVerifyProvider} or {@code @PactTestFor}) carries {@code @Tag("pact")}. The build leaves the
+     * {@code pact} group out of mutation testing, and the one command that rewrites the committed pacts selects it
+     * by tag, so an untagged Pact test would be mutated by PIT and missed by the command. Pact is matched by
+     * <em>name</em> only, so this stays free of Pact.
+     *
+     * @return the rule
+     */
+    public static ArchRule pactTestsAreTagged() {
+        return pactTestsAreTagged(PACT_ANNOTATIONS);
+    }
+
+    /**
+     * The same rule for any list of marker annotations, by fully-qualified name. It is public so the rule's own
+     * tests can use marker annotations of their own.
+     *
+     * @param markers the fully-qualified names of the marker annotations
+     * @return the rule
+     */
+    public static ArchRule pactTestsAreTagged(List<String> markers) {
+        return classes().that(use(markers)).should(carryThePactTag())
+            .as("every test class that uses Pact should be tagged pact")
+            .allowEmptyShould(true)
+            .because("PIT excludes the pact group and the pact regeneration command selects it, so the tag is what "
+                + "keeps the pacts current");
+    }
+
+    private static DescribedPredicate<JavaClass> use(List<String> markers) {
+        return DescribedPredicate.describe("use Pact (" + String.join(", ", markers) + ")",
+            type -> type.getAnnotations().stream().anyMatch(annotation -> markers.contains(
+                annotation.getRawType().getName()))
+                || type.getMethods().stream().anyMatch(method -> method.getAnnotations().stream()
+                    .anyMatch(annotation -> markers.contains(annotation.getRawType().getName()))));
+    }
+
+    private static ArchCondition<JavaClass> carryThePactTag() {
+        return new ArchCondition<>("be tagged pact") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                boolean tagged = type.getAnnotations().stream().anyMatch(annotation -> JUNIT_TAG.equals(
+                    annotation.getRawType().getName()) && annotation.get("value").map("pact"::equals).orElse(false));
+                if (!tagged) {
+                    events.add(violated(type, type.getName() + " uses Pact but is not tagged @Tag(\"pact\")"));
+                }
+            }
+        };
     }
 
     /**

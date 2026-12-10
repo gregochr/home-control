@@ -1107,11 +1107,13 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
     clean build writes the pacts, then verifies them. One consumer test class writes each pact file, and every
     matcher has a fixed example, so the files are the same bytes on every run; CI deletes `pacts/*.json` before the
     build, so an orphaned file shows up too. A Pact version bump (Dependabot) changes the files' metadata, so someone
-    regenerates and commits them. The only consumer is `deck-adapter` (event messages); there is no pact for
+    regenerates and commits them. The only consumer is `deck-adapter` (event messages, plus one HTTP interaction, the refused open of
+    `GET /v1/events` from an address holding eight streams); there is no pact for
     Companion's buttons, which the services' bodyless-request tests and the step 5 hardware checks cover instead
     (STEP-5, 5c).
     The provider artifact is `au.com.dius.pact.provider:spring7`.
-    REST interactions verify through `MockMvcTestTarget`, event payloads (V4 message interactions) through
+    `pact_do_not_track=true` is set for every surefire run. REST interactions verify through
+    `Spring7MockMvcTestTarget`, event payloads (V4 message interactions) through
     `MessageTestTarget`, chosen per interaction. Pact checks payloads, not stream behaviour, so ordering, snapshot,
     resume and slow-consumer handling have their own tests. A Pact Broker comes when consumers in other repos do.
 - **Spring tests:** one `@SpringBootTest` per service (context loads with fakes), plus `@WebMvcTest` slices for the
@@ -1359,7 +1361,8 @@ is picked up when the later PR merges main in:
    Planned in `docs/STEP-5.md` as 5.0 (hue's SSE parser, body subscriber and jittered backoff move into
    `platform-core`), 5.1 (an empty body is no body, so no bodyless `POST` gets 415), 5a (the module, the SSE client
    and the per-service mirror), 5b (the variables and the Companion push), 5c (a Pact compatibility spike, then
-   pacts, provider verification and the services' bodyless-request tests) and 5d (operations, the rollback fix for an
+   pacts, provider verification and the services' bodyless-request tests; the pacts and provider verification are
+   built, 5c.2) and 5d (operations, the rollback fix for an
    added module, the first deploy and the hardware checks, after 4e).
    **Hardware checks (5d, with the owner):** what Companion's Generic HTTP module sends for a bodyless `POST`
    (expected: no `Content-Type`, no `Origin`, and the configured `X-Client-Id`), and that its `Host` passes the Host
