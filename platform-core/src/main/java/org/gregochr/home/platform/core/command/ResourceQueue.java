@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.locks.Condition;
-import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.time.Deadline;
@@ -34,8 +33,7 @@ final class ResourceQueue {
     private final QueueConfig config;
     private final DesiredTracker tracker;
     private final Settler settler;
-    private final LongSupplier sequence;
-    private final LongSupplier ticker;
+    private final QueueLinks links;
     private final TrackedLock lock;
     private final Condition work;
     private final Condition idle;
@@ -47,14 +45,13 @@ final class ResourceQueue {
     private final PublishedView view = new PublishedView();
 
     ResourceQueue(ResourceId id, QueueDependencies deps, OutcomeStore outcomes, QueueConfig config,
-            LongSupplier sequence) {
+            QueueLinks links) {
         this.id = id;
         this.deps = deps;
         this.outcomes = outcomes;
         this.config = config;
-        this.sequence = sequence;
-        this.ticker = deps.ticker();
-        this.lock = new TrackedLock(ticker);
+        this.links = links;
+        this.lock = new TrackedLock(deps.ticker());
         this.work = lock.newCondition();
         this.idle = lock.newCondition();
         this.settler = new Settler(deps, outcomes, id);
@@ -107,7 +104,7 @@ final class ResourceQueue {
             if (closed) {
                 throw Problems.shuttingDown();
             }
-            PlanResult.Plan plan = planned(command.accepted(sequence.getAsLong(), ticker.getAsLong()));
+            PlanResult.Plan plan = planned(command.accepted(links.sequence().getAsLong(), deps.ticker().getAsLong()));
             if (closed) {
                 throw Problems.shuttingDown();
             }
@@ -149,7 +146,7 @@ final class ResourceQueue {
         if (view.abandoned()) {
             return true;
         }
-        Outcome.Executed result = started.execute(deps, config);
+        Outcome.Executed result = started.execute(deps, config, links.ledger());
         if (!closed) {
             // An executor that left its interrupt flag set must not fail the next command; only shutdown interrupts.
             Thread.interrupted();
@@ -319,7 +316,7 @@ final class ResourceQueue {
     private Taken begin(QueuedCommand head, Object reported) {
         // The wall-clock instant is read first and the ticker second, as before the abort deadlines became tickers.
         var now = deps.clock().instant();
-        long tick = ticker.getAsLong();
+        long tick = deps.ticker().getAsLong();
         try {
             if (head.staleAt(tick)) {
                 settle(head, Outcomes.droppedStale());

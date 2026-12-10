@@ -103,7 +103,8 @@ public final class CommandQueues {
         if (queues.containsKey(resource)) {
             throw new IllegalStateException("Resource already registered: " + resource);
         }
-        ResourceQueue queue = new ResourceQueue(resource, deps, outcomes, config, sequence::incrementAndGet);
+        ResourceQueue queue = new ResourceQueue(resource, deps, outcomes, config,
+            new QueueLinks(sequence::incrementAndGet, ledger()));
         Thread worker = started ? deps.threads().newThread(new QueueWorker(queue)) : null;
         deps.store().update(resource, state -> state);
         QueueLiveness.register(deps.liveness(), queue, deps.ticker(), config);
@@ -282,6 +283,17 @@ public final class CommandQueues {
     public Optional<CommandStatus> status(CommandId id) {
         Optional<CommandStatus> current = live(id);
         return current.isPresent() ? current : outcomes.find(id);
+    }
+
+    /**
+     * Returns the narrow view of these queues that a running command is handed through its execution context. It
+     * keeps the queues' own public surface from being what a runner depends on; a fresh view each time, since it
+     * holds nothing.
+     *
+     * @return the ledger over these queues
+     */
+    public CommandLedger ledger() {
+        return new QueuesLedger(this);
     }
 
     /**

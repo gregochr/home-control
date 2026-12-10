@@ -115,14 +115,13 @@ public class HueBeans {
      * @param client the bridge client
      * @param health told every result
      * @param service the catalogue service
-     * @param queues the command queues, fetched when a command runs
      * @param monitor the monitor, asked to reconcile when a command finds a resource gone
      * @return the executor
      */
     @Bean
     CommandExecutor commandExecutor(BridgeClient client, BridgeHealth health, CatalogueService service,
-            ObjectProvider<CommandQueues> queues, ObjectProvider<BridgeMonitor> monitor) {
-        return new HueExecutor(client, health, service, queues::getObject, () -> monitor.getObject().reconcileNow());
+            ObjectProvider<BridgeMonitor> monitor) {
+        return new HueExecutor(client, health, service, () -> monitor.getObject().reconcileNow());
     }
 
     /**

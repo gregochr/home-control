@@ -126,9 +126,9 @@ class HouseholdLocksWallClockStepTest {
 
     private static int queued(HouseholdLocks locks, Kind kind) {
         return switch (kind) {
-            case COORDINATOR -> locks.coordinatorQueueLength(P1);
-            case VOLUME -> locks.volumeQueueLength(P1);
-            case TOPOLOGY_READ, TOPOLOGY_WRITE, WRITE_THEN_READ -> locks.topologyQueueLength();
+            case COORDINATOR -> locks.probe().coordinatorQueueLength(P1);
+            case VOLUME -> locks.probe().volumeQueueLength(P1);
+            case TOPOLOGY_READ, TOPOLOGY_WRITE, WRITE_THEN_READ -> locks.probe().topologyQueueLength();
             default -> throw new AssertionError(kind);
         };
     }

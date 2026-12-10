@@ -58,7 +58,7 @@ final class HueRig implements AutoCloseable {
         AtomicReference<CommandQueues> holder = new AtomicReference<>();
         this.service = new CatalogueService(Pins.NONE, DeviceReports.of(holder::get));
         this.health = new BridgeHealth(service);
-        this.executor = new HueExecutor(client, health, service, holder::get, refreshes::incrementAndGet);
+        this.executor = new HueExecutor(client, health, service, refreshes::incrementAndGet);
         this.queues = HueRigQueues.of(kit, store, scheduler, executor, service);
         holder.set(queues);
         service.start();

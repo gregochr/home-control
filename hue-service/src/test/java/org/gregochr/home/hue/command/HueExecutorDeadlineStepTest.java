@@ -11,6 +11,7 @@ import org.gregochr.home.hue.bridge.BridgeKit;
 import org.gregochr.home.hue.bridge.FakeBridge;
 import org.gregochr.home.hue.catalogue.Fx;
 import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.command.CommandLedger;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
@@ -55,7 +56,7 @@ class HueExecutorDeadlineStepTest extends ExecutorTestBase {
         QueuedCommand command = new QueuedCommand(new OnSpec(null), new CommandId(UUID.randomUUID()), Fx.ROOM_1,
             clock.instant(), HueRig.CLIENT, 0L, clock.ticker().getAsLong());
         ExecutionContext context = new ExecutionContext(null, ON, Fx.ROOM_1, clock,
-            clock.ticker(), deadlineTick);
+            clock.ticker(), deadlineTick, CommandLedger.unavailable());
         return DirectRuns.async(() -> rig.executor.execute(command, context));
     }
 

@@ -49,13 +49,13 @@ class AllOffRunnerTest {
         rig.close();
     }
 
-    private ExecutionContext context() {
+    private ExecutionContext context(CommandQueues queues) {
         return ExecutionContext.of(null, null, rig.service.catalogue().orElseThrow().groups().get(0).resource(),
-            rig.kit.clock(), rig.kit.clock().ticker(), Duration.ofSeconds(30));
+            rig.kit.clock(), rig.kit.clock().ticker(), Duration.ofSeconds(30), queues.ledger());
     }
 
-    private AllOffRunner runner(java.util.function.Supplier<CommandQueues> queues, Duration slack) {
-        return new AllOffRunner(rig.client, new BridgeOutcomes(rig.health, () -> { }), queues, slack);
+    private AllOffRunner runner(Duration slack) {
+        return new AllOffRunner(rig.client, new BridgeOutcomes(rig.health, () -> { }), slack);
     }
 
     @Test
@@ -64,6 +64,7 @@ class AllOffRunnerTest {
         Catalogue catalogue = Fx.catalogue();
         CommandId allOff = new CommandId(UUID.randomUUID());
         CommandQueues queues = mock(CommandQueues.class);
+        when(queues.ledger()).thenCallRealMethod();
         for (Catalogue.Group group : catalogue.groups()) {
             when(queues.supersedeQueued(group.resource(), HueFamilyProjection.LIGHTING, allOff))
                 .thenReturn(new Sweep(0, Optional.empty()));
@@ -75,8 +76,8 @@ class AllOffRunnerTest {
             id -> Optional.empty()));
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
-            Outcome outcome = runner(() -> queues, Duration.ofSeconds(2)).run(allOff, new AllOffSpec(null),
-                context(), catalogue);
+            Outcome outcome = runner(Duration.ofSeconds(2)).run(allOff, new AllOffSpec(null),
+                context(queues), catalogue);
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
             assertThat(log.everything()).noneMatch(line -> line.contains("still running"));
         }
@@ -94,7 +95,7 @@ class AllOffRunnerTest {
         Duration slack = AllOffRunner.RUNNING_WAIT.negated().plusMillis(50);
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
-            Outcome outcome = runner(() -> rig.queues, slack).run(known, new AllOffSpec(null), context(),
+            Outcome outcome = runner(slack).run(known, new AllOffSpec(null), context(rig.queues),
                 Fx.catalogue());
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
             assertThat(log.everything()).anySatisfy(line -> assertThat(line).contains("rooms/room_1")
@@ -110,6 +111,7 @@ class AllOffRunnerTest {
             .as("the sweep reaches the room before the zone").containsSubsequence(Fx.ROOM_1, Fx.ZONE_A);
         CommandId allOff = new CommandId(UUID.randomUUID());
         CommandQueues queues = mock(CommandQueues.class);
+        when(queues.ledger()).thenCallRealMethod();
         for (Catalogue.Group group : catalogue.groups()) {
             when(queues.supersedeQueued(group.resource(), HueFamilyProjection.LIGHTING, allOff))
                 .thenReturn(new Sweep(0, Optional.empty()));
@@ -130,8 +132,8 @@ class AllOffRunnerTest {
         when(queues.outcomes()).thenReturn(store);
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
-            Outcome outcome = runner(() -> queues, Duration.ofSeconds(2)).run(allOff, new AllOffSpec(null),
-                context(), catalogue);
+            Outcome outcome = runner(Duration.ofSeconds(2)).run(allOff, new AllOffSpec(null),
+                context(queues), catalogue);
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
             assertThat(log.everything().stream().filter(line -> line.contains("still running")))
                 .as("only the one reached after the deadline").hasSize(1).allSatisfy(line ->

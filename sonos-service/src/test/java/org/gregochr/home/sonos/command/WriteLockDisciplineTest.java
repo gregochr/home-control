@@ -57,9 +57,9 @@ class WriteLockDisciplineTest {
             CommandId playing = rig.commands.transport("room_1", Action.PLAY, SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId group = rig.commands.group("room_2", Bodies.json("{\"to\":\"room_1\"}"), SonosRig.CLIENT);
-            Eventually.await("the group to wait for T write", () -> rig.locks.topologyQueueLength() == 1);
+            Eventually.await("the group to wait for T write", () -> rig.locks.probe().topologyQueueLength() == 1);
             CommandId nudge = rig.commands.volumeStep("room_3", Direction.UP, SonosRig.CLIENT);
-            Eventually.await("the nudge to wait behind the group", () -> rig.locks.topologyQueueLength() == 2);
+            Eventually.await("the nudge to wait behind the group", () -> rig.locks.probe().topologyQueueLength() == 2);
             assertThat(rig.sonos.calls()).containsExactly("play(1)");
 
             gate.release();
@@ -80,7 +80,7 @@ class WriteLockDisciplineTest {
             CommandId playing = play(rig, 1, favourite(null, 30));
             gate.awaitEntered();
             CommandId groupVolume = rig.commands.groupVolume("room_2", Bodies.value(50), SonosRig.CLIENT);
-            Eventually.await("the group volume to wait for T", () -> rig.locks.topologyQueueLength() == 1);
+            Eventually.await("the group volume to wait for T", () -> rig.locks.probe().topologyQueueLength() == 1);
 
             gate.release();
             rig.await(playing);
@@ -99,11 +99,11 @@ class WriteLockDisciplineTest {
             CommandId first = play(rig, 1, favourite(null, 30));
             volume.awaitEntered();
             CommandId second = play(rig, 2, otherFavourite(null, null));
-            Eventually.await("the second play to wait for T read", () -> rig.locks.topologyQueueLength() == 1);
+            Eventually.await("the second play to wait for T read", () -> rig.locks.probe().topologyQueueLength() == 1);
 
             volume.release();
             audio.awaitEntered();
-            Eventually.await("the second play to wait for C", () -> rig.locks.coordinatorQueueLength(
+            Eventually.await("the second play to wait for C", () -> rig.locks.probe().coordinatorQueueLength(
                 FakeIds.player(1)) == 1);
             assertThat(rig.sonos.calls().stream().filter(call -> call.startsWith("playFavourite")).toList())
                 .containsExactly("playFavourite(1)");
@@ -129,11 +129,11 @@ class WriteLockDisciplineTest {
             CommandId first = play(rig, 1, favourite(List.of("room_2"), null));
             join.awaitEntered();
             CommandId second = play(rig, 2, otherFavourite(null, null));
-            Eventually.await("the second play to wait for T read", () -> rig.locks.topologyQueueLength() == 1);
+            Eventually.await("the second play to wait for T read", () -> rig.locks.probe().topologyQueueLength() == 1);
 
             join.release();
             audio.awaitEntered();
-            Eventually.await("the second play to wait for C", () -> rig.locks.coordinatorQueueLength(
+            Eventually.await("the second play to wait for C", () -> rig.locks.probe().coordinatorQueueLength(
                 FakeIds.player(1)) == 1);
             assertThat(rig.sonos.calls().stream().filter(call -> call.startsWith("playFavourite")).toList())
                 .containsExactly("playFavourite(1)");
@@ -156,9 +156,9 @@ class WriteLockDisciplineTest {
             CommandId first = rig.commands.group("room_2", Bodies.json("{\"to\":\"room_1\"}"), SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId second = rig.commands.group("room_3", Bodies.json("{\"to\":\"room_1\"}"), SonosRig.CLIENT);
-            Eventually.await("the second to wait for T write", () -> rig.locks.topologyQueueLength() == 1);
+            Eventually.await("the second to wait for T write", () -> rig.locks.probe().topologyQueueLength() == 1);
             CommandId third = rig.commands.group("room_4", Bodies.json("{\"to\":\"room_1\"}"), SonosRig.CLIENT);
-            Eventually.await("the third to wait for T write", () -> rig.locks.topologyQueueLength() == 2);
+            Eventually.await("the third to wait for T write", () -> rig.locks.probe().topologyQueueLength() == 2);
 
             gate.release();
             rig.await(first);

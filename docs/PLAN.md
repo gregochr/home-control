@@ -209,7 +209,20 @@ not new conventions.
   rule in code, and shows the order is acyclic. Tests: two
   `group-volume` commands on two rooms of one group, interleaved deterministically through the client fake, leave
   every room at the later value; a room-local set during a `group-volume` lands before or after the whole sequence,
-  never inside it.
+  never inside it. The coordinator is read from a topology that a link thread can change without T (a regroup in the
+  Sonos app), so V alone does not order two writers of one room (H5 finding B8). Each room's write is therefore one
+  atomic step under W(player), a fair per-player lock at level 3 (T, then C or V, then W, then the state lock): the
+  check for a newer write, the device call and the record. W is taken only under T, never twice, never by a link
+  thread, and nothing takes V or C while holding it. No volume command gains an outcome from it.
+- **The applied ledger (H6c.2).** A command that may be overtaken on the device records what it applied, so an older
+  command of the family that gets there late ends `dropped_stale` instead of overwriting it. A command reaches the
+  ledger, `clearSettling` and the sweep of older commands through `ExecutionContext.ledger()` (`CommandLedger`), never
+  through the queues. Lock contract: `recordApplied` and `newerApplied` are each atomic (a max-merge, never lowered; an
+  unknown or expired command is never found stale), and check, device write and record are correct only while the
+  caller holds the device lock that serialises every writer of the family on that resource (Sonos: W of the player,
+  or T write, which excludes every W). `clearSettling` takes the queue lock itself and may race a report; the queue lock
+  serialises them and `desired` is right either way. `supersedeQueued`, `runningBefore` and `await` take at most one
+  queue lock at a time, and `await` must be called holding no device lock. The sweep methods are provisional until D13.
 - **Hue** queues are keyed by the group a command acts on: a scene recall is queued on its group's resource
   (`zones/cinema`), not on `scenes/movie`; `all-off` is queued on `bridge/home`. All of them then pass one FIFO
   bridge limiter (6.2).
@@ -1083,9 +1096,10 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   (`docs/H5-REVIEW.md` D21).
 - **Contracts:**
   - **OpenAPI is the published contract.** Each service's generated `openapi.json` is committed, a test fails when
-    the running service drifts from it, and CI runs `openapi-diff` against the latest `v*` release and fails on a breaking `/v1`
-    change or a deleted spec (owner, 2026-12-08). Until the first `v*` tag it is advisory: it diffs against the base
-    branch and prints the change log, failing only on a deleted spec.
+    the running service drifts from it, and CI runs `openapi-diff` against the latest final `v*` release and, from `v1.0.0`, fails on a breaking `/v1`
+    change or a deleted spec (owner, 2026-12-08; enforcement starts at v1.0.0, owner, 2026-12-10, ADR-0028). Against a
+    `v0.x.y` release it is advisory: it prints the change log and a notice, and a deleted spec only warns. With no
+    final tag it diffs against the base branch, advisory too (a deleted spec warns). Nothing is enforced before v1.0.0.
   - **Pact** (owner's choice) checks what each consumer actually relies on. Consumer tests in deck-adapter write to
     the committed `pacts/` folder (`pact.rootDir=${maven.multiModuleProjectDirectory}/pacts`); providers read it
     with `@PactFolder`, and a missing pact fails. CI fails if
@@ -1251,7 +1265,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
      endpoints and SSE (including a per-address cap), health, lifecycle, defaults.
 3. hue-service, planned in `docs/STEP-3.md` as five PRs (3a.1 bridge client: TLS, HTTP, limiter, model, cache;
    3a.2 event stream, probe, reconciliation; 3b the service; 3c snapshot and restore; 3d operations and the first
-   deploy), with the OpenAPI drift test, `openapi-diff` in CI (since 2026-12-08 against the latest `v*` release) and the starter's springdoc metadata (moved from
+   deploy), with the OpenAPI drift test, `openapi-diff` in CI (since 2026-12-08 against the latest final `v*` release, enforced from v1.0.0) and the starter's springdoc metadata (moved from
    step 2: they need a service's `openapi.json`). Then `docs/SETUP.md` (app key as a secret, ufw, Companion password, compose) and the first real
    deploy with `scripts/deploy.sh`. `docs/SETUP.md` also covers binding Companion to `127.0.0.1` (3.5), as an owner
    follow-up.

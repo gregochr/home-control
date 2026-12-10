@@ -1,11 +1,8 @@
 package org.gregochr.home.hue.command;
 
-import java.util.function.Supplier;
-
 import org.gregochr.home.hue.bridge.BridgeClient;
 import org.gregochr.home.hue.catalogue.Catalogue;
 import org.gregochr.home.hue.catalogue.CatalogueService;
-import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
@@ -16,10 +13,9 @@ final class SnapshotCommands {
     private final SnapshotRunner snapshot;
     private final RestoreRunner restore;
 
-    SnapshotCommands(BridgeClient client, BridgeOutcomes outcomes, CatalogueService catalogue,
-            Supplier<CommandQueues> queues) {
+    SnapshotCommands(BridgeClient client, BridgeOutcomes outcomes, CatalogueService catalogue) {
         this.snapshot = new SnapshotRunner(client, outcomes, catalogue);
-        this.restore = new RestoreRunner(client, outcomes, catalogue, queues);
+        this.restore = new RestoreRunner(client, outcomes, catalogue);
     }
 
     /** Tells whether this is a command {@link #run} takes. */

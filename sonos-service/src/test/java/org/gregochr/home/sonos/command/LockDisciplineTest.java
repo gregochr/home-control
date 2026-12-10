@@ -56,7 +56,7 @@ class LockDisciplineTest {
             CommandId first = rig.commands.groupVolume("room_1", Bodies.value(30), SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId second = rig.commands.groupVolume("room_2", Bodies.value(50), SonosRig.CLIENT);
-            Eventually.await("the second group volume to wait for V", () -> rig.locks.volumeQueueLength(
+            Eventually.await("the second group volume to wait for V", () -> rig.locks.probe().volumeQueueLength(
                 FakeIds.player(1)) == 1);
 
             gate.release();
@@ -77,7 +77,8 @@ class LockDisciplineTest {
             CommandId group = rig.commands.groupVolume("room_1", Bodies.value(30), SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId local = rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT);
-            Eventually.await("the set to wait for V", () -> rig.locks.volumeQueueLength(FakeIds.player(1)) == 1);
+            Eventually.await("the set to wait for V",
+                () -> rig.locks.probe().volumeQueueLength(FakeIds.player(1)) == 1);
 
             gate.release();
             rig.await(group);
@@ -95,7 +96,7 @@ class LockDisciplineTest {
             CommandId first = rig.commands.transport("room_1", Action.PLAY, SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId second = rig.commands.transport("room_2", Action.PAUSE, SonosRig.CLIENT);
-            Eventually.await("the second command to wait for C", () -> rig.locks.coordinatorQueueLength(
+            Eventually.await("the second command to wait for C", () -> rig.locks.probe().coordinatorQueueLength(
                 FakeIds.player(1)) == 1);
             assertThat(rig.sonos.calls()).containsExactly("play(1)");
 
@@ -138,13 +139,14 @@ class LockDisciplineTest {
                     Thread.currentThread().interrupt();
                 }
             });
-            Eventually.await("the set to wait for V", () -> rig.locks.volumeQueueLength(FakeIds.player(1)) == 1);
+            Eventually.await("the set to wait for V",
+                () -> rig.locks.probe().volumeQueueLength(FakeIds.player(1)) == 1);
 
             Outcome step = rig.run(2, new VolumeStepSpec(Direction.UP, 1, 3, 60));
 
             assertThat(problem(step).extensions()).containsEntry("reason", "lock-wait");
             assertThat(setResult.get()).isNull();
-            assertThat(rig.locks.volumeQueueLength(FakeIds.player(1))).isEqualTo(1);
+            assertThat(rig.locks.probe().volumeQueueLength(FakeIds.player(1))).isEqualTo(1);
             gate.release();
             setter.join();
             rig.await(group);
@@ -207,7 +209,7 @@ class LockDisciplineTest {
                     run.completeExceptionally(e);
                 }
             });
-            Eventually.await("the retry to wait for C of the new coordinator", () -> rig.locks
+            Eventually.await("the retry to wait for C of the new coordinator", () -> rig.locks.probe()
                 .coordinatorHasQueuedThread(FakeIds.player(2), worker));
 
             release.countDown();

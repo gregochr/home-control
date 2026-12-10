@@ -18,7 +18,6 @@ import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.room.SonosFamilyProjection;
 import org.gregochr.home.sonos.room.SonosKinds;
 import org.gregochr.home.sonos.room.SonosSettings;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -114,14 +113,13 @@ public class SonosBeans {
      * @param transport the speakers
      * @param states the assembler
      * @param locks the household's locks
-     * @param queues the command queues, fetched when a command runs
      * @param favourites the favourites cache, asked to read again when a favourite is found gone
      * @return the executor
      */
     @Bean
     CommandExecutor commandExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-            ObjectProvider<CommandQueues> queues, FavouritesCache favourites) {
-        return new SonosExecutor(transport, states, locks, queues::getObject, favourites::request);
+            FavouritesCache favourites) {
+        return new SonosExecutor(transport, states, locks, favourites::request);
     }
 
     /**
