@@ -1,5 +1,6 @@
 package org.gregochr.home.platform.core.testing;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -34,7 +35,9 @@ public final class RuleBites {
      * @param offender the class that breaks the rule
      * @param bystanders classes imported with it that do not break the rule
      */
-    public static void rejects(ArchRule rule, String violation, Class<?> offender, Class<?>... bystanders) {
+    public static void assertRejects(ArchRule rule, String violation, Class<?> offender, Class<?>... bystanders) {
+        assertThat(rule.getDescription()).as("the expected text must be the violation's, not the rule's own")
+            .doesNotContain(violation);
         AbstractStringAssert<?> message = assertThatThrownBy(() -> rule.check(imported(offender, bystanders)))
             .isInstanceOf(AssertionError.class)
             .message();
@@ -51,7 +54,7 @@ public final class RuleBites {
      * @param first a class that does not break the rule
      * @param more others
      */
-    public static void accepts(ArchRule rule, Class<?> first, Class<?>... more) {
+    public static void assertAccepts(ArchRule rule, Class<?> first, Class<?>... more) {
         assertThatCode(() -> rule.check(imported(first, more))).doesNotThrowAnyException();
     }
 

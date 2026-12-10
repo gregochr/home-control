@@ -21,30 +21,30 @@ class ClientRulesBiteTest {
 
     @Test
     void theDeviceStateStoreIsRefused() {
-        RuleBites.rejects(ClientRules.onlyThePlatformsPublicParts(BASE),
+        RuleBites.assertRejects(ClientRules.onlyThePlatformsPublicParts(BASE),
             "has type <org.gregochr.home.platform.core.state.StateStore>", PlumbingState.class, TextUser.class);
     }
 
     @Test
     void theDeviceCodecIsRefused() {
-        RuleBites.rejects(ClientRules.onlyThePlatformsPublicParts(BASE),
+        RuleBites.assertRejects(ClientRules.onlyThePlatformsPublicParts(BASE),
             "has type <org.gregochr.home.platform.core.codec.EventCodec>", PlumbingCodec.class, TextUser.class);
     }
 
     @Test
     void theDeviceCommandPlumbingIsRefused() {
-        RuleBites.rejects(ClientRules.onlyThePlatformsPublicParts(BASE),
+        RuleBites.assertRejects(ClientRules.onlyThePlatformsPublicParts(BASE),
             "has type <org.gregochr.home.platform.core.command.CommandId>", PlumbingCommand.class, TextUser.class);
     }
 
     @Test
     void theStartersInternalsAreRefused() {
-        RuleBites.rejects(ClientRules.onlyThePlatformsPublicParts(BASE),
+        RuleBites.assertRejects(ClientRules.onlyThePlatformsPublicParts(BASE),
             "has type <org.gregochr.home.platform.web.filter.ClientIdFilter>", FilterUser.class, TextUser.class);
     }
 
     @Test
     void thePlatformsTextAndKeyAndTheStartersSpiAndWiringAreAllowed() {
-        RuleBites.accepts(ClientRules.onlyThePlatformsPublicParts(BASE), TextUser.class, SpiUser.class);
+        RuleBites.assertAccepts(ClientRules.onlyThePlatformsPublicParts(BASE), TextUser.class, SpiUser.class);
     }
 }

@@ -8,36 +8,36 @@ class LenientRulesBiteTest {
 
     @Test
     void theLenientStaticCallIsRefused() {
-        RuleBites.rejects(TestRules.noLenient(), "calls method <org.mockito.Mockito.lenient()>",
+        RuleBites.assertRejects(TestRules.noLenient(), "calls method <org.mockito.Mockito.lenient()>",
             LenientFixtures.LenientByCall.class, LenientFixtures.StrictByCall.class);
     }
 
     @Test
     void aLenientSettingsAnnotationOnAClassIsRefusedAndAStrictOneIsNot() {
-        RuleBites.rejects(TestRules.noLenient(), "MockitoSettings", LenientFixtures.SettingsOnTheClass.class,
+        RuleBites.assertRejects(TestRules.noLenient(), "is annotated with @MockitoSettings", LenientFixtures.SettingsOnTheClass.class,
             LenientFixtures.StrictSettingsOnTheClass.class);
-        RuleBites.accepts(TestRules.noLenient(), LenientFixtures.StrictSettingsOnTheClass.class);
+        RuleBites.assertAccepts(TestRules.noLenient(), LenientFixtures.StrictSettingsOnTheClass.class);
     }
 
     @Test
     void aLenientMockFieldIsRefusedByEitherSpellingAndAPlainOneIsNot() {
-        RuleBites.rejects(TestRules.noLenient(), "lenient @Mock", LenientFixtures.LenientByFlag.class,
+        RuleBites.assertRejects(TestRules.noLenient(), "is a lenient @Mock", LenientFixtures.LenientByFlag.class,
             LenientFixtures.PlainMock.class);
-        RuleBites.rejects(TestRules.noLenient(), "lenient @Mock", LenientFixtures.LenientByStrictness.class,
+        RuleBites.assertRejects(TestRules.noLenient(), "is a lenient @Mock", LenientFixtures.LenientByStrictness.class,
             LenientFixtures.PlainMock.class);
-        RuleBites.accepts(TestRules.noLenient(), LenientFixtures.PlainMock.class);
+        RuleBites.assertAccepts(TestRules.noLenient(), LenientFixtures.PlainMock.class);
     }
 
     @Test
     void relaxingStrictnessThroughTheSettingsBuilderIsRefusedAndOtherSettingsAreNot() {
-        RuleBites.rejects(TestRules.noLenient(), "calls method <org.mockito.MockSettings.strictness(",
+        RuleBites.assertRejects(TestRules.noLenient(), "calls method <org.mockito.MockSettings.strictness(",
             LenientFixtures.LenientBySettings.class, LenientFixtures.NamedBySettings.class);
-        RuleBites.accepts(TestRules.noLenient(), LenientFixtures.NamedBySettings.class);
+        RuleBites.assertAccepts(TestRules.noLenient(), LenientFixtures.NamedBySettings.class);
     }
 
     @Test
     void theCombinedRuleRefusesALenientMockToo() {
-        RuleBites.rejects(TestRules.all(), "calls method <org.mockito.Mockito.lenient()>",
+        RuleBites.assertRejects(TestRules.all(), "calls method <org.mockito.Mockito.lenient()>",
             LenientFixtures.LenientByCall.class, LenientFixtures.StrictByCall.class);
     }
 }

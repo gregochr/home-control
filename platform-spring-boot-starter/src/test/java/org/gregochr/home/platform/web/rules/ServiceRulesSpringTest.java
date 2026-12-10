@@ -24,29 +24,29 @@ class ServiceRulesSpringTest {
 
     @Test
     void aClassOutsideApiAndConfigMayNotUseSpring() {
-        RuleBites.rejects(ServiceRules.springOnlyIn(BASE, "api", "config"), SPRING, UsesSpring.class, Plain.class);
+        RuleBites.assertRejects(ServiceRules.springOnlyIn(BASE, "api", "config"), SPRING, UsesSpring.class, Plain.class);
     }
 
     @Test
     void theApiAndConfigPackagesMayUseSpring() {
-        RuleBites.accepts(ServiceRules.springOnlyIn(BASE, "api", "config"), Controller.class, Wiring.class,
+        RuleBites.assertAccepts(ServiceRules.springOnlyIn(BASE, "api", "config"), Controller.class, Wiring.class,
             Plain.class);
     }
 
     @Test
     void aPackageNotNamedMayNotUseSpring() {
-        RuleBites.rejects(ServiceRules.springOnlyIn(BASE, "config"), SPRING, Controller.class, Wiring.class);
+        RuleBites.assertRejects(ServiceRules.springOnlyIn(BASE, "config"), SPRING, Controller.class, Wiring.class);
     }
 
     @Test
     void aClassOutsideApiAndConfigMayNotTouchTheStartersWebPackage() {
-        RuleBites.rejects(ServiceRules.starterWebOnlyIn(BASE, "api", "config"), STARTER, UsesStarter.class,
+        RuleBites.assertRejects(ServiceRules.starterWebOnlyIn(BASE, "api", "config"), STARTER, UsesStarter.class,
             Plain.class);
     }
 
     @Test
     void theApiAndConfigPackagesMayTouchTheStartersWebPackage() {
-        RuleBites.accepts(ServiceRules.starterWebOnlyIn(BASE, "api", "config"), Controller.class, Wiring.class,
+        RuleBites.assertAccepts(ServiceRules.starterWebOnlyIn(BASE, "api", "config"), Controller.class, Wiring.class,
             Plain.class);
     }
 

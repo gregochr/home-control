@@ -90,7 +90,7 @@ A change to a list is reviewed like a threshold change.
 
 Each module had its own copy of the same rules, as hand lists that a new service was missing from (hue and sonos each
 named the other services by hand; only the deck banned `state`, `codec` and `command`; hue's `any()` rule used
-`equivalentTo(ArgumentMatchers)` and so missed `Mockito.any()`; deck banned three forms of lenient mock and hue and
+`equivalentTo(ArgumentMatchers)` and so missed `Mockito.any()`; deck banned four forms of lenient mock and hue and
 sonos one). They now live in platform-core's test-fixtures jar (`org.gregochr.home.platform.core.testing`):
 
 - `ServiceRules`: `noSiblingServices(base)` (every `org.gregochr.home.*` part but `platform` and the base; it throws

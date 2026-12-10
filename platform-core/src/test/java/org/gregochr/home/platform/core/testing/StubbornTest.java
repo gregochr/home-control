@@ -42,13 +42,12 @@ class StubbornTest {
     void staysUntilReleasedThroughInterruptsThenReturnsWithTheFlagSet() throws Exception {
         Thread spinner = spinner();
         assertThat(polls.get().await(SECONDS, TimeUnit.SECONDS)).isTrue();
-        CountDownLatch afterTheInterrupts = new CountDownLatch(3);
-        polls.set(afterTheInterrupts);
-
         spinner.interrupt();
-        spinner.interrupt();
+        CountDownLatch afterTheInterrupt = new CountDownLatch(2);
+        polls.set(afterTheInterrupt);
 
-        assertThat(afterTheInterrupts.await(SECONDS, TimeUnit.SECONDS)).as("it keeps polling").isTrue();
+        // Two looks after the interrupt: the thread went round the loop again, so it took the flag in between.
+        assertThat(afterTheInterrupt.await(SECONDS, TimeUnit.SECONDS)).as("it keeps polling").isTrue();
         assertThat(spinner.isAlive()).isTrue();
         release.set(true);
         spinner.join(TimeUnit.SECONDS.toMillis(SECONDS));

@@ -98,7 +98,7 @@ and actuator starters; test scope: `platform-core`'s test-fixtures jar, Pact's `
   `IdleWatch` (activity and the idle timeout), never one class.
 
   The rules cover main code only: 5a's compatibility test uses the starter's real `StateStore` on purpose.
-  `DeckTestRulesArchitectureTest` copies hue's test rules (no `Thread.sleep` in tests). Both services' existing
+  `DeckTestRulesArchitectureTest` applies the shared `TestRules.all()` (ADR-0026, H6e.1). Both services' existing
   rule "no service depends on another" already names `..deck..`.
 
 ## Testing rules for every PR

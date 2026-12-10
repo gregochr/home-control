@@ -16,22 +16,22 @@ class SiblingServicesRuleTest {
 
     @Test
     void aClassThatDependsOnAnotherPartOfTheHomeIsRefused() {
-        RuleBites.rejects(ServiceRules.noSiblingServices(HUE), NEIGHBOUR, Offender.class);
+        RuleBites.assertRejects(ServiceRules.noSiblingServices(HUE), NEIGHBOUR, Offender.class);
     }
 
     @Test
     void aClassThatDependsOnItsOwnBaseOrThePlatformIsAccepted() {
-        RuleBites.accepts(ServiceRules.noSiblingServices(FIXTURES), Offender.class, Neighbour.class, Clean.class);
+        RuleBites.assertAccepts(ServiceRules.noSiblingServices(FIXTURES), Offender.class, Neighbour.class, Clean.class);
     }
 
     @Test
     void aClassThatDependsOnlyOnThePlatformIsAcceptedForAnyBase() {
-        RuleBites.accepts(ServiceRules.noSiblingServices(HUE), Clean.class);
+        RuleBites.assertAccepts(ServiceRules.noSiblingServices(HUE), Clean.class);
     }
 
     @Test
     void thePlatformItselfIsAValidBase() {
-        RuleBites.rejects(ServiceRules.noSiblingServices("org.gregochr.home.platform"), NEIGHBOUR, Offender.class);
+        RuleBites.assertRejects(ServiceRules.noSiblingServices("org.gregochr.home.platform"), NEIGHBOUR, Offender.class);
     }
 
     @Test

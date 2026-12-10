@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 class PauseTest {
 
     @Test
-    void aPassedDeadlineDoesNotPark() {
+    void aPassedDeadlineLeavesTheInterruptFlagAlone() {
         Thread.currentThread().interrupt();
         try {
             Pause.until(Deadline.after(Ticker.system(), Duration.ofSeconds(-1)));
@@ -29,8 +29,12 @@ class PauseTest {
     void anInterruptEndsTheWaitAndLeavesTheFlagSet() {
         Thread.currentThread().interrupt();
         try {
-            Pause.until(Deadline.after(Ticker.system(), TestPatience.PATIENCE));
+            long start = Ticker.system().getAsLong();
 
+            Pause.until(Deadline.after(Ticker.system(), TestPatience.PATIENCE.multipliedBy(2)));
+
+            assertThat(Ticker.system().getAsLong() - start).as("returned at the interrupt, not the deadline")
+                .isLessThan(TestPatience.PATIENCE.toNanos());
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
             Thread.interrupted();

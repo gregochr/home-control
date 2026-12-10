@@ -30,18 +30,6 @@ public final class WaitFixtures {
         public final Sleeper sleeper = Thread::sleep;
     }
 
-    /** Sleeps through a call of {@code TimeUnit.sleep}. */
-    public static class SleepsByUnit {
-        /**
-         * Sleeps.
-         *
-         * @throws InterruptedException if interrupted
-         */
-        public void rest() throws InterruptedException {
-            TimeUnit.MILLISECONDS.sleep(1);
-        }
-    }
-
     /** Sleeps through a reference to {@code TimeUnit.sleep}. */
     public static class SleepsByUnitReference {
         /** The reference. */

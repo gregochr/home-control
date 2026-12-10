@@ -34,21 +34,21 @@ class PublicationRulesBiteTest {
 
     @Test
     void aClassOutsideTheAssemblerAndTheWiringMayNotDependOnDeviceReports() {
-        RuleBites.rejects(ServiceRules.deviceReportsOnlyIn(BASE, Assembler.class), REPORTS, ReportsHolder.class,
+        RuleBites.assertRejects(ServiceRules.deviceReportsOnlyIn(BASE, Assembler.class), REPORTS, ReportsHolder.class,
             Assembler.class, Wiring.class);
     }
 
     @Test
     void aClassNestedInTheAssemblerIsNotTheAssemblerAndMayNotDependOnDeviceReports() {
-        RuleBites.rejects(ServiceRules.deviceReportsOnlyIn(BASE, Assembler.class), REPORTS, Assembler.Nested.class,
+        RuleBites.assertRejects(ServiceRules.deviceReportsOnlyIn(BASE, Assembler.class), REPORTS, Assembler.Nested.class,
             Assembler.class, Wiring.class);
     }
 
     @Test
     void theAssemblerAndTheWiringMayDependOnDeviceReportsAndAnEndpointMayNot() {
-        RuleBites.accepts(ServiceRules.deviceReportsOnlyIn(BASE, Assembler.class), Assembler.class, Wiring.class,
+        RuleBites.assertAccepts(ServiceRules.deviceReportsOnlyIn(BASE, Assembler.class), Assembler.class, Wiring.class,
             Neutral.class);
-        RuleBites.rejects(ServiceRules.deviceReportsOnlyIn(BASE, Assembler.class), REPORTS, ReportsHolder.class);
+        RuleBites.assertRejects(ServiceRules.deviceReportsOnlyIn(BASE, Assembler.class), REPORTS, ReportsHolder.class);
     }
 
     @Test
@@ -59,25 +59,25 @@ class PublicationRulesBiteTest {
 
     @Test
     void aClassOutsideConfigApiAndCommandMayNotDependOnTheCommandQueues() {
-        RuleBites.rejects(ServiceRules.commandQueuesOnlyIn(BASE), QUEUES, QueuesHolder.class, Wiring.class,
+        RuleBites.assertRejects(ServiceRules.commandQueuesOnlyIn(BASE), QUEUES, QueuesHolder.class, Wiring.class,
             Endpoint.class, Runner.class);
     }
 
     @Test
     void configApiAndCommandMayDependOnTheCommandQueues() {
-        RuleBites.accepts(ServiceRules.commandQueuesOnlyIn(BASE), Wiring.class, Endpoint.class, Runner.class,
+        RuleBites.assertAccepts(ServiceRules.commandQueuesOnlyIn(BASE), Wiring.class, Endpoint.class, Runner.class,
             Neutral.class);
     }
 
     @Test
     void aClassOutsideApiAndConfigMayNotDependOnTheStateStore() {
-        RuleBites.rejects(ServiceRules.stateStoreOnlyIn(BASE), STORE, StoreHolder.class, Wiring.class,
+        RuleBites.assertRejects(ServiceRules.stateStoreOnlyIn(BASE), STORE, StoreHolder.class, Wiring.class,
             Endpoint.class);
     }
 
     @Test
     void apiAndConfigMayDependOnTheStateStore() {
-        RuleBites.accepts(ServiceRules.stateStoreOnlyIn(BASE), Wiring.class, Endpoint.class, Neutral.class);
+        RuleBites.assertAccepts(ServiceRules.stateStoreOnlyIn(BASE), Wiring.class, Endpoint.class, Neutral.class);
     }
 
     @Test
@@ -85,8 +85,8 @@ class PublicationRulesBiteTest {
         var rule = ServiceRules.onlyTheseDependOn(Target.class, BASE, Set.of(Helper.class), Set.of("config"),
             "a test");
 
-        RuleBites.accepts(rule, Helper.class, Wiring.class, Neutral.class);
-        RuleBites.rejects(rule, "has type <" + Target.class.getName() + ">", Helper.Inner.class, Helper.class,
+        RuleBites.assertAccepts(rule, Helper.class, Wiring.class, Neutral.class);
+        RuleBites.assertRejects(rule, "has type <" + Target.class.getName() + ">", Helper.Inner.class, Helper.class,
             Wiring.class);
     }
 
@@ -94,7 +94,7 @@ class PublicationRulesBiteTest {
     void aNestedTypeOfTheTargetCountsAsTheTarget() {
         var rule = ServiceRules.onlyTheseDependOn(Target.class, BASE, Set.of(), Set.of("config"), "a test");
 
-        RuleBites.rejects(rule, "has type <" + Target.Part.class.getName() + ">", PartUser.class, Wiring.class);
+        RuleBites.assertRejects(rule, "has type <" + Target.Part.class.getName() + ">", PartUser.class, Wiring.class);
     }
 
     @Test

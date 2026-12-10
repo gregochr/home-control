@@ -33,6 +33,6 @@ class CodingRulesBiteTest {
 
     @Test
     void aCleanClassPassesAllFour() {
-        RuleBites.accepts(ServiceRules.codingRules(), Neutral.class);
+        RuleBites.assertAccepts(ServiceRules.codingRules(), Neutral.class);
     }
 }
