@@ -47,6 +47,11 @@ public final class LogCapture implements AutoCloseable {
             .map(LogCapture::describe).toList();
     }
 
+    /** The events themselves, for a test of their level. */
+    public List<ILoggingEvent> events() {
+        return List.copyOf(appender.list);
+    }
+
     /** The formatted messages only. */
     public List<String> messages() {
         return List.copyOf(appender.list).stream().map(ILoggingEvent::getFormattedMessage).toList();

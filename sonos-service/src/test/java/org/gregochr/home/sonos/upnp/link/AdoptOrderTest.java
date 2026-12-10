@@ -67,7 +67,7 @@ class AdoptOrderTest {
     }
 
     @Test
-    void aHeldFirstEventStillOnItsWayToTheLaneIsAheadOfTheEventThatFollowsItAdoption() {
+    void aHeldFirstEventStillOnItsWayToTheLaneIsAheadOfTheEventThatFollowsItsAdoption() {
         renewing();
         Runnable first = book.deliveryOf(TOKEN, SubHarness.event(NEW, 0), silenceChanges::incrementAndGet)
             .orElseThrow();

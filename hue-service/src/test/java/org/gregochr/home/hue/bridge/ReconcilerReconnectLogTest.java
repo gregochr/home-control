@@ -2,9 +2,11 @@ package org.gregochr.home.hue.bridge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import ch.qos.logback.classic.Level;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,14 +35,15 @@ class ReconcilerReconnectLogTest {
     }
 
     private void serveGroupedLights(double... brightness) {
-        rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT, java.util.Arrays.stream(brightness)
+        rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT, Arrays.stream(brightness)
             .mapToObj(value -> FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, value)))
             .toArray(FakeBridge.Reply[]::new));
         rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
     }
 
     private static List<String> infoLines(LogCapture log) {
-        return log.events().stream().map(event -> event.getFormattedMessage()).toList();
+        return log.events().stream().filter(event -> event.getLevel() == Level.INFO)
+            .map(event -> event.getFormattedMessage()).toList();
     }
 
     @Test

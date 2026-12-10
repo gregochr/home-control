@@ -57,8 +57,10 @@ before the PR that raised them merges.
   deliveries), read once, after the ticker. (H2b)
 - [x] The public six-argument `QueuedCommand` constructor, with `enqueuedTick` 0, is gone; the five-argument one
   says in its Javadoc that only `accepted(...)` gives a command its sequence and tick. (H2b)
-- [x] A renewing entry that `sync` drops with release, or that shutdown unsubscribes, had its renewal's late grant
-  of the same SID unsubscribed again (a 412). The book now notes the released SID and the stale renewal skips it. (H2b)
+- [x] A renewing entry that `sync` drops with release, or that shutdown unsubscribes, has its renewal's late grant
+  of the same SID unsubscribed again, and the speaker answers 412. Kept as the safety net for the first UNSUBSCRIBE
+  failing; the 412 is expected and is now logged at DEBUG. A skip was tried and dropped: it needed bookkeeping that
+  could itself leave a SID leased. (H2b)
 - [x] A held first event could reach the lane after the first event that followed the adoption. The hold is now made
   under the book's lock with the delivery decision, so the adoption queues it first. (H2b)
 - [x] `Anchors.of` moved the anchor from read-only paths. They call `Anchors.peek`. (H2b)

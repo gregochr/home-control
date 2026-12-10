@@ -58,7 +58,7 @@ class SubscriptionManagerKillTest {
 
         assertThat(h.seen("SUBSCRIBE")).hasSize(subscribes);
         assertThat(h.manager.activeCount()).isZero();
-        assertThat(h.manager.book().all().size()).as("no entry is begun after shutdown").isZero();
+        assertThat(h.manager.entryCount()).as("no entry is begun after shutdown").isZero();
     }
 
     @Test

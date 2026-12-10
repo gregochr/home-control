@@ -8,13 +8,19 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.upnp.link.SubscriptionBook.Lapsing;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Unsubscribes SIDs, best effort. Before shutdown a call has the ordinary call time; once the book is closed it has
  * what is left of the shutdown budget, measured on the monotonic ticker, and nothing if that is gone, so a late
- * result never holds shutdown up.
+ * result never holds shutdown up. An UNSUBSCRIBE is sent whenever a SID may still hold a lease, so one for a SID the
+ * speaker has already dropped (a renewal's late grant of a SID that a drop has just released) is answered 412: that is
+ * expected, and is logged at DEBUG.
  */
 final class Unsubscriber {
+
+    private static final Logger LOG = LoggerFactory.getLogger(Unsubscriber.class);
 
     private final GenaClient gena;
     private final SubscriptionBook book;
@@ -33,8 +39,9 @@ final class Unsubscriber {
         synchronized (book) {
             within = book.closed() ? book.shutdownEnd().remaining() : timings.callTimeout();
         }
-        if (within.isPositive()) {
-            gena.unsubscribe(address, service, sid, within);
+        if (within.isPositive()
+            && gena.unsubscribe(address, service, sid, within) instanceof GenaResult.PreconditionFailed) {
+            LOG.debug("An UNSUBSCRIBE found its SID already gone");
         }
     }
 
@@ -55,20 +62,6 @@ final class Unsubscriber {
     void ifGranted(InetSocketAddress address, EventService service, GenaResult result, List<Runnable> after) {
         if (result instanceof GenaResult.Granted granted) {
             after.add(() -> unsubscribe(address, service, granted.sid()));
-        }
-    }
-
-    /**
-     * A renewal's answer for an entry that is gone. If a drop or the shutdown already unsubscribed the SID the
-     * renewal was for, a grant of that same SID is not unsubscribed again (the speaker would answer 412); a grant of
-     * any other SID is, as for any stale result.
-     */
-    void ifGrantedUnlessReleased(InetSocketAddress address, EventService service, String renewedSid,
-                                 GenaResult result, List<Runnable> after) {
-        boolean released = book.settleReleased(renewedSid);
-        boolean sameSid = result instanceof GenaResult.Granted granted && granted.sid().equals(renewedSid);
-        if (!(released && sameSid)) {
-            ifGranted(address, service, result, after);
         }
     }
 

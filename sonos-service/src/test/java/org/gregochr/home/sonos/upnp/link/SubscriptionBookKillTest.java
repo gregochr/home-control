@@ -140,33 +140,6 @@ class SubscriptionBookKillTest {
     }
 
     @Test
-    void aReleasedSidIsNotedOnlyWhenItIsTheRenewingEntrysLiveSidThatIsBeingUnsubscribed() {
-        SubscriptionBook.Entry entry = begin(1, "t", ADDRESS, lane());
-        entry.state = new SubState.Renewing("live", "t", lease(Duration.ofMinutes(1)), false);
-        SubscriptionBook.Lapsing other = new SubscriptionBook.Lapsing(key(1), ADDRESS, "another",
-            lease(Duration.ofMinutes(1)));
-        SubscriptionBook.Lapsing live = new SubscriptionBook.Lapsing(key(1), ADDRESS, "live",
-            lease(Duration.ofMinutes(1)));
-
-        book.noteReleased(entry, List.of(other));
-        assertThat(book.releasedCount()).as("only another SID was being unsubscribed").isZero();
-
-        book.noteReleased(entry, List.of(other, live));
-        assertThat(book.releasedCount()).isEqualTo(1);
-        assertThat(book.settleReleased("live")).isTrue();
-        assertThat(book.settleReleased("live")).isFalse();
-    }
-
-    @Test
-    void aNotActiveEntryIsNotNotedAsReleased() {
-        SubscriptionBook.Entry entry = begin(1, "t", ADDRESS, lane());
-        entry.state = new SubState.Active("live", "t", lease(Duration.ofMinutes(1)));
-        book.noteReleased(entry, List.of(new SubscriptionBook.Lapsing(key(1), ADDRESS, "live",
-            lease(Duration.ofMinutes(1)))));
-        assertThat(book.releasedCount()).isZero();
-    }
-
-    @Test
     void anEntryKnowsWhichStateItIsIn() {
         SubscriptionBook.Entry entry = begin(1, "t", ADDRESS, lane());
         assertThat(entry.subscribing()).isTrue();

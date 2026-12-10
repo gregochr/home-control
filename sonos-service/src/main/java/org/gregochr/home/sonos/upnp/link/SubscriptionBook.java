@@ -85,8 +85,6 @@ final class SubscriptionBook {
     private final Map<String, Entry> byToken = new HashMap<>();
     private final List<Lapsing> lapsing = new ArrayList<>();
     private final Set<LinkKey> silent = new HashSet<>();
-    /** SIDs unsubscribed while their renewal was in flight, until that renewal answers. */
-    private final Set<String> released = new HashSet<>();
     private long generations;
     private boolean closed;
     private Deadline shutdownEnd;
@@ -186,35 +184,6 @@ final class SubscriptionBook {
         return sids;
     }
 
-    /**
-     * Notes that an entry's live SID is being unsubscribed while its renewal is in flight, so the renewal's own late
-     * grant of the same SID is not unsubscribed a second time. Does nothing unless the entry is {@code Renewing} and
-     * that SID is among the ones about to be unsubscribed (a SID whose lease has ended is not).
-     *
-     * @param entry the entry being dropped
-     * @param unsubscribing what {@link #takeSids} returned for it
-     */
-    synchronized void noteReleased(Entry entry, List<Lapsing> unsubscribing) {
-        if (entry.state instanceof SubState.Renewing renewing
-            && unsubscribing.stream().anyMatch(lapse -> lapse.sid().equals(renewing.sid()))) {
-            released.add(renewing.sid());
-        }
-    }
-
-    /**
-     * Forgets the note for a SID, because the renewal that could grant it again has answered.
-     *
-     * @return whether the SID had been noted as released
-     */
-    synchronized boolean settleReleased(String sid) {
-        return released.remove(sid);
-    }
-
-    /** How many SIDs are noted as released and wait for their renewal (a test seam). */
-    synchronized int releasedCount() {
-        return released.size();
-    }
-
     synchronized Optional<TokenInfo> lookup(String token) {
         Entry entry = byToken.get(token);
         if (entry == null) {
@@ -245,8 +214,6 @@ final class SubscriptionBook {
             return Optional.empty();
         }
         Lane lane = entry.lane;
-        LinkKey key = entry.key;
-        long generation = entry.generation;
         Runnable deliver = switch (entry.state) {
             case SubState.Active active -> event.sid().equals(active.sid()) ? () -> lane.offer(event) : null;
             case SubState.Renewing renewing -> event.sid().equals(renewing.sid()) ? () -> lane.offer(event)
@@ -301,7 +268,6 @@ final class SubscriptionBook {
             }
             if (liveSid(entry) != null && !leaseOf(entry).ended(clocks)) {
                 targets.add(new Lapsing(entry.key, entry.address, liveSid(entry), leaseOf(entry)));
-                noteReleased(entry, targets);
             }
         }
         lapsing.stream().filter(lapse -> !lapse.lease().ended(clocks)).forEach(targets::add);
@@ -309,7 +275,6 @@ final class SubscriptionBook {
         byToken.clear();
         lapsing.clear();
         silent.clear();
-        // `released` is kept: a renewal still in flight settles its own note when it answers.
         return targets;
     }
 

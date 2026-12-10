@@ -458,9 +458,9 @@ description GET. Each maps to a `CallResult` with its `Step`.
   arrival order. A forged claim can therefore never displace a real one that came first, and a flood of them is
   bounded. Every distinct claim address is confirmed over TCP, all at once, within **one** total budget (the call
   timeout), so 64 claims naming dead hosts cost one timeout, not 64; the first confirmed claim of each household
-  is the one kept. The bootstrap/last-known topology method is labelled `SEED`. The finder's result has one entry per speaker id: a speaker reached at two addresses (an SSDP
-  reply and a seed, two seeds, a seed and a last known address) is listed once, at the address SSDP heard it on, else the
-  first probed.
+  is the one kept. The bootstrap/last-known topology method is labelled `SEED`. The finder's result has one entry
+  per speaker id: a speaker reached at two addresses (an SSDP reply and a seed, two seeds, a seed and a last known
+  address) is listed once, at the address SSDP heard it on, else the first probed.
 - **Stopping** (`SonosLink.stopScheduling`) stops everything scheduled: the probe, the reconciliation sweep and the
   spread reads it queued, the rediscovery and the sweep of expired leases. Subscription timers (renewals, retries,
   the initial-event check) run on until `unsubscribeAll`, which fences them.
@@ -626,10 +626,11 @@ included (as hue's `BridgeHealth`):
     is a stale-generation result, so that SID is unsubscribed too; one that answers later is left to expire. An
     UNSUBSCRIBE queued by a drop before shutdown but not yet started when the book closes is still sent, within what
     is left of the 2 s.
-  - **One UNSUBSCRIBE per SID.** When a drop with release, or the shutdown, unsubscribes the live SID of a `Renewing`
-    entry, the book notes that SID. The renewal's own late answer for that entry (a stale result) skips the SID it
-    was renewing if it is granted again, so the speaker is not sent a second UNSUBSCRIBE (a 412); any other SID the
-    late answer grants is still unsubscribed. The note is removed when the renewal answers, whatever the answer.
+  - **A second UNSUBSCRIBE is deliberate.** When a drop with release, or the shutdown, unsubscribes the live SID of
+    a `Renewing` entry, the renewal still in flight may be granted that same SID. Its late answer is a stale result,
+    and a SID it grants is unsubscribed, as any other. The second UNSUBSCRIBE is the safety net for the first one
+    failing (a timeout, an unreachable speaker, a spent shutdown budget); when the first worked, the speaker answers
+    412, which is expected and logged at DEBUG, not as a warning. No bookkeeping decides whether to skip it.
   - **A held event is held under the lock.** A NOTIFY with another SID than a `Renewing` entry's is placed in the
     lane's held list in the same step that decides to hold it, under the book's lock, which the renewal's adoption
     also takes. So the adoption queues it ahead of every event that arrives after the adoption; the first event of

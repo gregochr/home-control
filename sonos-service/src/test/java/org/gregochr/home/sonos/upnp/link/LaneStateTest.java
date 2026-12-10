@@ -106,7 +106,7 @@ class LaneStateTest {
     }
 
     @Test
-    void holdOfAnotherSidsEventKeepsItApartAndSaysItWasNotAdopted() {
+    void holdOfAnotherSidsEventKeepsItApartAndSignalsNoOverflow() {
         Lane lane = lane(8, false);
         lane.adopt(SID);
 

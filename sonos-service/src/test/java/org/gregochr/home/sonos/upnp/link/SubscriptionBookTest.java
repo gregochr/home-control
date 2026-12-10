@@ -153,6 +153,11 @@ class SubscriptionBookTest {
         assertThat(entry.lane.adopt("new")).as("the adoption found the held event").isTrue();
         entry.lane.resume();
         assertThat(sink.applied).containsExactly(0L);
+        assertThat(entry.notified).as("the held event was not counted by the book").isFalse();
+        deliver("new", 1).orElseThrow().run();
+        assertThat(entry.notified).as("the first delivery after the adoption counts").isTrue();
+        assertThat(book.anySilent()).isFalse();
+        assertThat(sink.applied).containsExactly(0L, 1L);
     }
 
     @Test

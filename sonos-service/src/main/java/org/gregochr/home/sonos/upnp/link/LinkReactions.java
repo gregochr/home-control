@@ -61,9 +61,8 @@ final class LinkReactions implements DeviceListener {
 
     @Override
     public void statusChanged(PlayerId player) {
-        resync();
+        Optional<Player> anchor = resync();
         if (health.usable(player)) {
-            Optional<Player> anchor = cache.current().flatMap(topology -> anchors.peek(topology, health::usable));
             PER_PLAYER.forEach(service -> reads.accept(new LinkKey(player, service)));
             if (anchor.isPresent() && anchor.get().id().equals(player)) {
                 ANCHORED.forEach(service -> reads.accept(new LinkKey(player, service)));
@@ -86,18 +85,21 @@ final class LinkReactions implements DeviceListener {
         // Nothing to do here.
     }
 
-    private void resync() {
+    /** Brings the subscriptions in line with the topology; returns the anchor it chose (the one place it moves). */
+    private Optional<Player> resync() {
         Topology topology = cache.current().orElse(null);
         if (topology == null) {
-            return;
+            return Optional.empty();
         }
         Map<LinkKey, SubscriptionManager.Want> wanted = new HashMap<>();
         Set<LinkKey> online = new HashSet<>();
         for (Player player : topology.players()) {
             add(wanted, online, player, PER_PLAYER, health.usable(player.id()));
         }
-        anchors.of(topology, health::usable).ifPresent(anchor -> add(wanted, online, anchor, ANCHORED, true));
+        Optional<Player> anchor = anchors.of(topology, health::usable);
+        anchor.ifPresent(chosen -> add(wanted, online, chosen, ANCHORED, true));
         subscriptions.sync(wanted, online);
+        return anchor;
     }
 
     private static void add(Map<LinkKey, SubscriptionManager.Want> wanted, Set<LinkKey> online, Player player,
