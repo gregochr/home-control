@@ -1,0 +1,3 @@
+### Added — docs: the H5 design review and its decision list
+
+`docs/H5-REVIEW.md` records hardening step H5. Six independent reviews (extensibility, coupling and cohesion, mutable state, failure handling, testability, and what Apple Home or another client would need) and a throwaway walking skeleton (a simulated thermostat service on the platform, never merged) were combined into 30 ranked decisions, 7 confirmed behaviour bugs (fixed next, as H2c) and a small set of PRs to land before step 5c. Five decisions are marked for the owner. The ADR amendments and PLAN changes follow in the PRs that carry each decision.
