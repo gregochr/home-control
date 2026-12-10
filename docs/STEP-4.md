@@ -1133,7 +1133,7 @@ clamped value) is fixed at enqueue.
    `Prefer: wait` works.
 
 Validation rules (4c's share; 4d adds its own):
-- `PUT …/volume` and `PUT …/group-volume`: `{"value": n}`, `n` a JSON **integer** 0–100 (`"50"`, `50.5` and a
+- `PUT …/volume` and `PUT …/group-volume`: `{"volume": n}`, `n` a JSON **integer** 0–100 (`"50"`, `50.5` and a
   missing value are 400);
 - bodies are optional where every field is (Companion sends none, PLAN §3.1); unknown fields are ignored.
 

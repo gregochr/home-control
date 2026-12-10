@@ -71,6 +71,47 @@ class PlatformOpenApiTest {
     }
 
     @Test
+    void anOperationWithATypedBodyGetsARequiredBoundedIntegerSchemaAndAnExample() {
+        OpenAPI openApi = document(paths());
+        IntegerBody body = new IntegerBody("LightLevel", "level", 0, 100, 30);
+        ApiSummaries own = new ApiSummaries(Map.of(), Map.of("PUT /v1/rooms/{key}/light", body));
+        new PlatformOpenApi(SERVICE, own).customise(openApi);
+        var request = openApi.getPaths().get("/v1/rooms/{key}/light").getPut().getRequestBody();
+        assertThat(request.getRequired()).isTrue();
+        assertThat(request.getContent().get("application/json").getSchema().get$ref())
+            .isEqualTo("#/components/schemas/LightLevel");
+        var schema = openApi.getComponents().getSchemas().get("LightLevel");
+        assertThat(schema.getRequired()).containsExactly("level");
+        assertThat(schema.getExample()).isEqualTo(Map.of("level", 30));
+        var level = (io.swagger.v3.oas.models.media.Schema<?>) schema.getProperties().get("level");
+        assertThat(level.getType()).isEqualTo("integer");
+        assertThat(level.getMinimum()).isEqualByComparingTo("0");
+        assertThat(level.getMaximum()).isEqualByComparingTo("100");
+        assertThat(openApi.getPaths().get("/v1/rooms/{key}/on").getPost().getRequestBody()).isNull();
+    }
+
+    @Test
+    void anIntegerBodyAcceptsAnExampleAtEitherEndOfItsRangeAndARangeOfOne() {
+        assertThat(new IntegerBody("S", "f", 0, 10, 0).example()).isZero();
+        assertThat(new IntegerBody("S", "f", 0, 10, 10).example()).isEqualTo(10);
+        assertThat(new IntegerBody("S", "f", 5, 5, 5).example()).isEqualTo(5);
+    }
+
+    @Test
+    void anIntegerBodyMustHoldItsExample() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new IntegerBody("S", "f", 0, 10, 11))
+            .isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new IntegerBody("S", "f", 5, 4, 5))
+            .isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new IntegerBody("S", "f", 0, 10, -1))
+            .isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new IntegerBody(null, "f", 0, 10, 1))
+            .isInstanceOf(NullPointerException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new IntegerBody("S", null, 0, 10, 1))
+            .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
     void anOperationWithNoSummaryAnywhereHasNone() {
         OpenAPI openApi = document(paths());
         new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);

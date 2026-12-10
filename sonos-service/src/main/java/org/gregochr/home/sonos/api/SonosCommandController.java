@@ -126,7 +126,7 @@ public class SonosCommandController {
      * Sets the volume, clamped to the room's cap.
      *
      * @param room the room's key
-     * @param body {@code {"value": 0..100}}
+     * @param body {@code {"volume": 0..100}}
      * @param request the request
      * @return 202, or the waited-for outcome
      */
@@ -140,7 +140,7 @@ public class SonosCommandController {
      * Sets every room of the room's group to one volume, each capped at its own maximum.
      *
      * @param room the room's key
-     * @param body {@code {"value": 0..100}}
+     * @param body {@code {"volume": 0..100}}
      * @param request the request
      * @return 202, or the waited-for outcome
      */

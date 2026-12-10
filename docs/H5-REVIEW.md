@@ -81,7 +81,7 @@ the `Supplier<CommandQueues>` threads through the command classes.
 - Kind: structural. Size: M. Amend ADR-0003.
 - Why before 5c: the 5c provider states seed resources through this sink. Moving it after 5c rewrites them.
 
-**D4. Rename the Sonos volume body field `value` to `volume`** on `PUT /volume` and `/group-volume`.
+**D4. Rename the Sonos volume body field `value` to `volume`** on `PUT /volume` and `/group-volume`. **Done (H6d).**
 - Evidence: `SonosCommandController.java:129,143`. Hue already names the body after its state fields.
 - Raised by: clients #1.
 - Kind: api (breaking). Size: S. No ADR.
@@ -368,7 +368,7 @@ Each PR follows the usual workflow: Opus plans, Sonnet builds, Codex, and zero S
 | **H6a** | D15 logging. Do it first, so the 4e hardware session (due now) has the logs. | after H2c.1 (B4 adds the silence logs) |
 | **H6b** | D1 and D2: the reserved `online`/`gone`, `GoneState` in core, Sonos `online` folding in `apiDisabled`, the `home` rule, `ViewReader` reading only `online` and `gone`, and the schema and PLAN §3.4. | H5.4 |
 | **H6c** | D3: `DeviceReports` and `AppliedLedger`; delete both sinks and the `Supplier<CommandQueues>` threads. | H6b (`GoneState` in core) |
-| **H6d** | D4: the volume field rename, `openapi.json` and the tests. | none |
+| **H6d** | D4: the volume field rename, `openapi.json` and the tests. **Done.** | none |
 | **H6e** | D5 and D6: `ServiceRules`, the narrowed `ClientRules`, the shared `TestRules`, and patience. | none |
 
 5c resumes after H6b, H6c and H6e. H6a and H6d can run in parallel with up to three builders (owner, 2026-12-09).
