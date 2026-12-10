@@ -8,9 +8,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.locks.LockSupport;
 
 import org.gregochr.home.platform.core.liveness.Halter;
+import org.gregochr.home.platform.core.testing.Pause;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
@@ -48,10 +48,7 @@ public class TestNetwork {
 
         @Override
         public Optional<Packet> receive(Deadline until) throws InterruptedException {
-            long nanos = until.remainingNanos();
-            if (nanos > 0) {
-                LockSupport.parkNanos(nanos);
-            }
+            Pause.until(until);
             if (Thread.interrupted()) {
                 throw new InterruptedException();
             }

@@ -85,3 +85,36 @@ A change to a list is reviewed like a threshold change.
   entry with its reason.
 - The layers record today's packages as reviewed against the intended design. Whether that design is right is for
   H5 to validate; if it moves a layer, the rule moves with it.
+
+## Amendment (2026-12-10, H6e.1, H5 review D5): the shared rules are written once
+
+Each module had its own copy of the same rules, as hand lists that a new service was missing from (hue and sonos each
+named the other services by hand; only the deck banned `state`, `codec` and `command`; hue's `any()` rule used
+`equivalentTo(ArgumentMatchers)` and so missed `Mockito.any()`; deck banned three forms of lenient mock and hue and
+sonos one). They now live in platform-core's test-fixtures jar (`org.gregochr.home.platform.core.testing`):
+
+- `ServiceRules`: `noSiblingServices(base)` (every `org.gregochr.home.*` part but `platform` and the base; it throws
+  if the base is not a direct child), `springOnlyIn` and `starterWebOnlyIn` (the starter's packages are strings, so
+  the jar needs neither the starter nor Spring), `codingRules()` (the four general rules as one composite),
+  `deviceReportsOnlyIn`, `commandQueuesOnlyIn`, `stateStoreOnlyIn` and `onlyTheseDependOn`. Types match by exact fully
+  qualified name, plus `Name$` nested types where a nested type is part of the thing restricted; the assembler is
+  exact with no nested exemption, and nothing matches by simple name.
+- `ClientRules.onlyThePlatformsPublicParts` also bans `state`, `codec` and `command` of platform-core.
+- `TestRules.all()`: `noSleep` (`Thread.sleep`, `TimeUnit.sleep`), `noParking` (`LockSupport.park*` outside
+  `core.testing`), `noBroadMatchers` (any `any*` on `ArgumentMatchers` or a subtype) and `noLenient` (the call, the
+  class setting, the field and `MockSettings.strictness`). They use `accessTargetWhere`, so a method reference is
+  caught as well as a call, and Mockito is matched by class name, so the jar needs no Mockito.
+
+Import scopes did not change: `TestRules.all()` is in each module's test-rules class with `OnlyIncludeTests`, and
+every other rule stays `DoNotIncludeTests` on the same package roots. The module-only rules stay local (the layers,
+the allow-lists, the hue bridge rule, the Sonos XML and package rules, the deck package rules, the wall-clock tests).
+Every rule has a bite test in the module that can see its fixtures: core for `ServiceRules`, `TestRules` and the
+composite, and the starter for the Spring, web and client rules, which need Spring and the starter on the classpath.
+`RuleBites.rejects` asserts that the failure names the offender and the violation and is never "failed to check any
+classes", so no rule needs `allowEmptyShould`. The coding rules are not given violator fixtures (they would be
+classes that print and throw bare exceptions); the test asserts the composite holds the four constants.
+
+**Consequences.** A new service adds its few `ServiceRules` lines and nothing else. `noParking` exempts the package
+`org.gregochr.home.platform.core.testing..` by name, so a consumer module that declared a package of that name would
+be exempt too (a nit, in `docs/NITS.md`). The core and starter fixture packages `org.gregochr.home.archfixtures` and
+`...archfixtures.web` are split across two modules, which is harmless because no module analyses them.

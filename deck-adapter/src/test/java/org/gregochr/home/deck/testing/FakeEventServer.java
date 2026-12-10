@@ -11,6 +11,7 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -22,9 +23,11 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.LockSupport;
 
+import org.gregochr.home.platform.core.testing.Pause;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 
 /**
  * A stand-in for a device service's {@code GET /v1/events}, on {@code 127.0.0.1:0}. It speaks just enough HTTP/1.1
@@ -53,7 +56,7 @@ public final class FakeEventServer implements AutoCloseable {
     }
 
     private static final int POLL_MILLIS = 5;
-    private static final long POLL_NANOS = 5_000_000L;
+    private static final Duration POLL = Duration.ofMillis(5);
     private static final String CLOSE = "\0close";
     private static final String RESET = "\0reset";
 
@@ -291,7 +294,7 @@ public final class FakeEventServer implements AutoCloseable {
                 if (System.nanoTime() > limit) {
                     throw new AssertionError("The client never closed the stream");
                 }
-                LockSupport.parkNanos(POLL_NANOS);
+                Pause.until(Deadline.after(Ticker.system(), POLL));
             }
         }
 

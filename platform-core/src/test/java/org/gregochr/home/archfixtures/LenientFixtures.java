@@ -7,7 +7,7 @@ import org.mockito.quality.Strictness;
 
 /**
  * Classes that break (or keep) the rules about lenient mocks, outside the analysed packages so the rules themselves
- * stay green; {@code DeckTestRulesTest} runs each rule against them to show it can fail.
+ * stay green; the tests of {@code TestRules} run each rule against them to show it can fail.
  */
 public final class LenientFixtures {
 
@@ -40,6 +40,20 @@ public final class LenientFixtures {
     public static class PlainMock {
         @Mock
         Object mock;
+    }
+
+    /** Lenient by the static call. */
+    public static class LenientByCall {
+        Object make() {
+            return Mockito.lenient();
+        }
+    }
+
+    /** A static call that is not lenient, which is allowed. */
+    public static class StrictByCall {
+        Object make() {
+            return Mockito.mock(Object.class);
+        }
     }
 
     /** Lenient through the settings builder. */

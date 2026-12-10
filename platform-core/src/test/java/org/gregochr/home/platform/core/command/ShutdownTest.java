@@ -11,7 +11,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.locks.LockSupport;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -20,6 +19,7 @@ import ch.qos.logback.core.read.ListAppender;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.testing.PolledTicker;
+import org.gregochr.home.platform.core.testing.Stubborn;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,10 +53,7 @@ class ShutdownTest {
     /** An executor that ignores interruption until the test releases it. */
     private Outcome.Executed stuck(QueuedCommand command, ExecutionContext context) {
         started.countDown();
-        while (!release.get()) {
-            Thread.interrupted();
-            LockSupport.parkNanos(Duration.ofMillis(5).toNanos());
-        }
+        Stubborn.spinUntil(release::get);
         return new Outcome.Succeeded(false, null);
     }
 

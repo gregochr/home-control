@@ -8,10 +8,8 @@ import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nam
 import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
-import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS;
-import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
-import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_JAVA_UTIL_LOGGING;
+
+import java.util.Set;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.SAXParserFactory;
@@ -28,10 +26,9 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.gregochr.home.platform.core.testing.ServiceRules;
+import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.room.RoomStates;
-import org.gregochr.home.platform.core.command.CommandQueues;
-import org.gregochr.home.platform.core.command.DeviceReports;
-import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.sonos.upnp.DidlWriter;
 import org.gregochr.home.sonos.upnp.SecureXml;
 import org.gregochr.home.sonos.upnp.SoapEnvelopeWriter;
@@ -43,15 +40,14 @@ import org.gregochr.home.sonos.upnp.SoapEnvelopeWriter;
 @AnalyzeClasses(packages = "org.gregochr.home.sonos", importOptions = ImportOption.DoNotIncludeTests.class)
 class SonosArchitectureTest {
 
-    @ArchTest
-    static final ArchRule ONLY_API_AND_CONFIG_USE_SPRING = noClasses()
-        .that().resideOutsideOfPackages("org.gregochr.home.sonos.api..", "org.gregochr.home.sonos.config..")
-        .should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "org.springframework.boot..");
+    private static final String BASE = "org.gregochr.home.sonos";
 
     @ArchTest
-    static final ArchRule ONLY_API_AND_CONFIG_TOUCH_THE_STARTERS_WEB_PACKAGE = noClasses()
-        .that().resideOutsideOfPackages("org.gregochr.home.sonos.api..", "org.gregochr.home.sonos.config..")
-        .should().dependOnClassesThat().resideInAPackage("org.gregochr.home.platform.web..");
+    static final ArchRule ONLY_API_AND_CONFIG_USE_SPRING = ServiceRules.springOnlyIn(BASE, "api", "config");
+
+    @ArchTest
+    static final ArchRule ONLY_API_AND_CONFIG_TOUCH_THE_STARTERS_WEB_PACKAGE =
+        ServiceRules.starterWebOnlyIn(BASE, "api", "config");
 
     @ArchTest
     static final ArchRule THE_SEAM_USES_ONLY_THE_JDK_AND_PLATFORM_CORE = classes()
@@ -74,34 +70,22 @@ class SonosArchitectureTest {
             "org.slf4j..", "org.gregochr.home.platform.core..", "com.sun.net.httpserver..");
 
     @ArchTest
-    static final ArchRule ONLY_THE_COMMAND_PACKAGE_AND_CONFIG_USE_THE_HOUSEHOLD_LOCKS = noClasses()
-        .that().resideOutsideOfPackages("org.gregochr.home.sonos.command..", "org.gregochr.home.sonos.config..")
-        .should().dependOnClassesThat().haveSimpleName("HouseholdLocks")
-        .because("the lock order is kept in one place, and only the executor and its wiring take locks");
+    static final ArchRule ONLY_THE_COMMAND_PACKAGE_AND_CONFIG_USE_THE_HOUSEHOLD_LOCKS = ServiceRules.onlyTheseDependOn(
+        HouseholdLocks.class, BASE, Set.of(), Set.of("command", "config"),
+        "the lock order is kept in one place, and only the executor and its wiring take locks");
 
     @ArchTest
-    static final ArchRule ONLY_THE_ROOM_STATES_AND_THE_WIRING_USE_DEVICE_REPORTS = noClasses()
-        .that().resideOutsideOfPackage("org.gregochr.home.sonos.config..")
-        .and().doNotHaveFullyQualifiedName(RoomStates.class.getName())
-        .should().dependOnClassesThat().haveFullyQualifiedName(DeviceReports.class.getName())
-        .because("only the assembler reports what the device layer learns, so one lock can order every publication");
+    static final ArchRule ONLY_THE_ROOM_STATES_AND_THE_WIRING_USE_DEVICE_REPORTS =
+        ServiceRules.deviceReportsOnlyIn(BASE, RoomStates.class);
 
     @ArchTest
-    static final ArchRule ONLY_CONFIG_API_AND_COMMAND_USE_THE_COMMAND_QUEUES = noClasses()
-        .that().resideOutsideOfPackages("org.gregochr.home.sonos.config..", "org.gregochr.home.sonos.api..",
-            "org.gregochr.home.sonos.command..")
-        .should().dependOnClassesThat().haveFullyQualifiedName(CommandQueues.class.getName())
-        .because("device state reaches the queues only through DeviceReports, under the service's publication lock");
+    static final ArchRule ONLY_CONFIG_API_AND_COMMAND_USE_THE_COMMAND_QUEUES = ServiceRules.commandQueuesOnlyIn(BASE);
 
     @ArchTest
-    static final ArchRule ONLY_API_AND_CONFIG_USE_THE_STATE_STORE = noClasses()
-        .that().resideOutsideOfPackages("org.gregochr.home.sonos.config..", "org.gregochr.home.sonos.api..")
-        .should().dependOnClassesThat().haveFullyQualifiedName(StateStore.class.getName())
-        .because("what a device reports reaches the store only through DeviceReports; only endpoints read it");
+    static final ArchRule ONLY_API_AND_CONFIG_USE_THE_STATE_STORE = ServiceRules.stateStoreOnlyIn(BASE);
 
     @ArchTest
-    static final ArchRule NO_SERVICE_DEPENDS_ON_ANOTHER = noClasses()
-        .should().dependOnClassesThat().resideInAnyPackage("org.gregochr.home.hue..", "org.gregochr.home.deck..");
+    static final ArchRule NO_SERVICE_DEPENDS_ON_ANOTHER = ServiceRules.noSiblingServices(BASE);
 
     @ArchTest
     static final ArchRule XML_FACTORIES_ARE_NEVER_LOOKED_UP = noClasses()
@@ -138,14 +122,5 @@ class SonosArchitectureTest {
     }
 
     @ArchTest
-    static final ArchRule NO_STANDARD_STREAMS = NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
-
-    @ArchTest
-    static final ArchRule NO_GENERIC_EXCEPTIONS = NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS;
-
-    @ArchTest
-    static final ArchRule NO_JAVA_UTIL_LOGGING = NO_CLASSES_SHOULD_USE_JAVA_UTIL_LOGGING;
-
-    @ArchTest
-    static final ArchRule NO_FIELD_INJECTION = NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
+    static final ArchRule THE_CODING_RULES_HOLD = ServiceRules.codingRules();
 }

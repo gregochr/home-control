@@ -2,12 +2,12 @@ package org.gregochr.home.deck.events;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
-import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.gregochr.home.deck.testing.Envelopes;
 import org.gregochr.home.deck.testing.FakeEventServer.Connection;
 import org.gregochr.home.deck.testing.LogCapture;
+import org.gregochr.home.platform.core.testing.Stubborn;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.deck.testing.FakeEventServer;
 import org.junit.jupiter.api.AfterEach;
@@ -127,9 +127,7 @@ class StreamStopTest {
         CountDownLatch release = new CountDownLatch(1);
         Runnable stuck = () -> {
             entered.countDown();
-            while (release.getCount() > 0) {
-                LockSupport.parkNanos(1_000_000L);
-            }
+            Stubborn.spinUntil(() -> release.getCount() == 0);
         };
         try (LogCapture log = new LogCapture()) {
             rig = new StreamRig(ServiceName.HUE, StreamRig.settings(Duration.ofMillis(300), 1_048_576L, 1_000),

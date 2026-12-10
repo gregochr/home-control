@@ -89,7 +89,7 @@ the `Supplier<CommandQueues>` threads through the command classes.
 - Kind: api (breaking). Size: S. No ADR.
 - Why now: no pact covers requests, but the step-6 Companion export and `docs/API.md` will.
 
-**D5. One set of shared architecture and test rules in the fixtures jar.**
+**D5. One set of shared architecture and test rules in the fixtures jar.** **Done (H6e.1).** D6 is H6e.2.
 - `ServiceRules.noSiblingServices(base)` bans every `org.gregochr.home.*` package except `platform` and its own.
 - `ClientRules` takes in the deck's `state`/`codec`/`command` ban.
 - One `TestRules` set: no sleep, no `parkNanos` outside the fixtures, no `any()`, and every form of lenient.
@@ -376,7 +376,8 @@ Each PR follows the usual workflow: Opus plans, Sonnet builds, Codex, and zero S
 | **H6c.1** | D3, sink half: `DeviceReports`; delete both sinks. **Done.** | H6b (`GoneState` in core) |
 | **H6c.2** | D3, ledger half: the applied ledger and supersession; delete the `Supplier<CommandQueues>` threads. | H6c.1 |
 | **H6d** | D4: the volume field rename, `openapi.json` and the tests. **Done.** | none |
-| **H6e** | D5 and D6: `ServiceRules`, the narrowed `ClientRules`, the shared `TestRules`, and patience. | none |
+| **H6e.1** | D5: `ServiceRules`, the narrowed `ClientRules`, the shared `TestRules`, `Stubborn` and `Pause`, and no `parkNanos` outside the fixtures. **Done.** | H6c.1 |
+| **H6e.2** | D6: the `TestPatience` values, the `Eventually` move and the patience edits. | H6e.1 |
 
 5c resumes after H6b, H6c and H6e. H6a and H6d can run in parallel with up to three builders (owner, 2026-12-09).
 

@@ -42,6 +42,12 @@ before the PR that raised them merges.
 - [ ] `image.yml`: the skipped `publish` and `build` jobs show their names unexpanded (`Publish — ${{ matrix.module
   }}`) in the checks list. Cosmetic: give each a static name when skipped, or accept it.
 
+### H6e.1 (shared architecture rules)
+
+- [ ] `TestRules.noParking` exempts the package `org.gregochr.home.platform.core.testing..` by name, so a consumer
+  module that declared a package of that name would be exempt too. Nothing does; if one ever might, match the
+  fixtures by the jar's class names instead.
+
 ### Docs
 
 - [ ] Older lines in `docs/PLAN.md` and `AGENTS.md` are longer than 120 columns (outside tables and code blocks).

@@ -1,28 +1,19 @@
 package org.gregochr.home.platform.core;
 
-import static com.tngtech.archunit.base.DescribedPredicate.and;
-import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
-import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.name;
-import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-
-import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.gregochr.home.platform.core.testing.TestRules;
 
 /**
- * Rules for the tests themselves. Time is controlled with {@code ManualClock} and {@code ManualScheduler}, and
- * real hand-offs between threads are awaited with Awaitility, so no test sleeps (docs/PLAN.md section 8).
+ * Rules for the tests themselves, shared by every module ({@link TestRules}). Time is controlled with
+ * {@code ManualClock} and {@code ManualScheduler}, and real hand-offs between threads are awaited, so no test sleeps
+ * or parks a thread itself (docs/PLAN.md section 8).
  */
 @AnalyzeClasses(packages = "org.gregochr.home.platform.core", importOptions = ImportOption.OnlyIncludeTests.class)
 class TestArchitectureTest {
 
     @ArchTest
-    static final ArchRule TESTS_DO_NOT_SLEEP = noClasses()
-        .should().callMethodWhere(and(
-            target(name("sleep")),
-            target(owner(JavaClass.Predicates.equivalentTo(Thread.class)))))
-        .because("tests advance the ManualScheduler or await a condition instead of sleeping");
+    static final ArchRule THE_TEST_RULES_HOLD = TestRules.all();
 }
