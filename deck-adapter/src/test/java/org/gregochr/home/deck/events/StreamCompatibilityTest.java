@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
 import org.gregochr.home.platform.core.testing.FixedRandom;
+import org.gregochr.home.platform.core.testing.LoopbackBinding;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.ParkingWaiter;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -58,6 +59,11 @@ class StreamCompatibilityTest {
         if (loop != null) {
             loop.close();
         }
+    }
+
+    @Test
+    void theServerListensOnLoopbackOnly() {
+        LoopbackBinding.assertServerIsBoundToLoopback(port);
     }
 
     private void awaitAnnouncement() throws InterruptedException {

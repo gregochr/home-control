@@ -22,6 +22,7 @@ import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.TransportSpec;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.platform.core.testing.LoopbackBinding;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
@@ -123,8 +124,8 @@ class WholeApplicationTest {
 
     private String get(String path) throws Exception {
         int port = ((WebServerApplicationContext) context).getWebServer().getPort();
-        // A request limit: without one, a connection that is accepted and never answered would hang the test inside
-        // Eventually, which can only stop between checks. A timeout is an exception, which safeGet turns into a retry.
+        // A hang guard: without a request limit a request that is never answered would block the test inside
+        // Eventually, which can only stop between checks. The timeout fails the test; it is never retried.
         return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
             .timeout(TestPatience.NETWORK).build(), HttpResponse.BodyHandlers.ofString()).body();
     }
@@ -162,6 +163,11 @@ class WholeApplicationTest {
     }
 
     /** A deadline of the link and one of a command are compared, so they must be on the one ticker instance. */
+    @Test
+    void theServiceListensOnLoopbackSoNoOtherListenerCanTakeItsPort() {
+        LoopbackBinding.assertServerIsBoundToLoopback(((WebServerApplicationContext) context).getWebServer().getPort());
+    }
+
     @Test
     void theLinkIsOnTheSameTickerInstanceAsThePlatformsDeadlines() {
         LongSupplier platform = context.getBean(HomePlatformWebAutoConfiguration.TICKER, LongSupplier.class);
@@ -208,11 +214,12 @@ class WholeApplicationTest {
         closing.join(Duration.ofSeconds(TestPatience.SECONDS));
     }
 
+    /** A GET for a condition: a failure, a request timeout included, fails the test with its cause. */
     private String safeGet(String path) {
         try {
             return get(path);
         } catch (Exception e) {
-            return "";
+            throw new IllegalStateException("GET " + path + " failed", e);
         }
     }
 }
