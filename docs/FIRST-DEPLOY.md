@@ -24,7 +24,7 @@ Skip what is already done; each line names the SETUP section.
 | Companion bound to `127.0.0.1` | `ss -ltn \| grep ':8000'` shows `127.0.0.1:8000` | 6 |
 | The deploy folder | `ls -ld /opt/home-control` is owned by the deploy user | 4 |
 | The Hue app key | `sudo ls -ln /opt/home-control/secrets/hue.app-key` shows mode `-r--------`, owner `10001` | 4 |
-| `gh` and `jq` | `command -v gh jq` prints two paths (else `sudo apt install gh jq`) | 7 |
+| `gh` 2.49+ and `jq` | `gh --version` is 2.49 or newer (from GitHub's apt repository, not Ubuntu's 2.45) and `command -v jq` prints a path | 7 |
 | Docker for the deploy user | `docker info > /dev/null && echo ok` prints `ok` (else `sudo usermod -aG docker $USER`, log in again) | 9 |
 | The `gh` token | `ls -l /opt/home-control/secrets/gh-token` shows mode `-r--------` | 7 |
 | ufw, with the Sonos rules | `sudo ufw status verbose` lists 8781 (LAN, tailscale0), 3400/tcp (speaker subnet), 1905/udp (LAN) and 8782, and no rule for 8000 or 8783 | 5 |

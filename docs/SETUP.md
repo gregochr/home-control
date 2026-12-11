@@ -137,20 +137,24 @@ above, write it into the key file and restart `hue-service`.
 
 ## 5. The firewall (ufw)
 
-ufw is not on yet, and enabling it in the wrong order locks the owner out of SSH. Do it in this order, all as the
-owner, in a session that has a second SSH connection open:
+Enabling ufw in the wrong order locks the owner out of SSH. Do it in this order, all as the owner, in a session that
+has a second SSH connection open. Replace `192.0.2.0/24` with the real LAN subnet throughout.
 
-1. Allow what must keep working **before** anything is denied: SSH, and the box's existing services (see
-   `sudo ss -ltnp` for what listens, and allow each port that other machines use). Replace `192.0.2.0/24` with the
-   real LAN subnet.
+1. Allow what must keep working **before** anything is denied. Everything arriving over Tailscale is allowed: the
+   tailnet is the trust boundary (CLAUDE.md), and other services on the box may be published only there (with
+   `tailscale serve`, on 443, 8443 or other ports), so a port-22-only rule would cut them off. From the LAN, SSH:
 
    ```bash
-   sudo ufw allow in on tailscale0 to any port 22 proto tcp
+   sudo ufw allow in on tailscale0
    ```
 
    ```bash
    sudo ufw allow from 192.0.2.0/24 to any port 22 proto tcp
    ```
+
+   Check `ss -ltn` for anything else that LAN machines reach on a host port, and allow it from the LAN too. Ports a
+   container **publishes** (`0.0.0.0:<port>->…` in `docker ps`) are not affected either way: Docker writes its own
+   iptables rules ahead of ufw's, so ufw neither blocks nor protects them.
 
 2. Then the defaults.
 
@@ -162,27 +166,19 @@ owner, in a session that has a second SSH connection open:
    sudo ufw default allow outgoing
    ```
 
-3. Then `hue-service`'s port, from the LAN and from Tailscale only:
+3. Then `hue-service`'s port from the LAN (Tailscale is already allowed):
 
    ```bash
    sudo ufw allow from 192.0.2.0/24 to any port 8782 proto tcp
    ```
 
-   ```bash
-   sudo ufw allow in on tailscale0 to any port 8782 proto tcp
-   ```
-
-4. Then `sonos-service`'s ports. 8781 is its API, from the LAN and from Tailscale only. 3400/tcp is where the speakers
-   call back with their events: allow it from the **speaker subnet only** (the speakers and this host are normally
-   on the same LAN). 1905/udp takes the replies to the SSDP search; they come from random source ports, so the rule
-   is by **destination port only**, from the LAN. Replace `192.0.2.0/24` with the real LAN subnet.
+4. Then `sonos-service`'s ports. 8781 is its API, from the LAN. 3400/tcp is where the speakers call back with their
+   events: allow it from the **speaker subnet only** (the speakers and this host are normally on the same LAN).
+   1905/udp takes the replies to the SSDP search; they come from random source ports, so the rule is by
+   **destination port only**, from the LAN.
 
    ```bash
    sudo ufw allow from 192.0.2.0/24 to any port 8781 proto tcp
-   ```
-
-   ```bash
-   sudo ufw allow in on tailscale0 to any port 8781 proto tcp
    ```
 
    ```bash
@@ -193,7 +189,8 @@ owner, in a session that has a second SSH connection open:
    sudo ufw allow from 192.0.2.0/24 to any port 1905 proto udp
    ```
 
-5. Turn it on, and check from a second terminal that SSH still connects before closing the first:
+5. Turn it on, and check from a second terminal that SSH still connects, over Tailscale **and** over the LAN address,
+   before closing the first:
 
    ```bash
    sudo ufw enable
@@ -204,15 +201,30 @@ owner, in a session that has a second SSH connection open:
    ```
 
 Ports 8000 (Companion) and 8783 (`deck-adapter`) get **no rule**: both are bound to the loopback address (section 6;
-`deck-adapter` listens on `127.0.0.1` only), so nothing off the box can reach them. These containers use the host
-network and publish no ports, so ufw's rules apply to them as to any host process.
+`deck-adapter` listens on `127.0.0.1` only), so nothing off the box can reach them. Companion's Satellite ports
+(16622, 16623) listen on every interface and get no rule either, so the LAN can't reach them. The home-control
+containers use the host network and publish no ports, so ufw's rules apply to them as to any host process.
+
+Give the host a DHCP reservation on the router: the speakers call back on its LAN address (section 8,
+`sonos.advertise-ip`), so it must not move.
 
 ## 6. Companion on 127.0.0.1
 
-Companion's HTTP API has no authentication, so it must not be reachable from the LAN. In the web UI
-(`http://dockermacmini:8000` until this is done) open **Settings → Network** and set the bind address to `127.0.0.1`,
-then apply. Afterwards the UI is reached through an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 <host>`) or
-`tailscale serve`. Check, on the host:
+Companion's HTTP API has no authentication, so it must not be reachable from the LAN. On a headless companion-pi
+install the bind address is **not** a web UI setting: `launch.sh` reads it from `/etc/companion/config.yaml` at start-up,
+where `adminAddress: null` means every interface. Set it and restart Companion (the owner; the deck goes blank for a
+few seconds):
+
+```bash
+sudo sed -i 's/^adminAddress: null$/adminAddress: 127.0.0.1/' /etc/companion/config.yaml
+```
+
+```bash
+grep '^adminAddress' /etc/companion/config.yaml && sudo systemctl restart companion
+```
+
+Afterwards the UI is reached through an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 <host>`, then
+`http://localhost:8000`) or `tailscale serve`. Check, on the host:
 
 ```bash
 ss -ltn | grep ':8000'
@@ -231,8 +243,24 @@ be. Make it on github.com as the owner:
 1. **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.**
 2. Resource owner: the repository's owner. Repository access: **Public repositories** (read-only). Permissions: leave
    every one unset. Expiration: a year at most, with the date in the owner's calendar.
-3. Install `gh` on the host (the owner's `sudo apt install`, if it is missing). Keep the token in a file only the
-   deploy user can read, typed at a silent prompt so it never reaches a command line or the shell history:
+3. Install `gh` **2.49 or newer** on the host, from GitHub's own apt repository (the owner). Ubuntu 24.04's own
+   package is 2.45, which has no `gh attestation`, and `deploy.sh` then stops at its first check ("unknown command
+   attestation"). These are the steps from GitHub's install guide (cli.github.com):
+
+   ```bash
+   sudo mkdir -p -m 755 /etc/apt/keyrings && wget -qO- https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null && sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+   ```
+
+   ```bash
+   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
+   ```
+
+   ```bash
+   sudo apt update && sudo apt install -y gh && gh --version
+   ```
+
+   Keep the token in a file only the deploy user can read, typed at a silent prompt so it never reaches a command line
+   or the shell history:
 
    ```bash
    (umask 077 && read -rs -p "token: " t && printf '%s' "$t" > /opt/home-control/secrets/gh-token)
@@ -465,10 +493,22 @@ section 4 (destroy the spike's copies of the key).
 ## 10. Companion variables
 
 `deck-adapter` sets Companion custom variables with `POST /api/custom-variable/<name>/value`. Companion answers 404
-until the variable exists, so the adapter reports it as `missing` and keeps pushing the others. There is no Companion
-export yet (build step 6), so the owner creates the variables by hand: in the web UI, **Variables → Custom variables**,
-add one per name, with an empty default value. The list on the box is the source of truth, because it follows the
-`deck` section of the real `config.yaml`:
+until the variable exists, so the adapter reports it as `missing` and keeps pushing the others. Create them by hand
+(in the web UI, **Variables → Custom variables**, one per name, with an empty default value) or by importing a file
+made from the real list:
+
+1. On the owner's Mac, write a Companion import file from the adapter's list (custom variables only):
+
+   ```bash
+   ssh <host> 'curl -s http://127.0.0.1:8783/v1/variables' | jq '{version: 12, type: "full", custom_variables: ([.variables[].name] | to_entries | map({key: .value, value: {description: "Written by deck-adapter", defaultValue: "", persistCurrentValue: false, sortOrder: .key}}) | from_entries)}' > home-control-deck.companionconfig
+   ```
+
+2. **Export a backup first** (Import / Export → Export): importing custom variables **replaces** every existing custom
+   variable.
+3. Import / Export → Import the file, choose **Import, preserving unselected components** (never "Full reset"), and
+   tick **Custom variables** only.
+
+The list on the box is the source of truth, because it follows the `deck` section of the real `config.yaml`:
 
 ```bash
 curl -s http://127.0.0.1:8783/v1/variables | jq -r '.variables[].name'
@@ -497,6 +537,13 @@ sonos_sync_ts
 
 Other keys give the same shapes: `hue_room_<key>_on` and `_brightness`, `hue_zone_<key>_on` and `_brightness`,
 `hue_scene_<key>_active`, and `sonos_room_<key>_online`, `_playing`, `_grouped`, `_volume` and `_track`.
+
+On/off values are `1` and `0`, never `true` and `false`: a feedback compares with `1` (`_on`, `_playing`,
+`_grouped`, `_online`, `hue_scene_<key>_active`). The `_link` variables hold `ok`, `syncing`, `stale` or `offline`.
+
+**The grid.** Companion's editor starts with an 8×4 grid and puts UP, PAGE and DOWN keys in the first column; a Mini
+shows only the top-left 3×2 of it. In **Settings → Buttons → Button Grid → Grid Size**, set rows 0 to 1 and columns 0 to
+2, then delete the UP and PAGE keys, so the editor shows exactly the Mini's six keys.
 
 A variable created late is picked up at the next resync (`deck.resync-period`, 60 s by default). Check that none is
 left over: every entry should be `ok`. `missing` is a variable not yet created in Companion; `pending`, `parked` and
