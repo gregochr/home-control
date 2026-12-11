@@ -151,8 +151,8 @@ the script prints the two `mv` commands that put them back.
 Options: `VERSION` (skip the question), `--no-deploy` (stop after step 5), `--yes` (never wait for a private package)
 and `--help`. **`--redeploy vX.Y.Z`** finishes a release that stopped part way, from whatever point it stopped. It
 needs the tag to exist: on origin, or only locally on a commit of origin/main, in which case it pushes it. Then it
-repeats steps 3 to 6, each skipped or satisfied if already done (a Release that exists is left alone). Every failure
-message names this one command. `HC_MODULES` is passed to `deploy.sh` only if set, and then only those packages are
+repeats steps 3 to 6, each skipped or satisfied if already done (a Release that exists is left alone). Add
+`--no-deploy` to resume only steps 3 to 5 and stop before the deploy. Every failure message names this one command. `HC_MODULES` is passed to `deploy.sh` only if set, and then only those packages are
 checked.
 
 OpenAPI enforcement: while the newest release tag is `v0.x`, `openapi-diff` stays advisory, and it enforces from
