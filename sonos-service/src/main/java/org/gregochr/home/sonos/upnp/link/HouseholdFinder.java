@@ -28,6 +28,8 @@ import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.upnp.DeviceDescription;
 import org.gregochr.home.sonos.upnp.SonosCalls;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Finds speakers and confirms their households over TCP (PLAN 5.2). SSDP first; if that finds nothing, each seed;
@@ -61,6 +63,7 @@ final class HouseholdFinder {
         }
     }
 
+    private static final Logger LOG = LoggerFactory.getLogger(HouseholdFinder.class);
     private static final String UDN_PREFIX = "uuid:";
 
     private final SsdpSearch ssdp;
@@ -183,7 +186,23 @@ final class HouseholdFinder {
             Thread.currentThread().interrupt();
             return List.of();
         }
-        return firstConfirmedPerHousehold(claims, answers);
+        List<SsdpReplies.Found> confirmed = firstConfirmedPerHousehold(claims, answers);
+        logConfirmation(addresses.size(), answers, claims, confirmed);
+        return confirmed;
+    }
+
+    /** One line per confirmation, with counts only: INFO if SSDP named speakers and none was confirmed. */
+    private static void logConfirmation(int asked, Map<InetSocketAddress, String> answers,
+                                        List<SsdpReplies.Found> claims, List<SsdpReplies.Found> confirmed) {
+        long contradicted = claims.stream().filter(claim -> answers.containsKey(claim.address())
+            && !claim.household().equals(answers.get(claim.address()))).count();
+        if (confirmed.isEmpty()) {
+            LOG.info("SSDP claims were not confirmed asked={} answered={} contradicted={}", asked, answers.size(),
+                contradicted);
+        } else {
+            LOG.debug("SSDP claims confirmed={} asked={} answered={} contradicted={}", confirmed.size(), asked,
+                answers.size(), contradicted);
+        }
     }
 
     private static List<SsdpReplies.Found> firstConfirmedPerHousehold(List<SsdpReplies.Found> claims,

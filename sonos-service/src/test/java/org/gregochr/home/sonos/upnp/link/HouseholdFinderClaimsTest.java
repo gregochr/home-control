@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Function;
 
+import ch.qos.logback.classic.Level;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Ticker;
@@ -18,6 +19,7 @@ import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSsdpChannel;
 import org.gregochr.home.sonos.testing.Fixtures;
 import org.gregochr.home.sonos.testing.Ip;
+import org.gregochr.home.sonos.testing.LogCapture;
 import org.gregochr.home.sonos.upnp.SonosCalls;
 import org.gregochr.home.sonos.upnp.SpeakerClient;
 import org.gregochr.home.sonos.upnp.TransportStates;
@@ -55,6 +57,53 @@ class HouseholdFinderClaimsTest {
             Duration.ofMillis(500), Duration.ofMillis(3500));
         return new HouseholdFinder(search, calls, List.of(), address -> true, Ticker.system(), confirmTimeout,
             answers);
+    }
+
+    @Test
+    void claimsNoAddressAnswersForAreLoggedOnceAsCountsAtInfo() {
+        claim(Ip.doc(10), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
+        claim(Ip.doc(11), FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_2, 200);
+        try (LogCapture log = new LogCapture()) {
+            HouseholdFinder.Result result = finder(TestPatience.SOCKET, address -> Optional.empty())
+                .find(List.of(), HouseholdFinderTest.ANY);
+            assertThat(result.confirmed()).isEmpty();
+            assertThat(log.messages()).containsExactly("SSDP claims were not confirmed asked=2 answered=0 "
+                + "contradicted=0");
+            assertThat(log.events()).extracting(event -> event.getLevel()).containsExactly(Level.INFO);
+        }
+    }
+
+    @Test
+    void anAnswerThatContradictsTheClaimIsCountedAsContradicted() {
+        claim(Ip.doc(10), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
+        try (LogCapture log = new LogCapture()) {
+            HouseholdFinder.Result result = finder(TestPatience.SOCKET, address -> Optional.of(FakeIds.HOUSEHOLD_2))
+                .find(List.of(), HouseholdFinderTest.ANY);
+            assertThat(result.confirmed()).isEmpty();
+            assertThat(log.messages()).containsExactly("SSDP claims were not confirmed asked=1 answered=1 "
+                + "contradicted=1");
+            assertThat(log.everything()).noneMatch(line -> line.contains(FakeIds.HOUSEHOLD_1)
+                || line.contains(FakeIds.HOUSEHOLD_2) || line.contains("192.0.2"));
+        }
+    }
+
+    @Test
+    void confirmedClaimsAreLoggedAtDebug() {
+        claim(Ip.doc(10), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
+        try (LogCapture log = new LogCapture()) {
+            finder(TestPatience.SOCKET, address -> Optional.of(FakeIds.HOUSEHOLD_1))
+                .find(List.of(), HouseholdFinderTest.ANY);
+            assertThat(log.messages()).containsExactly("SSDP claims confirmed=1 asked=1 answered=1 contradicted=0");
+            assertThat(log.events()).extracting(event -> event.getLevel()).containsExactly(Level.DEBUG);
+        }
+    }
+
+    @Test
+    void noClaimsAtAllLogNothing() {
+        try (LogCapture log = new LogCapture()) {
+            finder(TestPatience.SOCKET, address -> Optional.empty()).find(List.of(), HouseholdFinderTest.ANY);
+            assertThat(log.everything()).isEmpty();
+        }
     }
 
     @Test

@@ -144,6 +144,75 @@ class SsdpRepliesTest {
         }
     }
 
+    private static SsdpReplies.Rejection rejection(String text, InetAddress source, SpeakerEndpointPolicy policy) {
+        return ((SsdpReplies.Outcome.Rejected) SsdpReplies.read(text, source, policy)).reason();
+    }
+
+    @Test
+    void theRealReplyShapeWithCrLfLinesAndExtraHeadersIsAccepted() {
+        InetAddress source = Ip.doc(10);
+        String text = String.join("\r\n", "HTTP/1.1 200 OK", "CACHE-CONTROL: max-age = 1800", "EXT:",
+            "LOCATION: " + location(source, 1400), "SERVER: Linux UPnP/1.0 Sonos/00.0-00000 (ZPS0)",
+            "ST: urn:schemas-upnp-org:device:ZonePlayer:1",
+            "USN: uuid:" + FakeIds.PLAYER_1 + "::urn:schemas-upnp-org:device:ZonePlayer:1",
+            "X-RINCON-BOOTSEQ: 1", "BOOTID.UPNP.ORG: 1", "X-RINCON-HOUSEHOLD: " + FakeIds.HOUSEHOLD_1,
+            "HOUSEHOLD.SMARTSPEAKER.AUDIO: " + FakeIds.HOUSEHOLD_1 + ".0", "", "");
+        SsdpReplies.Outcome outcome = SsdpReplies.read(text, source, SpeakerEndpointPolicy.production());
+        assertThat(outcome).isInstanceOf(SsdpReplies.Outcome.Accepted.class);
+        assertThat(((SsdpReplies.Outcome.Accepted) outcome).found().address())
+            .isEqualTo(new InetSocketAddress(source, 1400));
+    }
+
+    @Test
+    void anIpv4MappedSourceIsRejectedAsAMismatchHereAndIsNormalisedBeforeItGetsHere() {
+        InetAddress source = Ip.doc(10);
+        InetAddress mapped = Ip.mapped(source);
+        String text = reply(location(source, 1400));
+        assertThat(rejection(text, mapped, ANY_1400)).isEqualTo(SsdpReplies.Rejection.SOURCE);
+        assertThat(SsdpReplies.parse(text, new SsdpChannel.Packet(mapped, text).source(), ANY_1400)).isPresent();
+    }
+
+    @Test
+    void eachRejectionNamesTheFirstCheckThatFailed() {
+        InetAddress source = Ip.doc(10);
+        String good = reply(location(source, 1400));
+        assertThat(rejection("garbage", source, ANY_1400)).isEqualTo(SsdpReplies.Rejection.STATUS);
+        assertThat(rejection(good.replaceAll("(?m)^LOCATION.*\n", ""), source, ANY_1400))
+            .isEqualTo(SsdpReplies.Rejection.LOCATION);
+        assertThat(rejection(reply("http://speaker.invalid:1400" + PATH), source, ANY_1400))
+            .isEqualTo(SsdpReplies.Rejection.LOCATION);
+        assertThat(rejection(reply(location(Ip.doc(11), 1400)), source, ANY_1400))
+            .isEqualTo(SsdpReplies.Rejection.SOURCE);
+        assertThat(rejection(reply(location(source, 99999)), source, address -> true))
+            .isEqualTo(SsdpReplies.Rejection.PORT);
+        assertThat(rejection(reply(location(source, 1401)), source, ANY_1400))
+            .isEqualTo(SsdpReplies.Rejection.ENDPOINT);
+        assertThat(rejection(good.replace("uuid:RINCON_", "uuid:OTHER_"), source, ANY_1400))
+            .isEqualTo(SsdpReplies.Rejection.USN);
+        assertThat(rejection(good.replaceAll("(?m)^USN.*\n", ""), source, ANY_1400))
+            .isEqualTo(SsdpReplies.Rejection.USN);
+        assertThat(rejection(good.replaceAll("(?m)^X-RINCON-HOUSEHOLD.*$", ""), source, ANY_1400))
+            .isEqualTo(SsdpReplies.Rejection.HOUSEHOLD);
+        assertThat(rejection(good.replace(FakeIds.HOUSEHOLD_1, "bad household!"), source, ANY_1400))
+            .isEqualTo(SsdpReplies.Rejection.HOUSEHOLD);
+    }
+
+    @Test
+    void thePortBoundaryIs65535() {
+        InetAddress source = Ip.doc(10);
+        SpeakerEndpointPolicy any = address -> true;
+        assertThat(SsdpReplies.parse(reply(location(source, 65535)), source, any)).isPresent();
+        assertThat(rejection(reply(location(source, 65536)), source, any)).isEqualTo(SsdpReplies.Rejection.PORT);
+    }
+
+    @Test
+    void aRejectionNeverHoldsAnythingTheReplySaid() {
+        InetAddress source = Ip.doc(10);
+        SsdpReplies.Outcome outcome = SsdpReplies.read(reply(location(Ip.doc(11), 1400)), source, ANY_1400);
+        assertThat(outcome.toString()).doesNotContain("192.0.2").doesNotContain(FakeIds.PLAYER_1)
+            .doesNotContain(FakeIds.HOUSEHOLD_1);
+    }
+
     @Test
     void aHeaderWithNoColonOrNoNameIsIgnoredAndTheRestStillRead() {
         InetAddress source = Ip.doc(10);

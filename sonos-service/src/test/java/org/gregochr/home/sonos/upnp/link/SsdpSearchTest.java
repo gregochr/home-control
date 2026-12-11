@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.Map;
 
+import ch.qos.logback.classic.Level;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSsdpChannel;
@@ -125,8 +128,65 @@ class SsdpSearchTest {
             SsdpSearch.Round round = search(3).search();
             assertThat(round.found()).isEmpty();
             assertThat(round.dropped()).isEqualTo(3);
+            assertThat(round.read()).isEqualTo(3);
+            assertThat(round.rejected()).containsExactly(
+                Map.entry(SsdpReplies.Rejection.STATUS, 1),
+                Map.entry(SsdpReplies.Rejection.SOURCE, 1),
+                Map.entry(SsdpReplies.Rejection.ENDPOINT, 1));
+            // Exactly one line, at INFO because nothing was found, and only counts and reason names in it.
+            assertThat(log.messages()).containsExactly(
+                "SSDP round found no speaker read=3 dropped=3 reasons={STATUS=1, SOURCE=1, ENDPOINT=1}");
+            assertThat(log.events()).extracting(event -> event.getLevel()).containsExactly(Level.INFO);
+            assertThat(log.everything()).noneMatch(line -> line.contains("garbage") || line.contains("192.0.2")
+                || line.contains(FakeIds.PLAYER_1) || line.contains(FakeIds.HOUSEHOLD_1));
+        }
+    }
+
+    @Test
+    void aRoundThatDroppedSomeAndFoundOneLogsAtDebugOnly() {
+        channel.reply(Duration.ofMillis(100), Ip.doc(10), "garbage");
+        channel.reply(Duration.ofMillis(200), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        try (LogCapture log = new LogCapture()) {
+            assertThat(search(3).search().found()).hasSize(1);
+            assertThat(log.messages()).containsExactly(
+                "SSDP round dropped some replies read=2 dropped=1 reasons={STATUS=1}");
+            assertThat(log.events()).extracting(event -> event.getLevel()).containsExactly(Level.DEBUG);
+        }
+    }
+
+    @Test
+    void aRoundThatDroppedNothingLogsNothing() {
+        channel.reply(Duration.ofMillis(100), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        try (LogCapture log = new LogCapture()) {
+            assertThat(search(3).search().found()).hasSize(1);
             assertThat(log.everything()).isEmpty();
         }
+        try (LogCapture log = new LogCapture()) {
+            new SsdpSearch(new FakeSsdpChannel(clock), clock.ticker(), ANY_1400, 3, INTERVAL, WINDOW).search();
+            assertThat(log.everything()).isEmpty();
+        }
+    }
+
+    @Test
+    void aReplyFromAnIpv4MappedSourceIsFoundLikeAnyOther() {
+        // The socket is open for IPv6 and IPv4, so it can report an IPv4 sender in its mapped IPv6 form.
+        channel.reply(Duration.ofMillis(100), Ip.mapped(Ip.doc(10)), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        SsdpSearch.Round round = search(3).search();
+        assertThat(round.found()).extracting(SsdpReplies.Found::address)
+            .containsExactly(new InetSocketAddress(Ip.doc(10), 1400));
+        assertThat(round.rejected()).isEmpty();
+    }
+
+    @Test
+    void theProductionPolicyAcceptsAReplyFromAnIpv4MappedSource() {
+        SsdpSearch production = new SsdpSearch(channel, clock.ticker(), new SpeakerAddresses().policy(), 3,
+            INTERVAL, WINDOW);
+        channel.reply(Duration.ofMillis(100), Ip.mapped(Ip.doc(10)), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
+            FakeIds.HOUSEHOLD_1));
+        assertThat(production.search().found()).hasSize(1);
     }
 
     @Test
@@ -220,8 +280,10 @@ class SsdpSearchTest {
             SsdpSearch.Round round = new SsdpSearch(channel, clock.ticker(), refusing, 1, INTERVAL, WINDOW).search();
             assertThat(round.found()).extracting(SsdpReplies.Found::id).containsExactly(FakeIds.player(1));
             assertThat(round.dropped()).isEqualTo(1);
+            assertThat(round.rejected()).containsExactly(Map.entry(SsdpReplies.Rejection.UNREADABLE, 1));
             assertThat(log.messages()).containsExactly(
-                "An SSDP reply could not be read and was dropped: IllegalStateException");
+                "An SSDP reply could not be read and was dropped: IllegalStateException",
+                "SSDP round dropped some replies read=2 dropped=1 reasons={UNREADABLE=1}");
         }
     }
 }

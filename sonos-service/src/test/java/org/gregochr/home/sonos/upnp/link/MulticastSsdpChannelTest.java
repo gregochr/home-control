@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -52,6 +53,21 @@ class MulticastSsdpChannelTest {
             } finally {
                 channel.close();
             }
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void anIpv4SenderIsReportedAsAnIpv4AddressWhateverFamilyTheSocketIsOpenFor() throws IOException {
+        InetAddress ipv4Loopback = Ip.v4(127, 0, 0, 1);
+        InetSocketAddress target = new InetSocketAddress(ipv4Loopback, 9);
+        MulticastSsdpChannel channel = new MulticastSsdpChannel(ipv4Loopback, 0, target);
+        try {
+            reply(channel, ipv4Loopback);
+            SsdpChannel.Packet packet = channel.receive(Deadline.after(ticker, TestPatience.NETWORK)).orElseThrow();
+            assertThat(packet.source()).isInstanceOf(Inet4Address.class).isEqualTo(ipv4Loopback);
+        } finally {
+            channel.close();
         }
     }
 

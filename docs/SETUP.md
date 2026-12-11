@@ -358,6 +358,13 @@ curl -s http://127.0.0.1:8781/v1/state | jq '.resources["household/home"].report
   (section 5), and `ip route get` above, then set `sonos.advertise-ip`. Commands still work; state comes from polling.
 - `apiDisabled: true`: a speaker refuses the service. In the Sonos app, check the **Connection Security** (authorisation)
   setting, which blocks local control when it is on.
+- `discovery`: how the speakers were found. `ssdp` is the normal path: the service searches the LAN and needs no
+  addresses. `seed` means SSDP found nothing and `sonos.seed-ips` was used instead; `seed-ips` is a fallback for a LAN
+  where multicast does not get through, not the way to run. `none` means neither found a speaker. If you expect `ssdp`
+  and see `seed`, check that ufw allows 1905/udp from the LAN (section 5) and read the log: each search that dropped
+  replies logs one line of counts per reason (`SSDP round found no speaker read=... reasons={...}`, at INFO when it
+  found nothing and at DEBUG otherwise), and a search whose replies were not confirmed over TCP logs
+  `SSDP claims were not confirmed ...`. Neither line holds an address, an id or a household.
 
 ### If the bridge's certificate is rejected
 
