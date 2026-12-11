@@ -389,5 +389,15 @@ Where a decision has an architecture decision record, the entry links to it (`do
   [ADR-0003](docs/adr/0003-spring-free-platform-core-and-starter.md) (amended 2026-12-10)
 - `Settler`'s failed-command INFO and `BridgeHealth`'s TLS lines log under their lock, like the existing
   `publishCommand` and key-rejection lines; each is rare and once per episode or command.
+- `companion/` (STEP-6 6b), all deliberate:
+  - Only a **placeholder** Companion template is public; the real export holds real names and the Stream Deck's serial
+    and stays in the private backup (PLAN O17, already decided, so no ADR). `PublicFilesScanTest` enforces it.
+  - The template holds the two Generic HTTP connections and the custom variables only: no pages, buttons, triggers,
+    surfaces, settings or build stamp. The layout is the owner's product decision and hand-written buttons from
+    Companion's source are the least verifiable part, so the layout is a proposal in `companion/README.md` and the
+    real buttons are made in the UI after the owner confirms it. Don't flag the missing buttons.
+  - The template is built from Companion's source (tag `v5.1.3`) and import-tested on the hardware in 5d, never
+    exported from a running Companion. `variables.txt` and the template's variables are checked against
+    `config.example.yaml` by `CompanionFilesTest`.
 - Release notes come from `changelog.d/` through the GitHub Release that `scripts/release.sh` creates (the entries
   added since the previous tag, grouped by category). There is no `CHANGELOG.md`, and none should be created.

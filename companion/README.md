@@ -1,0 +1,127 @@
+# companion/
+
+What the Bitfocus Companion on the box needs from this repository. Companion itself is not containerised and is not
+managed here (`docs/SETUP.md` covers its install); this folder holds a **placeholder** template and the list of
+variables the deck adapter writes.
+
+| File | What it is |
+|---|---|
+| `variables.txt` | Every custom variable name `deck-adapter` writes for `config.example.yaml`'s `deck.variables`, sorted, one per line. A test (`CompanionFilesTest`) fails, and prints the expected content, when it differs. To regenerate: `./mvnw -pl deck-adapter -am test -Dtest=CompanionFilesTest -Dcompanion.write=true -Dsurefire.failIfNoSpecifiedTests=false`. |
+| `home-control.companionconfig` | A Companion export (plain JSON, export format version 12) holding **only** two Generic HTTP connections and the custom variables above. No pages, buttons, triggers, surfaces or settings. |
+
+The template uses the placeholder names of `config.example.yaml` (`lounge`, `lounge_relax`). On the box the variables
+carry the real room, zone and scene keys; see "Variables on the box".
+
+**The real export never enters this repository.** A real Companion export holds the real names and the Stream Deck's
+serial number. Export from Companion's web UI to the private backup (PLAN section 9) after every change, and keep it
+out of this folder (a test scans `companion/` for surface, serial and user-configuration keys).
+
+The template was built from Companion's source (tag `v5.1.3`) and the Generic HTTP module's configuration, not
+exported from a running Companion. Its first import on the box is a hardware check in `docs/STEP-5.md` (5d).
+
+## Import
+
+1. The **Generic HTTP** module may need installing from Companion's module store first; do it before the import
+   if the module is not listed.
+2. In the web UI (port 8000), open **Import / Export** and load `home-control.companionconfig`.
+3. On the **Full import** tab tick **connections** and **custom variables** and nothing else, then choose
+   **Import, Preserving unselected components**. Never use **Full Reset then Import**: it resets every section,
+   buttons and surfaces included.
+
+An import **replaces** each ticked section: the existing custom variables are wiped first (so are the connections),
+and any button action that used an existing connection loses it. Import on a fresh Companion, or take an export first.
+
+Companion's bind address stays `127.0.0.1` (PLAN O11): its HTTP API has no authentication.
+
+The two connections are `sonos` (base URL `http://127.0.0.1:8781`) and `hue` (`http://127.0.0.1:8782`). Their
+`lastUpgradeIndex` is `-1`, so the module fills in its own defaults (certificate checking, parser, authentication)
+the first time it starts them.
+
+## Variables on the box
+
+The template has the placeholder variables. The real ones depend on the box's `deck.variables`: create them from the
+adapter's own list, `curl -s http://127.0.0.1:8783/v1/variables` (names and push status, never values; a name that
+reads `missing` has no Companion variable yet), or import the template and add the real ones by hand. The adapter
+picks up a variable created later at its next resync, within a minute. All variables are text with an empty default;
+the adapter writes them.
+
+## Buttons
+
+The template has no buttons: the layout is the owner's decision (below), and the real buttons are made in the UI.
+Every button action follows one shape:
+
+- Action **POST** of the Generic HTTP connection (`sonos` or `hue`).
+- URL: the path only, starting with `/v1/` (the connection's base URL is put in front of it). The paths are in each
+  service's `openapi.json` and in `docs/API.md`.
+- Body: empty or `{}`. Content type `application/json`.
+- Header: `{"X-Client-Id":"deck"}`. The module has no connection-level headers, so every action carries it. The id
+  must be a valid key (the services label anything else `invalid`), and the deck's failures (`deck_last_error`) are
+  found by it.
+
+### Feedbacks
+
+Companion's own feedbacks read the variables; nothing polls.
+
+- **On, playing or active**: the internal feedback **Variable: Check value** on the matching variable
+  (`$(custom:sonos_room_lounge_playing)` equal to `1`, `$(custom:hue_zone_lounge_on)` equal to `1`,
+  `$(custom:hue_scene_lounge_relax_active)` equal to `1`). Show a value as text with `$(custom:<name>)` in the
+  button text, for example `$(custom:sonos_room_lounge_volume)`.
+- **Grey when a service's data is stale**: the internal feedback **Variable: Check boolean expression**
+  with the expression `$(internal:time_unix) - $(custom:sonos_sync_ts) > 90` on every Sonos key, and the same with
+  `hue_sync_ts` on every Hue key. The sync timestamp only advances while the adapter's stream to that service is
+  fresh, so the key greys within about 95 seconds of the adapter, the stream or the service stopping, and the
+  buttons still work. A timestamp that was never set reads as 0, so the keys start grey. Never put this rule on
+  `*_link`: it reads `offline` at once.
+- **The status key**: text from `deck_last_error` (a short failure text, empty when all is well) and the
+  `sonos_online`, `hue_online`, `sonos_link` and `hue_link` values; it goes red when
+  `$(internal:time_unix) - $(custom:deck_sync_ts) > 90`, which means the adapter itself has stopped.
+
+## Proposed layout (for the owner to confirm)
+
+A Stream Deck Mini has six keys (2 by 3). This is a proposal only; it is confirmed or changed on the hardware (5d),
+and then the real buttons are made in the UI and exported to the private backup. Keys, rooms and scenes below are the
+placeholders of `config.example.yaml`.
+
+**Home page**
+
+| Key | Action (service, method and path) | Feedback |
+|---|---|---|
+| Sonos play/pause | `sonos` POST `/v1/rooms/lounge/playpause` | lit while `sonos_room_lounge_playing` is `1` |
+| Hue toggle | `hue` POST `/v1/zones/lounge/toggle` | lit while `hue_zone_lounge_on` is `1` |
+| Scene | `hue` POST `/v1/scenes/lounge_relax/recall` | lit while `hue_scene_lounge_relax_active` is `1` |
+| Sonos page | go to the Sonos page | shows `sonos_link` |
+| Hue page | go to the Hue page | shows `hue_link` |
+| All off | `hue` POST `/v1/bridge/home/all-off` | none |
+
+**Sonos page**
+
+| Key | Action | Feedback |
+|---|---|---|
+| Play/pause | `sonos` POST `/v1/rooms/lounge/playpause` | lit while playing |
+| Next | `sonos` POST `/v1/rooms/lounge/next` | none |
+| Previous | `sonos` POST `/v1/rooms/lounge/previous` | none |
+| Volume up | `sonos` POST `/v1/rooms/lounge/volume/up` | shows `sonos_room_lounge_volume` |
+| Volume down | `sonos` POST `/v1/rooms/lounge/volume/down` | shows `sonos_room_lounge_volume` |
+| Back | go to the home page | none |
+
+**Hue page**
+
+| Key | Action | Feedback |
+|---|---|---|
+| Toggle | `hue` POST `/v1/zones/lounge/toggle` | lit while on |
+| On | `hue` POST `/v1/zones/lounge/on` | none |
+| Off | `hue` POST `/v1/zones/lounge/off` | none |
+| Scene 1 | `hue` POST `/v1/scenes/lounge_relax/recall` | lit while active |
+| Scene 2 | `hue` POST `/v1/scenes/<second scene key>/recall` | lit while active |
+| Back | go to the home page | none |
+
+Questions for the owner:
+
+- **All-off** is on the home page (PLAN section 7). Should it need two presses to confirm?
+- **The status key** has no free key on these pages. The proposal is that the two page keys on the home page double
+  as the status display (the link state as text, red when `deck_sync_ts` is stale); the alternative is to give up
+  a key for a separate one.
+- **Brightness keys** are not proposed: there is no bodyless brightness step endpoint. Adding one would be an API
+  change, to be asked for separately.
+- Scene 2 and any further scene need their own `hue_scene_<key>_active` variable, so it must be in
+  `deck.variables.hue-scenes`.

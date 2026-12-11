@@ -1,0 +1,16 @@
+deck_last_error
+deck_sync_ts
+hue_link
+hue_online
+hue_scene_lounge_relax_active
+hue_sync_ts
+hue_zone_lounge_brightness
+hue_zone_lounge_on
+sonos_link
+sonos_online
+sonos_room_lounge_grouped
+sonos_room_lounge_online
+sonos_room_lounge_playing
+sonos_room_lounge_track
+sonos_room_lounge_volume
+sonos_sync_ts
