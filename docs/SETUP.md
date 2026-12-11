@@ -493,10 +493,22 @@ section 4 (destroy the spike's copies of the key).
 ## 10. Companion variables
 
 `deck-adapter` sets Companion custom variables with `POST /api/custom-variable/<name>/value`. Companion answers 404
-until the variable exists, so the adapter reports it as `missing` and keeps pushing the others. Create them by
-importing a Companion file made from the real list (`companion/README.md` explains the import and what it replaces),
-or by hand: in the web UI, **Variables → Custom variables**, one per name, with an empty default value. The list on
-the box is the source of truth, because it follows the `deck` section of the real `config.yaml`:
+until the variable exists, so the adapter reports it as `missing` and keeps pushing the others. Create them by hand
+(in the web UI, **Variables → Custom variables**, one per name, with an empty default value) or by importing a file
+made from the real list:
+
+1. On the owner's Mac, write a Companion import file from the adapter's list (custom variables only):
+
+   ```bash
+   ssh <host> 'curl -s http://127.0.0.1:8783/v1/variables' | jq '{version: 12, type: "full", custom_variables: ([.variables[].name] | to_entries | map({key: .value, value: {description: "Written by deck-adapter", defaultValue: "", persistCurrentValue: false, sortOrder: .key}}) | from_entries)}' > home-control-deck.companionconfig
+   ```
+
+2. **Export a backup first** (Import / Export → Export): importing custom variables **replaces** every existing custom
+   variable.
+3. Import / Export → Import the file, choose **Import, preserving unselected components** (never "Full reset"), and
+   tick **Custom variables** only.
+
+The list on the box is the source of truth, because it follows the `deck` section of the real `config.yaml`:
 
 ```bash
 curl -s http://127.0.0.1:8783/v1/variables | jq -r '.variables[].name'
