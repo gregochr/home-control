@@ -154,10 +154,17 @@ class SmallLinkTypesTest {
     @Test
     void roundCopiesItsReplies() {
         java.util.List<SsdpReplies.Found> replies = new java.util.ArrayList<>();
-        SsdpSearch.Round round = new SsdpSearch.Round(replies, 2);
+        java.util.Map<SsdpReplies.Rejection, Integer> counts = new java.util.HashMap<>();
+        counts.put(SsdpReplies.Rejection.USN, 2);
+        SsdpSearch.Round round = new SsdpSearch.Round(replies, 5, counts);
+        counts.put(SsdpReplies.Rejection.STATUS, 9);
         replies.add(new SsdpReplies.Found(FakeIds.player(1), FakeIds.HOUSEHOLD_1,
             new InetSocketAddress(Ip.doc(1), 1400)));
         assertThat(round.found()).isEmpty();
         assertThat(round.dropped()).isEqualTo(2);
+        assertThat(round.read()).isEqualTo(5);
+        assertThat(round.rejected()).containsExactly(java.util.Map.entry(SsdpReplies.Rejection.USN, 2));
+        assertThatThrownBy(() -> round.rejected().put(SsdpReplies.Rejection.PORT, 1))
+            .isInstanceOf(UnsupportedOperationException.class);
     }
 }

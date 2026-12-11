@@ -3,8 +3,11 @@ package org.gregochr.home.sonos.upnp.link;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongSupplier;
@@ -31,17 +34,31 @@ public final class SsdpSearch {
      * What a round found.
      *
      * @param found the distinct claims that passed {@link SsdpReplies}, in the order they arrived
-     * @param dropped how many datagrams failed a check and were counted, never logged
+     * @param read how many datagrams the round read
+     * @param rejected how many datagrams were dropped for each reason: counted, never logged; a reason that dropped
+     *     none is absent
      */
-    public record Round(List<SsdpReplies.Found> found, int dropped) {
+    public record Round(List<SsdpReplies.Found> found, int read, Map<SsdpReplies.Rejection, Integer> rejected) {
 
         /**
-         * Copies the replies.
+         * Copies the replies and the counts.
          *
-         * @throws NullPointerException if the list is null
+         * @throws NullPointerException if a part is null
          */
         public Round {
             found = List.copyOf(found);
+            EnumMap<SsdpReplies.Rejection, Integer> copy = new EnumMap<>(SsdpReplies.Rejection.class);
+            copy.putAll(rejected);
+            rejected = Collections.unmodifiableMap(copy);
+        }
+
+        /**
+         * How many datagrams failed a check, whatever the reason.
+         *
+         * @return the total of {@link #rejected()}
+         */
+        public int dropped() {
+            return rejected.values().stream().mapToInt(Integer::intValue).sum();
         }
     }
 
@@ -80,12 +97,39 @@ public final class SsdpSearch {
     }
 
     /** One datagram can never end the round: whatever it does to the parser, it is dropped and counted. */
-    private Optional<SsdpReplies.Found> parseOrDrop(SsdpChannel.Packet packet) {
+    private SsdpReplies.Outcome readOrDrop(SsdpChannel.Packet packet) {
         try {
-            return SsdpReplies.parse(packet.text(), packet.source(), policy);
+            return SsdpReplies.read(packet.text(), packet.source(), policy);
         } catch (RuntimeException e) {
             LOG.warn("An SSDP reply could not be read and was dropped: {}", e.getClass().getSimpleName());
-            return Optional.empty();
+            return new SsdpReplies.Outcome.Rejected(SsdpReplies.Rejection.UNREADABLE);
+        }
+    }
+
+    /** Keeps an accepted claim (up to the cap) or counts the reason a reply was dropped. */
+    private static void tally(SsdpReplies.Outcome outcome, Set<SsdpReplies.Found> found,
+                              Map<SsdpReplies.Rejection, Integer> rejected) {
+        if (outcome instanceof SsdpReplies.Outcome.Rejected rejection) {
+            rejected.merge(rejection.reason(), 1, Integer::sum);
+        } else if (found.size() < MAX_CLAIMS) {
+            found.add(((SsdpReplies.Outcome.Accepted) outcome).found());
+        }
+    }
+
+    /**
+     * One line per round that dropped anything, with the count for each reason and nothing a reply said. It is INFO
+     * when the round found no speaker (the case worth seeing without turning debug on) and DEBUG otherwise.
+     */
+    private static void logDrops(Round round) {
+        if (round.rejected().isEmpty()) {
+            return;
+        }
+        if (round.found().isEmpty()) {
+            LOG.info("SSDP round found no speaker read={} dropped={} reasons={}", round.read(), round.dropped(),
+                round.rejected());
+        } else {
+            LOG.debug("SSDP round dropped some replies read={} dropped={} reasons={}", round.read(),
+                round.dropped(), round.rejected());
         }
     }
 
@@ -96,7 +140,7 @@ public final class SsdpSearch {
      */
     public Round search() {
         Set<SsdpReplies.Found> found = new LinkedHashSet<>();
-        int dropped = 0;
+        Map<SsdpReplies.Rejection, Integer> rejected = new EnumMap<>(SsdpReplies.Rejection.class);
         int read = 0;
         long first = ticker.getAsLong();
         long windowNanos = Ticker.nanos(window);
@@ -112,9 +156,7 @@ public final class SsdpSearch {
                 Optional<SsdpChannel.Packet> packet = channel.receive(sendDue ? nextSend : end);
                 if (packet.isPresent()) {
                     read++;
-                    Optional<SsdpReplies.Found> reply = parseOrDrop(packet.get());
-                    reply.filter(r -> found.size() < MAX_CLAIMS).ifPresent(found::add);
-                    dropped += reply.isPresent() ? 0 : 1;
+                    tally(readOrDrop(packet.get()), found, rejected);
                 }
                 if (sendDue && nextSend.hasPassed() && !end.hasPassed()) {
                     channel.send(M_SEARCH);
@@ -127,6 +169,8 @@ public final class SsdpSearch {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        return new Round(List.copyOf(found), dropped);
+        Round round = new Round(List.copyOf(found), read, rejected);
+        logDrops(round);
+        return round;
     }
 }
