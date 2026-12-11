@@ -9,6 +9,10 @@ Notes: the reactor today holds `platform-core`, `platform-spring-boot-starter`, 
 `deck-adapter` arrives in step 5a. `compose.yaml` runs only `hue-service` so far: sonos-service joins it in step
 4e and deck-adapter in step 5d, so "one `compose.yaml` runs all three" is the target, not yet the fact.
 
+Note, 2026-12-11: step 8 adds a fourth app, `admin-app`, a read-only client (ADR-0022, ADR-0029). It joins the
+same repo, image pipeline and `compose.yaml`, so this decision stands with "three" read as "the services and their
+clients".
+
 ## Context
 
 There are two device services (ADR-0001) and one client of them that must run on the same box (deck-adapter,

@@ -11,6 +11,9 @@ be an IP literal, `localhost` or a name in `home.allowed-hosts`; only the three 
 `ClientIdFilter` and `BodyLimitFilter`. The network half (ufw, Tailscale ACLs, Companion's loopback bind) is owner
 configuration on the box and cannot be checked from the repo.
 
+Amended 2026-12-11 (step 8, ADR-0030): see "Amendment" below. The decision is unchanged; the amendment says how the
+Sonos art endpoints keep it.
+
 ## Context
 
 The services control speakers and lights in a home. Their clients in v1 are all on the same box or the same LAN or
@@ -64,3 +67,18 @@ a service and read its state.
   ("Filters"); `docs/SETUP.md` (ufw, Companion's bind).
 - `AGENTS.md` review focus 6, and the deliberate decisions on no auth, no CORS and `X-Client-Id`.
 - ADR-0012, ADR-0013, ADR-0022.
+
+## Amendment, 2026-12-11: art responses and art ids
+
+Step 8 adds the first binary responses, `GET /v1/favourites/{alias}/art` and `GET /v1/rooms/{room}/art`
+(ADR-0030). An image can be embedded cross-origin with `<img>` without an `Origin` header, so the Origin check alone
+does not keep a LAN page from using or probing it. Every art response (200, 304 and every error) therefore carries
+`Cross-Origin-Resource-Policy: same-origin`, `X-Content-Type-Options: nosniff` and
+`Content-Security-Policy: default-src 'none'; sandbox`: a LAN page can neither embed the image nor tell art from
+no-art by probing, and a body opened directly can run nothing. The art URI never leaves the service; state and the
+catalogue carry a keyed hash of it (an HMAC keyed at each start), never an unkeyed hash that a client could confirm a
+guessed URI against. Not built yet (PR 8.0).
+
+The admin app (ADR-0022, ADR-0029) has no login of its own: it is bound to loopback and reached through
+`tailscale serve` or an SSH tunnel, so the tailnet ACL is its access control. That is this ADR's boundary, applied to
+the one browser-facing app.

@@ -11,6 +11,8 @@ Notes: nothing is built yet (step 8). Four screens exist as mockups (devices, di
 health, favourites and scenes). The artwork proxy on sonos-service, which the admin app needs, is part of step 8.
 The owner confirmed the read-only default on 2026-12-08, "for now": editing can be revisited after v1.
 
+Amended 2026-12-11 (narrowed, confirmed by the owner; `docs/STEP-8.md`): see "Amendment" below.
+
 ## Context
 
 The owner wants admin screens: what each service has discovered, its keys and pins, recent command outcomes and
@@ -55,3 +57,20 @@ behind URIs that must never leave sonos-service.
 
 - `docs/PLAN.md` §10 step 8 and §3.5; `CLAUDE.md`, "Scope for v1" and "Out of scope for v1".
 - ADR-0001, ADR-0014, ADR-0015.
+
+## Amendment, 2026-12-11: loopback only, and the app relays art
+
+Narrowed, not changed; confirmed by the owner with the step 8 plan (`docs/STEP-8.md`, decision 4 and "Owner
+decisions" 2).
+- **Loopback only.** The app listens on `127.0.0.1:8784` and never on the Tailscale address this ADR allowed.
+  `server.address` is fixed, and `BindCheck` fails startup unless it is a loopback IP literal (parsed, never
+  resolved), unless a separate management port is loopback too, and if the address actually bound is not loopback,
+  so no environment override can put the app on the LAN. Reasons: the image's health check and the deploy and release
+  scripts probe `127.0.0.1`; after a reboot `tailscale0` may have no address when the container starts; and
+  `tailscale serve` gives the tailnet HTTPS and ACLs with no change to the app.
+- **Reached by `tailscale serve` or an SSH tunnel, never Funnel.** The app has no login; the tailnet ACL is its
+  access control (ADR-0014). It trusts no `X-Forwarded-*` header and never reads `Tailscale-User-*` headers.
+- **It relays art and checks it again.** The browser loads art from the app's own origin (`/art/sonos/…`); the app
+  fetches it from sonos-service's art endpoints (ADR-0030) and serves it only if the bytes are a JPEG or PNG of
+  bounded size and dimensions, so nothing but an image is served from its origin.
+- The pages themselves (server-rendered, no JavaScript, read on request) are ADR-0029.

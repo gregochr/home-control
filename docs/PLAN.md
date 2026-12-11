@@ -55,6 +55,7 @@ platform-spring-boot-starter/   @AutoConfiguration: problem JSON, /v1 state, eve
 sonos-service/                  device/ (the SonosTransport seam) upnp/ upnp.link/ (Spring-free UPnP client) room/ command/ api/ config/ (STEP-4)
 hue-service/                    bridge/ (Spring-free CLIP v2 client) catalogue/ command/ api/ config/ (STEP-3)
 deck-adapter/                   events/ deck/ companion/ api/ config/ (STEP-5)
+admin-app/                      settings/ read/ client/ view/ api/ config/ (STEP-8): read-only pages, loopback only
 pacts/                          committed Pact files (written by consumers, verified by providers)
 companion/                      exported Companion config and the generated variable list
 docs/                           PLAN.md, SETUP.md, API.md, DEVELOPMENT.md
@@ -64,7 +65,8 @@ docs/                           PLAN.md, SETUP.md, API.md, DEVELOPMENT.md
 
 **Three processes, kept deliberately** (owner, 2026-12-05). The proportionality review proposed one Spring Boot app
 with the same modules. The owner kept three services: each client talks to the real service boundaries from the
-start, and the cross-process cost (SSE resume, Pact, three health-gated containers) is accepted.
+start, and the cross-process cost (SSE resume, Pact, three health-gated containers) is accepted. Step 8 adds
+`admin-app` as a fourth process: a client like deck-adapter, never a device service (STEP-8, ADR-0029).
 
 **What goes in platform modules:** only what at least two modules use, with no device-domain types and no
 per-service DTOs. The modules use separate packages: `org.gregochr.home.platform.core` (platform-core) and
@@ -79,6 +81,12 @@ Step 4 (STEP-4, PR 4.0) moves what hue-service and sonos-service share into `pla
 HTTP exchange and capped body subscriber (`…platform.core.http`), the `Waiter` seam, key derivation, hashed ids and
 pin checks (`…platform.core.naming`), and `TestPatience` into the test fixtures. Sonar's duplication gate would
 fail copies.
+
+Step 8 (STEP-8) adds three more, each with two users: `…platform.core.media.ImageType` (an image's type and
+dimensions read from its header, never decoded; sonos-service's art fetch and admin-app's relay, 8.0);
+`…platform.core.json` (tolerant field getters and a mapper with bounded length and depth, moved from deck-adapter's
+`events` for admin-app's readers, 8a); and `…platform.core.http.BaseUrl` (the service-URL check, moved from
+deck-adapter, 8a). `media` and `json` are layers no other platform-core layer may use.
 
 ## 3. The shared API shape (platform modules)
 
@@ -112,7 +120,8 @@ not new conventions.
   command dropped as stale, returned only under `Prefer: wait`), `rate-limited` (503, the bridge kept answering
   429), `forbidden-origin` (403), `not-found` (404, an unknown path or command ID), `method-not-allowed` (405),
   `not-acceptable` (406), `unsupported-media-type` (415), `shutting-down` (503), `subscriber-limit` (503, the 33rd
-  `/v1/events` subscriber, or the 9th from one remote address), `payload-too-large` (413), `device-error` (502, the
+  `/v1/events` subscriber, or the 9th from one remote address), `busy` (503, the Sonos art endpoints are already
+  fetching as much as they allow; 5.1, step 8), `payload-too-large` (413), `device-error` (502, the
   device answered with a fault we can't map to a better type), `device-timeout` (504, it didn't answer in time) and
   `internal` (500, never with a stack trace or exception message). A failed command's problem may carry the extension
   `failedStep` (which step of a multi-step command failed, such as `set-volume` or `light/<key>`) and `reason` (a
@@ -415,6 +424,11 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
   breaks nothing. This revisits the earlier rejection of a Host allow-list (12).
 - **No CORS, ever.** No endpoint sends `Access-Control-Allow-*`; a test asserts a preflight gets none. Adding
   `@CrossOrigin` "for a dashboard" is a design change, not a fix (recorded in `AGENTS.md`).
+- **The admin app is the one browser-facing app** (step 8, ADR-0029). The browser talks only to it, on its own
+  origin; it reads the services server-side and relays Sonos art, so nothing above changes for the services. Its
+  pages carry a CSP with no `script-src`, and the starter's Host and Origin checks apply to it too. Sonos's art
+  responses carry `Cross-Origin-Resource-Policy: same-origin`, `X-Content-Type-Options: nosniff` and a sandbox CSP,
+  so a LAN page can neither embed nor probe them (ADR-0014, amended 2026-12-11).
 - **Nothing replayable leaves the service.** API output never carries media or stream URIs, tokens, IP addresses
   or device UUIDs. Logs may carry IP addresses (the remote address on every request), never URIs, tokens or
   Companion variable values. A log-capture test covers it, as it does the Hue key (8).
@@ -426,6 +440,10 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
   - 3400/tcp from the speaker subnet only;
   - 8783 (deck-adapter: `/actuator/health` and `GET /v1/variables`, names and push status, never values) is bound
     to `127.0.0.1` with `server.address`;
+  - 8784 (admin-app, step 8) is bound to `127.0.0.1` only, fixed in its `application.yaml` and enforced at startup by
+    `BindCheck`, so no environment override can put it on the LAN. The owner reaches it through `tailscale serve`
+    (tailnet HTTPS, limited by a Tailscale ACL, never Funnel) or an SSH tunnel. It needs no ufw rule, and it has no
+    login: the tailnet ACL is its access control (ADR-0022, narrowed 2026-12-11);
   - SSDP: the M-SEARCH socket binds a fixed source port (`sonos.ssdp-port`, default 1905) and only UDP from the LAN
     to that port is allowed (conntrack doesn't match unicast replies to a multicast query);
   - Companion's 8000 is **bound to `127.0.0.1`**, so deck-adapter reaches it on `127.0.0.1` (never `localhost`,
@@ -535,9 +553,20 @@ deck:
     hue-rooms: [lounge]
     hue-zones: []
     hue-scenes: []             # scene keys are <group key>_<scene key>, e.g. lounge_relax
+
+admin:                         # step 8 (STEP-8); every key optional, with these defaults
+  server-port: 8784            # bound to 127.0.0.1, always (server.address is fixed; BindCheck)
+  sonos-url: http://127.0.0.1:8781
+  hue-url: http://127.0.0.1:8782
+  deck-url: http://127.0.0.1:8783    # health only; blank hides the deck card
+  refresh: 15s                 # Devices and Commands pages; 5s to 60s, or 0s to turn it off
 ```
 
 - Each module's `application.yaml` maps `server.port: ${sonos.server-port}` (and so on).
+- **admin-app** binds only `home` and `admin`, has no secret mounted and never renders a configuration value.
+  Startup fails, naming the property and never the URL, when a URL is not an absolute `http` base URL on an IP
+  literal or `localhost` (`BaseUrl`), when `refresh` is neither 0 nor between 5 s and 60 s, or when the bind is not
+  loopback. Its client id is the fixed `admin`, not configuration (STEP-8, 8a).
 - Only references inside the file stop start-up (an unknown room key; for Hue, a malformed or duplicate pin).
   Names that must match a device (a Hue room, a Sonos favourite) are resolved lazily and retried; an unresolved
   name gives 404 on use and is listed in `unresolved` in the `bridge/home` or `household/home` state, and the
@@ -568,7 +597,9 @@ deck:
 | `POST /v1/rooms/{room}/stream` `{"url":"…","title":"…","members"?,"volume"?}` | Play an http(s) stream URL (for liminal; see 5.6); 400 otherwise. `members` and `volume`: see 5.4a |
 | `PUT /v1/rooms/{room}/group-volume` `{"volume":0-100}` | Set **every** room in the room's current group to the value with `SetVolume`, each capped at its own maximum; no proportional scaling. Queued on the room; every member's volume settling is cleared and their state refreshed. Fixed-volume members are skipped; a failed member doesn't stop the rest, and the first failure is the outcome (STEP-4) |
 | `GET /v1/rooms/{room}` | One room's state |
-| `GET /v1/catalogue` | Every discovered room (key, name, model, coordinator, effective volume cap) and favourite (key, name, type: `radio`, `playlist`, `album`, `artist`, `track`, `container` or `other`, and whether it is playable: true when 4d's routing has a way to play it, so a shortcut, a favourite whose metadata cannot be read and one with an unknown scheme are not); for liminal's settings, the admin screens and the deck. Rooms come from the topology cache and favourites from a cached list refreshed on discovery and on a favourites change, so a read never causes speaker traffic; changes emit `catalogue-changed` (3.4) |
+| `GET /v1/catalogue` | Every discovered room (key, name, model, coordinator, effective volume cap) and favourite (key, name, type: `radio`, `playlist`, `album`, `artist`, `track`, `container` or `other`, and whether it is playable: true when 4d's routing has a way to play it, so a shortcut, a favourite whose metadata cannot be read and one with an unknown scheme are not); each room and favourite also says whether its key came from a pin (`pinned`, step 8.1), and each favourite carries its art id (`art`, or null; step 8.0); for liminal's settings, the admin screens and the deck. Rooms come from the topology cache and favourites from a cached list refreshed on discovery and on a favourites change, so a read never causes speaker traffic; changes emit `catalogue-changed` (3.4) |
+| `GET /v1/favourites/{alias}/art` | The favourite's album art, fetched from a speaker by the service and served as an image (step 8.0; below) |
+| `GET /v1/rooms/{room}/art` | The art of what the room's group is playing, from its coordinator; a member answers with its coordinator's (step 8.0; below) |
 
 Not in v1, noted for later: mute, seek. Setting every room of a group to one volume moved into v1 for liminal
 (2026-12-05, 5.4a). There is no proportional group volume (11, question 10).
@@ -581,8 +612,32 @@ player left the household; STEP-4),
 (`title`, `artist`, `album`; for radio, parsed from `r:streamContent`), `source` (a kind: `queue`, `radio`,
 `stream`, `tv`, `linein`, `airplay`, `connect`, `other` or `none`), `favourite` (the alias, when the coordinator
 plays a known favourite), `streamTitle` (the caller's `title`, for a stream started by `stream`; never the URI,
-5.6) and `id` (3.1). STEP-4 moved the alias and title out of `source` into their own fields. A member's playback,
-track, source, favourite and stream title come from its coordinator.
+5.6), `art` (the art id of what the group is playing, or null; step 8.0, below) and `id` (3.1). STEP-4 moved the
+alias and title out of `source` into their own fields. A member's playback, track, source, favourite, stream title
+and art come from its coordinator.
+
+**Artwork** (step 8.0; `docs/STEP-8.md`, ADR-0030). The art endpoints are permanent `/v1` API for any client (owner,
+2026-12-11), and the one place a service fetches something for a client:
+- **Art ids.** `art` (in room state and on catalogue favourites) is 16 hex characters: an HMAC-SHA-256 of the art
+  reference, truncated to 64 bits, keyed by a random key made at each start (never configured or logged). It changes
+  when the art changes, so a client can version an image URL, and it changes on a restart. It is null when there is
+  no art or the reference can never be fetched (a foreign host, a path outside the allow-list). Equal ids raise no
+  `state` event. The art URI itself never leaves the service (3.5).
+- **Answers.** 200 with the type sniffed from the bytes and `ETag: "<art id>"`; 304 when `If-None-Match` equals the
+  current id, with no device fetch, even while the speaker is offline; 404 `unknown-resource` for an unknown room or
+  favourite; 404 `not-found` with `reason: no-art` for no art or anything refused; 406 `not-acceptable` when
+  `Accept` admits neither JPEG nor PNG; 503 `device-offline`; 502 `device-error` for a speaker's 5xx; 504
+  `device-timeout`; and 503 `busy` (new, with `Retry-After: 5`) when no fetch slot is free within 500 ms or 16
+  requests are already waiting. Every error is problem JSON whatever the `Accept` (H5 D27, in the starter).
+- **Headers.** Room art `Cache-Control: no-cache`, favourite art `private, max-age=300`; every art response carries
+  `Cross-Origin-Resource-Policy: same-origin`, `X-Content-Type-Options: nosniff` and
+  `Content-Security-Policy: default-src 'none'; sandbox` (ADR-0014, amended 2026-12-11).
+- **No SSRF.** Only a speaker-relative path under `/getaa?`, or an `http` URL whose host is a dotted-quad address equal
+  to a current player's, on the home subnet and never the tailnet or the host's own address; no redirects, no proxy;
+  JPEG or PNG only, checked on the bytes with bounded dimensions (`ImageType`), never decoded; a 1 MiB cap and a 3 s
+  deadline. A bounded cache (64 entries, 16 MiB) with single flight, at most 4 fetches at once and 1 per speaker. The
+  fetch takes no lock and no queue, so commands still answer 202 while every slot is held. The rules and their tests
+  are in STEP-8 8.0.
 
 Service state (resource `household/home`, the Sonos counterpart of Hue's `bridge/home`): `id` (the hashed
 household id, null until chosen), `online` (true while any player is usable: it answers and does not refuse the
@@ -812,7 +867,7 @@ replaces it without touching `room`, `command` or `api`.
 | `POST /v1/rooms/{room}/snapshot`, `/v1/zones/{zone}/snapshot` | Remember every light of the group as it is now (6.6); queued on the group, after the commands before it; replaces the group's previous snapshot |
 | `POST /v1/rooms/{room}/snapshot/restore`, `/v1/zones/{zone}/snapshot/restore` `{"transitionMs"}` or `{"positionMs","durationMs"}` | Fade every light of the group back to its snapshot over `transitionMs`, each light to its own level, colour and on/off (6.6); `lighting` family; fails 409 `conflict` (`reason: no-snapshot`) if there is none |
 | `POST /v1/bridge/home/all-off` `{"transitionMs"}` | Everything off via the `bridge_home` group, queued on `bridge/home`; supersedes queued lighting commands on every group (3.3) |
-| `GET /v1/catalogue` | Every discovered room and zone (key, name), scene (key, name, its room or zone, and its intended level: the mean of its actions' brightness, an "off" action counting as 0) and light (key, name, `rooms[]` and `zones[]`, capabilities); for CineLight's Lighting screen, liminal's settings and the admin screens. Served from the service's cache, so a client's read never causes bridge traffic; changes emit `catalogue-changed` (3.4) |
+| `GET /v1/catalogue` | Every discovered room and zone (key, name), scene (key, name, its room or zone, and its intended level: the mean of its actions' brightness, an "off" action counting as 0) and light (key, name, `rooms[]` and `zones[]`, capabilities), each saying whether its key came from a pin (`pinned`, decided in `KeyResolver`; step 8.1); for CineLight's Lighting screen, liminal's settings and the admin screens. Served from the service's cache, so a client's read never causes bridge traffic; changes emit `catalogue-changed` (3.4) |
 
 - `brightness` is a **decimal percentage with two decimal places**, 0 < b ≤ 100 (the bridge treats 0 as minimum,
   not off). CineLight converts from its 1–254 scale. Whole percentages are too coarse for a dusk fade's tail (step 9
@@ -1110,10 +1165,14 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
     clean build writes the pacts, then verifies them. One consumer test class writes each pact file, and every
     matcher has a fixed example, so the files are the same bytes on every run; CI deletes `pacts/*.json` before the
     build, so an orphaned file shows up too. A Pact version bump (Dependabot) changes the files' metadata, so someone
-    regenerates and commits them. The only consumer is `deck-adapter` (event messages, plus one HTTP interaction, the refused open of
-    `GET /v1/events` from an address holding eight streams); there is no pact for
+    regenerates and commits them. Until step 8 the only consumer is `deck-adapter` (event messages, plus one HTTP
+    interaction, the refused open of `GET /v1/events` from an address holding eight streams); there is no pact for
     Companion's buttons, which the services' bodyless-request tests and the step 5 hardware checks cover instead
-    (STEP-5, 5c).
+    (STEP-5, 5c). **Step 8 adds `admin-app` as a second consumer** (REST only): `SonosReadsPactTest` and
+    `HueReadsPactTest` write `pacts/admin-app-sonos-service.json` and `pacts/admin-app-hue-service.json` (state,
+    catalogue, commands and, for Sonos, a favourite's art), verified by `SonosAdminPactTest` and `HueAdminPactTest`.
+    admin-app also sits before the services in `<modules>`, so one clean build writes its pacts before the providers
+    verify them (STEP-8, 8a to 8d).
     The provider artifact is `au.com.dius.pact.provider:spring7`.
     `pact_do_not_track=true` is set for every surefire run. REST interactions verify through
     `Spring7MockMvcTestTarget`, event payloads (V4 message interactions) through
@@ -1172,6 +1231,14 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   (`docker compose -f compose.yaml -f compose.images.yaml up -d`). `compose.yaml` itself names a fallback tag that
   does not exist (`…:set-by-deploy-sh`), so `docker compose config` stays valid without the override and a start
   without it fails to pull; there is no `latest` and no `.env`. Only services that exist have an entry.
+- **admin-app is the fourth module** (step 8, STEP-8 8a), and the release stays one unit (ADR-0023): it joins the
+  image build and publish matrices (port 8784), `compose.yaml` (no secret, no `depends_on`: it copes with either
+  service down), `deploy.sh`'s module list and health wait, and `release.sh`'s module list and probes (8781 to
+  8784). A failed admin-app start rolls all four back, so a fix to another module waits for the admin app or is
+  deployed with `HC_MODULES` leaving it out. **Redeploying a tag from before admin-app** needs
+  `HC_MODULES="sonos-service hue-service deck-adapter"`, since that tag has no admin-app image. Its GHCR package is
+  private when first published; the owner makes it public before the first deploy that includes it, since
+  `release.sh` refuses a private image (`docs/SETUP.md`).
 - **Host layout** (`/opt/home-control`): `compose.yaml` and `deploy.sh` (copied from the tag being deployed),
   `config.yaml`, `compose.images.yaml` and `release.json` (both written by `deploy.sh`), `secrets/hue.app-key`
   (0400, uid 10001), `secrets/gh-token` (0400, the deploy user), and `deploy.lock` while a deploy runs.
@@ -1351,12 +1418,17 @@ is picked up when the later PR merges main in:
      patience (D5, D6). 5c resumes after H6b, H6c and H6e, with the widened message pacts (D7, STEP-5).
      Before v1, each attached to the step that needs it:
      - before step 6: D8 (N services in the deck), D17 (grey-out and `*_problem`), D22 (typed OpenAPI, API.md);
-     - before step 8: D9 (a generic GET), D27 (artwork under `Accept: image/*`);
+     - step 8: D27 (artwork under `Accept: image/*`), folded into 8.0; D9 (a generic GET) moved to the hardening
+       tail, since the admin app does not need it (owner, 2026-12-11);
      - in step 9's design: D13 (a platform ramp runner, per-spec settle), D23 (Hue `mirek`), D29 (snapshot
        ownership, an owner decision);
      - a hardening tail after 5c and before 7: D10 (the service SPI), D11 (naming into core), D12 (a service
        template and a Hue device seam), D16 (wake on recovery), D19 (PIT holes), D20 (a test seams ADR), D21 (system
-       test, image smoke test, weekly full PIT), D24 (lock order), D26 (a `ProblemType` ADR);
+       test, image smoke test, weekly full PIT), D24 (lock order), D26 (a `ProblemType` ADR), and D9 (a generic
+       GET, moved from step 8);
+     - **D31** (added by STEP-8, 2026-12-11), in the hardening tail but taken only when a second stream consumer
+       arrives (the admin app with live updates, or Apple Home): extract deck-adapter's stream follower (its loop,
+       session, resume and applier) into a `platform-client` module, rather than copy it (ADR-0029);
      - owner decisions before the v1 tag: D18, D25, D30; D28 before any HomeKit (HAP) work.
    H runs as small PRs in the usual way; 5a's fixes proceed meanwhile, as they touch none of this code.
 5. deck-adapter, with the first pacts, provider verification and the `pacts/` stale check (moved from step 2: until
@@ -1387,24 +1459,44 @@ is picked up when the later PR merges main in:
 numbers; v1 is built in the order 4, 5, 6, 8, 9, 7, 7a, so the smoke tests (7) and the nit sweep (7a) come last
 and cover everything:
 
-8. **Admin screens**, a separate client app, never part of a service. Mockups of four screens exist (devices,
-   discovery and keys, commands and health, favourites and scenes). It needs its own auth and origin, because the
-   services reject browser origins (3.5), and it uses `GET /v1/catalogue` and `GET /v1/commands`. Editing key
-   overrides from the UI would need a config write API; until then it shows YAML to copy. The admin UI proxies
-   server-side, and any write API needs authentication first.
+8. **Admin screens**, a separate client app (`admin-app`), never part of a service. Mockups of four screens exist
+   (devices, discovery and keys, commands and health, favourites and scenes); they are design input only and are not
+   committed. The services reject browser origins (3.5), so the app has its own origin and reads them server-side:
+   `GET /v1/state`, `GET /v1/catalogue`, `GET /v1/commands` and health. It has no login; the tailnet ACL is its
+   access control (ADR-0014). Editing key overrides from the UI would need a config write API; until then it shows
+   YAML to copy. Any write API needs authentication first.
    - **In v1 the admin app is read-only and stays inside the LAN/Tailscale boundary** (default taken 2026-12-07,
-     confirmed by the owner 2026-12-08): no config write API, listening only on loopback or the Tailscale address, so it
-     needs no auth beyond the boundary the services already rely on. A write API, and the auth it needs, stay
-     after v1.
-   - **Artwork proxy.** `GET /v1/favourites/{key}/art` and `GET /v1/rooms/{room}/art` on
-     sonos-service: the service fetches the album art (the favourite's or the now-playing track's `albumArtURI`,
-     which is a path on the speaker or a URL) and serves the image itself, so browser clients never talk to a
-     speaker and no speaker address or media URI leaves the service (3.5). It needs: a cache (bounded entries and
-     bytes, keyed by the art's identity, expiring), a response size limit, a content-type allowlist (`image/jpeg`,
-     `image/png`, `image/webp`) checked on the bytes as well as the header, an overall deadline per fetch, and
-     **no SSRF**: it fetches only from the household's known speaker addresses (a speaker-relative path, or a URL
-     whose host is a known speaker), never a URL a client or a favourite names elsewhere; anything else gets no
-     art. 404 when there is none.
+     confirmed by the owner 2026-12-08): no config write API, so it needs no auth beyond the boundary the services
+     already rely on. **Narrowed on 2026-12-11** (owner, ADR-0022): it listens on `127.0.0.1:8784` only, enforced at
+     startup by `BindCheck`, never on the Tailscale address, and the owner reaches it through `tailscale serve` or an
+     SSH tunnel, never Funnel (3.5). A write API, and the auth it needs, stay after v1.
+   - **Planned in `docs/STEP-8.md`** (plan v2; every open question confirmed by the owner on 2026-12-11) as seven
+     PRs, in this order:
+     - **8.1** `pinned` in both catalogues (5.1, 6.1), first;
+     - **8.0** the artwork proxy in sonos-service, after 8.1. H5 D27 is folded in: the starter writes every problem as
+       problem JSON whatever the `Accept`;
+     - **8a** the module, its settings and `BindCheck`, the service client and readers, the security headers, the
+       Devices page, the first pacts and the deploy wiring, in parallel with 8.1. Outside the module: the starter's
+       filters move down one place, successful GETs are logged at DEBUG, and platform-core gains `json` and
+       `http.BaseUrl` (2);
+     - **8b** Discovery and keys, and **8c** Commands and health, after 8a;
+     - **8d** Favourites and scenes, and art through the app's own relay, after 8a and 8.0;
+     - **8e** checks with the owner after the release that carries 8d.
+   - **Pages** are rendered on the server with Mustache and no JavaScript, read from the services when they are
+     rendered rather than from the event streams, and the Devices and Commands pages refresh themselves every 15 s
+     (ADR-0029).
+   - **H5 D9** (a generic `GET /v1/{kind}/{key}`) is not needed by the admin app, which reads `/v1/state`; it moves to
+     the hardening tail (owner, 2026-12-11).
+   - **Artwork proxy** (8.0, ADR-0030; 5.1, "Artwork"). `GET /v1/favourites/{alias}/art` and
+     `GET /v1/rooms/{room}/art` on sonos-service, permanent `/v1` API for any client (owner, 2026-12-11): the service
+     fetches the album art (the favourite's or the now-playing track's `albumArtURI`, which is a path on the speaker
+     or a URL) and serves the image itself, so browser clients never talk to a speaker and no speaker address or
+     media URI leaves the service (3.5). It has a cache (bounded entries and bytes, keyed by the source speaker and
+     the art id, expiring), a response size limit, a content-type allowlist (`image/jpeg` and `image/png`; WebP is
+     not accepted in v1, and 8e.3 records whether speakers send it) checked on the bytes as well as the header, with
+     bounded dimensions, an overall deadline per fetch, and **no SSRF**: it fetches only from the household's known
+     speaker addresses (a speaker-relative path, or a URL whose host is a known speaker), never a URL a client or a
+     favourite names elsewhere; anything else gets no art. No art is 404 `not-found` with `reason: no-art`.
 9. **Curved ramps, then liminal and CineLight move onto the services.** See 11, questions 9 and 10.
    - **Ramps belong to the services** (owner, 2026-12-05). A fade is one resource's desired state over time, so
      every client gets the same curve, and only the service can settle a ramp against other commands. The service
@@ -1544,6 +1636,8 @@ and cover everything:
 
 
 **After v1.** Ideas kept for later, lowest priority last, are in `docs/BACKLOG.md` (adaptive lighting, 2026-12-09).
+A post-v1 idea from step 8, not built: a service-side `durationMs` on each command outcome, so a client such as the
+admin app's Commands page can show how long a command took without a wall clock of its own (STEP-8, 8c).
 
 ## 11. Open questions
 

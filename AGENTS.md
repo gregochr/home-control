@@ -344,7 +344,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - The Companion push uses a `RestClient` on a request factory backed by `DeadlineExchange`: the factory gives one
   overall deadline per push, and the `RestClient` lets `MockRestServiceServer` check the request. Both of the
   adapter's JDK HTTP clients are pinned to HTTP/1.1 (no `Upgrade: h2c` on plain http).
-- No Pact consumer stands in for Companion's buttons: the only consumer is `deck-adapter` (event messages, and one
+- No Pact consumer stands in for Companion's buttons: the consumers are `deck-adapter` and, from step 8a, `admin-app` (deck-adapter: event messages, and one
   HTTP interaction per provider, the 503 refused open of `GET /v1/events`, which reverses the earlier "no HTTP
   pact"; one test per pact file writes it, the message tests only read it). The buttons are covered by the services' bodyless-request tests and hardware checks.
   deck-adapter sits before the services in `<modules>`, and CI deletes `pacts/*.json` before the build so an orphaned
@@ -403,3 +403,51 @@ Where a decision has an architecture decision record, the entry links to it (`do
     `config.example.yaml` by `CompanionFilesTest`.
 - Release notes come from `changelog.d/` through the GitHub Release that `scripts/release.sh` creates (the entries
   added since the previous tag, grouped by category). There is no `CHANGELOG.md`, and none should be created.
+- admin-app (STEP-8, step 8) is a client, not a device service, and a **GET-only web app with no JavaScript**: pages
+  are rendered on the server with Mustache (an explicit compiler: escaping on, strict sections, no default or null
+  value, no Spring environment), every handler is `GET`, and every response carries a CSP with no `script-src`. There
+  are no forms, no POST and no config write; actions are shown as the request or the YAML to copy. Don't flag the
+  missing buttons, and don't add a script, a form or an inline style. The services still have no browser clients:
+  the browser talks only to the admin app, which reads the services server-side.
+  [ADR-0029](docs/adr/0029-admin-app-server-rendered-read-on-request.md)
+- admin-app reads the services **on request, not from the event streams**: each page makes a few parallel loopback
+  GETs with a 2 s deadline, and the Devices and Commands pages refresh themselves (15 s by default). It holds no
+  mirror and no subscriber slot. Don't copy deck-adapter's stream follower into it; extracting the follower into a
+  `platform-client` module is D31 in PLAN §10, taken when a second stream consumer arrives.
+  [ADR-0029](docs/adr/0029-admin-app-server-rendered-read-on-request.md)
+- admin-app listens on **`127.0.0.1:8784` only**: `server.address` is fixed in `application.yaml`, and `BindCheck`
+  fails startup unless it (and any separate management address) is a loopback IP literal, and if the bound address
+  is not loopback. It is reached by `tailscale serve` or an SSH tunnel, never Funnel; it has no login, trusts no
+  `X-Forwarded-*` header and never reads `Tailscale-User-*` headers. Don't make the bind configurable.
+  [ADR-0022](docs/adr/0022-admin-app-read-only-client.md) (amended 2026-12-11)
+- A Sonos art read **blocks its request thread**, deliberately, the one exception to "endpoints must enqueue and
+  return 202" (review focus 1, which is about commands): at most 4 fetches at once and 1 per speaker, a 500 ms
+  `tryAcquire` for a slot, at most 16 waiters, a 3 s fetch deadline, and no lock, queue or `DeviceReports` taken.
+  Commands still answer 202 while every slot is held. [ADR-0030](docs/adr/0030-artwork-proxy.md)
+- "No art" is 404 `not-found` with `reason: no-art`, covering a missing reference, one refused by the shape or fetch
+  rules, refused content and the speaker's 404. `busy` is a 503 problem type with
+  `Retry-After: 5`. Every art error is problem JSON whatever the `Accept` (H5 D27): the starter writes its problems
+  as `application/problem+json` directly, never through content negotiation.
+  [ADR-0030](docs/adr/0030-artwork-proxy.md)
+- Art ids (`art` in Sonos room state and on catalogue favourites) and `pinned` on every catalogue entry are additive
+  inside `/v1`. An art id is a keyed HMAC of the art reference with a key made at each start, so ids change on a
+  restart; that is harmless, since clients revalidate. Never an unkeyed hash of the URI. `pinned` is decided in each
+  service's `KeyResolver`, never recomputed by comparing names. [ADR-0030](docs/adr/0030-artwork-proxy.md)
+- The art endpoints' caching and headers are deliberate: room art `Cache-Control: no-cache` with an `ETag`, and a
+  matching `If-None-Match` is 304 with no device fetch, even while the speaker is offline; favourite art
+  `private, max-age=300`; every art response (200, 304 and every error) carries
+  `Cross-Origin-Resource-Policy: same-origin`, `X-Content-Type-Options: nosniff` and
+  `Content-Security-Policy: default-src 'none'; sandbox`. The admin relay marks an image `immutable` only when the
+  service's `ETag` equals the version in its URL, and `no-store` otherwise.
+  [ADR-0030](docs/adr/0030-artwork-proxy.md), [ADR-0014](docs/adr/0014-lan-boundary-no-auth.md) (amended 2026-12-11)
+- The starter's filters start at `HIGHEST_PRECEDENCE + 1` (Origin, client id, body limit, empty body, in that order),
+  leaving the first place to a client app's own header filter, so admin-app's security headers are on the Origin
+  filter's 403 too. Nothing in the services registers a filter at `HIGHEST_PRECEDENCE`.
+- The starter logs a successful (2xx or 304) `GET` or `HEAD` at DEBUG, so an open admin page refreshing does not
+  flood the INFO log; every other request, including every command, stays INFO.
+- The admin app's Commands page never merges the two services' outcomes: one section per service, each in that
+  service's own order. A merge would need `Instant` ordering across two services' clocks, which `WallClockRules`
+  bans in a client, and a missing `finishedAt` would break it anyway. There is no "took" column for the same reason.
+- admin-app's controllers sit in the `api` package so the parent's PIT exclusion applies unchanged, and they hold no
+  rule: they take query parameters as `String`, the view model validates them, and bad input returns the 400 page
+  through a `ModelAndView`, never a thrown exception (which the starter would turn into problem JSON).
