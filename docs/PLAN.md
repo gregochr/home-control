@@ -611,7 +611,9 @@ player left the household; STEP-4),
 `NO_MEDIA_PRESENT`), `volume` (that room's own, as the speaker reports it), `muted`, `fixedVolume`, `track`
 (`title`, `artist`, `album`; for radio, parsed from `r:streamContent`), `source` (a kind: `queue`, `radio`,
 `stream`, `tv`, `linein`, `airplay`, `connect`, `other` or `none`), `favourite` (the alias, when the coordinator
-plays a known favourite), `streamTitle` (the caller's `title`, for a stream started by `stream`; never the URI,
+is loaded with a known favourite: matched by its own play, or by the favourite's address with Sonos's rewritten `flags`
+and `sn` ignored on `x-sonosapi-*` addresses, and null when two favourites share an address and the service did not
+play one), `streamTitle` (the caller's `title`, for a stream started by `stream`; never the URI,
 5.6), `art` (the art id of what the group is playing, or null; step 8.0, below) and `id` (3.1). STEP-4 moved the
 alias and title out of `source` into their own fields. A member's playback, track, source, favourite, stream title
 and art come from its coordinator.
@@ -1082,7 +1084,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   unreachable its keys keep their last values (greyed after 90 s) and `<service>_link` reads `offline` at once. On
   graceful shutdown, the adapter pushes only `*_link=offline`: `*_online` describes the bridge and the household,
   which are still online, and the buttons still work.
-- Variables (keys from config; every name is `[a-z0-9_]`, at most 49 characters):
+- Variables (keys from config; every name is `[a-z0-9_]`, at most 53 characters):
 
 | Variable | Value |
 |---|---|
@@ -1090,6 +1092,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
 | `sonos_room_<room>_grouped` | `1` when the room's (effective) group has more than one room |
 | `sonos_room_<room>_track` | `Artist – Title`, the title alone or the stream title, cut to 40 characters (already sanitised by the service) |
 | `sonos_room_<room>_volume` | `0`–`100`, or empty (offline or fixed volume) |
+| `sonos_room_<room>_favourite` | The key of the favourite the room is loaded with, or empty (offline, gone, or nothing known loaded); a feedback compares it with a key, `$(custom:sonos_room_lounge_favourite) == 'radio_one'` |
 | `hue_room_<room>_on`, `hue_zone_<zone>_on` | `1` / `0` |
 | `hue_room_<room>_brightness`, `hue_zone_<zone>_brightness` | `0`–`100`, or empty when unknown |
 | `hue_scene_<scene>_active` | `1` / `0`: `1` when some room or zone that is on has this scene as its `activeScene`. Scene keys are unique per bridge and a scene has one group, so no catalogue read is needed |

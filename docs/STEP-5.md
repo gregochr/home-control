@@ -608,7 +608,7 @@ keep and grey, refused presses not shown, all variables, `GET /v1/variables`).
 
 Every name is `[a-z0-9_]`, so it goes into the URL path unencoded (a name that doesn't match is a bug, and
 `VariableNames` asserts it). `<key>` is a `ResourceKey` (at most 32 characters), so the longest name is
-`hue_scene_<32>_active`, 49 characters.
+`sonos_room_<32>_favourite`, 53 characters (the longest before it was `hue_scene_<32>_active`, 49).
 
 | Variable | Per | Value |
 |---|---|---|
@@ -625,6 +625,7 @@ Every name is `[a-z0-9_]`, so it goes into the URL path unencoded (a name that d
 | `sonos_room_<key>_grouped` | Sonos room | `1` / `0` |
 | `sonos_room_<key>_volume` | Sonos room | `0`–`100`, or empty |
 | `sonos_room_<key>_track` | Sonos room | Text, at most 40 characters, or empty |
+| `sonos_room_<key>_favourite` | Sonos room | The key of the favourite the room is loaded with, or empty |
 
 Each suffix set is fixed per kind and no suffix ends with `_<another suffix>`, so two different keys can never
 produce the same name. Sonos rooms get a `room_` segment, as Hue's do (interpretation 5).
@@ -645,6 +646,7 @@ family (playback, track, online) are reported only.
 | `sonos_room_*_playing` | `1` if online and `playback` is `PLAYING` or `TRANSITIONING` (as `playpause` counts it, PLAN §3.3), else `0` |
 | `sonos_room_*_grouped` | `0` if offline or gone; else `1` if the effective members (`desired.grouping.members` if present, else `reported.members`) number more than one |
 | `sonos_room_*_volume` | empty if offline, gone or `fixedVolume`; else `desired.volume.volume` if present, else `reported.volume`; empty if both are null |
+| `sonos_room_*_favourite` | empty if offline or gone; else `reported.favourite` (reported only: no command family) when it is a valid key, else empty. One variable per room rather than a flag per favourite: it mirrors the state field, needs no new config list, and a favourite's key compares with `$(custom:sonos_room_<key>_favourite) == '<favourite>'` |
 | `sonos_room_*_track` | empty if offline or gone; else `Artist – Title` (en dash) when both exist, the title alone, or `streamTitle`; else empty |
 | `hue_online`, `sonos_online` | `1` if the home resource is `online`, else `0`; not pushed before the first snapshot |
 
@@ -1031,7 +1033,7 @@ change and a follow-up PR, never a silent code change.
    need `home.allowed-hosts`. If Generic HTTP sends a chunked empty body, 5.1 doesn't cover it: that becomes a
    follow-up.
 2. **The same press on every button endpoint** the layout uses returns 202 (the list in 5c's bodyless tests).
-3. **Companion's variable names**: the longest name (49 characters) and names with digits and `_` can be created,
+3. **Companion's variable names**: the longest name (53 characters since `sonos_room_<key>_favourite`; re-check it) and names with digits and `_` can be created,
    set through the API and read in a `$(custom:…)` expression.
 4. **End-to-end latency**: from a press to the key's feedback changing (press → service → event → adapter →
    Companion), with the deck's optimistic value and with a reported-only one (a change made in the Hue app).

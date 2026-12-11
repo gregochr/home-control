@@ -122,13 +122,13 @@ public record Catalogue(List<RoomEntry> rooms, List<FavouriteEntry> favourites, 
     }
 
     /**
-     * Finds the favourite a URI belongs to.
+     * The favourites, with a key, that a media URI names: the same station or item up to the parameters a speaker
+     * rewrites (see {@link MediaUris}). More than one is possible when two favourites point at one thing.
      *
-     * @param uri a transport URI
-     * @return the favourite, or empty
+     * @param mediaUri what a room plays from, or null
+     * @return the matching favourites, in key order; empty when none or the URI is null
      */
-    public Optional<FavouriteEntry> favouriteWithUri(String uri) {
-        return uri == null ? Optional.empty()
-            : favourites.stream().filter(favourite -> uri.equals(favourite.uri())).findFirst();
+    List<FavouriteEntry> favouritesWithUri(String mediaUri) {
+        return favourites.stream().filter(favourite -> MediaUris.same(favourite.uri(), mediaUri)).toList();
     }
 }

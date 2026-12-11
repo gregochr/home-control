@@ -18,6 +18,7 @@ final class SonosPacts {
     static final String SNAPSHOT = "a snapshot with a playing grouped room and the household";
     static final String PENDING = "a state event for a room with pending volume and grouping";
     static final String STREAM_TITLE = "a state event for a room that plays a stream and has no track";
+    static final String FAVOURITE = "a state event for a room that is loaded with a favourite";
     static final String STALE = "a dropped-stale command event from the deck";
     static final String ROOM_GONE = "a state event for a room that has gone";
     static final String FAILED = "a failed command event from the deck";
@@ -29,6 +30,8 @@ final class SonosPacts {
     private static final String PLAYING = "room lounge plays a track in a group with bed1 and the household is "
         + "online";
     private static final String STREAMING = "room lounge plays a stream started through the service";
+    private static final String LOADED = "room lounge is loaded with a favourite that its speaker reports "
+        + "with other flags";
     private static final String STALE_NEXT = "room lounge plays and its next command is dropped as stale";
     private static final String IDLE = "room lounge is in a group with bed1";
     private static final String HAS_BED1 = "room bed1 is in the household";
@@ -77,6 +80,12 @@ final class SonosPacts {
                 reported.booleanValue("online", true);
                 reported.stringValue("playback", "PLAYING");
                 reported.stringType("streamTitle", "Stream A");
+            })));
+        PactBodies.message(builder, FAVOURITE, LOADED, PactBodies.state(10, "rooms/lounge", data ->
+            data.object("reported", reported -> {
+                reported.booleanValue("online", true);
+                reported.stringValue("playback", "PLAYING");
+                reported.stringType("favourite", "radio_one");
             })));
         PactBodies.message(builder, STALE, STALE_NEXT,
             PactBodies.command(9, "rooms/lounge", "set-volume", "dropped_stale", null));

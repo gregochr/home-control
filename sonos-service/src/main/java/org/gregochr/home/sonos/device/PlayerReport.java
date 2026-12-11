@@ -18,10 +18,13 @@ import java.util.Objects;
  * @param volume the player's own volume, 0 to 100, or null
  * @param muted whether the player is muted, or null
  * @param fixedVolume whether the player's output volume is fixed, or null
+ * @param enqueuedUri the {@code EnqueuedTransportURI} of an event: what the queue was filled from; a full read does
+ *     not carry it, so it is always null on that path
  */
 public record PlayerReport(TransportState transport, String avTransportUri, SourceKind source,
                            String avTransportMetadata, String enqueuedMetadata, String currentTrackUri,
-                           TrackState track, Integer volume, Boolean muted, Boolean fixedVolume) {
+                           TrackState track, Integer volume, Boolean muted, Boolean fixedVolume,
+                           String enqueuedUri) {
 
     /**
      * Checks the track state.
@@ -33,12 +36,33 @@ public record PlayerReport(TransportState transport, String avTransportUri, Sour
     }
 
     /**
+     * A report without an enqueued URI.
+     *
+     * @param transport the transport state, or null
+     * @param avTransportUri the AVTransport URI, or null
+     * @param source the kind of source, or null
+     * @param avTransportMetadata the AVTransport metadata, or null
+     * @param enqueuedMetadata the enqueued metadata, or null
+     * @param currentTrackUri the current track's URI, or null
+     * @param track the track state
+     * @param volume the volume, or null
+     * @param muted whether muted, or null
+     * @param fixedVolume whether the output is fixed, or null
+     */
+    public PlayerReport(TransportState transport, String avTransportUri, SourceKind source,
+                        String avTransportMetadata, String enqueuedMetadata, String currentTrackUri,
+                        TrackState track, Integer volume, Boolean muted, Boolean fixedVolume) {
+        this(transport, avTransportUri, source, avTransportMetadata, enqueuedMetadata, currentTrackUri, track, volume,
+            muted, fixedVolume, null);
+    }
+
+    /**
      * A report with nothing in it, to build on.
      *
      * @return an empty report
      */
     public static PlayerReport empty() {
-        return new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, null, null, null);
+        return new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, null, null, null, null);
     }
 
     @Override

@@ -3,12 +3,12 @@ package org.gregochr.home.sonos.device;
 import java.util.Objects;
 
 /**
- * What a favourite's play came to when no call failed. The URI the coordinator was loaded with can carry a
- * music-service token, so {@link #toString()} does not show it.
+ * What a favourite's play came to when no call failed. The favourite's own URI can carry a music-service token, so
+ * {@link #toString()} does not show it.
  *
  * @param kind what happened
- * @param uri the AVTransport URI the coordinator now has (the favourite's own, or the queue's), or null unless
- *     {@link Kind#PLAYED}
+ * @param uri the media URI now playing: the favourite's own, whether it was loaded directly or queued (the
+ *     coordinator's AVTransport URI is then its queue), or null unless {@link Kind#PLAYED}
  */
 public record FavouritePlay(Kind kind, String uri) {
 
@@ -37,7 +37,7 @@ public record FavouritePlay(Kind kind, String uri) {
     /**
      * The favourite is playing.
      *
-     * @param uri the URI the coordinator now has
+     * @param uri the media URI now playing
      * @return the result
      */
     public static FavouritePlay played(String uri) {

@@ -56,6 +56,7 @@ public final class LastChangeParser {
         private String avTransportMetadata;
         private TrackState track = TrackState.ABSENT;
         private String enqueued;
+        private String enqueuedUri;
         private Integer volume;
         private Boolean muted;
         private Boolean fixed;
@@ -72,6 +73,7 @@ public final class LastChangeParser {
                 case "AVTransportURIMetaData" -> avTransportMetadata = blankToNull(value);
                 case "CurrentTrackMetaData" -> track = DidlParser.trackState(value);
                 case "EnqueuedTransportURIMetaData" -> enqueued = blankToNull(value);
+                case "EnqueuedTransportURI" -> enqueuedUri = blankToNull(value);
                 case "Volume" -> masterOnly(variable, () -> percent(value).ifPresent(parsed -> volume = parsed));
                 case "Mute" -> masterOnly(variable, () -> flag(value).ifPresent(parsed -> muted = parsed));
                 case "OutputFixed" -> flag(value).ifPresent(parsed -> fixed = parsed);
@@ -84,7 +86,7 @@ public final class LastChangeParser {
         PlayerReport report() {
             SourceKind source = uri == null ? null : SourceKinds.of(uri);
             return new PlayerReport(transport, uri, source, avTransportMetadata, enqueued, trackUri, track, volume,
-                muted, fixed);
+                muted, fixed, enqueuedUri);
         }
     }
 

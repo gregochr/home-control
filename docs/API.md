@@ -369,7 +369,7 @@ favourites, streams) act on it whichever room you name. Volume commands act on t
 | `fixedVolume` | `true` if this room's output is fixed, so volume commands cannot change it. |
 | `track` | `{"title","artist","album"}` of what the coordinator is playing; each part may be null. |
 | `source` | What the coordinator plays from: `queue`, `radio`, `stream`, `tv`, `linein`, `airplay`, `connect`, `none` or `other`. |
-| `favourite` | The key of the favourite playing, when it is one the service knows. |
+| `favourite` | The key of the favourite the room is loaded with, or null. It is set whichever app started the favourite and whatever the transport state (playing, paused or stopped while still loaded). The service matches the favourite's address with the one the speaker reports, ignoring the `flags` and `sn` parameters a speaker rewrites on `x-sonosapi-*` addresses (every other address must match exactly). It is null when anything else is loaded, when the favourite has no key (see `no-key` in the catalogue's unresolved list), and when two favourites share one address and this service did not play either (it cannot tell which). |
 | `streamTitle` | The `title` you gave a stream started through `stream`. The stream's URL is never shown. |
 | `gone` | Only when `true`; see the shared shape. |
 

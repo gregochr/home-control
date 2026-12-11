@@ -1,0 +1,80 @@
+package org.gregochr.home.sonos.room;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/** Which media URIs name the same thing: a speaker's rewrite of {@code flags} and {@code sn} is not a difference. */
+class MediaUrisTest {
+
+    private static final String BROWSED = "x-sonosapi-stream:s12345?sid=279&flags=8292&sn=1";
+
+    static Stream<Arguments> same() {
+        return Stream.of(
+            Arguments.of("flags differ", BROWSED, "x-sonosapi-stream:s12345?sid=279&flags=40&sn=1"),
+            Arguments.of("sn differs", BROWSED, "x-sonosapi-stream:s12345?sid=279&flags=8292&sn=" + 3),
+            Arguments.of("sn missing", BROWSED, "x-sonosapi-stream:s12345?sid=279&flags=8292"),
+            Arguments.of("flags missing", BROWSED, "x-sonosapi-stream:s12345?sid=279&sn=1"),
+            Arguments.of("order differs", "x-sonosapi-stream:s12345?sid=279&flags=40&sn=1",
+                "x-sonosapi-stream:s12345?sn=1&sid=279&flags=40"),
+            Arguments.of("radio scheme", "x-sonosapi-radio:ST%3a1?sid=236&flags=8296&sn=1",
+                "x-sonosapi-radio:ST%3a1?flags=104&sid=236&sn=1"),
+            Arguments.of("same string", "x-rincon-queue:RINCON_00000000000101400#0",
+                "x-rincon-queue:RINCON_00000000000101400#0"),
+            Arguments.of("no query on either side", "x-sonosapi-stream:s12345", "x-sonosapi-stream:s12345"),
+            Arguments.of("only ignored parameters against none", "x-sonosapi-stream:s12345?flags=1&sn=1",
+                "x-sonosapi-stream:s12345"),
+            Arguments.of("a parameter without a value matches the empty value", "x-sonosapi-stream:s1?sid=1&x",
+                "x-sonosapi-stream:s1?x=&sid=1&flags=2"),
+            Arguments.of("a repeated parameter counts as often on both sides", "x-sonosapi-stream:s1?a=1&a=1&flags=2",
+                "x-sonosapi-stream:s1?a=1&flags=3&a=1"));
+    }
+
+    static Stream<Arguments> different() {
+        return Stream.of(
+            Arguments.of("sid differs", BROWSED, "x-sonosapi-stream:s12345?sid=254&flags=8292&sn=1"),
+            Arguments.of("station differs", BROWSED, "x-sonosapi-stream:s99999?sid=279&flags=8292&sn=1"),
+            Arguments.of("an extra parameter", BROWSED, BROWSED + "&extra=1"),
+            Arguments.of("a missing parameter", BROWSED + "&extra=1", BROWSED),
+            Arguments.of("a repeated parameter counts", "x-sonosapi-stream:s1?a=1&a=1", "x-sonosapi-stream:s1?a=1"),
+            Arguments.of("a value differs", "x-sonosapi-stream:s1?a=1", "x-sonosapi-stream:s1?a=2"),
+            Arguments.of("a name that only starts with an ignored one", "x-sonosapi-stream:s1?flagsx=1",
+                "x-sonosapi-stream:s1"),
+            Arguments.of("a query against none", "x-sonosapi-stream:s1?sid=1", "x-sonosapi-stream:s1"),
+            Arguments.of("http streams compare exactly", "http://h.example.com/live?flags=1",
+                "http://h.example.com/live?flags=2"),
+            Arguments.of("queues compare exactly", "x-rincon-queue:RINCON_00000000000101400#0",
+                "x-rincon-queue:RINCON_00000000000101400#1"),
+            Arguments.of("an mp3 radio compares exactly", "x-rincon-mp3radio://h.example.com/live?sn=1",
+                "x-rincon-mp3radio://h.example.com/live"),
+            Arguments.of("mixed schemes", "x-sonosapi-stream:s1?sid=1", "x-sonosapi-radio:s1?sid=1"),
+            Arguments.of("one side has no scheme", "s1?sid=1&flags=1", "s1?sid=1&flags=2"),
+            Arguments.of("the other side has no scheme", "x-sonosapi-stream:s1?flags=1", "s1?flags=2"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("same")
+    void theseAreTheSameMedia(String why, String first, String second) {
+        assertThat(MediaUris.same(first, second)).isTrue();
+        assertThat(MediaUris.same(second, first)).isTrue();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("different")
+    void theseAreNot(String why, String first, String second) {
+        assertThat(MediaUris.same(first, second)).isFalse();
+        assertThat(MediaUris.same(second, first)).isFalse();
+    }
+
+    @Test
+    void aMissingUriIsNeverTheSameAsAnything() {
+        assertThat(MediaUris.same(null, null)).isFalse();
+        assertThat(MediaUris.same(BROWSED, null)).isFalse();
+        assertThat(MediaUris.same(null, BROWSED)).isFalse();
+    }
+}

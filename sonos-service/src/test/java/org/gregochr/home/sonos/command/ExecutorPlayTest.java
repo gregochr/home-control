@@ -12,7 +12,9 @@ import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
+import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.Refusal;
@@ -66,6 +68,8 @@ class ExecutorPlayTest {
     @Test
     void theRoomsStateNamesTheFavouriteOnlyWhileTheCoordinatorStillPlaysIt() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
+            rig.states.favouritesLoaded(List.of(new Favourite(FAVOURITE, "Fav A", FavouriteType.INSTANT_PLAY,
+                "x-test:fv", "<DIDL/>", "object.item.audioItem.audioBroadcast")));
             rig.run(2, favourite(null, null));
 
             rig.sonos.report(1, playing("x-test:fv"));

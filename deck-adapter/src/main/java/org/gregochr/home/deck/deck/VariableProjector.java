@@ -10,6 +10,7 @@ import org.gregochr.home.deck.events.ServiceName;
 import org.gregochr.home.deck.events.SonosHomeView;
 import org.gregochr.home.deck.events.SonosRoomView;
 import org.gregochr.home.deck.events.View;
+import org.gregochr.home.platform.core.ResourceKey;
 
 /**
  * Turns one service's mirror into the values of its Companion variables (STEP-5 5b, "Values"). It is pure: the same
@@ -85,6 +86,7 @@ public final class VariableProjector {
             values.put(VariableNames.sonosRoomGrouped(key), Formats.bool(usable && grouped(room)));
             values.put(VariableNames.sonosRoomVolume(key), usable ? volume(room) : EMPTY);
             values.put(VariableNames.sonosRoomTrack(key), usable ? track(room) : EMPTY);
+            values.put(VariableNames.sonosRoomFavourite(key), usable ? favourite(room) : EMPTY);
         }
         return values;
     }
@@ -164,6 +166,11 @@ public final class VariableProjector {
             return Formats.text(room.trackTitle());
         }
         return Formats.text(room.streamTitle());
+    }
+
+    /** The favourite's key as the service sent it: a key is already safe in a variable, anything else is dropped. */
+    private static String favourite(SonosRoomView room) {
+        return ResourceKey.isValid(room.favourite()) ? room.favourite() : EMPTY;
     }
 
     private static boolean present(String text) {
