@@ -34,7 +34,9 @@ Focus on:
 3. **Event subscriptions.** Sonos UPnP subscriptions must be renewed before they expire and cancelled on shutdown;
    the Hue event stream must reconnect. Look for subscriptions that are never renewed, renewed twice, or leaked.
 4. **API contract.** Paths are under `/v1`. A change to a request, response or event payload must update
-   `docs/PLAN.md` (until `docs/API.md` exists), the committed `openapi.json` and the Pact tests in the same PR.
+   `docs/API.md` (and `docs/PLAN.md` where it describes the design), the committed `openapi.json` and the Pact tests
+   in the same PR. `ApiDocumentationTest` fails if an endpoint is missing from or extra in `docs/API.md`; it cannot
+   see a stale body field or problem type, so check those by hand.
    Breaking changes are free until `v1.0.0` (semver 0.x: a `v0.x.y` release may break the API, owner, 2026-12-10), but
    a decided one needs `docs/H5-REVIEW.md` or an ADR and a `changelog.d/` entry marked breaking. From `v1.0.0` a
    breaking change needs `/v2` beside `/v1`.
