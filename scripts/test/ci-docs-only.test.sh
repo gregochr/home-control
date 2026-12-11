@@ -57,6 +57,32 @@ git -C "$REPO" rm -q backend/Foo.java
 classify
 assert_eq "deleting a Java file is code" "docs_only=false" "$OUT"
 
+echo "documents that tests check"
+echo "# api" > "$REPO/docs/API.md"
+classify
+assert_eq "docs/API.md is checked by a test, so it is not docs-only" "docs_only=false" "$OUT"
+
+echo "# api" > "$REPO/docs/API.md"
+echo "more" >> "$REPO/docs/a.md"
+classify
+assert_eq "docs/API.md alongside other docs is not docs-only" "docs_only=false" "$OUT"
+
+mkdir -p "$REPO/companion"
+echo "# template" > "$REPO/companion/README.md"
+classify
+assert_eq "a markdown file under companion/ is not docs-only" "docs_only=false" "$OUT"
+
+mkdir -p "$REPO/companion/deep"
+echo "{}" > "$REPO/companion/deep/export.json"
+classify
+assert_eq "a json file under companion/ is not docs-only" "docs_only=false" "$OUT"
+
+echo "# other" > "$REPO/docs/API-notes.md"
+mkdir -p "$REPO/docs/companion"
+echo "# other" > "$REPO/docs/companion/notes.md"
+classify
+assert_eq "similar names elsewhere in docs/ stay docs-only" "docs_only=true" "$OUT"
+
 echo "empty diff"
 classify
 assert_eq "an empty diff runs everything" "docs_only=false" "$OUT"

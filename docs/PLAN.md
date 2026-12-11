@@ -507,17 +507,17 @@ sonos:
   favourites-refresh: 10m      # fallback poll of the favourites list (5.5)
   pins:                        # optional: pin (or rename) a key to a resource's hashed id from GET /v1/catalogue
     rooms: {}                  # e.g. lounge: "0123456789abcdef"
-    favourites: {}             # e.g. radio6: "fedcba9876543210"
+    favourites: {}             # e.g. radio_one: "fedcba9876543210"
 
 hue:
   server-port: 8782
-  bridge-ip: 192.168.1.10
+  bridge-ip: 192.0.2.10
   bridge-id: "001788fffeXXXXXX"
   tls:
     pin-sha256: ""             # optional SPKI SHA-256 pin, for a bridge the bundled CA can't verify
   app-key-file: /run/secrets/hue.app-key   # the compose secret; never in this file or the environment
   pins:                        # optional: pin (or rename) a key to a resource's hashed id from GET /v1/catalogue
-    rooms: {}                  # e.g. front_room: "0123456789abcdef"
+    rooms: {}                  # e.g. guest_room: "0123456789abcdef"
     zones: {}
     scenes: {}
     lights: {}
@@ -534,7 +534,7 @@ deck:
     sonos-rooms: [lounge]
     hue-rooms: [lounge]
     hue-zones: []
-    hue-scenes: []             # scene keys are <group key>_<scene key>, e.g. desk_relax
+    hue-scenes: []             # scene keys are <group key>_<scene key>, e.g. lounge_relax
 ```
 
 - Each module's `application.yaml` maps `server.port: ${sonos.server-port}` (and so on).
@@ -1280,7 +1280,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
      it is rounded; whether the chain verifies against the legacy root, the newer root or both, per bridge;
      lights shared by an overlapping room and zone, and what each group's state shows; a toggle pair on a partly
      lit room; all-off with a transition; whether `GET /resource/light` mid-transition returns the current or the
-     target value (a snapshot taken during a fade); a restore over several minutes on the front room's lights; a
+     target value (a snapshot taken during a fade); a restore over several minutes on a room's lights; a
      per-light PUT during a dynamic scene and during an effect (does it stop them); the level a light comes back at
      when switched on after an off-with-transition.
 4. sonos-service, planned in `docs/STEP-4.md` as 4.0 (shared HTTP, naming and test pieces moved from hue-service
@@ -1549,9 +1549,9 @@ and cover everything:
    2026-12-06 (6.5), with an SPKI `pin-sha256` as the fallback.
 3. ~~Which Sonos rooms, Hue rooms, zones, scenes and favourites?~~ **All of them** (owner, 2026-12-05). The
    services expose the superset of what the devices have, and each client decides what it uses:
-   - the deck (in the study/office) uses the Hue `Desk` zone and the Office Sonos room;
-   - CineLight uses the front room's lights;
-   - liminal uses the bedroom ones.
+   - the deck uses one Hue zone and one Sonos room, named in its `deck.variables`;
+   - CineLight uses the lights of the room its screen is in;
+   - liminal uses the lights and speakers of the rooms it plays in.
 
    **Favourites:** any Sonos favourite must be playable, and the owner adds more over time. That includes Apple
    Music stations and artist "Essentials" playlists. These are container or shortcut favourites without a plain URI

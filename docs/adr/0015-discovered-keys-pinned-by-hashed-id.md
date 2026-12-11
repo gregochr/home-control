@@ -14,7 +14,7 @@ vanished resource is marked `online: false`; the services report `gone: true` in
 
 The owner wanted every room, zone, scene and favourite available, and adds favourites over time, so configuring
 each one by hand would always lag. Clients need stable names: a deck button, a CineLight setting or a HomeKit
-accessory keyed on `front_room` must not break when someone renames the room in the Hue app. Raw device ids
+accessory keyed on `guest_room` must not break when someone renames the room in the Hue app. Raw device ids
 (Sonos `RINCON_…` ids, Hue UUIDs) are stable but must not leave the service (the repository and API output are
 public-safe), and are unreadable. Nothing is persisted at run time. The platform's queues cannot be unregistered.
 

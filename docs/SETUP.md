@@ -299,7 +299,7 @@ curl -s http://127.0.0.1:8781/v1/catalogue | jq '{rooms: [.rooms[] | {key, id, n
 
 Copy the `id` of each resource you rely on into the pins, under the key you want, as in `config.example.yaml`:
 `hue.pins.rooms`, `.zones`, `.scenes` and `.lights`; `sonos.pins.rooms` and `.favourites`. For example
-`office: "<the id from the catalogue>"`. Pin everything the deck uses (the `deck.variables` keys, and the scene keys,
+`lounge: "<the id from the catalogue>"`. Pin everything the deck uses (the `deck.variables` keys, and the scene keys,
 which are `<group key>_<scene key>`). Then restart the services you changed:
 
 ```bash
@@ -474,23 +474,24 @@ add one per name, with an empty default value. The list on the box is the source
 curl -s http://127.0.0.1:8783/v1/variables | jq -r '.variables[].name'
 ```
 
-For the example configuration (`sonos-rooms: [office]`, `hue-zones: [desk]`, no Hue rooms or scenes) the names are:
+For the example configuration (`sonos-rooms: [lounge]`, `hue-zones: [lounge]`, `hue-scenes: [lounge_relax]`, no Hue rooms) the names are:
 
 ```
 deck_last_error
 deck_sync_ts
 hue_link
 hue_online
+hue_scene_lounge_relax_active
 hue_sync_ts
-hue_zone_desk_brightness
-hue_zone_desk_on
+hue_zone_lounge_brightness
+hue_zone_lounge_on
 sonos_link
 sonos_online
-sonos_room_office_grouped
-sonos_room_office_online
-sonos_room_office_playing
-sonos_room_office_track
-sonos_room_office_volume
+sonos_room_lounge_grouped
+sonos_room_lounge_online
+sonos_room_lounge_playing
+sonos_room_lounge_track
+sonos_room_lounge_volume
 sonos_sync_ts
 ```
 
