@@ -23,11 +23,11 @@ final class MediaUris {
      *
      * @param first a URI, or null
      * @param second a URI, or null
-     * @return true if both are present and equal, or are the same {@code x-sonosapi-*} URI up to the ignored
-     *     parameters
+     * @return true if both are present, not blank, and equal, or are the same {@code x-sonosapi-*} URI up to the
+     *     ignored parameters
      */
     static boolean same(String first, String second) {
-        if (first == null || second == null) {
+        if (first == null || second == null || first.isBlank() || second.isBlank()) {
             return false;
         }
         if (first.equals(second)) {

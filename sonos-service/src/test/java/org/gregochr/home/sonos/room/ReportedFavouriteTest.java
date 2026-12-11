@@ -215,12 +215,68 @@ class ReportedFavouriteTest {
     }
 
     @Test
-    void theEnqueuedUriOfAnEventIsReadFromItsLastChangeAndABlankOneIsNone() throws Exception {
+    void theEnqueuedUriOfAnEventIsReadFromItsLastChangeAndAnEmptyOneStaysEmpty() throws Exception {
         LastChangeParser parser = new LastChangeParser(new TransportStates());
 
         assertThat(parser.parse("<Event><InstanceID val='0'><EnqueuedTransportURI val='x-sonosapi-stream:s1?sid=1'/>"
             + "</InstanceID></Event>").enqueuedUri()).isEqualTo("x-sonosapi-stream:s1?sid=1");
-        assertThat(parser.parse("<Event><InstanceID val='0'><EnqueuedTransportURI val=' '/></InstanceID></Event>")
+        assertThat(parser.parse("<Event><InstanceID val='0'><EnqueuedTransportURI val=''/></InstanceID></Event>")
+            .enqueuedUri()).isEmpty();
+        assertThat(parser.parse("<Event><InstanceID val='0'><TransportState val='PLAYING'/></InstanceID></Event>")
             .enqueuedUri()).isNull();
+    }
+
+    private static final String CONTAINER = "x-rincon-cpcontainer:album-1";
+
+    private static Favourite containerWithoutRes(String itemId) {
+        return new Favourite("FV:2/5", "Favourite 5", FavouriteType.INSTANT_PLAY, null, "<DIDL/>",
+            "object.container.playlistContainer", itemId);
+    }
+
+    @Test
+    void aFavouriteWithNoResIsNamedByTheAddressTheServiceQueuesItUnder() {
+        states.favouritesLoaded(List.of(containerWithoutRes("album-1")));
+        states.playedFavourite(FakeIds.player(1), "favourite_5", CONTAINER);
+
+        sonos.report(1, loaded(QUEUE, CONTAINER));
+
+        assertThat(favourite()).isEqualTo("favourite_5");
+    }
+
+    @Test
+    void aFavouriteWithNoResThatTheSonosAppStartedIsNamedToo() {
+        states.favouritesLoaded(List.of(containerWithoutRes("album-1")));
+
+        sonos.report(1, loaded(QUEUE, CONTAINER));
+        assertThat(favourite()).isEqualTo("favourite_5");
+
+        sonos.report(1, loaded(QUEUE, "x-rincon-cpcontainer:album-2"));
+        assertThat(favourite()).isNull();
+    }
+
+    @Test
+    void aFavouriteWithNothingToPlayIsNeverACandidateEvenForABlankSource() {
+        states.favouritesLoaded(List.of(containerWithoutRes(null), favourite("FV:2/6", "Favourite 6", "")));
+
+        sonos.report(1, loaded(QUEUE, ""));
+        assertThat(favourite()).isNull();
+        sonos.report(1, loaded("", null));
+        assertThat(favourite()).isNull();
+    }
+
+    @Test
+    void aClearedQueueSourceStopsNamingTheFavouriteAndAnEventWithoutItKeepsTheSource() {
+        sonos.report(1, loaded(QUEUE, "x-sonosapi-stream:s12345?sid=279&flags=40&sn=1"));
+        assertThat(favourite()).isEqualTo("favourite_1");
+
+        sonos.report(1, new PlayerReport(TransportState.PAUSED, null, null, null, null, null, TrackState.ABSENT,
+            null, null, null));
+        assertThat(favourite()).isEqualTo("favourite_1");
+
+        sonos.report(1, loaded(QUEUE, ""));
+        assertThat(favourite()).isNull();
+
+        sonos.report(1, loaded(QUEUE, "x-sonosapi-stream:s12345?sid=279&flags=40&sn=1"));
+        assertThat(favourite()).isEqualTo("favourite_1");
     }
 }

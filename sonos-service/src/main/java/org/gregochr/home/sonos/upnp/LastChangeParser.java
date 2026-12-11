@@ -73,7 +73,7 @@ public final class LastChangeParser {
                 case "AVTransportURIMetaData" -> avTransportMetadata = blankToNull(value);
                 case "CurrentTrackMetaData" -> track = DidlParser.trackState(value);
                 case "EnqueuedTransportURIMetaData" -> enqueued = blankToNull(value);
-                case "EnqueuedTransportURI" -> enqueuedUri = blankToNull(value);
+                case "EnqueuedTransportURI" -> enqueuedUri = value;
                 case "Volume" -> masterOnly(variable, () -> percent(value).ifPresent(parsed -> volume = parsed));
                 case "Mute" -> masterOnly(variable, () -> flag(value).ifPresent(parsed -> muted = parsed));
                 case "OutputFixed" -> flag(value).ifPresent(parsed -> fixed = parsed);

@@ -297,8 +297,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - A Sonos room's `favourite` is matched by address: the favourites browse says `flags=8292` for a station and the
   speaker reports `flags=40` once it is loaded, so for two `x-sonosapi-*` addresses of one scheme the text before `?`
   must be equal and the parameters equal as a multiset, **ignoring `flags` and `sn`** (`sid` and the rest must match).
-  Every other address compares exactly. A queued favourite is matched by the queue's `EnqueuedTransportURI`, not by
-  the queue's own address. When two favourites share an address only the service's own play names one, and a mark never
+  Every other address compares exactly, and a blank address matches nothing. A queued favourite is matched by the
+  queue's `EnqueuedTransportURI`, not by the queue's own address; an event that carries it empty clears it, and an
+  event without the variable keeps it. The catalogue holds each favourite's effective address (the route's, so a
+  favourite with no `res` is the `x-rincon-cpcontainer:` address it is queued under). When two favourites share an address only the service's own play names one, and a mark never
   names a key the catalogue no longer holds. A favourite without a key is never reported. `MediaUris` is the one place
   that rule lives; only `StateProjector` and `Catalogue` use it.
 - deck-adapter's `sonos_room_<room>_favourite` is one variable per room holding the favourite's key (or empty), not a

@@ -18,7 +18,8 @@ import org.gregochr.home.sonos.device.TransportState;
  * @param volume the player's volume
  * @param muted whether the player is muted
  * @param fixedVolume whether the player's output is fixed
- * @param enqueuedUri what the queue was filled from, as the last event said; never shown
+ * @param enqueuedUri what the queue was filled from, as the last event said (blank when an event cleared it);
+ *     never shown
  */
 record PlayerParts(TransportState transport, String avTransportUri, SourceKind source, Track track, Integer volume,
                    Boolean muted, Boolean fixedVolume, String enqueuedUri) {
@@ -50,6 +51,9 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
      * @return the media URI, or null
      */
     String mediaUri() {
-        return avTransportUri != null && avTransportUri.startsWith(QUEUE_PREFIX) ? enqueuedUri : avTransportUri;
+        if (avTransportUri != null && avTransportUri.startsWith(QUEUE_PREFIX)) {
+            return enqueuedUri == null || enqueuedUri.isBlank() ? null : enqueuedUri;
+        }
+        return avTransportUri;
     }
 }

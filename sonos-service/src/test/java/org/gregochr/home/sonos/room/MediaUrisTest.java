@@ -77,4 +77,12 @@ class MediaUrisTest {
         assertThat(MediaUris.same(BROWSED, null)).isFalse();
         assertThat(MediaUris.same(null, BROWSED)).isFalse();
     }
+
+    @Test
+    void aBlankUriIsNeverTheSameAsAnythingNotEvenAnotherBlankOne() {
+        assertThat(MediaUris.same("", "")).isFalse();
+        assertThat(MediaUris.same(" ", " ")).isFalse();
+        assertThat(MediaUris.same("", BROWSED)).isFalse();
+        assertThat(MediaUris.same(BROWSED, " ")).isFalse();
+    }
 }

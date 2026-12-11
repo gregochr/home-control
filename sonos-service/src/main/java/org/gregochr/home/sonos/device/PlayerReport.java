@@ -18,8 +18,9 @@ import java.util.Objects;
  * @param volume the player's own volume, 0 to 100, or null
  * @param muted whether the player is muted, or null
  * @param fixedVolume whether the player's output volume is fixed, or null
- * @param enqueuedUri the {@code EnqueuedTransportURI} of an event: what the queue was filled from; a full read does
- *     not carry it, so it is always null on that path
+ * @param enqueuedUri the {@code EnqueuedTransportURI} of an event: what the queue was filled from. Null when the
+ *     event does not carry the variable (a full read never does), and so the last value is kept; empty when the
+ *     event says it is empty, which clears it
  */
 public record PlayerReport(TransportState transport, String avTransportUri, SourceKind source,
                            String avTransportMetadata, String enqueuedMetadata, String currentTrackUri,

@@ -15,6 +15,7 @@ import org.gregochr.home.platform.core.naming.KeyDerivation;
 import org.gregochr.home.platform.core.text.DeviceText;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
+import org.gregochr.home.sonos.device.FavouriteRouting;
 import org.gregochr.home.sonos.device.HouseholdChoice;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Player;
@@ -143,12 +144,24 @@ public final class CatalogueBuilder {
             if (key != null) {
                 favourites.add(new Catalogue.FavouriteEntry(ResourceKey.of(key), favouriteId(favourite),
                     DeviceText.sanitize(favourite.title(), NAME_LENGTH),
-                    FavouriteTypes.of(favourite.metadataClass()), favourite.playable(), favourite.uri(),
+                    FavouriteTypes.of(favourite.metadataClass()), favourite.playable(), mediaUri(favourite),
                     result.pinned().contains(favouriteId(favourite))));
             }
         }
         favourites.sort(Comparator.comparing(favourite -> favourite.key().value()));
         return List.copyOf(favourites);
+    }
+
+    /**
+     * The address the favourite plays from once loaded: the route's own (a favourite with no {@code res} is queued
+     * through a synthesised container address), else the raw {@code res}, or null.
+     */
+    private static String mediaUri(Favourite favourite) {
+        return switch (FavouriteRouting.of(favourite)) {
+            case FavouriteRouting.Route.Direct direct -> direct.uri();
+            case FavouriteRouting.Route.Queued queued -> queued.uri();
+            case FavouriteRouting.Route.None _ -> favourite.uri();
+        };
     }
 
     private static String favouriteId(Favourite favourite) {

@@ -131,6 +131,20 @@ class SmallRoomPartsTest {
     }
 
     @Test
+    void theMediaUriOfAQueueIsItsEnqueuedUriUnlessThatIsBlankOrAbsent() {
+        PlayerParts queue = PlayerParts.EMPTY.merge(new PlayerReport(null, "x-rincon-queue:RINCON_00000000000101400#0",
+            null, null, null, null, TrackState.ABSENT, null, null, null, "x-test:source"));
+
+        assertThat(queue.mediaUri()).isEqualTo("x-test:source");
+        assertThat(queue.merge(PlayerReport.empty()).mediaUri()).isEqualTo("x-test:source");
+        assertThat(queue.merge(new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, null, null, null,
+            " "))
+            .mediaUri()).isNull();
+        assertThat(PlayerParts.EMPTY.merge(new PlayerReport(null, "x-test:direct", null, null, null, null,
+            TrackState.ABSENT, null, null, null, "x-test:ignored")).mediaUri()).isEqualTo("x-test:direct");
+    }
+
+    @Test
     void theLookupFindsARoomAndRefusesAnythingElseWith404() {
         RecordingReports sink = new RecordingReports();
         FakeSonos sonos = new FakeSonos();
