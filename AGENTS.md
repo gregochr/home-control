@@ -131,7 +131,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
   from a library (no maintained Java library exists). [ADR-0010](docs/adr/0010-local-sonos-upnp-in-house-client.md)
 - Hue and Sonos are separate services even though both are small: each owns its devices' connections.
   [ADR-0001](docs/adr/0001-one-service-per-device-kind.md)
-- Companion is reached through `POST /api/custom-variable/<name>/value` on its HTTP API, with no auth: the 5.1
+- Companion is reached through `POST /api/custom-variable/<name>/value` on its HTTP API, with no auth, and with the value sent as `application/json` (a JSON string), because Companion 5.1.3 trims `text/plain` values and answers 400 to an empty one: the 5.1
   REST API (`/api/v2`, bearer tokens) has no custom-variable route yet. The route is in the main HTTP API, not the
   "Deprecated HTTP API", which stays off. Port 8000 is protected by Companion binding to 127.0.0.1
   (PLAN §3.5, O11), with ufw as a second layer, not by Companion's admin lock.

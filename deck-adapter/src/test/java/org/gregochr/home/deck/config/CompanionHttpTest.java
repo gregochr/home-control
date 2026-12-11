@@ -64,7 +64,7 @@ class CompanionHttpTest {
     }
 
     @Test
-    void theRequestOnTheWireIsAPlainHttp11PostWithTheUtf8BodyAndNothingElse() {
+    void theRequestOnTheWireIsAPlainHttp11PostWithTheJsonStringBodyAndNothingElse() {
         server.script(request -> FakeCompanionServer.status(200));
 
         PushResult result = set("sonos_room_lounge_track", "Sigur Rós – Hoppípolla", Duration.ofSeconds(10));
@@ -73,16 +73,16 @@ class CompanionHttpTest {
         FakeCompanionServer.Request request = server.requests().getFirst();
         assertThat(request.method()).isEqualTo("POST");
         assertThat(request.path()).isEqualTo("/api/custom-variable/sonos_room_lounge_track/value");
-        assertThat(request.headers()).containsEntry("content-type", "text/plain;charset=UTF-8")
+        assertThat(request.headers()).containsEntry("content-type", "application/json")
             .doesNotContainKeys("origin", "upgrade", "http2-settings", "authorization");
-        assertThat(new String(request.body(), StandardCharsets.UTF_8)).isEqualTo("Sigur Rós – Hoppípolla");
+        assertThat(new String(request.body(), StandardCharsets.UTF_8)).isEqualTo("\"Sigur Rós – Hoppípolla\"");
     }
 
     @Test
-    void anEmptyValueIsAnEmptyBody() {
+    void anEmptyValueIsTheJsonEmptyString() {
         assertThat(set("deck_last_error", "", Duration.ofSeconds(10))).isEqualTo(new PushResult.Ok(200));
 
-        assertThat(server.requests().getFirst().body()).isEmpty();
+        assertThat(server.requests().getFirst().body()).isEqualTo("\"\"".getBytes(StandardCharsets.UTF_8));
     }
 
     @Test

@@ -16,7 +16,7 @@ both are true, but the loopback bind is the control that matters. The `companion
 
 The deck is a Stream Deck Mini on a headless box, driven by Bitfocus Companion, which owns the USB device and is
 configured through its web UI. Companion's Generic HTTP module can call any URL on a press. Companion has custom
-variables that button feedbacks can read, settable with `POST /api/custom-variable/<name>/value` (text/plain); an
+variables that button feedbacks can read, settable with `POST /api/custom-variable/<name>/value` (a JSON string body; `text/plain` is trimmed and cannot be empty in 5.1.3, see PLAN §1); an
 unknown variable is 404, and the route has no auth (the admin password guards only the web UI). Companion's own
 expression feedbacks re-evaluate on its clock, so staleness can be shown without polling.
 
