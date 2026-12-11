@@ -87,6 +87,8 @@ RINCON, household or bridge ids, serials, tokens or real names).
 | [0026](0026-architecture-checks-fail-the-build.md) | Layering, cycles, the client rule and dependency analysis fail the build | Accepted | 2026-12-09 |
 | [0027](0027-wall-clock-owners.md) | Elapsed time is monotonic; the wall clock has named owners | Accepted | 2026-12-09 |
 | [0028](0028-api-breaking-change-enforcement-from-v1.md) | API breaking-change enforcement starts at v1.0.0 | Accepted | 2026-12-10 |
+| [0029](0029-admin-app-server-rendered-read-on-request.md) | The admin app's pages: server-rendered, no JavaScript, read on request | Accepted | 2026-12-11 |
+| [0030](0030-artwork-proxy.md) | The artwork proxy | Accepted | 2026-12-11 |
 
 ## Adding an ADR
 
