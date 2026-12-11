@@ -39,10 +39,10 @@ class ExampleConfigTest {
         assertThat(layout.clientId()).isEqualTo("deck");
         assertThat(layout.resyncPeriod()).isEqualTo(Duration.ofSeconds(60));
         assertThat(layout.syncPeriod()).isEqualTo(Duration.ofSeconds(15));
-        assertThat(layout.sonosRooms()).containsExactly("office");
+        assertThat(layout.sonosRooms()).containsExactly("lounge");
         assertThat(layout.hueRooms()).isEmpty();
-        assertThat(layout.hueZones()).containsExactly("desk");
-        assertThat(layout.hueScenes()).isEmpty();
+        assertThat(layout.hueZones()).containsExactly("lounge");
+        assertThat(layout.hueScenes()).containsExactly("lounge_relax");
     }
 
     @Test
@@ -51,9 +51,9 @@ class ExampleConfigTest {
 
         assertThat(names).containsExactly("deck_sync_ts", "deck_last_error", "hue_online", "hue_link",
             "hue_sync_ts", "sonos_online", "sonos_link", "sonos_sync_ts",
-            "hue_zone_desk_on", "hue_zone_desk_brightness",
-            "sonos_room_office_online", "sonos_room_office_playing", "sonos_room_office_grouped",
-            "sonos_room_office_volume", "sonos_room_office_track");
+            "hue_zone_lounge_on", "hue_zone_lounge_brightness", "hue_scene_lounge_relax_active",
+            "sonos_room_lounge_online", "sonos_room_lounge_playing", "sonos_room_lounge_grouped",
+            "sonos_room_lounge_volume", "sonos_room_lounge_track");
     }
 
     private static DeckProperties bind() throws IOException {

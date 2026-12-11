@@ -6,7 +6,10 @@
 #
 # docs_only=true only for a non-empty diff in which EVERY path is documentation
 # (anything under docs/, or *.md anywhere). Anything else, or any error, is
-# false, so the full suite runs.
+# false, so the full suite runs. Two paths look like documentation but are
+# checked by tests: docs/API.md (ApiDocumentationTest compares it with each
+# service's openapi.json) and everything under companion/ (the template's
+# tests and the public-file scan), so they are never docs-only.
 #
 # --no-renames is load-bearing: by default `git diff --name-only` reports a
 # rename as its destination only, so moving backend/Foo.java to docs/foo.md
@@ -39,6 +42,10 @@ echo "Changed files:" >&2
 printf '%s\n' "$CHANGED" | sed 's/^/  /' >&2
 
 NON_DOC=$(echo "$CHANGED" | grep -vE '(^docs/|\.md$)' || true)
+TESTED_DOC=$(echo "$CHANGED" | grep -E '^(docs/API\.md|companion/)' || true)
+if [ -n "$TESTED_DOC" ]; then
+    NON_DOC=$(printf '%s\n%s' "$NON_DOC" "$TESTED_DOC" | sed '/^$/d' | sort -u)
+fi
 if [ -z "$NON_DOC" ]; then
     echo "Documentation only - the suite proves nothing here, skipping it." >&2
     echo "docs_only=true"
