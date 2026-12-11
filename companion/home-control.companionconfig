@@ -1,0 +1,128 @@
+{
+  "version": 12,
+  "type": "full",
+  "instances": {
+    "connection-sonos": {
+      "moduleId": "generic-http",
+      "label": "sonos",
+      "enabled": true,
+      "isFirstInit": false,
+      "lastUpgradeIndex": -1,
+      "updatePolicy": "stable",
+      "sortOrder": 1,
+      "config": {
+        "prefix": "http://127.0.0.1:8781"
+      }
+    },
+    "connection-hue": {
+      "moduleId": "generic-http",
+      "label": "hue",
+      "enabled": true,
+      "isFirstInit": false,
+      "lastUpgradeIndex": -1,
+      "updatePolicy": "stable",
+      "sortOrder": 2,
+      "config": {
+        "prefix": "http://127.0.0.1:8782"
+      }
+    }
+  },
+  "custom_variables": {
+    "deck_last_error": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 0
+    },
+    "deck_sync_ts": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 1
+    },
+    "hue_link": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 2
+    },
+    "hue_online": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 3
+    },
+    "hue_scene_lounge_relax_active": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 4
+    },
+    "hue_sync_ts": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 5
+    },
+    "hue_zone_lounge_brightness": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 6
+    },
+    "hue_zone_lounge_on": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 7
+    },
+    "sonos_link": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 8
+    },
+    "sonos_online": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 9
+    },
+    "sonos_room_lounge_grouped": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 10
+    },
+    "sonos_room_lounge_online": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 11
+    },
+    "sonos_room_lounge_playing": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 12
+    },
+    "sonos_room_lounge_track": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 13
+    },
+    "sonos_room_lounge_volume": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 14
+    },
+    "sonos_sync_ts": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 15
+    }
+  }
+}

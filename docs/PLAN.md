@@ -1043,8 +1043,11 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
 | `sonos_sync_ts`, `hue_sync_ts` | Unix seconds, advanced only while that service's stream is fresh |
 | `deck_sync_ts`, `deck_last_error` | Unix seconds (adapter heartbeat); short text or empty |
 
-- Companion layout for the Mini: a home page (Sonos play/pause, Hue room toggle, movie scene, all-off, page keys)
-  and one page per service. Designed in step 6 with the owner.
+- Companion layout for the Mini: a home page (Sonos play/pause, Hue room toggle, a scene recall, all-off, page keys)
+  and one page per service. Step 6 (STEP-6 6b) ships only a placeholder template with the two Generic HTTP connections
+  and the custom variables (`companion/home-control.companionconfig`, `companion/variables.txt`); the layout is a
+  proposal in `companion/README.md`, which the owner confirms or changes on the hardware (STEP-5 5d, checks 12 and
+  13), and the real buttons are made in Companion's UI and exported to the private backup.
 - Companion buttons call the services directly (Generic HTTP: bodyless `POST`, header `X-Client-Id: deck`, which
   must be a valid key, since the services label anything else `invalid`), so they
   keep working while the adapter is down; only feedback goes stale, and `deck_sync_ts` shows that.
@@ -1371,7 +1374,9 @@ is picked up when the later PR merges main in:
    presses; a failed adapter deploy and its rollback; a variable created late. The full list, numbered, is in STEP-5
    5d.
 6. `companion/` layout and variables for the Mini, `docs/API.md` (including the statements of 3.7). The public repo
-   gets only a **placeholder Companion export template**; the real export stays in the private backup (9).
+   gets only a **placeholder Companion export template** (connections and custom variables, no buttons) and a
+   proposed layout in its README for the owner to confirm in 5d; the real export stays in the private backup (9).
+   Detail in `docs/STEP-6.md`.
 7. Alerting timer and heartbeat, backups; real-device smoke tests on `dockermacmini` (needs you). Built after 8 and
    9, so the smoke tests cover them too.
    7a. **Nit sweep**, the last step before v1 is tagged: every open item in `docs/NITS.md` is fixed, or closed with

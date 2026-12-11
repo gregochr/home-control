@@ -1048,6 +1048,12 @@ change and a follow-up PR, never a silent code change.
 11. **A variable created late**: with one configured variable not created in Companion, the adapter logs one 404
     for it and keeps pushing the rest; after the owner creates it, it gets its value within one resync period (60 s),
     and `GET /v1/variables` shows it `ok`.
+12. **The template imports** (STEP-6 6b): `companion/home-control.companionconfig` imports on Companion 5.1.3 (connections
+    and custom variables only, **Import, Preserving unselected components**) and creates the two Generic HTTP
+    connections and every variable of `companion/variables.txt`. It was built from Companion's source, never exported
+    from a running Companion, so this is its first test.
+13. **The owner confirms or changes the layout** proposed in `companion/README.md`; the real buttons are then made in
+    the UI and exported to the private backup, never to the repository.
 
 ## What step 6 needs from step 5, and what step 5 needs from step 6
 
