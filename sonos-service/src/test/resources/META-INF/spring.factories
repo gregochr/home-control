@@ -1,0 +1,3 @@
+# Test-scope: every test server in this module listens on loopback only (see LoopbackServerAddress).
+org.springframework.boot.EnvironmentPostProcessor=\
+org.gregochr.home.sonos.testing.LoopbackServerAddress
