@@ -182,7 +182,7 @@ class RoomStatesTest {
 
         assertThat(coordinator).isEqualTo(new RoomState(FakeIds.player(1).hashed(), true, false, "room_1",
             List.of("room_1", "room_2"), "PLAYING", 25, false, false, new Track("Title", "Artist", "Album"), "radio",
-            null, null));
+            null, null, null));
         assertThat(member.coordinator()).isEqualTo("room_1");
         assertThat(member.members()).containsExactly("room_1", "room_2");
         assertThat(member.playback()).isEqualTo("PLAYING");

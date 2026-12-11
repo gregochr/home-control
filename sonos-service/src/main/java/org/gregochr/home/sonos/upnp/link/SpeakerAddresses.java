@@ -26,6 +26,15 @@ public final class SpeakerAddresses {
     }
 
     /**
+     * The service's own advertise address, as last recorded.
+     *
+     * @return the address, or empty until the link has chosen one or when eventing is off
+     */
+    public Optional<InetAddress> ownAddress() {
+        return Optional.ofNullable(own.get());
+    }
+
+    /**
      * Tells whether an address could be a speaker's.
      *
      * @param address the address

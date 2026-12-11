@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.PlayerId;
 
 /**
@@ -58,9 +59,27 @@ public record Catalogue(List<RoomEntry> rooms, List<FavouriteEntry> favourites, 
      * @param playable true if the service knows how to play it
      * @param uri the favourite's own URI, kept only to recognise it in a room's state; never shown
      * @param pinned true if the favourite's key came from a pin
+     * @param artRef where the favourite's art is, or null when it has none or breaks the shape rules; never shown
+     * @param art the keyed id of that reference, or null with it
      */
     public record FavouriteEntry(ResourceKey key, String id, String name, String type, boolean playable,
-                                 String uri, boolean pinned) {
+                                 String uri, boolean pinned, ArtRef artRef, String art) {
+
+        /**
+         * A favourite with no art.
+         *
+         * @param key the favourite's key
+         * @param id the favourite's hashed id
+         * @param name the favourite's title, cleaned
+         * @param type radio, playlist, album, artist, track, container or other
+         * @param playable true if the service knows how to play it
+         * @param uri the favourite's own URI, or null
+         * @param pinned true if the favourite's key came from a pin
+         */
+        public FavouriteEntry(ResourceKey key, String id, String name, String type, boolean playable, String uri,
+                              boolean pinned) {
+            this(key, id, name, type, playable, uri, pinned, null, null);
+        }
 
         @Override
         public String toString() {

@@ -27,6 +27,7 @@ class ProblemTypeTest {
         EXPECTED.put(ProblemType.DEVICE_OFFLINE, "device-offline 503");
         EXPECTED.put(ProblemType.API_DISABLED, "api-disabled 503");
         EXPECTED.put(ProblemType.RATE_LIMITED, "rate-limited 503");
+        EXPECTED.put(ProblemType.BUSY, "busy 503");
         EXPECTED.put(ProblemType.SHUTTING_DOWN, "shutting-down 503");
         EXPECTED.put(ProblemType.SUBSCRIBER_LIMIT, "subscriber-limit 503");
         EXPECTED.put(ProblemType.PAYLOAD_TOO_LARGE, "payload-too-large 413");

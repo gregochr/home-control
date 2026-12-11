@@ -17,7 +17,7 @@ import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
-import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.Gate;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
@@ -64,7 +64,7 @@ class ExecutorPlayCoordinatorTest {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
             List<Boolean> heldAtReport = new CopyOnWriteArrayList<>();
             rig.onReport(() -> heldAtReport.add(rig.locks.holdsCoordinator(FakeIds.player(1))));
-            FakeSonos.Gate audio = rig.sonos.hold(Step.PLAY, 1);
+            Gate audio = rig.sonos.hold(Step.PLAY, 1);
             CommandId first = rig.queues.enqueue(rig.room(1), favourite(null, null), SonosRig.CLIENT);
             audio.awaitEntered();
             CommandId second = rig.queues.enqueue(rig.room(2), new FavouriteSpec("fav_b", "FV:2/2", null, null),

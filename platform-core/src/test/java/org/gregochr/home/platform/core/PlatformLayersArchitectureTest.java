@@ -37,6 +37,7 @@ class PlatformLayersArchitectureTest {
         .layer("Http").definedBy(BASE + ".http..")
         .layer("Sse").definedBy(BASE + ".sse..")
         .layer("Naming").definedBy(BASE + ".naming..")
+        .layer("Media").definedBy(BASE + ".media..")
         .whereLayer("Codec").mayNotBeAccessedByAnyLayer()
         .whereLayer("Command").mayOnlyBeAccessedByLayers("Codec")
         .whereLayer("State").mayOnlyBeAccessedByLayers("Codec", "Command")
@@ -45,6 +46,7 @@ class PlatformLayersArchitectureTest {
         .whereLayer("Http").mayNotBeAccessedByAnyLayer()
         .whereLayer("Sse").mayNotBeAccessedByAnyLayer()
         .whereLayer("Naming").mayNotBeAccessedByAnyLayer()
+        .whereLayer("Media").mayNotBeAccessedByAnyLayer()
         .because("platform-core is built bottom-up: wire encoding on commands and state, those on problems, "
             + "liveness and time");
 
@@ -52,7 +54,7 @@ class PlatformLayersArchitectureTest {
     static final ArchRule EVERY_CLASS_IS_IN_A_LAYER = classes()
         .should().resideInAnyPackage(BASE, BASE + ".codec..", BASE + ".command..", BASE + ".state..",
             BASE + ".liveness..", BASE + ".problem..", BASE + ".time..", BASE + ".text..", BASE + ".http..",
-            BASE + ".sse..", BASE + ".naming..")
+            BASE + ".sse..", BASE + ".naming..", BASE + ".media..")
         .because("a new package must be added to the layers above, with the direction its dependencies may take");
 
     @ArchTest

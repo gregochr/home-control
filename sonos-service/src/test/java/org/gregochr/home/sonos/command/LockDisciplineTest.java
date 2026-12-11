@@ -31,7 +31,7 @@ import org.gregochr.home.sonos.room.VolumeValue;
 import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
-import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.Gate;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
@@ -52,7 +52,7 @@ class LockDisciplineTest {
     @Test
     void twoGroupVolumesOnOneGroupRunOneAfterTheOtherAndEndAtTheLaterValue() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            FakeSonos.Gate gate = rig.sonos.hold(Step.SET_VOLUME, 1);
+            Gate gate = rig.sonos.hold(Step.SET_VOLUME, 1);
             CommandId first = rig.commands.groupVolume("room_1", Bodies.value(30), SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId second = rig.commands.groupVolume("room_2", Bodies.value(50), SonosRig.CLIENT);
@@ -73,7 +73,7 @@ class LockDisciplineTest {
     @Test
     void aRoomLocalSetDuringAGroupVolumeLandsAfterTheWholeSequence() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            FakeSonos.Gate gate = rig.sonos.hold(Step.SET_VOLUME, 1);
+            Gate gate = rig.sonos.hold(Step.SET_VOLUME, 1);
             CommandId group = rig.commands.groupVolume("room_1", Bodies.value(30), SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId local = rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT);
@@ -92,7 +92,7 @@ class LockDisciplineTest {
     @Test
     void twoTransportCommandsOnOneGroupTakeTurns() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            FakeSonos.Gate gate = rig.sonos.hold(Step.PLAY, 1);
+            Gate gate = rig.sonos.hold(Step.PLAY, 1);
             CommandId first = rig.commands.transport("room_1", Action.PLAY, SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId second = rig.commands.transport("room_2", Action.PAUSE, SonosRig.CLIENT);
@@ -111,7 +111,7 @@ class LockDisciplineTest {
     @Test
     void aVolumeNudgeDoesNotWaitForATransportCommand() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            FakeSonos.Gate gate = rig.sonos.hold(Step.PLAY, 1);
+            Gate gate = rig.sonos.hold(Step.PLAY, 1);
             CommandId play = rig.commands.transport("room_1", Action.PLAY, SonosRig.CLIENT);
             gate.awaitEntered();
 
@@ -128,7 +128,7 @@ class LockDisciplineTest {
     @Test
     void aRelativeCommandGivesUpAtItsSmallBudgetWhileASetVolumeKeepsWaitingForV() throws Exception {
         try (SonosRig rig = SonosRig.grouped(Duration.ofMillis(20), 1, 2)) {
-            FakeSonos.Gate gate = rig.sonos.hold(Step.SET_VOLUME, 1);
+            Gate gate = rig.sonos.hold(Step.SET_VOLUME, 1);
             CommandId group = rig.commands.groupVolume("room_1", Bodies.value(30), SonosRig.CLIENT);
             gate.awaitEntered();
             AtomicReference<Outcome> setResult = new AtomicReference<>();
@@ -157,7 +157,7 @@ class LockDisciplineTest {
     @Test
     void aGroupVolumeSupersedesAQueuedSetThatIsBehindAHeldOne() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            FakeSonos.Gate gate = rig.sonos.hold(Step.SET_VOLUME, 2);
+            Gate gate = rig.sonos.hold(Step.SET_VOLUME, 2);
             CommandId held = rig.commands.setVolume("room_2", Bodies.value(15), SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId behind = rig.commands.setVolume("room_2", Bodies.value(16), SonosRig.CLIENT);

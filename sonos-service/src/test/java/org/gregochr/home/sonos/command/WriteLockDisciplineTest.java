@@ -17,7 +17,7 @@ import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
-import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.Gate;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.junit.jupiter.api.Test;
 
@@ -53,7 +53,7 @@ class WriteLockDisciplineTest {
     @Test
     void aGroupWaitsForAnInFlightPlayAndANudgeThatArrivesAfterItWaitsForTheGroup() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2, 3)) {
-            FakeSonos.Gate gate = rig.sonos.hold(Step.PLAY, 1);
+            Gate gate = rig.sonos.hold(Step.PLAY, 1);
             CommandId playing = rig.commands.transport("room_1", Action.PLAY, SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId group = rig.commands.group("room_2", Bodies.json("{\"to\":\"room_1\"}"), SonosRig.CLIENT);
@@ -76,7 +76,7 @@ class WriteLockDisciplineTest {
     @Test
     void aPlayWithAVolumeLetsNoGroupVolumeLandAmongItsOwnWrites() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            FakeSonos.Gate gate = rig.sonos.hold(Step.SET_VOLUME, 1);
+            Gate gate = rig.sonos.hold(Step.SET_VOLUME, 1);
             CommandId playing = play(rig, 1, favourite(null, 30));
             gate.awaitEntered();
             CommandId groupVolume = rig.commands.groupVolume("room_2", Bodies.value(50), SonosRig.CLIENT);
@@ -94,8 +94,8 @@ class WriteLockDisciplineTest {
     @Test
     void anotherRoomsPlayParkedForTReadGetsItAtTheDowngradeThenParksOnCAndPlaysAfter() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            FakeSonos.Gate volume = rig.sonos.hold(Step.SET_VOLUME, 1);
-            FakeSonos.Gate audio = rig.sonos.hold(Step.PLAY, 1);
+            Gate volume = rig.sonos.hold(Step.SET_VOLUME, 1);
+            Gate audio = rig.sonos.hold(Step.PLAY, 1);
             CommandId first = play(rig, 1, favourite(null, 30));
             volume.awaitEntered();
             CommandId second = play(rig, 2, otherFavourite(null, null));
@@ -124,8 +124,8 @@ class WriteLockDisciplineTest {
     @Test
     void aPlayThatRegroupsLetsNoReaderReachTheCoordinatorBetweenTheRegroupAndItsPlay() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2)) {
-            FakeSonos.Gate join = rig.sonos.hold(Step.JOIN, 2);
-            FakeSonos.Gate audio = rig.sonos.hold(Step.PLAY, 1);
+            Gate join = rig.sonos.hold(Step.JOIN, 2);
+            Gate audio = rig.sonos.hold(Step.PLAY, 1);
             CommandId first = play(rig, 1, favourite(List.of("room_2"), null));
             join.awaitEntered();
             CommandId second = play(rig, 2, otherFavourite(null, null));
@@ -152,7 +152,7 @@ class WriteLockDisciplineTest {
     @Test
     void twoTopologyCommandsRunInTheOrderTheyReachedTheWriteLock() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2, 3, 4)) {
-            FakeSonos.Gate gate = rig.sonos.hold(Step.JOIN, 2);
+            Gate gate = rig.sonos.hold(Step.JOIN, 2);
             CommandId first = rig.commands.group("room_2", Bodies.json("{\"to\":\"room_1\"}"), SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId second = rig.commands.group("room_3", Bodies.json("{\"to\":\"room_1\"}"), SonosRig.CLIENT);

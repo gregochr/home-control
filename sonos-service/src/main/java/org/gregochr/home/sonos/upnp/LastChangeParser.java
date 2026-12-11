@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.upnp;
 
 import java.util.Optional;
 
+import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.TrackState;
@@ -54,6 +55,7 @@ public final class LastChangeParser {
         private String uri;
         private String trackUri;
         private String avTransportMetadata;
+        private ArtRef avTransportArt;
         private TrackState track = TrackState.ABSENT;
         private String enqueued;
         private Integer volume;
@@ -69,7 +71,10 @@ public final class LastChangeParser {
                 case "TransportState" -> transport = transportStates.map(value);
                 case "AVTransportURI" -> uri = value;
                 case "CurrentTrackURI" -> trackUri = value;
-                case "AVTransportURIMetaData" -> avTransportMetadata = blankToNull(value);
+                case "AVTransportURIMetaData" -> {
+                    avTransportMetadata = blankToNull(value);
+                    avTransportArt = DidlParser.artOf(value);
+                }
                 case "CurrentTrackMetaData" -> track = DidlParser.trackState(value);
                 case "EnqueuedTransportURIMetaData" -> enqueued = blankToNull(value);
                 case "Volume" -> masterOnly(variable, () -> percent(value).ifPresent(parsed -> volume = parsed));
@@ -84,7 +89,7 @@ public final class LastChangeParser {
         PlayerReport report() {
             SourceKind source = uri == null ? null : SourceKinds.of(uri);
             return new PlayerReport(transport, uri, source, avTransportMetadata, enqueued, trackUri, track, volume,
-                muted, fixed);
+                muted, fixed, avTransportArt);
         }
     }
 

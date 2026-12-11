@@ -175,7 +175,7 @@ class SmallRoomPartsTest {
         assertThat(grouped.rooms().get(1).volumeCap()).isEqualTo(40);
         assertThat(unknown.rooms()).extracting(CatalogueBody.RoomBody::coordinator).containsOnlyNulls();
         assertThat(grouped.favourites().get(0)).isEqualTo(new CatalogueBody.FavouriteBody("jazz", "fv1", "jazz",
-            "radio", true, false));
+            "radio", true, false, null));
         assertThat(grouped.rooms()).extracting(CatalogueBody.RoomBody::pinned).containsExactly(true, false);
         assertThat(grouped.households()).containsExactly(new CatalogueBody.HouseholdBody("hh", 2, true));
         assertThat(grouped.unresolved()).containsExactly(new CatalogueBody.UnresolvedBody("rooms", "x",

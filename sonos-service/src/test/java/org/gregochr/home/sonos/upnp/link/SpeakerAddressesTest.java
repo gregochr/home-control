@@ -38,6 +38,13 @@ class SpeakerAddressesTest {
     }
 
     @Test
+    void theOwnAddressIsReadBackAsItWasRecorded() {
+        assertThat(addresses.ownAddress()).isEmpty();
+        addresses.own(Optional.of(Ip.doc(5)));
+        assertThat(addresses.ownAddress()).contains(Ip.doc(5));
+    }
+
+    @Test
     void clearingTheOwnAddressAcceptsItAgain() {
         addresses.own(Optional.of(Ip.doc(5)));
         addresses.own(Optional.empty());

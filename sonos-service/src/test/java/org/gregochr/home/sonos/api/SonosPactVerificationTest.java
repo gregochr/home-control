@@ -26,7 +26,7 @@ import org.gregochr.home.platform.core.testing.EventProbe;
 import org.gregochr.home.platform.web.sse.SubscriberSlots;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
-import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.Gate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -163,7 +163,7 @@ class SonosPactVerificationTest extends SonosApiTestBase {
 
     @PactVerifyProvider("a state event for a room with pending volume and grouping")
     String pendingVolumeAndGrouping() throws InterruptedException {
-        FakeSonos.Gate gate = sonos.hold(Step.SET_VOLUME, 1);
+        Gate gate = sonos.hold(Step.SET_VOLUME, 1);
         try {
             return codec.encode(EventProbe.firstMatching(store, () -> {
                 send(put("/v1/rooms/lounge/volume").contentType("application/json").content("{\"volume\":35}"));
@@ -208,7 +208,7 @@ class SonosPactVerificationTest extends SonosApiTestBase {
      */
     @PactVerifyProvider("a dropped-stale command event from the deck")
     String staleCommand() throws InterruptedException {
-        FakeSonos.Gate gate = sonos.hold(Step.PAUSE, 1);
+        Gate gate = sonos.hold(Step.PAUSE, 1);
         try {
             return codec.encode(EventProbe.firstMatching(store, () -> {
                 send(post("/v1/rooms/lounge/playpause"));
@@ -253,7 +253,7 @@ class SonosPactVerificationTest extends SonosApiTestBase {
         sonos.report(1, PactHousehold.playingStream(sonos.streams().get(sonos.streams().size() - 1).uri()));
     }
 
-    private static void awaitEntered(FakeSonos.Gate gate) {
+    private static void awaitEntered(Gate gate) {
         try {
             gate.awaitEntered();
         } catch (InterruptedException e) {

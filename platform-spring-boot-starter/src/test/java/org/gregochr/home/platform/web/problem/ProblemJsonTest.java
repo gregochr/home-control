@@ -66,7 +66,7 @@ class ProblemJsonTest {
         MvcResult result = mvc.perform(get("/v1/probe/problem/" + type.name())).andReturn();
         String expected = switch (type) {
             case QUEUE_FULL, RATE_LIMITED -> "1";
-            case DEVICE_OFFLINE, API_DISABLED, SHUTTING_DOWN, SUBSCRIBER_LIMIT -> "5";
+            case DEVICE_OFFLINE, API_DISABLED, BUSY, SHUTTING_DOWN, SUBSCRIBER_LIMIT -> "5";
             default -> null;
         };
         assertThat(result.getResponse().getHeader("Retry-After")).isEqualTo(expected);

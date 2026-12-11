@@ -7,7 +7,7 @@ art on other hosts is never fetched (`docs/STEP-8.md`, "Owner decisions" 3 and 7
 step 8 since the API review of 2026-12-05 (ADR-0022); the rules here are STEP-8 plan v2, after design, security and
 codebase-fit reviews.
 
-Notes: nothing is built yet (PR 8.0). Speaker art in practice (header values, sizes, path prefixes, how much is
+Notes: built in PR 8.0. Speaker art in practice (header values, sizes, path prefixes, how much is
 relative) is unknown until the owner's check 8e.3; the path allow-list, the types and the caps may need a follow-up.
 
 ## Context

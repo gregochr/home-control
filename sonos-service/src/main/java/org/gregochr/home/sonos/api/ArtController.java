@@ -1,0 +1,115 @@
+package org.gregochr.home.sonos.api;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.function.BiFunction;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.gregochr.home.platform.web.problem.ProblemResponses;
+import org.gregochr.home.sonos.art.ArtOutcome;
+import org.gregochr.home.sonos.art.ArtRequest;
+import org.gregochr.home.sonos.art.ArtService;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.InvalidMediaTypeException;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * {@code GET /v1/rooms/{room}/art} and {@code GET /v1/favourites/{alias}/art}: the image a room is playing or a
+ * favourite stands for, fetched from the speaker by the service so a caller never learns a speaker's address. The
+ * client names no URL: the reference is read from state, and every rule on where it may be fetched from is below the
+ * service (ADR-0030).
+ *
+ * <p>Every response, an error too, carries {@code Cross-Origin-Resource-Policy: same-origin},
+ * {@code X-Content-Type-Options: nosniff} and {@code Content-Security-Policy: default-src 'none'; sandbox}. The
+ * {@code Accept} header is judged here and not by Spring, so a refusal is the same problem JSON as every other.
+ */
+@RestController
+public class ArtController {
+
+    private static final String XCTO = "X-Content-Type-Options";
+    private static final String CORP = "Cross-Origin-Resource-Policy";
+    private static final String CSP = "Content-Security-Policy";
+    private static final String NO_CACHE = "no-cache";
+    private static final String FAVOURITE_CACHE = "private, max-age=300";
+
+    private final ArtService art;
+
+    /**
+     * Creates the controller.
+     *
+     * @param art answers art requests
+     */
+    public ArtController(ArtService art) {
+        this.art = art;
+    }
+
+    /**
+     * Returns the art of what a room plays.
+     *
+     * @param room the room's key
+     * @param request the HTTP request
+     * @param response the HTTP response, which gets the security headers
+     * @return the image, a 304, or a problem
+     */
+    @GetMapping("/v1/rooms/{room}/art")
+    public ResponseEntity<Object> roomArt(@PathVariable String room, HttpServletRequest request,
+                                       HttpServletResponse response) {
+        return answer(request, response, art::room, room, NO_CACHE);
+    }
+
+    /**
+     * Returns the art of a favourite.
+     *
+     * @param alias the favourite's key
+     * @param request the HTTP request
+     * @param response the HTTP response, which gets the security headers
+     * @return the image, a 304, or a problem
+     */
+    @GetMapping("/v1/favourites/{alias}/art")
+    public ResponseEntity<Object> favouriteArt(@PathVariable String alias, HttpServletRequest request,
+                                            HttpServletResponse response) {
+        return answer(request, response, art::favourite, alias,
+            FAVOURITE_CACHE);
+    }
+
+    private ResponseEntity<Object> answer(HttpServletRequest request, HttpServletResponse response,
+                                          BiFunction<String, ArtRequest, ArtOutcome> find, String key,
+                                          String cache) {
+        response.setHeader(CORP, "same-origin");
+        response.setHeader(XCTO, "nosniff");
+        response.setHeader(CSP, "default-src 'none'; sandbox");
+        ArtRequest asked = new ArtRequest(request.getHeader(HttpHeaders.IF_NONE_MATCH),
+            accepts(Collections.list(request.getHeaders(HttpHeaders.ACCEPT))));
+        return switch (find.apply(key, asked)) {
+            case ArtOutcome.Served served -> ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, cache)
+                .eTag("\"" + served.artId() + "\"").contentType(MediaType.parseMediaType(served.type().mime()))
+                .body(served.bytes());
+            case ArtOutcome.NotModified modified -> ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                .header(HttpHeaders.CACHE_CONTROL, cache).eTag("\"" + modified.artId() + "\"").build();
+            case ArtOutcome.Failed failed -> ProblemResponses.entity(failed.problem());
+        };
+    }
+
+    /** What the {@code Accept} headers admit: everything if there are none; nothing if one is not a media type. */
+    private static ArtRequest.Accepts accepts(List<String> headers) {
+        if (headers.isEmpty()) {
+            return mediaType -> true;
+        }
+        List<MediaType> ranges;
+        try {
+            ranges = MediaType.parseMediaTypes(headers);
+        } catch (InvalidMediaTypeException e) {
+            return mediaType -> false;
+        }
+        return mediaType -> {
+            MediaType wanted = MediaType.parseMediaType(mediaType);
+            return ranges.stream().anyMatch(range -> range.includes(wanted) && range.getQualityValue() > 0);
+        };
+    }
+}

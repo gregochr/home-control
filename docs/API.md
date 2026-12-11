@@ -133,7 +133,7 @@ stack trace or an exception message. A problem may carry extra string members:
 
 | Extension | Meaning |
 |---|---|
-| `reason` | A machine-readable cause inside the type, such as `self-join`, `no-snapshot` or `fixed-volume`. |
+| `reason` | A machine-readable cause inside the type, such as `self-join`, `no-snapshot`, `fixed-volume` or `no-art`. |
 | `failedStep` | Which step of a multi-step command failed. Sonos: `volume/<room>`, `regroup`, `member`, `browse`, `play`, `lock`, or a device step such as `set-volume` or `set-uri`. Hue: `light/<key>`, `limiter`. |
 | `invalidMembers` | In a 400 for a play: the unknown room keys, sorted and comma-separated (a malformed key shows as `<invalid>`). |
 
@@ -144,7 +144,7 @@ Clients ignore members they do not know. New problem types and extensions may be
 | `invalid-request` | 400 | The request breaks a rule: a body field of the wrong type or range, an unknown `to` room, no `X-Client-Id` on the event stream, a `limit` under 1. | |
 | `forbidden-origin` | 403 | The request has an `Origin` header, or a `Host` that is not allowed. | |
 | `unknown-resource` | 404 | The room, zone, scene or favourite key is unknown, not resolved, or the device has gone. | |
-| `not-found` | 404 | An unknown path, or a command id that is unknown, malformed or expired. | |
+| `not-found` | 404 | An unknown path, or a command id that is unknown, malformed or expired. On the art endpoints, `reason: no-art`: the room or favourite has no art, or none that the service will fetch. | |
 | `method-not-allowed` | 405 | The path exists but not for this method. The response has an `Allow` header. | |
 | `not-acceptable` | 406 | The `Accept` header names nothing the endpoint can send. | |
 | `conflict` | 409 | The request alone shows a conflict (a room joining its own group), or, as a **failed outcome**, the device cannot do it now (a fixed-volume speaker, `next` on radio, a restore with no snapshot). `reason` says which. | |
@@ -158,6 +158,7 @@ Clients ignore members they do not know. New problem types and extensions may be
 | `api-disabled` | 503 | The device refuses the service (Sonos: UPnP is off or needs a sign-in; check the Sonos app's connection security). | 5 |
 | `rate-limited` | 503 | The Hue bridge kept answering that it is rate limited. | 1 |
 | `shutting-down` | 503 | The service is stopping and takes no new commands or streams, or a command that was running when it stopped may or may not have been applied. | 5 |
+| `busy` | 503 | The service is already fetching as much art as it allows (see the art endpoints). | 5 |
 | `subscriber-limit` | 503 | Too many event streams are open (see Events). | 5 |
 | `device-timeout` | 504 | The device did not answer in time. | |
 
@@ -167,7 +168,9 @@ Problems reach a caller in two ways. A request that is **rejected at enqueue** a
 response (status 400, 403, 404, 413, 415, 429 or 503, and 409 only where the request alone shows the conflict). A
 command that was accepted and later **fails** has the problem in its outcome (`GET /v1/commands/{id}`, a `command`
 event, or the response to a `Prefer: wait`). Everything the device decides is an outcome, never a synchronous
-answer: `device-error`, `device-timeout`, a device `conflict` and `rate-limited` appear only in outcomes. A 503 at
+answer: `device-error`, `device-timeout`, a device `conflict` and `rate-limited` appear only in outcomes, except on the
+art endpoints, which answer `device-error` (502) and `device-timeout` (504) directly because they fetch while the
+request waits. A 503 at
 enqueue is a fast, best-effort refusal for a device already known to be offline; the outcome is authoritative.
 
 ## Commands
@@ -368,6 +371,7 @@ favourites, streams) act on it whichever room you name. Volume commands act on t
 | `muted` | `true` if this room is muted. |
 | `fixedVolume` | `true` if this room's output is fixed, so volume commands cannot change it. |
 | `track` | `{"title","artist","album"}` of what the coordinator is playing; each part may be null. |
+| `art` | An opaque id of the artwork of what the coordinator plays (the track's art, else the station's), or null when there is none or none the service will fetch. It changes when the art does. Fetch the image from `GET /v1/rooms/{room}/art`. The id is also that endpoint's `ETag`. It changes every time the service restarts. |
 | `source` | What the coordinator plays from: `queue`, `radio`, `stream`, `tv`, `linein`, `airplay`, `connect`, `none` or `other`. |
 | `favourite` | The key of the favourite playing, when it is one the service knows. |
 | `streamTitle` | The `title` you gave a stream started through `stream`. The stream's URL is never shown. |
@@ -417,7 +421,8 @@ curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/catalogue
       "coordinator": "lounge", "volumeCap": 60, "pinned": false }
   ],
   "favourites": [
-    { "key": "radio_one", "id": "fedcba9876543210", "name": "Radio One", "type": "radio", "playable": true, "pinned": true }
+    { "key": "radio_one", "id": "fedcba9876543210", "name": "Radio One", "type": "radio", "playable": true, "pinned": true,
+      "art": "0f1e2d3c4b5a6978" }
   ],
   "households": [ { "id": "00112233445566ff", "players": 3, "chosen": true } ],
   "unresolved": []
@@ -430,6 +435,7 @@ curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/catalogue
 | `rooms[].volumeCap` | The room's effective volume maximum (see "Volume caps"). |
 | `rooms[].pinned`, `favourites[].pinned` | `true` when the entry's key came from a pin in the service's config, `false` when it was derived from the name (and so changes if the name does). A sleeping portable listed because a pin names it is always `true`. A pin that matched nothing is not an entry: it stays in `unresolved[]`. |
 | `favourites[].type` | `radio`, `playlist`, `album`, `artist`, `track`, `container` or `other`. |
+| `favourites[].art` | An opaque id of the favourite's artwork, or null when it has none or none the service will fetch. Fetch the image from `GET /v1/favourites/{alias}/art`. It changes when the art does and at every restart. |
 | `favourites[].playable` | `true` when the service has a way to play it. Shortcuts, favourites whose details cannot be read and ones of an unknown kind are `false`. |
 | `households[]` | Every household found; `chosen` marks the one followed. |
 | `unresolved[]` | `{kind, id, reason, key?}` for what has no usable key. |
@@ -445,6 +451,53 @@ has left the household.
 ```bash
 curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge
 ```
+
+### GET /v1/rooms/{room}/art
+
+The artwork of what the room's group is playing, as an image. The service fetches it from the speaker, so a client never
+learns a speaker's address and never needs to reach one. A member of a group answers with its coordinator's art.
+
+```bash
+curl -s -H 'X-Client-Id: myapp' -o art.img -D - http://127.0.0.1:8781/v1/rooms/lounge/art
+```
+
+The checks run in this order, and the first that applies answers:
+
+1. An unknown room, or one that has left the household: 404 `unknown-resource`.
+2. An `Accept` header that admits neither `image/jpeg` nor `image/png`: 406 `not-acceptable`, before any fetch.
+3. `If-None-Match` equal to the art's current id (`reported.art`): **304**, with no fetch. This comes before the offline
+   check, so a client's copy stays valid while a speaker sleeps. Entity tags may be listed and may be weak.
+4. No art id (the room has none, or what it has breaks the service's rules): 404 `not-found`, `reason: no-art`.
+5. The speaker to ask is known to be offline: 503 `device-offline`.
+6. The cache, then a fetch from the speaker.
+
+| Case | Answer | Kept by the service |
+|---|---|---|
+| The art was fetched and is a JPEG or PNG | 200, `Content-Type` of what the bytes really are, `ETag: "<art id>"` | 10 min |
+| `If-None-Match` names the current id | 304 with the `ETag` | |
+| Unknown room | 404 `unknown-resource` | |
+| No art; a reference or content the service refuses (type, size, dimensions, a redirect); the speaker had none | 404 `not-found`, `reason: no-art` | 60 s |
+| The speaker to ask is offline, or has just left the household | 503 `device-offline`, `Retry-After: 5` | |
+| The speaker answered with an error | 502 `device-error` | |
+| The speaker did not answer in time | 504 `device-timeout` | 10 s |
+| The service is already fetching as much as it allows, or too many requests wait | 503 `busy`, `Retry-After: 5` | |
+| The image is a type the `Accept` header refuses (`Accept: image/png` for a JPEG) | 406 `not-acceptable` | the image is kept |
+
+`HEAD` answers as `GET` would. A room's art changes with the track, so the response carries `Cache-Control: no-cache`:
+a client revalidates with `If-None-Match`, and a 304 costs no speaker traffic. If the art changes while a fetch runs,
+the response carries the `ETag` of the art that was fetched, not the new id, so the next request fetches again.
+
+Every response from an art endpoint, errors included, carries `Cross-Origin-Resource-Policy: same-origin`,
+`X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`, so a web page on another
+origin cannot embed the image or tell art from no art, and a body opened directly can run nothing. Errors are problem
+JSON whatever the `Accept` header says.
+
+### GET /v1/favourites/{alias}/art
+
+The artwork of a favourite, as an image. `{alias}` is the favourite's catalogue key. The checks, the answers and the
+protective headers are those of `GET /v1/rooms/{room}/art`, with these differences: an unknown favourite is 404
+`unknown-resource`; the speaker is the online one with the lowest hashed id, so the choice is stable; and the response
+carries `Cache-Control: private, max-age=300`, since a favourite's art rarely changes.
 
 ### GET /v1/commands
 

@@ -5,6 +5,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
+import org.gregochr.home.sonos.device.ArtRef;
+import org.gregochr.home.sonos.device.ArtShape;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -27,15 +29,16 @@ final class StateProjector {
      * @param parts everything reported so far, by player
      * @param played what the service last played on each coordinator, to name a favourite or a stream
      * @param status whether the room's player is online
+     * @param artIds makes the id of the room's art
      * @return the state
      */
     static RoomState room(Catalogue.RoomEntry room, Catalogue catalogue, Topology topology,
-                          Map<PlayerId, PlayerParts> parts, Map<PlayerId, Played> played, PlayerStatus status) {
+                          Map<PlayerId, PlayerParts> parts, Map<PlayerId, Played> played, PlayerStatus status,
+                          ArtIds artIds) {
         if (room.sleeping()) {
             return RoomState.asleep(room.id());
         }
-        PlayerId coordinator = Optional.ofNullable(topology).flatMap(known -> known.groupOf(room.player()))
-            .map(Group::coordinator).orElse(room.player());
+        PlayerId coordinator = coordinatorOf(room, topology);
         GroupingValue grouping = GroupingValue.of(catalogue, topology, room.player());
         PlayerParts own = parts.getOrDefault(room.player(), PlayerParts.EMPTY);
         PlayerParts shared = parts.getOrDefault(coordinator, PlayerParts.EMPTY);
@@ -47,7 +50,43 @@ final class StateProjector {
             source(shared.source()),
             catalogue.favouriteWithUri(shared.avTransportUri()).map(entry -> entry.key().value())
                 .orElse(playedNow ? mark.favourite() : null),
-            playedNow ? mark.streamTitle() : null);
+            playedNow ? mark.streamTitle() : null, idOf(artRef(shared), artIds));
+    }
+
+    /**
+     * The player that coordinates a room's group: its own player when no topology is known or it is in no group.
+     *
+     * @param room the room
+     * @param topology the last topology, or null
+     * @return the coordinator
+     */
+    static PlayerId coordinatorOf(Catalogue.RoomEntry room, Topology topology) {
+        return Optional.ofNullable(topology).flatMap(known -> known.groupOf(room.player()))
+            .map(Group::coordinator).orElse(room.player());
+    }
+
+    /**
+     * The art of what a coordinator plays: its current track's, else the art of what it is loaded with (a radio
+     * station's logo). A reference that breaks the shape rules is none, so no client is told to ask for art that can
+     * never be fetched. Fetch-time checks (the topology, the subnet) are not applied here.
+     *
+     * @param shared the coordinator's reported parts
+     * @return the reference, or null
+     */
+    static ArtRef artRef(PlayerParts shared) {
+        ArtRef reference = shared.trackArt() != null ? shared.trackArt() : shared.avTransportArt();
+        return reference != null && ArtShape.parse(reference.uri()).isPresent() ? reference : null;
+    }
+
+    /**
+     * The keyed id of a reference.
+     *
+     * @param reference the reference, or null
+     * @param artIds makes the ids
+     * @return the id, or null for no reference
+     */
+    static String idOf(ArtRef reference, ArtIds artIds) {
+        return reference == null ? null : artIds.of(reference);
     }
 
     /**

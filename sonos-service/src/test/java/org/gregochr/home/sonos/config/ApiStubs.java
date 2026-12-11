@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.config;
 
+import org.gregochr.home.sonos.device.ArtSource;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -19,4 +20,11 @@ public class ApiStubs {
     FakeSonos fakeSonos() {
         return new FakeSonos();
     }
+
+    @Bean
+    @Primary
+    ArtSource fakeArtSource(FakeSonos sonos) {
+        return sonos.art();
+    }
+
 }

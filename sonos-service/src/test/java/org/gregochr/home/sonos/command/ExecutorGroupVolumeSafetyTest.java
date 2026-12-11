@@ -21,6 +21,7 @@ import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.Gate;
 import org.gregochr.home.sonos.testing.LogCapture;
 import org.gregochr.home.sonos.testing.CheckedExecutor;
 import org.gregochr.home.sonos.testing.SonosRig;
@@ -179,7 +180,7 @@ class ExecutorGroupVolumeSafetyTest {
     @Test
     void aGroupWithNoCoordinatorIsOfflineAndNothingIsSweptOrWritten() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2, 3)) {
-            FakeSonos.Gate gate = rig.sonos.hold(Step.PLAY, 1);
+            Gate gate = rig.sonos.hold(Step.PLAY, 1);
             rig.commands.transport("room_2", Action.PLAY, SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId queued = rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT);

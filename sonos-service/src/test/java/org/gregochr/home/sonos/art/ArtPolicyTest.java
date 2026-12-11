@@ -1,0 +1,124 @@
+package org.gregochr.home.sonos.art;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.Map;
+import java.util.stream.IntStream;
+
+import org.gregochr.home.sonos.device.ArtShape;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.Topologies;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** Which speaker is asked for a piece of art, against the in-memory speakers. */
+class ArtPolicyTest {
+
+    private static final ArtShape.Target RELATIVE = ArtShape.parse("/getaa?s=1").orElseThrow();
+
+    private final FakeSonos sonos = new FakeSonos();
+    private ArtPolicy policy;
+    private Topology topology;
+
+    @BeforeEach
+    void start() {
+        policy = new ArtPolicy(sonos, sonos.art());
+        topology = Topologies.of(1, Map.of(1, 1401, 2, 1402, 3, 1403), 1, 2, 3);
+        sonos.publish(topology);
+    }
+
+    private static ArtShape.Target absolute(String authority) {
+        return ArtShape.parse("http://" + authority + "/getaa?s=1").orElseThrow();
+    }
+
+    private static PlayerId lowestHashed(int... players) {
+        PlayerId lowest = FakeIds.player(players[0]);
+        for (int number : players) {
+            PlayerId candidate = FakeIds.player(number);
+            if (candidate.hashed().compareTo(lowest.hashed()) < 0) {
+                lowest = candidate;
+            }
+        }
+        return lowest;
+    }
+
+    @Test
+    void anAuthorityEqualToAPlayersHostAndPortPicksThatPlayer() {
+        assertThat(policy.choose(absolute("127.0.0.1:1402"), null, topology))
+            .isEqualTo(new ArtPolicy.Chosen(FakeIds.player(2)));
+    }
+
+    @Test
+    void theSameHostOnAnotherPortMatchesNoPlayer() {
+        assertThat(policy.choose(absolute("127.0.0.1:1499"), null, topology)).isInstanceOf(ArtPolicy.NoSource.class);
+    }
+
+    @Test
+    void anAbsoluteUrlWithNoExplicitPortMatchesNoPlayer() {
+        assertThat(policy.choose(absolute("127.0.0.1"), null, topology)).isInstanceOf(ArtPolicy.NoSource.class);
+    }
+
+    @Test
+    void anAddressNoPlayerHasIsNoSource() {
+        ArtShape.Target stranger = absolute("192.0.2.77:1400");
+
+        assertThat(policy.choose(stranger, null, topology)).isInstanceOf(ArtPolicy.NoSource.class);
+    }
+
+    @Test
+    void anAbsoluteUrlBeforeAnyTopologyIsNoSource() {
+        assertThat(policy.choose(absolute("127.0.0.1:1402"), null, null)).isInstanceOf(ArtPolicy.NoSource.class);
+    }
+
+    @Test
+    void anAbsoluteUrlNamingAnOfflinePlayerIsOfflineNotRedirectedToAnother() {
+        sonos.statusOf(2, false, false);
+
+        assertThat(policy.choose(absolute("127.0.0.1:1402"), null, topology)).isInstanceOf(ArtPolicy.Offline.class);
+    }
+
+    @Test
+    void aRelativePathForARoomIsAskedOfItsCoordinator() {
+        assertThat(policy.choose(RELATIVE, FakeIds.player(3), topology))
+            .isEqualTo(new ArtPolicy.Chosen(FakeIds.player(3)));
+    }
+
+    @Test
+    void aRelativePathForARoomWhoseCoordinatorIsOfflineIsOffline() {
+        sonos.statusOf(3, false, false);
+
+        assertThat(policy.choose(RELATIVE, FakeIds.player(3), topology)).isInstanceOf(ArtPolicy.Offline.class);
+    }
+
+    @Test
+    void aRelativePathForAFavouriteIsAskedOfTheLowestHashedOnlinePlayer() {
+        assertThat(policy.choose(RELATIVE, null, topology)).isEqualTo(new ArtPolicy.Chosen(lowestHashed(1, 2, 3)));
+    }
+
+    @Test
+    void whenThatPlayerIsOfflineTheNextLowestIsAsked() {
+        PlayerId lowest = lowestHashed(1, 2, 3);
+        sonos.statusOf(FakeSonos.number(lowest), false, false);
+        int[] rest = IntStream.rangeClosed(1, 3).filter(n -> n != FakeSonos.number(lowest))
+            .toArray();
+
+        assertThat(policy.choose(RELATIVE, null, topology)).isEqualTo(new ArtPolicy.Chosen(lowestHashed(rest)));
+    }
+
+    @Test
+    void withNoOnlinePlayerThereIsNobodyToAsk() {
+        for (int number = 1; number <= 3; number++) {
+            sonos.statusOf(number, false, false);
+        }
+
+        assertThat(policy.choose(RELATIVE, null, topology)).isInstanceOf(ArtPolicy.Offline.class);
+    }
+
+    @Test
+    void withNoTopologyYetThereIsNobodyToAskForAFavourite() {
+        assertThat(policy.choose(RELATIVE, null, null)).isInstanceOf(ArtPolicy.Offline.class);
+    }
+}

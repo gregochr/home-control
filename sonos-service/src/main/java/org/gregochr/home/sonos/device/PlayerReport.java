@@ -18,10 +18,34 @@ import java.util.Objects;
  * @param volume the player's own volume, 0 to 100, or null
  * @param muted whether the player is muted, or null
  * @param fixedVolume whether the player's output volume is fixed, or null
+ * @param avTransportArt the art the AVTransport metadata names (a radio station's logo), or null; it goes with
+ *     {@code avTransportMetadata}: a report that carries that metadata carries its art, or none
  */
 public record PlayerReport(TransportState transport, String avTransportUri, SourceKind source,
                            String avTransportMetadata, String enqueuedMetadata, String currentTrackUri,
-                           TrackState track, Integer volume, Boolean muted, Boolean fixedVolume) {
+                           TrackState track, Integer volume, Boolean muted, Boolean fixedVolume,
+                           ArtRef avTransportArt) {
+
+    /**
+     * A report that names no AVTransport art.
+     *
+     * @param transport the transport state, or null
+     * @param avTransportUri the AVTransport URI, or null
+     * @param source the kind of source, or null
+     * @param avTransportMetadata the AVTransport metadata, or null
+     * @param enqueuedMetadata the enqueued metadata, or null
+     * @param currentTrackUri the current track's URI, or null
+     * @param track the track state
+     * @param volume the volume, or null
+     * @param muted whether muted, or null
+     * @param fixedVolume whether the volume is fixed, or null
+     */
+    public PlayerReport(TransportState transport, String avTransportUri, SourceKind source,
+                        String avTransportMetadata, String enqueuedMetadata, String currentTrackUri,
+                        TrackState track, Integer volume, Boolean muted, Boolean fixedVolume) {
+        this(transport, avTransportUri, source, avTransportMetadata, enqueuedMetadata, currentTrackUri, track,
+            volume, muted, fixedVolume, null);
+    }
 
     /**
      * Checks the track state.
@@ -38,7 +62,7 @@ public record PlayerReport(TransportState transport, String avTransportUri, Sour
      * @return an empty report
      */
     public static PlayerReport empty() {
-        return new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, null, null, null);
+        return new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, null, null, null, null);
     }
 
     @Override

@@ -28,8 +28,18 @@ public sealed interface TrackState permits TrackState.Absent, TrackState.Cleared
      * The speaker named a track.
      *
      * @param track the track
+     * @param art where the track's art is, or null if its metadata named none
      */
-    record Present(Track track) implements TrackState {
+    record Present(Track track, ArtRef art) implements TrackState {
+
+        /**
+         * A track with no art.
+         *
+         * @param track the track
+         */
+        public Present(Track track) {
+            this(track, null);
+        }
 
         /**
          * Checks the track.

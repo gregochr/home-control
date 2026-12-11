@@ -80,7 +80,7 @@ final class FullReads {
         }
         return Optional.of(new PlayerReport(state.get(), media.get().avTransportUri(), media.get().source(),
             media.get().avTransportMetadata(), null, position.get().currentTrackUri(), position.get().track(),
-            null, null, null));
+            null, null, null, media.get().avTransportArt()));
     }
 
     private Optional<PlayerReport> renderingReport(PlayerId player, Deadline deadline) {
