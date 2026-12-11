@@ -14,7 +14,7 @@ NEW_HEX=$(printf 'a%.0s' $(seq 1 64))
 OLD_HEX=$(printf 'b%.0s' $(seq 1 64))
 TOKEN_VALUE="stub-token-value-0123"
 IMAGE="ghcr.io/gregochr/home-control-hue-service"
-ALL_MODULES="sonos-service hue-service deck-adapter"
+ALL_MODULES="sonos-service hue-service deck-adapter admin-app"
 read -ra ALL_MODULE_LIST <<< "$ALL_MODULES"
 
 # --- stubs ------------------------------------------------------------------
@@ -158,7 +158,7 @@ last_up() { grep ' up -d' "$STUB_LOG" | tail -n 1 | sed 's/.* up -d//'; }
 
 # --- happy path -------------------------------------------------------------
 
-echo "happy path, all three modules (the default)"
+echo "happy path, all four modules (the default)"
 new_case_all
 release_with_current v0.9.0 "$OLD_HEX"
 run_deploy v1.0.0
@@ -171,15 +171,15 @@ for module in $ALL_MODULES; do
     assert_file_has "the override pins $module by digest" "$HC_ROOT/compose.images.yaml" "image: $ref"
     assert_eq "release.json current has $module's digest" "$ref" "$(jq -r --arg m "$module" '.current.images[$m]' "$HC_ROOT/release.json")"
 done
-assert_eq "release.json current holds exactly three images" "3" "$(jq '.current.images | length' "$HC_ROOT/release.json")"
-assert_eq "the override holds exactly three images" "3" "$(grep -c 'image:' "$HC_ROOT/compose.images.yaml")"
-assert_eq "the one up -d names all three modules" " $ALL_MODULES" "$(last_up)"
+assert_eq "release.json current holds exactly four images" "4" "$(jq '.current.images | length' "$HC_ROOT/release.json")"
+assert_eq "the override holds exactly four images" "4" "$(grep -c 'image:' "$HC_ROOT/compose.images.yaml")"
+assert_eq "the one up -d names all four modules" " $ALL_MODULES" "$(last_up)"
 assert_file_lacks "the override has no tag" "$HC_ROOT/compose.images.yaml" ":v1.0.0"
 assert_file_has "it brings the stack up" "$STUB_LOG" "up -d"
 assert_eq "release.json current is the new version" "v1.0.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
 assert_eq "release.json previous is the old version" "v0.9.0" "$(jq -r .previous.version "$HC_ROOT/release.json")"
 assert_file_has "it recorded the RestartCount" "$STUB_LOG" "docker inspect"
-for port in 8781 8782 8783; do
+for port in 8781 8782 8783 8784; do
     assert_file_has "it probed the liveness endpoint on $port" "$STUB_LOG" "http://127.0.0.1:$port/actuator/health/liveness"
 done
 if flock -n "$HC_ROOT/deploy.lock" true; then ok "the lock is released"; else bad "the lock is still held"; fi
@@ -300,18 +300,37 @@ export STUB_BAD_STATE="running starting 0"
 run_deploy v1.0.0
 assert_eq "the failed release exits non-zero" "1" "$RC"
 assert_contains "it rolls back" "$OUT" "rolling back to v0.9.0"
-assert_contains "it says what it removed" "$OUT" "removed sonos-service deck-adapter: not in the previous release"
+assert_contains "it says what it removed" "$OUT" "removed sonos-service deck-adapter admin-app: not in the previous release"
 assert_contains "it says what it restored" "$OUT" "restoring hue-service"
 assert_contains "the rollback is healthy" "$OUT" "rolled back to v0.9.0, which is healthy"
-assert_file_has "the new modules' containers are removed" "$STUB_LOG" " rm -sf sonos-service deck-adapter"
+assert_file_has "the new modules' containers are removed" "$STUB_LOG" " rm -sf sonos-service deck-adapter admin-app"
 assert_eq "only the restored module is brought up" " hue-service" "$(last_up)"
 assert_eq "up -d ran twice: the release and the rollback" "2" "$(up_lines)"
 assert_file_has "the override restores hue-service's old digest" "$HC_ROOT/compose.images.yaml" "sha256:$OLD_HEX"
 assert_file_lacks "the override has no sonos-service line" "$HC_ROOT/compose.images.yaml" "sonos-service"
 assert_file_lacks "the override has no deck-adapter line" "$HC_ROOT/compose.images.yaml" "deck-adapter"
+assert_file_lacks "the override has no admin-app line" "$HC_ROOT/compose.images.yaml" "admin-app"
 assert_eq "release.json still names the old release" "v0.9.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
 
-echo "a release of all three rolls back to all three"
+echo "a release adding admin-app to the three older modules fails health and rolls back without it"
+new_case_all
+release_with_current v0.9.0 "$OLD_HEX" sonos-service hue-service deck-adapter
+export STUB_BAD_HEX="$NEW_HEX"
+export STUB_BAD_STATE="running starting 0"
+run_deploy v1.0.0
+assert_eq "the failed release exits non-zero" "1" "$RC"
+assert_contains "it rolls back" "$OUT" "rolling back to v0.9.0"
+assert_contains "it says it removed admin-app alone" "$OUT" "removed admin-app: not in the previous release"
+assert_contains "the rollback is healthy" "$OUT" "rolled back to v0.9.0, which is healthy"
+assert_file_has "admin-app's container is removed" "$STUB_LOG" " rm -sf admin-app"
+assert_eq "the three older modules are brought up again" " sonos-service hue-service deck-adapter" "$(last_up)"
+assert_file_lacks "the override has no admin-app line" "$HC_ROOT/compose.images.yaml" "admin-app"
+for module in sonos-service hue-service deck-adapter; do
+    assert_file_has "the override restores $module" "$HC_ROOT/compose.images.yaml" "home-control-$module@sha256:$OLD_HEX"
+done
+assert_eq "release.json still names the old release" "v0.9.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
+
+echo "a release of all four rolls back to all four"
 new_case_all
 release_with_current v0.9.0 "$OLD_HEX" "${ALL_MODULE_LIST[@]}"
 export STUB_BAD_HEX="$NEW_HEX"
@@ -321,7 +340,7 @@ assert_eq "the failed release exits non-zero" "1" "$RC"
 assert_contains "the rollback is healthy" "$OUT" "rolled back to v0.9.0, which is healthy"
 assert_file_lacks "nothing is removed" "$STUB_LOG" " rm "
 assert_not_contains "it says nothing was removed" "$OUT" "removed "
-assert_eq "all three are brought up again" " $ALL_MODULES" "$(last_up)"
+assert_eq "all four are brought up again" " $ALL_MODULES" "$(last_up)"
 assert_eq "up -d ran twice" "2" "$(up_lines)"
 for module in $ALL_MODULES; do
     assert_file_has "the override restores $module" "$HC_ROOT/compose.images.yaml" "home-control-$module@sha256:$OLD_HEX"
@@ -347,14 +366,14 @@ release_with_current v0.9.0 "$OLD_HEX" "${ALL_MODULE_LIST[@]}"
 run_deploy v1.0.0
 assert_eq "the subset deploy exits 0" "0" "$RC"
 assert_eq "up -d names only the subset" " hue-service" "$(last_up)"
-for module in sonos-service deck-adapter; do
+for module in sonos-service deck-adapter admin-app; do
     assert_file_has "the override carries $module's old digest" "$HC_ROOT/compose.images.yaml" "home-control-$module@sha256:$OLD_HEX"
     assert_eq "release.json carries $module's old digest" "ghcr.io/gregochr/home-control-$module@sha256:$OLD_HEX" \
         "$(jq -r --arg m "$module" '.current.images[$m]' "$HC_ROOT/release.json")"
     assert_eq "release.json keeps $module's old tag" "v0.9.0" "$(jq -r --arg m "$module" '.current.versions[$m]' "$HC_ROOT/release.json")"
 done
 assert_file_has "the override has hue-service's new digest" "$HC_ROOT/compose.images.yaml" "home-control-hue-service@sha256:$NEW_HEX"
-assert_eq "release.json holds all three images" "3" "$(jq '.current.images | length' "$HC_ROOT/release.json")"
+assert_eq "release.json holds all four images" "4" "$(jq '.current.images | length' "$HC_ROOT/release.json")"
 assert_eq "hue-service is at the new tag" "v1.0.0" "$(jq -r '.current.versions["hue-service"]' "$HC_ROOT/release.json")"
 assert_file_lacks "nothing was removed" "$STUB_LOG" " rm "
 assert_file_lacks "the carried modules were not probed" "$STUB_LOG" ":8781/"
@@ -376,7 +395,7 @@ for module in "${ALL_MODULE_LIST[@]}"; do
 done
 assert_eq "release.json still names the old release" "v0.9.0" "$(jq -r .current.version "$HC_ROOT/release.json")"
 
-echo "a full deploy after a subset updates all three"
+echo "a full deploy after a subset updates all four"
 new_case
 release_with_current v0.9.0 "$OLD_HEX" "${ALL_MODULE_LIST[@]}"
 run_deploy v1.0.0
@@ -385,7 +404,7 @@ unset HC_MODULES
 export STUB_DIGEST_HEX="cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 run_deploy v1.0.1
 assert_eq "the full deploy exits 0" "0" "$RC"
-assert_eq "up -d names all three" " $ALL_MODULES" "$(last_up)"
+assert_eq "up -d names all four" " $ALL_MODULES" "$(last_up)"
 for module in "${ALL_MODULE_LIST[@]}"; do
     assert_eq "$module is at the newest digest" "ghcr.io/gregochr/home-control-$module@sha256:$STUB_DIGEST_HEX" \
         "$(jq -r --arg m "$module" '.current.images[$m]' "$HC_ROOT/release.json")"

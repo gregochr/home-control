@@ -200,8 +200,8 @@ has a second SSH connection open. Replace `192.0.2.0/24` with the real LAN subne
    sudo ufw status verbose
    ```
 
-Ports 8000 (Companion) and 8783 (`deck-adapter`) get **no rule**: both are bound to the loopback address (section 6;
-`deck-adapter` listens on `127.0.0.1` only), so nothing off the box can reach them. Companion's Satellite ports
+Ports 8000 (Companion), 8783 (`deck-adapter`) and 8784 (`admin-app`) get **no rule**: all are bound to the loopback
+address (section 6; `deck-adapter` and `admin-app` listen on `127.0.0.1` only), so nothing off the box can reach them. Companion's Satellite ports
 (16622, 16623) listen on every interface and get no rule either, so the LAN can't reach them. The home-control
 containers use the host network and publish no ports, so ufw's rules apply to them as to any host process.
 
@@ -347,6 +347,27 @@ A pin that matches nothing is listed under `unresolved` and retried, and does no
 - `deck.client-id` is the buttons' `X-Client-Id` (a key, not `deck_adapter`).
 - `deck.variables.sonos-rooms`, `hue-rooms`, `hue-zones` and `hue-scenes` list the keys the deck shows, from the
   catalogues above. Each key becomes Companion variables (section 10).
+
+### The `admin` section and the admin app
+
+`admin-app` shows the devices in a browser, read-only, with **no login**. It binds `127.0.0.1:8784` always (it refuses to
+start on any other address), so what reaches it is whatever you put in front of it; the remote address it sees is
+always `127.0.0.1`. Needs no ufw rule. The example already has the right shape: `admin.sonos-url`, `admin.hue-url` and
+`admin.deck-url` are IP literals or `localhost` (blank `deck-url` hides the deck card), and `admin.refresh` is `5s` to
+`60s`, or `0s` for never.
+
+Reach it from other machines through Tailscale, never through a public address:
+
+1. In the Tailscale admin console enable HTTPS certificates (DNS page), and add an ACL so that only your own devices
+   can reach this machine's port 8443.
+2. On the box: `tailscale serve --bg --https=8443 http://127.0.0.1:8784`. Never `tailscale funnel`: that publishes
+   the app, which has no login, to the internet.
+3. Put the machine's MagicDNS name in `home.allowed-hosts` (section 8), or the app answers 400 for that Host name.
+4. Without Tailscale, use a tunnel: `ssh -L 8784:127.0.0.1:8784 <box>` and open `http://127.0.0.1:8784`.
+
+The Image workflow publishes `ghcr.io/gregochr/home-control-admin-app`; make that GHCR package public once, like the
+other three (section 9), or `release.sh` waits on it. To redeploy a tag from before admin-app existed, set
+`HC_MODULES="sonos-service hue-service deck-adapter"`: that tag has no admin-app image.
 
 ### What `household/home` can tell you about Sonos
 

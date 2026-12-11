@@ -15,9 +15,9 @@ import org.gregochr.home.platform.core.testing.PackageSlices;
  *
  * <p>Wire encoding sits on top: it reads command and state types and nothing reads it. Commands build on state,
  * liveness and problems. State builds on problems. Time, text and the shared identifiers in the root package are
- * foundations that anything may use. The remaining packages (http, sse, naming) are independent helpers that no other
- * core package uses; the services and the starter use them. A new package is in no layer until it is added here, and
- * the rule below that lists every package fails until it is.
+ * foundations that anything may use. The remaining packages (http, sse, naming, json) are independent helpers that
+ * no other core package uses; the services, the clients and the starter use them. A new package is in no layer until
+ * it is added here, and the rule below that lists every package fails until it is.
  */
 @AnalyzeClasses(packages = "org.gregochr.home.platform.core", importOptions = ImportOption.DoNotIncludeTests.class)
 class PlatformLayersArchitectureTest {
@@ -37,6 +37,7 @@ class PlatformLayersArchitectureTest {
         .layer("Http").definedBy(BASE + ".http..")
         .layer("Sse").definedBy(BASE + ".sse..")
         .layer("Naming").definedBy(BASE + ".naming..")
+        .layer("Json").definedBy(BASE + ".json..")
         .whereLayer("Codec").mayNotBeAccessedByAnyLayer()
         .whereLayer("Command").mayOnlyBeAccessedByLayers("Codec")
         .whereLayer("State").mayOnlyBeAccessedByLayers("Codec", "Command")
@@ -45,6 +46,7 @@ class PlatformLayersArchitectureTest {
         .whereLayer("Http").mayNotBeAccessedByAnyLayer()
         .whereLayer("Sse").mayNotBeAccessedByAnyLayer()
         .whereLayer("Naming").mayNotBeAccessedByAnyLayer()
+        .whereLayer("Json").mayNotBeAccessedByAnyLayer()
         .because("platform-core is built bottom-up: wire encoding on commands and state, those on problems, "
             + "liveness and time");
 
@@ -52,7 +54,7 @@ class PlatformLayersArchitectureTest {
     static final ArchRule EVERY_CLASS_IS_IN_A_LAYER = classes()
         .should().resideInAnyPackage(BASE, BASE + ".codec..", BASE + ".command..", BASE + ".state..",
             BASE + ".liveness..", BASE + ".problem..", BASE + ".time..", BASE + ".text..", BASE + ".http..",
-            BASE + ".sse..", BASE + ".naming..")
+            BASE + ".sse..", BASE + ".naming..", BASE + ".json..")
         .because("a new package must be added to the layers above, with the direction its dependencies may take");
 
     @ArchTest

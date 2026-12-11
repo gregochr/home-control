@@ -35,9 +35,22 @@ public final class ClientRules {
      * @return the rule
      */
     public static ArchRule onlyThePlatformsPublicParts(String base) {
+        return onlyThePlatformsPublicParts(base, new String[0]);
+    }
+
+    /**
+     * The same rule for a client that also uses a library beyond the shared set, such as admin-app's template engine
+     * and the servlet API. The extra packages are allowed and nothing else changes: the device-service plumbing of
+     * platform-core and the starter's internals stay refused.
+     *
+     * @param base the client's root package
+     * @param extraAllowedPackages package patterns the client may also use, such as {@code com.samskivert.mustache..}
+     * @return the rule
+     */
+    public static ArchRule onlyThePlatformsPublicParts(String base, String... extraAllowedPackages) {
         DescribedPredicate<JavaClass> allowed = resideInAnyPackage(base + "..", "java..", "org.slf4j..",
             "tools.jackson..", "com.fasterxml.jackson.annotation..", "org.springframework..", PLATFORM_CORE,
-            STARTER_SPI).or(name(STARTER_WEB_WIRING));
+            STARTER_SPI).or(name(STARTER_WEB_WIRING)).or(resideInAnyPackage(extraAllowedPackages));
         return classes()
             .that().resideInAPackage(base + "..")
             .should().onlyDependOnClassesThat(allowed.and(DescribedPredicate.not(

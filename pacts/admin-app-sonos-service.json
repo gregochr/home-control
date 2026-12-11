@@ -1,0 +1,258 @@
+{
+  "consumer": {
+    "name": "admin-app"
+  },
+  "interactions": [
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.SonosReadsPactTest.theAppReadsTheRoomsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of the state of the rooms",
+      "key": "7307ceb2",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge plays in a group with bed1, room guest_room sleeps and room study has gone"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/state"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "resources": {
+              "household/home": {
+                "reported": {
+                  "online": true
+                }
+              },
+              "rooms/guest_room": {
+                "reported": {
+                  "apiDisabled": false,
+                  "members": [
+
+                  ],
+                  "online": false
+                }
+              },
+              "rooms/lounge": {
+                "reported": {
+                  "apiDisabled": false,
+                  "coordinator": "lounge",
+                  "fixedVolume": false,
+                  "members": [
+                    "bed1",
+                    "lounge"
+                  ],
+                  "muted": false,
+                  "online": true,
+                  "volume": 18
+                }
+              },
+              "rooms/study": {
+                "reported": {
+                  "gone": true,
+                  "online": false
+                }
+              }
+            }
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.resources['rooms/lounge'].reported.coordinator": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.fixedVolume": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.members[0]": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.members[1]": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.muted": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.volume": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.SonosReadsPactTest.theAppReadsTheRoomsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of the catalogue",
+      "key": "b0173bfc",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the household's catalogue is known"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/catalogue"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "favourites": [
+              {
+                "key": "radio_one",
+                "name": "Radio One"
+              }
+            ],
+            "rooms": [
+              {
+                "key": "lounge",
+                "name": "Lounge"
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.favourites": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.favourites[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.favourites[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "sonos-service"
+  }
+}

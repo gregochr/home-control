@@ -101,7 +101,11 @@ public class HomePlatformWebAutoConfiguration {
         }
     }
 
-    /** The four filters, registered for every path, with the Origin and Host gate first. */
+    /**
+     * The four filters, registered for every path, with the Origin and Host gate first. They start one place after
+     * the highest precedence: that first place is left to a client application's own filter (admin-app's security
+     * headers), which then runs before the Origin filter's 403, a response written without calling the chain.
+     */
     @Configuration(proxyBeanMethods = false)
     static class FilterConfiguration {
 
@@ -111,7 +115,7 @@ public class HomePlatformWebAutoConfiguration {
             FilterRegistrationBean<OriginRejectingFilter> registration = new FilterRegistrationBean<>(
                 new OriginRejectingFilter(writer, properties.allowedHosts()));
             registration.setDispatcherTypes(EnumSet.allOf(DispatcherType.class));
-            registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
             return registration;
         }
 
@@ -119,7 +123,7 @@ public class HomePlatformWebAutoConfiguration {
         FilterRegistrationBean<ClientIdFilter> clientIdFilter() {
             FilterRegistrationBean<ClientIdFilter> registration = new FilterRegistrationBean<>(
                 new ClientIdFilter());
-            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
+            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
             return registration;
         }
 
@@ -127,7 +131,7 @@ public class HomePlatformWebAutoConfiguration {
         FilterRegistrationBean<BodyLimitFilter> bodyLimitFilter(ProblemWriter writer) {
             FilterRegistrationBean<BodyLimitFilter> registration = new FilterRegistrationBean<>(
                 new BodyLimitFilter(writer));
-            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
+            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 3);
             return registration;
         }
 
@@ -135,7 +139,7 @@ public class HomePlatformWebAutoConfiguration {
         FilterRegistrationBean<EmptyBodyFilter> emptyBodyFilter() {
             FilterRegistrationBean<EmptyBodyFilter> registration = new FilterRegistrationBean<>(
                 new EmptyBodyFilter());
-            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 3);
+            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 4);
             return registration;
         }
     }

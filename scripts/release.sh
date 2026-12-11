@@ -11,11 +11,11 @@
 #      main that is ahead of or has diverged from origin; it never stashes or resets; untracked files get a warning),
 #      and checks that the Image workflow succeeded for that commit;
 #   2. creates the annotated tag vX.Y.Z on origin/main's commit and pushes that one tag;
-#   3. watches the Image workflow's three Publish jobs for the tag (the tag's run URL is printed first);
+#   3. watches the Image workflow's four Publish jobs for the tag (the tag's run URL is printed first);
 #   4. creates the GitHub Release, its notes built from the changelog.d entries added since the previous tag;
 #   5. checks that ghcr.io/gregochr/home-control-<module>:vX.Y.Z is public, with an anonymous query to GHCR (curl);
 #   6. over ssh, fetches compose.yaml, deploy.sh and config.example.yaml of that tag into /opt/home-control and runs
-#      ./deploy.sh vX.Y.Z there (config.yaml is never touched), then prints release.json and probes ports 8781-8783.
+#      ./deploy.sh vX.Y.Z there (config.yaml is never touched), then prints release.json and probes ports 8781-8784.
 # The exit status of deploy.sh is this script's exit status for the deploy. It never runs sudo, never deletes or
 # moves a tag, and puts no secret on a command line or into the ssh payload.
 #
@@ -34,7 +34,8 @@
 #
 # Environment: HC_DEPLOY_HOST (default dockermacmini; an ssh destination), HC_MODULES (only if set: passed to
 # deploy.sh, and then only those packages are checked), HC_POLL_INTERVAL (seconds between polls, default 5),
-# HC_RUN_WAIT_TRIES (polls for the tag's Image run to appear, default 36).
+# HC_RUN_WAIT_TRIES (polls for the tag's Image run to appear, default 36). Redeploying a tag from before admin-app
+# (--redeploy) needs HC_MODULES="sonos-service hue-service deck-adapter": that tag has no admin-app image.
 # Exit statuses of the deploy step: deploy.sh's own; 90 (the host's /opt/home-control is missing or not writable),
 # 91 (fetching a file of the tag failed, nothing was replaced), 92 (a bad argument reached the host), 93 (another
 # deploy holds the lock), 94 (a step of replacing the files failed; the message says what changed), 255 (ssh).
@@ -47,7 +48,7 @@ poll_interval="${HC_POLL_INTERVAL:-5}"
 run_wait_tries="${HC_RUN_WAIT_TRIES:-36}"
 workflow="image.yml"
 registry="ghcr.io/gregochr"
-all_modules="sonos-service hue-service deck-adapter"
+all_modules="sonos-service hue-service deck-adapter admin-app"
 
 no_deploy=0
 assume_yes=0
@@ -73,7 +74,7 @@ on_exit() {
         printf '\nrelease: the tag %s stays: it is never deleted or moved.\n' "$tag_created" >&2
         case "$stage" in
             push) printf 'release: it is only a local tag so far: the push failed. Fix the cause, then run this, which pushes it and carries on:\n' >&2 ;;
-            publish) printf 'release: the Image workflow did not publish all three images. Re-run its failed jobs on GitHub, then run this, which carries on from there:\n' >&2 ;;
+            publish) printf 'release: the Image workflow did not publish all four images. Re-run its failed jobs on GitHub, then run this, which carries on from there:\n' >&2 ;;
             release) printf 'release: the images are published but the GitHub Release is not made. Run this, which makes it and carries on:\n' >&2 ;;
             packages) printf 'release: the images are not all public. Fix that, then run this, which carries on from there:\n' >&2 ;;
             *) printf 'release: fix what failed (deploy.sh left the host as its output above says), then re-run only the rest, which is safe to repeat:\n' >&2 ;;
@@ -422,12 +423,13 @@ else
 fi
 status=0
 modules="$*"
-[ -n "$modules" ] || modules="sonos-service hue-service deck-adapter"
+[ -n "$modules" ] || modules="sonos-service hue-service deck-adapter admin-app"
 for m in $modules; do
     case "$m" in
         sonos-service) port=8781 ;;
         hue-service) port=8782 ;;
         deck-adapter) port=8783 ;;
+        admin-app) port=8784 ;;
         *) echo "$m: unknown module"; status=1; continue ;;
     esac
     if curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$port/actuator/health" </dev/null; then
@@ -470,7 +472,7 @@ deploy_over_ssh() {
 
 # --- the rest of a release --------------------------------------------------
 
-# await_publish TAG SHA: the tag's Image run must have run all three Publish jobs to success.
+# await_publish TAG SHA: the tag's Image run must have run all four Publish jobs to success.
 await_publish() {
     local tag="$1" sha="$2" run_id run_url run_json publish_total publish_ok
     stage="publish"
@@ -484,10 +486,10 @@ await_publish() {
     run_json=$(gh run view "$run_id" --json url,jobs) || die "could not read the Image workflow run $run_id"
     publish_total=$(jq '[.jobs[] | select(.name | startswith("Publish"))] | length' <<< "$run_json")
     publish_ok=$(jq '[.jobs[] | select((.name | startswith("Publish")) and .conclusion == "success")] | length' <<< "$run_json")
-    if [ "$publish_total" -ne 3 ] || [ "$publish_ok" -ne 3 ]; then
-        die "$publish_ok of $publish_total Publish jobs succeeded (3 expected): $(jq -r .url <<< "$run_json"). Re-run the failed jobs there"
+    if [ "$publish_total" -ne 4 ] || [ "$publish_ok" -ne 4 ]; then
+        die "$publish_ok of $publish_total Publish jobs succeeded (4 expected): $(jq -r .url <<< "$run_json"). Re-run the failed jobs there"
     fi
-    log "all three Publish jobs succeeded"
+    log "all four Publish jobs succeeded"
 }
 
 # ensure_release TAG SHA PREV: the GitHub Release, made only if there is none, its notes from the changelog.d entries

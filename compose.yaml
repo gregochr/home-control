@@ -1,6 +1,6 @@
 # All services run on the host network: Sonos discovery uses SSDP multicast, and speakers call the event
 # listener back on the host's own address. Each service reads its section of the shared config.yaml.
-# All three services are here: sonos-service, hue-service and deck-adapter.
+# All four apps are here: sonos-service, hue-service, deck-adapter and admin-app.
 #
 # Images are digests, never tags. scripts/deploy.sh verifies each image's attestation, then writes the digests into a
 # compose override file (compose.images.yaml, next to this file on the host) and runs
@@ -15,10 +15,12 @@
 #       image: ghcr.io/gregochr/home-control-hue-service@sha256:<64 hex digits>
 #     deck-adapter:
 #       image: ghcr.io/gregochr/home-control-deck-adapter@sha256:<64 hex digits>
+#     admin-app:
+#       image: ghcr.io/gregochr/home-control-admin-app@sha256:<64 hex digits>
 #
-# Security: no shared env_file. The Hue app key is a compose secret given to hue-service only (sonos-service and
-# deck-adapter get no secret), so it never appears in `docker inspect` or /proc/<pid>/environ. The key file is mode
-# 0400, owned by uid 10001 (docs/SETUP.md).
+# Security: no shared env_file. The Hue app key is a compose secret given to hue-service only (sonos-service,
+# deck-adapter and admin-app get no secret), so it never appears in `docker inspect` or /proc/<pid>/environ. The key
+# file is mode 0400, owned by uid 10001 (docs/SETUP.md).
 
 x-service: &service
   network_mode: host
@@ -79,6 +81,13 @@ services:
   deck-adapter:
     <<: *service
     image: ghcr.io/gregochr/home-control-deck-adapter:set-by-deploy-sh
+
+  # Binds 127.0.0.1:8784 only (BindCheck refuses anything else), so it needs no ufw rule: it is reached through
+  # `tailscale serve` or an SSH tunnel (docs/SETUP.md). It reads the other services on loopback. No secret and no
+  # depends_on: it shows a banner for a service that is down (ADR-0029, docs/STEP-8.md 8a).
+  admin-app:
+    <<: *service
+    image: ghcr.io/gregochr/home-control-admin-app:set-by-deploy-sh
 
 secrets:
   hue.app-key:

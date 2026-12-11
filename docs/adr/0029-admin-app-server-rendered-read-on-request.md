@@ -6,9 +6,8 @@ Accepted, 2026-12-11, by the owner, who confirmed every open question of the ste
 decisions": no JavaScript in v1, pages that refresh themselves, YAML copied by select-all). Taken by planning in
 STEP-8 plan v2 after three independent reviews (design, security, codebase fit).
 
-Notes: nothing is built yet. The module lands in PR 8a and its screens in 8b to 8d. The Mustache auto-configuration
-on Spring Boot 4.1 is unproven here: 8a's first test (`MustacheSetupTest`) is the stop rule, with Thymeleaf under the
-same template rules as the fallback, which goes to the owner first.
+Notes: the module and the Devices page landed in PR 8a; the other screens follow in 8b to 8d. The Mustache
+auto-configuration on Spring Boot 4.1 is proven by `MustacheSetupTest` (8a), so the Thymeleaf fallback was not needed.
 
 ## Context
 

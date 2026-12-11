@@ -37,10 +37,10 @@ fi
 ok "docker compose config accepts compose.yaml"
 
 echo "the services"
-assert_eq "exactly the three services" "deck-adapter hue-service sonos-service" \
+assert_eq "exactly the four apps" "admin-app deck-adapter hue-service sonos-service" \
     "$(jq -r '.services | keys | join(" ")' <<< "$CONFIG")"
 
-for service in deck-adapter hue-service sonos-service; do
+for service in admin-app deck-adapter hue-service sonos-service; do
     echo "$service"
     s=".services[\"$service\"]"
     assert_eq "host network" "host" "$(jq -r "$s.network_mode" <<< "$CONFIG")"
@@ -63,5 +63,7 @@ assert_eq "hue-service has the Hue app key" "hue.app-key" "$(jq -r '.services["h
 assert_eq "sonos-service has no secret" "false" "$(jq '.services["sonos-service"] | has("secrets")' <<< "$CONFIG")"
 assert_eq "deck-adapter has no secret" "false" "$(jq '.services["deck-adapter"] | has("secrets")' <<< "$CONFIG")"
 assert_eq "deck-adapter waits for nothing" "false" "$(jq '.services["deck-adapter"] | has("depends_on")' <<< "$CONFIG")"
+assert_eq "admin-app has no secret" "false" "$(jq '.services["admin-app"] | has("secrets")' <<< "$CONFIG")"
+assert_eq "admin-app waits for nothing" "false" "$(jq '.services["admin-app"] | has("depends_on")' <<< "$CONFIG")"
 
 finish_tests

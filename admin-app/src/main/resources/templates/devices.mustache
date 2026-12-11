@@ -1,0 +1,43 @@
+{{>head}}
+{{#banners}}<p class="banner" role="status">{{bannerText}}</p>
+{{/banners}}<h1>Devices</h1>
+<ul class="stats">
+{{#stats}}<li><span class="stat-value">{{statValue}}</span> <span class="stat-label">{{statLabel}}</span></li>
+{{/stats}}</ul>
+<section aria-labelledby="sonos-heading">
+<h2 id="sonos-heading">Sonos rooms</h2>
+{{^rooms}}<p class="empty">No rooms to show.</p>
+{{/rooms}}<ul class="cards">
+{{#rooms}}<li class="card">
+<div class="tile" aria-hidden="true">{{roomLetter}}</div>
+<div class="card-body">
+<h3>{{roomName}} <span class="pill {{roomPillTone}}">{{roomPillText}}</span>{{#roomPlaying}} <span class="playing" role="img" aria-label="Playing"></span>{{/roomPlaying}}</h3>
+<p class="path">{{roomPath}}</p>
+{{#roomHasTrack}}<p class="track">{{roomTrack}}</p>
+{{/roomHasTrack}}{{#roomHasSource}}<p class="detail">Source: {{roomSource}}</p>
+{{/roomHasSource}}{{#roomHasFavourite}}<p class="detail">Favourite: {{roomFavourite}}</p>
+{{/roomHasFavourite}}{{#roomHasVolume}}<p class="detail">Volume <meter min="0" max="100" value="{{roomVolume}}">{{roomVolumeText}}</meter> {{roomVolumeText}}</p>
+{{/roomHasVolume}}{{#roomHasGroup}}<p class="detail">{{roomGroup}}</p>
+{{/roomHasGroup}}{{#roomHasActivity}}<p class="activity">{{roomActivity}}</p>
+{{/roomHasActivity}}</div>
+</li>
+{{/rooms}}</ul>
+</section>
+<section aria-labelledby="hue-heading">
+<h2 id="hue-heading">Hue rooms and zones</h2>
+{{^groups}}<p class="empty">No light groups to show.</p>
+{{/groups}}<ul class="cards">
+{{#groups}}<li class="card">
+<div class="tile" aria-hidden="true">{{hueLetter}}</div>
+<div class="card-body">
+<h3>{{hueName}} <span class="pill {{huePillTone}}">{{huePillText}}</span></h3>
+<p class="path">{{hueKind}} {{huePath}}</p>
+<p class="detail">{{hueOnText}}</p>
+{{#hueHasBrightness}}<p class="detail">Brightness <meter min="0" max="100" value="{{hueBrightness}}">{{hueBrightnessText}}</meter> {{hueBrightnessText}}</p>
+{{/hueHasBrightness}}{{#hueHasScene}}<p class="detail">Scene: {{hueScene}}</p>
+{{/hueHasScene}}{{#hueHasActivity}}<p class="activity">{{hueActivity}}</p>
+{{/hueHasActivity}}</div>
+</li>
+{{/groups}}</ul>
+</section>
+{{>foot}}

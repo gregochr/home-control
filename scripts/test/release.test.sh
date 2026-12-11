@@ -263,7 +263,8 @@ JSON
  {"name":"Detect docs-only change","conclusion":"success"},
  {"name":"Publish — sonos-service","conclusion":"success"},
  {"name":"Publish — hue-service","conclusion":"success"},
- {"name":"Publish — deck-adapter","conclusion":"success"}]}
+ {"name":"Publish — deck-adapter","conclusion":"success"},
+ {"name":"Publish — admin-app","conclusion":"success"}]}
 JSON
 }
 
@@ -482,6 +483,7 @@ assert_eq "ssh is called twice: the deploy and the report" "2" "$(cat "$CASE/ssh
 assert_contains "the deploy output streams through" "$OUT" "stub deploy.sh v0.4.0 modules=none"
 assert_contains "the host's report is printed" "$OUT" "deployed release: v0.3.7"
 assert_contains "every service is probed" "$OUT" "deck-adapter (port 8783): up"
+assert_contains "admin-app is probed on 8784" "$OUT" "admin-app (port 8784): up"
 assert_contains "a macOS notification is sent" "$(cat "$STUB_LOG")" "osascript"
 assert_contains "the bell rings" "$OUT" "$(printf '\a')"
 
@@ -580,11 +582,12 @@ cat > "$CASE/tag-run-view.json" <<'JSON'
 {"url":"https://example.test/run/777","jobs":[
  {"name":"Publish — sonos-service","conclusion":"success"},
  {"name":"Publish — hue-service","conclusion":"failure"},
- {"name":"Publish — deck-adapter","conclusion":"success"}]}
+ {"name":"Publish — deck-adapter","conclusion":"success"},
+ {"name":"Publish — admin-app","conclusion":"success"}]}
 JSON
 run_rel "2\n"
 assert_eq "a failed Publish job stops the release" "1" "$RC"
-assert_contains "a failed Publish job names the run" "$OUT" "2 of 3 Publish jobs succeeded"
+assert_contains "a failed Publish job names the run" "$OUT" "3 of 4 Publish jobs succeeded"
 assert_eq "no GitHub Release for a failed publish" "0" "$(log_count 'release create')"
 assert_eq "no ssh for a failed publish" "0" "$(log_count 'ssh ')"
 assert_eq "the tag stays after a failed publish" "v0.3.7 v0.4.0" "$(origin_tags)"
@@ -713,7 +716,7 @@ run_rel "2\n" --no-deploy
 assert_eq "--no-deploy: exit status 0" "0" "$RC"
 assert_eq "--no-deploy: the tag is pushed" "v0.3.7 v0.4.0" "$(origin_tags)"
 assert_eq "--no-deploy: the release is created" "1" "$(log_count 'release create')"
-assert_eq "--no-deploy: the packages are checked" "3" "$(log_count '/manifests/v0.4.0')"
+assert_eq "--no-deploy: the packages are checked" "4" "$(log_count '/manifests/v0.4.0')"
 assert_eq "--no-deploy: ssh is never called" "0" "$(log_count 'ssh ')"
 assert_contains "--no-deploy: says how to deploy later" "$OUT" "--redeploy v0.4.0"
 
@@ -726,7 +729,7 @@ assert_eq "--redeploy: makes no tag" "v0.3.7" "$(origin_tags)"
 assert_eq "--redeploy: skips the Image check before tagging" "0" "$(log_count '--commit')"
 assert_eq "--redeploy: makes the Release when there is none" "1" "$(log_count 'release create v0.3.7')"
 assert_contains "--redeploy: deploys the tag" "$(cat "$STUB_LOG")" "ssh dockermacmini bash -s -- v0.3.7"
-assert_eq "--redeploy: checks the packages" "3" "$(log_count '/manifests/v0.3.7')"
+assert_eq "--redeploy: checks the packages" "4" "$(log_count '/manifests/v0.3.7')"
 assert_contains "--redeploy: the notes cover the entries since the tag before it" "$(cat "$CASE/release-notes.md")" "First thing"
 
 new_case v0.3.7
@@ -734,7 +737,7 @@ run_rel "" --redeploy v0.3.7 --no-deploy
 assert_eq "--redeploy --no-deploy: exit status 0" "0" "$RC"
 assert_eq "--redeploy --no-deploy: makes no tag" "v0.3.7" "$(origin_tags)"
 assert_eq "--redeploy --no-deploy: makes the Release when there is none" "1" "$(log_count 'release create v0.3.7')"
-assert_eq "--redeploy --no-deploy: checks the packages" "3" "$(log_count '/manifests/v0.3.7')"
+assert_eq "--redeploy --no-deploy: checks the packages" "4" "$(log_count '/manifests/v0.3.7')"
 assert_eq "--redeploy --no-deploy: ssh is never called" "0" "$(log_count 'ssh ')"
 assert_contains "--redeploy --no-deploy: says how to deploy later" "$OUT" "scripts/release.sh --redeploy v0.3.7"
 
@@ -810,7 +813,7 @@ assert_contains "private package: names the other package" "$OUT" "ghcr.io/grego
 assert_not_contains "private package: leaves the public one out" "$OUT" "home-control-sonos-service:v0.4.0"
 assert_contains "private package: says where to make it public" "$OUT" "Change visibility, Public"
 assert_contains "private package: re-checks and finds them public" "$OUT" "every image is public"
-assert_eq "private package: the re-check looked again" "6" "$(log_count '/manifests/v0.4.0')"
+assert_eq "private package: the re-check looked again" "8" "$(log_count '/manifests/v0.4.0')"
 assert_file_lacks "private package: every request was anonymous" "$STUB_LOG" "ANON_VIOLATION"
 
 new_case v0.3.7
@@ -867,7 +870,7 @@ for code in 401 403; do
     assert_contains "a token request refused with $code names the package" "$OUT" "home-control-hue-service:v0.4.0"
     assert_contains "a token request refused with $code waits for Enter" "$OUT" "Press Enter"
     assert_contains "a token request refused with $code then finds it public" "$OUT" "every image is public"
-    assert_eq "a token request refused with $code: the manifest of a refused package is not asked for: 2 then 3" "5" "$(grep -c 'manifests/v0.4.0' "$STUB_LOG" | tr -d ' ')"
+    assert_eq "a token request refused with $code: the manifest of a refused package is not asked for: 3 then 4" "7" "$(grep -c 'manifests/v0.4.0' "$STUB_LOG" | tr -d ' ')"
 done
 
 new_case v0.3.7

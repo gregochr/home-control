@@ -1,7 +1,6 @@
 package org.gregochr.home.deck.deck;
 
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
@@ -10,6 +9,7 @@ import java.util.stream.Stream;
 
 import org.gregochr.home.deck.events.ServiceName;
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.http.BaseUrl;
 
 /**
  * What the owner configured for the deck (PLAN 4, STEP-5 5a "Configuration"), checked: three base URLs, the buttons'
@@ -74,13 +74,13 @@ public record DeckLayout(URI companionUrl, URI sonosUrl, URI hueUrl, String clie
      * @throws IllegalArgumentException naming the property that breaks a rule
      */
     public static DeckLayout parse(Raw raw) {
-        URI companion = baseUrl("deck.companion-url", raw.companionUrl());
+        URI companion = BaseUrl.parse("deck.companion-url", raw.companionUrl());
         if (!COMPANION_HOST.equals(companion.getHost())) {
             throw new IllegalArgumentException("deck.companion-url must use the host " + COMPANION_HOST
                 + ": Companion's API has no authentication and listens on that address only");
         }
-        URI sonos = baseUrl("deck.sonos-url", raw.sonosUrl());
-        URI hue = baseUrl("deck.hue-url", raw.hueUrl());
+        URI sonos = BaseUrl.parse("deck.sonos-url", raw.sonosUrl());
+        URI hue = BaseUrl.parse("deck.hue-url", raw.hueUrl());
         checkClientId(raw.clientId());
         checkRange("deck.resync-period", raw.resyncPeriod(), RESYNC_MIN, RESYNC_MAX);
         checkRange("deck.sync-period", raw.syncPeriod(), SYNC_MIN, SYNC_MAX);
@@ -129,27 +129,6 @@ public record DeckLayout(URI companionUrl, URI sonosUrl, URI hueUrl, String clie
         }
         return Stream.concat(hueRooms.stream().map(key -> "rooms/" + key),
             hueZones.stream().map(key -> "zones/" + key)).toList();
-    }
-
-    private static URI baseUrl(String property, String text) {
-        String problem = property + " must be an absolute http URL with a host, and no user info, path, query "
-            + "or fragment";
-        if (text == null) {
-            throw new IllegalArgumentException(problem);
-        }
-        URI uri;
-        try {
-            uri = new URI(text);
-        } catch (URISyntaxException e) {
-            throw new IllegalArgumentException(problem);
-        }
-        String path = uri.getRawPath();
-        boolean plainPath = path == null || path.isEmpty() || "/".equals(path);
-        if (!"http".equals(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null
-            || uri.getRawQuery() != null || uri.getRawFragment() != null || !plainPath) {
-            throw new IllegalArgumentException(problem);
-        }
-        return URI.create("http://" + uri.getRawAuthority());
     }
 
     private static void checkClientId(String clientId) {
