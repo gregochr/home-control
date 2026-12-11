@@ -33,9 +33,10 @@ public record Catalogue(List<RoomEntry> rooms, List<FavouriteEntry> favourites, 
      * @param model the speaker's model, or null until it has been read
      * @param volumeCap the room's effective volume cap
      * @param sleeping true for a portable that has gone to sleep: still a room, but offline
+     * @param pinned true if the room's key came from a pin
      */
     public record RoomEntry(ResourceKey key, String id, PlayerId player, String name, String model, int volumeCap,
-                            boolean sleeping) {
+                            boolean sleeping, boolean pinned) {
 
         /**
          * The room's resource.
@@ -56,9 +57,10 @@ public record Catalogue(List<RoomEntry> rooms, List<FavouriteEntry> favourites, 
      * @param type radio, playlist, album, artist, track, container or other
      * @param playable true if the service knows how to play it
      * @param uri the favourite's own URI, kept only to recognise it in a room's state; never shown
+     * @param pinned true if the favourite's key came from a pin
      */
     public record FavouriteEntry(ResourceKey key, String id, String name, String type, boolean playable,
-                                 String uri) {
+                                 String uri, boolean pinned) {
 
         @Override
         public String toString() {

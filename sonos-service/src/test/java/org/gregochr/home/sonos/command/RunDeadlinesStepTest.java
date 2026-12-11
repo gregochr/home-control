@@ -36,7 +36,7 @@ class RunDeadlinesStepTest {
     private final ResourceId resource = new ResourceId(ResourceKey.of("sonos"), SonosKinds.ROOMS,
         ResourceKey.of("room_1"));
     private final Catalogue.RoomEntry room = new Catalogue.RoomEntry(ResourceKey.of("room_1"), "id",
-        FakeIds.player(1), "Room 1", null, 60, false);
+        FakeIds.player(1), "Room 1", null, 60, false, false);
 
     @BeforeEach
     void coupleTheTicker() {

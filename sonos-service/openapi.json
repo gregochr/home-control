@@ -96,6 +96,9 @@
           "name" : {
             "type" : "string"
           },
+          "pinned" : {
+            "type" : "boolean"
+          },
           "playable" : {
             "type" : "boolean"
           },
@@ -196,6 +199,9 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "pinned" : {
+            "type" : "boolean"
           },
           "volumeCap" : {
             "format" : "int32",

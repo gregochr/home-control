@@ -82,14 +82,14 @@ public final class CatalogueBuilder {
             if (key != null) {
                 rooms.add(new Catalogue.RoomEntry(ResourceKey.of(key), player.id().hashed(), player.id(),
                     DeviceText.sanitize(player.roomName(), NAME_LENGTH), inputs.models().get(player.id()),
-                    settings.capOf(key), false));
+                    settings.capOf(key), false, result.pinned().contains(player.id().hashed())));
             }
         }
         for (Catalogue.RoomEntry room : sleeping) {
             String key = result.keys().get(room.id());
             if (key != null) {
                 rooms.add(new Catalogue.RoomEntry(ResourceKey.of(key), room.id(), room.player(), room.name(),
-                    room.model(), settings.capOf(key), true));
+                    room.model(), settings.capOf(key), true, result.pinned().contains(room.id())));
             }
         }
         rooms.sort(Comparator.comparing(room -> room.key().value()));
@@ -122,7 +122,7 @@ public final class CatalogueBuilder {
             for (PlayerId player : asleep.keySet()) {
                 if (player.hashed().equals(id) && topology.player(player).isEmpty()) {
                     sleeping.add(new Catalogue.RoomEntry(ResourceKey.of(pin.getKey()), id, player,
-                        DeviceText.sanitize(pin.getKey(), NAME_LENGTH), inputs.models().get(player), 0, true));
+                        DeviceText.sanitize(pin.getKey(), NAME_LENGTH), inputs.models().get(player), 0, true, true));
                     known.add(id);
                     break;
                 }
@@ -143,7 +143,8 @@ public final class CatalogueBuilder {
             if (key != null) {
                 favourites.add(new Catalogue.FavouriteEntry(ResourceKey.of(key), favouriteId(favourite),
                     DeviceText.sanitize(favourite.title(), NAME_LENGTH),
-                    FavouriteTypes.of(favourite.metadataClass()), favourite.playable(), favourite.uri()));
+                    FavouriteTypes.of(favourite.metadataClass()), favourite.playable(), favourite.uri(),
+                    result.pinned().contains(favouriteId(favourite))));
             }
         }
         favourites.sort(Comparator.comparing(favourite -> favourite.key().value()));

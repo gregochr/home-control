@@ -70,11 +70,11 @@ class SmallRoomPartsTest {
     }
 
     private static Catalogue.RoomEntry room(String key, String id) {
-        return new Catalogue.RoomEntry(ResourceKey.of(key), id, FakeIds.player(1), key, null, 60, false);
+        return new Catalogue.RoomEntry(ResourceKey.of(key), id, FakeIds.player(1), key, null, 60, false, false);
     }
 
     private static Catalogue.FavouriteEntry favourite(String key, String id) {
-        return new Catalogue.FavouriteEntry(ResourceKey.of(key), id, key, "radio", true, "x-sonosapi-stream:1");
+        return new Catalogue.FavouriteEntry(ResourceKey.of(key), id, key, "radio", true, "x-sonosapi-stream:1", false);
     }
 
     @Test
@@ -162,8 +162,8 @@ class SmallRoomPartsTest {
     void theCatalogueBodyNamesTheCoordinatorOfEachRoomAndLeavesOutWhatIsNull() {
         Catalogue catalogue = new Catalogue(
             List.of(new Catalogue.RoomEntry(ResourceKey.of("kitchen"), "id1", FakeIds.player(1), "Kitchen", "One",
-                60, false), new Catalogue.RoomEntry(ResourceKey.of("study"), "id2", FakeIds.player(2), "Study",
-                null, 40, false)),
+                60, false, true), new Catalogue.RoomEntry(ResourceKey.of("study"), "id2", FakeIds.player(2), "Study",
+                null, 40, false, false)),
             List.of(favourite("jazz", "fv1")), List.of(new Catalogue.HouseholdEntry("hh", 2, true)),
             List.of(new Catalogue.Unresolved("rooms", "x", "collision", null)));
 
@@ -175,7 +175,8 @@ class SmallRoomPartsTest {
         assertThat(grouped.rooms().get(1).volumeCap()).isEqualTo(40);
         assertThat(unknown.rooms()).extracting(CatalogueBody.RoomBody::coordinator).containsOnlyNulls();
         assertThat(grouped.favourites().get(0)).isEqualTo(new CatalogueBody.FavouriteBody("jazz", "fv1", "jazz",
-            "radio", true));
+            "radio", true, false));
+        assertThat(grouped.rooms()).extracting(CatalogueBody.RoomBody::pinned).containsExactly(true, false);
         assertThat(grouped.households()).containsExactly(new CatalogueBody.HouseholdBody("hh", 2, true));
         assertThat(grouped.unresolved()).containsExactly(new CatalogueBody.UnresolvedBody("rooms", "x",
             "collision", null));

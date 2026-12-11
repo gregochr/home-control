@@ -11,7 +11,8 @@ import org.junit.jupiter.api.Test;
 class LightLookupTest {
 
     private static Catalogue.LightEntry light(String key, String hueId) {
-        return new Catalogue.LightEntry(ResourceKey.of(key), HueIds.of(hueId), hueId, "Name", List.of(), List.of());
+        return new Catalogue.LightEntry(ResourceKey.of(key), HueIds.of(hueId), hueId, "Name", List.of(),
+            List.of(), false);
     }
 
     private final Catalogue catalogue = new Catalogue(List.of(), List.of(), List.of(),

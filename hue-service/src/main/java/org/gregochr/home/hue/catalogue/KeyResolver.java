@@ -38,9 +38,10 @@ final class KeyResolver {
      * What the resolution came to.
      *
      * @param keys the key of each resolved resource, by opaque id
+     * @param pinned the opaque ids whose key came from a pin
      * @param unresolved the rest
      */
-    record Result(Map<String, String> keys, List<Catalogue.Unresolved> unresolved) {
+    record Result(Map<String, String> keys, Set<String> pinned, List<Catalogue.Unresolved> unresolved) {
     }
 
     private KeyResolver() {
@@ -54,12 +55,14 @@ final class KeyResolver {
 
         Map<String, String> keys = new HashMap<>();
         List<Catalogue.Unresolved> unresolved = new ArrayList<>();
+        Set<String> pinnedIds = new HashSet<>();
         Set<String> claimed = new HashSet<>();
         Map<String, Integer> derivedCounts = new HashMap<>();
         for (Candidate candidate : candidates) {
             String pinned = pinnedKeyById.get(candidate.id());
             if (pinned != null) {
                 keys.put(candidate.id(), pinned);
+                pinnedIds.add(candidate.id());
                 claimed.add(pinned);
             } else {
                 candidate.derived().ifPresent(key -> derivedCounts.merge(key, 1, Integer::sum));
@@ -83,6 +86,6 @@ final class KeyResolver {
                 unresolved.add(new Catalogue.Unresolved(kind.value(), id, PIN_UNMATCHED, key));
             }
         });
-        return new Result(keys, unresolved);
+        return new Result(keys, Set.copyOf(pinnedIds), unresolved);
     }
 }

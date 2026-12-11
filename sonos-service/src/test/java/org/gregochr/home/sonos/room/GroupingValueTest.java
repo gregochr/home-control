@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class GroupingValueTest {
 
     private static Catalogue.RoomEntry room(String key, PlayerId player) {
-        return new Catalogue.RoomEntry(ResourceKey.of(key), "id-" + key, player, key, null, 60, false);
+        return new Catalogue.RoomEntry(ResourceKey.of(key), "id-" + key, player, key, null, 60, false, false);
     }
 
     private static Catalogue catalogue(int... players) {

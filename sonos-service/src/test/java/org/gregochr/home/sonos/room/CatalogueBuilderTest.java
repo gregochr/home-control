@@ -293,6 +293,83 @@ class CatalogueBuilderTest {
     }
 
     @Test
+    void aRoomAndAFavouriteSayWhetherTheirKeyCameFromAPin() {
+        List<Favourite> favourites = List.of(favourite("FV:1", "Radio 4", "object.item.audioItem.audioBroadcast"),
+            favourite("FV:2", "Jazz Mix", "object.container.playlistContainer"));
+        SonosSettings pinned = TestSettings.pinned(Map.of("kitchen_one", FakeIds.player(1).hashed()),
+            Map.of("jazz_pick", DeviceIds.of("sonos:fv:", "FV:2")));
+
+        Catalogue catalogue = CatalogueBuilder.build(inputs(rooms("Kitchen", "Study"), favourites, Map.of(), FOUND,
+            Catalogue.EMPTY), pinned);
+
+        assertThat(catalogue.rooms()).extracting(room -> room.key().value(), Catalogue.RoomEntry::pinned)
+            .containsExactly(tuple("kitchen_one", true), tuple("study", false));
+        assertThat(catalogue.favourites()).extracting(favourite -> favourite.key().value(),
+            Catalogue.FavouriteEntry::pinned).containsExactly(tuple("jazz_pick", true), tuple("radio_4", false));
+        CatalogueBody body = CatalogueBody.of(catalogue, null);
+        assertThat(body.rooms()).extracting(CatalogueBody.RoomBody::pinned).containsExactly(true, false);
+        assertThat(body.favourites()).extracting(CatalogueBody.FavouriteBody::pinned).containsExactly(true, false);
+    }
+
+    @Test
+    void aPinThatEqualsTheDerivedKeyIsStillPinned() {
+        SonosSettings pinned = TestSettings.pinned(Map.of("kitchen", FakeIds.player(1).hashed()), Map.of());
+
+        Catalogue catalogue = CatalogueBuilder.build(inputs(rooms("Kitchen", "Study"), List.of(), Map.of(), FOUND,
+            Catalogue.EMPTY), pinned);
+
+        assertThat(catalogue.rooms()).extracting(room -> room.key().value(), Catalogue.RoomEntry::pinned)
+            .containsExactly(tuple("kitchen", true), tuple("study", false));
+    }
+
+    @Test
+    void aDerivedKeyThatEqualsAPinnedKeyOnAnotherRoomIsNotPinned() {
+        SonosSettings pinned = TestSettings.pinned(Map.of("study", FakeIds.player(1).hashed()), Map.of());
+
+        Catalogue catalogue = CatalogueBuilder.build(inputs(rooms("Kitchen", "Study"), List.of(), Map.of(), FOUND,
+            Catalogue.EMPTY), pinned);
+
+        assertThat(catalogue.rooms()).extracting(room -> room.key().value(), Catalogue.RoomEntry::id,
+            Catalogue.RoomEntry::pinned).containsExactly(tuple("study", FakeIds.player(1).hashed(), true));
+        assertThat(catalogue.unresolved()).extracting(Catalogue.Unresolved::reason).containsExactly("collision");
+    }
+
+    @Test
+    void aPinThatMatchedNothingAddsNoPinnedEntry() {
+        SonosSettings pinned = TestSettings.pinned(Map.of("attic", "0123456789abcdef"),
+            Map.of("nothing", "fedcba9876543210"));
+
+        Catalogue catalogue = CatalogueBuilder.build(inputs(rooms("Kitchen"), List.of(), Map.of(), FOUND,
+            Catalogue.EMPTY), pinned);
+
+        assertThat(catalogue.rooms()).extracting(Catalogue.RoomEntry::pinned).containsExactly(false);
+        assertThat(catalogue.favourites()).isEmpty();
+        assertThat(catalogue.unresolved()).hasSize(2);
+    }
+
+    @Test
+    void aSleepingRoomListedBecauseAPinNamesItIsPinnedAndOneCarriedOverFromTheCatalogueBeforeIsNot() {
+        Topology visible = rooms("Kitchen");
+        Topology asleep = new Topology(visible.players(), List.of(), List.of(), List.of(
+            new VanishedDevice(FakeIds.player(2), VanishedDevice.SLEEPING_REASON)), 2);
+        SonosSettings pinned = TestSettings.pinned(Map.of("move", FakeIds.player(2).hashed()), Map.of());
+
+        Catalogue fromPin = CatalogueBuilder.build(inputs(asleep, List.of(), Map.of(), FOUND, Catalogue.EMPTY),
+            pinned);
+        Catalogue carriedAfterPin = CatalogueBuilder.build(inputs(asleep, List.of(), Map.of(), FOUND,
+            CatalogueBuilder.build(inputs(rooms("Kitchen", "Move"), List.of(), Map.of(), FOUND, Catalogue.EMPTY),
+                pinned)), pinned);
+        Catalogue carriedDerived = build(inputs(asleep, List.of(), Map.of(), FOUND,
+            build(inputs(rooms("Kitchen", "Move"), List.of(), Map.of(), FOUND, Catalogue.EMPTY))));
+
+        assertThat(fromPin.room(ResourceKey.of("move")).orElseThrow().sleeping()).isTrue();
+        assertThat(fromPin.room(ResourceKey.of("move")).orElseThrow().pinned()).isTrue();
+        assertThat(carriedAfterPin.room(ResourceKey.of("move")).orElseThrow().pinned()).isTrue();
+        assertThat(carriedDerived.room(ResourceKey.of("move")).orElseThrow().sleeping()).isTrue();
+        assertThat(carriedDerived.room(ResourceKey.of("move")).orElseThrow().pinned()).isFalse();
+    }
+
+    @Test
     void aLongNameIsCutToSixtyFourCharacters() {
         String longName = "x".repeat(100);
 
