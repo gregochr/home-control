@@ -85,7 +85,7 @@ class SmallRoomPartsTest {
     }
 
     @Test
-    void theCatalogueFindsEntriesByKeyPlayerAndUri() {
+    void theCatalogueFindsEntriesByKeyPlayerAndMediaUri() {
         Catalogue catalogue = new Catalogue(List.of(room("kitchen", "id1")), List.of(favourite("jazz", "fv1")),
             List.of(), List.of());
 
@@ -93,9 +93,12 @@ class SmallRoomPartsTest {
         assertThat(catalogue.room(ResourceKey.of("study"))).isEmpty();
         assertThat(catalogue.roomOf(FakeIds.player(1))).isPresent();
         assertThat(catalogue.roomOf(FakeIds.player(2))).isEmpty();
-        assertThat(catalogue.favouriteWithUri("x-sonosapi-stream:1")).isPresent();
-        assertThat(catalogue.favouriteWithUri("other")).isEmpty();
-        assertThat(catalogue.favouriteWithUri(null)).isEmpty();
+        assertThat(catalogue.favouritesWithUri("x-sonosapi-stream:1")).extracting(entry -> entry.key().value())
+            .containsExactly("jazz");
+        assertThat(catalogue.favouritesWithUri("x-sonosapi-stream:1?flags=40")).hasSize(1);
+        assertThat(catalogue.favouritesWithUri("x-sonosapi-stream:2?flags=40")).isEmpty();
+        assertThat(catalogue.favouritesWithUri("other")).isEmpty();
+        assertThat(catalogue.favouritesWithUri(null)).isEmpty();
         assertThat(catalogue.rooms().get(0).resource()).isEqualTo(SonosKinds.room(ResourceKey.of("kitchen")));
     }
 
@@ -125,6 +128,20 @@ class SmallRoomPartsTest {
         assertThat(changed.volume()).isEqualTo(30);
         assertThat(changed.muted()).isTrue();
         assertThat(changed.fixedVolume()).isTrue();
+    }
+
+    @Test
+    void theMediaUriOfAQueueIsItsEnqueuedUriUnlessThatIsBlankOrAbsent() {
+        PlayerParts queue = PlayerParts.EMPTY.merge(new PlayerReport(null, "x-rincon-queue:RINCON_00000000000101400#0",
+            null, null, null, null, TrackState.ABSENT, null, null, null, "x-test:source"));
+
+        assertThat(queue.mediaUri()).isEqualTo("x-test:source");
+        assertThat(queue.merge(PlayerReport.empty()).mediaUri()).isEqualTo("x-test:source");
+        assertThat(queue.merge(new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, null, null, null,
+            " "))
+            .mediaUri()).isNull();
+        assertThat(PlayerParts.EMPTY.merge(new PlayerReport(null, "x-test:direct", null, null, null, null,
+            TrackState.ABSENT, null, null, null, "x-test:ignored")).mediaUri()).isEqualTo("x-test:direct");
     }
 
     @Test

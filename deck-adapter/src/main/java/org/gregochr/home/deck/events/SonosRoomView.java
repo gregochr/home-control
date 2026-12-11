@@ -14,16 +14,17 @@ import java.util.List;
  * @param trackTitle the track's title
  * @param trackArtist the track's artist
  * @param streamTitle the title of a stream started through the service
+ * @param favourite the key of the favourite the room is loaded with, or null
  * @param desiredVolume the volume asked for, if a volume command is pending or settling
  * @param desiredMembers the group members asked for, or null if no grouping command is pending
  */
 public record SonosRoomView(Boolean online, boolean gone, String playback, Integer reportedVolume,
         Boolean fixedVolume, List<String> reportedMembers, String trackTitle, String trackArtist,
-        String streamTitle, Integer desiredVolume, List<String> desiredMembers) implements View {
+        String streamTitle, String favourite, Integer desiredVolume, List<String> desiredMembers) implements View {
 
     /** A room about which nothing is known. */
     public static final SonosRoomView UNKNOWN = new SonosRoomView(null, false, null, null, null, null, null, null,
-        null, null, null);
+        null, null, null, null);
 
     /** Copies the member lists, which stay null when unknown. */
     public SonosRoomView {

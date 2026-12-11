@@ -18,11 +18,15 @@ import org.gregochr.home.sonos.device.TransportState;
  * @param volume the player's volume
  * @param muted whether the player is muted
  * @param fixedVolume whether the player's output is fixed
+ * @param enqueuedUri what the queue was filled from, as the last event said (blank when an event cleared it);
+ *     never shown
  */
 record PlayerParts(TransportState transport, String avTransportUri, SourceKind source, Track track, Integer volume,
-                   Boolean muted, Boolean fixedVolume) {
+                   Boolean muted, Boolean fixedVolume, String enqueuedUri) {
 
-    static final PlayerParts EMPTY = new PlayerParts(null, null, null, null, null, null, null);
+    private static final String QUEUE_PREFIX = "x-rincon-queue:";
+
+    static final PlayerParts EMPTY = new PlayerParts(null, null, null, null, null, null, null, null);
 
     PlayerParts merge(PlayerReport report) {
         return new PlayerParts(
@@ -36,6 +40,20 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
             },
             report.volume() != null ? report.volume() : volume,
             report.muted() != null ? report.muted() : muted,
-            report.fixedVolume() != null ? report.fixedVolume() : fixedVolume);
+            report.fixedVolume() != null ? report.fixedVolume() : fixedVolume,
+            report.enqueuedUri() != null ? report.enqueuedUri() : enqueuedUri);
+    }
+
+    /**
+     * What the room is playing from: the queue's source when the player is loaded with its own queue, else the
+     * loaded URI. Null when it is not known.
+     *
+     * @return the media URI, or null
+     */
+    String mediaUri() {
+        if (avTransportUri != null && avTransportUri.startsWith(QUEUE_PREFIX)) {
+            return enqueuedUri == null || enqueuedUri.isBlank() ? null : enqueuedUri;
+        }
+        return avTransportUri;
     }
 }

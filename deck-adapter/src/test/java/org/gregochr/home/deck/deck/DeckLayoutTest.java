@@ -66,7 +66,7 @@ class DeckLayoutTest {
         assertThat(layout.resourcePaths(ServiceName.HUE)).containsExactly("rooms/lounge", "rooms/bed1",
             "zones/guest_room");
         assertThat(layout.resourcePaths(ServiceName.SONOS)).containsExactly("rooms/lounge");
-        assertThat(layout.variableCount()).isEqualTo(8 + 5 + 2 * 3 + 1);
+        assertThat(layout.variableCount()).isEqualTo(8 + 6 + 2 * 3 + 1);
     }
 
     @Test
@@ -151,13 +151,13 @@ class DeckLayoutTest {
     @Test
     void theNumberOfVariablesIsBounded() {
         List<String> many = new ArrayList<>();
-        for (int index = 0; index < 49; index++) {
+        for (int index = 0; index < 41; index++) {
             many.add("room" + index);
         }
 
-        DeckLayout atTheLimit = DeckLayout.parse(keys(many.subList(0, 49), List.of(), List.of(), List.of()));
-        assertThat(atTheLimit.variableCount()).isEqualTo(8 + 5 * 49);
-        rejects(keys(many.subList(0, 49), List.of("x", "y"), List.of(), List.of()), "deck.variables", "256");
+        DeckLayout atTheLimit = DeckLayout.parse(keys(many.subList(0, 41), List.of(), List.of(), List.of()));
+        assertThat(atTheLimit.variableCount()).isEqualTo(8 + 6 * 41);
+        rejects(keys(many.subList(0, 41), List.of("x", "y"), List.of(), List.of()), "deck.variables", "256");
         assertThat(DeckLayout.MAX_VARIABLES).isEqualTo(256);
     }
 
@@ -169,7 +169,7 @@ class DeckLayoutTest {
     @Test
     void exactlyTheMostVariablesIsAcceptedAndOneMoreIsNot() {
         List<String> sonos = new ArrayList<>();
-        for (int index = 0; index < 48; index++) {
+        for (int index = 0; index < 40; index++) {
             sonos.add("room" + index);
         }
         List<String> hue = List.of("a", "b", "c", "d");

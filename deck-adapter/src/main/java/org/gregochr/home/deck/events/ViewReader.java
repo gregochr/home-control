@@ -101,6 +101,7 @@ final class ViewReader {
             Fields.text(reported, "playback"), Fields.integer(reported, "volume"),
             Fields.bool(reported, "fixedVolume"), Fields.strings(reported, "members"),
             Fields.text(track, "title"), Fields.text(track, "artist"), Fields.text(reported, "streamTitle"),
+            Fields.text(reported, "favourite"),
             Fields.integer(volume, "volume"), Fields.strings(grouping, "members"));
     }
 }

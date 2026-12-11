@@ -40,14 +40,29 @@ final class StateProjector {
         PlayerParts own = parts.getOrDefault(room.player(), PlayerParts.EMPTY);
         PlayerParts shared = parts.getOrDefault(coordinator, PlayerParts.EMPTY);
         Played mark = played.get(coordinator);
-        boolean playedNow = mark != null && mark.uri().equals(shared.avTransportUri());
+        String mediaUri = shared.mediaUri();
+        boolean playedNow = mark != null && MediaUris.same(mark.uri(), mediaUri);
         return new RoomState(room.id(), status.usable(), status.apiDisabled(), grouping.coordinator(),
             grouping.members(), shared.transport() == null ? null : shared.transport().name(), own.volume(),
             own.muted(), own.fixedVolume(), TrackLeaks.clean(shared.track(), mark, shared.avTransportUri()),
             source(shared.source()),
-            catalogue.favouriteWithUri(shared.avTransportUri()).map(entry -> entry.key().value())
-                .orElse(playedNow ? mark.favourite() : null),
+            favourite(catalogue, mediaUri, playedNow ? mark : null),
             playedNow ? mark.streamTitle() : null);
+    }
+
+    /**
+     * The key of the favourite a room plays from. Candidates are the catalogue's favourites that name the media URI;
+     * the service's own mark picks among them (it knows which alias it played when two favourites share one
+     * station), and so never reports a key the catalogue no longer has. Without a mark, only a single candidate
+     * is reported: two favourites for one station are ambiguous, so none is named.
+     */
+    private static String favourite(Catalogue catalogue, String mediaUri, Played current) {
+        List<Catalogue.FavouriteEntry> candidates = catalogue.favouritesWithUri(mediaUri);
+        if (current != null && current.favourite() != null
+            && candidates.stream().anyMatch(entry -> entry.key().value().equals(current.favourite()))) {
+            return current.favourite();
+        }
+        return candidates.size() == 1 ? candidates.getFirst().key().value() : null;
     }
 
     /**

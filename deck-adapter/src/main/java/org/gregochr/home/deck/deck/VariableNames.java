@@ -157,6 +157,16 @@ public final class VariableNames {
     }
 
     /**
+     * Names a Sonos room's favourite variable: the key of the favourite it is loaded with, or empty.
+     *
+     * @param key the room key
+     * @return the name
+     */
+    public static String sonosRoomFavourite(String key) {
+        return checked("sonos_room_" + key + "_favourite");
+    }
+
+    /**
      * Lists every variable a layout produces, in a stable order: the adapter's own, then each service's, Hue's
      * groups and scenes, then Sonos's rooms.
      *
@@ -189,6 +199,7 @@ public final class VariableNames {
             names.add(sonosRoomGrouped(key));
             names.add(sonosRoomVolume(key));
             names.add(sonosRoomTrack(key));
+            names.add(sonosRoomFavourite(key));
         }
         return List.copyOf(names);
     }

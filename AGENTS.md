@@ -294,6 +294,19 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - A Sonos favourite is played by its id from a fresh browse, not by name and never from the cache. A favourite with
   no `res` is tried through the queue only when its `r:resMD` is a container (provisional until the step 4
   hardware check); otherwise it fails `no-playable-uri`. An empty URI is never sent.
+- A Sonos room's `favourite` is matched by address: the favourites browse says `flags=8292` for a station and the
+  speaker reports `flags=40` once it is loaded, so for two `x-sonosapi-*` addresses of one scheme the text before `?`
+  must be equal and the parameters equal as a multiset, **ignoring `flags` and `sn`** (`sid` and the rest must match).
+  Every other address compares exactly, and a blank address matches nothing. A queued favourite is matched by the
+  queue's `EnqueuedTransportURI`, not by the queue's own address; an event that carries it empty clears it, and an
+  event without the variable keeps it. The catalogue holds each favourite's effective address (the route's, so a
+  favourite with no `res` is the `x-rincon-cpcontainer:` address it is queued under). When two favourites share an address only the service's own play names one, and a mark never
+  names a key the catalogue no longer holds. A favourite without a key is never reported. `MediaUris` is the one place
+  that rule lives; only `StateProjector` and `Catalogue` use it.
+- deck-adapter's `sonos_room_<room>_favourite` is one variable per room holding the favourite's key (or empty), not a
+  flag per favourite: it mirrors the state field one to one, needs no list of favourites in the config, and a flag
+  would need the room in its name. A room has six variables, so the most Sonos rooms a deck can have fell from 49 to 41
+  (256 variables in all, and `_favourite` makes 53 characters the longest name).
 - `group-volume` skips fixed-volume rooms, continues after a failed room and reports the first failure; nothing is
   rolled back. A Sonos room that leaves the household is `gone`, never unregistered (as Hue).
 - During AirPlay every Sonos command is allowed and its refusals are mapped like any other, until the step 4

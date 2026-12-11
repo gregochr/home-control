@@ -14,6 +14,8 @@ import java.util.function.Predicate;
 import com.jayway.jsonpath.JsonPath;
 
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -106,6 +108,11 @@ final class PactHousehold {
         return state -> state.reported() instanceof RoomState room && room.streamTitle() != null;
     }
 
+    /** A state of a room that names the favourite it is loaded with. */
+    static Predicate<ResourceState> favourite() {
+        return state -> state.reported() instanceof RoomState room && room.favourite() != null;
+    }
+
     /** A stream has no track, which Pact cannot say: the service's own bytes must not have one. */
     static void assertNoTrack(String json) {
         Map<String, Object> reported = JsonPath.read(json, "$.data.reported");
@@ -120,6 +127,27 @@ final class PactHousehold {
     static PlayerReport playing() {
         return new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:1", SourceKind.RADIO, null, null, null,
             new TrackState.Present(new Track("Track A", "Artist A", "Album A")), 20, false, false);
+    }
+
+    /**
+     * What a speaker reports when it is loaded with a station the favourites list holds under other flags: the
+     * list says {@code flags=8292}, the speaker {@code flags=40}.
+     *
+     * @return the report
+     */
+    static PlayerReport playingFavourite() {
+        return new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:s12345?sid=279&flags=40&sn=1",
+            SourceKind.RADIO, null, null, null, TrackState.ABSENT, 20, false, false);
+    }
+
+    /**
+     * The favourites list holds one favourite, whose address carries other flags than the speaker reports.
+     *
+     * @return the favourites
+     */
+    static List<Favourite> favourites() {
+        return List.of(new Favourite("FV:2/1", "Radio One", FavouriteType.INSTANT_PLAY,
+            "x-sonosapi-stream:s12345?sid=279&flags=8292&sn=1", "<DIDL/>", "object.item.audioItem.audioBroadcast"));
     }
 
     /**

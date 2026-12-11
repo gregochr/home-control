@@ -234,9 +234,13 @@ class SonosWriteCallsTest {
 
         CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(9), deadlines());
 
-        assertThat(result).isEqualTo(new CallResult.Ok<>(FavouritePlay.played(queueUri())));
         assertThat(actions()).containsExactly("Browse", "AddURIToQueue", "SetAVTransportURI", "Seek", "Play");
         String add = speaker.requests().get(1).body();
+        String enqueued = add.substring(add.indexOf("<EnqueuedURI>") + "<EnqueuedURI>".length(),
+            add.indexOf("</EnqueuedURI>")).replace("&amp;", "&");
+        assertThat(enqueued).startsWith("x-rincon-cpcontainer:");
+        // The play records the favourite's own address, not the queue it was loaded through.
+        assertThat(result).isEqualTo(new CallResult.Ok<>(FavouritePlay.played(enqueued)));
         assertThat(add).contains("<EnqueuedURI>x-rincon-cpcontainer:").contains(
             "<DesiredFirstTrackNumberEnqueued>0</DesiredFirstTrackNumberEnqueued><EnqueueAsNext>1</EnqueueAsNext>");
         assertThat(speaker.requests().get(2).body()).contains("<CurrentURI>" + queueUri() + "</CurrentURI>"
