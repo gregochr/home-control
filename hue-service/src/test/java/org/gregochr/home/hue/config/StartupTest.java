@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import org.gregochr.home.hue.bridge.AppKey;
 import org.gregochr.home.hue.bridge.BridgeEndpoint;
 import org.gregochr.home.hue.bridge.LogCapture;
+import org.gregochr.home.platform.core.testing.LoopbackBinding;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -81,6 +82,14 @@ class StartupTest {
     void aDuplicatePinnedIdStopsStartup() {
         failsWith(AppRunner.builder(StubBeans.keyFile(), "hue.pins.scenes.one=0123456789abcdef",
             "hue.pins.scenes.two=0123456789abcdef"), "repeats an id");
+    }
+
+    @Test
+    void theServerListensOnLoopbackOnly() {
+        try (ConfigurableApplicationContext context = AppRunner.builder(StubBeans.keyFile()).run()) {
+            LoopbackBinding.assertServerIsBoundToLoopback(
+                context.getEnvironment().getRequiredProperty("local.server.port", Integer.class));
+        }
     }
 
     @Test

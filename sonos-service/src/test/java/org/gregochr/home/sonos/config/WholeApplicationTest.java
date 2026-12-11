@@ -3,9 +3,6 @@ package org.gregochr.home.sonos.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.net.BindException;
-import java.net.InetAddress;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -25,6 +22,7 @@ import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.TransportSpec;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.platform.core.testing.LoopbackBinding;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
@@ -113,7 +111,7 @@ class WholeApplicationTest {
         });
         context = new SpringApplicationBuilder(SonosServiceApplication.class, Seeded.class)
             .profiles("test").web(WebApplicationType.SERVLET)
-            .run("--server.port=0", "--server.address=127.0.0.1");
+            .run("--server.port=0");
     }
 
     @AfterEach
@@ -165,19 +163,9 @@ class WholeApplicationTest {
     }
 
     /** A deadline of the link and one of a command are compared, so they must be on the one ticker instance. */
-    /**
-     * On macOS a socket bound to {@code 127.0.0.1} may share a port with one bound to the wildcard, and a connection
-     * to {@code 127.0.0.1:port} goes to the more specific one. A service started on port 0 without an address takes
-     * the wildcard, so another process's loopback listener (another test JVM, say) could be given the same port
-     * number and silently receive this test's requests, which then never get an answer. Binding the service to
-     * loopback makes the kernel see the clash.
-     */
     @Test
-    void theServiceListensOnLoopbackSoNoOtherListenerCanTakeItsPort() throws Exception {
-        int port = ((WebServerApplicationContext) context).getWebServer().getPort();
-
-        assertThatThrownBy(() -> new ServerSocket(port, 1, InetAddress.getLoopbackAddress()).close())
-            .isInstanceOf(BindException.class);
+    void theServiceListensOnLoopbackSoNoOtherListenerCanTakeItsPort() {
+        LoopbackBinding.assertServerIsBoundToLoopback(((WebServerApplicationContext) context).getWebServer().getPort());
     }
 
     @Test
