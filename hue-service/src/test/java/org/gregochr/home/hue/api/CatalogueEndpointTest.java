@@ -88,6 +88,10 @@ class CatalogueEndpointTest {
             .andExpect(jsonPath("$.lights[0].rooms[0]").value("rooms/room_1"))
             .andExpect(jsonPath("$.lights[0].zones[0]").value("zones/zone_a"))
             .andExpect(jsonPath("$.lights[0].capabilities[0]").value("dimming"))
+            .andExpect(jsonPath("$.rooms[0].pinned").value(false))
+            .andExpect(jsonPath("$.zones[0].pinned").value(false))
+            .andExpect(jsonPath("$.scenes[0].pinned").value(false))
+            .andExpect(jsonPath("$.lights[0].pinned").value(false))
             .andExpect(jsonPath("$.unresolved.length()").value(0));
     }
 

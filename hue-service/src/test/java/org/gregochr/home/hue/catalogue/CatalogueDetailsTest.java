@@ -168,13 +168,13 @@ class CatalogueDetailsTest {
 
         assertThat(body.rooms()).hasSize(1);
         assertThat(body.rooms().get(0)).isEqualTo(new CatalogueBody.GroupBody("room_1", HueIds.of(Fx.id(10)), "Room 1",
-            List.of("light_1", "light_2", "light_3", "light_4")));
+            List.of("light_1", "light_2", "light_3", "light_4"), false));
         assertThat(body.zones()).extracting(CatalogueBody.GroupBody::key).containsExactly("zone_a", "zone_b",
             "zone_c");
         Catalogue.SceneEntry scene = catalogue.scene(ResourceKey.of("zone_a_scene_8")).orElseThrow();
         assertThat(body.scenes()).hasSize(19);
         assertThat(body.scenes()).contains(new CatalogueBody.SceneBody("zone_a_scene_8", scene.id(), "Scene 8",
-            "zones/zone_a", 58.0));
+            "zones/zone_a", 58.0, false));
         assertThat(body.lights()).hasSize(6);
         CatalogueBody.LightBody light = body.lights().get(0);
         assertThat(light.key()).isEqualTo("light_1");

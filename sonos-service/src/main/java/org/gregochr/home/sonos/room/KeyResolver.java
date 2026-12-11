@@ -31,9 +31,10 @@ final class KeyResolver {
      * The outcome.
      *
      * @param keys the key of each device that got one, by hashed id
+     * @param pinned the hashed ids whose key came from a pin
      * @param unresolved the devices and pins that did not resolve
      */
-    record Result(Map<String, String> keys, List<Catalogue.Unresolved> unresolved) {
+    record Result(Map<String, String> keys, Set<String> pinned, List<Catalogue.Unresolved> unresolved) {
     }
 
     private KeyResolver() {
@@ -47,6 +48,7 @@ final class KeyResolver {
             .flatMap(c -> c.derived().stream()).collect(Collectors.groupingBy(key -> key, Collectors.counting()));
         candidates.forEach(c -> Optional.ofNullable(pinnedKeyById.get(c.id())).ifPresent(key -> keys.put(c.id(),
             key)));
+        Set<String> pinned = Set.copyOf(keys.keySet());
         Set<String> claimed = Set.copyOf(keys.values());
         List<Catalogue.Unresolved> unresolved = new ArrayList<>();
         for (Candidate candidate : candidates) {
@@ -68,6 +70,6 @@ final class KeyResolver {
                 unresolved.add(new Catalogue.Unresolved(kind, id, PIN_UNMATCHED, key));
             }
         });
-        return new Result(keys, unresolved);
+        return new Result(keys, pinned, unresolved);
     }
 }

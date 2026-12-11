@@ -84,7 +84,8 @@ public final class CatalogueBuilder {
             if (key != null) {
                 String groupedLight = view.groupedLight(source.hueId()).map(GroupedLight::id).orElse(null);
                 groups.add(new Catalogue.Group(kind, ResourceKey.of(key), HueIds.of(source.hueId()), source.hueId(),
-                    source.name(), groupedLight, Set.copyOf(source.lightIds()), List.of()));
+                    source.name(), groupedLight, Set.copyOf(source.lightIds()), List.of(),
+                    result.pinned().contains(HueIds.of(source.hueId()))));
             }
         }
         return groups;
@@ -101,7 +102,8 @@ public final class CatalogueBuilder {
             String key = result.keys().get(HueIds.of(light.id()));
             if (key != null) {
                 lights.add(new Catalogue.LightEntry(ResourceKey.of(key), HueIds.of(light.id()), light.id(),
-                    name(light.metadata()), groupsHolding(light.id(), groups), capabilities(light)));
+                    name(light.metadata()), groupsHolding(light.id(), groups), capabilities(light),
+                    result.pinned().contains(HueIds.of(light.id()))));
             }
         }
         lights.sort(Comparator.comparing(entry -> entry.key().value()));
@@ -142,7 +144,7 @@ public final class CatalogueBuilder {
             view.lightsOf(group.hueId()).forEach(hueId -> Optional.ofNullable(keyByHueId.get(hueId))
                 .ifPresent(keys::add));
             return new Catalogue.Group(group.kind(), group.key(), group.id(), group.hueId(), group.name(),
-                group.groupedLightId(), group.lightIds(), List.copyOf(keys));
+                group.groupedLightId(), group.lightIds(), List.copyOf(keys), group.pinned());
         }).sorted(Comparator.comparing(group -> group.key().value())).toList();
     }
 
@@ -172,7 +174,8 @@ public final class CatalogueBuilder {
             String key = result.keys().get(HueIds.of(scene.id()));
             if (key != null) {
                 scenes.add(new Catalogue.SceneEntry(ResourceKey.of(key), HueIds.of(scene.id()), scene.id(),
-                    name(scene.metadata()), groupByHueId.get(scene.group().rid()).resource(), level(scene)));
+                    name(scene.metadata()), groupByHueId.get(scene.group().rid()).resource(), level(scene),
+                    result.pinned().contains(HueIds.of(scene.id()))));
             }
         }
         scenes.sort(Comparator.comparing(entry -> entry.key().value()));

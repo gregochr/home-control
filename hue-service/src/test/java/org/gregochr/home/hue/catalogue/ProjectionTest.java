@@ -247,9 +247,9 @@ class ProjectionTest {
     @Test
     void aGroupWithNoSharedLightOverlapsOnlyHome() {
         Catalogue.Group one = new Catalogue.Group(HueKinds.ROOMS, org.gregochr.home.platform.core.ResourceKey.of("a"),
-            "i", "h", "A", "g", Set.of("l1"), List.of());
+            "i", "h", "A", "g", Set.of("l1"), List.of(), false);
         Catalogue.Group two = new Catalogue.Group(HueKinds.ROOMS, org.gregochr.home.platform.core.ResourceKey.of("b"),
-            "j", "k", "B", "g", Set.of("l2"), List.of());
+            "j", "k", "B", "g", Set.of("l2"), List.of(), false);
         OverlapMap overlap = OverlapMap.of(List.of(one, two));
         assertThat(overlap.of(one.resource())).containsExactly(HueKinds.HOME);
     }

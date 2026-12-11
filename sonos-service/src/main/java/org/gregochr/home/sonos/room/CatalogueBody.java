@@ -28,8 +28,10 @@ public record CatalogueBody(List<RoomBody> rooms, List<FavouriteBody> favourites
      * @param model the speaker's model, or null until read
      * @param coordinator the key of its group's coordinator, or null if unknown
      * @param volumeCap its effective volume cap
+     * @param pinned true if its key came from a pin
      */
-    public record RoomBody(String key, String id, String name, String model, String coordinator, int volumeCap) {
+    public record RoomBody(String key, String id, String name, String model, String coordinator, int volumeCap,
+                           boolean pinned) {
     }
 
     /**
@@ -40,8 +42,10 @@ public record CatalogueBody(List<RoomBody> rooms, List<FavouriteBody> favourites
      * @param name its title
      * @param type radio, playlist, album, artist, track, container or other
      * @param playable whether the service can play it
+     * @param pinned true if its key came from a pin
      */
-    public record FavouriteBody(String key, String id, String name, String type, boolean playable) {
+    public record FavouriteBody(String key, String id, String name, String type, boolean playable,
+                                  boolean pinned) {
     }
 
     /**
@@ -76,9 +80,9 @@ public record CatalogueBody(List<RoomBody> rooms, List<FavouriteBody> favourites
     public static CatalogueBody of(Catalogue catalogue, Topology topology) {
         return new CatalogueBody(
             catalogue.rooms().stream().map(room -> new RoomBody(room.key().value(), room.id(), room.name(),
-                room.model(), coordinator(room, catalogue, topology), room.volumeCap())).toList(),
+                room.model(), coordinator(room, catalogue, topology), room.volumeCap(), room.pinned())).toList(),
             catalogue.favourites().stream().map(favourite -> new FavouriteBody(favourite.key().value(),
-                favourite.id(), favourite.name(), favourite.type(), favourite.playable())).toList(),
+                favourite.id(), favourite.name(), favourite.type(), favourite.playable(), favourite.pinned())).toList(),
             catalogue.households().stream().map(household -> new HouseholdBody(household.id(),
                 household.players(), household.chosen())).toList(),
             catalogue.unresolved().stream().map(entry -> new UnresolvedBody(entry.kind(), entry.id(),

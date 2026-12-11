@@ -414,10 +414,10 @@ curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/catalogue
 {
   "rooms": [
     { "key": "lounge", "id": "0123456789abcdef", "name": "Lounge", "model": "Example Model",
-      "coordinator": "lounge", "volumeCap": 60 }
+      "coordinator": "lounge", "volumeCap": 60, "pinned": false }
   ],
   "favourites": [
-    { "key": "radio_one", "id": "fedcba9876543210", "name": "Radio One", "type": "radio", "playable": true }
+    { "key": "radio_one", "id": "fedcba9876543210", "name": "Radio One", "type": "radio", "playable": true, "pinned": true }
   ],
   "households": [ { "id": "00112233445566ff", "players": 3, "chosen": true } ],
   "unresolved": []
@@ -428,6 +428,7 @@ curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/catalogue
 |---|---|
 | `rooms[].coordinator` | The key of the room's group coordinator, or null if not known. |
 | `rooms[].volumeCap` | The room's effective volume maximum (see "Volume caps"). |
+| `rooms[].pinned`, `favourites[].pinned` | `true` when the entry's key came from a pin in the service's config, `false` when it was derived from the name (and so changes if the name does). A sleeping portable listed because a pin names it is always `true`. A pin that matched nothing is not an entry: it stays in `unresolved[]`. |
 | `favourites[].type` | `radio`, `playlist`, `album`, `artist`, `track`, `container` or `other`. |
 | `favourites[].playable` | `true` when the service has a way to play it. Shortcuts, favourites whose details cannot be read and ones of an unknown kind are `false`. |
 | `households[]` | Every household found; `chosen` marks the one followed. |
@@ -775,21 +776,24 @@ curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/catalogue
 
 ```json
 {
-  "rooms": [ { "key": "lounge", "id": "0123456789abcdef", "name": "Lounge", "lights": ["lounge_lamp"] } ],
-  "zones": [ { "key": "guest_room", "id": "fedcba9876543210", "name": "Guest room", "lights": ["bed_lamp"] } ],
+  "rooms": [ { "key": "lounge", "id": "0123456789abcdef", "name": "Lounge", "lights": ["lounge_lamp"],
+               "pinned": false } ],
+  "zones": [ { "key": "guest_room", "id": "fedcba9876543210", "name": "Guest room", "lights": ["bed_lamp"],
+               "pinned": true } ],
   "scenes": [ { "key": "lounge_relax", "id": "00112233445566ff", "name": "Relax", "group": "rooms/lounge",
-                "level": 35.5 } ],
+                "level": 35.5, "pinned": false } ],
   "lights": [ { "key": "lounge_lamp", "id": "ffeeddccbbaa9988", "name": "Lounge lamp", "rooms": ["rooms/lounge"],
-                "zones": [], "capabilities": ["dimming", "colour_temperature"] } ],
+                "zones": [], "capabilities": ["dimming", "colour_temperature"], "pinned": false } ],
   "unresolved": []
 }
 ```
 
 | Field | Meaning |
 |---|---|
-| `rooms[]`, `zones[]` | `key`, `id`, `name`, and the keys of the group's `lights`. |
-| `scenes[]` | `key` (`<groupkey>_<scenekey>`), `id`, `name`, `group` (the path of its room or zone) and `level`, the mean brightness of its actions in percent (an "off" action counts as 0), or null. A scene whose key would be over 32 characters or collide is unresolved unless the owner pinned its key. |
-| `lights[]` | `key`, `id`, `name`, the `rooms` and `zones` paths that hold it, and `capabilities` (`dimming`, `colour_temperature`, `colour`, `gradient`, `effects`). |
+| `rooms[]`, `zones[]` | `key`, `id`, `name`, the keys of the group's `lights`, and `pinned`. |
+| `scenes[]` | `key` (`<groupkey>_<scenekey>`), `id`, `name`, `group` (the path of its room or zone) and `level`, the mean brightness of its actions in percent (an "off" action counts as 0), or null, and `pinned`. A scene whose key would be over 32 characters or collide is unresolved unless the owner pinned its key. |
+| `pinned` (every entry) | `true` when the entry's key came from a pin in the service's config, `false` when it was derived from the name (and so changes if the name does). A pin that matched nothing is not an entry: it stays in `unresolved[]`. |
+| `lights[]` | `key`, `id`, `name`, the `rooms` and `zones` paths that hold it, `capabilities` (`dimming`, `colour_temperature`, `colour`, `gradient`, `effects`), and `pinned`. |
 | `unresolved[]` | `{kind, id, reason, key?}`: `reason` is `collision`, `no-key`, `no-group` or `pin-unmatched` (with the pinned `key`). |
 
 It is served from the service's cache and never causes bridge traffic. Before the bridge has been read for the first

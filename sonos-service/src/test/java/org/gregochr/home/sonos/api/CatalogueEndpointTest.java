@@ -23,6 +23,8 @@ class CatalogueEndpointTest extends SonosApiTestBase {
             .andExpect(jsonPath("$.rooms.length()").value(2)).andExpect(jsonPath("$.rooms[0].key").value("room_1"))
             .andExpect(jsonPath("$.rooms[0].name").value("Room 1"))
             .andExpect(jsonPath("$.rooms[1].key").value("room_2"))
+            .andExpect(jsonPath("$.rooms[0].pinned").value(false))
+            .andExpect(jsonPath("$.rooms[1].pinned").value(false))
             .andExpect(jsonPath("$.favourites").isEmpty()).andExpect(jsonPath("$.households").isEmpty())
             .andExpect(jsonPath("$.unresolved").isEmpty());
 

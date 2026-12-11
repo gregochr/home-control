@@ -27,8 +27,10 @@ public record CatalogueBody(List<GroupBody> rooms, List<GroupBody> zones, List<S
      * @param id its opaque id
      * @param name its name
      * @param lights the keys of its lights
+     * @param pinned true if its key came from a pin
      */
-    public record GroupBody(String key, String id, String name, List<String> lights) {
+    public record GroupBody(String key, String id, String name, List<String> lights,
+            boolean pinned) {
     }
 
     /**
@@ -39,8 +41,10 @@ public record CatalogueBody(List<GroupBody> rooms, List<GroupBody> zones, List<S
      * @param name its name
      * @param group the room or zone it belongs to, such as {@code rooms/front_room}
      * @param level the mean brightness of its actions in percent, or null
+     * @param pinned true if its key came from a pin
      */
-    public record SceneBody(String key, String id, String name, String group, Double level) {
+    public record SceneBody(String key, String id, String name, String group, Double level,
+            boolean pinned) {
     }
 
     /**
@@ -53,9 +57,10 @@ public record CatalogueBody(List<GroupBody> rooms, List<GroupBody> zones, List<S
      * @param zones the zones that hold it, such as {@code zones/desk}
      * @param capabilities {@code dimming}, {@code colour_temperature}, {@code colour}, {@code gradient},
      *     {@code effects}
+     * @param pinned true if its key came from a pin
      */
     public record LightBody(String key, String id, String name, List<String> rooms, List<String> zones,
-            List<String> capabilities) {
+            List<String> capabilities, boolean pinned) {
     }
 
     /**
@@ -80,19 +85,19 @@ public record CatalogueBody(List<GroupBody> rooms, List<GroupBody> zones, List<S
         return new CatalogueBody(catalogue.rooms().stream().map(CatalogueBody::group).toList(),
             catalogue.zones().stream().map(CatalogueBody::group).toList(),
             catalogue.scenes().stream().map(scene -> new SceneBody(scene.key().value(), scene.id(), scene.name(),
-                scene.group().path(), scene.level())).toList(),
+                scene.group().path(), scene.level(), scene.pinned())).toList(),
             catalogue.lights().stream().map(CatalogueBody::light).toList(),
             catalogue.unresolved().stream().map(entry -> new UnresolvedBody(entry.kind(), entry.id(), entry.reason(),
                 entry.key())).toList());
     }
 
     private static GroupBody group(Catalogue.Group group) {
-        return new GroupBody(group.key().value(), group.id(), group.name(), group.lights());
+        return new GroupBody(group.key().value(), group.id(), group.name(), group.lights(), group.pinned());
     }
 
     private static LightBody light(Catalogue.LightEntry light) {
         return new LightBody(light.key().value(), light.id(), light.name(), paths(light, HueKinds.ROOMS),
-            paths(light, HueKinds.ZONES), light.capabilities());
+            paths(light, HueKinds.ZONES), light.capabilities(), light.pinned());
     }
 
     private static List<String> paths(Catalogue.LightEntry light, ResourceKind kind) {

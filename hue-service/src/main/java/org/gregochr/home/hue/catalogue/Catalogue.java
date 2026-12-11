@@ -44,9 +44,10 @@ public record Catalogue(List<Group> rooms, List<Group> zones, List<SceneEntry> s
      * @param groupedLightId the bridge's id of its grouped light, or null if it has none; never shown
      * @param lightIds the bridge's ids of its lights, never shown
      * @param lights the keys of its lights that have one, sorted
+     * @param pinned true if its key came from a pin
      */
     public record Group(ResourceKind kind, ResourceKey key, String id, String hueId, String name,
-            String groupedLightId, Set<String> lightIds, List<String> lights) {
+            String groupedLightId, Set<String> lightIds, List<String> lights, boolean pinned) {
 
         /**
          * Returns the group's resource.
@@ -67,9 +68,10 @@ public record Catalogue(List<Group> rooms, List<Group> zones, List<SceneEntry> s
      * @param name its name, already cleaned
      * @param group the room or zone it belongs to
      * @param level the mean brightness of its actions, or null if it has none to average
+     * @param pinned true if its key came from a pin
      */
     public record SceneEntry(ResourceKey key, String id, String hueId, String name, ResourceId group,
-            Double level) {
+            Double level, boolean pinned) {
     }
 
     /**
@@ -81,9 +83,10 @@ public record Catalogue(List<Group> rooms, List<Group> zones, List<SceneEntry> s
      * @param name its name, already cleaned
      * @param groups the rooms and zones that hold it, as paths such as {@code rooms/front_room}, sorted
      * @param capabilities what it can do: dimming, colour_temperature, colour, gradient, effects
+     * @param pinned true if its key came from a pin
      */
     public record LightEntry(ResourceKey key, String id, String hueId, String name, List<ResourceId> groups,
-            List<String> capabilities) {
+            List<String> capabilities, boolean pinned) {
     }
 
     /**

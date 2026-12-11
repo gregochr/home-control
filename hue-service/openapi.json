@@ -107,6 +107,9 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "pinned" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -132,6 +135,9 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "pinned" : {
+            "type" : "boolean"
           },
           "rooms" : {
             "items" : {
@@ -220,6 +226,9 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "pinned" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"

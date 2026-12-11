@@ -1,6 +1,7 @@
 package org.gregochr.home.hue.catalogue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
 import java.util.Map;
@@ -177,6 +178,66 @@ class CatalogueBuilderTest {
         assertThat(catalogue.zones().get(0).hueId()).isEqualTo(Fx.id(12));
         assertThat(catalogue.unresolved().stream().filter(entry -> entry.kind().equals("zones")))
             .containsExactly(new Catalogue.Unresolved("zones", HueIds.of(Fx.id(11)), "collision", null));
+    }
+
+    @Test
+    void everyKindSaysWhetherItsKeyCameFromAPin() {
+        Pins pins = new Pins(Map.of("lounge", HueIds.of(Fx.id(10))), Map.of("upstairs", HueIds.of(Fx.id(12))),
+            Map.of("movie", HueIds.of(Fx.id(308))), Map.of("lamp", HueIds.of(Fx.id(100))));
+
+        Catalogue pinned = CatalogueBuilder.build(Fx.view(), pins);
+        Catalogue derived = Fx.catalogue();
+
+        assertThat(pinned.rooms()).extracting(group -> group.key().value(), Catalogue.Group::pinned)
+            .containsExactly(tuple("lounge", true));
+        assertThat(pinned.zones()).extracting(group -> group.key().value(), Catalogue.Group::pinned)
+            .containsExactly(tuple("upstairs", true), tuple("zone_a", false), tuple("zone_c", false));
+        assertThat(pinned.scenes()).filteredOn(scene -> scene.key().value().equals("movie")).extracting(
+            Catalogue.SceneEntry::pinned).containsExactly(true);
+        assertThat(pinned.scenes()).filteredOn(Catalogue.SceneEntry::pinned).hasSize(1);
+        assertThat(pinned.lights()).extracting(light -> light.key().value(), Catalogue.LightEntry::pinned)
+            .contains(tuple("lamp", true), tuple("light_2", false));
+        assertThat(pinned.lights()).filteredOn(Catalogue.LightEntry::pinned).hasSize(1);
+        assertThat(derived.rooms()).extracting(Catalogue.Group::pinned).containsOnly(false);
+        assertThat(derived.zones()).extracting(Catalogue.Group::pinned).containsOnly(false);
+        assertThat(derived.scenes()).extracting(Catalogue.SceneEntry::pinned).containsOnly(false);
+        assertThat(derived.lights()).extracting(Catalogue.LightEntry::pinned).containsOnly(false);
+    }
+
+    @Test
+    void theBodyCarriesPinnedForEveryKind() {
+        Pins pins = new Pins(Map.of("lounge", HueIds.of(Fx.id(10))), Map.of("upstairs", HueIds.of(Fx.id(12))),
+            Map.of("movie", HueIds.of(Fx.id(308))), Map.of("lamp", HueIds.of(Fx.id(100))));
+
+        CatalogueBody body = CatalogueBody.of(CatalogueBuilder.build(Fx.view(), pins));
+
+        assertThat(body.rooms()).extracting(CatalogueBody.GroupBody::pinned).containsExactly(true);
+        assertThat(body.zones()).extracting(CatalogueBody.GroupBody::key, CatalogueBody.GroupBody::pinned)
+            .containsExactly(tuple("upstairs", true), tuple("zone_a", false), tuple("zone_c", false));
+        assertThat(body.scenes()).filteredOn(CatalogueBody.SceneBody::pinned).extracting(
+            CatalogueBody.SceneBody::key).containsExactly("movie");
+        assertThat(body.lights()).filteredOn(CatalogueBody.LightBody::pinned).extracting(
+            CatalogueBody.LightBody::key).containsExactly("lamp");
+    }
+
+    @Test
+    void aPinThatEqualsTheDerivedKeyIsPinnedAndTheDerivedKeyOnAnotherEntryIsNot() {
+        Pins pins = new Pins(Map.of(), Map.of("zone_a", HueIds.of(Fx.id(12))), Map.of(), Map.of());
+
+        Catalogue catalogue = CatalogueBuilder.build(Fx.view(), pins);
+
+        assertThat(catalogue.zones()).extracting(group -> group.key().value(), Catalogue.Group::pinned)
+            .containsExactly(tuple("zone_a", true), tuple("zone_c", false));
+    }
+
+    @Test
+    void aPinThatMatchesNothingAddsNoPinnedEntry() {
+        Pins pins = new Pins(Map.of("attic", "0123456789abcdef"), Map.of(), Map.of(), Map.of());
+
+        Catalogue catalogue = CatalogueBuilder.build(Fx.view(), pins);
+
+        assertThat(catalogue.rooms()).extracting(Catalogue.Group::pinned).containsExactly(false);
+        assertThat(catalogue.unresolved()).extracting(Catalogue.Unresolved::reason).containsExactly("pin-unmatched");
     }
 
     @Test
