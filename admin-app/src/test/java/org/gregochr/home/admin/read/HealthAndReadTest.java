@@ -56,7 +56,7 @@ class HealthAndReadTest {
     @Test
     void theReasonsAreTheDocumentedWords() {
         assertThat(Read.TIMEOUT).isEqualTo("timeout");
-        assertThat(Read.REFUSED).isEqualTo("refused");
+        assertThat(Read.UNREACHABLE).isEqualTo("unreachable");
         assertThat(Read.TOO_LARGE).isEqualTo("too-large");
         assertThat(Read.BAD_JSON).isEqualTo("bad-json");
     }

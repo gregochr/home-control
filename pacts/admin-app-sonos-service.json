@@ -11,11 +11,11 @@
         ]
       },
       "description": "a read of the state of the rooms",
-      "key": "7307ceb2",
+      "key": "eb6e1dc4",
       "pending": false,
       "providerStates": [
         {
-          "name": "room lounge plays in a group with bed1, room guest_room sleeps and room study has gone"
+          "name": "room lounge plays favourite radio_one in a group with bed1 with a volume change pending, room kitchen plays a stream, room guest_room sleeps and room study has gone"
         }
       ],
       "request": {
@@ -48,10 +48,29 @@
                   "online": false
                 }
               },
+              "rooms/kitchen": {
+                "reported": {
+                  "coordinator": "kitchen",
+                  "members": [
+                    "kitchen"
+                  ],
+                  "online": true,
+                  "playback": "PLAYING",
+                  "source": "stream",
+                  "streamTitle": "Stream A"
+                }
+              },
               "rooms/lounge": {
+                "desired": {
+                  "volume": {
+                    "volume": 35
+                  }
+                },
+                "pendingCommandId": "00000000-0000-4000-8000-000000000001",
                 "reported": {
                   "apiDisabled": false,
                   "coordinator": "lounge",
+                  "favourite": "radio_one",
                   "fixedVolume": false,
                   "members": [
                     "bed1",
@@ -59,6 +78,12 @@
                   ],
                   "muted": false,
                   "online": true,
+                  "playback": "PLAYING",
+                  "source": "radio",
+                  "track": {
+                    "artist": "Artist A",
+                    "title": "Track A"
+                  },
                   "volume": 18
                 }
               },
@@ -80,7 +105,71 @@
         },
         "matchingRules": {
           "body": {
+            "$.resources['rooms/kitchen'].reported.coordinator": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/kitchen'].reported.members[0]": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/kitchen'].reported.playback": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/kitchen'].reported.source": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/kitchen'].reported.streamTitle": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].desired.volume.volume": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].pendingCommandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
             "$.resources['rooms/lounge'].reported.coordinator": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.favourite": {
               "combine": "AND",
               "matchers": [
                 {
@@ -113,6 +202,38 @@
               ]
             },
             "$.resources['rooms/lounge'].reported.muted": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.playback": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.source": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.track.artist": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.track.title": {
               "combine": "AND",
               "matchers": [
                 {

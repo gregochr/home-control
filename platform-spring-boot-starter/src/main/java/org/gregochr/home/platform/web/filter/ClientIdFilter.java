@@ -118,7 +118,7 @@ public final class ClientIdFilter extends OncePerRequestFilter {
     /** DEBUG for a read that worked (2xx or 304), INFO for everything else. */
     static Level levelOf(String method, int status) {
         boolean read = "GET".equals(method) || "HEAD".equals(method);
-        boolean worked = status >= HttpServletResponse.SC_OK && status < HttpServletResponse.SC_MULTIPLE_CHOICES
+        boolean worked = (status >= HttpServletResponse.SC_OK && status < HttpServletResponse.SC_MULTIPLE_CHOICES)
             || status == HttpServletResponse.SC_NOT_MODIFIED;
         return read && worked ? Level.DEBUG : Level.INFO;
     }

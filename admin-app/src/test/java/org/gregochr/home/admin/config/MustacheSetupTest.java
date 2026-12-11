@@ -128,6 +128,11 @@ class MustacheSetupTest {
     }
 
     @Test
+    void theSpringMacroHelpersAreNotExposed() {
+        assertRenderFails("t-macro-helpers", Map.of(), new MockHttpServletRequest());
+    }
+
+    @Test
     void aRequestAttributeCannotOverrideTheModel() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setAttribute("title", "from the request");
@@ -142,6 +147,8 @@ class MustacheSetupTest {
         assertThat(ReflectionTestUtils.getField(resolver, "exposeRequestAttributes")).isEqualTo(false);
         assertThat(ReflectionTestUtils.getField(resolver, "exposeSessionAttributes")).isEqualTo(false);
         assertThat(ReflectionTestUtils.getField(resolver, "allowRequestOverride")).isEqualTo(false);
+        assertThat(ReflectionTestUtils.getField(resolver, "allowSessionOverride")).isEqualTo(false);
+        assertThat(ReflectionTestUtils.getField(resolver, "exposeSpringMacroHelpers")).isEqualTo(false);
     }
 
     @Test

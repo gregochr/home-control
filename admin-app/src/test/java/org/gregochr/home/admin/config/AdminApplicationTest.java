@@ -86,6 +86,11 @@ class AdminApplicationTest {
     }
 
     @Test
+    void theBoundAddressCheckIsInTheContext() {
+        assertThat(context.getBeansOfType(BoundAddressListener.class)).hasSize(1);
+    }
+
+    @Test
     void healthIsUp() throws Exception {
         HttpResponse<String> response = get("/actuator/health");
 

@@ -1,5 +1,6 @@
 package org.gregochr.home.admin.client;
 
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
@@ -25,7 +26,7 @@ public final class HttpServiceSource implements ServiceSource {
 
     private final ServiceClient sonos;
     private final ServiceClient hue;
-    private final ServiceClient deck;
+    private final Optional<ServiceClient> deck;
     private final Executor executor;
 
     /**
@@ -33,10 +34,11 @@ public final class HttpServiceSource implements ServiceSource {
      *
      * @param sonos the client of sonos-service
      * @param hue the client of hue-service
-     * @param deck the client of deck-adapter, or null when the owner left {@code admin.deck-url} blank
+     * @param deck the client of deck-adapter, or empty when the owner left {@code admin.deck-url} blank
      * @param executor what runs the reads, a virtual-thread executor
      */
-    public HttpServiceSource(ServiceClient sonos, ServiceClient hue, ServiceClient deck, Executor executor) {
+    public HttpServiceSource(ServiceClient sonos, ServiceClient hue, Optional<ServiceClient> deck,
+            Executor executor) {
         this.sonos = sonos;
         this.hue = hue;
         this.deck = deck;
@@ -55,14 +57,12 @@ public final class HttpServiceSource implements ServiceSource {
             () -> hue.get(CATALOGUE, "catalogue").flatMap(CatalogueReader::hue));
         CompletableFuture<Read<Health>> deckHealth = async(this::deckHealth);
         return new DevicesReads(sonosState.join(), sonosCatalogue.join(), hueState.join(), hueCatalogue.join(),
-            deck != null, deckHealth.join());
+            deck.isPresent(), deckHealth.join());
     }
 
     private Read<Health> deckHealth() {
-        if (deck == null) {
-            return new Read.Missing<>("not configured");
-        }
-        return deck.getHealth("/actuator/health").flatMap(HealthReader::read);
+        return deck.map(client -> client.getHealth("/actuator/health").flatMap(HealthReader::read))
+            .orElseGet(() -> new Read.Missing<>("not configured"));
     }
 
     private <T> CompletableFuture<T> async(Supplier<T> read) {

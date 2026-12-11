@@ -152,13 +152,27 @@ public record DevicesPage(Frame frame, List<Banner> banners, List<Stat> stats, L
             + groups.stream().filter(group -> group.pendingCommandId() != null).count()
             + homeInFlight(reads);
         long offline = rooms.stream().filter(room -> !room.gone() && Boolean.FALSE.equals(room.online())).count()
-            + groups.stream().filter(group -> !group.gone() && Boolean.FALSE.equals(group.online())).count();
+            + groups.stream().filter(group -> !group.gone() && Boolean.FALSE.equals(group.online())).count()
+            + homesOffline(reads);
         boolean either = sonosUp || hueUp;
         return List.of(
             new Stat("Rooms playing", sonosUp ? Long.toString(playing) : NONE),
             new Stat("Light groups on", hueUp ? lit + " of " + groupsShown : NONE),
             new Stat("Commands in flight", either ? Long.toString(inFlight) : NONE),
             new Stat("Offline", either ? Long.toString(offline) : NONE));
+    }
+
+    private static long homesOffline(DevicesReads reads) {
+        long count = 0;
+        if (reads.sonosState() instanceof Read.Got<SonosState> got
+                && Boolean.FALSE.equals(got.value().home().online())) {
+            count++;
+        }
+        if (reads.hueState() instanceof Read.Got<HueState> got
+                && Boolean.FALSE.equals(got.value().home().online())) {
+            count++;
+        }
+        return count;
     }
 
     private static long homeInFlight(DevicesReads reads) {

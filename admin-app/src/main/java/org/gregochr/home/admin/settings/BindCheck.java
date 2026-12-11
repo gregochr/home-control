@@ -1,5 +1,6 @@
 package org.gregochr.home.admin.settings;
 
+import java.net.Inet4Address;
 import java.net.InetAddress;
 
 /**
@@ -84,7 +85,10 @@ public final class BindCheck {
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException(problem, e);
         }
-        if (!parsed.isLoopbackAddress()) {
+        // An address that is not written the way it prints (127.1, 0177.0.0.1) is refused: a loopback address is
+        // accepted only in the form nobody can read two ways. IPv6 prints in a long form, so its text is not compared.
+        boolean canonical = !(parsed instanceof Inet4Address) || parsed.getHostAddress().equals(address);
+        if (!parsed.isLoopbackAddress() || !canonical) {
             throw new IllegalStateException(problem);
         }
     }

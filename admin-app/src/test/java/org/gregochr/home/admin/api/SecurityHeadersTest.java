@@ -46,7 +46,7 @@ class SecurityHeadersTest {
     }
 
     private static void assertHeaders(HttpServletResponse response, String cacheControl) {
-        Map<String, String> expected = SecurityHeaders.forPath("/x");
+        Map<String, String> expected = SecurityHeaders.headers();
         for (String name : ALWAYS) {
             assertThat(response.getHeaders(name)).as(name).containsExactly(expected.get(name));
         }
@@ -126,21 +126,5 @@ class SecurityHeadersTest {
 
         assertThat(response.getStatus()).isEqualTo(404);
         assertHeaders(response, "no-store");
-    }
-
-    @Test
-    void theHeadersForAPathAreTheSameSixAndNoStoreExceptForStaticFiles() {
-        assertThat(SecurityHeaders.forPath("/")).containsKeys(ALWAYS.toArray(String[]::new))
-            .containsKey("Cache-Control").hasSize(ALWAYS.size() + 1);
-        assertThat(SecurityHeaders.forPath("/static/admin.css")).containsOnlyKeys(ALWAYS.toArray(String[]::new));
-        assertThat(SecurityHeaders.forPath("/")).containsEntry("X-Frame-Options", "DENY")
-            .containsEntry("X-Content-Type-Options", "nosniff").containsEntry("Referrer-Policy", "no-referrer")
-            .containsEntry("Cross-Origin-Opener-Policy", "same-origin")
-            .containsEntry("Cross-Origin-Resource-Policy", "same-origin");
-        assertThat(SecurityHeaders.forPath("/")).containsEntry("Cache-Control", "no-store");
-        assertThat(SecurityHeaders.forPath("/static/admin.css")).doesNotContainKey("Cache-Control");
-        assertThat(SecurityHeaders.forPath("/static/")).doesNotContainKey("Cache-Control");
-        assertThat(SecurityHeaders.forPath("/staticx")).containsEntry("Cache-Control", "no-store");
-        assertThat(SecurityHeaders.forPath(null)).containsEntry("Cache-Control", "no-store");
     }
 }

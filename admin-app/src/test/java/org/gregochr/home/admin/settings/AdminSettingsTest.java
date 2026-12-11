@@ -22,6 +22,14 @@ class AdminSettingsTest {
     }
 
     @Test
+    void aRefreshThatIsNotWholeSecondsIsRefused() {
+        assertThatThrownBy(() -> parse(SONOS, HUE, DECK, Duration.ofMillis(5500)))
+            .hasMessage("admin.refresh must be a whole number of seconds");
+        assertThatThrownBy(() -> parse(SONOS, HUE, DECK, Duration.ofNanos(1)))
+            .hasMessage("admin.refresh must be a whole number of seconds");
+    }
+
+    @Test
     void theDefaultsParse() {
         AdminSettings settings = parse(SONOS, HUE, DECK, REFRESH);
 

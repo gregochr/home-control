@@ -14,8 +14,8 @@ public sealed interface Read<T> permits Read.Got, Read.Missing {
     /** The reason of a read that timed out. */
     String TIMEOUT = "timeout";
 
-    /** The reason of a read that could not reach the service. */
-    String REFUSED = "refused";
+    /** The reason of a read that could not reach the service (refused, reset, or closed with no answer). */
+    String UNREACHABLE = "unreachable";
 
     /** The reason of a read whose body passed the cap. */
     String TOO_LARGE = "too-large";
@@ -44,7 +44,7 @@ public sealed interface Read<T> permits Read.Got, Read.Missing {
     /**
      * A read that did not.
      *
-     * @param why one of {@link #REFUSED}, {@link #TIMEOUT}, {@link #TOO_LARGE}, {@link #BAD_JSON} or
+     * @param why one of {@link #UNREACHABLE}, {@link #TIMEOUT}, {@link #TOO_LARGE}, {@link #BAD_JSON} or
      *     {@code status <n>}; never a body or an address
      * @param <T> the type the read would have held
      */

@@ -89,18 +89,20 @@ final class PactHousehold {
     }
 
     /**
-     * Publishes a household in which the visible rooms (fake players 1, 2, and so on) are one group, and the next
+     * Publishes a household in which the visible rooms (fake players 1, 2, and so on) are as given, and the next
      * fake player is a portable that has fallen asleep: it left the topology with the reason {@code sleeping}. Any
      * room the service knew before and that is not named is gone. The service must already know the sleeper, as it
      * only keeps a sleeping portable it has seen.
      *
      * @param sonos the fake household
      * @param store the service's state store
+     * @param groupSize how many of the first visible rooms are one group, the first coordinating
      * @param sleeperKey the sleeping room's key, such as {@code guest_room}
      * @param visible the names of the rooms still visible, in player order
      */
-    static void publishWithASleeper(FakeSonos sonos, StateStore store, String sleeperKey, String... visible) {
-        Topology visibleOnly = of(0, visible.length, visible);
+    static void publishWithASleeper(FakeSonos sonos, StateStore store, int groupSize, String sleeperKey,
+            String... visible) {
+        Topology visibleOnly = of(0, groupSize, visible);
         long newer = sonos.topology().map(Topology::readSeq).orElse(0L) + 1;
         sonos.publish(new Topology(visibleOnly.players(), visibleOnly.groups(), List.of(),
             List.of(new VanishedDevice(FakeIds.player(visible.length + 1), VanishedDevice.SLEEPING_REASON)), newer));

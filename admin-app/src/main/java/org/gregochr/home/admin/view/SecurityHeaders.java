@@ -13,20 +13,17 @@ public final class SecurityHeaders {
     public static final String CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'self'; img-src 'self'; "
         + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-    /** The path prefix of the stylesheet, which has its own caching rule. */
-    public static final String STATIC_PREFIX = "/static/";
-
     private SecurityHeaders() {
     }
 
     /**
-     * Gives the headers for a response.
+     * Gives the headers for every response, set before the chain runs. {@code Cache-Control: no-store} is among them
+     * for every path: the resource handler replaces it with its own {@code no-cache} for a static file that exists,
+     * and a file that is missing keeps it.
      *
-     * @param path the request path
-     * @return the headers; {@code Cache-Control: no-store} is included for everything but the static files, which
-     *     set their own
+     * @return the headers
      */
-    public static Map<String, String> forPath(String path) {
+    public static Map<String, String> headers() {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Content-Security-Policy", CONTENT_SECURITY_POLICY);
         headers.put("X-Frame-Options", "DENY");
@@ -34,9 +31,7 @@ public final class SecurityHeaders {
         headers.put("Referrer-Policy", "no-referrer");
         headers.put("Cross-Origin-Opener-Policy", "same-origin");
         headers.put("Cross-Origin-Resource-Policy", "same-origin");
-        if (path == null || !path.startsWith(STATIC_PREFIX)) {
-            headers.put("Cache-Control", "no-store");
-        }
+        headers.put("Cache-Control", "no-store");
         return headers;
     }
 }

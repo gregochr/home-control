@@ -3,6 +3,7 @@ package org.gregochr.home.admin.config;
 import java.net.URI;
 import java.time.Duration;
 import java.util.EnumSet;
+import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -43,7 +44,7 @@ class AdminBeans {
     ServiceSource serviceSource(AdminSettings settings, ExecutorService readExecutor) {
         ServiceClient sonos = client("sonos", settings.sonosUrl(), readExecutor);
         ServiceClient hue = client("hue", settings.hueUrl(), readExecutor);
-        ServiceClient deck = settings.deck().map(url -> client("deck", url, readExecutor)).orElse(null);
+        Optional<ServiceClient> deck = settings.deck().map(url -> client("deck", url, readExecutor));
         return new HttpServiceSource(sonos, hue, deck, readExecutor);
     }
 

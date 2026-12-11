@@ -11,11 +11,11 @@
         ]
       },
       "description": "a read of the state of the groups",
-      "key": "fd5098dc",
+      "key": "920f2de8",
       "pending": false,
       "providerStates": [
         {
-          "name": "room lounge is on and zone guest_room has gone"
+          "name": "room lounge is on with a brightness change pending, zone guest_room shows scene guest_room_relax and zone bed_zone has gone"
         }
       ],
       "request": {
@@ -40,16 +40,28 @@
                 }
               },
               "rooms/lounge": {
+                "desired": {
+                  "lighting": {
+                    "brightness": 60.0
+                  }
+                },
+                "pendingCommandId": "00000000-0000-4000-8000-000000000001",
                 "reported": {
-                  "brightness": 60.0,
+                  "brightness": 40.0,
                   "on": true,
                   "online": true
                 }
               },
-              "zones/guest_room": {
+              "zones/bed_zone": {
                 "reported": {
                   "gone": true,
                   "online": false
+                }
+              },
+              "zones/guest_room": {
+                "reported": {
+                  "activeScene": "guest_room_relax",
+                  "online": true
                 }
               }
             }
@@ -64,11 +76,35 @@
         },
         "matchingRules": {
           "body": {
+            "$.resources['rooms/lounge'].desired.lighting.brightness": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].pendingCommandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
             "$.resources['rooms/lounge'].reported.brightness": {
               "combine": "AND",
               "matchers": [
                 {
                   "match": "decimal"
+                }
+              ]
+            },
+            "$.resources['zones/guest_room'].reported.activeScene": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
                 }
               ]
             }

@@ -19,6 +19,9 @@ spring:
       expose-request-attributes: false
       expose-session-attributes: false
       allow-request-override: false
+      allow-session-override: false
+      # No RequestContext in the model either: {{springMacroRequestContext}} must not be there to read.
+      expose-spring-macro-helpers: false
 
 server:
   # The app has no login: it listens on this machine only (BindCheck refuses anything else) and is reached through

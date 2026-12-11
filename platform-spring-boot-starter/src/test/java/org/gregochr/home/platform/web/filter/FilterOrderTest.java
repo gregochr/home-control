@@ -16,8 +16,9 @@ import org.springframework.core.Ordered;
 
 /**
  * The four filters' places: the Origin and Host gate, the client id, the body limit and the empty body, in that
- * order, starting one place after the highest precedence. The first place is a client application's own (admin-app's
- * security headers), so that its headers are already on the Origin filter's 403.
+ * order, starting two places after the highest precedence. The first is a client application's own (admin-app's
+ * security headers, so that they are already on the Origin filter's 403) and the second is Boot's observation filter.
+ * The whole chain of a running server is pinned by {@link FilterChainTest}.
  */
 @Tag("spring")
 class FilterOrderTest {
@@ -27,7 +28,7 @@ class FilterOrderTest {
             HomePlatformWebAutoConfiguration.class));
 
     @Test
-    void theFourFiltersTakeTheSecondToTheFifthPlace() {
+    void theFourFiltersTakeTheThirdToTheSixthPlace() {
         web.run(context -> {
             assertThat(context).hasNotFailed();
             List<FilterRegistrationBean<?>> registrations = context
@@ -40,8 +41,8 @@ class FilterOrderTest {
             assertThat(filters).containsExactly(OriginRejectingFilter.class, ClientIdFilter.class,
                 BodyLimitFilter.class, EmptyBodyFilter.class);
             assertThat(registrations).extracting(FilterRegistrationBean::getOrder).containsExactly(
-                Ordered.HIGHEST_PRECEDENCE + 1, Ordered.HIGHEST_PRECEDENCE + 2, Ordered.HIGHEST_PRECEDENCE + 3,
-                Ordered.HIGHEST_PRECEDENCE + 4);
+                Ordered.HIGHEST_PRECEDENCE + 2, Ordered.HIGHEST_PRECEDENCE + 3, Ordered.HIGHEST_PRECEDENCE + 4,
+                Ordered.HIGHEST_PRECEDENCE + 5);
         });
     }
 }

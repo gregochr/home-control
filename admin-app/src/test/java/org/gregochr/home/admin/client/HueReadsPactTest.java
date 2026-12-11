@@ -34,8 +34,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 class HueReadsPactTest {
 
     static final String PROVIDER = "hue-service";
-    static final String GROUPS_STATE = "room lounge is on and zone guest_room has gone";
+    static final String GROUPS_STATE = "room lounge is on with a brightness change pending, zone guest_room shows "
+        + "scene guest_room_relax and zone bed_zone has gone";
     static final String CATALOGUE_STATE = "the bridge's catalogue is known";
+    static final String PENDING_ID = "00000000-0000-4000-8000-000000000001";
 
     @Pact(consumer = "admin-app", provider = PROVIDER)
     V4Pact readsPact(PactDslWithProvider builder) {
@@ -43,12 +45,21 @@ class HueReadsPactTest {
             "/v1/state", ReadsPacts.object(body -> body.object("resources", resources -> {
                 resources.object("bridge/home", home -> home.object("reported",
                     reported -> reported.booleanValue("online", true)));
-                resources.object("rooms/lounge", room -> room.object("reported", reported -> {
-                    reported.booleanValue("online", true);
-                    reported.booleanValue("on", true);
-                    reported.decimalType("brightness", 60.0);
-                }));
+                resources.object("rooms/lounge", room -> {
+                    room.object("reported", reported -> {
+                        reported.booleanValue("online", true);
+                        reported.booleanValue("on", true);
+                        reported.decimalType("brightness", 40.0);
+                    });
+                    room.object("desired", desired -> desired.object("lighting",
+                        lighting -> lighting.decimalType("brightness", 60.0)));
+                    room.stringType("pendingCommandId", PENDING_ID);
+                });
                 resources.object("zones/guest_room", zone -> zone.object("reported", reported -> {
+                    reported.booleanValue("online", true);
+                    reported.stringType("activeScene", "guest_room_relax");
+                }));
+                resources.object("zones/bed_zone", zone -> zone.object("reported", reported -> {
                     reported.booleanValue("online", false);
                     reported.booleanValue("gone", true);
                 }));
@@ -83,9 +94,13 @@ class HueReadsPactTest {
             HueGroup lounge = group(got, "lounge");
             assertThat(lounge.kind()).isEqualTo("rooms");
             assertThat(lounge.on()).isTrue();
-            assertThat(lounge.brightness()).isEqualTo(60.0);
+            assertThat(lounge.brightness()).isEqualTo(40.0);
             assertThat(lounge.activeScene()).isNull();
-            HueGroup gone = group(got, "guest_room");
+            assertThat(lounge.desiredPresent()).isTrue();
+            assertThat(lounge.desiredBrightness()).isEqualTo(60.0);
+            assertThat(lounge.pendingCommandId()).isEqualTo(PENDING_ID);
+            assertThat(group(got, "guest_room").activeScene()).isEqualTo("guest_room_relax");
+            HueGroup gone = group(got, "bed_zone");
             assertThat(gone.kind()).isEqualTo("zones");
             assertThat(gone.gone()).isTrue();
             Catalogue names = ((Read.Got<Catalogue>) catalogue).value();

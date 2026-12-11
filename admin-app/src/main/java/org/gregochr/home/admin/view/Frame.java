@@ -2,6 +2,7 @@ package org.gregochr.home.admin.view;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * What every page's frame prints: the title, the refresh, the sidebar's links and service dots.
@@ -36,14 +37,20 @@ public record Frame(String frameTitle, boolean frameRefreshes, int frameRefreshS
      */
     public record Nav(String navText, String navPath, boolean navCurrent) {
 
+        private static final Pattern NAV_PATH = Pattern.compile("[a-z0-9-]*");
+
         /**
          * Checks the parts.
          *
          * @throws NullPointerException if a part is null
+         * @throws IllegalArgumentException if the path holds anything but lowercase letters, digits and hyphens
          */
         public Nav {
             Objects.requireNonNull(navText, "navText");
             Objects.requireNonNull(navPath, "navPath");
+            if (!NAV_PATH.matcher(navPath).matches()) {
+                throw new IllegalArgumentException("a nav path holds only a-z, 0-9 and hyphens");
+            }
         }
     }
 

@@ -142,11 +142,6 @@
             <artifactId>logback-core</artifactId>
             <scope>runtime</scope>
         </dependency>
-        <dependency>
-            <groupId>com.jayway.jsonpath</groupId>
-            <artifactId>json-path</artifactId>
-            <scope>test</scope>
-        </dependency>
         <!-- Test libraries, declared one by one; versions come from the Spring Boot BOM. -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -226,16 +221,11 @@ device service's code.</message>
                         <id>analyze-dependencies</id>
                         <configuration>
                             <ignoredUnusedDeclaredDependencies combine.children="append">
-                                <!-- MockMvc's jsonPath matcher loads JsonPath at run time; no test names it. -->
-                                <ignoredUnusedDeclaredDependency>com.jayway.jsonpath:json-path</ignoredUnusedDeclaredDependency>
                                 <!-- The starter is auto-configuration: the app's code names none of its classes, and the
                                      app cannot run without it (run time scope). -->
                                 <ignoredUnusedDeclaredDependency>org.gregochr.home:platform-spring-boot-starter</ignoredUnusedDeclaredDependency>
                             </ignoredUnusedDeclaredDependencies>
                             <ignoredNonTestScopedDependencies combine.children="append">
-                                <!-- Compile scope is needed: javac reads Spring Core types in the signatures of Spring
-                                     classes the main code calls, though no main class names spring-core itself. -->
-                                <ignoredNonTestScopedDependency>org.springframework:spring-core</ignoredNonTestScopedDependency>
                                 <!-- The same for Spring Beans: javac needs its interfaces (BeanNameAware, DisposableBean) to read
                                      the servlet filter base class the main code extends. -->
                                 <ignoredNonTestScopedDependency>org.springframework:spring-beans</ignoredNonTestScopedDependency>

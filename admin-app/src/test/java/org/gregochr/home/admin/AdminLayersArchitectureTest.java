@@ -3,6 +3,7 @@ package org.gregochr.home.admin;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
@@ -98,6 +99,13 @@ class AdminLayersArchitectureTest {
 
     @ArchTest
     static final ArchRule THE_CODING_RULES_HOLD = ServiceRules.codingRules();
+
+    @ArchTest
+    static final ArchRule ONLY_THE_BOUND_ADDRESS_LISTENER_TOUCHES_TOMCAT = noClasses()
+        .that().haveNameNotMatching(".*\\.config\\.BoundAddressListener.*")
+        .should().dependOnClassesThat(resideInAnyPackage("org.apache.catalina..", "org.apache.coyote.."))
+        .because("the bound-address check is the one place that reads the container's own address; nothing else may "
+            + "reach into Tomcat");
 
     @ArchTest
     static final ArchRule A_CLIENT_USES_ONLY_THE_PLATFORMS_PUBLIC_PARTS_AND_ITS_OWN_WEB_PACKAGES =

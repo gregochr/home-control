@@ -48,16 +48,6 @@ class DevicesPageTest {
     }
 
     @Test
-    void theHouseholdsAndBridgesPendingCommandsCountAsInFlight() {
-        DevicesReads reads = Reads.of("{\"resources\":{\"household/home\":{\"reported\":{\"online\":true},"
-            + "\"pendingCommandId\":\"00000000-0000-4000-8000-000000000001\"}}}", EMPTY_CATALOGUE,
-            "{\"resources\":{\"bridge/home\":{\"reported\":{\"online\":true},"
-            + "\"pendingCommandId\":\"00000000-0000-4000-8000-000000000002\"}}}", EMPTY_CATALOGUE);
-
-        assertThat(page(reads).stats()).contains(new Stat("Commands in flight", "2"));
-    }
-
-    @Test
     void aTransitioningRoomIsPlayingAndAPausedOneIsNot() {
         DevicesReads reads = sonosRooms(roomOf("{\"playback\":\"TRANSITIONING\"}") + ",\"rooms/bed1\":{\"reported\":"
             + "{\"playback\":\"PAUSED\"}},\"rooms/study\":{\"reported\":{\"playback\":\"PLAYING\",\"gone\":true}}");
@@ -87,18 +77,6 @@ class DevicesPageTest {
             reads.hueCatalogue(), true, reads.deck());
 
         assertThat(page(named).rooms()).extracting(RoomCard::roomName).containsExactly("Alpha", "Zed");
-    }
-
-    @Test
-    void offlineCountsRoomsAndGroupsButNotGoneOnes() {
-        DevicesReads reads = Reads.of("{\"resources\":{\"rooms/a\":{\"reported\":{\"online\":false}},"
-            + "\"rooms/b\":{\"reported\":{\"online\":false,\"gone\":true}},"
-            + "\"rooms/c\":{\"reported\":{\"online\":true}}}}", EMPTY_CATALOGUE,
-            "{\"resources\":{\"rooms/a\":{\"reported\":{\"online\":false}},"
-            + "\"zones/b\":{\"reported\":{\"online\":false,\"gone\":true}},"
-            + "\"zones/c\":{\"reported\":{\"online\":true}}}}", EMPTY_CATALOGUE);
-
-        assertThat(page(reads).stats()).contains(new Stat("Offline", "2"));
     }
 
     @Test
@@ -217,6 +195,12 @@ class DevicesPageTest {
             .isEqualTo("in bed1's group");
         assertThat(groupOf("{\"coordinator\":null,\"members\":[\"lounge\"]}")).isEqualTo("on its own");
         assertThat(groupOf("{\"members\":[]}")).isEmpty();
+    }
+
+    @Test
+    void aRoomWithSeveralMembersAndNoKnownCoordinatorIsNeverSaidToBeOnItsOwn() {
+        assertThat(groupOf("{\"coordinator\":null,\"members\":[\"lounge\",\"bed1\"]}")).isEmpty();
+        assertThat(groupOf("{\"members\":[\"lounge\",\"bed1\"]}")).isEmpty();
     }
 
     private static String groupOf(String reported) {

@@ -178,6 +178,14 @@ esac
 exit 0
 STUB
 
+# docker: logs its arguments and the compose file of the host's root it ran against; STUB_DOCKER_RC makes it fail.
+cat > "$BIN/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >> "$STUB_LOG"
+exit "${STUB_DOCKER_RC:-0}"
+STUB
+chmod +x "$BIN/docker"
+
 cat > "$BIN/osascript" <<'STUB'
 #!/bin/bash
 echo "osascript $*" >> "$STUB_LOG"
@@ -229,7 +237,7 @@ new_case() {
     ORIGIN="$STUB_ORIGIN"
     CLONE="$CASE/work"
     SEQ=0
-    unset STUB_PRIVATE STUB_PRIVATE_FAILS STUB_PRIVATE_CODE STUB_GHCR_CODE STUB_CURL_FAIL STUB_TOKEN_PRIVATE STUB_TOKEN_FAILS STUB_TOKEN_CODE STUB_TOKEN_BODY STUB_FETCH_FAIL_N STUB_HEALTH_FAIL STUB_FAIL_CMD STUB_SSH_RC STUB_REMOTE_ROOT STUB_RELEASE_EXISTS STUB_DEPLOY_RC STUB_TAG_WATCH_RC STUB_WATCH_RC STUB_RELEASE_RC HC_MODULES HC_DEPLOY_HOST
+    unset STUB_PRIVATE STUB_PRIVATE_FAILS STUB_PRIVATE_CODE STUB_GHCR_CODE STUB_CURL_FAIL STUB_TOKEN_PRIVATE STUB_TOKEN_FAILS STUB_TOKEN_CODE STUB_TOKEN_BODY STUB_FETCH_FAIL_N STUB_HEALTH_FAIL STUB_FAIL_CMD STUB_SSH_RC STUB_REMOTE_ROOT STUB_RELEASE_EXISTS STUB_DEPLOY_RC STUB_TAG_WATCH_RC STUB_WATCH_RC STUB_RELEASE_RC STUB_DOCKER_RC HC_MODULES HC_DEPLOY_HOST
     git init -q --bare -b main "$ORIGIN"
     git init -q -b main "$CLONE"
     git -C "$CLONE" remote add origin "$ORIGIN"
@@ -758,6 +766,65 @@ assert_eq "--redeploy: a hostile tag is refused" "1" "$RC"
 new_case v0.3.7
 STUB_DEPLOY_RC=4 run_rel "" --redeploy v0.3.7
 assert_eq "--redeploy: the deploy's exit status is the script's" "4" "$RC"
+
+# a tag from before admin-app: its compose.yaml has no admin-app service
+legacy_case() {
+    new_case v0.3.7
+    printf 'services:\n  hue-service:\n    image: x\n' > "$CLONE/compose.yaml"
+    git -C "$CLONE" add compose.yaml
+    git -C "$CLONE" commit -q -m "legacy compose"
+    git -C "$CLONE" tag -a v0.3.8 -m v0.3.8
+    git -C "$CLONE" push -q origin main --tags
+    printf 'services:\n  hue-service:\n    image: x\n  admin-app:\n    image: y\n' > "$REMOTE_ROOT/compose.yaml"
+    printf '{"current":{"version":"v0.3.9","images":{"hue-service":"h@sha256:1","admin-app":"a@sha256:2"},"versions":{"hue-service":"v0.3.9","admin-app":"v0.3.9"}},"previous":{"images":{"admin-app":"a@sha256:3"},"versions":{"admin-app":"v0.3.7"}}}\n' > "$REMOTE_ROOT/release.json"
+    cat > "$CASE/tag-run-view.json" <<'JSON'
+{"url":"https://example.test/run/777","jobs":[
+ {"name":"Detect docs-only change","conclusion":"success"},
+ {"name":"Publish — sonos-service","conclusion":"success"},
+ {"name":"Publish — hue-service","conclusion":"success"},
+ {"name":"Publish — deck-adapter","conclusion":"success"}]}
+JSON
+}
+
+echo "-- redeploying a tag from before admin-app"
+legacy_case
+run_rel "" --redeploy v0.3.8
+assert_eq "legacy redeploy: exit status 0" "0" "$RC"
+assert_contains "legacy redeploy: says it is from before admin-app" "$OUT" "v0.3.8 is from before admin-app"
+assert_contains "legacy redeploy: the host says what it removes" "$OUT" "stopping and removing the admin-app container"
+assert_eq "legacy redeploy: the container is removed once" "1" "$(log_count 'rm -sf admin-app')"
+assert_contains "legacy redeploy: against the current compose file" "$(cat "$STUB_LOG")" "compose --project-directory $REMOTE_ROOT -f compose.yaml rm -sf admin-app"
+assert_contains "legacy redeploy: only the other three modules are passed" "$(cat "$STUB_LOG")" "ssh dockermacmini bash -s -- v0.3.8 --drop-admin-app sonos-service hue-service deck-adapter"
+assert_eq "legacy redeploy: admin-app is out of release.json" "false" "$(jq '[.. | objects | has("admin-app")] | any' "$REMOTE_ROOT/release.json")"
+assert_eq "legacy redeploy: the rest of release.json is kept" "h@sha256:1" "$(jq -r '.current.images["hue-service"]' "$REMOTE_ROOT/release.json")"
+assert_eq "legacy redeploy: the old release.json is kept" "true" "$(jq '.current.images | has("admin-app")' "$REMOTE_ROOT/release.json.previous")"
+assert_contains "legacy redeploy: the old tag's deploy.sh is run with three modules" "$OUT" "modules=sonos-service hue-service deck-adapter"
+assert_eq "legacy redeploy: three packages are checked" "3" "$(log_count '/manifests/v0.3.8')"
+assert_eq "legacy redeploy: admin-app's port is not probed" "0" "$(log_count ':8784/')"
+assert_contains "legacy redeploy: three Publish jobs are enough" "$OUT" "all 3 Publish jobs succeeded"
+
+legacy_case
+STUB_DOCKER_RC=1 run_rel "" --redeploy v0.3.8
+assert_eq "legacy redeploy: a failed removal stops the deploy" "94" "$RC"
+assert_contains "legacy redeploy: says nothing was replaced" "$OUT" "could not stop and remove the admin-app container"
+assert_eq "legacy redeploy: compose.yaml is untouched" "true" "$(grep -q 'admin-app:' "$REMOTE_ROOT/compose.yaml" && echo true || echo false)"
+assert_eq "legacy redeploy: release.json is untouched" "true" "$(jq '.current.images | has("admin-app")' "$REMOTE_ROOT/release.json")"
+assert_not_contains "legacy redeploy: deploy.sh is not run" "$OUT" "stub deploy.sh"
+
+legacy_case
+printf 'services:\n  hue-service:\n' > "$REMOTE_ROOT/compose.yaml"
+run_rel "" --redeploy v0.3.8
+assert_eq "legacy redeploy: a host that never had the service needs no docker call" "0" "$(log_count 'rm -sf')"
+assert_eq "legacy redeploy: still deploys" "0" "$RC"
+
+legacy_case
+HC_MODULES="hue-service admin-app" run_rel "" --redeploy v0.3.8
+assert_contains "legacy redeploy: admin-app is taken out of HC_MODULES" "$(cat "$STUB_LOG")" "v0.3.8 --drop-admin-app hue-service"
+
+new_case v0.3.7
+run_rel "" --redeploy v0.3.7
+assert_not_contains "a current tag never drops admin-app" "$(cat "$STUB_LOG")" "--drop-admin-app"
+assert_eq "a current tag removes no container" "0" "$(log_count 'rm -sf')"
 
 # a tag run that failed, then the resume
 new_case v0.3.7

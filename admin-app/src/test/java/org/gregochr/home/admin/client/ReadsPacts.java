@@ -11,6 +11,7 @@ import au.com.dius.pact.consumer.dsl.LambdaDsl;
 import au.com.dius.pact.consumer.dsl.LambdaDslObject;
 import au.com.dius.pact.consumer.dsl.PactDslResponse;
 import au.com.dius.pact.consumer.dsl.PactDslWithProvider;
+import au.com.dius.pact.consumer.dsl.PactDslWithState;
 
 /**
  * What the admin app reads from a service's {@code GET /v1/state} and {@code GET /v1/catalogue}, written with Pact's
@@ -18,8 +19,9 @@ import au.com.dius.pact.consumer.dsl.PactDslWithProvider;
  *
  * <p>A pact says only what the readers use. A value an interaction is named for (a room being online or gone) is a
  * literal; anything incidental (a volume, a title, a name) is matched by type, each with a fixed example, so that every
- * run writes the same bytes. Fields the readers do not use are not in the pacts, and neither are {@code desired} and
- * {@code pendingCommandId}, which exist only while a command runs: the readers tolerate their absence.
+ * run writes the same bytes. Fields the readers do not use are not in the pacts. {@code desired} and
+ * {@code pendingCommandId} exist only while a command runs, so the provider state of an interaction that shows them
+ * holds a command at its device until the interaction has been verified.
  */
 final class ReadsPacts {
 
@@ -41,9 +43,7 @@ final class ReadsPacts {
      */
     static PactDslResponse read(PactDslWithProvider builder, String description, String state, String path,
             DslPart body) {
-        return builder.given(state).uponReceiving(description).method("GET").path(path)
-            .headers("X-Client-Id", CLIENT, "Accept", "application/json")
-            .willRespondWith().status(200).headers(Map.of("Content-Type", "application/json")).body(body);
+        return respond(builder.given(state), description, path, body);
     }
 
     /**
@@ -57,7 +57,11 @@ final class ReadsPacts {
      * @return the pact so far, for the next interaction
      */
     static PactDslResponse then(PactDslResponse pact, String description, String state, String path, DslPart body) {
-        return pact.given(state).uponReceiving(description).method("GET").path(path)
+        return respond(pact.given(state), description, path, body);
+    }
+
+    private static PactDslResponse respond(PactDslWithState given, String description, String path, DslPart body) {
+        return given.uponReceiving(description).method("GET").path(path)
             .headers("X-Client-Id", CLIENT, "Accept", "application/json")
             .willRespondWith().status(200).headers(Map.of("Content-Type", "application/json")).body(body);
     }

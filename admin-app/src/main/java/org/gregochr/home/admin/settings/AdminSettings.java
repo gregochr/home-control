@@ -76,6 +76,9 @@ public record AdminSettings(URI sonosUrl, URI hueUrl, URI deckUrl, Duration refr
     }
 
     private static void checkRefresh(Duration refresh) {
+        if (refresh != null && refresh.getNano() != 0) {
+            throw new IllegalArgumentException("admin.refresh must be a whole number of seconds");
+        }
         boolean off = Duration.ZERO.equals(refresh);
         boolean inRange = refresh != null && refresh.compareTo(REFRESH_MIN) >= 0
             && refresh.compareTo(REFRESH_MAX) <= 0;

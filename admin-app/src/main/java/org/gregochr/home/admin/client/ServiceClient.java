@@ -4,7 +4,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 
 import org.gregochr.home.admin.read.Read;
@@ -14,6 +16,7 @@ import org.gregochr.home.platform.core.http.Exchange;
 import org.gregochr.home.platform.core.json.Json;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -24,8 +27,10 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code X-Client-Id: admin} and {@code Accept: application/json} and never an {@code Origin}.
  *
  * <p>A read never throws for a service that is down, slow or wrong: it answers a {@link Read.Missing} whose reason is
- * {@code refused}, {@code timeout}, {@code too-large}, {@code bad-json} or {@code status <n>}. Logs name the service
- * and the kind of the read and the reason, never a body or an address.
+ * {@code unreachable}, {@code timeout}, {@code too-large}, {@code bad-json} or {@code status <n>}. Logs name the
+ * service and the kind of the read and the reason, never a body or an address. A failed read is logged at DEBUG; it
+ * is logged at INFO only when a service's kind of read changes between working and failing, in either direction, so
+ * a service that stays down is one INFO line and not one per refresh.
  */
 public final class ServiceClient {
 
@@ -45,6 +50,7 @@ public final class ServiceClient {
     private final URI base;
     private final DeadlineExchange exchange;
     private final Duration deadline;
+    private final Map<String, Boolean> failing = new ConcurrentHashMap<>();
 
     /**
      * Creates a client for one service.
@@ -99,8 +105,12 @@ public final class ServiceClient {
         HttpRequest.Builder request = HttpRequest.newBuilder(base.resolve(path)).GET()
             .header("X-Client-Id", AdminSettings.CLIENT_ID).header("Accept", "application/json");
         Read<JsonNode> result = answer(request, accepted);
+        boolean wasFailing = Boolean.TRUE.equals(failing.put(kind, result instanceof Read.Missing));
         if (result instanceof Read.Missing<JsonNode> missing) {
-            LOG.info("The {} {} read failed: {}", service, kind, missing.why());
+            LOG.atLevel(wasFailing ? Level.DEBUG : Level.INFO).log("The {} {} read failed: {}", service, kind,
+                missing.why());
+        } else if (wasFailing) {
+            LOG.info("The {} {} read works again", service, kind);
         }
         return result;
     }
@@ -116,9 +126,9 @@ public final class ServiceClient {
         return switch (outcome) {
             case Exchange.Answered answered -> accepted.contains(answered.status()) ? parse(answered.body())
                 : new Read.Missing<>(Read.statusWhy(answered.status()));
-            case Exchange.TooLarge ignored -> new Read.Missing<>(Read.TOO_LARGE);
-            case Exchange.TimedOut ignored -> new Read.Missing<>(Read.TIMEOUT);
-            case Exchange.Failed ignored -> new Read.Missing<>(Read.REFUSED);
+            case Exchange.TooLarge _ -> new Read.Missing<>(Read.TOO_LARGE);
+            case Exchange.TimedOut _ -> new Read.Missing<>(Read.TIMEOUT);
+            case Exchange.Failed _ -> new Read.Missing<>(Read.UNREACHABLE);
         };
     }
 

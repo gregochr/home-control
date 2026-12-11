@@ -13,13 +13,14 @@ import org.junit.jupiter.params.provider.ValueSource;
 class BindCheckTest {
 
     @ParameterizedTest
-    @ValueSource(strings = {"127.0.0.1", "127.0.0.2", "127.255.255.254", "::1", "0:0:0:0:0:0:0:1", "127.1"})
+    @ValueSource(strings = {"127.0.0.1", "127.0.0.2", "127.255.255.254", "::1", "0:0:0:0:0:0:0:1"})
     void aLoopbackLiteralPasses(String address) {
         assertThatCode(() -> BindCheck.checkConfigured(address, "8784", null, null)).doesNotThrowAnyException();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "   ", "0.0.0.0", "::", "192.0.2.10", "localhost", "lounge.example", "10.0.0.1"})
+    @ValueSource(strings = {"", "   ", "0.0.0.0", "::", "192.0.2.10", "localhost", "lounge.example", "10.0.0.1",
+        "127.1", "127.0.1", "0177.0.0.1", "127.000.000.001"})
     void anythingElseIsRefusedByNameAndNeverQuotesTheValue(String address) {
         assertThatThrownBy(() -> BindCheck.checkConfigured(address, "8784", null, null))
             .isInstanceOf(IllegalStateException.class).hasMessageStartingWith("server.address must be a loopback")

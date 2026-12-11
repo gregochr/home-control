@@ -362,12 +362,15 @@ Reach it from other machines through Tailscale, never through a public address:
    can reach this machine's port 8443.
 2. On the box: `tailscale serve --bg --https=8443 http://127.0.0.1:8784`. Never `tailscale funnel`: that publishes
    the app, which has no login, to the internet.
-3. Put the machine's MagicDNS name in `home.allowed-hosts` (section 8), or the app answers 400 for that Host name.
+3. Put the machine's MagicDNS name in `home.allowed-hosts` (section 8), or the app answers 403 for that Host name.
 4. Without Tailscale, use a tunnel: `ssh -L 8784:127.0.0.1:8784 <box>` and open `http://127.0.0.1:8784`.
 
 The Image workflow publishes `ghcr.io/gregochr/home-control-admin-app`; make that GHCR package public once, like the
-other three (section 9), or `release.sh` waits on it. To redeploy a tag from before admin-app existed, set
-`HC_MODULES="sonos-service hue-service deck-adapter"`: that tag has no admin-app image.
+other three (section 9), or `release.sh` waits on it. To redeploy a tag from before admin-app existed, run
+`scripts/release.sh --redeploy <tag>` as usual: that tag's own `compose.yaml` and `deploy.sh` know no admin-app, so
+the script first stops and removes the admin-app container on the host (`docker compose rm -sf admin-app`, against
+the files already there), takes admin-app out of `release.json`, says so, and then deploys and checks only the other
+three modules.
 
 ### What `household/home` can tell you about Sonos
 

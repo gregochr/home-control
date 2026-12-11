@@ -110,7 +110,8 @@ final class RoomCards {
         if (!coordinator.isEmpty() && !coordinator.equals(room.key())) {
             return "in " + names.nameOf(KIND, coordinator) + "'s group";
         }
-        return "on its own";
+        // With no known coordinator and several members the room is not alone, but nothing says who leads.
+        return members.size() > 1 ? "" : "on its own";
     }
 
     private static String text(String value) {

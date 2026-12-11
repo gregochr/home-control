@@ -34,8 +34,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 class SonosReadsPactTest {
 
     static final String PROVIDER = "sonos-service";
-    static final String ROOMS_STATE = "room lounge plays in a group with bed1, room guest_room sleeps and room study "
-        + "has gone";
+    static final String ROOMS_STATE = "room lounge plays favourite radio_one in a group with bed1 with a volume change "
+        + "pending, room kitchen plays a stream, room guest_room sleeps and room study has gone";
+    static final String PENDING_ID = "00000000-0000-4000-8000-000000000001";
     static final String CATALOGUE_STATE = "the household's catalogue is known";
 
     @Pact(consumer = "admin-app", provider = PROVIDER)
@@ -44,14 +45,34 @@ class SonosReadsPactTest {
             ReadsPacts.object(body -> body.object("resources", resources -> {
                 resources.object("household/home", home -> home.object("reported",
                     reported -> reported.booleanValue("online", true)));
-                resources.object("rooms/lounge", room -> room.object("reported", reported -> {
+                resources.object("rooms/lounge", room -> {
+                    room.object("reported", reported -> {
+                        reported.booleanValue("online", true);
+                        reported.booleanValue("apiDisabled", false);
+                        reported.stringType("coordinator", "lounge");
+                        reported.array("members", members -> members.stringType("bed1").stringType("lounge"));
+                        reported.stringType("playback", "PLAYING");
+                        reported.integerType("volume", 18);
+                        reported.booleanType("muted", false);
+                        reported.booleanType("fixedVolume", false);
+                        reported.object("track", track -> {
+                            track.stringType("title", "Track A");
+                            track.stringType("artist", "Artist A");
+                        });
+                        reported.stringType("source", "radio");
+                        reported.stringType("favourite", "radio_one");
+                    });
+                    room.object("desired", desired -> desired.object("volume",
+                        volume -> volume.integerType("volume", 35)));
+                    room.stringType("pendingCommandId", PENDING_ID);
+                });
+                resources.object("rooms/kitchen", room -> room.object("reported", reported -> {
                     reported.booleanValue("online", true);
-                    reported.booleanValue("apiDisabled", false);
-                    reported.stringType("coordinator", "lounge");
-                    reported.array("members", members -> members.stringType("bed1").stringType("lounge"));
-                    reported.integerType("volume", 18);
-                    reported.booleanType("muted", false);
-                    reported.booleanType("fixedVolume", false);
+                    reported.stringType("coordinator", "kitchen");
+                    reported.array("members", members -> members.stringType("kitchen"));
+                    reported.stringType("playback", "PLAYING");
+                    reported.stringType("source", "stream");
+                    reported.stringType("streamTitle", "Stream A");
                 }));
                 resources.object("rooms/guest_room", room -> room.object("reported", reported -> {
                     reported.booleanValue("online", false);
@@ -90,6 +111,18 @@ class SonosReadsPactTest {
             assertThat(lounge.online()).isTrue();
             assertThat(lounge.members()).containsExactly("bed1", "lounge");
             assertThat(lounge.volume()).isEqualTo(18);
+            assertThat(lounge.playback()).isEqualTo("PLAYING");
+            assertThat(lounge.title()).isEqualTo("Track A");
+            assertThat(lounge.artist()).isEqualTo("Artist A");
+            assertThat(lounge.source()).isEqualTo("radio");
+            assertThat(lounge.favourite()).isEqualTo("radio_one");
+            assertThat(lounge.desiredPresent()).isTrue();
+            assertThat(lounge.desiredVolume()).isEqualTo(35);
+            assertThat(lounge.pendingCommandId()).isEqualTo(PENDING_ID);
+            SonosRoom kitchen = room(got, "kitchen");
+            assertThat(kitchen.streamTitle()).isEqualTo("Stream A");
+            assertThat(kitchen.source()).isEqualTo("stream");
+            assertThat(kitchen.title()).isNull();
             SonosRoom sleeper = room(got, "guest_room");
             assertThat(sleeper.online()).isFalse();
             assertThat(sleeper.gone()).isFalse();

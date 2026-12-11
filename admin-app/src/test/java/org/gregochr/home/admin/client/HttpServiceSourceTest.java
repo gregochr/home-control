@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
@@ -51,8 +52,14 @@ class HttpServiceSourceTest {
     }
 
     private HttpServiceSource source(boolean withDeck, Duration deadline) {
-        return new HttpServiceSource(client("sonos", sonos.base(), deadline), client("hue", hue.base(), deadline),
-            withDeck ? client("deck", deck.base(), deadline) : null, executor);
+        return source(withDeck, deadline, deadline);
+    }
+
+    /** A source whose hue client has its own deadline and whose other clients have the other one. */
+    private HttpServiceSource source(boolean withDeck, Duration deadline, Duration hueDeadline) {
+        return new HttpServiceSource(client("sonos", sonos.base(), deadline),
+            client("hue", hue.base(), hueDeadline),
+            withDeck ? Optional.of(client("deck", deck.base(), deadline)) : Optional.empty(), executor);
     }
 
     private void scriptAllWell() {
@@ -128,20 +135,24 @@ class HttpServiceSourceTest {
     @Test
     void theReadsAreAskedAtTheSameTimeNotOneAfterTheOther() throws InterruptedException {
         scriptAllWell();
-        sonos.script(request -> request.path().equals("/v1/state") ? sonos.hold()
-            : FakeService.json(200, Bodies.SONOS_CATALOGUE));
+        sonos.script(request -> sonos.hold());
+        hue.script(request -> hue.hold());
+        deck.script(request -> deck.hold());
         AtomicReference<DevicesReads> result = new AtomicReference<>();
         Thread page = Thread.ofVirtual().start(() -> result.set(source(true, LONG).devices()));
 
-        // The first read is held for as long as the deadline, so only a parallel source ever asks the rest.
+        // All five reads are held, each for as long as the deadline, so only a source that asks them all at once ever
+        // has all five requests in before any answer.
         sonos.awaitRequests(2);
         hue.awaitRequests(2);
         deck.awaitRequests(1);
         sonos.close();
+        hue.close();
+        deck.close();
         page.join(TestPatience.NETWORK);
 
-        assertThat(result.get().sonosState()).isEqualTo(new Read.Missing<>(Read.REFUSED));
-        assertThat(result.get().hueState()).isInstanceOf(Read.Got.class);
+        assertThat(page.isAlive()).as("the page read finished once the five reads were released").isFalse();
+        assertThat(result.get()).isNotNull();
     }
 
     @Test
@@ -150,7 +161,7 @@ class HttpServiceSourceTest {
         hue.script(request -> request.path().equals("/v1/state") ? hue.hold()
             : FakeService.json(200, Bodies.HUE_CATALOGUE));
 
-        DevicesReads reads = source(true, Duration.ofMillis(300)).devices();
+        DevicesReads reads = source(true, LONG, Duration.ofMillis(300)).devices();
 
         assertThat(reads.hueState()).isEqualTo(new Read.Missing<>(Read.TIMEOUT));
         assertThat(reads.hueCatalogue()).isInstanceOf(Read.Got.class);

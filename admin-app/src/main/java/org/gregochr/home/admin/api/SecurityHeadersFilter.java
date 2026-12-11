@@ -17,9 +17,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 public final class SecurityHeadersFilter extends OncePerRequestFilter {
 
-    private static final String CACHE_CONTROL = "Cache-Control";
-    private static final String NO_STORE = "no-store";
-
     @Override
     protected boolean shouldNotFilterAsyncDispatch() {
         return false;
@@ -33,11 +30,7 @@ public final class SecurityHeadersFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        SecurityHeaders.forPath(request.getRequestURI()).forEach(response::setHeader);
+        SecurityHeaders.headers().forEach(response::setHeader);
         chain.doFilter(request, response);
-        // A static file that is missing never reaches the resource handler's cache rule, so nothing set one.
-        if (!response.containsHeader(CACHE_CONTROL)) {
-            response.setHeader(CACHE_CONTROL, NO_STORE);
-        }
     }
 }

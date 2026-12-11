@@ -35,7 +35,9 @@
 # Environment: HC_DEPLOY_HOST (default dockermacmini; an ssh destination), HC_MODULES (only if set: passed to
 # deploy.sh, and then only those packages are checked), HC_POLL_INTERVAL (seconds between polls, default 5),
 # HC_RUN_WAIT_TRIES (polls for the tag's Image run to appear, default 36). Redeploying a tag from before admin-app
-# (--redeploy) needs HC_MODULES="sonos-service hue-service deck-adapter": that tag has no admin-app image.
+# (--redeploy): that tag's compose.yaml and deploy.sh know no admin-app, so this script first stops and removes the
+# admin-app container on the host (docker compose rm -sf admin-app, against the host's current files), takes admin-app
+# out of release.json, and then deploys, checks and probes only the other three modules. It says so in its output.
 # Exit statuses of the deploy step: deploy.sh's own; 90 (the host's /opt/home-control is missing or not writable),
 # 91 (fetching a file of the tag failed, nothing was replaced), 92 (a bad argument reached the host), 93 (another
 # deploy holds the lock), 94 (a step of replacing the files failed; the message says what changed), 255 (ssh).
@@ -119,6 +121,8 @@ fi
 
 # Only if the owner set HC_MODULES: the names are checked against the known modules, so they hold only [a-z-] words.
 module_args=()
+drop_admin_app=0
+publish_expected=4
 if [ -n "${HC_MODULES:-}" ]; then
     for module in $HC_MODULES; do
         case " $all_modules " in
@@ -369,6 +373,11 @@ fail() { echo "release: $2" >&2; exit "$1"; }
 version="$1"
 shift
 [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 92 "bad version argument"
+drop_admin_app=0
+if [ "${1:-}" = "--drop-admin-app" ]; then
+    drop_admin_app=1
+    shift
+fi
 for module in "$@"; do
     [[ "$module" =~ ^[a-z][a-z-]*$ ]] || fail 92 "bad module argument"
 done
@@ -391,6 +400,21 @@ for file in compose.yaml:compose.yaml deploy.sh:scripts/deploy.sh config.example
     curl -fsSL -o "$tmp/${file%%:*}" "$base/${file#*:}" </dev/null || fail 91 "could not fetch ${file#*:} of $version: nothing was replaced"
 done
 chmod 0755 "$tmp/deploy.sh" || fail 94 "could not make the fetched deploy.sh executable: nothing was replaced"
+if [ "$drop_admin_app" -eq 1 ]; then
+    # The tag is from before admin-app: its compose.yaml and deploy.sh know no such service, so the container is
+    # stopped and removed here, against the files that are still the current ones, and admin-app leaves release.json.
+    echo "release: $version has no admin-app: stopping and removing the admin-app container, and dropping it from release.json"
+    if [ -f compose.yaml ] && grep -Eq '^  admin-app:' compose.yaml; then
+        compose_args=(--project-directory "$root" -f compose.yaml)
+        if [ -f compose.images.yaml ]; then compose_args+=(-f compose.images.yaml); fi
+        docker compose "${compose_args[@]}" rm -sf admin-app </dev/null || fail 94 "could not stop and remove the admin-app container: nothing was replaced, deploy.sh was not run"
+    fi
+    if [ -f release.json ]; then
+        jq 'del(.current.images["admin-app"], .current.versions["admin-app"], .previous.images["admin-app"], .previous.versions["admin-app"])' release.json > "$tmp/release.json" </dev/null || fail 94 "could not drop admin-app from release.json: nothing was replaced, deploy.sh was not run"
+        cp -p release.json release.json.previous || fail 94 "could not keep release.json as release.json.previous: nothing was replaced, deploy.sh was not run"
+        mv -f "$tmp/release.json" release.json || fail 94 "could not replace release.json: deploy.sh was not run"
+    fi
+fi
 for file in compose.yaml deploy.sh; do
     if [ -f "$file" ]; then
         cp -p "$file" "$file.previous" || fail 94 "could not keep $file as $file.previous: nothing was replaced, deploy.sh was not run"
@@ -450,7 +474,9 @@ deploy_over_ssh() {
     stage="deploy"
     [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "internal error: '$tag' is not a version tag"
     log "deploying $tag on $host (output below is the host's)"
-    remote_deploy_script | ssh "$host" bash -s -- "$tag" ${module_args[@]+"${module_args[@]}"} || rc=$?
+    local drop_args=()
+    [ "$drop_admin_app" -eq 0 ] || drop_args=(--drop-admin-app)
+    remote_deploy_script | ssh "$host" bash -s -- "$tag" ${drop_args[@]+"${drop_args[@]}"} ${module_args[@]+"${module_args[@]}"} || rc=$?
     case "$rc" in
         0) ;;
         255) printf 'release: ERROR: ssh itself failed (exit 255): is Tailscale up, and does %s resolve? Try: ssh %s true\n' "$host" "$host" >&2 ;;
@@ -486,10 +512,10 @@ await_publish() {
     run_json=$(gh run view "$run_id" --json url,jobs) || die "could not read the Image workflow run $run_id"
     publish_total=$(jq '[.jobs[] | select(.name | startswith("Publish"))] | length' <<< "$run_json")
     publish_ok=$(jq '[.jobs[] | select((.name | startswith("Publish")) and .conclusion == "success")] | length' <<< "$run_json")
-    if [ "$publish_total" -ne 4 ] || [ "$publish_ok" -ne 4 ]; then
-        die "$publish_ok of $publish_total Publish jobs succeeded (4 expected): $(jq -r .url <<< "$run_json"). Re-run the failed jobs there"
+    if [ "$publish_total" -ne "$publish_expected" ] || [ "$publish_ok" -ne "$publish_expected" ]; then
+        die "$publish_ok of $publish_total Publish jobs succeeded ($publish_expected expected): $(jq -r .url <<< "$run_json"). Re-run the failed jobs there"
     fi
-    log "all four Publish jobs succeeded"
+    log "all $publish_expected Publish jobs succeeded"
 }
 
 # ensure_release TAG SHA PREV: the GitHub Release, made only if there is none, its notes from the changelog.d entries
@@ -535,6 +561,22 @@ if [ -n "$redeploy" ]; then
     fi
     tag_created="$redeploy"
     tag_sha=$(git rev-parse "refs/tags/$redeploy^{commit}")
+    # A tag whose compose.yaml has no admin-app service is from before admin-app: its deploy.sh cannot deploy, check or
+    # remove it. The host stops and removes the container first, and only the other modules are deployed and checked.
+    if tag_compose=$(git show "refs/tags/$redeploy:compose.yaml" 2>/dev/null) \
+        && ! grep -Eq '^  admin-app:' <<< "$tag_compose"; then
+        drop_admin_app=1
+        publish_expected=3
+        kept=()
+        if [ "${#module_args[@]}" -eq 0 ]; then
+            read -ra module_args <<< "$all_modules"
+        fi
+        for module in "${module_args[@]}"; do
+            [ "$module" = admin-app ] || kept+=("$module")
+        done
+        module_args=("${kept[@]}")
+        log "$redeploy is from before admin-app (its compose.yaml has no such service): the host will stop and remove the admin-app container and drop it from release.json first, and only ${module_args[*]} are deployed and checked"
+    fi
     if ! tag_on_origin "$redeploy"; then
         git merge-base --is-ancestor "$tag_sha" origin/main \
             || die "the tag $redeploy exists only here, and its commit is not on origin/main, so it is not pushed. This script never moves a tag: look at it by hand"
