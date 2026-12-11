@@ -37,6 +37,7 @@
         <!-- Library versions not managed by Spring Boot -->
         <archunit.version>1.5.1</archunit.version>
         <pact.version>4.7.7</pact.version>
+        <guava.version>33.7.2-jre</guava.version>
         <springdoc.version>3.2.1</springdoc.version>
         <!-- The OpenAPI model classes the starter's customiser uses; springdoc brings this version in. -->
         <swagger.version>3.0.0</swagger.version>
@@ -126,6 +127,13 @@
                 <artifactId>json-schema-validator</artifactId>
                 <version>${json-schema-validator.version}</version>
             </dependency>
+            <!-- Pact's plugin driver pulls a vulnerable guava (GHSA-xxph-c9ww-hj94); managed, so the version does not
+                 depend on the order of the dependencies in a pom. -->
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>${guava.version}</version>
+            </dependency>
             <dependency>
                 <groupId>au.com.dius.pact.consumer</groupId>
                 <artifactId>junit5</artifactId>
@@ -134,6 +142,26 @@
             <dependency>
                 <groupId>au.com.dius.pact.provider</groupId>
                 <artifactId>spring7</artifactId>
+                <version>${pact.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>au.com.dius.pact.provider</groupId>
+                <artifactId>junit5</artifactId>
+                <version>${pact.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>au.com.dius.pact</groupId>
+                <artifactId>consumer</artifactId>
+                <version>${pact.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>au.com.dius.pact</groupId>
+                <artifactId>provider</artifactId>
+                <version>${pact.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>au.com.dius.pact.core</groupId>
+                <artifactId>model</artifactId>
                 <version>${pact.version}</version>
             </dependency>
             <dependency>
@@ -266,6 +294,10 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <argLine>@{argLine} -XX:+EnableDynamicAgentLoading -Dsun.net.httpserver.maxReqTime=5 -Dsun.net.httpserver.maxRspTime=5 -Djdk.httpserver.maxConnections=64</argLine>
+                    <systemPropertyVariables>
+                        <pact_do_not_track>true</pact_do_not_track>
+                        <pact.rootDir>${maven.multiModuleProjectDirectory}/pacts</pact.rootDir>
+                    </systemPropertyVariables>
                 </configuration>
             </plugin>
 

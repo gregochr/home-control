@@ -12,4 +12,7 @@ class HueTestRulesArchitectureTest {
 
     @ArchTest
     static final ArchRule THE_TEST_RULES_HOLD = TestRules.all();
+
+    @ArchTest
+    static final ArchRule PACT_TESTS_ARE_TAGGED = TestRules.pactTestsAreTagged();
 }

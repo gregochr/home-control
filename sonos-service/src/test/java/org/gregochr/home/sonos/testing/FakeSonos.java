@@ -164,6 +164,11 @@ public final class FakeSonos implements SonosTransport {
         standing.put(step.name() + ":" + player, failure);
     }
 
+    /** Forgets every failure asked for with {@code failNext} that no call has used yet. */
+    public synchronized void clearFailures() {
+        failures.clear();
+    }
+
     /** Makes every call of a step fail from now on, whichever player it is to. */
     public synchronized void failAlways(Step step, CallResult.Failure<?> failure) {
         standing.put(step.name() + ":*", failure);

@@ -1,0 +1,103 @@
+package org.gregochr.home.deck.events;
+
+import au.com.dius.pact.consumer.dsl.PactBuilder;
+import au.com.dius.pact.core.model.PactSpecVersion;
+import au.com.dius.pact.core.model.V4Pact;
+
+/**
+ * What the adapter reads from {@code sonos-service}'s event stream, as one pact (STEP-5, 5c): seven messages (a
+ * snapshot, a state change with pending commands, a room that has gone, a failed and a succeeded command, the
+ * household going offline and an occurrence) and the one HTTP answer the adapter acts on, a refused open. The provider
+ * states are read by {@code SonosPactVerificationTest} in sonos-service, which makes each message from the service's
+ * own state store.
+ */
+final class SonosPacts {
+
+    static final String PROVIDER = "sonos-service";
+
+    static final String SNAPSHOT = "a snapshot with a playing grouped room and the household";
+    static final String PENDING = "a state event for a room with pending volume and grouping";
+    static final String STREAM_TITLE = "a state event for a room that plays a stream and has no track";
+    static final String STALE = "a dropped-stale command event from the deck";
+    static final String ROOM_GONE = "a state event for a room that has gone";
+    static final String FAILED = "a failed command event from the deck";
+    static final String SUCCEEDED = "a succeeded command event from the deck";
+    static final String HOUSEHOLD_OFFLINE = "a state event for the household going offline";
+    static final String OCCURRENCE = "an occurrence for a catalogue change";
+    static final String REFUSED = "a request to follow the events from an address that holds eight streams";
+
+    private static final String PLAYING = "room lounge plays a track in a group with bed1 and the household is "
+        + "online";
+    private static final String STREAMING = "room lounge plays a stream started through the service";
+    private static final String STALE_NEXT = "room lounge plays and its next command is dropped as stale";
+    private static final String IDLE = "room lounge is in a group with bed1";
+    private static final String HAS_BED1 = "room bed1 is in the household";
+    private static final String SPEAKER_STOPS = "room lounge plays and its speaker stops answering while a command "
+        + "runs";
+    private static final String SPEAKER_ANSWERS = "room lounge plays and its speaker answers commands";
+    private static final String HOUSEHOLD_UP = "the household's speakers are reachable";
+    private static final String CATALOGUE_KNOWN = "the household's catalogue is known";
+    private static final String FULL_ADDRESS = "this address already holds 8 event streams";
+
+    private SonosPacts() {
+    }
+
+    /**
+     * Writes the interactions of the pact into a builder.
+     *
+     * @param builder the builder, for the consumer {@code deck-adapter} and the provider {@code sonos-service}
+     * @return the pact
+     */
+    static V4Pact pact(PactBuilder builder) {
+        PactBodies.message(builder, SNAPSHOT, PLAYING, PactBodies.snapshot(1, resources -> {
+            resources.object("rooms/lounge", room -> room.object("reported", reported -> {
+                reported.booleanValue("online", true);
+                reported.stringValue("playback", "PLAYING");
+                reported.integerType("volume", 20);
+                reported.booleanType("fixedVolume", false);
+                reported.array("members", members -> members.stringValue("bed1").stringValue("lounge"));
+                reported.object("track", track -> {
+                    track.stringType("title", "Track A");
+                    track.stringType("artist", "Artist A");
+                });
+            }));
+            resources.object("household/home", home -> home.object("reported",
+                reported -> reported.booleanValue("online", true)));
+        }));
+        PactBodies.message(builder, PENDING, IDLE, PactBodies.state(2, "rooms/lounge", data -> {
+            data.object("reported", reported -> reported.booleanValue("online", true));
+            data.object("desired", desired -> {
+                desired.object("volume", volume -> volume.integerType("volume", 35));
+                desired.object("grouping", grouping -> grouping.array("members",
+                    members -> members.stringValue("bed1").stringValue("lounge")));
+            });
+        }));
+        PactBodies.message(builder, STREAM_TITLE, STREAMING, PactBodies.state(8, "rooms/lounge", data ->
+            data.object("reported", reported -> {
+                reported.booleanValue("online", true);
+                reported.stringValue("playback", "PLAYING");
+                reported.stringType("streamTitle", "Stream A");
+            })));
+        PactBodies.message(builder, STALE, STALE_NEXT,
+            PactBodies.command(9, "rooms/lounge", "set-volume", "dropped_stale", null));
+        PactBodies.message(builder, ROOM_GONE, HAS_BED1, PactBodies.stateReporting(3, "rooms/bed1", "gone", true));
+        PactBodies.message(builder, FAILED, SPEAKER_STOPS,
+            PactBodies.failedCommand(4, "rooms/lounge", "playpause", "device-offline"));
+        PactBodies.message(builder, SUCCEEDED, SPEAKER_ANSWERS,
+            PactBodies.command(5, "rooms/lounge", "playpause", "succeeded", null));
+        PactBodies.message(builder, HOUSEHOLD_OFFLINE, HOUSEHOLD_UP,
+            PactBodies.stateReporting(6, "household/home", "online", false));
+        PactBodies.message(builder, OCCURRENCE, CATALOGUE_KNOWN, PactBodies.occurrence(7));
+        PactBodies.refusal(builder, REFUSED, FULL_ADDRESS);
+        return builder.toPact();
+    }
+
+    /**
+     * Builds the pact again, for a test that reads the messages without running the mock server.
+     *
+     * @return the pact
+     */
+    static V4Pact built() {
+        return pact(new PactBuilder("deck-adapter", PROVIDER, PactSpecVersion.V4));
+    }
+}

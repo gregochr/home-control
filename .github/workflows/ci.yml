@@ -130,9 +130,25 @@ jobs:
             !~/.m2/repository/org/gregochr
           key: ${{ needs.deps.outputs.key }}
 
+      # The consumer tests write pacts/ and overwrite it, so a file nothing writes any more must not survive.
+      - name: Delete the committed pacts
+        if: env.DOCS_ONLY != 'true'
+        run: rm -f pacts/*.json
+
       - name: Verify (Checkstyle, tests, ArchUnit, JaCoCo, SpotBugs)
         if: env.DOCS_ONLY != 'true'
         run: ./mvnw clean verify --batch-mode --no-transfer-progress
+
+      # Verify wrote the pacts again: a difference from what is committed is a pact someone forgot to commit.
+      - name: Pacts are current
+        if: env.DOCS_ONLY != 'true'
+        run: |
+          changed="$(git status --porcelain -- pacts/)"
+          if [ -n "$changed" ]; then
+            echo "::error::The pacts differ from the committed files. Regenerate and commit them (docs/DEVELOPMENT.md)."
+            echo "$changed"
+            exit 1
+          fi
 
       # At least 90% of the lines a PR adds or changes in src/main must be covered; the per-class floor cannot
       # see untested code added to an already well-covered class. JaCoCo's paths are package-relative, so each

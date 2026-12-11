@@ -4,6 +4,10 @@ import static com.tngtech.archunit.lang.SimpleConditionEvent.violated;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Predicate;
@@ -35,17 +39,106 @@ public final class TestRules {
     private static final String ARGUMENT_MATCHERS = "org.mockito.ArgumentMatchers";
     private static final String MOCK = "org.mockito.Mock";
     private static final String MOCKITO_SETTINGS = "org.mockito.junit.jupiter.MockitoSettings";
+    private static final String JUNIT_TAG = "org.junit.jupiter.api.Tag";
+    private static final String JUNIT_TAGS = "org.junit.jupiter.api.Tags";
+    private static final List<String> PACT_ANNOTATIONS = List.of("au.com.dius.pact.consumer.junit5.PactTestFor",
+        "au.com.dius.pact.provider.junitsupport.Provider", "au.com.dius.pact.provider.PactVerifyProvider");
 
     private TestRules() {
     }
 
     /**
-     * Every rule of this class, as one rule, for a module's test-rules architecture test.
+     * Every rule of this class that holds in every module, as one rule, for a module's test-rules architecture test.
+     * {@link #pactTestsAreTagged()} is not part of it: it selects classes that only the modules with Pact tests have,
+     * so those modules (deck-adapter, hue-service and sonos-service) add it as a rule of their own.
      *
      * @return the rule
      */
     public static ArchRule all() {
         return CompositeArchRule.of(noSleep()).and(noParking()).and(noBroadMatchers()).and(noLenient());
+    }
+
+    /**
+     * A class that uses Pact (marked with {@code @PactTestFor} or {@code @Provider}, or with a method marked
+     * {@code @PactVerifyProvider} or {@code @PactTestFor}) carries {@code @Tag("pact")}. It is for a module that has
+     * Pact tests: where none exist the rule has nothing to check and ArchUnit fails it as empty, on purpose.
+     * The build leaves the {@code pact} group out of mutation testing, and the one command that rewrites the
+     * committed pacts selects it by tag, so an untagged Pact test would be mutated by PIT and missed by the command.
+     * Pact is matched by <em>name</em> only, so this stays free of Pact.
+     *
+     * @return the rule
+     */
+    public static ArchRule pactTestsAreTagged() {
+        return pactTestsAreTagged(PACT_ANNOTATIONS);
+    }
+
+    /**
+     * The fully-qualified names of the annotations that mark a test class as a Pact test, for the module that has Pact
+     * on its classpath to check them against the real classes.
+     *
+     * @return the names
+     */
+    public static List<String> pactAnnotations() {
+        return PACT_ANNOTATIONS;
+    }
+
+    /**
+     * The same rule for any list of marker annotations, by fully-qualified name. It is public so the rule's own
+     * tests can use marker annotations of their own.
+     *
+     * @param markers the fully-qualified names of the marker annotations
+     * @return the rule
+     */
+    public static ArchRule pactTestsAreTagged(List<String> markers) {
+        return classes().that(use(markers)).should(carryThePactTag())
+            .as("every test class that uses Pact should be tagged pact")
+            .because("PIT excludes the pact group and the pact regeneration command selects it, so the tag is what "
+                + "keeps the pacts current");
+    }
+
+    private static DescribedPredicate<JavaClass> use(List<String> markers) {
+        return DescribedPredicate.describe("use Pact (" + String.join(", ", markers) + ")",
+            type -> type.getAnnotations().stream().anyMatch(annotation -> markers.contains(
+                annotation.getRawType().getName()))
+                || type.getMethods().stream().anyMatch(method -> method.getAnnotations().stream()
+                    .anyMatch(annotation -> markers.contains(annotation.getRawType().getName()))));
+    }
+
+    private static ArchCondition<JavaClass> carryThePactTag() {
+        return new ArchCondition<>("be tagged pact") {
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                if (!carriesPactTag(type, new HashSet<>())) {
+                    events.add(violated(type, type.getName() + " uses Pact but is not tagged @Tag(\"pact\")"));
+                }
+            }
+        };
+    }
+
+    /**
+     * JUnit's own reading of tags: on the class, in a {@code @Tags} container, through a meta-annotation, inherited
+     * from a superclass, or from the class that a nested class sits in.
+     */
+    private static boolean carriesPactTag(JavaClass type, Set<String> seen) {
+        if (type == null || !seen.add(type.getName())) {
+            return false;
+        }
+        return type.getAnnotations().stream().anyMatch(annotation -> isPactTag(annotation, seen))
+            || type.getRawSuperclass().map(parent -> carriesPactTag(parent, seen)).orElse(false)
+            || type.getEnclosingClass().map(outer -> carriesPactTag(outer, seen)).orElse(false);
+    }
+
+    private static boolean isPactTag(JavaAnnotation<?> annotation, Set<String> seen) {
+        String name = annotation.getRawType().getName();
+        if (JUNIT_TAG.equals(name)) {
+            return annotation.get("value").map("pact"::equals).orElse(false);
+        }
+        if (JUNIT_TAGS.equals(name)) {
+            return annotation.get("value").map(value -> value instanceof Object[] tags
+                && Arrays.stream(tags).anyMatch(tag -> tag instanceof JavaAnnotation<?> inner
+                    && isPactTag(inner, seen))).orElse(false);
+        }
+        return carriesPactTag(annotation.getRawType(), seen);
     }
 
     /**

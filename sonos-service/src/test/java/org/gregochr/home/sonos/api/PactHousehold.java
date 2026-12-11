@@ -1,0 +1,145 @@
+package org.gregochr.home.sonos.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Predicate;
+
+import com.jayway.jsonpath.JsonPath;
+
+import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Group;
+import org.gregochr.home.sonos.device.Player;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.Reason;
+import org.gregochr.home.sonos.device.SourceKind;
+import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.device.Track;
+import org.gregochr.home.sonos.device.TrackState;
+import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.command.CommandFamily;
+import org.gregochr.home.platform.core.state.GoneState;
+import org.gregochr.home.platform.core.state.ReportsOnline;
+import org.gregochr.home.platform.core.state.ResourceState;
+import org.gregochr.home.platform.core.state.StateStore;
+import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.sonos.room.RoomState;
+import org.gregochr.home.sonos.room.SonosKinds;
+import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.testing.FakeSonos;
+
+/** The household and the speaker reports the Sonos pact's provider states are made of. */
+final class PactHousehold {
+
+    /** The family of commands that write a room's volume. */
+    static final CommandFamily VOLUME = SonosKinds.VOLUME;
+
+    private PactHousehold() {
+    }
+
+    /**
+     * A room's resource.
+     *
+     * @param key the room's key, such as {@code lounge}
+     * @return the resource
+     */
+    static ResourceId room(String key) {
+        return new ResourceId(SonosKinds.SERVICE, SonosKinds.ROOMS, ResourceKey.of(key));
+    }
+
+    /**
+     * Publishes the named rooms on fake players 1, 2, and so on, as a topology newer than the fake's current one (an
+     * older one is ignored by the service), and waits until the service has applied it: every room has its state.
+     *
+     * @param sonos the fake household
+     * @param store the service's state store
+     * @param grouped whether all rooms are one group, the first coordinating, or each is alone
+     * @param names the room names, in player order
+     */
+    static void publish(FakeSonos sonos, StateStore store, boolean grouped, String... names) {
+        long newer = sonos.topology().map(Topology::readSeq).orElse(0L) + 1;
+        sonos.publish(of(newer, grouped, names));
+        Eventually.await("the household to be applied", () -> Arrays.stream(names)
+            .allMatch(name -> store.snapshot().containsKey("rooms/" + name.toLowerCase(Locale.ROOT))));
+    }
+
+    private static Topology of(long readSeq, boolean grouped, String... names) {
+        List<Player> players = new ArrayList<>();
+        List<PlayerId> ids = new ArrayList<>();
+        for (int index = 0; index < names.length; index++) {
+            PlayerId id = FakeIds.player(index + 1);
+            ids.add(id);
+            players.add(new Player(id, names[index],
+                new InetSocketAddress(InetAddress.getLoopbackAddress(), 1400), 1));
+        }
+        List<Group> groups = new ArrayList<>();
+        if (grouped) {
+            groups.add(new Group(ids.get(0), ids));
+        } else {
+            ids.forEach(id -> groups.add(new Group(id, List.of(id))));
+        }
+        return new Topology(players, groups, List.of(), List.of(), readSeq);
+    }
+
+    /** A state that says the room has gone. */
+    static Predicate<ResourceState> gone() {
+        return state -> state.reported() instanceof GoneState gone && gone.gone();
+    }
+
+    /** A state that says the household or room is offline. */
+    static Predicate<ResourceState> offline() {
+        return state -> state.reported() instanceof ReportsOnline home && !home.online();
+    }
+
+    /** A state of a room that shows the title of a stream the service started. */
+    static Predicate<ResourceState> streaming() {
+        return state -> state.reported() instanceof RoomState room && room.streamTitle() != null;
+    }
+
+    /** A stream has no track, which Pact cannot say: the service's own bytes must not have one. */
+    static void assertNoTrack(String json) {
+        Map<String, Object> reported = JsonPath.read(json, "$.data.reported");
+        assertThat(reported.get("track")).as("a stream has no track").isNull();
+    }
+
+    /**
+     * What a speaker that plays a radio track reports.
+     *
+     * @return the report
+     */
+    static PlayerReport playing() {
+        return new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:1", SourceKind.RADIO, null, null, null,
+            new TrackState.Present(new Track("Track A", "Artist A", "Album A")), 20, false, false);
+    }
+
+    /**
+     * What a speaker that plays a stream started through the service reports: no track, only the stream's address.
+     *
+     * @param uri the address the service started
+     * @return the report
+     */
+    static PlayerReport playingStream(String uri) {
+        return new PlayerReport(TransportState.PLAYING, uri, SourceKind.STREAM, null, null, null, TrackState.ABSENT,
+            20, false, false);
+    }
+
+    /**
+     * A speaker that no longer answers.
+     *
+     * @param step the call that finds out
+     * @return the failure
+     */
+    static CallResult.Failure<?> silent(Step step) {
+        return new CallResult.Unreachable<>(Reason.CONNECT_REFUSED, step);
+    }
+}

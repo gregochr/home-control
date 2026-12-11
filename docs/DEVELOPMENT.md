@@ -34,6 +34,14 @@ Gate on Maven's exit code, never on grepping its output. Reports land in each mo
 | Lint | actionlint, hadolint, yamllint (strict), ShellCheck | `ci.yml` "Lint" job |
 | OpenAPI contract | `openapi-diff` of each `*/openapi.json` against the newest release: from `v1.0.0` a breaking change or a deleted spec fails. While no `v1.0.0` or later release exists it is advisory (the change log is printed), but a deleted spec still fails; it enforces from `v1.0.0` | `scripts/ci-openapi-diff.sh`, run by the `ci.yml` "Lint" job |
 
+**Pacts.** `pacts/*.json` is written by deck-adapter's consumer tests and committed; hue-service and sonos-service
+verify it. To regenerate after a change run `./mvnw -pl deck-adapter -am test -Dgroups=pact` and commit the files. A
+Pact version bump changes the files' metadata, so it needs a regenerate and a commit. CI's build job deletes
+`pacts/*.json` before `verify` and fails the "Pacts are current" step if `git status` then shows a change under
+`pacts/`; that check runs only in the build job. It relies on deck-adapter being built before hue-service and
+sonos-service in the declared `<modules>` order, so that one build writes the pacts and then verifies them; keep that
+order. Maven sets `pact.rootDir` for the tests, so an IDE run of a Pact test needs `-Dpact.rootDir=<repo>/pacts`.
+
 **Never lower a threshold, or add an exclusion or suppression, to make a build pass without the owner's say-so.**
 
 ### PIT shards

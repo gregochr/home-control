@@ -6,9 +6,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.hue.bridge.BridgeKit;
 import org.gregochr.home.hue.command.HueSpec;
@@ -17,6 +21,8 @@ import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.gregochr.home.platform.core.liveness.Halter;
+import org.gregochr.home.platform.core.problem.Problem;
+import org.gregochr.home.platform.core.problem.ProblemType;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -37,6 +43,64 @@ public class StubBeans {
     public static final List<HueSpec> RUN = new CopyOnWriteArrayList<>();
 
     private static final Semaphore RAN = new Semaphore(0);
+
+    private static final AtomicBoolean FAIL_NEXT = new AtomicBoolean();
+
+    private static final AtomicBoolean STALE_NEXT = new AtomicBoolean();
+
+    private static final AtomicReference<Gate> HOLD_NEXT = new AtomicReference<>();
+
+    /** A hold on the stub executor's next command: it does not finish until a test releases it. */
+    public static final class Gate {
+
+        private final CountDownLatch released = new CountDownLatch(1);
+
+        /** Lets the held command finish, and every later one through. */
+        public void release() {
+            released.countDown();
+        }
+
+        private void await() throws InterruptedException {
+            released.await(BridgeKit.patience().toMillis(), TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /**
+     * Holds the next command the stub runs, after it has been recorded, until the gate is released, so that the
+     * resource's pending state (its desired state and pending command) stays as it is while a test reads it.
+     *
+     * @return the gate
+     */
+    public static Gate holdNextRun() {
+        Gate gate = new Gate();
+        HOLD_NEXT.set(gate);
+        return gate;
+    }
+
+    /** Makes the next command the stub runs end {@code dropped_stale}, as one that a newer command overtook does. */
+    public static void dropNextRunAsStale() {
+        STALE_NEXT.set(true);
+    }
+
+    /**
+     * Makes the next command the stub runs fail with {@code device-offline}, as a bridge that stops answering while
+     * the command is running does (a bridge already known to be offline refuses the command at once, before it is
+     * queued, so no command event would follow).
+     */
+    public static void failNextRunWithDeviceOffline() {
+        FAIL_NEXT.set(true);
+    }
+
+    /** Forgets the commands run so far and any failure still asked for. */
+    public static void reset() {
+        RUN.clear();
+        FAIL_NEXT.set(false);
+        STALE_NEXT.set(false);
+        Gate held = HOLD_NEXT.getAndSet(null);
+        if (held != null) {
+            held.release();
+        }
+    }
 
     /**
      * Waits, on the executor's own signal, until the stub executor has run the command.
@@ -77,6 +141,21 @@ public class StubBeans {
         return (QueuedCommand command, ExecutionContext context) -> {
             RUN.add((HueSpec) command.spec());
             RAN.release();
+            Gate hold = HOLD_NEXT.getAndSet(null);
+            if (hold != null) {
+                try {
+                    hold.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            if (STALE_NEXT.compareAndSet(true, false)) {
+                return new Outcome.DroppedStale();
+            }
+            if (FAIL_NEXT.compareAndSet(true, false)) {
+                return new Outcome.Failed(new Problem(ProblemType.DEVICE_OFFLINE, "Device offline",
+                    "The bridge did not answer", Map.of()));
+            }
             return new Outcome.Succeeded(false, null);
         };
     }

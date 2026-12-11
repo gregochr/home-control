@@ -813,7 +813,45 @@ a missing variable or a stopped Companion degrades as above; every gate is green
 shapes to every button endpoint of the controllers (hue: room and zone `on`, `off`, `toggle`, scene `recall`,
 `all-off`; sonos: `play`, `pause`, `playpause`, `next`, `previous`, `volume/up`, `volume/down`, `group/toggle`,
 `ungroup`) and all get 202 with a command id; no shape is refused. `group/toggle` needs a default coordinator, so the
-sonos test sets `sonos.default-coordinator`. The rest of 5c (spike, pacts, provider verification) is still to build.
+sonos test sets `sonos.default-coordinator`.
+
+**5c.2 (pacts and provider verification) is built in #94.** What it decided:
+
+- **The spike passed with no pin, suppression or analysis ignore.** Pact 4.7.7 runs on Boot 4.1's managed
+  kotlin-stdlib and Jackson 3 (Pact uses its own JSON, so there is no clash); V4 message and HTTP interactions live in
+  one consumer class and one file; `@PactFolder("${pact.rootDir}")` expands; a `@State` TEARDOWN is called.
+  The root pom manages guava (`guava.version`, 33.7.2-jre) because Pact's plugin driver pulls a vulnerable one
+  (GHSA-xxph-c9ww-hj94), so no pom depends on declaration order. OWASP Dependency-Check could not run locally (NVD
+  refuses a keyless run), so CI's `security-scan.yml` is the check.
+- **One HTTP interaction per provider, reversing "no HTTP pact".** `GET /v1/events` with `Accept: text/event-stream`
+  and `X-Client-Id: deck_adapter`, from an address that already holds eight event streams (provider state; its
+  TEARDOWN gives the slots back and an `@AfterEach` fails if any stay held). The response matches only status 503 and
+  `Retry-After` (`\d{1,6}`), which is what makes the adapter's session end as refused and wait. No frame-level pact is
+  needed: `SseSession` writes `id:` plus `data:` with no event name and `SseParser` ignores names, and the 200 stream
+  open stays with `StreamCompatibilityTest`.
+- **Counts.** hue-service: 10 messages (snapshot; pending lighting, pending scene recall with a literal
+  `desired.lighting.activeScene`, pending brightness with none (a manual change clears the scene; the provider test
+  asserts the absence, since Pact cannot); zone gone; failed, succeeded and dropped-stale commands; bridge offline;
+  catalogue-change occurrence) and the refusal. sonos-service: 9 messages (snapshot; pending volume and grouping; a
+  stream title with no track; room gone; failed, succeeded and dropped-stale commands; household offline; occurrence)
+  and the refusal. `ts`, `id` and `pendingCommandId` are left out of every body, `seq` is any non-negative integer.
+- **Writing.** The refusal test (a `@Nested` class holding Pact's extension) is the only test that writes a file, so
+  the bytes do not depend on test order; the message tests decode the same built pact with the real `EnvelopeDecoder`.
+  `pact_do_not_track=true` is set in the root surefire configuration.
+- **Providers** get every message from the production path: `EventProbe.firstMatching` (platform-core test code)
+  subscribes to the service's `StateStore`, runs the trigger, waits (bounded, never a sleep) for the first delivered
+  event of the right type, resource, command and data, and the service's own `EventCodec` writes it. A pending state
+  is held (hue: a gate on the stub executor; sonos: a gate on the speaker call) because a subscriber's queue merges a
+  resource's state events, and every test starts and ends with nothing in flight. hue's failed and dropped-stale
+  commands use switches in `StubBeans`; sonos fails a `TRANSPORT_INFO` call through `FakeSonos.failNext` and gets its
+  dropped-stale command through the real ledger (`recordApplied` of a newer command).
+- **Stream framing** is checked against each service's own stream (`EventStreamFramingTest`): `text/event-stream`, and
+  an `id:` line that matches `SseFraming.EVENT_ID` and equals the envelope's `epoch-seq`. `EventIdPatternTest` in
+  deck-adapter ties that one pattern to the reader's.
+- **`TestRules.pactTestsAreTagged()`** (ArchUnit, with a bite test) requires `@Tag("pact")` on every class that uses
+  `@PactTestFor`, `@Provider` or `@PactVerifyProvider` (directly, in `@Tags`, by meta-annotation or inherited). It is
+  not in `TestRules.all()`, which would need `allowEmptyShould`; deck-adapter, hue-service and sonos-service, the
+  modules that have Pact tests, add it as a rule of their own, and each checks the names against the real annotations.
 
 ### First: the compatibility spike
 
@@ -833,9 +871,10 @@ added to get past it.
 | `deck-adapter` | `hue-service` | V4 asynchronous messages: the event envelopes the adapter reads | `pacts/deck-adapter-hue-service.json` |
 | `deck-adapter` | `sonos-service` | V4 asynchronous messages | `pacts/deck-adapter-sonos-service.json` |
 
-There is **no HTTP pact**. The adapter reads no REST endpoint, and the requests the deck's buttons send are covered
-by the services' own bodyless-request tests (below) and hardware checks 1 and 2, not by a stand-in consumer
-(coordinator, 2026-12-07; interpretation 9).
+There is **one HTTP interaction per provider** (the refused open of `GET /v1/events`, see "Decided in the build"),
+and no stand-in consumer for the deck's buttons: those requests are covered by the services' own bodyless-request
+tests (below) and hardware checks 1 and 2 (coordinator, 2026-12-07; interpretation 9; the refusal interaction reverses
+the earlier "no HTTP pact", 2026-12-10).
 
 ### Consumer: event messages (`deck-adapter`)
 

@@ -70,7 +70,7 @@ abstract class HueApiTestBase {
 
     @BeforeEach
     void bridgeIsUp() {
-        StubBeans.RUN.clear();
+        StubBeans.reset();
         service.online(true);
         service.cacheChanged(Fx.view());
     }
