@@ -870,7 +870,7 @@ On `ManualClock`/`ManualScheduler` with fakes, except where a socket is the poin
   sonos:
     pins:
       rooms: {lounge: "3f9a0c1d2e4b5a69"}
-      favourites: {radio6: "0123456789abcdef"}
+      favourites: {radio_one: "0123456789abcdef"}
   ```
 
   The rules are hue's, through 4.0's `PinChecks`: a pin renames and wins a collision; two names deriving one key
@@ -890,7 +890,7 @@ On `ManualClock`/`ManualScheduler` with fakes, except where a socket is the poin
 
   ```json
   {"rooms":[{"key":"lounge","id":"…","name":"…","model":"…","coordinator":"lounge","volumeCap":60}],
-   "favourites":[{"key":"radio6","id":"…","name":"…","type":"radio","playable":true}],
+   "favourites":[{"key":"radio_one","id":"…","name":"…","type":"radio","playable":true}],
    "households":[{"id":"…","players":4,"chosen":true}],
    "unresolved":[{"kind":"rooms","id":"…","reason":"collision"}]}
   ```
@@ -920,7 +920,7 @@ On `ManualClock`/`ManualScheduler` with fakes, except where a socket is the poin
   {"id":"…","online":true,"apiDisabled":false,"coordinator":"lounge","members":["kitchen","lounge"],
    "playback":"PLAYING","volume":25,"muted":false,"fixedVolume":false,
    "track":{"title":"…","artist":"…","album":null},
-   "source":"radio","favourite":"radio6","streamTitle":null}
+   "source":"radio","favourite":"radio_one","streamTitle":null}
   ```
 
   - `members` is every room of the room's group **including itself**, sorted by key; a standalone room has

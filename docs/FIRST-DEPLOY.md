@@ -8,8 +8,8 @@ this session (owner, 2026-12-10); the hardware checks themselves stay with the o
 Who does what: every command that starts with `sudo` is the owner's. Everything else is run on the box over Tailscale
 SSH as the deploy user. Claude runs only the read-only checks in step 6.
 
-**Scope of the hardware steps.** Hue: the **Desk zone only** (key `desk`). Never `all-off`, and no command on any other
-room or zone. Sonos: the **Office** room (key `office`), plus one other room only for the group check, and only if the
+**Scope of the hardware steps.** Hue: the **Lounge zone only** (key `lounge`). Never `all-off`, and no command on any other
+room or zone. Sonos: the **Lounge** room (key `lounge`), plus one other room only for the group check, and only if the
 owner agrees that room may play. A step that would touch anything else is skipped on purpose.
 
 Paths below assume `/opt/home-control`. `sha-1234567` stands for the tag chosen in step 2.
@@ -105,10 +105,10 @@ curl -s http://127.0.0.1:8782/v1/catalogue | jq '{zones: [.zones[] | {key, id, n
 curl -s http://127.0.0.1:8781/v1/catalogue | jq '{rooms: [.rooms[] | {key, id, name}], favourites: [.favourites[] | {key, id, name, playable}], households, unresolved}'
 ```
 
-Expected: a zone with key `desk` and a room with key `office` (if a key differs, use the real one everywhere below).
-Copy their ids into `config.yaml`: `hue.pins.zones.desk`, `sonos.pins.rooms.office`, and the ids of any scene and
-favourite you will use (`hue.pins.scenes`, `sonos.pins.favourites`). Set `sonos.default-coordinator: office`. Then fill
-in the `deck` section (SETUP 8): `variables.sonos-rooms: [office]`, `hue-zones: [desk]`, and any pinned scene keys in
+Expected: a zone with key `lounge` and a room with key `lounge` (if a key differs, use the real one everywhere below).
+Copy their ids into `config.yaml`: `hue.pins.zones.lounge`, `sonos.pins.rooms.lounge`, and the ids of any scene and
+favourite you will use (`hue.pins.scenes`, `sonos.pins.favourites`). Set `sonos.default-coordinator: lounge`. Then fill
+in the `deck` section (SETUP 8): `variables.sonos-rooms: [lounge]`, `hue-zones: [lounge]`, and any pinned scene keys in
 `hue-scenes`. Restart to pick up the pins (a config edit does not recreate a container, so `up -d` would not):
 
 ```bash
@@ -232,25 +232,25 @@ That pattern looks for speaker ids, UPnP uuids and URLs containing digits (devic
 SIDs sit in URLs or in `uuid:` strings). A non-zero count: ask Claude to read only the line numbers (`grep -n`) and
 the logger names, not the lines, then decide. The Hue app key is scanned by the owner only (SETUP 9, last command).
 
-## 7. Hue hardware: Desk zone only
+## 7. Hue hardware: Lounge zone only
 
-Every command below is a `POST` or `PUT` to the **desk** zone. `Prefer: wait=10` makes the request return the final
-outcome (`"status": "succeeded"`) instead of 202. Look at the Desk light as you go.
+Every command below is a `POST` or `PUT` to the **lounge** zone. `Prefer: wait=10` makes the request return the final
+outcome (`"status": "succeeded"`) instead of 202. Look at the Lounge light as you go.
 
 1. **State before:**
 
    ```bash
-   curl -s http://127.0.0.1:8782/v1/state | jq '.resources["zones/desk"]'
+   curl -s http://127.0.0.1:8782/v1/state | jq '.resources["zones/lounge"]'
    ```
 
 2. **On, then off:**
 
    ```bash
-   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8782/v1/zones/desk/on | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8782/v1/zones/lounge/on | jq '{status}'
    ```
 
    ```bash
-   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8782/v1/zones/desk/off | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8782/v1/zones/lounge/off | jq '{status}'
    ```
 
    Expected: `"succeeded"` each time, and the light does the same.
@@ -258,16 +258,16 @@ outcome (`"status": "succeeded"`) instead of 202. Look at the Desk light as you 
 3. **Brightness and colour temperature** (brightness is a percent, `mirek` is 153 to 500, warmer at 500):
 
    ```bash
-   curl -s -X PUT -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"on":true,"brightness":30,"transitionMs":400}' http://127.0.0.1:8782/v1/zones/desk/light | jq '{status}'
+   curl -s -X PUT -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"on":true,"brightness":30,"transitionMs":400}' http://127.0.0.1:8782/v1/zones/lounge/light | jq '{status}'
    ```
 
    ```bash
-   curl -s -X PUT -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"brightness":80,"mirek":250,"transitionMs":400}' http://127.0.0.1:8782/v1/zones/desk/light | jq '{status}'
+   curl -s -X PUT -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"brightness":80,"mirek":250,"transitionMs":400}' http://127.0.0.1:8782/v1/zones/lounge/light | jq '{status}'
    ```
 
    Expected: `"succeeded"`; the light dims to 30 percent, then brightens and goes cooler.
 
-4. **A scene** (pick a Desk scene key from the catalogue, `.scenes[] | select(.group == "zones/desk")`; the key goes in the
+4. **A scene** (pick a Lounge scene key from the catalogue, `.scenes[] | select(.group == "zones/lounge")`; the key goes in the
    path):
 
    ```bash
@@ -279,15 +279,15 @@ outcome (`"status": "succeeded"`) instead of 202. Look at the Desk light as you 
 5. **Snapshot and the fade back:** snapshot, change the light, then fade back over 10 seconds.
 
    ```bash
-   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8782/v1/zones/desk/snapshot | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8782/v1/zones/lounge/snapshot | jq '{status}'
    ```
 
    ```bash
-   curl -s -X PUT -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"on":true,"brightness":100,"mirek":153}' http://127.0.0.1:8782/v1/zones/desk/light | jq '{status}'
+   curl -s -X PUT -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"on":true,"brightness":100,"mirek":153}' http://127.0.0.1:8782/v1/zones/lounge/light | jq '{status}'
    ```
 
    ```bash
-   curl -s -X POST -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"transitionMs":10000}' http://127.0.0.1:8782/v1/zones/desk/snapshot/restore | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"transitionMs":10000}' http://127.0.0.1:8782/v1/zones/lounge/snapshot/restore | jq '{status}'
    ```
 
    Expected: `"succeeded"` for each, and the light moves smoothly from the bright, cool setting back to how it was over
@@ -299,60 +299,60 @@ outcome (`"status": "succeeded"`) instead of 202. Look at the Desk light as you 
    failed):
 
    ```bash
-   curl -s -X PUT -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"on":true,"brightness":20,"transitionMs":6553500}' http://127.0.0.1:8782/v1/zones/desk/light | jq '.'
+   curl -s -X PUT -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"on":true,"brightness":20,"transitionMs":6553500}' http://127.0.0.1:8782/v1/zones/lounge/light | jq '.'
    ```
 
    Record: `succeeded` (the bridge accepts it), or a `failed` status with its problem detail (the bridge refused it).
    Then **send off at once**, with no transition, whatever happened:
 
    ```bash
-   curl -s -X POST -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"transitionMs":0}' http://127.0.0.1:8782/v1/zones/desk/off | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"transitionMs":0}' http://127.0.0.1:8782/v1/zones/lounge/off | jq '{status}'
    ```
 
    Check the light really is off, and that the zone's reported state agrees:
 
    ```bash
-   curl -s http://127.0.0.1:8782/v1/state | jq '.resources["zones/desk"].reported'
+   curl -s http://127.0.0.1:8782/v1/state | jq '.resources["zones/lounge"].reported'
    ```
 
 **Skipped on purpose:** `all-off` (`POST /v1/bridge/home/all-off`), room commands, and anything on a zone or room other
-than Desk.
+than Lounge.
 
-## 8. Sonos hardware: Office room
+## 8. Sonos hardware: Lounge room
 
-Music will play in the Office room. Use `Prefer: wait=10` as above. The numbers are STEP-4 4e checks; write each
+Music will play in the Lounge room. Use `Prefer: wait=10` as above. The numbers are STEP-4 4e checks; write each
 result down in public-safe terms (behaviour and timings only; no names or ids).
 
 1. **Play and pause** (check 5: transport states, how long `TRANSITIONING` lasts; check 12 is for a member, later):
 
    ```bash
-   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/office/play | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/lounge/play | jq '{status}'
    ```
 
    ```bash
-   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/office/pause | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/lounge/pause | jq '{status}'
    ```
 
    Expected: `"succeeded"`; the room plays then pauses (play needs something queued: start something in the Sonos app
    first, or do step 4 first). Also `.../playpause`, `.../next` and `.../previous`. The room's state, any time:
 
    ```bash
-   curl -s http://127.0.0.1:8781/v1/rooms/office | jq '.reported | {online, playback, volume, source, favourite, members}'
+   curl -s http://127.0.0.1:8781/v1/rooms/lounge | jq '.reported | {online, playback, volume, source, favourite, members}'
    ```
 
 2. **Volume set and step** (the field is `volume`, 0 to 100; every volume is clamped to `sonos.max-volume`, and the
    room's own cap if set):
 
    ```bash
-   curl -s -X PUT -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"volume":15}' http://127.0.0.1:8781/v1/rooms/office/volume | jq '{status}'
+   curl -s -X PUT -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"volume":15}' http://127.0.0.1:8781/v1/rooms/lounge/volume | jq '{status}'
    ```
 
    ```bash
-   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/office/volume/up | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/lounge/volume/up | jq '{status}'
    ```
 
    ```bash
-   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/office/volume/down | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/lounge/volume/down | jq '{status}'
    ```
 
    Expected: `"succeeded"`, the room's `.reported.volume` goes 15, then up by `sonos.volume-step` (3), then back. A volume
@@ -362,37 +362,37 @@ result down in public-safe terms (behaviour and timings only; no names or ids).
    regroup takes to show). Needs a second room; ask the owner which may play. `to` is the room key to join:
 
    ```bash
-   curl -s -X POST -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"to":"<other room key>"}' http://127.0.0.1:8781/v1/rooms/office/group | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"to":"<other room key>"}' http://127.0.0.1:8781/v1/rooms/lounge/group | jq '{status}'
    ```
 
    ```bash
-   curl -s http://127.0.0.1:8781/v1/rooms/office | jq '.reported | {coordinator, members}'
+   curl -s http://127.0.0.1:8781/v1/rooms/lounge | jq '.reported | {coordinator, members}'
    ```
 
    ```bash
-   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/office/ungroup | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/lounge/ungroup | jq '{status}'
    ```
 
-   Expected: after `group`, `members` lists both rooms; after `ungroup`, only `office`. Skip this if the owner does not want
+   Expected: after `group`, `members` lists both rooms; after `ungroup`, only `lounge`. Skip this if the owner does not want
    a second room used, and say so. A group volume (every member, each capped at its own maximum) is
-   `PUT /v1/rooms/office/group-volume` with `{"volume": 15}`, only while grouped.
+   `PUT /v1/rooms/lounge/group-volume` with `{"volume": 15}`, only while grouped.
 
 4. **A favourite** (check 11 for a favourite with no `res`, check 2 for a volume set just before play, check 13 for
    whether the key survives reordering the favourites in the Sonos app). Pick a `playable: true` favourite key from
    the catalogue:
 
    ```bash
-   curl -s -X POST -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"volume":15}' http://127.0.0.1:8781/v1/rooms/office/favourites/<favourite key> | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"volume":15}' http://127.0.0.1:8781/v1/rooms/lounge/favourites/<favourite key> | jq '{status}'
    ```
 
    Expected: `"succeeded"`, the favourite plays at volume 15, and `.reported.favourite` is that key. A favourite the
    catalogue marks `playable: false` is refused: record which kinds are (check 11).
 
 5. **AirPlay** (checks 17 and 18; check 23 for AirPlay 2 to two rooms picked separately). From a phone, AirPlay audio to the
-   Office room. Then:
+   Lounge room. Then:
 
    ```bash
-   curl -s http://127.0.0.1:8781/v1/rooms/office | jq '.reported | {playback, source, members, track}'
+   curl -s http://127.0.0.1:8781/v1/rooms/lounge | jq '.reported | {playback, source, members, track}'
    ```
 
    Record `.reported.source` (does it say `airplay`?), the playback state, and whether the track metadata is filled.
@@ -404,7 +404,7 @@ result down in public-safe terms (behaviour and timings only; no names or ids).
 
 The numbers are STEP-5 5d hardware checks.
 
-1. **Variables update.** With music playing in the Office room and the Desk light on, read the pushed values
+1. **Variables update.** With music playing in the Lounge room and the Lounge light on, read the pushed values
    (`value` is plain text):
 
    ```bash
@@ -426,7 +426,7 @@ The numbers are STEP-5 5d hardware checks.
 
 3. **A button drives each service** (checks 1 and 2). In Companion, make one test button per service with the
    **Generic HTTP** module: method `POST`, no body, header `{"X-Client-Id":"deck"}`, URLs
-   `http://127.0.0.1:8782/v1/zones/desk/toggle` and `http://127.0.0.1:8781/v1/rooms/office/playpause`. For check 1, first
+   `http://127.0.0.1:8782/v1/zones/lounge/toggle` and `http://127.0.0.1:8781/v1/rooms/lounge/playpause`. For check 1, first
    point one at `nc -l 127.0.0.1 9099` and record what it sends (request line, `Host`, `Content-Type`,
    `Content-Length` or `Transfer-Encoding`, `Origin`, `User-Agent`, the header). Press each button and expect the light
    to toggle and the room to play or pause. Then check the services logged the deck as the client (the adapter's own
@@ -439,7 +439,7 @@ The numbers are STEP-5 5d hardware checks.
    Expected: at least 1 (and the same for `sonos-service`). Use the same press on the other buttons the deck will
    have (check 2: each returns 202).
 
-4. **A feedback follows the state** (check 4's reported-only case): change the Desk light in the Hue app and watch the
+4. **A feedback follows the state** (check 4's reported-only case): change the Lounge light in the Hue app and watch the
    key's feedback change.
 
 5. **Stopping the adapter** (check 8, optional): `docker compose -f compose.yaml -f compose.images.yaml stop deck-adapter`

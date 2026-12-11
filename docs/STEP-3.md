@@ -437,7 +437,7 @@ stuck offline.
 
   | Name | Key |
   |---|---|
-  | `Front room` | `front_room` |
+  | `Guest room` | `guest_room` |
   | `Kid's Room 2` | `kid_s_room_2` |
   | `Café` | `cafe` |
   | `2nd floor` | none |
@@ -446,7 +446,7 @@ stuck offline.
   from the scene's name (PLAN §6.4, O19). If that is over 32 characters, or two scenes produce the same key, each
   is unresolved unless pinned.
 - **Collisions.** Two rooms, two zones or two lights that derive the same key are all unresolved unless pinned, and
-  neither wins by order. `rooms/office` and `zones/office` can coexist.
+  neither wins by order. `rooms/lounge` and `zones/lounge` can coexist.
 - **Ids.** A resource's `id` in state and the catalogue is the first 16 hex characters of SHA-256 over
   `"hue:" + <Hue resource id>`. The raw UUID is never shown (PLAN §3.5).
 - **A pin maps a key to that `id`.** The owner reads the `id` from `GET /v1/catalogue` and pins it, without ever
@@ -455,9 +455,9 @@ stuck offline.
   ```yaml
   hue:
     pins:
-      rooms: {front_room: "3f9a0c1d2e4b5a69"}
-      zones: {desk: "…"}
-      scenes: {front_room_movie: "…"}
+      rooms: {guest_room: "3f9a0c1d2e4b5a69"}
+      zones: {bed1: "…"}
+      scenes: {guest_room_movie: "…"}
       lights: {}
   ```
 
@@ -505,10 +505,10 @@ no remove). So:
 - **`GET /v1/catalogue`** (a hue controller in `api`):
 
   ```json
-  {"rooms":[{"key":"front_room","id":"…","name":"…","lights":["…"]}],
+  {"rooms":[{"key":"guest_room","id":"…","name":"…","lights":["…"]}],
    "zones":[…],
-   "scenes":[{"key":"front_room_movie","id":"…","name":"…","group":"rooms/front_room","level":42.5}],
-   "lights":[{"key":"…","id":"…","name":"…","rooms":["rooms/front_room"],"zones":["zones/desk"],
+   "scenes":[{"key":"guest_room_movie","id":"…","name":"…","group":"rooms/guest_room","level":42.5}],
+   "lights":[{"key":"…","id":"…","name":"…","rooms":["rooms/guest_room"],"zones":["zones/bed1"],
               "capabilities":["dimming","colour_temperature","colour","gradient","effects"]}],
    "unresolved":[{"kind":"scenes","id":"…","reason":"collision"}]}
   ```
@@ -828,7 +828,7 @@ As PLAN §6.6, with these build details and two corrections.
   5. a toggle pair on a partly lit room: expect no change (O16);
   6. all-off with a transition;
   7. whether `GET /resource/light` mid-transition returns the current or the target value;
-  8. a restore over several minutes on the front room;
+  8. a restore over several minutes on a room;
   9. whether a per-light PUT during a dynamic scene or an effect stops them;
   10. the level a light comes back at when switched on after an off with a transition.
 

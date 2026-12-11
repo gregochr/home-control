@@ -446,8 +446,6 @@ assert_eq "after the wait the tag is made" "v0.3.7 v0.4.0" "$(origin_tags)"
 new_case v0.3.7
 run_rel "2\n" --no-deploy --bogus
 assert_eq "an unknown option is refused" "1" "$RC"
-run_rel "" --redeploy v0.3.7 --no-deploy
-assert_eq "--redeploy with --no-deploy is refused" "1" "$RC"
 HC_MODULES="hue-service evil;rm" run_rel "2\n" --no-deploy
 assert_eq "an unknown HC_MODULES entry is refused" "1" "$RC"
 HC_DEPLOY_HOST="-oProxyCommand=x" run_rel "2\n" --no-deploy
@@ -730,6 +728,15 @@ assert_eq "--redeploy: makes the Release when there is none" "1" "$(log_count 'r
 assert_contains "--redeploy: deploys the tag" "$(cat "$STUB_LOG")" "ssh dockermacmini bash -s -- v0.3.7"
 assert_eq "--redeploy: checks the packages" "3" "$(log_count '/manifests/v0.3.7')"
 assert_contains "--redeploy: the notes cover the entries since the tag before it" "$(cat "$CASE/release-notes.md")" "First thing"
+
+new_case v0.3.7
+run_rel "" --redeploy v0.3.7 --no-deploy
+assert_eq "--redeploy --no-deploy: exit status 0" "0" "$RC"
+assert_eq "--redeploy --no-deploy: makes no tag" "v0.3.7" "$(origin_tags)"
+assert_eq "--redeploy --no-deploy: makes the Release when there is none" "1" "$(log_count 'release create v0.3.7')"
+assert_eq "--redeploy --no-deploy: checks the packages" "3" "$(log_count '/manifests/v0.3.7')"
+assert_eq "--redeploy --no-deploy: ssh is never called" "0" "$(log_count 'ssh ')"
+assert_contains "--redeploy --no-deploy: says how to deploy later" "$OUT" "scripts/release.sh --redeploy v0.3.7"
 
 new_case v0.3.7
 STUB_RELEASE_EXISTS=1 run_rel "" --redeploy v0.3.7

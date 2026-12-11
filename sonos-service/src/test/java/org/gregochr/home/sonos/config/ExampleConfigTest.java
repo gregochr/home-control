@@ -41,6 +41,6 @@ class ExampleConfigTest {
         assertThat(properties.ssdpPort()).isEqualTo(1905);
         assertThat(properties.seedIps()).isEmpty();
         assertThat(properties.favouritesRefresh()).isEqualTo(Duration.ofMinutes(10));
-        assertThat(settings.defaultCoordinator().value()).isEqualTo("office");
+        assertThat(settings.defaultCoordinator().value()).isEqualTo("lounge");
     }
 }

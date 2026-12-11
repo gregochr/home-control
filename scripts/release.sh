@@ -20,7 +20,8 @@
 # moves a tag, and puts no secret on a command line or into the ssh payload.
 #
 # Options:
-#   --no-deploy       stop after the packages check (step 5)
+#   --no-deploy       stop after the packages check (step 5). With --redeploy it resumes the release (Publish check,
+#                     GitHub Release if missing, packages check) and stops before the deploy
 #   --redeploy vX.Y.Z finish a release that stopped part way. It skips the version question and the Image check, and
 #                     is safe to repeat: the tag must exist (on origin, or only here and then on a commit of
 #                     origin/main, in which case it is pushed). Then the Publish check, the GitHub Release (only if
@@ -109,7 +110,6 @@ done
 
 if [ -n "$redeploy" ]; then
     [[ "$redeploy" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "--redeploy needs a tag like v1.2.3, not '$redeploy'"
-    [ "$no_deploy" -eq 0 ] || die "--redeploy and --no-deploy contradict each other"
     [ -z "$version_arg" ] || die "--redeploy takes the tag itself, not a VERSION as well"
 fi
 [[ "$host" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || die "HC_DEPLOY_HOST '$host' is not a plain host name or user@host"

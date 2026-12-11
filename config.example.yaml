@@ -2,7 +2,7 @@
 # binds and validates `home` and its own section. The Hue app key is NOT here: it is the compose secret
 # /run/secrets/hue.app-key (docs/SETUP.md).
 # Rooms, zones, scenes and favourites are discovered from the devices (docs/PLAN.md section 4). Their keys (lounge,
-# radio6) are derived from the devices' names: lowercase letters, digits and underscores, up to 32 characters; they
+# radio_one) are derived from the devices' names: lowercase letters, digits and underscores, up to 32 characters; they
 # appear in API paths and in Companion variable names. A key a client relies on is pinned to the resource's hashed
 # id from GET /v1/catalogue, so it survives a rename. Only references inside this file stop start-up; a pin or name
 # that matches nothing is listed in `unresolved` and retried.
@@ -21,11 +21,11 @@ sonos:
   volume-step: 3
   max-volume: 60               # every volume command clamps to this
   max-volume-per-room: {}      # optional: room key -> cap (0-100), replacing max-volume for that room
-  default-coordinator: office  # a room key: the group that `group` and `group/toggle` join by default
+  default-coordinator: lounge  # a room key: the group that `group` and `group/toggle` join by default
   favourites-refresh: 10m      # fallback poll of the favourites list
   pins:                        # optional: pin (or rename) a key to a resource's hashed id from GET /v1/catalogue
     rooms: {}                  # e.g. lounge: "0123456789abcdef"
-    favourites: {}             # e.g. radio6: "fedcba9876543210"
+    favourites: {}             # e.g. radio_one: "fedcba9876543210"
 
 hue:
   server-port: 8782
@@ -35,7 +35,7 @@ hue:
     pin-sha256: ""             # optional SPKI SHA-256 pin, for a bridge the bundled CA can't verify
   app-key-file: /run/secrets/hue.app-key   # the compose secret; never in this file or the environment
   pins:                        # optional: pin (or rename) a key to a resource's hashed id from GET /v1/catalogue
-    rooms: {}                  # e.g. front_room: "0123456789abcdef"
+    rooms: {}                  # e.g. guest_room: "0123456789abcdef"
     zones: {}
     scenes: {}
     lights: {}
@@ -49,7 +49,7 @@ deck:
   resync-period: 60s           # every variable is pushed again from the cache (10s to 10m)
   sync-period: 15s             # the sync timestamps are pushed (5s to 30s)
   variables:                   # which resources this deck shows (a Mini has 6 keys); keys come from GET /v1/catalogue
-    sonos-rooms: [office]
+    sonos-rooms: [lounge]
     hue-rooms: []
-    hue-zones: [desk]
-    hue-scenes: []             # scene keys are <group key>_<scene key>, e.g. desk_relax
+    hue-zones: [lounge]
+    hue-scenes: [lounge_relax]  # scene keys are <group key>_<scene key>, e.g. lounge_relax
