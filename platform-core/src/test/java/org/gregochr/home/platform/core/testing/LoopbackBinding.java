@@ -17,6 +17,8 @@ import java.net.ServerSocket;
  */
 public final class LoopbackBinding {
 
+    private static final InetAddress IPV4_LOOPBACK = InetAddress.ofLiteral("127.0.0.1");
+
     private LoopbackBinding() {
     }
 
@@ -27,7 +29,7 @@ public final class LoopbackBinding {
      * @param port the port a test server was given
      */
     public static void assertServerIsBoundToLoopback(int port) {
-        try (ServerSocket taken = new ServerSocket(port, 1, InetAddress.getLoopbackAddress())) {
+        try (ServerSocket taken = new ServerSocket(port, 1, IPV4_LOOPBACK)) {
             throw new AssertionError("The server on port " + port + " must listen on 127.0.0.1, not on the wildcard: "
                 + taken.getLocalSocketAddress() + " was free");
         } catch (BindException expected) {

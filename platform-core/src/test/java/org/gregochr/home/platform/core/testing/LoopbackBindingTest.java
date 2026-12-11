@@ -12,7 +12,7 @@ class LoopbackBindingTest {
 
     @Test
     void aServerOnLoopbackPasses() throws IOException {
-        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.ofLiteral("127.0.0.1"))) {
             LoopbackBinding.assertServerIsBoundToLoopback(server.getLocalPort());
         }
     }
@@ -20,7 +20,7 @@ class LoopbackBindingTest {
     @Test
     void aPortNothingListensOnLoopbackFailsNamingThePort() throws IOException {
         int free;
-        try (ServerSocket probe = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+        try (ServerSocket probe = new ServerSocket(0, 1, InetAddress.ofLiteral("127.0.0.1"))) {
             free = probe.getLocalPort();
         }
         int port = free;
