@@ -568,7 +568,7 @@ deck:
 | `POST /v1/rooms/{room}/stream` `{"url":"…","title":"…","members"?,"volume"?}` | Play an http(s) stream URL (for liminal; see 5.6); 400 otherwise. `members` and `volume`: see 5.4a |
 | `PUT /v1/rooms/{room}/group-volume` `{"volume":0-100}` | Set **every** room in the room's current group to the value with `SetVolume`, each capped at its own maximum; no proportional scaling. Queued on the room; every member's volume settling is cleared and their state refreshed. Fixed-volume members are skipped; a failed member doesn't stop the rest, and the first failure is the outcome (STEP-4) |
 | `GET /v1/rooms/{room}` | One room's state |
-| `GET /v1/catalogue` | Every discovered room (key, name, model, coordinator, effective volume cap) and favourite (key, name, type such as radio, playlist, Apple Music station or artist Essentials, and whether it is playable: true when 4d's routing has a way to play it, so a shortcut, a favourite whose metadata cannot be read and one with an unknown scheme are not); for liminal's settings, the admin screens and the deck. Rooms come from the topology cache and favourites from a cached list refreshed on discovery and on a favourites change, so a read never causes speaker traffic; changes emit `catalogue-changed` (3.4) |
+| `GET /v1/catalogue` | Every discovered room (key, name, model, coordinator, effective volume cap) and favourite (key, name, type: `radio`, `playlist`, `album`, `artist`, `track`, `container` or `other`, and whether it is playable: true when 4d's routing has a way to play it, so a shortcut, a favourite whose metadata cannot be read and one with an unknown scheme are not); for liminal's settings, the admin screens and the deck. Rooms come from the topology cache and favourites from a cached list refreshed on discovery and on a favourites change, so a read never causes speaker traffic; changes emit `catalogue-changed` (3.4) |
 
 Not in v1, noted for later: mute, seek. Setting every room of a group to one volume moved into v1 for liminal
 (2026-12-05, 5.4a). There is no proportional group volume (11, question 10).
@@ -820,8 +820,8 @@ replaces it without touching `room`, `command` or `api`.
   they are rounded.
 - `mirek` is 153–500. Lights without colour temperature ignore it.
 - Setting brightness or mirek on a room that is off turns it on.
-- `transitionMs` is 0 up to the bridge's own `dynamics.duration` maximum, which step 3 confirms on hardware
-  and records here; there is no cap of ours below the bridge's maximum. liminal's sleep fade gives a step a transition
+- `transitionMs` is 0 up to 6,553,500 ms (the bridge's own `dynamics.duration` maximum, provisional until step 3d
+  confirms it on hardware and records it here); there is no cap of ours below the bridge's maximum. liminal's sleep fade gives a step a transition
   of up to about 10 minutes (owner decision 2026-12-05: the curve's shape must survive exactly; see step 9), and
   step 9 splits any longer gap into chords.
 

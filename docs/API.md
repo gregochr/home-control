@@ -1,0 +1,1044 @@
+# home-control API
+
+This is the reference for anything that talks to the home-control device services: CineLight, liminal, the admin
+app, a future Apple Home bridge, or a `curl` in a terminal. It is written for callers, not for the Stream Deck in
+particular. It covers two services, `sonos-service` and `hue-service`, which share one shape.
+
+The committed `sonos-service/openapi.json` and `hue-service/openapi.json` list every endpoint and are checked
+against this file by a test (`ApiDocumentationTest` in each service). Many request bodies are untyped there, so this
+file is the reference for body fields. The design behind it is in [PLAN.md](PLAN.md); where the two ever differ,
+the running code is right and this file follows it.
+
+All examples use made-up names (`lounge`, `bed1`, `guest_room`, the favourite `radio_one`, the scene
+`lounge_relax`) and the loopback address. Substitute your own keys, which you read from `GET /v1/catalogue`.
+
+## Overview
+
+**Where the services are.** `sonos-service` listens on port 8781 and `hue-service` on port 8782, on the home
+server. There is one instance per household or bridge. A third process, `deck-adapter` (port 8783, loopback only),
+belongs to the Stream Deck and is not part of this API.
+
+**Trust.** There is no authentication. The network is the boundary: the services are reachable only from the home
+LAN and the owner's Tailscale network, enforced by the host firewall. Anyone who can reach port 8781 or 8782 can send
+every command.
+
+**What a caller sends.**
+
+| What | Rule |
+|---|---|
+| `X-Client-Id` | A short label for your app, such as `cinelight`. It is optional on every request except `GET /v1/events`, where a valid one is required (400 `invalid-request` without it). It must be shaped like a resource key (below). A missing header is logged as `unknown`, and a malformed one as `invalid`. It is a label for logs and for picking out your own commands in the outcome list. It is **not** authentication: any caller can send any value. |
+| `Content-Type` | `application/json` when there is a body. Another type is 415 `unsupported-media-type`. |
+| Body | Commands that take an optional body also accept no body at all, or `{}`. A body whose `Content-Length` is 0 counts as no body whatever its `Content-Type`, so it is never 415. A required body that is missing is 400. Unknown fields are ignored. A body that is not valid JSON, or not a JSON object, is 400 `invalid-request`. |
+| Size | At most 16 KB (16,384 bytes). More is 413 `payload-too-large`. |
+| `Origin` | Must be absent. Any request with an `Origin` header, including `Origin: null`, is 403 `forbidden-origin`. No caller is a browser, and this stops web pages from sending commands. There is no CORS, ever. |
+| `Host` | Must be an IP address, `localhost`, or a name on the service's `home.allowed-hosts` list (for example a Tailscale name). Any other `Host` is 403 `forbidden-origin`. The port is ignored. This stops DNS-rebinding pages from reading state. |
+
+`/actuator/health` and its two probes are exempt from the `Origin` and `Host` checks (see Operations).
+
+The service answers `Accept: application/json` (or none) with JSON. Errors are always `application/problem+json`.
+
+## The shared shape
+
+Both services, and every device service to come, follow the same rules.
+
+### Resources and keys
+
+A device is a **resource** at `/v1/{kind}/{key}`: `rooms/lounge` in Sonos, `rooms/lounge` and `zones/guest_room` in
+Hue, plus one status resource per service: `household/home` (Sonos) and `bridge/home` (Hue). `rooms/lounge` in Sonos
+and in Hue are unrelated resources: the services never correlate names, and a client that combines them keeps its own
+mapping. Where a resource needs a name across services it is `{service}:{kind}/{key}`, such as `hue:rooms/lounge`.
+
+A **key** is a lowercase letter followed by up to 31 lowercase letters, digits or underscores (`[a-z][a-z0-9_]{0,31}`).
+Keys are derived from the device's own name (a room called "Guest Room" becomes `guest_room`) unless the owner pinned
+a key in the service's configuration. A key that follows a name changes when the device is renamed, so a client that
+must survive renames either uses a pinned key or watches `catalogue-changed` events (below). Hue scenes are keyed
+`<group>_<scene>`, for example `lounge_relax` for the scene "Relax" in the room "Lounge".
+
+Every resource's `reported` state has an opaque `id`: 16 lowercase hex characters, the start of a SHA-256 of the
+device's own id (for example `0123456789abcdef`). Raw device ids, IP addresses, stream or media URIs and tokens never
+appear in any response or event. The `id` lets a client tell a renamed device from a different one.
+
+Time stamps are ISO-8601 UTC with milliseconds, such as `2026-12-11T09:30:00.000Z`.
+
+### `GET /v1/state`
+
+Returns every resource's state at once, in the shape the `state` events carry:
+
+```json
+{
+  "service": "sonos",
+  "resources": {
+    "household/home": { "reported": { "...": "..." }, "desired": null, "pendingCommandId": null },
+    "rooms/lounge": { "reported": { "...": "..." }, "desired": { "volume": { "volume": 30 } },
+                      "pendingCommandId": "00000000-0000-4000-8000-000000000001" }
+  }
+}
+```
+
+A resource's state has three members:
+
+| Member | Meaning |
+|---|---|
+| `reported` | What the device last said. It is the truth. Its fields are listed per service below. A member with no value is `null` or left out; read the two alike. |
+| `desired` | The service's optimistic intent: what the commands still queued or running (and the ones that just succeeded) are going to make the state. It is `null` when there is none, otherwise an object with one entry per command family (`{"volume":{"volume":30}}`). Each family's value uses the same field names as `reported`. |
+| `pendingCommandId` | The newest queued or running command on this resource, or `null`. |
+
+`desired` is for responsive displays: show it ahead of `reported` while it is present, then fall back. It can be
+present while `pendingCommandId` is `null`, because a succeeded command's result stays in `desired` until the device
+reports the same value, or 3 seconds pass, or a later dependent command succeeds (see "What clients must know").
+
+Two members of `reported` mean the same in every service, so a client needs no per-service rule for them:
+
+- **`online`**: `true` when commands to this resource's own device can work. Each service folds every reason a
+  command would be refused into it (Sonos: the speaker answers and does not refuse the service; Hue: the event
+  stream has caught up, a catalogue exists, the bridge's identity checked out and it accepts the app key). The
+  specific flags (`apiDisabled`, `tlsFailed`, `keyRejected`) stay beside it for diagnosis. `online: true` is not a
+  promise about every command: a Sonos transport command also needs the group's coordinator, and a play that names
+  `members` needs them too, so such a command can still get 503 for another resource.
+- **`gone`**: present and `true` only when the device has left (a Sonos player left the household, a Hue room was
+  deleted). The state is then exactly `{"id":"…","online":false,"gone":true}`, commands to it get 404, and it stays in
+  state until the service restarts. It returns to a normal state if the device comes back. A live state has no
+  `gone` member.
+
+The status resource is always `<kind>/home`, with kind `household` (Sonos) or `bridge` (Hue). `home` is not a
+reserved key: a room called "Home" is `rooms/home`, beside the status resource. Identify the status resource by its
+kind as well as its key.
+
+### `GET /v1/catalogue`
+
+Lists what the service has discovered, with keys, hashed ids and display names, so a client never hard-codes a name.
+It is served from a cache, so reading it never causes traffic to a speaker or the bridge. When discovery adds,
+removes or renames a room, zone, scene or favourite, the service sends a `catalogue-changed` occurrence on its
+event stream, and a client then reads the catalogue again. The body differs per service and is described in each
+service's section below.
+
+### Problems (errors)
+
+Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem, with
+`Content-Type: application/problem+json`:
+
+```json
+{
+  "type": "urn:home-control:problem:queue-full",
+  "title": "Queue full",
+  "status": 429,
+  "detail": "Too many commands are waiting for rooms/lounge"
+}
+```
+
+`type` is always `urn:home-control:problem:<slug>`. It is a stable name that resolves nowhere, which RFC 9457
+allows. Match on `type` (or the slug), not on `title` or `detail`, which are for people. `detail` never carries a
+stack trace or an exception message. A problem may carry extra string members:
+
+| Extension | Meaning |
+|---|---|
+| `reason` | A machine-readable cause inside the type, such as `self-join`, `no-snapshot` or `fixed-volume`. |
+| `failedStep` | Which step of a multi-step command failed, such as `set-volume` or `light/<key>`. |
+| `invalidMembers` | In a 400 for a play: the unknown room keys, sorted and comma-separated. |
+
+Clients ignore members they do not know. New problem types and extensions may be added inside `/v1`.
+
+| Slug | Status | When | `Retry-After` |
+|---|---|---|---|
+| `invalid-request` | 400 | The request breaks a rule: a body field of the wrong type or range, an unknown `to` room, no `X-Client-Id` on the event stream, a `limit` under 1. | |
+| `forbidden-origin` | 403 | The request has an `Origin` header, or a `Host` that is not allowed. | |
+| `unknown-resource` | 404 | The room, zone, scene or favourite key is unknown, not resolved, or the device has gone. | |
+| `not-found` | 404 | An unknown path, or a command id that is unknown, malformed or expired. | |
+| `method-not-allowed` | 405 | The path exists but not for this method. The response has an `Allow` header. | |
+| `not-acceptable` | 406 | The `Accept` header names nothing the endpoint can send. | |
+| `conflict` | 409 | The request alone shows a conflict (a room joining its own group), or, as a **failed outcome**, the device cannot do it now (a fixed-volume speaker, `next` on radio, a restore with no snapshot). `reason` says which. | |
+| `stale` | 409 | A command that waited too long and was dropped. Returned only to a caller using `Prefer: wait`. | |
+| `payload-too-large` | 413 | The body is over 16 KB. | |
+| `unsupported-media-type` | 415 | A body with a `Content-Type` other than `application/json`. | |
+| `queue-full` | 429 | The resource already has 16 commands waiting. | 1 |
+| `internal` | 500 | A bug in the service. Nothing else is said about it. | |
+| `device-error` | 502 | The device answered with a fault the service cannot map to anything better. | |
+| `device-offline` | 503 | The device is known to be offline, or the service has not found it yet. | 5 |
+| `api-disabled` | 503 | The device refuses the service (Sonos: UPnP is off or needs a sign-in; check the Sonos app's connection security). | 5 |
+| `rate-limited` | 503 | The Hue bridge kept answering that it is rate limited. | 1 |
+| `shutting-down` | 503 | The service is stopping and takes no new commands or streams, or a command that was running when it stopped may or may not have been applied. | 5 |
+| `subscriber-limit` | 503 | Too many event streams are open (see Events). | 5 |
+| `device-timeout` | 504 | The device did not answer in time. | |
+
+`Retry-After` is in seconds and is sent on every 429 and 503; the table shows the value each type gets.
+
+Problems reach a caller in two ways. A request that is **rejected at enqueue** answers with the problem as the
+response (status 400, 403, 404, 413, 415, 429 or 503, and 409 only where the request alone shows the conflict). A
+command that was accepted and later **fails** has the problem in its outcome (`GET /v1/commands/{id}`, a `command`
+event, or the response to a `Prefer: wait`). Everything the device decides is an outcome, never a synchronous
+answer: `device-error`, `device-timeout`, a device `conflict` and `rate-limited` appear only in outcomes. A 503 at
+enqueue is a fast, best-effort refusal for a device already known to be offline; the outcome is authoritative.
+
+## Commands
+
+A command asks a device to do something. The service checks the request, queues it and answers at once; the work
+happens afterwards.
+
+### The answer: 202
+
+```
+HTTP/1.1 202 Accepted
+Location: /v1/commands/00000000-0000-4000-8000-000000000001
+Content-Type: application/json
+
+{"commandId":"00000000-0000-4000-8000-000000000001","status":"queued"}
+```
+
+`status` is the command's real state at that moment, usually `queued`. If enqueueing already settled the command
+the answer says so: a pair of Hue toggles that cancel out is `succeeded` with `"noop":true`. A command id is a
+lowercase UUID.
+
+### Command statuses
+
+| Status | Meaning |
+|---|---|
+| `queued` | Waiting in its resource's queue. |
+| `running` | Being carried out now. |
+| `succeeded` | The device did what was asked. A clamped volume still succeeds; `reported` shows the truth. |
+| `failed` | It failed; the outcome carries a `problem`. |
+| `dropped_stale` | A relative command (transport, volume up or down, favourite, stream) that did not start within 5 seconds was dropped, so a recovered speaker does not replay a burst of old button presses. |
+| `superseded` | A later command of the same family for the same resource replaced it before it ran. `intoCommandId` names the later one. |
+| `merged` | It was folded into an adjacent command (volume steps merge into one). `intoCommandId` names the survivor. |
+| `abandoned` | It was running when the service shut down, so it may or may not have been applied. |
+
+A client must tolerate statuses it does not know; more may be added. `superseded` and `merged` point, through
+`intoCommandId`, at the command that carries the effect.
+
+The body of an outcome (the same shape in `GET /v1/commands/{id}`, in each item of `GET /v1/commands` and in the
+`data` of a `command` event) is:
+
+| Field | Meaning |
+|---|---|
+| `commandId` | The command's id. |
+| `command` | The command's name: `play`, `pause`, `playpause`, `next`, `previous`, `volume-up`, `volume-down`, `set-volume`, `group-volume`, `group`, `ungroup`, `group-toggle`, `favourite`, `stream` (Sonos); `on`, `off`, `toggle`, `light`, `recall`, `all-off`, `snapshot`, `restore` (Hue). |
+| `status` | One of the statuses above. |
+| `intoCommandId` | For `superseded` and `merged`. |
+| `noop` | `true` when a pair of commands cancelled out. |
+| `problem` | The problem, for `failed`. |
+| `clientId` | The caller's `X-Client-Id` label, so a client can pick out its own commands. |
+| `enqueuedAt`, `startedAt`, `finishedAt` | When it was accepted, started and ended. |
+| `finalStatus` | Only in a `Prefer: wait` answer for a superseded command: the survivor's final status. |
+| `resource` | Only in the listing: the resource path, such as `rooms/lounge`. |
+
+Absent members are left out of the JSON.
+
+### Waiting: `Prefer: wait=N`
+
+A command, and `GET /v1/commands/{id}`, honour the standard `Prefer: wait=N` header (N whole seconds, at most 10;
+more is cut to 10, and 0 means no wait). The request is held until the command reaches its final outcome:
+
+| Final status | Answer |
+|---|---|
+| `succeeded` | 200 with the outcome and `Preference-Applied: wait`. |
+| `failed` | The problem's own status, with the problem as the body and `Preference-Applied: wait`. |
+| `dropped_stale` | 409 `stale`. |
+| `abandoned` | 503 `shutting-down`. |
+| `merged` | The survivor's result: the command was folded into another, so the wait follows it. |
+| `superseded` | 200 with the superseded command's own `status` (`superseded`), `intoCommandId` and the survivor's `finalStatus`. "Your change was replaced" is not a success of this command. |
+| N seconds pass first | The normal 202, **without** `Preference-Applied`. |
+
+Use it where you need to know the result (CineLight, liminal). Do not use it for a button that does not care.
+
+### `GET /v1/commands/{id}`
+
+Returns where a command is. A queued or running command has status `queued` or `running`; a finished one has its
+outcome. Outcomes are kept for 10 minutes, up to 1,000 of them. An unknown, expired or malformed id, and any id from
+before a service restart, is 404 `not-found`.
+
+### `GET /v1/commands`
+
+Lists recent final outcomes, newest first, for administration and debugging. It is never a source of state: follow
+`state` events for that. Query parameters, all optional:
+
+| Parameter | Meaning |
+|---|---|
+| `resource` | Only commands on this resource path, such as `rooms/lounge`. |
+| `client` | Only commands from this `X-Client-Id`. |
+| `limit` | How many to return: 50 by default, at most 200 (a larger value is cut to 200). Under 1, or not a number, is 400 `invalid-request`. |
+
+The body is `{"commands":[ … ]}`, each item an outcome with `resource` set.
+
+### Queues and their bounds
+
+- Every resource has its own queue, worked by one thread, so commands for one resource run **in order**. Commands
+  for different resources may run at the same time.
+- A queue holds **16** commands, counted after merging; the running command is not counted. A command that would be
+  the 17th is rejected: 429 `queue-full` with `Retry-After: 1`. A rejected command leaves no outcome and no event.
+- Nothing ever interrupts or reorders the command that is running. Queued commands may be merged or superseded
+  (see the statuses above).
+- Sonos queues are per room. Hue queues are per group a command acts on: a scene recall is queued on the scene's
+  group (`rooms/lounge`), and `all-off` on `bridge/home`.
+- Each device call has timeouts, and a command has an overall run limit (30 seconds by default). A device that does
+  not answer fails the command with `device-timeout`.
+- A command is retried by the caller, never by the service. See "What clients must know" for which commands are safe
+  to retry.
+
+## Events
+
+### `GET /v1/events`
+
+A [server-sent event](https://html.spec.whatwg.org/multipage/server-sent-events.html) stream of everything that
+changes. It needs an `X-Client-Id` header (400 `invalid-request` without a valid one, before any slot is used).
+
+```bash
+curl -N -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/events
+```
+
+Each message looks like this (the `id` and `data` lines are the two that matter; there is no `event:` line, so read
+the type from the JSON):
+
+```
+id: 00000000-0000-4000-8000-00000000e0c4-42
+data: {"type":"state","service":"sonos","resource":"rooms/lounge","seq":42,"epoch":"00000000-0000-4000-8000-00000000e0c4","ts":"2026-12-11T09:30:00.000Z","data":{"reported":{"...":"..."},"desired":null,"pendingCommandId":null}}
+
+```
+
+A comment line (`: heartbeat`) arrives every 15 seconds on an idle stream. A client that sees nothing at all for
+about 45 seconds should reconnect.
+
+**The envelope.** Every event is `{"type","service","resource","seq","epoch","ts","data"}`:
+
+| Field | Meaning |
+|---|---|
+| `type` | `snapshot`, `state`, `occurrence` or `command`. |
+| `service` | `sonos` or `hue`. |
+| `resource` | The resource path, such as `rooms/lounge`. Left out of a `snapshot`. |
+| `seq` | A whole number that increases by one per event, per service. Ordering is guaranteed within one service only. |
+| `epoch` | A UUID that changes every time the service restarts. `seq` starts again with each epoch. |
+| `ts` | When the event was made. |
+| `data` | The payload, by type (below). |
+
+The SSE `id` of an event is `<epoch>-<seq>`.
+
+**What a client does with each type.**
+
+| Type | `data` | A client |
+|---|---|---|
+| `snapshot` | `{"resources":{"rooms/lounge":<state>, …}}`: every resource's state. It has the `seq` of the last event it includes. | Replaces all of its local state with it. |
+| `state` | One resource's full state (`reported`, `desired`, `pendingCommandId`), never a delta. | Replaces that resource's state. |
+| `occurrence` | Something that happened and must not be merged. Today only `{"name":"catalogue-changed"}`, on `household/home` (Sonos) or `bridge/home` (Hue). | Reacts: for `catalogue-changed`, reads `GET /v1/catalogue` again. Ignores names it does not know. |
+| `command` | An outcome, in the shape under Commands. | Updates a progress display, or finds its own commands by `commandId` or `clientId`. |
+
+A `state` event is sent only when the resource's state really changes, with one exception: a resource's first
+appearance is always announced, so a client that is already following learns of a resource added later.
+
+**Opening and resuming.** A new stream opens with one `snapshot` event, then every later event. To resume after a
+dropped connection, send the last `id` you saw as the `Last-Event-ID` request header (the usual `EventSource`
+behaviour). The service replays what you missed only when **both** the `epoch` is the current one **and** the
+event right after your `seq` is still among the last 1,000 events it keeps. Otherwise (a restart, a gap that is too
+long, a malformed id, a `seq` ahead of the service) it sends a fresh `snapshot` instead. A partial replay is never
+sent. So: **a `snapshot` straight after sending `Last-Event-ID` means events were missed; replace your local state
+with it.**
+
+**Limits.** At most 32 streams are open at once, and at most 8 from one remote address; the next is 503
+`subscriber-limit` (as problem JSON, even though you asked for `text/event-stream`). Each stream has one ordered queue
+of 256 events. A newer `state` event for a resource replaces that resource's pending one in the queue, so a slow
+reader sees only the latest state of each resource. A stream whose queue fills, or that is blocked for 30
+seconds, is closed by the service; reconnect with `Last-Event-ID` and expect a snapshot. During shutdown a new
+stream is 503 `shutting-down`, and open ones are closed.
+
+### `HEAD /v1/events`
+
+Answers 200 with `Content-Type: text/event-stream` and no body, without opening a stream or using a slot. It is for
+checking that the endpoint is there. (It needs no `X-Client-Id`.)
+
+## sonos-service
+
+Controls Sonos speakers through the speakers' local UPnP interface. Listens on `http://127.0.0.1:8781` from the
+server itself, and on the server's LAN address from elsewhere. The resources are `rooms/{room}` and `household/home`.
+
+A **room** is one visible speaker (or stereo pair), keyed from its name: `lounge`, `bed1`, `guest_room`. A **group**
+is rooms playing together; one of them is the group's **coordinator**, and transport commands (play, pause, next,
+favourites, streams) act on it whichever room you name. Volume commands act on the room you name.
+
+### Rooms: reported state
+
+`reported` for `rooms/{room}`:
+
+| Field | Meaning |
+|---|---|
+| `id` | The room's hashed id. |
+| `online` | Commands to this room can work: the speaker answers and does not refuse the service. |
+| `apiDisabled` | The speaker refuses the service (a diagnostic already folded into `online`). |
+| `coordinator` | The key of the group's coordinator. |
+| `members` | Every room of the group, **including this one**, sorted by key. A room on its own has just itself. |
+| `playback` | `PLAYING`, `PAUSED`, `STOPPED`, `TRANSITIONING` or `NO_MEDIA`. A member shows its coordinator's. |
+| `volume` | This room's own volume, 0 to 100, as the speaker reports it. |
+| `muted` | `true` if this room is muted. |
+| `fixedVolume` | `true` if this room's output is fixed, so volume commands cannot change it. |
+| `track` | `{"title","artist","album"}` of what the coordinator is playing; each part may be null. |
+| `source` | What the coordinator plays from: `queue`, `radio`, `stream`, `tv`, `linein`, `airplay`, `connect`, `none` or `other`. |
+| `favourite` | The key of the favourite playing, when it is one the service knows. |
+| `streamTitle` | The `title` you gave a stream started through `stream`. The stream's URL is never shown. |
+| `gone` | Only when `true`; see the shared shape. |
+
+A portable speaker that is asleep is a room that is `online: false` with the other fields null; commands to it get
+503 `device-offline`. Text that came from a speaker (track and names) has control characters removed and is cut to
+length.
+
+`desired` for a room can hold two families: **`volume`**, `{"volume": 30}`, and **`grouping`**,
+`{"coordinator": "lounge", "members": ["bed1", "lounge"]}` (a join wants the members, and no particular coordinator,
+so `coordinator` may be null).
+
+### household/home: reported state
+
+`reported` for `household/home`, the service's status:
+
+| Field | Meaning |
+|---|---|
+| `id` | The household's hashed id, or null until one is chosen. |
+| `online` | True while any player is usable (it answers and does not refuse the service). |
+| `playersFound` | How many visible players the last topology listed. `0` means discovery found nothing. |
+| `discovery` | How the speakers were found: `ssdp`, `seed` (configured addresses) or `none`. |
+| `apiDisabled` | `true` while any player refuses the service. A diagnostic; `online` does not fold it in. |
+| `eventsSilent` | `true` if a speaker subscription delivered no event: the firewall, or the advertised address, is wrong. |
+| `unresolved` | What matched nothing or collided, as `kind/key` labels, sorted: a pin, the default coordinator, a per-room cap, the household, or two rooms whose names make the same key. They answer 404 until fixed. |
+
+### GET /v1/state
+
+Every resource: `household/home` and each `rooms/{room}`. See the shared shape.
+
+```bash
+curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/state
+```
+
+### GET /v1/catalogue
+
+```bash
+curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/catalogue
+```
+
+```json
+{
+  "rooms": [
+    { "key": "lounge", "id": "0123456789abcdef", "name": "Lounge", "model": "Example Model",
+      "coordinator": "lounge", "volumeCap": 60 }
+  ],
+  "favourites": [
+    { "key": "radio_one", "id": "fedcba9876543210", "name": "Radio One", "type": "radio", "playable": true }
+  ],
+  "households": [ { "id": "00112233445566ff", "players": 3, "chosen": true } ],
+  "unresolved": []
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `rooms[].coordinator` | The key of the room's group coordinator, or null if not known. |
+| `rooms[].volumeCap` | The room's effective volume maximum (see "Volume caps"). |
+| `favourites[].type` | `radio`, `playlist`, `album`, `artist`, `track`, `container` or `other`. |
+| `favourites[].playable` | `true` when the service has a way to play it. Shortcuts, favourites whose details cannot be read and ones of an unknown kind are `false`. |
+| `households[]` | Every household found; `chosen` marks the one followed. |
+| `unresolved[]` | `{kind, id, reason, key?}` for what has no usable key. |
+
+The catalogue is read from the service's cache and never causes speaker traffic. If no speaker has been found yet,
+the lists are empty.
+
+### GET /v1/rooms/{room}
+
+One room's state, in the shape of a `state` event's `data`. 404 `unknown-resource` for an unknown key or a room that
+has left the household.
+
+```bash
+curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge
+```
+
+### GET /v1/commands
+
+See Commands. Lists recent outcomes, newest first (`resource`, `client`, `limit`).
+
+```bash
+curl -s -H 'X-Client-Id: myapp' 'http://127.0.0.1:8781/v1/commands?resource=rooms/lounge&limit=10'
+```
+
+### GET /v1/commands/{id}
+
+See Commands. Add `Prefer: wait=5` to wait for the outcome.
+
+```bash
+curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/commands/00000000-0000-4000-8000-000000000001
+```
+
+### GET /v1/events
+
+See Events. The stream opens with a snapshot of `household/home` and every room.
+
+```bash
+curl -N -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/events
+```
+
+### HEAD /v1/events
+
+See Events.
+
+```bash
+curl -I -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/events
+```
+
+### How a Sonos command is checked
+
+Every command endpoint below checks, in this order, and stops at the first problem:
+
+1. The household has been found and read, and not every speaker refuses the service (else 503 `device-offline` or
+   `api-disabled`), so a caller never mistakes an unreachable household for a bad key.
+2. The room key matches a room (else 404 `unknown-resource`). For a favourite, the favourite key too.
+3. The body (else 400 `invalid-request`).
+4. The speakers' last-known health: the room, and for a transport command its group's coordinator, is not asleep,
+   offline or refusing the service (else 503). A play that names `members` skips the coordinator check, since it
+   decides the coordinator itself.
+5. The queue has room (else 429).
+
+Everything after that is the command's outcome.
+
+### POST /v1/rooms/{room}/play
+
+Starts playing, on the room's group coordinator. No body.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/play
+```
+
+A relative command: dropped as `dropped_stale` if it does not start within 5 seconds. Not safe to retry blindly.
+
+### POST /v1/rooms/{room}/pause
+
+Pauses, on the room's group coordinator. No body.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/pause
+```
+
+### POST /v1/rooms/{room}/playpause
+
+Pauses if the group is playing, otherwise plays. The service asks the coordinator when the command runs, and counts
+`PLAYING` and `TRANSITIONING` as playing, so a press while a track is starting pauses it. No body.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/playpause
+```
+
+### POST /v1/rooms/{room}/next
+
+Skips to the next track. On radio and streams the outcome fails with `conflict` (`reason: not-available`), because
+the speaker refuses. No body.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/next
+```
+
+### POST /v1/rooms/{room}/previous
+
+Goes back to the previous track. Fails like `next` on radio and streams. No body.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/previous
+```
+
+### POST /v1/rooms/{room}/volume/up
+
+Raises **that room's** volume by one step (3 unless the owner configured another), never above the room's cap, and
+never lowering a room already above its cap. No body. Steps that queue up together are merged into one command
+(`merged`). Not safe to retry blindly.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/volume/up
+```
+
+### POST /v1/rooms/{room}/volume/down
+
+Lowers that room's volume by one step, never below 0. No body.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/volume/down
+```
+
+### PUT /v1/rooms/{room}/volume
+
+Sets that room's volume. Body (required):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `volume` | integer, 0 to 100 | The volume to set. A string, a fraction, a missing field or another body is 400. |
+
+The volume is clamped to the room's cap; the command still succeeds, and `reported.volume` shows what was set. A room
+with a fixed output fails with `conflict` (`reason: fixed-volume`). This command is idempotent.
+
+```bash
+curl -s -X PUT -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' -d '{"volume":25}' \
+  http://127.0.0.1:8781/v1/rooms/lounge/volume
+```
+
+### PUT /v1/rooms/{room}/group-volume
+
+Sets **every room of the room's current group** to one volume, each clamped to its own cap. There is no
+proportional scaling. Body (required): `{"volume": 0-100}`, as above. Fixed-volume members are skipped; a member
+that fails does not stop the others, and the first failure becomes the outcome. All volume writes in one group are
+carried out one at a time, so two of these commands never leave a mixed result: the later one wins for every room.
+Idempotent.
+
+```bash
+curl -s -X PUT -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' -d '{"volume":20}' \
+  http://127.0.0.1:8781/v1/rooms/lounge/group-volume
+```
+
+### POST /v1/rooms/{room}/group
+
+Makes the room join another room's group. Body (optional):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `to` | string, a room key | The room whose group to join. The room joins that group's **coordinator**, whichever room of the group you name. If absent, the owner's configured default coordinator is used. |
+
+- An unknown `to` is 400 `invalid-request` (`reason: unknown-target`). If no `to` is given and no default room is
+  configured or it matches nothing, 400 `invalid-request` (`reason: no-default-coordinator`).
+- Joining your own room is 409 `conflict` (`reason: self-join`), at once.
+- The outcome reports the coordinator the room actually joined.
+- A later `group`, `ungroup` or `group/toggle` for a room can replace an earlier one still waiting in the queue
+  (they are one family, `grouping`), so a queued `group` followed by an `ungroup` leaves only the `ungroup`.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' -d '{"to":"lounge"}' \
+  http://127.0.0.1:8781/v1/rooms/bed1/group
+```
+
+### POST /v1/rooms/{room}/ungroup
+
+Makes the room leave its group and play on its own. No body. If the room was the **coordinator**, Sonos hands the
+group's playback to another member: the old group keeps playing, and the room that left goes quiet. A room already
+on its own stays as it is.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/bed1/ungroup
+```
+
+### POST /v1/rooms/{room}/group/toggle
+
+Joins the default coordinator's group, or leaves it if the room is already in it, decided when the command runs. No
+body. On the default coordinator's own room it is 409 `conflict` (`reason: self-join`); with no default room
+configured, 400 (`reason: no-default-coordinator`). Not safe to retry blindly.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/bed1/group/toggle
+```
+
+### POST /v1/rooms/{room}/favourites/{alias}
+
+Plays a Sonos favourite on the room. `{alias}` is the favourite's key from the catalogue (`radio_one`). Body
+(optional):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `members` | array of room keys, at most 32 | Rooms to play on together with this one. See "Playing on a set of rooms". |
+| `volume` | integer, 0 to 100 | A volume to set on every room of the resulting group **before** the audio starts. Each room is clamped to its own cap. |
+
+The favourite is checked against the service's cached list: an unknown key is 404 `unknown-resource` (and the
+service re-reads the favourites). The favourite is looked up again by id when it plays, so a rename in the Sonos app
+does not break a pinned key; one removed since then fails with `unknown-resource`. Favourites whose music service is
+signed out fail every time, with `conflict` (`reason: unplayable`). One with nothing the service knows how to play
+fails with `conflict` (`reason: no-playable-uri`).
+
+A favourite that plays through the room's queue is **appended** to the queue and played from there; the user's queue
+is not wiped, and the play mode is left alone. With shuffle on, the play may start on a different track from the one
+just added.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' \
+  -d '{"members":["bed1"],"volume":15}' http://127.0.0.1:8781/v1/rooms/lounge/favourites/radio_one
+```
+
+### POST /v1/rooms/{room}/stream
+
+Plays an internet audio stream on the room. Body (required):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `url` | string | An `http` or `https` URL with a host and no user info, at most 2,048 characters, printable ASCII with no spaces (percent-encode anything else), and a port from 1 to 65535 if it has one. |
+| `title` | string | What the speaker shows. Control characters are removed and it is cut to 200 characters; it must not be blank after that. |
+| `members` | array of room keys, optional | As for favourites. |
+| `volume` | integer 0 to 100, optional | As for favourites. |
+
+The service builds what the speaker is told to play and never fetches the URL itself. A plain `http` URL is played as
+radio; an `https` URL is passed on as `https` and is **never** downgraded to `http`. **v1 promises live MP3 and AAC
+streams** over `http` or `https`; other formats may or may not play. A stream the speaker cannot play fails with
+`conflict` (`reason: unplayable`). The URL never appears in any response or event: state shows only the `title`, as
+`streamTitle`.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' \
+  -d '{"url":"http://198.51.100.20:8000/live.mp3","title":"Example stream","members":["bed1","guest_room"],"volume":12}' \
+  http://127.0.0.1:8781/v1/rooms/lounge/stream
+```
+
+### Playing on a set of rooms
+
+`favourites/{alias}` and `stream` can set up the whole listening arrangement in **one command**, so a caller such as
+liminal does not have to group and set volumes itself.
+
+- **`members` absent or null**: keep the current grouping. The play goes **into whatever group the room is already
+  in.** (If you meant "this room alone", send `"members": []`.)
+- **`members` present**: the group becomes exactly this room plus `members`. Rooms not listed leave the group, and
+  listed rooms leave their old groups. `[]` means this room alone. The room you name in the path becomes the
+  coordinator. A listed room that was itself a coordinator leaves as described under `ungroup`: its old group keeps
+  playing and it goes quiet.
+- **`volume`**: every room of the resulting group is set to it, each clamped to its own cap, before the audio
+  starts. There is no proportional scaling.
+- **Validation** (400 `invalid-request`, before anything is queued): the room itself, or a repeat, in `members`; more
+  than 32 members; a member that is not a string. A member that is not a room is 400 with `invalidMembers` listing
+  those keys (not 404, since the path's room exists). A member that is offline is 503 `device-offline`.
+- **Failure**: the whole play is one command that may stop part-way. The problem has `failedStep` naming the step
+  that failed; nothing is rolled back, so the rooms may already be regrouped or set to the volume. The state shows
+  where things ended up.
+
+### Volume caps
+
+Every Sonos volume command is clamped to a maximum: 60 by default, and the owner can set a different one per room.
+Each room is clamped to **its own** maximum, also when several rooms are set to one value. A clamped command still
+succeeds, so a bug or a replay can never take a bedroom to 100; `reported.volume` is always the real volume, and the
+catalogue lists each room's cap as `volumeCap`.
+
+### Sonos names and failures in outcomes
+
+A failed Sonos command's problem is one of these: `conflict` (the speaker cannot do it now: `not-available`,
+`unplayable`, `fixed-volume`, `no-playable-uri`, or `group-changed` when the group was regrouped while the command
+waited), `unknown-resource` (the room or favourite is gone), `device-offline` (the speaker cannot be reached, or the
+group has no coordinator that can be: `reason` `connect-refused`, `no-route`, `reset` or `no-coordinator`),
+`api-disabled`, `device-timeout` (including a relative command that waited over 5 seconds for the household's locks:
+`failedStep: lock`, `reason: lock-wait`) or `device-error` (`reason: connection-reset` if the speaker's answer was lost).
+
+## hue-service
+
+Controls Philips Hue lights through the bridge's local interface. Listens on `http://127.0.0.1:8782`. The resources
+are `rooms/{key}`, `zones/{key}` and `bridge/home`; in the paths below `{kind}` is `rooms` or `zones` (anything else
+is 404 `not-found`) and `{key}` is the group's key (`lounge`, `bed1`, `guest_room`). **Scenes** are catalogue entries,
+not resources: they have no state of their own, and a recall is queued on the scene's group.
+
+The bridge accepts few calls. All of the service's calls to it pass one first-in, first-out limiter: group calls (a
+room, a zone, a scene) at most one a second, and the per-light calls of a snapshot restore at most ten a second. A
+command may therefore wait about a second at the limiter, longer behind a restore, and commands to different groups
+reach the bridge in the order they get through the limiter.
+
+### Groups: reported state
+
+`reported` for `rooms/{key}` and `zones/{key}`:
+
+| Field | Meaning |
+|---|---|
+| `id` | The group's hashed id. |
+| `online` | `false` while the bridge is unusable: offline, `tlsFailed` or `keyRejected`. |
+| `on` | `true` if any light of the group is on. |
+| `brightness` | The group's brightness as a percentage with two decimals; null if it has no dimmable lights. |
+| `activeScene` | The key of the scene active in this group, or null. |
+| `snapshotAt` | When the group's snapshot was taken, or null if it has none. See "Snapshot and restore". |
+| `gone` | Only when `true`; see the shared shape. |
+
+Colour temperature is not reported for groups, because the bridge returns none.
+
+`desired` for a group has one family, **`lighting`**: `{"on": true, "brightness": 40.0, "activeScene": null}`, where
+fields nobody set are left out. On `bridge/home` the family is **`all-off`**: `{"on": false}`.
+
+A room and a zone can share lights, so a command on one changes what the other shows; the service accounts for that
+in state, but commands on different groups have no order between them other than the limiter's.
+
+### bridge/home: reported state
+
+`reported` for `bridge/home`, the service's status:
+
+| Field | Meaning |
+|---|---|
+| `id` | The bridge's hashed id, or null until the first full read. |
+| `online` | Commands can work: the event stream has caught up, a catalogue exists, the bridge's identity checked out and it accepts the app key. False until the first catalogue exists. |
+| `tlsFailed` | The bridge's certificate, pin or identity did not verify. The service never connects unverified. |
+| `keyRejected` | The bridge refused the service's app key (HTTP 401 or 403), so the key may have been revoked. It clears on the next successful call, up to about 30 seconds after the key is fixed. |
+| `on` | Whether the whole home is on, or null if unknown. |
+| `unresolved` | What has no usable key, as `<kind>/<id>`, and pins that matched nothing, sorted. They answer 404 until fixed. |
+
+`tlsFailed` and `keyRejected` are diagnostics already folded into `online`. Until `online` is true, commands get 503
+`device-offline`.
+
+### GET /v1/state
+
+Every resource: `bridge/home`, each `rooms/{key}` and each `zones/{key}`. See the shared shape. (Hue has no
+per-resource `GET`; read the one you want from here.)
+
+```bash
+curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/state
+```
+
+### GET /v1/catalogue
+
+```bash
+curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/catalogue
+```
+
+```json
+{
+  "rooms": [ { "key": "lounge", "id": "0123456789abcdef", "name": "Lounge", "lights": ["lounge_lamp"] } ],
+  "zones": [ { "key": "guest_room", "id": "fedcba9876543210", "name": "Guest room", "lights": ["bed_lamp"] } ],
+  "scenes": [ { "key": "lounge_relax", "id": "00112233445566ff", "name": "Relax", "group": "rooms/lounge",
+                "level": 35.5 } ],
+  "lights": [ { "key": "lounge_lamp", "id": "ffeeddccbbaa9988", "name": "Lounge lamp", "rooms": ["rooms/lounge"],
+                "zones": [], "capabilities": ["dimming", "colour_temperature"] } ],
+  "unresolved": []
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `rooms[]`, `zones[]` | `key`, `id`, `name`, and the keys of the group's `lights`. |
+| `scenes[]` | `key` (`<groupkey>_<scenekey>`), `id`, `name`, `group` (the path of its room or zone) and `level`, the mean brightness of its actions in percent (an "off" action counts as 0), or null. A scene whose key would be over 32 characters or collide is unresolved unless the owner pinned its key. |
+| `lights[]` | `key`, `id`, `name`, the `rooms` and `zones` paths that hold it, and `capabilities` (`dimming`, `colour_temperature`, `colour`, `gradient`, `effects`). |
+| `unresolved[]` | `{kind, id, reason, key?}`: `reason` is `collision`, `no-key`, `no-group` or `pin-unmatched` (with the pinned `key`). |
+
+It is served from the service's cache and never causes bridge traffic. Before the bridge has been read for the first
+time it is 503 `device-offline`.
+
+### GET /v1/commands
+
+See Commands.
+
+```bash
+curl -s -H 'X-Client-Id: myapp' 'http://127.0.0.1:8782/v1/commands?client=myapp&limit=10'
+```
+
+### GET /v1/commands/{id}
+
+See Commands. Add `Prefer: wait=5` to wait for the outcome.
+
+```bash
+curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/commands/00000000-0000-4000-8000-000000000001
+```
+
+### GET /v1/events
+
+See Events. The stream opens with a snapshot of `bridge/home` and every room and zone.
+
+```bash
+curl -N -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/events
+```
+
+### HEAD /v1/events
+
+See Events.
+
+```bash
+curl -I -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/events
+```
+
+### How a Hue command is checked
+
+Every command endpoint below checks, in this order:
+
+1. The bridge is online and a catalogue exists (else 503 `device-offline`, **before** any lookup, so a caller never
+   mistakes an unreachable bridge for a bad name).
+2. The key matches a room, zone or scene (else 404 `unknown-resource`).
+3. The body (else 400 `invalid-request`; the detail names the field).
+4. The queue has room (else 429).
+
+Body rules shared by all Hue commands: unknown fields are ignored, no body means `{}`, a field that is JSON `null`
+counts as absent, and nothing is coerced (`"50"` is not a number, and `33.333` brightness is refused, never rounded).
+
+| Field | Rule |
+|---|---|
+| `transitionMs` | An integer from 0 to 6,553,500 (about 109 minutes), the fade in milliseconds. If absent, the bridge uses its own default. |
+| `brightness` | A number above 0 and at most 100: a percentage with at most **two decimal places**. The bridge treats 0 as its minimum, not off, so 0 is refused. |
+| `mirek` | An integer from 153 to 500, the colour temperature. Lights without colour temperature ignore it. |
+
+### POST /v1/{kind}/{key}/on
+
+Turns the room or zone on. Body (optional): `{"transitionMs": n}`. Idempotent.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' -d '{"transitionMs":2000}' \
+  http://127.0.0.1:8782/v1/rooms/lounge/on
+```
+
+### POST /v1/{kind}/{key}/off
+
+Turns the room or zone off. Body (optional): `{"transitionMs": n}`. Idempotent. An `off` replaces any lighting
+commands still queued before it.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/zones/guest_room/off
+```
+
+### POST /v1/{kind}/{key}/toggle
+
+Turns the group off if it is on, and on if it is off, judged when the command starts (from `desired` if there is
+one, else `reported`, so two quick presses do not both read a stale "off"). Body (optional): `{"transitionMs": n}`.
+Not safe to retry blindly. Two toggles queued together cancel out, and both end `succeeded` with `"noop":true`. A
+cancelled pair leaves the group as it was only if it was fully on or fully off; on a partly lit group the pair still
+cancels, which is accepted.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/rooms/lounge/toggle
+```
+
+### PUT /v1/{kind}/{key}/light
+
+Sets any of `on`, `brightness` and `mirek` together, in one bridge call. Body (required, at least one of the first
+three):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `on` | boolean | `true` to turn on; `false` to turn off. |
+| `brightness` | number, above 0 up to 100, two decimals | Brightness in percent. |
+| `mirek` | integer, 153 to 500 | Colour temperature. |
+| `transitionMs` | integer, 0 to 6,553,500 | The fade. |
+
+An empty body is 400 (`Give at least one of on, brightness and mirek`), and `on:false` with `brightness` or `mirek` is
+400. Setting `brightness` or `mirek` on a group that is off turns it on. A body with `on:false` is an `off` command.
+Idempotent. A partial update covers only earlier `light` commands whose fields it fully includes, and never a scene
+recall: brightness sent after a scene runs after it, so the scene's colours stay.
+
+```bash
+curl -s -X PUT -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' \
+  -d '{"brightness":40.5,"mirek":370,"transitionMs":1500}' http://127.0.0.1:8782/v1/rooms/lounge/light
+```
+
+### POST /v1/scenes/{scene}/recall
+
+Recalls a scene. `{scene}` is the scene's key (`lounge_relax`). Body (optional):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `transitionMs` | integer, 0 to 6,553,500 | The fade into the scene. |
+| `brightness` | number, above 0 up to 100, two decimals | Override the scene's brightness. |
+| `mode` | `"active"`, `"static"` or `"dynamic"` | `active` (the default) lets the bridge decide, as the Hue app's scene button does; `static` stops a dynamic scene animating; `dynamic` starts its dynamics. Any other value is 400. |
+
+The command is queued on the scene's group, so it runs in order with that group's other commands. It replaces
+queued `on` and `light` commands for the group. Idempotent.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' \
+  -d '{"transitionMs":3000,"mode":"static"}' http://127.0.0.1:8782/v1/scenes/lounge_relax/recall
+```
+
+### POST /v1/bridge/home/all-off
+
+Turns everything off, through the bridge's whole-home group. Body (optional): `{"transitionMs": n}`. Queued on
+`bridge/home`. When it **starts**, it replaces every lighting command still queued on every room and zone (each is
+recorded `superseded` into the all-off), and waits for any older lighting command already running (up to 10 seconds)
+before sending its own call. Lighting commands queued **after** the all-off run normally. Idempotent.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/bridge/home/all-off
+```
+
+### POST /v1/{kind}/{key}/snapshot
+
+Remembers every light of the room or zone exactly as it is now, for a later restore. No body. See "Snapshot and
+restore".
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/rooms/lounge/snapshot
+```
+
+### POST /v1/{kind}/{key}/snapshot/restore
+
+Fades every light of the group back to its snapshot. Body (required): **exactly one** of two forms.
+
+| Form | Fields | Meaning |
+|---|---|---|
+| Length | `{"transitionMs": n}` | The fade lasts `n` milliseconds. |
+| Position | `{"positionMs": p, "durationMs": d}` | A playback position and the length of what is playing; the fade runs to the end, `d - p` milliseconds. `p` must be 0 to `d`. |
+
+Both forms, neither, a half pair, or `positionMs` past `durationMs` is 400. All values are integers from 0 up to
+2,147,483,647. A restore with no snapshot is not refused at enqueue (a snapshot may be queued ahead of it); it fails
+when it runs, see below.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' -H 'Prefer: wait=10' \
+  -d '{"positionMs":5400000,"durationMs":5700000}' http://127.0.0.1:8782/v1/rooms/lounge/snapshot/restore
+```
+
+### Snapshot and restore
+
+This is for a caller that dims the room for a film and wants it back as it was.
+
+- **A snapshot** records each light of the group: on or off, brightness, its colour (as colour temperature when it
+  has one, else as an xy colour), a gradient's points and mode, and a running effect. It is taken when the command
+  runs, **after** the commands queued before it, so `on`, `snapshot`, `recall` sees the room on. It is whole or not
+  kept: if any light of the group cannot be read, the command fails `device-error` with `failedStep: light/<key>`,
+  and the group keeps its earlier snapshot.
+- **Where it lives.** There is one snapshot per group, **in the service's memory only**. The next snapshot replaces
+  it; a restore does not clear it, so a second restore works. It is **lost when the service restarts**, and
+  nothing is written to the bridge, so nothing appears in the Hue app. The group's `reported.snapshotAt` is the time
+  the snapshot was taken, or `null` when there is none, so a client can tell a restart lost it.
+- **A restore** sends each light its own level, colour and on/off state, one light at a time, so other groups'
+  commands interleave. A light that was off fades down and ends off. A light that was on gets its brightness and
+  exactly one of colour temperature, gradient or xy colour. Lights that cannot dim switch at the start, not the end.
+  A light that is no longer in the group is skipped.
+- **Timing.** The end of the fade is fixed when the command is accepted (the time of acceptance plus the length), so
+  time spent queued or waiting at the bridge's limiter shortens the fade instead of pushing its end later. A restore
+  that runs after its end time applies the snapshot at once. A fade longer than 6,553,500 ms per light ends early
+  rather than being split.
+- **Failures.** With no snapshot when it runs, the outcome is `failed` with `conflict` and `reason: no-snapshot`
+  (a 409 to a caller using `Prefer: wait`); fall back to a scene. If a light's call fails, the restore still sends
+  the rest, and the outcome is `failed` with the first problem and `failedStep: light/<key>`.
+- `off`, `all-off` and a scene recall queued after a restore replace it (the user's later choice wins). A restore
+  never replaces another command.
+
+### Hue failures in outcomes
+
+A failed Hue command's problem is one of these: `device-offline` (the bridge could not be reached; `reason` says
+how), `rate-limited` (the bridge kept saying 429 for 5 seconds from the call's first attempt), `device-timeout`
+(`failedStep: limiter` if it waited too long for the bridge limiter), `device-error` (the bridge answered with an
+error, or refused the app key), `unknown-resource` (the bridge no longer has it), `invalid-request` (the bridge
+rejected what was sent) or `conflict` (`no-snapshot`).
+
+## What clients must know
+
+1. **A `snapshot` straight after sending `Last-Event-ID` means events were missed.** Replace your local state with
+   it. Never merge it into what you have.
+2. **A `404` can mean an unknown or expired command id, or an id from before a restart.** Outcomes live for 10
+   minutes, and a service restart (a new `epoch`) forgets every command. A 404 on a command you have only just made
+   a call for is therefore not a sign the command failed: read the resource's state, or the event stream.
+3. **Desired-state commands are idempotent; relative ones are not.** `PUT …/volume`, `PUT …/group-volume`, `on`,
+   `off`, `PUT …/light`, a scene recall, `all-off`, `group`, `ungroup` and a snapshot restore can be repeated
+   safely. Do not blindly retry `volume/up`, `volume/down`, `next`, `previous`, `playpause`, `group/toggle`, a Hue
+   `toggle`, or a play that you cannot tell has not already started.
+4. **Topology commands for different rooms run in the order they reach the household's topology lock, which is not
+   the order you sent them. The last to run wins.** Two callers regrouping different rooms at once may therefore
+   see the later regroup undo the earlier. If order matters, send one `members` play, or wait for one outcome
+   (`Prefer: wait`) before sending the next.
+5. **A stream or favourite play without `members` plays into the room's current group.** Send `"members": []` to
+   play on that room alone, or a list to set the group.
+6. **Two Sonos behaviours that catch people out.** When the coordinator of a group is the room that **leaves**
+   (`ungroup`, or a `members` play that does not list it), Sonos hands playback to another member: the old group
+   keeps playing and the room that left goes quiet. And after one of your commands succeeds, an outside change (a
+   Sonos or Hue app) is hidden from `desired` for up to 3 seconds: a device reports a change a moment after the
+   command succeeds, so the service keeps the commanded value in `desired` until the report matches it, 3 seconds
+   pass, or a later dependent command succeeds. `reported` is always the truth; if you need to see an outside change
+   within that window, read `reported`.
+
+Other things worth knowing:
+
+- Commands answer fast and run later. A 202 means "accepted", not "done". Use `Prefer: wait=N` or the event stream
+  to learn the result.
+- A device that is offline fails fast: a command to a room or bridge already known to be offline is 503 at once, so
+  a caller can give up and not queue behind it. The outcome is authoritative.
+- Keys follow device names, so renaming a room or scene in the Sonos or Hue app changes its key unless the owner
+  pinned it. Watch for `catalogue-changed`.
+- `reported` is untyped in `openapi.json`; the field lists in this file are the contract. Within `/v1`, fields,
+  event types, statuses, resource kinds and problem types may be **added**: ignore what you do not know.
+
+## Versioning
+
+Everything under `/v1` is versioned: `/v1/state`, `/v1/events`, `/v1/catalogue`, `/v1/commands`, every command and
+every resource. `/actuator/health` is not. A change inside `/v1` only ever adds: a field, an event type, a status, a
+resource kind or a problem type. Removing a field or changing what it means needs `/v2` beside `/v1`.
+
+The committed `sonos-service/openapi.json` and `hue-service/openapi.json` are the published contract, kept in step with the code by
+a test that fails when the API changes without the file being regenerated. Before the first `v1.0.0` release a `v0.x` release may still break the API; from
+`v1.0.0` the build compares each `openapi.json` with the newest release (`openapi-diff`) and fails on a breaking
+change. Each change is recorded in `changelog.d/` and in the release notes, with a breaking one marked.
+
+## Operations
+
+Not part of the versioned API, and not checked against `openapi.json`.
+
+- `GET /actuator/health`, `GET /actuator/health/liveness` and `GET /actuator/health/readiness` on each service.
+  They report whether the **process** is healthy (command queues running, event loops alive), as `{"status":"UP"}`.
+  An unplugged speaker or an offline bridge never makes them DOWN, so do not use them to decide whether a device
+  works; read `online` in state. They are exempt from the `Origin` and `Host` checks.
+- Nothing else under `/actuator` is exposed, and no endpoint sends CORS headers.

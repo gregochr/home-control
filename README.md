@@ -13,6 +13,7 @@ to devices through one place instead of carrying its own client.
 First clients: a Stream Deck (through Companion), CineLight and liminal. Heating, a doorbell and an Apple Home
 bridge are on the roadmap.
 
+- API for clients (Sonos, Hue, events, errors): [docs/API.md](docs/API.md)
 - Plan and API design: [docs/PLAN.md](docs/PLAN.md)
 - Building, quality gates and the PR workflow: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 - Review rules: [AGENTS.md](AGENTS.md)
