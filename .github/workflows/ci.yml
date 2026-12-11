@@ -101,28 +101,26 @@ jobs:
     env:
       DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
     steps:
+      # Checkout, JDK, wrapper and the Maven cache run for a docs-only change too: the scan below needs them.
       - uses: actions/checkout@v4
-        if: env.DOCS_ONLY != 'true'
         with:
           # diff-cover needs the base branch's history; SonarCloud needs it for blame and new-code detection.
           fetch-depth: 0
 
       - name: Set up JDK 25
-        if: env.DOCS_ONLY != 'true'
         uses: actions/setup-java@v4
         with:
           java-version: '25'
           distribution: 'temurin'
 
       - name: Prepare Maven wrapper
-        if: env.DOCS_ONLY != 'true'
         uses: ./.github/actions/maven-wrapper
         with:
           save: 'false'
 
       # Read-only: the deps job saved it. A miss, or an empty key because deps failed, means Maven downloads.
       - name: Restore Maven repository
-        if: env.DOCS_ONLY != 'true' && needs.deps.outputs.key != ''
+        if: needs.deps.outputs.key != ''
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -215,22 +213,6 @@ jobs:
       # a replacement for verify: Checkstyle, SpotBugs and JaCoCo are skipped because no code changed. -am builds
       # the platform modules deck-adapter's tests need; the filter selects only the scan, and the other modules
       # have no match, hence failIfNoSpecifiedTests=false.
-      - uses: actions/checkout@v4
-        if: env.DOCS_ONLY == 'true'
-
-      - name: Set up JDK 25 (documentation-only change)
-        if: env.DOCS_ONLY == 'true'
-        uses: actions/setup-java@v4
-        with:
-          java-version: '25'
-          distribution: 'temurin'
-
-      - name: Prepare Maven wrapper (documentation-only change)
-        if: env.DOCS_ONLY == 'true'
-        uses: ./.github/actions/maven-wrapper
-        with:
-          save: 'false'
-
       - name: Public-file scan (documentation-only change)
         if: env.DOCS_ONLY == 'true'
         run: >
@@ -335,36 +317,9 @@ jobs:
           path: '*/target/pit-reports/'
           if-no-files-found: ignore
 
-      # A documentation-only change skips the suite, but the documents are exactly what PublicFilesScanTest guards
-      # (no real address or Sonos id in a public file), so that one test still runs. It is an additional check, not
-      # a replacement for verify: Checkstyle, SpotBugs and JaCoCo are skipped because no code changed. -am builds
-      # the platform modules deck-adapter's tests need; the filter selects only the scan, and the other modules
-      # have no match, hence failIfNoSpecifiedTests=false.
-      - uses: actions/checkout@v4
+      - name: Documentation-only change — suite skipped
         if: env.DOCS_ONLY == 'true'
-
-      - name: Set up JDK 25 (documentation-only change)
-        if: env.DOCS_ONLY == 'true'
-        uses: actions/setup-java@v4
-        with:
-          java-version: '25'
-          distribution: 'temurin'
-
-      - name: Prepare Maven wrapper (documentation-only change)
-        if: env.DOCS_ONLY == 'true'
-        uses: ./.github/actions/maven-wrapper
-        with:
-          save: 'false'
-
-      - name: Public-file scan (documentation-only change)
-        if: env.DOCS_ONLY == 'true'
-        run: >
-          ./mvnw -B -ntp -pl deck-adapter -am test -Dtest=PublicFilesScanTest
-          -Dsurefire.failIfNoSpecifiedTests=false -Dcheckstyle.skip -Dspotbugs.skip -Djacoco.skip
-
-      - name: Documentation-only change — rest of the suite skipped
-        if: env.DOCS_ONLY == 'true'
-        run: echo "Every changed path is documentation; only the public-file scan ran, and this check reports success."
+        run: echo "Every changed path is documentation; the suite was skipped and this check reports success."
 
   # Required job name: a stable string, read by branch protection. It fails unless every shard succeeded; a
   # docs-only change skips the shards' work, so they still succeed and it passes.
@@ -436,36 +391,9 @@ jobs:
         if: env.DOCS_ONLY != 'true'
         run: bash scripts/test/run-all.sh
 
-      # A documentation-only change skips the suite, but the documents are exactly what PublicFilesScanTest guards
-      # (no real address or Sonos id in a public file), so that one test still runs. It is an additional check, not
-      # a replacement for verify: Checkstyle, SpotBugs and JaCoCo are skipped because no code changed. -am builds
-      # the platform modules deck-adapter's tests need; the filter selects only the scan, and the other modules
-      # have no match, hence failIfNoSpecifiedTests=false.
-      - uses: actions/checkout@v4
+      - name: Documentation-only change — suite skipped
         if: env.DOCS_ONLY == 'true'
-
-      - name: Set up JDK 25 (documentation-only change)
-        if: env.DOCS_ONLY == 'true'
-        uses: actions/setup-java@v4
-        with:
-          java-version: '25'
-          distribution: 'temurin'
-
-      - name: Prepare Maven wrapper (documentation-only change)
-        if: env.DOCS_ONLY == 'true'
-        uses: ./.github/actions/maven-wrapper
-        with:
-          save: 'false'
-
-      - name: Public-file scan (documentation-only change)
-        if: env.DOCS_ONLY == 'true'
-        run: >
-          ./mvnw -B -ntp -pl deck-adapter -am test -Dtest=PublicFilesScanTest
-          -Dsurefire.failIfNoSpecifiedTests=false -Dcheckstyle.skip -Dspotbugs.skip -Djacoco.skip
-
-      - name: Documentation-only change — rest of the suite skipped
-        if: env.DOCS_ONLY == 'true'
-        run: echo "Every changed path is documentation; only the public-file scan ran, and this check reports success."
+        run: echo "Every changed path is documentation; the suite was skipped and this check reports success."
 
   # scripts/release.sh runs on the owner's Mac, whose /bin/bash is 3.2, so its test runs there too. Not a required
   # check and not in notify-failure's needs, so it cannot block a merge; it follows the docs-only skip of the other
@@ -493,36 +421,9 @@ jobs:
         if: env.DOCS_ONLY != 'true'
         run: /bin/bash scripts/test/release.test.sh
 
-      # A documentation-only change skips the suite, but the documents are exactly what PublicFilesScanTest guards
-      # (no real address or Sonos id in a public file), so that one test still runs. It is an additional check, not
-      # a replacement for verify: Checkstyle, SpotBugs and JaCoCo are skipped because no code changed. -am builds
-      # the platform modules deck-adapter's tests need; the filter selects only the scan, and the other modules
-      # have no match, hence failIfNoSpecifiedTests=false.
-      - uses: actions/checkout@v4
+      - name: Documentation-only change — suite skipped
         if: env.DOCS_ONLY == 'true'
-
-      - name: Set up JDK 25 (documentation-only change)
-        if: env.DOCS_ONLY == 'true'
-        uses: actions/setup-java@v4
-        with:
-          java-version: '25'
-          distribution: 'temurin'
-
-      - name: Prepare Maven wrapper (documentation-only change)
-        if: env.DOCS_ONLY == 'true'
-        uses: ./.github/actions/maven-wrapper
-        with:
-          save: 'false'
-
-      - name: Public-file scan (documentation-only change)
-        if: env.DOCS_ONLY == 'true'
-        run: >
-          ./mvnw -B -ntp -pl deck-adapter -am test -Dtest=PublicFilesScanTest
-          -Dsurefire.failIfNoSpecifiedTests=false -Dcheckstyle.skip -Dspotbugs.skip -Djacoco.skip
-
-      - name: Documentation-only change — rest of the suite skipped
-        if: env.DOCS_ONLY == 'true'
-        run: echo "Every changed path is documentation; only the public-file scan ran, and this check reports success."
+        run: echo "Every changed path is documentation; the suite was skipped and this check reports success."
 
   # A failure on main opens (or updates) an issue; ci-failure-issue.yml holds no house data. PR failures are
   # already visible on the PR, so this fires only for pushes to main.
