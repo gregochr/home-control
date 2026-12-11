@@ -31,7 +31,7 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
   owns the USB Stream Deck and is configured through its web UI on :8000. Companion is NOT containerised.
 - **Button presses:** Companion's Generic HTTP module calls the two services directly.
 - **deck-adapter** follows both event streams and pushes changes into Companion custom variables with
-  `POST /api/custom-variable/<name>/value` (text/plain body). Variables must exist in Companion first (it returns
+  `POST /api/custom-variable/<name>/value` (`Content-Type: application/json`, the value as a JSON string: Companion 5.1.3 answers 400 to an empty `text/plain` body and trims `text/plain` values, so only JSON can set "" or keep spaces; changed 2026-12-11). Variables must exist in Companion first (it returns
   404 otherwise), so the exported Companion config defines them all. Button feedbacks key off those variables. No
   polling from Companion.
 - **admin-app** (step 8, decided 2026-12-11) is the second client: read-only web pages over both services, rendered

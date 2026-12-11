@@ -1,0 +1,3 @@
+### Fix — deck-adapter could not set a Companion variable to an empty value
+
+Companion 5.1.3 answers 400 to an empty `text/plain` body and trims `text/plain` values, so a cleared value (`deck_last_error` after an error, a room's track after playback stops) was parked and the deck kept showing the stale one. deck-adapter now sends every variable value as `Content-Type: application/json` with the value encoded as a JSON string, so empty values and leading or trailing spaces are kept. The URL, the 404 handling and the parking of other refusals are unchanged. This replaces the recorded `text/plain` decision (CLAUDE.md, PLAN section 1, STEP-5, ADR-0012, AGENTS.md).

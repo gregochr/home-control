@@ -10,7 +10,7 @@ changed or rejected, and the owner's decisions.
 ## 1. Research notes
 
 - **Companion 5.1.3** (installed on `dockermacmini`, Stream Deck **Mini**: 6 keys, 2×3). `POST /api/custom-variable/<name>/value`
-  with a `text/plain` body sets a variable; an unknown variable gets 404 (`companion/lib/Service/HttpApi.ts` at
+  sets a variable (from 2026-12-11 with `Content-Type: application/json` and the value as a JSON string, because `text/plain` is trimmed and an empty `text/plain` body is a 400: `#customVariableSetValue`, lines ~568-595 of `HttpApi.ts` at v5.1.3, confirmed on the host); an unknown variable gets 404 (`companion/lib/Service/HttpApi.ts` at
   v5.1.3, confirmed on the host). No token. The route belongs to the main "HTTP API" setting, not the "Deprecated
   HTTP API" one, which is off. The admin lock guards only the web UI. Companion's own expression feedbacks
   re-evaluate on its clock, so `$(internal:time_unix)` works for staleness (spike D1–D3). The 5.1 REST API

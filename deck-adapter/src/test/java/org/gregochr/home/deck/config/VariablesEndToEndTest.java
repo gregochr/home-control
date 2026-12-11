@@ -7,7 +7,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The whole adapter against two fake event streams and a fake Companion, all on loopback: what a device change
@@ -39,6 +39,7 @@ class VariablesEndToEndTest {
 
     private static final String PROBLEM = "urn:home-control:problem:device-offline";
     private static final String HUE_ROOM_ON = "hue_room_lounge_on";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private FakeEventServer sonos;
     private FakeEventServer hue;
@@ -76,7 +77,7 @@ class VariablesEndToEndTest {
     private List<String> bodies(String variable) {
         String path = "/api/custom-variable/" + variable + "/value";
         return companion.requests().stream().filter(request -> request.path().equals(path))
-            .map(request -> new String(request.body(), StandardCharsets.UTF_8)).toList();
+            .map(request -> JSON.readValue(request.body(), String.class)).toList();
     }
 
     private void awaitBodies(String variable, String... expected) {

@@ -748,8 +748,12 @@ tested against a stalling JDK `HttpServer` (interpretation 8).
   `ResourceAccessException` and returns `PushResult.down(kind)`. If the thread's interrupt flag is set afterwards,
   the pusher's worker stops (shutdown); nothing swallows it.
 
-The request: `POST <companion-url>/api/custom-variable/<name>/value`, `Content-Type: text/plain; charset=utf-8`,
-the value's UTF-8 bytes as the body (empty for an empty value), no `Origin`, no auth (PLAN §1, spike D1–D2).
+The request: `POST <companion-url>/api/custom-variable/<name>/value`, `Content-Type: application/json`,
+the value as a JSON string body encoded with Jackson (always a string, so an empty value is `""` and spaces are kept), no
+`Origin`, no auth (PLAN §1). **Decision change, 2026-12-11:** the original body was `text/plain`, but Companion 5.1.3
+(`companion/lib/Service/HttpApi.ts`, `#customVariableSetValue`, lines ~568-595) trims a non-JSON body and answers 400 to
+an empty one, so a variable could never be cleared; a JSON string body is used as-is. Verified on the box: empty
+`text/plain` gave 400, `application/json` with `""` gave 200.
 
 ### `GET /v1/variables`
 
