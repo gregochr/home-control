@@ -27,10 +27,12 @@ final class BoundAddressListener implements ApplicationListener<WebServerInitial
         BindCheck.checkBound(addressOf(server));
     }
 
+    /** The address Tomcat's connector listens on, null for every interface; any other server is refused. */
     private static InetAddress addressOf(WebServer server) {
         if (server instanceof TomcatWebServer tomcat) {
             return ((AbstractProtocol<?>) tomcat.getTomcat().getConnector().getProtocolHandler()).getAddress();
         }
-        return null;
+        throw new IllegalStateException("The web server is not Tomcat, so its bound address cannot be read and the "
+            + "app refuses to start");
     }
 }

@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import java.io.IOException;
-import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -21,6 +20,7 @@ import org.gregochr.home.admin.testing.FakeService;
 import org.gregochr.home.admin.testing.Reads;
 import org.gregochr.home.admin.testing.StubSource;
 import org.gregochr.home.admin.testing.StubSourceConfig;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -115,7 +115,7 @@ class LogsHoldNoValuesTest {
         try (FakeService service = new FakeService();
                 ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             ServiceClient client = new ServiceClient("sonos", service.base(),
-                ServiceClient.httpClient(executor, Duration.ofSeconds(2)), Duration.ofSeconds(5));
+                ServiceClient.httpClient(executor, TestPatience.SOCKET), TestPatience.SOCKET);
             service.script(request -> request.path().equals("/v1/state")
                 ? FakeService.json(500, "{\"detail\":\"" + SECRET + "\"}")
                 : FakeService.json(200, "{\"resources\": " + SECRET + "}"));

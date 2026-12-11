@@ -24,7 +24,6 @@ import org.junit.jupiter.api.Test;
 /** The source against three stand-in services: what it asks each one, and that it asks them all at once. */
 class HttpServiceSourceTest {
 
-    private static final Duration LONG = Duration.ofSeconds(10);
 
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final FakeService sonos = start();
@@ -48,7 +47,7 @@ class HttpServiceSourceTest {
     }
 
     private ServiceClient client(String name, URI base, Duration deadline) {
-        return new ServiceClient(name, base, ServiceClient.httpClient(executor, Duration.ofSeconds(1)), deadline);
+        return new ServiceClient(name, base, ServiceClient.httpClient(executor, TestPatience.SOCKET), deadline);
     }
 
     private HttpServiceSource source(boolean withDeck, Duration deadline) {
@@ -74,7 +73,7 @@ class HttpServiceSourceTest {
     void everyReadAsksTheRightPathOfTheRightService() {
         scriptAllWell();
 
-        DevicesReads reads = source(true, LONG).devices();
+        DevicesReads reads = source(true, TestPatience.SOCKET).devices();
 
         assertThat(sonos.requests()).extracting(FakeService.Request::path)
             .containsExactlyInAnyOrder("/v1/state", "/v1/catalogue");
@@ -93,7 +92,7 @@ class HttpServiceSourceTest {
     void theSonosStateIsReadBySonosReadersAndTheHueStateByHueReaders() {
         scriptAllWell();
 
-        DevicesReads reads = source(true, LONG).devices();
+        DevicesReads reads = source(true, TestPatience.SOCKET).devices();
 
         assertThat(((Read.Got<SonosState>) reads.sonosState()).value().rooms())
             .hasSize(4);
@@ -105,7 +104,7 @@ class HttpServiceSourceTest {
     void withNoDeckClientNothingIsAskedOfTheDeckAndTheCardIsHidden() {
         scriptAllWell();
 
-        DevicesReads reads = source(false, LONG).devices();
+        DevicesReads reads = source(false, TestPatience.SOCKET).devices();
 
         assertThat(deck.requests()).isEmpty();
         assertThat(reads.deckConfigured()).isFalse();
@@ -116,7 +115,7 @@ class HttpServiceSourceTest {
         scriptAllWell();
         sonos.script(request -> FakeService.json(500, "{}"));
 
-        DevicesReads reads = source(true, LONG).devices();
+        DevicesReads reads = source(true, TestPatience.SOCKET).devices();
 
         assertThat(reads.sonosState()).isEqualTo(new Read.Missing<>("status 500"));
         assertThat(reads.sonosCatalogue()).isEqualTo(new Read.Missing<>("status 500"));
@@ -129,7 +128,7 @@ class HttpServiceSourceTest {
         scriptAllWell();
         deck.script(request -> FakeService.json(503, "{\"status\":\"DOWN\"}"));
 
-        assertThat(source(true, LONG).devices().deck()).isEqualTo(new Read.Got<>(new Health("DOWN")));
+        assertThat(source(true, TestPatience.SOCKET).devices().deck()).isEqualTo(new Read.Got<>(new Health("DOWN")));
     }
 
     @Test
@@ -139,7 +138,7 @@ class HttpServiceSourceTest {
         hue.script(request -> hue.hold());
         deck.script(request -> deck.hold());
         AtomicReference<DevicesReads> result = new AtomicReference<>();
-        Thread page = Thread.ofVirtual().start(() -> result.set(source(true, LONG).devices()));
+        Thread page = Thread.ofVirtual().start(() -> result.set(source(true, TestPatience.SOCKET).devices()));
 
         // All five reads are held, each for as long as the deadline, so only a source that asks them all at once ever
         // has all five requests in before any answer.
@@ -155,16 +154,22 @@ class HttpServiceSourceTest {
         assertThat(result.get()).isNotNull();
     }
 
+    /**
+     * The deadline is the thing under test, so it is short; the hold lasts until the fake is closed, which is always
+     * longer. No read that has to succeed goes through the short-deadline client: every hue read is held, and every
+     * other client has the full patience.
+     */
     @Test
-    void aDeadlineThatPassesIsATimeoutForThatReadOnly() {
+    void aServiceWhoseReadsRunOutOfTimeCostsOnlyItsOwnReads() {
         scriptAllWell();
-        hue.script(request -> request.path().equals("/v1/state") ? hue.hold()
-            : FakeService.json(200, Bodies.HUE_CATALOGUE));
+        hue.script(request -> hue.hold());
 
-        DevicesReads reads = source(true, LONG, Duration.ofMillis(300)).devices();
+        DevicesReads reads = source(true, TestPatience.SOCKET, Duration.ofMillis(300)).devices();
 
         assertThat(reads.hueState()).isEqualTo(new Read.Missing<>(Read.TIMEOUT));
-        assertThat(reads.hueCatalogue()).isInstanceOf(Read.Got.class);
+        assertThat(reads.hueCatalogue()).isEqualTo(new Read.Missing<>(Read.TIMEOUT));
         assertThat(reads.sonosState()).isInstanceOf(Read.Got.class);
+        assertThat(reads.sonosCatalogue()).isInstanceOf(Read.Got.class);
+        assertThat(reads.deck()).isInstanceOf(Read.Got.class);
     }
 }

@@ -80,6 +80,7 @@ class BoundAddressListenerTest {
     @Test
     void aServerWhoseAddressCannotBeReadIsRefused() {
         assertThatThrownBy(() -> BoundAddressListener.check(new OtherServer()))
-            .isInstanceOf(IllegalStateException.class).hasMessageContaining("not loopback");
+            .isInstanceOf(IllegalStateException.class).hasMessageContaining("not Tomcat")
+            .hasMessageContaining("cannot be read").hasMessageContaining("refuses to start");
     }
 }

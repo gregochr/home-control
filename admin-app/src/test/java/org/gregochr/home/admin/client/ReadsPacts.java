@@ -1,7 +1,6 @@
 package org.gregochr.home.admin.client;
 
 import java.net.URI;
-import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
@@ -12,6 +11,7 @@ import au.com.dius.pact.consumer.dsl.LambdaDslObject;
 import au.com.dius.pact.consumer.dsl.PactDslResponse;
 import au.com.dius.pact.consumer.dsl.PactDslWithProvider;
 import au.com.dius.pact.consumer.dsl.PactDslWithState;
+import org.gregochr.home.platform.core.testing.TestPatience;
 
 /**
  * What the admin app reads from a service's {@code GET /v1/state} and {@code GET /v1/catalogue}, written with Pact's
@@ -85,7 +85,7 @@ final class ReadsPacts {
      * @return the client
      */
     static ServiceClient client(ExecutorService executor, URI base, String service) {
-        return new ServiceClient(service, base, ServiceClient.httpClient(executor, Duration.ofSeconds(5)),
-            Duration.ofSeconds(10));
+        return new ServiceClient(service, base, ServiceClient.httpClient(executor, TestPatience.SOCKET),
+            TestPatience.SOCKET);
     }
 }

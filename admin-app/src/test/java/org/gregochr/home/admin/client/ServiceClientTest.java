@@ -36,7 +36,6 @@ import tools.jackson.databind.JsonNode;
 class ServiceClientTest {
 
     private static final Duration SHORT = Duration.ofMillis(300);
-    private static final Duration CONNECT = Duration.ofSeconds(1);
 
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final FakeService service = start();
@@ -66,7 +65,7 @@ class ServiceClientTest {
         appender.start();
         log.addAppender(appender);
         log.setLevel(Level.DEBUG);
-        HttpClient http = ServiceClient.httpClient(executor, CONNECT);
+        HttpClient http = ServiceClient.httpClient(executor, TestPatience.SOCKET);
         return new ServiceClient("sonos", base, http, deadline);
     }
 
@@ -74,7 +73,7 @@ class ServiceClientTest {
     void theRequestOnTheWireIsAPlainHttp11GetWithTheClientIdAndNoOrigin() {
         service.script(request -> FakeService.json(200, "{\"ok\":true}"));
 
-        Read<JsonNode> read = client(Duration.ofSeconds(10)).get("/v1/state", "state");
+        Read<JsonNode> read = client(TestPatience.SOCKET).get("/v1/state", "state");
 
         assertThat(read).isInstanceOf(Read.Got.class);
         FakeService.Request request = service.requests().getFirst();
@@ -88,7 +87,7 @@ class ServiceClientTest {
     void aJsonBodyIsParsed() {
         service.script(request -> FakeService.json(200, "{\"resources\":{\"a\":1}}"));
 
-        Read<JsonNode> read = client(Duration.ofSeconds(10)).get("/v1/state", "state");
+        Read<JsonNode> read = client(TestPatience.SOCKET).get("/v1/state", "state");
 
         assertThat(((Read.Got<JsonNode>) read).value().path("resources").path("a").asInt()).isEqualTo(1);
     }
@@ -97,7 +96,7 @@ class ServiceClientTest {
     void aBodyThatIsNotJsonIsBadJson() {
         service.script(request -> FakeService.json(200, "<html>"));
 
-        assertThat(client(Duration.ofSeconds(10)).get("/v1/state", "state"))
+        assertThat(client(TestPatience.SOCKET).get("/v1/state", "state"))
             .isEqualTo(new Read.Missing<>(Read.BAD_JSON));
     }
 
@@ -105,7 +104,7 @@ class ServiceClientTest {
     void anEmptyBodyIsBadJson() {
         service.script(request -> FakeService.status(200));
 
-        assertThat(client(Duration.ofSeconds(10)).get("/v1/state", "state"))
+        assertThat(client(TestPatience.SOCKET).get("/v1/state", "state"))
             .isEqualTo(new Read.Missing<>(Read.BAD_JSON));
     }
 
@@ -114,7 +113,7 @@ class ServiceClientTest {
         String deep = "[".repeat(ServiceClient.MAX_DEPTH + 2) + "]".repeat(ServiceClient.MAX_DEPTH + 2);
         service.script(request -> FakeService.json(200, deep));
 
-        assertThat(client(Duration.ofSeconds(10)).get("/v1/state", "state"))
+        assertThat(client(TestPatience.SOCKET).get("/v1/state", "state"))
             .isEqualTo(new Read.Missing<>(Read.BAD_JSON));
     }
 
@@ -123,19 +122,19 @@ class ServiceClientTest {
         String deep = "[".repeat(ServiceClient.MAX_DEPTH) + "]".repeat(ServiceClient.MAX_DEPTH);
         service.script(request -> FakeService.json(200, deep));
 
-        assertThat(client(Duration.ofSeconds(10)).get("/v1/state", "state")).isInstanceOf(Read.Got.class);
+        assertThat(client(TestPatience.SOCKET).get("/v1/state", "state")).isInstanceOf(Read.Got.class);
     }
 
     @Test
     void anyStatusButTwoHundredIsItsOwnReason() {
         service.script(request -> FakeService.json(403, "{\"type\":\"forbidden-origin\"}"));
-        assertThat(client(Duration.ofSeconds(10)).get("/v1/state", "state"))
+        assertThat(client(TestPatience.SOCKET).get("/v1/state", "state"))
             .isEqualTo(new Read.Missing<>("status 403"));
         service.script(request -> FakeService.json(503, "{\"type\":\"device-offline\"}"));
-        assertThat(client(Duration.ofSeconds(10)).get("/v1/catalogue", "catalogue"))
+        assertThat(client(TestPatience.SOCKET).get("/v1/catalogue", "catalogue"))
             .isEqualTo(new Read.Missing<>("status 503"));
         service.script(request -> FakeService.json(204, "{}"));
-        assertThat(client(Duration.ofSeconds(10)).get("/v1/state", "state"))
+        assertThat(client(TestPatience.SOCKET).get("/v1/state", "state"))
             .isEqualTo(new Read.Missing<>("status 204"));
     }
 
@@ -143,7 +142,7 @@ class ServiceClientTest {
     void aRedirectIsNotFollowed() {
         service.script(request -> FakeService.status(302));
 
-        assertThat(client(Duration.ofSeconds(10)).get("/v1/state", "state"))
+        assertThat(client(TestPatience.SOCKET).get("/v1/state", "state"))
             .isEqualTo(new Read.Missing<>("status 302"));
         assertThat(service.requests()).hasSize(1);
     }
@@ -151,11 +150,11 @@ class ServiceClientTest {
     @Test
     void aHealthBodyIsTheAnswerAtTwoHundredAndAtFiveHundredAndThree() {
         service.script(request -> FakeService.json(503, "{\"status\":\"DOWN\"}"));
-        assertThat(client(Duration.ofSeconds(10)).getHealth("/actuator/health")).isInstanceOf(Read.Got.class);
+        assertThat(client(TestPatience.SOCKET).getHealth("/actuator/health")).isInstanceOf(Read.Got.class);
         service.script(request -> FakeService.json(200, "{\"status\":\"UP\"}"));
-        assertThat(client(Duration.ofSeconds(10)).getHealth("/actuator/health")).isInstanceOf(Read.Got.class);
+        assertThat(client(TestPatience.SOCKET).getHealth("/actuator/health")).isInstanceOf(Read.Got.class);
         service.script(request -> FakeService.json(500, "{\"status\":\"DOWN\"}"));
-        assertThat(client(Duration.ofSeconds(10)).getHealth("/actuator/health"))
+        assertThat(client(TestPatience.SOCKET).getHealth("/actuator/health"))
             .isEqualTo(new Read.Missing<>("status 500"));
     }
 
@@ -163,7 +162,7 @@ class ServiceClientTest {
     void aStateReadDoesNotTakeAFiveHundredAndThreeAsAnAnswer() {
         service.script(request -> FakeService.json(503, "{\"status\":\"DOWN\"}"));
 
-        assertThat(client(Duration.ofSeconds(10)).get("/v1/state", "state"))
+        assertThat(client(TestPatience.SOCKET).get("/v1/state", "state"))
             .isEqualTo(new Read.Missing<>("status 503"));
     }
 
@@ -180,7 +179,7 @@ class ServiceClientTest {
         });
 
         // All spaces is not JSON, but it was read whole: the reason is bad-json and not too-large.
-        assertThat(client(Duration.ofSeconds(10)).get("/v1/state", "state"))
+        assertThat(client(TestPatience.SOCKET).get("/v1/state", "state"))
             .isEqualTo(new Read.Missing<>(Read.BAD_JSON));
     }
 
@@ -188,7 +187,7 @@ class ServiceClientTest {
     void aBodyOneByteOverTheCapIsTooLarge() {
         service.script(request -> FakeService.bodyOf(200, (int) ServiceClient.MAX_BODY_BYTES + 1));
 
-        assertThat(client(Duration.ofSeconds(10)).get("/v1/state", "state"))
+        assertThat(client(TestPatience.SOCKET).get("/v1/state", "state"))
             .isEqualTo(new Read.Missing<>(Read.TOO_LARGE));
     }
 
@@ -214,7 +213,7 @@ class ServiceClientTest {
             held.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
             URI unopened = URI.create("http://127.0.0.1:" + held.getLocalPort());
 
-            assertThat(client(unopened, Duration.ofSeconds(10)).get("/v1/state", "state"))
+            assertThat(client(unopened, TestPatience.SOCKET).get("/v1/state", "state"))
                 .isEqualTo(new Read.Missing<>(Read.UNREACHABLE));
         }
     }
@@ -223,7 +222,7 @@ class ServiceClientTest {
     void aConnectionThatIsClosedWithoutAnAnswerIsRefused() {
         service.script(request -> exchange -> exchange.close());
 
-        assertThat(client(Duration.ofSeconds(10)).get("/v1/state", "state"))
+        assertThat(client(TestPatience.SOCKET).get("/v1/state", "state"))
             .isEqualTo(new Read.Missing<>(Read.UNREACHABLE));
     }
 
@@ -231,7 +230,7 @@ class ServiceClientTest {
     void aFailedReadIsLoggedWithTheServiceTheKindAndTheReasonOnly() {
         service.script(request -> FakeService.json(500, "{\"secret\":\"a body that must not be logged\"}"));
 
-        client(Duration.ofSeconds(10)).get("/v1/state", "state");
+        client(TestPatience.SOCKET).get("/v1/state", "state");
 
         assertThat(appender.list).hasSize(1);
         ILoggingEvent event = appender.list.getFirst();
@@ -243,7 +242,7 @@ class ServiceClientTest {
     @Test
     void aServiceThatStaysDownIsOneInfoLineAndTheRestAreDebug() {
         service.script(request -> FakeService.json(500, "{}"));
-        ServiceClient client = client(Duration.ofSeconds(10));
+        ServiceClient client = client(TestPatience.SOCKET);
 
         client.get("/v1/state", "state");
         client.get("/v1/state", "state");
@@ -257,7 +256,7 @@ class ServiceClientTest {
     void theChangeOfStateIsLoggedOnceEachWayAndOnlyThen() {
         AtomicBoolean down = new AtomicBoolean(true);
         service.script(request -> down.get() ? FakeService.json(500, "{}") : FakeService.json(200, "{}"));
-        ServiceClient client = client(Duration.ofSeconds(10));
+        ServiceClient client = client(TestPatience.SOCKET);
 
         client.get("/v1/state", "state");
         down.set(false);
@@ -276,7 +275,7 @@ class ServiceClientTest {
     void eachKindOfReadHasItsOwnState() {
         service.script(request -> request.path().equals("/v1/state") ? FakeService.json(500, "{}")
             : FakeService.json(200, "{}"));
-        ServiceClient client = client(Duration.ofSeconds(10));
+        ServiceClient client = client(TestPatience.SOCKET);
 
         client.get("/v1/state", "state");
         client.get("/v1/catalogue", "catalogue");
@@ -289,17 +288,17 @@ class ServiceClientTest {
     void aReadThatWorkedLogsNothing() {
         service.script(request -> FakeService.json(200, "{}"));
 
-        client(Duration.ofSeconds(10)).get("/v1/state", "state");
+        client(TestPatience.SOCKET).get("/v1/state", "state");
 
         assertThat(appender.list).isEmpty();
     }
 
     @Test
     void theHttpClientIsHttp11WithTheGivenConnectTimeoutAndExecutor() {
-        HttpClient http = ServiceClient.httpClient(executor, Duration.ofMillis(1500));
+        HttpClient http = ServiceClient.httpClient(executor, TestPatience.SOCKET);
 
         assertThat(http.version()).isEqualTo(HttpClient.Version.HTTP_1_1);
-        assertThat(http.connectTimeout()).contains(Duration.ofMillis(1500));
+        assertThat(http.connectTimeout()).contains(TestPatience.SOCKET);
         assertThat(http.executor()).contains(executor);
         assertThat(http.followRedirects()).isEqualTo(HttpClient.Redirect.NEVER);
     }
@@ -307,7 +306,7 @@ class ServiceClientTest {
     @Test
     void anInterruptedReadIsATimeoutAndKeepsTheInterrupt() throws InterruptedException {
         service.script(request -> service.hold());
-        ServiceClient client = client(Duration.ofSeconds(10));
+        ServiceClient client = client(TestPatience.SOCKET);
         AtomicReference<Read<JsonNode>> result = new AtomicReference<>();
         AtomicBoolean interrupted = new AtomicBoolean();
         Thread reader = Thread.ofVirtual().start(() -> {
