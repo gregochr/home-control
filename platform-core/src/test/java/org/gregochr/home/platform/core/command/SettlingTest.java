@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.Map;
@@ -257,7 +258,7 @@ class SettlingTest {
         h.queues.clearSettling(QueueHarness.room("lounge"), Set.of(CommandFamily.of(TestSpecs.VOLUME)));
 
         Thread other = Thread.ofVirtual().start(() -> h.enqueue("lounge", TestSpecs.on()));
-        other.join(Duration.ofSeconds(5));
+        other.join(PATIENCE);
 
         assertThat(other.isAlive()).as("another thread could take the queue lock").isFalse();
     }
