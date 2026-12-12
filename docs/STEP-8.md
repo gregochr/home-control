@@ -378,7 +378,7 @@ The URI is carried internally and **never** put on `Track`, which is serialised.
 - `device.Favourite` gains `artUri` (both constructors), hidden from `toString`; `room.FavouritesCache`,
   `Catalogue.FavouriteEntry` and `CatalogueBody.FavouriteBody` carry the id, never the URI.
 - `device.ArtRef(String uri)` carries the reference; its `toString` shows nothing of it. The URI **never** enters
-  `reported`, an event, a problem or a log line; only its id does, through `device.ArtIds` (the HMAC, keyed at start).
+  `reported`, an event, a problem or a log line; only its id does, through `room.ArtIds` (the HMAC, keyed at start).
 - `device.ArtShape` holds the **shape** rules (below), which are pure: the projector and the favourites cache use it
   to null the id of a reference that can never be fetched.
 - The room endpoint reads the room's art id, its reference and the current coordinator **in one `StateLock`
@@ -451,8 +451,8 @@ art path. That is accepted and documented in ADR-0030.
 - `Content-Type`, parameters ignored, must be `image/jpeg` or `image/png`. **WebP is not accepted in v1**; 8e.3
   records whether speakers send it, and a later PR may add it with its own dimension parser;
 - the bytes must be the same type, and **`ImageType` parses the dimensions** from the header (PNG: the `IHDR` chunk;
-  JPEG: walking segments to the first `SOFn` marker). It refuses more than 3,000 px on a side, more than 12
-  megapixels, zero dimensions, a truncated header or a segment length that runs past the body;
+  JPEG: walking segments to the first `SOFn` marker). It refuses more than 4,000 px on a side, more than 12
+  megapixels (both can bite: 4,000 x 3,001 is over 12 MP), zero dimensions, a truncated header or a segment length that runs past the body;
 - the image is **never decoded** server-side;
 - a missing header, or a header and bytes that disagree, is no-art. SVG, GIF, HTML and empty bodies are never served.
 
@@ -472,7 +472,7 @@ offline: art failing says nothing about commands.
   `rawAuthority` recheck). `FakeSonos` implements `ArtSource` too (scripted results, a gate, arrival counts and the
   maximum concurrency per player), so every art test but `ArtFetcherTest` and `LinkArtSourceTest` runs without HTTP.
 - **The `art` package** (`ArtPolicy`, which only picks the source and re-resolves once; `ArtCache`; `ArtService`) uses
-  `room` (the snapshot) and `device` (the port, `ArtShape`, `ArtIds`). It holds no address rule.
+  `room` (the snapshot and `ArtIds`) and `device` (the port, `ArtShape`). It holds no address rule.
 - **Exact edits to `SonosLayersArchitectureTest`:**
   - `.layer("Art").definedBy(BASE + ".art..")`;
   - `.whereLayer("Art").mayOnlyBeAccessedByLayers("Api", "Config")`;
@@ -504,9 +504,11 @@ offline: art failing says nothing about commands.
   - A test hook (`ArtCache.followers()`, package-private) reports how many followers are waiting, so tests release the
     gate only after they have joined.
 - **Fetch slots:** at most **4** fetches at once, and at most **1 per source player**. A request waits for a slot with
-  `tryAcquire` for at most 500 ms, then answers 503 `busy`. So a request thread blocks for at most about 3.5 s. A
-  test hook (`ArtService.slotWaiters(PlayerId)`, package-private) reports how many requests wait for one player's
-  slot.
+  `tryAcquire`, then answers 503 `busy`. **One deadline covers the whole flight:** it starts when the leader starts
+  and is the 3 s fetch deadline; the leader's two slot waits (the per-player slot, then a global one; each at most
+  500 ms) and its fetch all spend that one budget, and the followers wait on the same deadline. So a request thread
+  blocks for at most about **3 s** (not 3.5 s). At most 16 requests wait in total, across every speaker. A test hook
+  (`ArtService.slotWaiters()`, public for the `api` tests) reports how many requests wait for a slot.
 - **A deliberate exception to "no blocking device call on a request thread"** (AGENTS focus 1, which is about
   commands): an art read blocks its request thread for a bounded time, at most four at a time, and takes no lock.
   Commands still answer 202 while every slot is held (tested). This goes into AGENTS.md and ADR-0030.
@@ -534,7 +536,7 @@ offline: art failing says nothing about commands.
 
 - **`ImageTypeTest`** (platform-core): each type's signature; truncated signatures; JPEG bytes under a PNG header;
   GIF, SVG, WebP, HTML and empty bodies refused; dimensions read from PNG `IHDR` and from JPEG `SOF0` and `SOF2` after
-  an `APPn` segment; 3,000 px passes and 3,001 fails on each side; 12 MP passes and one pixel more fails; zero
+  an `APPn` segment; 4,000 px passes and 4,001 fails on each side; 12 MP passes and one pixel more fails; zero
   dimensions; a segment length past the end; no `SOFn` at all.
 - **`PlatformLayersArchitectureTest`**: `media` added as a layer no other layer may access, and to the "every class in
   a layer" rule.
@@ -617,6 +619,59 @@ offline: art failing says nothing about commands.
   sandbox CSP;
 - no URI appears in any response, event or log;
 - every gate is green.
+
+### 8.0 as built
+
+Where the build departs from, or settles, the text above (PR 8.0):
+
+- **`ArtIds` is in `sonos.room`, not `sonos.device`.** `SonosArchitectureTest.THE_SEAM_USES_ONLY_THE_JDK_AND_PLATFORM_CORE`
+  forbids `javax.crypto` in `device..`, and the HMAC needs it. `device.ArtRef` and `ArtShape` stay in the seam; the id
+  is made in `room` (`ArtIds`, `ArtViews`, `RoomArtView`).
+- **`ArtBeans`** is a new `config` class holding the art beans (`advertisedSubnet`, `artSource`, `artService`) and the
+  connect-timeout and body-cap constants, so `LinkBeans` and `SonosBeans` stay as they were.
+- **`FakeArt`** (`testing`) holds the fake `ArtSource` and its gates; `FakeSonos.art()` returns it. `Gate` is a shared
+  test helper.
+- **No starter main change was needed for D27.** The starter's problem handling already ignores `Accept`;
+  `ProblemsIgnoreAcceptTest` passes against it unmodified and stays as the regression guard.
+- **`ArtCommandsStillAnswerTest` is in package `api`**, because `SonosApiTestBase` is package-private.
+- **Source gone: retry once, then 503.** A chosen speaker that has left the household is chosen again once; if it is
+  still gone the answer is 503 offline ("The speaker the art is on has gone"). It is never cached.
+- **Absolute-URL art applies to room art too**, not only to favourites: a room whose track names an absolute art URL is
+  fetched from the speaker whose `host:port` is that URL's authority, under the same rules.
+- **No internal art ref on `RoomState`.** The ref is parsed in the projector and carried only in the internal
+  `RoomArtView`; it is never on `Track` or in any event.
+- **`ArtShape` is stricter than "printable ASCII"**: only unreserved characters, sub-delimiters, `:`, `@`, `/`, `?` and
+  well-formed `%XX` are allowed, and `%2e`, `%2f` and `%5c` (either case) are refused with dot segments.
+- **`ImageType` (platform-core)** was reshaped for the fetcher and for mutation testing: `fromContentType` takes the
+  part before `;`; `inspect(body, limits)` reads a PNG IHDR or walks JPEG segments to the first frame marker
+  (`C0`-`CF` except `C4`, `C8`, `CC`), skipping markers that carry no length (`01`, `D0`-`D8`) and stopping at `D9`,
+  `DA` or a stuffed `00`; a PNG side of 2^31 or more wraps negative and is refused by the size check. The 12 MP limit is
+  tested through `ImageType.Limits`.
+- **`DidlParser.artOf` never fails.** A blank document is answered without parsing; a hostile one (an entity, too deep,
+  not XML) names no art, so art can never fail a `LastChange` event or a `GetMediaInfo` read.
+- **One flight deadline, one waiter cap.** The deadline is made when a flight starts and handed to the loader, so the
+  leader's slot waits, its fetch and every follower share it (about 3 s at worst); the waiters cap counts every
+  speaker together.
+- **Source gone is re-resolved from a fresh view**, once; a second `gone` is 503 offline. Never cached.
+- **Cache policy:** an interrupted fetch is never cached; only a speaker 404 or 410 is no-art (60 s); any other
+  4xx or 5xx, or a 2xx that is not 200, is a device error and is cached for the short failure TTL (10 s) like a
+  timeout.
+- **Accept follows RFC 9110**: the most specific range decides and `q=0` excludes, so `*/*, image/jpeg;q=0` with a
+  JPEG is 406. `If-None-Match: *` is 304 when an art id exists.
+- **Protective headers by filter.** `ArtHeadersFilter` (config registration, `HIGHEST_PRECEDENCE`, ahead of the
+  starter's filters) sets CORP, nosniff and the sandbox CSP on every response under `/v1/rooms/*` and
+  `/v1/favourites/*` that is an art path, so the starter's Origin 403 and the framework's 404 and 405 carry them.
+- **Advertised subnet** is read once per advertise address (`InterfaceSubnet`), not on every fetch; a prefix shorter
+  than /16 logs one WARN.
+- **Art bytes are shared and immutable**: `Served` holds a read-only `ByteBuffer`, so a request makes no copy.
+- **A DEBUG refusal line names the kind** (`Refused:subnet`), never the URI.
+- **Absolute-URL art for rooms** (as above): a room whose track or station names an absolute `http:` art URL is
+  fetched from the speaker that URL's `host:port` names, under the same rules as a favourite's; see ADR-0030.
+- **PNG dimensions are read unsigned** (as a long) and a side over the limit is refused as `DIMENSIONS`.
+- **The art endpoints' OpenAPI** (200 as `image/jpeg` and `image/png`, format binary, and 304, 404, 406, 502, 503,
+  504) is stated by a customizer in `OpenApiDocumentTest`, because springdoc is a test dependency and the running
+  service carries no OpenAPI annotations.
+- **PIT:** see the PR for the scores; equivalent mutants left in `ImageType` (skip bounds) are named there.
 
 ## 8a: the module, deploy wiring and the Devices page
 
@@ -977,7 +1032,9 @@ After the release that carries 8d. Results go into PLAN §10 step 8 in public-sa
      and which name a foreign host (those show the tile);
    - record the `Content-Type` values sent (if a speaker sends `image/jpg` or `image/webp`, support is a follow-up
      PR);
-   - record typical sizes and dimensions against the 1 MiB and 3,000 px caps, and fetch latency against 3 s.
+   - record typical sizes and dimensions against the 1 MiB and 4,000 px caps, and fetch latency against 3 s;
+   - decide whether to refuse an `http(s)` `u=` inside a `/getaa?` path (ADR-0030, accepted risk b): the speaker
+     fetches such a URL for us, and the service relays any valid JPEG or PNG it returns.
 4. **Memory**: the four containers' RSS against the box's free memory.
 5. **A failed admin deploy**: a release whose `admin` section fails a startup check rolls all four back (ADR-0023).
 

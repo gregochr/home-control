@@ -33,6 +33,9 @@ public record ArtRequest(String ifNoneMatch, Accepts accepts) {
         }
         for (String tag : ifNoneMatch.split(",")) {
             String trimmed = tag.strip();
+            if ("*".equals(trimmed)) {
+                return true;
+            }
             String strong = trimmed.startsWith("W/") ? trimmed.substring(2) : trimmed;
             if (strong.equals("\"" + artId + "\"")) {
                 return true;

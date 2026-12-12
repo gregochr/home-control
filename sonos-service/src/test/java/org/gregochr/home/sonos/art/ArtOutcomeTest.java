@@ -20,6 +20,9 @@ class ArtOutcomeTest {
             .isNotEqualTo(new ArtOutcome.Served(ImageType.PNG, BYTES, "b"))
             .isNotEqualTo(new ArtOutcome.Served(ImageType.PNG, new byte[] {1, 2, 4}, "a"))
             .isNotEqualTo(new ArtOutcome.NotModified("a")).isNotEqualTo(null);
+        assertThat(served.hashCode()).isNotEqualTo(new ArtOutcome.Served(ImageType.JPEG, BYTES, "a").hashCode())
+            .isNotEqualTo(new ArtOutcome.Served(ImageType.PNG, BYTES, "b").hashCode())
+            .isNotEqualTo(new ArtOutcome.Served(ImageType.PNG, new byte[] {1, 2, 4}, "a").hashCode());
     }
 
     @Test

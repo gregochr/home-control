@@ -108,6 +108,17 @@
             <artifactId>springdoc-openapi-starter-webmvc-api</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Test scope: OpenApiDocumentTest describes the two art operations (image bodies) with the OpenAPI model. -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-common</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.swagger.core.v3</groupId>
+            <artifactId>swagger-models</artifactId>
+            <scope>test</scope>
+        </dependency>
 
         <!-- ManualClock, ManualScheduler and the other platform-core test fixtures. -->
         <dependency>

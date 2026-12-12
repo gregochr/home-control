@@ -422,13 +422,18 @@ Where a decision has an architecture decision record, the entry links to it (`do
   [ADR-0022](docs/adr/0022-admin-app-read-only-client.md) (amended 2026-12-11)
 - A Sonos art read **blocks its request thread**, deliberately, the one exception to "endpoints must enqueue and
   return 202" (review focus 1, which is about commands): at most 4 fetches at once and 1 per speaker, a 500 ms
-  `tryAcquire` for a slot, at most 16 waiters, a 3 s fetch deadline, and no lock, queue or `DeviceReports` taken.
+  `tryAcquire` for a slot, at most 16 waiters in total, one 3 s deadline per flight that the slot waits and the fetch
+  share, and no lock, queue or `DeviceReports` taken.
   Commands still answer 202 while every slot is held. [ADR-0030](docs/adr/0030-artwork-proxy.md)
 - "No art" is 404 `not-found` with `reason: no-art`, covering a missing reference, one refused by the shape or fetch
   rules, refused content and the speaker's 404. `busy` is a 503 problem type with
   `Retry-After: 5`. Every art error is problem JSON whatever the `Accept` (H5 D27): the starter writes its problems
   as `application/problem+json` directly, never through content negotiation.
   [ADR-0030](docs/adr/0030-artwork-proxy.md)
+- Absolute-URL art applies to rooms too, not only favourites: an absolute `http:` reference is fetched from the
+  speaker whose `host:port` it names, under the same rules, and is no art if none matches. `/getaa?u=` naming an
+  `http` URL (which the speaker fetches) and a subnet check with no minimum prefix (one WARN below /16) are accepted
+  risks. [ADR-0030](docs/adr/0030-artwork-proxy.md)
 - Art ids (`art` in Sonos room state and on catalogue favourites) and `pinned` on every catalogue entry are additive
   inside `/v1`. An art id is a keyed HMAC of the art reference with a key made at each start, so ids change on a
   restart; that is harmless, since clients revalidate. Never an unkeyed hash of the URI. `pinned` is decided in each
@@ -442,7 +447,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   [ADR-0030](docs/adr/0030-artwork-proxy.md), [ADR-0014](docs/adr/0014-lan-boundary-no-auth.md) (amended 2026-12-11)
 - The starter's filters start at `HIGHEST_PRECEDENCE + 1` (Origin, client id, body limit, empty body, in that order),
   leaving the first place to a client app's own header filter, so admin-app's security headers are on the Origin
-  filter's 403 too. Nothing in the services registers a filter at `HIGHEST_PRECEDENCE`.
+  filter's 403 too. Nothing in the services registers a filter at `HIGHEST_PRECEDENCE` except sonos-service's
+  `ArtHeadersFilter`, which must run first so the starter's 403, 404 and 405 on an art path carry the protective
+  headers.
 - The starter logs a successful (2xx or 304) `GET` or `HEAD` at DEBUG, so an open admin page refreshing does not
   flood the INFO log; every other request, including every command, stays INFO.
 - The admin app's Commands page never merges the two services' outcomes: one section per service, each in that

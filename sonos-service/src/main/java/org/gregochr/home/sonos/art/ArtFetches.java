@@ -16,10 +16,11 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Runs one art fetch against a speaker under the service's bounds: a slot against that speaker (one at a time) and
- * one of the service's own (four at once), each waited for no longer than {@link ArtLimits#slotWait()} and by no more
- * than {@link ArtLimits#waiters()} requests; a request that gets no slot is {@code busy}. It never holds a lock while
- * it fetches. It logs one DEBUG line per fetch: the outcome's kind, the sniffed type, the size and the milliseconds,
- * and never a reference, a path, an art id or a player.
+ * one of the service's own (four at once). Both are waited for within one budget, {@link ArtLimits#slotWait()} (and
+ * never past the flight's deadline), by no more than {@link ArtLimits#waiters()} requests in all, whatever the
+ * speaker; a request that gets no slot is {@code busy}. It never holds a lock while it fetches. It logs one DEBUG
+ * line per fetch: the outcome's kind (a refusal's kind too), the sniffed type, the size and the milliseconds, and
+ * never a reference, a path, an art id or a player.
  */
 final class ArtFetches {
 
@@ -31,7 +32,7 @@ final class ArtFetches {
     private final LongSupplier ticker;
     private final Semaphore global;
     private final ConcurrentHashMap<PlayerId, Semaphore> perPlayer = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<PlayerId, AtomicInteger> waiting = new ConcurrentHashMap<>();
+    private final AtomicInteger waiting = new AtomicInteger();
 
     ArtFetches(ArtSource source, ArtLimits limits, LongSupplier ticker) {
         this.source = source;
@@ -45,19 +46,21 @@ final class ArtFetches {
      *
      * @param player the speaker to ask
      * @param path what to ask for
+     * @param deadline when the whole of it must be over, the wait for the slots and the fetch together
      * @return the answer; busy if no slot was free in time
      */
-    ArtAnswer load(PlayerId player, ArtPath path) {
+    ArtAnswer load(PlayerId player, ArtPath path, Deadline deadline) {
+        Deadline slotBudget = Deadline.after(ticker, limits.slotWait()).earlier(deadline);
         Semaphore mine = perPlayer.computeIfAbsent(player, _ -> new Semaphore(limits.slotsPerPlayer()));
-        if (!tryAcquire(player, mine)) {
+        if (!tryAcquire(mine, slotBudget)) {
             return ArtAnswer.BUSY;
         }
         try {
-            if (!tryAcquire(player, global)) {
+            if (!tryAcquire(global, slotBudget)) {
                 return ArtAnswer.BUSY;
             }
             try {
-                return fetched(player, path);
+                return fetched(player, path, deadline);
             } finally {
                 global.release();
             }
@@ -67,41 +70,42 @@ final class ArtFetches {
     }
 
     /**
-     * How many requests are waiting for a slot against a speaker. A test hook.
+     * How many requests are waiting for a slot, against any speaker. A test hook.
      *
-     * @param player the speaker
      * @return the number waiting
      */
-    int slotWaiters(PlayerId player) {
-        AtomicInteger count = waiting.get(player);
-        return count == null ? 0 : count.get();
+    int slotWaiters() {
+        return waiting.get();
     }
 
-    private boolean tryAcquire(PlayerId player, Semaphore slot) {
-        AtomicInteger count = waiting.computeIfAbsent(player, _ -> new AtomicInteger());
-        if (count.incrementAndGet() > limits.waiters()) {
-            count.decrementAndGet();
+    private boolean tryAcquire(Semaphore slot, Deadline budget) {
+        if (slot.tryAcquire()) {
+            return true;
+        }
+        if (waiting.incrementAndGet() > limits.waiters()) {
+            waiting.decrementAndGet();
             return false;
         }
         try {
-            return slot.tryAcquire(limits.slotWait().toNanos(), TimeUnit.NANOSECONDS);
+            return slot.tryAcquire(Math.max(0, budget.remainingNanos()), TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
         } finally {
-            count.decrementAndGet();
+            waiting.decrementAndGet();
         }
     }
 
-    private ArtAnswer fetched(PlayerId player, ArtPath path) {
+    private ArtAnswer fetched(PlayerId player, ArtPath path, Deadline deadline) {
         long started = ticker.getAsLong();
-        ArtResult result = source.fetch(player, path, Deadline.after(ticker, limits.fetchTimeout()));
+        ArtResult result = source.fetch(player, path, deadline);
         ArtAnswer answer = switch (result) {
             case ArtResult.Image image -> new ArtAnswer.Image(image);
             case ArtResult.Refused _, ArtResult.NotFound _ -> ArtAnswer.NO_ART;
             case ArtResult.SpeakerError _ -> ArtAnswer.DEVICE_ERROR;
             case ArtResult.TimedOut _ -> ArtAnswer.TIMED_OUT;
             case ArtResult.SourceGone _ -> ArtAnswer.SOURCE_GONE;
+            case ArtResult.Interrupted _ -> ArtAnswer.BUSY;
         };
         log(result, ticker.getAsLong() - started);
         return answer;
@@ -113,7 +117,9 @@ final class ArtFetches {
         }
         String type = result instanceof ArtResult.Image image ? image.type().name() : "none";
         int size = result instanceof ArtResult.Image image ? image.size() : 0;
-        LOG.debug("Art fetch ended: outcome={} type={} bytes={} elapsedMs={}", result.getClass().getSimpleName(),
-            type, size, elapsedNanos / NANOS_PER_MILLI);
+        String outcome = result instanceof ArtResult.Refused refused ? "Refused:" + refused.reason().label()
+            : result.getClass().getSimpleName();
+        LOG.debug("Art fetch ended: outcome={} type={} bytes={} elapsedMs={}", outcome, type, size,
+            elapsedNanos / NANOS_PER_MILLI);
     }
 }

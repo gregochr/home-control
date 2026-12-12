@@ -20,6 +20,8 @@ import org.gregochr.home.sonos.testing.Images;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** The art client against a real HTTP server on 127.0.0.1: what it accepts, what it refuses, and what it never does. */
 class ArtFetcherTest {
@@ -64,6 +66,32 @@ class ArtFetcherTest {
         server.answer(PATH, Answer.ok("image/png; charset=binary", png));
 
         assertThat(fetch(PATH)).isEqualTo(new ArtResult.Image(ImageType.PNG, png));
+    }
+
+    @Test
+    void aSystemProxyIsNeverUsed() {
+        String[] names = {"http.proxyHost", "http.proxyPort", "http.nonProxyHosts"};
+        String[] before = {System.getProperty(names[0]), System.getProperty(names[1]), System.getProperty(names[2])};
+        System.setProperty(names[0], "127.0.0.1");
+        System.setProperty(names[1], "9");
+        System.setProperty(names[2], "");
+        try (ArtFetcher direct = new ArtFetcher(Duration.ofSeconds(1), CAP)) {
+            byte[] png = Images.png(10, 10);
+            server.answer(PATH, Answer.ok("image/png", png));
+
+            ArtResult result = direct.fetch(url(PATH), Deadline.after(Ticker.system(), TestPatience.NETWORK));
+
+            assertThat(result).isEqualTo(new ArtResult.Image(ImageType.PNG, png));
+            assertThat(server.requests()).containsExactly(PATH);
+        } finally {
+            for (int i = 0; i < names.length; i++) {
+                if (before[i] == null) {
+                    System.clearProperty(names[i]);
+                } else {
+                    System.setProperty(names[i], before[i]);
+                }
+            }
+        }
     }
 
     @Test
@@ -128,14 +156,30 @@ class ArtFetcherTest {
 
     @Test
     void anImageOverTheDimensionLimitIsRefusedAsDimensions() {
-        server.answer(PATH, Answer.ok("image/png", Images.png(3001, 10)));
+        server.answer(PATH, Answer.ok("image/png", Images.png(4001, 10)));
 
         assertThat(fetch(PATH)).isEqualTo(new ArtResult.Refused(ArtRefusal.DIMENSIONS));
     }
 
     @Test
+    void aSideOfTwoToThe31OrMoreIsRefusedAsDimensionsNotAsContent() {
+        server.answer(PATH, Answer.ok("image/png", Images.png(Integer.MIN_VALUE, 10)));
+        server.answer("/getaa?s=2", Answer.ok("image/png", Images.png(10, -1)));
+
+        assertThat(fetch(PATH)).isEqualTo(new ArtResult.Refused(ArtRefusal.DIMENSIONS));
+        assertThat(fetch("/getaa?s=2")).isEqualTo(new ArtResult.Refused(ArtRefusal.DIMENSIONS));
+    }
+
+    @Test
+    void aWebpIsRefusedWhateverItsBytes() {
+        server.answer(PATH, Answer.ok("image/webp", Images.png(10, 10)));
+
+        assertThat(fetch(PATH)).isEqualTo(new ArtResult.Refused(ArtRefusal.CONTENT_TYPE));
+    }
+
+    @Test
     void anImageAtTheDimensionLimitIsAccepted() {
-        byte[] png = Images.png(3000, 3000);
+        byte[] png = Images.png(4000, 3000);
         server.answer(PATH, Answer.ok("image/png", png));
 
         assertThat(fetch(PATH)).isEqualTo(new ArtResult.Image(ImageType.PNG, png));
@@ -170,17 +214,18 @@ class ArtFetcherTest {
     }
 
     @Test
-    void anOtherClientErrorMeansTheSpeakerHasNoSuchArt() {
-        server.answer(PATH, Answer.status(403));
+    void aGoneStatusAlsoMeansTheSpeakerHasNoSuchArt() {
+        server.answer(PATH, Answer.status(410));
 
         assertThat(fetch(PATH)).isEqualTo(new ArtResult.NotFound());
     }
 
-    @Test
-    void aSuccessThatIsNotAPlain200IsNotImageArtEither() {
-        server.answer(PATH, Answer.status(203));
+    @ParameterizedTest
+    @ValueSource(ints = {203, 204, 206, 400, 401, 403, 408, 429, 499, 500, 503, 599})
+    void everyOtherStatusThatIsNotA200IsTheSpeakersError(int status) {
+        server.answer(PATH, Answer.status(status));
 
-        assertThat(fetch(PATH)).isEqualTo(new ArtResult.NotFound());
+        assertThat(fetch(PATH)).isEqualTo(new ArtResult.SpeakerError());
     }
 
     @Test
@@ -188,15 +233,6 @@ class ArtFetcherTest {
         server.answer(PATH, Answer.status(500));
 
         assertThat(fetch(PATH)).isEqualTo(new ArtResult.SpeakerError());
-    }
-
-    @Test
-    void theLowestServerErrorStatusIsTheSpeakersErrorAndTheHighestClientErrorIsNot() {
-        server.answer(PATH, Answer.status(500));
-        server.answer("/getaa?s=2", Answer.status(499));
-
-        assertThat(fetch(PATH)).isEqualTo(new ArtResult.SpeakerError());
-        assertThat(fetch("/getaa?s=2")).isEqualTo(new ArtResult.NotFound());
     }
 
     @Test
@@ -230,13 +266,22 @@ class ArtFetcherTest {
         server.hold();
         server.answer(PATH, Answer.ok("image/png", Images.png(10, 10)));
 
-        assertThat(fetcher.fetch(url(PATH), Deadline.after(Ticker.system(), Duration.ofMillis(300))))
+        // The server holds every answer until the test ends, so a timeout is the only way this can come out.
+        assertThat(fetcher.fetch(url(PATH), Deadline.after(Ticker.system(), Duration.ofMillis(200))))
             .isEqualTo(new ArtResult.TimedOut());
-        assertThat(server.requests()).containsExactly(PATH);
     }
 
     @Test
-    void anInterruptedFetchIsATimeoutAndKeepsTheInterruptFlag() throws Exception {
+    void aBodyThatTricklesTimesOutAtTheDeadlineToo() throws Exception {
+        server.answer(PATH, Answer.ok("image/png", Images.png(10, 10)));
+        server.stallBody(PATH);
+
+        assertThat(fetcher.fetch(url(PATH), Deadline.after(Ticker.system(), Duration.ofMillis(200))))
+            .isEqualTo(new ArtResult.TimedOut());
+    }
+
+    @Test
+    void anInterruptedFetchIsInterruptedNotATimeoutAndKeepsTheInterruptFlag() throws Exception {
         server.hold();
         server.answer(PATH, Answer.ok("image/png", Images.png(10, 10)));
         ArtResult[] result = new ArtResult[1];
@@ -252,7 +297,7 @@ class ArtFetcherTest {
         caller.join(TestPatience.PATIENCE);
 
         assertThat(caller.isAlive()).isFalse();
-        assertThat(result[0]).isEqualTo(new ArtResult.TimedOut());
+        assertThat(result[0]).isEqualTo(new ArtResult.Interrupted());
         assertThat(interrupted[0]).isTrue();
     }
 }

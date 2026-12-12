@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.device;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Objects;
 
@@ -33,6 +34,15 @@ public sealed interface ArtResult {
         @Override
         public byte[] bytes() {
             return bytes.clone();
+        }
+
+        /**
+         * The bytes as a read-only view, with no copy: for a caller that reads them and keeps them as they are.
+         *
+         * @return a read-only buffer over the bytes
+         */
+        public ByteBuffer view() {
+            return ByteBuffer.wrap(bytes).asReadOnlyBuffer();
         }
 
         /**
@@ -77,16 +87,20 @@ public sealed interface ArtResult {
         }
     }
 
-    /** The speaker has no such art: it answered 404 (or another client error). */
+    /** The speaker has no such art: it answered 404 or 410. */
     record NotFound() implements ArtResult {
     }
 
-    /** The speaker answered 5xx, or could not be reached. */
+    /** The speaker answered with any other status that is not a 200, or could not be reached. */
     record SpeakerError() implements ArtResult {
     }
 
     /** The fetch ran past its deadline. */
     record TimedOut() implements ArtResult {
+    }
+
+    /** The thread doing the fetch was interrupted. It says nothing about the speaker, so it is never kept. */
+    record Interrupted() implements ArtResult {
     }
 
     /** The chosen player is no longer in the household. */

@@ -25,11 +25,13 @@ public final class FakeArt implements ArtSource {
 
     private final FakeSonos sonos;
     private final Map<PlayerId, ArtResult> results = new ConcurrentHashMap<>();
+    private final Map<PlayerId, Runnable> beforeAnswer = new ConcurrentHashMap<>();
     private final Map<PlayerId, Queue<ArtResult>> sequences = new ConcurrentHashMap<>();
     private final Map<PlayerId, AtomicInteger> arrivals = new ConcurrentHashMap<>();
     private final Map<PlayerId, AtomicInteger> running = new ConcurrentHashMap<>();
     private final Map<PlayerId, AtomicInteger> mostRunning = new ConcurrentHashMap<>();
     private final List<String> paths = new CopyOnWriteArrayList<>();
+    private final List<Deadline> deadlines = new CopyOnWriteArrayList<>();
     private volatile Gate gate;
 
     FakeArt(FakeSonos sonos) {
@@ -61,6 +63,17 @@ public final class FakeArt implements ArtSource {
      *
      * @return the gate, which a test opens
      */
+    /**
+     * Runs an action once, when the next fetch from this player arrives and before it is answered: for a change in the
+     * household that happens while a fetch is under way.
+     *
+     * @param player the player
+     * @param action what to do
+     */
+    public void beforeAnswering(int player, Runnable action) {
+        beforeAnswer.put(FakeIds.player(player), action);
+    }
+
     public Gate hold() {
         Gate held = new Gate();
         gate = held;
@@ -102,12 +115,23 @@ public final class FakeArt implements ArtSource {
     }
 
     /** Forgets every script, count and gate. */
+    /**
+     * The deadline each fetch was given, in order of arrival.
+     *
+     * @return the deadlines
+     */
+    public List<Deadline> deadlines() {
+        return List.copyOf(deadlines);
+    }
+
     void reset() {
         results.clear();
         sequences.clear();
         arrivals.clear();
         mostRunning.clear();
         paths.clear();
+        deadlines.clear();
+        beforeAnswer.clear();
         gate = null;
     }
 
@@ -115,6 +139,11 @@ public final class FakeArt implements ArtSource {
     public ArtResult fetch(PlayerId source, ArtPath path, Deadline deadline) {
         arrivals.computeIfAbsent(source, key -> new AtomicInteger()).incrementAndGet();
         paths.add(path.value());
+        deadlines.add(deadline);
+        Runnable before = beforeAnswer.remove(source);
+        if (before != null) {
+            before.run();
+        }
         int now = running.computeIfAbsent(source, key -> new AtomicInteger()).incrementAndGet();
         mostRunning.computeIfAbsent(source, key -> new AtomicInteger()).accumulateAndGet(now, Math::max);
         try {
@@ -126,7 +155,7 @@ public final class FakeArt implements ArtSource {
             return next != null ? next : results.getOrDefault(source, new ArtResult.NotFound());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return new ArtResult.TimedOut();
+            return new ArtResult.Interrupted();
         } finally {
             running.get(source).decrementAndGet();
         }

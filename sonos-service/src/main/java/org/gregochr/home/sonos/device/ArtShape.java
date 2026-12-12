@@ -162,11 +162,11 @@ public final class ArtShape {
             // Not a URI at all: it is no art.
             return Optional.empty();
         }
-        if (!"http".equals(lower(uri.getScheme())) || uri.getRawUserInfo() != null || uri.getRawFragment() != null
+        if (!"http".equals(lower(uri.getScheme())) || uri.getRawFragment() != null
             || uri.getRawAuthority() == null || !dottedQuad(uri.getRawAuthority())) {
             return Optional.empty();
         }
-        String rawPath = uri.getRawPath() == null ? "" : uri.getRawPath();
+        String rawPath = uri.getRawPath();
         String query = uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery();
         return path(rawPath + query).map(path -> new Absolute(uri.getRawAuthority(), path));
     }

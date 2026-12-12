@@ -1,11 +1,11 @@
 package org.gregochr.home.sonos.api;
 
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.BiFunction;
 
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.gregochr.home.platform.web.problem.ProblemResponses;
 import org.gregochr.home.sonos.art.ArtOutcome;
 import org.gregochr.home.sonos.art.ArtRequest;
@@ -25,16 +25,14 @@ import org.springframework.web.bind.annotation.RestController;
  * client names no URL: the reference is read from state, and every rule on where it may be fetched from is below the
  * service (ADR-0030).
  *
- * <p>Every response, an error too, carries {@code Cross-Origin-Resource-Policy: same-origin},
- * {@code X-Content-Type-Options: nosniff} and {@code Content-Security-Policy: default-src 'none'; sandbox}. The
+ * <p>Every response on an art path, an error too, carries {@code Cross-Origin-Resource-Policy: same-origin},
+ * {@code X-Content-Type-Options: nosniff} and {@code Content-Security-Policy: default-src 'none'; sandbox}, put there
+ * by {@link ArtHeadersFilter}. The
  * {@code Accept} header is judged here and not by Spring, so a refusal is the same problem JSON as every other.
  */
 @RestController
 public class ArtController {
 
-    private static final String XCTO = "X-Content-Type-Options";
-    private static final String CORP = "Cross-Origin-Resource-Policy";
-    private static final String CSP = "Content-Security-Policy";
     private static final String NO_CACHE = "no-cache";
     private static final String FAVOURITE_CACHE = "private, max-age=300";
 
@@ -54,13 +52,11 @@ public class ArtController {
      *
      * @param room the room's key
      * @param request the HTTP request
-     * @param response the HTTP response, which gets the security headers
      * @return the image, a 304, or a problem
      */
     @GetMapping("/v1/rooms/{room}/art")
-    public ResponseEntity<Object> roomArt(@PathVariable String room, HttpServletRequest request,
-                                       HttpServletResponse response) {
-        return answer(request, response, art::room, room, NO_CACHE);
+    public ResponseEntity<Object> roomArt(@PathVariable String room, HttpServletRequest request) {
+        return answer(request, art::room, room, NO_CACHE);
     }
 
     /**
@@ -68,22 +64,16 @@ public class ArtController {
      *
      * @param alias the favourite's key
      * @param request the HTTP request
-     * @param response the HTTP response, which gets the security headers
      * @return the image, a 304, or a problem
      */
     @GetMapping("/v1/favourites/{alias}/art")
-    public ResponseEntity<Object> favouriteArt(@PathVariable String alias, HttpServletRequest request,
-                                            HttpServletResponse response) {
-        return answer(request, response, art::favourite, alias,
-            FAVOURITE_CACHE);
+    public ResponseEntity<Object> favouriteArt(@PathVariable String alias, HttpServletRequest request) {
+        return answer(request, art::favourite, alias, FAVOURITE_CACHE);
     }
 
-    private ResponseEntity<Object> answer(HttpServletRequest request, HttpServletResponse response,
+    private ResponseEntity<Object> answer(HttpServletRequest request,
                                           BiFunction<String, ArtRequest, ArtOutcome> find, String key,
                                           String cache) {
-        response.setHeader(CORP, "same-origin");
-        response.setHeader(XCTO, "nosniff");
-        response.setHeader(CSP, "default-src 'none'; sandbox");
         ArtRequest asked = new ArtRequest(request.getHeader(HttpHeaders.IF_NONE_MATCH),
             accepts(Collections.list(request.getHeaders(HttpHeaders.ACCEPT))));
         return switch (find.apply(key, asked)) {
@@ -96,7 +86,10 @@ public class ArtController {
         };
     }
 
-    /** What the {@code Accept} headers admit: everything if there are none; nothing if one is not a media type. */
+    /**
+     * What the {@code Accept} headers admit (RFC 9110, 12.5.1): everything if there are none; nothing if one is not a
+     * media type. Of the ranges that match a type, the most specific decides, and a quality of 0 excludes.
+     */
     private static ArtRequest.Accepts accepts(List<String> headers) {
         if (headers.isEmpty()) {
             return mediaType -> true;
@@ -109,7 +102,17 @@ public class ArtController {
         }
         return mediaType -> {
             MediaType wanted = MediaType.parseMediaType(mediaType);
-            return ranges.stream().anyMatch(range -> range.includes(wanted) && range.getQualityValue() > 0);
+            return ranges.stream().filter(range -> range.includes(wanted))
+                .max(Comparator.comparingInt(ArtController::specificity).thenComparingDouble(
+                    MediaType::getQualityValue))
+                .map(range -> range.getQualityValue() > 0).orElse(false);
         };
+    }
+
+    private static int specificity(MediaType range) {
+        if (range.isWildcardType()) {
+            return 0;
+        }
+        return range.isWildcardSubtype() ? 1 : 2;
     }
 }

@@ -7,6 +7,7 @@ import java.util.List;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.media.ImageType;
 import org.gregochr.home.platform.core.testing.ManualTicker;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.room.ArtIds;
 import org.gregochr.home.sonos.device.ArtRef;
@@ -50,7 +51,12 @@ final class ArtRig {
 
     /** Limits that never wait for a slot, so a test is not about time. */
     static ArtLimits limits(int slots, int slotsPerPlayer, int waiters) {
-        return new ArtLimits(Duration.ZERO, Duration.ofSeconds(3), slots, slotsPerPlayer, waiters, 64,
+        return limits(slots, slotsPerPlayer, waiters, Duration.ZERO);
+    }
+
+    /** Limits with this wait for a slot. */
+    static ArtLimits limits(int slots, int slotsPerPlayer, int waiters, Duration slotWait) {
+        return new ArtLimits(slotWait, TestPatience.SOCKET, slots, slotsPerPlayer, waiters, 64,
             16L * 1024 * 1024, Duration.ofMinutes(10), Duration.ofSeconds(60), Duration.ofSeconds(10));
     }
 

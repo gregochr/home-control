@@ -42,20 +42,6 @@ public final class CatalogueBuilder {
      */
     public record Inputs(Topology topology, List<Favourite> favourites, Map<PlayerId, String> models,
                          HouseholdStatus household, Catalogue previous, ArtIds artIds) {
-
-        /**
-         * Inputs whose art ids are made with a new random key, for a build that nobody compares ids of.
-         *
-         * @param topology the last topology, or null before the first
-         * @param favourites the favourites last read
-         * @param models each player's model
-         * @param household what discovery knows
-         * @param previous the catalogue before
-         */
-        public Inputs(Topology topology, List<Favourite> favourites, Map<PlayerId, String> models,
-                      HouseholdStatus household, Catalogue previous) {
-            this(topology, favourites, models, household, previous, ArtIds.random());
-        }
     }
 
     private CatalogueBuilder() {
@@ -171,8 +157,7 @@ public final class CatalogueBuilder {
 
     /** The favourite's art reference, or null when it has none or breaks the shape rules. */
     private static ArtRef fetchableArt(Favourite favourite) {
-        return favourite.artUri() != null && ArtShape.parse(favourite.artUri()).isPresent()
-            ? new ArtRef(favourite.artUri()) : null;
+        return ArtShape.parse(favourite.artUri()).isPresent() ? new ArtRef(favourite.artUri()) : null;
     }
 
     private static String favouriteId(Favourite favourite) {

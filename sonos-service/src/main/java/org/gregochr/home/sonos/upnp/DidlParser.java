@@ -86,21 +86,20 @@ public final class DidlParser {
 
     /**
      * Reads the art of the first item of a DIDL-Lite document that is the metadata of what is loaded (the
-     * {@code AVTransportURIMetaData}, such as a radio station's). An unreadable document names no art; an attack
-     * is passed on.
+     * {@code AVTransportURIMetaData}, such as a radio station's). The art is optional, so a document that cannot be
+     * read, or that the parser rejects (a DTD, too deep, too many elements), names no art and costs nothing else: the
+     * read or event it came in still counts.
      *
      * @param didl the metadata, or null
      * @return the art reference, or null if the document names none or cannot be read
-     * @throws XmlRejectedException if the document is an attack or breaks the parser's limits
      */
-    static ArtRef artOf(String didl) throws XmlRejectedException {
-        if (didl == null) {
+    static ArtRef artOf(String didl) {
+        if (didl == null || didl.isBlank()) {
             return null;
         }
         try {
             return firstItem(didl).map(DidlParser::art).orElse(null);
         } catch (XmlRejectedException e) {
-            rethrowIfAttack(e);
             return null;
         }
     }

@@ -6,6 +6,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -41,6 +42,7 @@ public final class ArtServer implements AutoCloseable {
     private final Map<String, Answer> answers = new ConcurrentHashMap<>();
     private final List<String> requests = new CopyOnWriteArrayList<>();
     private final CountDownLatch released = new CountDownLatch(1);
+    private final Set<String> stalled = ConcurrentHashMap.newKeySet();
     private volatile boolean holding;
     private volatile CountDownLatch arrived = new CountDownLatch(1);
 
@@ -52,11 +54,7 @@ public final class ArtServer implements AutoCloseable {
             requests.add(target);
             arrived.countDown();
             if (holding) {
-                try {
-                    released.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+                awaitReleased();
             }
             Answer answer = answers.getOrDefault(target, Answer.status(404));
             answer.headers().forEach((name, value) -> exchange.getResponseHeaders().add(name, value));
@@ -66,7 +64,14 @@ public final class ArtServer implements AutoCloseable {
             exchange.sendResponseHeaders(answer.status(), answer.body().length == 0 ? -1 : answer.body().length);
             if (answer.body().length > 0) {
                 try (OutputStream out = exchange.getResponseBody()) {
-                    out.write(answer.body());
+                    if (stalled.contains(target)) {
+                        // A body that trickles: the first byte, then nothing until the test lets go.
+                        out.write(answer.body(), 0, 1);
+                        out.flush();
+                        awaitReleased();
+                    }
+                    out.write(answer.body(), stalled.contains(target) ? 1 : 0,
+                        answer.body().length - (stalled.contains(target) ? 1 : 0));
                 } catch (IOException e) {
                     // The client gave up (a body over its cap): nothing more to send.
                 }
@@ -74,6 +79,19 @@ public final class ArtServer implements AutoCloseable {
             exchange.close();
         });
         server.start();
+    }
+
+    private void awaitReleased() {
+        try {
+            released.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Makes the body of this path's answer trickle: its first byte, then nothing until {@link #release()}. */
+    public void stallBody(String pathAndQuery) {
+        stalled.add(pathAndQuery);
     }
 
     public int port() {

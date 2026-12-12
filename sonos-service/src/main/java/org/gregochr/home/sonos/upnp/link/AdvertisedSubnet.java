@@ -71,26 +71,16 @@ public interface AdvertisedSubnet {
 
     /**
      * The production seam: the prefix of the interface address that matches the advertise address, read from the
-     * host's interfaces the first time the advertise address is known, and kept from then on.
+     * host's interfaces when the advertise address is first known, and read again if the address changes (the link may
+     * choose another one later). No address, or none that an interface has, means no prefix. A prefix shorter than
+     * /16 is used all the same, and one WARN says so, because it makes the subnet check nearly vacuous (ADR-0030).
      *
      * @param advertise the address the link advertises its callback on, empty until the link has chosen one
      * @param lookup finds the interface the address is bound to
      * @return the seam
      */
     static AdvertisedSubnet ofInterfaces(Supplier<Optional<InetAddress>> advertise, InterfaceLookup lookup) {
-        return new AdvertisedSubnet() {
-            private volatile Prefix known;
-
-            @Override
-            public Optional<Prefix> prefix() {
-                Prefix read = known;
-                if (read == null) {
-                    read = advertise.get().flatMap(address -> prefixOf(address, lookup)).orElse(null);
-                    known = read;
-                }
-                return Optional.ofNullable(read);
-            }
-        };
+        return new InterfaceSubnet(advertise, address -> prefixOf(address, lookup));
     }
 
     /**

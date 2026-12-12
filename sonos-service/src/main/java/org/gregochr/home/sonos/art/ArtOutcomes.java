@@ -19,7 +19,7 @@ final class ArtOutcomes {
     static ArtOutcome of(ArtAnswer answer, String id, ArtRequest request) {
         return switch (answer) {
             case ArtAnswer.Image kept -> request.accepts().admits(kept.image().type().mime())
-                ? new ArtOutcome.Served(kept.image().type(), kept.image().bytes(), id)
+                ? new ArtOutcome.Served(kept.image().type(), kept.image().view(), id)
                 : failed(ArtProblems.notAcceptable());
             case ArtAnswer.NoArt _ -> failed(ArtProblems.noArt());
             case ArtAnswer.SourceGone _ -> failed(ArtProblems.offline("The speaker the art is on has gone"));

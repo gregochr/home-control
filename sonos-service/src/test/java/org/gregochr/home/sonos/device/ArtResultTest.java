@@ -21,6 +21,8 @@ class ArtResultTest {
         assertThat(image).isNotEqualTo(new ArtResult.Image(ImageType.JPEG, BYTES))
             .isNotEqualTo(new ArtResult.Image(ImageType.PNG, new byte[] {1, 2, 4}))
             .isNotEqualTo(new ArtResult.NotFound()).isNotEqualTo(null);
+        assertThat(image.hashCode()).isNotEqualTo(new ArtResult.Image(ImageType.JPEG, BYTES).hashCode())
+            .isNotEqualTo(new ArtResult.Image(ImageType.PNG, new byte[] {1, 2, 4}).hashCode());
     }
 
     @Test

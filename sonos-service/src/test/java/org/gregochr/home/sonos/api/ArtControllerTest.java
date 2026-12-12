@@ -1,8 +1,10 @@
 package org.gregochr.home.sonos.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -144,7 +146,8 @@ class ArtControllerTest extends SonosApiTestBase {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"image/png", "image/*", "*/*", "image/png, image/jpeg", "image/jpeg;q=0.5, image/png"})
+    @ValueSource(strings = {"image/png", "image/*", "*/*", "image/png, image/jpeg", "image/jpeg;q=0.5, image/png",
+        "image/*;q=0, image/png", "*/*;q=0, image/png", "image/png;q=0.1, */*;q=0", "image/png, image/png;q=0"})
     void anAcceptThatAdmitsThePngIsServed(String accept) throws Exception {
         roomPlays(art);
         sonos.art().of(1, PNG);
@@ -161,6 +164,36 @@ class ArtControllerTest extends SonosApiTestBase {
         mvc.perform(get("/v1/rooms/room_1/art").header("Accept", "image/png")).andExpect(status().isOk());
 
         assertThat(sonos.art().fetches(1)).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"*/*, image/png;q=0", "image/*;q=0.5, image/png;q=0", "image/png;q=0, */*;q=1",
+        "image/*, image/png;q=0, image/jpeg", "*/*;q=0.8, image/*;q=0"})
+    void theMostSpecificRangeDecidesSoAZeroQualityOnThePngExcludesItEvenUnderAWildcard(String accept)
+        throws Exception {
+        roomPlays(art);
+        sonos.art().of(1, PNG);
+
+        mvc.perform(get("/v1/rooms/room_1/art").header("Accept", accept)).andExpect(status().isNotAcceptable())
+            .andExpect(problem("not-acceptable")).andExpect(securityHeaders());
+    }
+
+    @Test
+    void ifNoneMatchStarIs304WhenThereIsArtAndTheSpeakerIsNotAsked() throws Exception {
+        roomPlays(art);
+
+        mvc.perform(get("/v1/rooms/room_1/art").header("If-None-Match", "*")).andExpect(status().isNotModified())
+            .andExpect(header().string("ETag", "\"" + roomId() + "\"")).andExpect(securityHeaders());
+
+        assertThat(sonos.art().fetches(1)).isZero();
+    }
+
+    @Test
+    void ifNoneMatchStarIsNotA304WhenThereIsNoArt() throws Exception {
+        roomPlays(null);
+
+        mvc.perform(get("/v1/rooms/room_1/art").header("If-None-Match", "*")).andExpect(status().isNotFound())
+            .andExpect(problem("not-found")).andExpect(securityHeaders());
     }
 
     @ParameterizedTest
@@ -216,7 +249,22 @@ class ArtControllerTest extends SonosApiTestBase {
     void anOriginIs403AsProblemJson() throws Exception {
         mvc.perform(get("/v1/rooms/room_1/art").header("Origin", "https:" + "//evil.example")
                 .header("Accept", "image/png"))
-            .andExpect(status().isForbidden()).andExpect(problem("forbidden-origin"));
+            .andExpect(status().isForbidden()).andExpect(problem("forbidden-origin")).andExpect(securityHeaders());
+        mvc.perform(get("/v1/favourites/lounge_radio/art").header("Origin", "https:" + "//evil.example"))
+            .andExpect(status().isForbidden()).andExpect(securityHeaders());
+    }
+
+    @Test
+    void aWrongMethodOnAnArtPathIs405WithTheHeaders() throws Exception {
+        mvc.perform(post("/v1/rooms/room_1/art")).andExpect(status().isMethodNotAllowed())
+            .andExpect(securityHeaders());
+        mvc.perform(delete("/v1/favourites/lounge_radio/art")).andExpect(status().isMethodNotAllowed())
+            .andExpect(securityHeaders());
+    }
+
+    @Test
+    void anArtPathWithAnotherDepthIsNotAnArtPathAndGetsNoArtHeaders() throws Exception {
+        mvc.perform(get("/v1/rooms/room_1/art/extra")).andExpect(header().doesNotExist("Content-Security-Policy"));
     }
 
     @Test

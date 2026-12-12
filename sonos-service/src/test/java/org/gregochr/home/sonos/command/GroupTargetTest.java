@@ -11,6 +11,7 @@ import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.HouseholdChoice;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.room.ArtIds;
 import org.gregochr.home.sonos.room.Catalogue;
 import org.gregochr.home.sonos.room.CatalogueBuilder;
 import org.gregochr.home.sonos.room.RoomStates;
@@ -30,7 +31,7 @@ class GroupTargetTest {
 
     private static RoomStates.Published published(Topology topology) {
         Catalogue catalogue = CatalogueBuilder.build(new CatalogueBuilder.Inputs(topology, List.of(), Map.of(),
-            FOUND, Catalogue.EMPTY), TestSettings.defaults());
+            FOUND, Catalogue.EMPTY, ArtIds.random()), TestSettings.defaults());
         return new RoomStates.Published(catalogue, topology);
     }
 
@@ -54,7 +55,8 @@ class GroupTargetTest {
         // A room that was asleep is in the catalogue with its key and cap, though its player is not visible in the
         // topology the catalogue was built from; the link's cache now shows it in the group.
         Catalogue withAll = CatalogueBuilder.build(new CatalogueBuilder.Inputs(Topologies.grouped(1, 1, 2, 3),
-            List.of(), Map.of(), FOUND, Catalogue.EMPTY), TestSettings.volumes(3, 60, Map.of("room_3", 20)));
+            List.of(), Map.of(), FOUND, Catalogue.EMPTY, ArtIds.random()),
+            TestSettings.volumes(3, 60, Map.of("room_3", 20)));
         RoomStates.Published published = new RoomStates.Published(withAll, Topologies.grouped(2, 1, 2));
 
         List<GroupTarget> targets = GroupTarget.of(GROUP, published, 50);

@@ -125,9 +125,27 @@ class AdvertisedSubnetTest {
         advertise.set(Optional.of(loopback));
         assertThat(subnet.prefix()).isPresent();
         assertThat(reads).hasValue(2);
-        advertise.set(Optional.empty());
         assertThat(subnet.prefix()).isPresent();
-        assertThat(reads).hasValue(2);
+        advertise.set(Optional.empty());
+        assertThat(subnet.prefix()).isEmpty();
+        advertise.set(Optional.of(loopback));
+        assertThat(subnet.prefix()).isPresent();
+    }
+
+    @Test
+    void thePrefixIsLookedUpOncePerAdvertiseAddressNotOncePerCall() throws Exception {
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        AtomicInteger lookups = new AtomicInteger();
+        AdvertisedSubnet subnet = AdvertisedSubnet.ofInterfaces(() -> Optional.of(loopback), address -> {
+            lookups.incrementAndGet();
+            return NetworkInterface.getByInetAddress(address);
+        });
+
+        subnet.prefix();
+        subnet.prefix();
+        subnet.prefix();
+
+        assertThat(lookups.get()).isLessThanOrEqualTo(1);
     }
 
     @Test

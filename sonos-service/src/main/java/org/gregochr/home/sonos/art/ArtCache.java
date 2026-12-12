@@ -10,7 +10,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
-import java.util.function.Supplier;
+import java.util.function.Function;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -20,14 +20,16 @@ import org.gregochr.home.sonos.device.PlayerId;
  *
  * <p>An answer is kept by (source player, art id), so the same reference fetched from another speaker is another
  * entry. At most {@link ArtLimits#entries()} answers and {@link ArtLimits#bytes()} bytes of image are kept, least
- * recently used first out. An image, a no-art and a timeout expire after their own times, all measured on the
- * monotonic ticker, so a step of the wall clock changes nothing; the other answers (offline, busy, an error, a source
- * that has gone) are never kept. One lock guards the maps and no I/O runs under it.
+ * recently used first out. An image, a no-art, a timeout and a device error expire after their own times (a timeout
+ * and an error share the short failure time), all measured on the monotonic ticker, so a step of the wall clock
+ * changes nothing; the other answers (offline, busy, a source that has gone) are never kept. One lock guards the
+ * maps and no I/O runs under it.
  *
  * <p>Requests for a key that is being fetched share the fetch: the first is its leader and fetches on its own thread,
- * and the rest wait for the leader's answer, each within the leader's deadline. At most {@link ArtLimits#waiters()}
- * followers wait in all; the next one is told {@code busy}. A leader whose load throws completes the flight
- * exceptionally, so its followers fail with it rather than wait.
+ * and the rest wait for the leader's answer. The flight has one deadline, made when it starts: the leader's slot
+ * waits and its fetch run within it, and the followers wait on it, so a follower cannot give up while the leader
+ * succeeds. At most {@link ArtLimits#waiters()} followers wait in all; the next one is told {@code busy}. A leader
+ * whose load throws completes the flight exceptionally, so its followers fail with it rather than wait.
  */
 final class ArtCache {
 
@@ -75,12 +77,12 @@ final class ArtCache {
      * Answers from the cache, or from the flight already fetching the key, or by loading.
      *
      * @param key what the answer is kept under
-     * @param deadline when a load that this call leads must be over; followers of the flight wait that long
-     * @param loader fetches the answer, on this thread, if there is no cached answer and no flight
+     * @param loader fetches the answer, on this thread, if there is no cached answer and no flight; it is given the
+     *     flight's deadline, which is the one the followers wait on, so the leader and its followers end together
      * @return the answer
      * @throws IllegalStateException if the flight this call followed failed
      */
-    ArtAnswer get(Key key, Deadline deadline, Supplier<ArtAnswer> loader) {
+    ArtAnswer get(Key key, Function<Deadline, ArtAnswer> loader) {
         Flight flight;
         boolean leader;
         synchronized (lock) {
@@ -94,7 +96,7 @@ final class ArtCache {
             flight = flights.get(key);
             leader = flight == null;
             if (leader) {
-                flight = new Flight(deadline);
+                flight = new Flight(Deadline.after(ticker, limits.fetchTimeout()));
                 flights.put(key, flight);
             } else if (followers >= limits.waiters()) {
                 return ArtAnswer.BUSY;
@@ -138,10 +140,10 @@ final class ArtCache {
         }
     }
 
-    private ArtAnswer lead(Key key, Flight flight, Supplier<ArtAnswer> loader) {
+    private ArtAnswer lead(Key key, Flight flight, Function<Deadline, ArtAnswer> loader) {
         ArtAnswer answer;
         try {
-            answer = loader.get();
+            answer = loader.apply(flight.deadline);
         } catch (RuntimeException | Error failure) {
             synchronized (lock) {
                 flights.remove(key);
@@ -178,17 +180,15 @@ final class ArtCache {
         Duration ttl = switch (answer) {
             case ArtAnswer.Image _ -> limits.imageTtl();
             case ArtAnswer.NoArt _ -> limits.noArtTtl();
-            case ArtAnswer.TimedOut _ -> limits.timeoutTtl();
+            case ArtAnswer.TimedOut _, ArtAnswer.DeviceError _ -> limits.timeoutTtl();
             default -> null;
         };
         if (ttl == null) {
             return;
         }
         long size = answer instanceof ArtAnswer.Image image ? image.image().size() : 0;
-        Entry replaced = entries.put(key, new Entry(answer, ticker.getAsLong() + ttl.toNanos(), size));
-        if (replaced != null) {
-            bytes -= replaced.size();
-        }
+        // A key that has an entry never leads a fetch (an expired entry is dropped first), so nothing is replaced.
+        entries.put(key, new Entry(answer, ticker.getAsLong() + ttl.toNanos(), size));
         bytes += size;
         Iterator<Map.Entry<Key, Entry>> eldest = entries.entrySet().iterator();
         while ((entries.size() > limits.entries() || bytes > limits.bytes()) && eldest.hasNext()) {

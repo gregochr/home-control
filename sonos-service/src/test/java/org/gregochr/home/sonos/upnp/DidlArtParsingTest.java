@@ -1,7 +1,6 @@
 package org.gregochr.home.sonos.upnp;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.Track;
@@ -67,11 +66,11 @@ class DidlArtParsingTest {
     }
 
     @Test
-    void aDocumentWithAnEntityIsAnAttackAndIsRethrownNotSwallowed() {
+    void aDocumentWithAnEntityNamesNoArtAndIsNotAFailure() {
         String attack = "<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY a \"b\">]>" + START
             + "<item id=\"-1\"><upnp:albumArtURI>/getaa?s=1</upnp:albumArtURI></item>" + END;
 
-        assertThatThrownBy(() -> DidlParser.artOf(attack)).isInstanceOf(XmlRejectedException.class);
+        assertThat(DidlParser.artOf(attack)).isNull();
     }
 
     @Test

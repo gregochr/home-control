@@ -2,10 +2,16 @@ package org.gregochr.home.sonos.art;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.InetSocketAddress;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.IntStream;
 
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.sonos.device.ArtPath;
+import org.gregochr.home.sonos.device.ArtResult;
 import org.gregochr.home.sonos.device.ArtShape;
+import org.gregochr.home.sonos.device.ArtSource;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.testing.FakeIds;
@@ -59,6 +65,24 @@ class ArtPolicyTest {
     @Test
     void anAbsoluteUrlWithNoExplicitPortMatchesNoPlayer() {
         assertThat(policy.choose(absolute("127.0.0.1"), null, topology)).isInstanceOf(ArtPolicy.NoSource.class);
+    }
+
+    @Test
+    void aPlayerWhoseAddressDoesNotResolveMatchesNothingAndIsNotAnError() {
+        ArtSource unresolved = new ArtSource() {
+            @Override
+            public ArtResult fetch(PlayerId source, ArtPath path, Deadline deadline) {
+                return new ArtResult.NotFound();
+            }
+
+            @Override
+            public Optional<InetSocketAddress> address(PlayerId player) {
+                return Optional.of(InetSocketAddress.createUnresolved("speaker.invalid", 1402));
+            }
+        };
+
+        assertThat(new ArtPolicy(sonos, unresolved).choose(absolute("127.0.0.1:1402"), null, topology))
+            .isInstanceOf(ArtPolicy.NoSource.class);
     }
 
     @Test

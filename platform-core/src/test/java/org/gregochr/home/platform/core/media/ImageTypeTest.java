@@ -181,15 +181,24 @@ class ImageTypeTest {
     }
 
     @Test
-    void threeThousandPixelsPassAndOneMoreFailsOnEachSide() {
-        assertThat(inspect(png(3000, 1))).isPresent();
-        assertThat(inspect(png(1, 3000))).isPresent();
-        assertThat(inspect(png(3001, 1))).isEmpty();
-        assertThat(inspect(png(1, 3001))).isEmpty();
-        assertThat(inspect(jpeg(0xC0, 3000, 1))).isPresent();
-        assertThat(inspect(jpeg(0xC0, 1, 3000))).isPresent();
-        assertThat(inspect(jpeg(0xC0, 3001, 1))).isEmpty();
-        assertThat(inspect(jpeg(0xC0, 1, 3001))).isEmpty();
+    void fourThousandPixelsPassAndOneMoreFailsOnEachSide() {
+        assertThat(inspect(png(4000, 1))).isPresent();
+        assertThat(inspect(png(1, 4000))).isPresent();
+        assertThat(inspect(png(4001, 1))).isEmpty();
+        assertThat(inspect(png(1, 4001))).isEmpty();
+        assertThat(inspect(jpeg(0xC0, 4000, 1))).isPresent();
+        assertThat(inspect(jpeg(0xC0, 1, 4000))).isPresent();
+        assertThat(inspect(jpeg(0xC0, 4001, 1))).isEmpty();
+        assertThat(inspect(jpeg(0xC0, 1, 4001))).isEmpty();
+    }
+
+    @Test
+    void bothDefaultLimitsCanBiteAtTheirOwnEdges() {
+        assertThat(inspect(png(4000, 3000))).isPresent();
+        assertThat(inspect(png(4000, 3001))).isEmpty();
+        assertThat(inspect(png(3001, 4000))).isEmpty();
+        assertThat(inspect(png(3464, 3464))).isPresent();
+        assertThat(inspect(png(3465, 3465))).isEmpty();
     }
 
     @Test
@@ -204,8 +213,8 @@ class ImageTypeTest {
     }
 
     @Test
-    void theDefaultLimitsAreThreeThousandPixelsAndTwelveMegapixels() {
-        assertThat(ImageType.Limits.DEFAULT).isEqualTo(new ImageType.Limits(3000, 12_000_000L));
+    void theDefaultLimitsAreFourThousandPixelsAndTwelveMegapixels() {
+        assertThat(ImageType.Limits.DEFAULT).isEqualTo(new ImageType.Limits(4000, 12_000_000L));
     }
 
     @Test
@@ -416,15 +425,21 @@ class ImageTypeTest {
     }
 
     @Test
-    void aPngSideOfTwoToThe31MinusOneIsKeptAndTwoToThe31IsRefusedOnEachSide() {
+    void aPngSideOfTwoToThe31OrMoreReadsAsTheLargestIntSoEveryLimitRefusesIt() {
         ImageType.Limits all = new ImageType.Limits(Integer.MAX_VALUE, Long.MAX_VALUE);
+        ImageType.Limits nearlyAll = new ImageType.Limits(Integer.MAX_VALUE - 1, Long.MAX_VALUE);
 
         assertThat(ImageType.inspect(png(0x7FFF_FFFFL, 1), all))
             .contains(new ImageType.Image(ImageType.PNG, Integer.MAX_VALUE, 1));
         assertThat(ImageType.inspect(png(1, 0x7FFF_FFFFL), all))
             .contains(new ImageType.Image(ImageType.PNG, 1, Integer.MAX_VALUE));
-        assertThat(ImageType.inspect(png(0x8000_0000L, 1), all)).isEmpty();
-        assertThat(ImageType.inspect(png(1, 0x8000_0000L), all)).isEmpty();
+        assertThat(ImageType.inspect(png(0x8000_0000L, 1), all))
+            .contains(new ImageType.Image(ImageType.PNG, Integer.MAX_VALUE, 1));
+        assertThat(ImageType.inspect(png(1, 0xFFFF_FFFFL), all))
+            .contains(new ImageType.Image(ImageType.PNG, 1, Integer.MAX_VALUE));
+        assertThat(ImageType.inspect(png(0x8000_0000L, 1), nearlyAll)).isEmpty();
+        assertThat(ImageType.inspect(png(1, 0x8000_0000L), nearlyAll)).isEmpty();
+        assertThat(inspect(png(0x8000_0000L, 1))).isEmpty();
     }
 
     @Test

@@ -176,7 +176,7 @@ class ArtShapeTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"https:" + "//192.0.2.7:1400/getaa?x", "http:" + "//u" + "@192.0.2.7:1400/getaa?x",
-        "http:" + "//192.0.2.7:1400/getaa?x#f", "http:/getaa?x", "ftp:" + "//192.0.2.7:1400/getaa?x"})
+        "http:" + "//192.0.2.7:1400/getaa?x#f", "http:/getaa?x", "http:getaa?x", "ftp:" + "//192.0.2.7:1400/getaa?x"})
     void anAbsoluteReferenceWithTheWrongSchemeUserInfoFragmentOrAuthorityIsRefused(String text) {
         assertThat(ArtShape.parse(text)).isEmpty();
     }
@@ -186,5 +186,6 @@ class ArtShapeTest {
         assertThat(new ArtShape.Absolute("192.0.2.7:1400", ArtShape.parse("/getaa?x").orElseThrow().path()))
             .hasToString("Absolute[redacted]");
         assertThat(new ArtRef("/getaa?x")).hasToString("ArtRef[redacted]");
+        assertThat(ArtShape.path("/getaa?x").orElseThrow()).hasToString("ArtPath[redacted]");
     }
 }

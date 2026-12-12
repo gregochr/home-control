@@ -33,7 +33,7 @@ class CatalogueBuilderTest {
     private static CatalogueBuilder.Inputs inputs(Topology topology, List<Favourite> favourites,
                                                   Map<PlayerId, String> models, HouseholdStatus household,
                                                   Catalogue previous) {
-        return new CatalogueBuilder.Inputs(topology, favourites, models, household, previous);
+        return new CatalogueBuilder.Inputs(topology, favourites, models, household, previous, ArtIds.random());
     }
 
     private static Topology rooms(String... names) {

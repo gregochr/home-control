@@ -28,8 +28,8 @@ public enum ImageType {
      */
     public record Limits(int maxSide, long maxPixels) {
 
-        /** The limits the platform applies: 3,000 pixels on a side and 12 megapixels. */
-        public static final Limits DEFAULT = new Limits(3_000, 12_000_000L);
+        /** The platform limits: 4,000 px a side and 12 megapixels, so each can refuse what the other lets by. */
+        public static final Limits DEFAULT = new Limits(4_000, 12_000_000L);
     }
 
     /**
@@ -149,10 +149,10 @@ public enum ImageType {
             || !startsAt(body, PNG_CHUNK_AT + 4, PNG_IHDR)) {
             return Optional.empty();
         }
-        // A side of 2^31 or more wraps to a negative int, which fits() refuses with the zero sides.
-        long width = unsigned32(body, PNG_CHUNK_AT + 8);
-        long height = unsigned32(body, PNG_CHUNK_AT + 12);
-        return Optional.of(new Image(PNG, (int) width, (int) height));
+        // A side of 2^31 or more is kept as the largest int: no limit allows it, and it is a size, not a bad body.
+        int width = (int) Math.min(unsigned32(body, PNG_CHUNK_AT + 8), Integer.MAX_VALUE);
+        int height = (int) Math.min(unsigned32(body, PNG_CHUNK_AT + 12), Integer.MAX_VALUE);
+        return Optional.of(new Image(PNG, width, height));
     }
 
     private static int unsigned8(byte[] body, int at) {

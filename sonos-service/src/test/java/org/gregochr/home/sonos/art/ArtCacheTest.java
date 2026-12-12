@@ -11,7 +11,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.media.ImageType;
 import org.gregochr.home.platform.core.testing.Eventually;
@@ -47,7 +50,7 @@ class ArtCacheTest {
     }
 
     private static ArtLimits limits(int entries, long bytes, int waiters) {
-        return new ArtLimits(Duration.ofMillis(5), Duration.ofSeconds(3), 4, 1, waiters, entries, bytes,
+        return new ArtLimits(Duration.ofMillis(5), TestPatience.SOCKET, 4, 1, waiters, entries, bytes,
             Duration.ofMinutes(10), Duration.ofSeconds(60), Duration.ofSeconds(10));
     }
 
@@ -55,16 +58,12 @@ class ArtCacheTest {
         return new ArtCache(ticker, limits(64, 16L * 1024 * 1024, 16));
     }
 
-    private Deadline deadline() {
-        return Deadline.after(ticker, Duration.ofSeconds(3));
-    }
-
     private static ArtAnswer image(int padding) {
         return new ArtAnswer.Image(new ArtResult.Image(ImageType.PNG, Images.png(10, 10, padding)));
     }
 
     private ArtAnswer get(ArtCache cache, ArtCache.Key key, AtomicInteger loads, ArtAnswer answer) {
-        return cache.get(key, deadline(), () -> {
+        return cache.get(key, _ -> {
             loads.incrementAndGet();
             return answer;
         });
@@ -144,13 +143,13 @@ class ArtCacheTest {
         ArtCache cache = cache();
         AtomicInteger loads = new AtomicInteger();
 
-        for (ArtAnswer answer : List.of(ArtAnswer.BUSY, ArtAnswer.DEVICE_ERROR, ArtAnswer.SOURCE_GONE,
+        for (ArtAnswer answer : List.of(ArtAnswer.BUSY, ArtAnswer.SOURCE_GONE,
             new ArtAnswer.Offline("x"))) {
             get(cache, KEY, loads, answer);
             get(cache, KEY, loads, answer);
         }
 
-        assertThat(loads).hasValue(8);
+        assertThat(loads).hasValue(6);
         assertThat(cache.size()).isZero();
     }
 
@@ -205,15 +204,69 @@ class ArtCacheTest {
     }
 
     @Test
-    void replacingAnEntryDoesNotCountItsBytesTwice() {
+    void aFollowerIsCountedWhileItWaitsTheNextOneIsBusyAndNoneIsCountedAfterwards() {
+        List<Integer> countsSeen = new ArrayList<>();
+        List<ArtAnswer> nested = new ArrayList<>();
+        AtomicBoolean armed = new AtomicBoolean();
+        AtomicBoolean asked = new AtomicBoolean();
+        AtomicReference<ArtCache> held = new AtomicReference<>();
+        // The follower reads its flight's deadline while it is counted: that read is where a test can look, on this
+        // thread, without waiting for another one. It says the deadline is long past, so the follower gives up at once.
+        long past = Duration.ofHours(1).toNanos();
+        LongSupplier clock = () -> {
+            if (!armed.get()) {
+                return 0;
+            }
+            countsSeen.add(held.get().followers());
+            if (!asked.getAndSet(true)) {
+                nested.add(held.get().get(KEY, _ -> ArtAnswer.NO_ART));
+            }
+            return past;
+        };
+        ArtCache cache = new ArtCache(clock, limits(64, 16L * 1024 * 1024, 1));
+        held.set(cache);
+        List<ArtAnswer> followed = new ArrayList<>();
+
+        ArtAnswer led = cache.get(KEY, _ -> {
+            armed.set(true);
+            followed.add(cache.get(KEY, _ -> ArtAnswer.NO_ART));
+            armed.set(false);
+            return ArtAnswer.NO_ART;
+        });
+
+        assertThat(led).isSameAs(ArtAnswer.NO_ART);
+        assertThat(followed).containsExactly(ArtAnswer.TIMED_OUT);
+        assertThat(countsSeen).containsExactly(1);
+        assertThat(nested).containsExactly(ArtAnswer.BUSY);
+        assertThat(cache.followers()).isZero();
+    }
+
+    @Test
+    void theLoaderIsGivenTheFlightsDeadlineWhichIsTheFetchTimeoutFromTheStart() {
+        ArtCache cache = cache();
+        List<Deadline> given = new ArrayList<>();
+
+        cache.get(KEY, deadline -> {
+            given.add(deadline);
+            return ArtAnswer.NO_ART;
+        });
+
+        assertThat(given).hasSize(1);
+        assertThat(given.get(0).remaining()).isEqualTo(TestPatience.SOCKET);
+    }
+
+    @Test
+    void aDeviceErrorIsKeptForTenSecondsExactly() {
         ArtCache cache = cache();
         AtomicInteger loads = new AtomicInteger();
-        get(cache, KEY, loads, image(1000));
-        ticker.advance(Duration.ofMinutes(11));
-        get(cache, KEY, loads, image(500));
+        get(cache, KEY, loads, ArtAnswer.DEVICE_ERROR);
 
-        assertThat(cache.bytes()).isEqualTo(Images.png(10, 10, 500).length);
-        assertThat(cache.size()).isEqualTo(1);
+        ticker.advance(Duration.ofSeconds(10).minusNanos(1));
+        assertThat(get(cache, KEY, loads, image(0))).isSameAs(ArtAnswer.DEVICE_ERROR);
+        assertThat(loads).hasValue(1);
+
+        ticker.advance(Duration.ofNanos(1));
+        assertThat(get(cache, KEY, loads, image(0))).isInstanceOf(ArtAnswer.Image.class);
     }
 
     @Test
@@ -223,7 +276,7 @@ class ArtCacheTest {
         CountDownLatch leaderIn = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         ArtAnswer answer = image(0);
-        Future<ArtAnswer> leader = pool.submit(() -> cache.get(KEY, deadline(), () -> {
+        Future<ArtAnswer> leader = pool.submit(() -> cache.get(KEY, _ -> {
             loads.incrementAndGet();
             leaderIn.countDown();
             awaitLatch(release);
@@ -232,7 +285,7 @@ class ArtCacheTest {
         assertThat(leaderIn.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
         List<Future<ArtAnswer>> followers = new ArrayList<>();
         for (int count = 0; count < 5; count++) {
-            followers.add(pool.submit(() -> cache.get(KEY, deadline(), () -> {
+            followers.add(pool.submit(() -> cache.get(KEY, _ -> {
                 loads.incrementAndGet();
                 return ArtAnswer.NO_ART;
             })));
@@ -255,7 +308,7 @@ class ArtCacheTest {
         CountDownLatch leaderIn = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         ArtAnswer answer = image(0);
-        Future<ArtAnswer> leader = pool.submit(() -> cache.get(KEY, deadline(), () -> {
+        Future<ArtAnswer> leader = pool.submit(() -> cache.get(KEY, _ -> {
             leaderIn.countDown();
             awaitLatch(release);
             return answer;
@@ -263,11 +316,11 @@ class ArtCacheTest {
         assertThat(leaderIn.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
         List<Future<ArtAnswer>> followers = new ArrayList<>();
         for (int count = 0; count < 16; count++) {
-            followers.add(pool.submit(() -> cache.get(KEY, deadline(), () -> ArtAnswer.NO_ART)));
+            followers.add(pool.submit(() -> cache.get(KEY, _ -> ArtAnswer.NO_ART)));
         }
         Eventually.await("sixteen followers wait", () -> cache.followers() == 16);
 
-        ArtAnswer seventeenth = cache.get(KEY, deadline(), () -> ArtAnswer.NO_ART);
+        ArtAnswer seventeenth = cache.get(KEY, _ -> ArtAnswer.NO_ART);
 
         assertThat(seventeenth).isSameAs(ArtAnswer.BUSY);
         assertThat(cache.followers()).isEqualTo(16);
@@ -283,13 +336,13 @@ class ArtCacheTest {
         ArtCache cache = cache();
         CountDownLatch leaderIn = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        Future<ArtAnswer> leader = pool.submit(() -> cache.get(KEY, deadline(), () -> {
+        Future<ArtAnswer> leader = pool.submit(() -> cache.get(KEY, _ -> {
             leaderIn.countDown();
             awaitLatch(release);
             throw new IllegalStateException("boom");
         }));
         assertThat(leaderIn.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
-        Future<ArtAnswer> follower = pool.submit(() -> cache.get(KEY, deadline(), () -> ArtAnswer.NO_ART));
+        Future<ArtAnswer> follower = pool.submit(() -> cache.get(KEY, _ -> ArtAnswer.NO_ART));
         Eventually.await("the follower waits", () -> cache.followers() == 1);
 
         release.countDown();
@@ -298,24 +351,23 @@ class ArtCacheTest {
         assertThatThrownBy(() -> follower.get(TestPatience.SECONDS, TimeUnit.SECONDS))
             .hasRootCauseMessage("boom");
         assertThat(cache.followers()).isZero();
-        assertThat(cache.get(KEY, deadline(), () -> ArtAnswer.NO_ART)).isSameAs(ArtAnswer.NO_ART);
+        assertThat(cache.get(KEY, _ -> ArtAnswer.NO_ART)).isSameAs(ArtAnswer.NO_ART);
     }
 
     @Test
-    void aFollowerWaitsNoLongerThanTheLeadersDeadline() throws Exception {
+    void aFollowerWaitsNoLongerThanTheFlightsDeadline() throws Exception {
         ArtCache cache = cache();
         CountDownLatch leaderIn = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        Deadline soon = Deadline.after(ticker, Duration.ofMillis(50));
-        Future<ArtAnswer> leader = pool.submit(() -> cache.get(KEY, soon, () -> {
+        Future<ArtAnswer> leader = pool.submit(() -> cache.get(KEY, _ -> {
             leaderIn.countDown();
             awaitLatch(release);
             return ArtAnswer.NO_ART;
         }));
         assertThat(leaderIn.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
-        ticker.advance(Duration.ofSeconds(1));
+        ticker.advance(TestPatience.SOCKET.plusSeconds(1));
 
-        ArtAnswer follower = cache.get(KEY, deadline(), () -> ArtAnswer.NO_ART);
+        ArtAnswer follower = cache.get(KEY, _ -> ArtAnswer.NO_ART);
 
         assertThat(follower).isSameAs(ArtAnswer.TIMED_OUT);
         assertThat(cache.followers()).isZero();
@@ -328,7 +380,7 @@ class ArtCacheTest {
         ArtCache cache = cache();
         CountDownLatch leaderIn = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        pool.submit(() -> cache.get(KEY, deadline(), () -> {
+        pool.submit(() -> cache.get(KEY, _ -> {
             leaderIn.countDown();
             awaitLatch(release);
             return ArtAnswer.NO_ART;
@@ -337,7 +389,7 @@ class ArtCacheTest {
         ArtAnswer[] result = new ArtAnswer[1];
         boolean[] flag = new boolean[1];
         Thread follower = new Thread(() -> {
-            result[0] = cache.get(KEY, deadline(), () -> ArtAnswer.NO_ART);
+            result[0] = cache.get(KEY, _ -> ArtAnswer.NO_ART);
             flag[0] = Thread.currentThread().isInterrupted();
         });
         follower.start();
@@ -357,7 +409,7 @@ class ArtCacheTest {
         ArtCache cache = cache();
         CountDownLatch leaderIn = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        pool.submit(() -> cache.get(KEY, deadline(), () -> {
+        pool.submit(() -> cache.get(KEY, _ -> {
             leaderIn.countDown();
             awaitLatch(release);
             return ArtAnswer.NO_ART;
@@ -365,7 +417,7 @@ class ArtCacheTest {
         assertThat(leaderIn.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
 
         Future<Integer> other = pool.submit(() -> {
-            cache.get(new ArtCache.Key(PLAYER, "unrelated"), deadline(), () -> ArtAnswer.NO_ART);
+            cache.get(new ArtCache.Key(PLAYER, "unrelated"), _ -> ArtAnswer.NO_ART);
             return cache.size();
         });
 

@@ -12,7 +12,6 @@ import java.util.concurrent.TimeUnit;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.TestPatience;
-import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Gate;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.AfterEach;
@@ -78,7 +77,7 @@ class ArtServiceBoundsTest {
         ArtOutcome second = rig.room(1);
 
         assertProblem(second, ProblemType.BUSY);
-        assertThat(rig.art.slotWaiters(FakeIds.player(1))).isZero();
+        assertThat(rig.art.slotWaiters()).isZero();
         gate.release();
         assertThat(first.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isInstanceOf(ArtOutcome.Served.class);
         assertThat(rig.sonos.art().mostConcurrent(1)).isEqualTo(1);
@@ -107,6 +106,28 @@ class ArtServiceBoundsTest {
             assertThat(one.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isInstanceOf(ArtOutcome.Served.class);
         }
         assertThat(rig.room(5)).isInstanceOf(ArtOutcome.Served.class);
+    }
+
+    @Test
+    void aSecondFetchForTheSamePlayerWaitsForItsSlotWhenThereIsATimeToWaitAndThenIsServed() throws Exception {
+        rig = new ArtRig(ArtRig.limits(4, 1, 16, TestPatience.SOCKET), Topologies.of(1, 1, 2, 3, 4, 5));
+        rig.plays(1, ART);
+        rig.sonos.art().of(1, ArtRig.PNG);
+        Gate gate = rig.sonos.art().hold();
+        Future<ArtOutcome> first = pool.submit(() -> rig.room(1));
+        gate.awaitEntered();
+        rig.plays(1, "/getaa?s=2&u=other");
+
+        Future<ArtOutcome> second = pool.submit(() -> rig.room(1));
+        Eventually.await("the second fetch waits for the player's slot", () -> rig.art.slotWaiters() == 1);
+
+        assertThat(rig.art.slotWaiters()).isEqualTo(1);
+        gate.release();
+        assertThat(first.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isInstanceOf(ArtOutcome.Served.class);
+        assertThat(second.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isInstanceOf(ArtOutcome.Served.class);
+        assertThat(rig.art.slotWaiters()).isZero();
+        assertThat(rig.sonos.art().mostConcurrent(1)).isEqualTo(1);
+        assertThat(rig.sonos.art().fetches(1)).isEqualTo(2);
     }
 
     @Test

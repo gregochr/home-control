@@ -22,8 +22,8 @@ import org.gregochr.home.sonos.device.ArtResult;
  *   <li>its own {@link HttpClient}: HTTP/1.1, redirects never followed, no proxy, no cookies;
  *   <li>one exchange over {@link DeadlineExchange}, bounded by the caller's deadline (the body included) and a body
  *       cap;
- *   <li>a 3xx is refused and never followed; 404 and other client errors mean the speaker has no such art; 5xx and
- *       a failed connection are the speaker's error;
+ *   <li>a 3xx is refused and never followed; only 404 and 410 mean the speaker has no such art; every other status
+ *       that is not a 200, and a failed connection, are the speaker's error;
  *   <li>a 200 must say {@code image/jpeg} or {@code image/png}, and the bytes must be that same type with a size
  *       within the limits of {@link ImageType}. The image is never decoded.
  * </ul>
@@ -34,7 +34,8 @@ public final class ArtFetcher implements AutoCloseable {
     private static final int OK = 200;
     private static final int REDIRECT_FIRST = 300;
     private static final int REDIRECT_LAST = 399;
-    private static final int SERVER_ERROR_FIRST = 500;
+    private static final int NOT_FOUND = 404;
+    private static final int GONE = 410;
     private static final ImageType.Limits UNLIMITED = new ImageType.Limits(Integer.MAX_VALUE, Long.MAX_VALUE);
 
     private final HttpClient http;
@@ -67,7 +68,7 @@ public final class ArtFetcher implements AutoCloseable {
                 deadline);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return new ArtResult.TimedOut();
+            return new ArtResult.Interrupted();
         }
         return switch (result) {
             case Exchange.Answered answered -> nonImage(answered.status())
@@ -93,7 +94,8 @@ public final class ArtFetcher implements AutoCloseable {
         if (status >= REDIRECT_FIRST && status <= REDIRECT_LAST) {
             return Optional.of(new ArtResult.Refused(ArtRefusal.REDIRECT));
         }
-        return Optional.of(status >= SERVER_ERROR_FIRST ? new ArtResult.SpeakerError() : new ArtResult.NotFound());
+        return Optional.of(status == NOT_FOUND || status == GONE ? new ArtResult.NotFound()
+            : new ArtResult.SpeakerError());
     }
 
     private static ArtResult image(String contentType, byte[] body) {

@@ -483,6 +483,10 @@ The checks run in this order, and the first that applies answers:
 | The service is already fetching as much as it allows, or too many requests wait | 503 `busy`, `Retry-After: 5` | |
 | The image is a type the `Accept` header refuses (`Accept: image/png` for a JPEG) | 406 `not-acceptable` | the image is kept |
 
+A reference that is an absolute `http:` URL (a station's logo, for example) is fetched from the speaker whose
+address and port that URL names, and is no art if no speaker has them. `Accept` follows RFC 9110: the most specific
+range decides and `q=0` excludes. `If-None-Match: *` is 304 whenever the room has art.
+
 `HEAD` answers as `GET` would. A room's art changes with the track, so the response carries `Cache-Control: no-cache`:
 a client revalidates with `If-None-Match`, and a 304 costs no speaker traffic. If the art changes while a fetch runs,
 the response carries the `ETag` of the art that was fetched, not the new id, so the next request fetches again.
@@ -496,7 +500,8 @@ JSON whatever the `Accept` header says.
 
 The artwork of a favourite, as an image. `{alias}` is the favourite's catalogue key. The checks, the answers and the
 protective headers are those of `GET /v1/rooms/{room}/art`, with these differences: an unknown favourite is 404
-`unknown-resource`; the speaker is the online one with the lowest hashed id, so the choice is stable; and the response
+`unknown-resource`; the speaker is the online one with the lowest hashed id, so the choice is stable, except that a
+favourite whose art is an absolute URL is fetched from the speaker that URL names; and the response
 carries `Cache-Control: private, max-age=300`, since a favourite's art rarely changes.
 
 ### GET /v1/commands

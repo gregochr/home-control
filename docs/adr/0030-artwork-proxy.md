@@ -40,9 +40,14 @@ other device call is a command on a queue; this one is a read that a page wants 
 - **Caching:** room art `no-cache` (the 304 path costs no device traffic and comes before the offline check);
   favourite art `private, max-age=300`; in the service a bounded cache (64 entries, 16 MiB) keyed by source speaker
   and art id, no-art cached 60 s and timeouts 10 s, with single flight.
+- **Absolute-URL art applies to rooms as well as favourites.** A reference that is an absolute `http:` URL names its
+  speaker by `host:port`: it is fetched from the player whose current address is that authority, under every rule
+  above, and is no art if no player has it. A favourite with such a reference is fetched from that speaker; a
+  favourite with a relative path is fetched from the online speaker with the lowest hashed id.
 - **A bounded blocking read on the request thread**, the one exception to "no blocking device call on a request
-  thread" (which is about commands): at most 4 fetches at once and 1 per speaker, a 500 ms wait for a slot, at most
-  16 waiters, then 503 `busy`. It takes no lock, no queue and no `DeviceReports`, and never marks a player offline.
+  thread" (which is about commands): at most 4 fetches at once and 1 per speaker, at most 16 waiters in total, then
+  503 `busy`. One deadline of 3 s, made when a flight starts, covers the leader's slot waits (each at most 500 ms) and
+  its fetch, and every follower waits on the same deadline. It takes no lock, no queue and no `DeviceReports`, and never marks a player offline.
 
 ## Options considered
 
@@ -60,9 +65,15 @@ other device call is a command on a queue; this one is a read that a page wants 
 - Good: any client, not only the admin app, can show art with plain HTTP caching.
 - Good: a LAN page can neither embed an image cross-origin nor tell art from no-art by probing, and a body opened
   directly can run nothing.
-- Bad: a request thread blocks for at most about 3.5 s; commands still answer 202 while every slot is held (tested).
+- Bad: a request thread blocks for at most about 3 s; commands still answer 202 while every slot is held (tested).
 - Bad: art on outside hosts is never shown; ids change on a restart.
 - Risk accepted: the DHCP TOCTOU above, and that a device on the LAN can claim to be a speaker within these bounds.
+- Risk accepted (a): the subnet check has no minimum prefix length, so on a very wide network it admits many
+  addresses. It is defence in depth beside the other rules, and the service logs one WARN at startup if the
+  advertised prefix is shorter than /16.
+- Risk accepted (b): `/getaa?u=` can name an `http` URL that the speaker itself fetches, and the service relays any
+  valid JPEG or PNG the speaker returns. The service never connects outside the LAN itself. Revisit refusing an
+  `http(s)` `u=` after the 8e.3 hardware check (`docs/STEP-8.md`).
 
 ## Related
 

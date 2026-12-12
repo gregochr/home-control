@@ -1,6 +1,6 @@
 package org.gregochr.home.sonos.art;
 
-import java.util.Arrays;
+import java.nio.ByteBuffer;
 import java.util.Objects;
 
 import org.gregochr.home.platform.core.media.ImageType;
@@ -13,41 +13,64 @@ public sealed interface ArtOutcome {
      * The image.
      *
      * @param type the type the bytes were sniffed as
-     * @param bytes the image, copied in and out
+     * @param content the image, a read-only view of bytes that are never changed
      * @param artId the id of the art that was fetched, which is the {@code ETag} (not necessarily the room's id now)
      */
-    record Served(ImageType type, byte[] bytes, String artId) implements ArtOutcome {
+    record Served(ImageType type, ByteBuffer content, String artId) implements ArtOutcome {
 
         /**
-         * Copies the bytes.
+         * Keeps a read-only view.
          *
          * @throws NullPointerException if a part is null
          */
         public Served {
             Objects.requireNonNull(type, "type");
             Objects.requireNonNull(artId, "artId");
-            bytes = Objects.requireNonNull(bytes, "bytes").clone();
+            content = Objects.requireNonNull(content, "content").asReadOnlyBuffer();
+        }
+
+        /**
+         * Copies the bytes in.
+         *
+         * @param type the type the bytes were sniffed as
+         * @param bytes the image, which the caller may change afterwards
+         * @param artId the id of the art that was fetched
+         */
+        public Served(ImageType type, byte[] bytes, String artId) {
+            this(type, ByteBuffer.wrap(Objects.requireNonNull(bytes, "bytes").clone()), artId);
         }
 
         @Override
+        public ByteBuffer content() {
+            return content.duplicate();
+        }
+
+        /**
+         * The image, copied out for a caller that needs an array.
+         *
+         * @return a new array
+         */
         public byte[] bytes() {
-            return bytes.clone();
+            ByteBuffer read = content();
+            byte[] out = new byte[read.remaining()];
+            read.get(out);
+            return out;
         }
 
         @Override
         public boolean equals(Object other) {
             return other instanceof Served served && type == served.type && artId.equals(served.artId)
-                && Arrays.equals(bytes, served.bytes);
+                && content.equals(served.content);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(type, artId, Arrays.hashCode(bytes));
+            return Objects.hash(type, artId, content);
         }
 
         @Override
         public String toString() {
-            return "Served[type=" + type + ", bytes=" + bytes.length + "]";
+            return "Served[type=" + type + ", bytes=" + content.remaining() + "]";
         }
     }
 
