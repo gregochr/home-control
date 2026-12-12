@@ -71,6 +71,15 @@ class ArtServiceTest {
     }
 
     @Test
+    void anAcceptThatAdmitsOnlyJpegIsServedAJpeg() {
+        rig.plays(1, ART);
+        rig.sonos.art().of(1, ArtRig.JPEG);
+
+        assertThat(rig.art.room("room_1", new ArtRequest(null, "image/jpeg"::equals)))
+            .isInstanceOf(ArtOutcome.Served.class);
+    }
+
+    @Test
     void aRoomWithNoArtIs404WithTheNoArtReason() {
         rig.plays(1, null);
 

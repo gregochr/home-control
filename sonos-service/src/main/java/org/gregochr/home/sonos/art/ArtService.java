@@ -99,30 +99,39 @@ public final class ArtService {
     }
 
     private ArtOutcome serve(Supplier<Optional<RoomArtView>> read, Supplier<Problem> unknown, ArtRequest request) {
-        return read.get().map(wanted -> answer(wanted, request, read, unknown, true))
-            .orElseGet(() -> ArtOutcomes.failed(unknown.get()));
+        Optional<RoomArtView> wanted = read.get();
+        if (wanted.isEmpty()) {
+            return ArtOutcomes.failed(unknown.get());
+        }
+        Optional<ArtOutcome> first = answer(wanted.get(), request);
+        if (first.isPresent()) {
+            return first.get();
+        }
+        // The chosen speaker left the household: read the room or favourite afresh and choose again, once.
+        Optional<RoomArtView> fresh = read.get();
+        if (fresh.isEmpty()) {
+            return ArtOutcomes.failed(unknown.get());
+        }
+        return answer(fresh.get(), request)
+            .orElseGet(() -> ArtOutcomes.of(ArtAnswer.SOURCE_GONE, fresh.get().id(), request));
     }
 
-    private ArtOutcome answer(RoomArtView wanted, ArtRequest request, Supplier<Optional<RoomArtView>> read,
-                              Supplier<Problem> unknown, boolean mayRetry) {
+    /** The answer for what was read, or empty if the speaker chosen for it has gone and the caller may choose again. */
+    private Optional<ArtOutcome> answer(RoomArtView wanted, ArtRequest request) {
         if (!request.accepts().admits(ImageType.JPEG.mime()) && !request.accepts().admits(ImageType.PNG.mime())) {
-            return ArtOutcomes.failed(ArtProblems.notAcceptable());
+            return Optional.of(ArtOutcomes.failed(ArtProblems.notAcceptable()));
         }
         if (wanted.id() != null && request.matches(wanted.id())) {
-            return new ArtOutcome.NotModified(wanted.id());
+            return Optional.of(new ArtOutcome.NotModified(wanted.id()));
         }
         Optional<ArtShape.Target> target = wanted.id() == null ? Optional.empty()
             : ArtShape.parse(wanted.reference().uri());
         if (target.isEmpty()) {
-            return ArtOutcomes.failed(ArtProblems.noArt());
+            return Optional.of(ArtOutcomes.failed(ArtProblems.noArt()));
         }
         ArtAnswer answer = fetch(target.get(), wanted);
-        if (answer instanceof ArtAnswer.SourceGone && mayRetry) {
-            // The chosen speaker left the household: read the room or favourite afresh and choose again, once.
-            return read.get().map(fresh -> answer(fresh, request, read, unknown, false))
-                .orElseGet(() -> ArtOutcomes.failed(unknown.get()));
-        }
-        return ArtOutcomes.of(answer, wanted.id(), request);
+        return answer instanceof ArtAnswer.SourceGone ? Optional.empty()
+            : Optional.of(ArtOutcomes.of(answer, wanted.id(), request));
     }
 
     private ArtAnswer fetch(ArtShape.Target target, RoomArtView wanted) {

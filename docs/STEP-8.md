@@ -661,8 +661,9 @@ Where the build departs from, or settles, the text above (PR 8.0):
 - **Protective headers by filter.** `ArtHeadersFilter` (config registration, `HIGHEST_PRECEDENCE`, ahead of the
   starter's filters) sets CORP, nosniff and the sandbox CSP on every response under `/v1/rooms/*` and
   `/v1/favourites/*` that is an art path, so the starter's Origin 403 and the framework's 404 and 405 carry them.
-- **Advertised subnet** is read once per advertise address (`InterfaceSubnet`), not on every fetch; a prefix shorter
-  than /16 logs one WARN.
+- **Advertised subnet** is read once per advertise address (`InterfaceSubnet`, over a reader function so a test can
+  script it), not on every fetch; a prefix shorter than /16 logs one WARN each time it is read.
+- **Absolute art URLs** no longer test for user info separately: the dotted-quad authority check already refuses it.
 - **Art bytes are shared and immutable**: `Served` holds a read-only `ByteBuffer`, so a request makes no copy.
 - **A DEBUG refusal line names the kind** (`Refused:subnet`), never the URI.
 - **Absolute-URL art for rooms** (as above): a room whose track or station names an absolute `http:` art URL is
@@ -671,7 +672,13 @@ Where the build departs from, or settles, the text above (PR 8.0):
 - **The art endpoints' OpenAPI** (200 as `image/jpeg` and `image/png`, format binary, and 304, 404, 406, 502, 503,
   504) is stated by a customizer in `OpenApiDocumentTest`, because springdoc is a test dependency and the running
   service carries no OpenAPI annotations.
-- **PIT:** see the PR for the scores; equivalent mutants left in `ImageType` (skip bounds) are named there.
+- **PIT (final run, 8.0):** platform-core `media` 99% (130 of 131), sonos `upnp` 95% (553 of 583), `upnp.link` 95%,
+  and the rest of sonos 94%; the threshold is 85%. What is left on the art code is equivalent: `ImageType.skip` (bounds
+  of a skip that is bounded again by the caller), `ArtFetches.tryAcquire`'s interrupt branch (`return false` mutated
+  to `return false`), and the multi-pattern `switch` in `ArtFetches.fetched` (the compiler's type-switch restart
+  index, which both branches of the one case share); the loop guard `eldest.hasNext()` in `ArtCache.keep` cannot be
+  false while the size or the bytes are over a bound. A blank document in `DidlParser.artOf` is answered without
+  parsing; parsing it would give the same answer, so that guard is a pure shortcut.
 
 ## 8a: the module, deploy wiring and the Devices page
 

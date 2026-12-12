@@ -274,6 +274,8 @@ class CatalogueBuilderTest {
         assertThat(catalogue.favourites()).extracting(Catalogue.FavouriteEntry::playable)
             .containsExactly(true, true, false);
         assertThat(catalogue.favourites().get(0).toString()).doesNotContain("x-sonosapi");
+        assertThat(catalogue.favourites().get(0).toString()).startsWith("FavouriteEntry[key=").contains("type=")
+            .contains("playable=");
     }
 
     @Test

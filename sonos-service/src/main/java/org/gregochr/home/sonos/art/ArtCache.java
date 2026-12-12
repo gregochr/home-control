@@ -176,13 +176,22 @@ final class ArtCache {
         }
     }
 
+    /** How long an answer is kept, or null if it never is (offline, busy and a source that has gone). */
+    private Duration ttlOf(ArtAnswer answer) {
+        if (answer instanceof ArtAnswer.Image) {
+            return limits.imageTtl();
+        }
+        if (answer instanceof ArtAnswer.NoArt) {
+            return limits.noArtTtl();
+        }
+        if (answer instanceof ArtAnswer.TimedOut || answer instanceof ArtAnswer.DeviceError) {
+            return limits.timeoutTtl();
+        }
+        return null;
+    }
+
     private void keep(Key key, ArtAnswer answer) {
-        Duration ttl = switch (answer) {
-            case ArtAnswer.Image _ -> limits.imageTtl();
-            case ArtAnswer.NoArt _ -> limits.noArtTtl();
-            case ArtAnswer.TimedOut _, ArtAnswer.DeviceError _ -> limits.timeoutTtl();
-            default -> null;
-        };
+        Duration ttl = ttlOf(answer);
         if (ttl == null) {
             return;
         }
