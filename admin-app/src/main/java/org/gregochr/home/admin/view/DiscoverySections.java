@@ -59,6 +59,7 @@ final class DiscoverySections {
         }
     }
 
+    private static final String HOUSEHOLD = "household";
     private static final String NONE = "none";
     private static final String NOT_GIVEN = "-";
     private static final String UNRESOLVED = "Unresolved";
@@ -78,15 +79,21 @@ final class DiscoverySections {
         catalogue.entries().forEach(entry -> rows.add(entryRow(service, entry)));
         catalogue.unresolved().forEach(unresolved -> rows.add(unresolvedRow(service, unresolved)));
         PinYaml.Block block = PinYaml.block(groups(service, catalogue));
-        List<HouseholdLine> households = catalogue.households().size() > 1
+        boolean staleHousehold = catalogue.unresolved().stream().anyMatch(unresolved ->
+            HOUSEHOLD.equals(unresolved.kind()) && Reasons.isUnmatchedPin(unresolved.reason()));
+        boolean choice = catalogue.households().size() > 1 || staleHousehold;
+        List<HouseholdLine> households = choice
             ? catalogue.households().stream().map(DiscoverySections::household).toList() : List.of();
         return new DiscoverySection(service.id, service.title, service.config, rows, !rows.isEmpty(),
-            block.text(), block.dropped() > 0, droppedNote(block.dropped()), !households.isEmpty(), households);
+            block.text(), block.dropped() > 0, droppedNote(block.dropped()), !households.isEmpty(),
+            staleHousehold ? "The household in the configuration was not found" : "Several households were found",
+            households);
     }
 
     private static String droppedNote(int dropped) {
         return dropped == 0 ? "" : dropped + (dropped == 1 ? " entry was" : " entries were")
-            + " left out of this block: a key or an id the service gave is not one a pin can use.";
+            + " left out of this block: a key or an id the service gave is not one a pin can use. Any pin you already"
+            + " have for " + (dropped == 1 ? "it" : "them") + " is not in this block: keep it by hand.";
     }
 
     private static List<PinYaml.Group> groups(Service service, Catalogue catalogue) {
@@ -94,10 +101,13 @@ final class DiscoverySections {
         for (String kind : service.kinds) {
             List<PinYaml.Pin> pins = catalogue.entries().stream().filter(entry -> entry.kind().equals(kind))
                 .map(entry -> new PinYaml.Pin(entry.key(), entry.id(), entry.name())).toList();
+            List<PinYaml.Pin> unmatched = catalogue.unresolved().stream()
+                .filter(unresolved -> unresolved.kind().equals(kind) && Reasons.isUnmatchedPin(unresolved.reason()))
+                .map(unresolved -> new PinYaml.Pin(unresolved.key(), unresolved.id(), "")).toList();
             List<String> unkeyed = catalogue.unresolved().stream()
                 .filter(unresolved -> unresolved.kind().equals(kind) && Reasons.needsAKey(unresolved.reason()))
                 .map(Unresolved::id).toList();
-            groups.add(new PinYaml.Group(kind, pins, unkeyed));
+            groups.add(new PinYaml.Group(kind, pins, unmatched, unkeyed));
         }
         return groups;
     }
@@ -111,7 +121,7 @@ final class DiscoverySections {
     }
 
     private static DiscoveryRow unresolvedRow(Service service, Unresolved unresolved) {
-        Reasons.Words words = Reasons.of(unresolved.reason());
+        Reasons.Words words = Reasons.of(unresolved.kind(), unresolved.reason());
         boolean known = service.kinds.contains(unresolved.kind());
         String line = known && Reasons.needsAKey(unresolved.reason()) ? PinYaml.chooseLine(unresolved.id()) : "";
         return new DiscoveryRow(unresolved.kind(), NOT_GIVEN, unresolved.key().isEmpty() ? NONE : unresolved.key(),

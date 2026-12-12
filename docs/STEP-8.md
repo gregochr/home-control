@@ -195,7 +195,7 @@ Dependencies (declared directly, because `dependency:analyze` runs with `failOnW
   `spring-context`, `spring-beans`, `spring-core`, `spring-boot-mustache`, `jmustache`, Jackson 3 (`jackson-core`,
   `jackson-databind`), `slf4j-api`; whatever else `dependency:analyze` names, declared rather than suppressed;
 - test scope: `platform-core`'s test fixtures, Pact's `junit5` consumer, `jsoup` (parsing rendered pages; version
-  managed in the root pom), SnakeYAML (managed by Boot) to parse the generated YAML, and the Spring test artifacts
+  managed in the root pom), Spring Boot's own YAML loader and binder (already on the class path) to read the generated YAML, and the Spring test artifacts
   deck-adapter declares;
 - copied from deck-adapter's pom: the enforcer's `bannedDependencies`, surefire's `pact.writer.overwrite` and
   `pact.rootDir`, and the `pit` profile.
@@ -836,14 +836,17 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
     `no-key`, `no-group`, `no-room` and `pin-unmatched`. A reason this app does not know is shown as "unresolved"
     with no fix offered.
 - **The YAML to copy:**
-  - **Per row:** the one-line pin for that entry, for example `lounge: "0123456789abcdef"` under its
-    `sonos.pins.rooms` or `hue.pins.scenes` path.
-  - **Per service:** the whole `pins:` block pinning every resolved key as it is now (already-pinned entries
-    included), with the note "replace your existing `sonos.pins` (or `hue.pins`) with this block; YAML keeps only one
-    of two equal keys".
+  - **Per row:** the one-line pin for that entry, for example `"lounge": "0123456789abcdef"` under its
+    `sonos.pins.rooms` or `hue.pins.scenes` path. The key is always double-quoted: `ResourceKey` accepts `on`, `yes`,
+    `no`, `true`, `false` and `null`, which Spring's YAML 1.1 reader takes for a boolean or null when unquoted.
+  - **Per service:** the whole `pins:` block, already indented to go under `sonos:` or `hue:`, pinning every
+    resolved key as it is now (already-pinned entries included) and keeping every `pin-unmatched` pin (marked, so
+    replacing the block loses none), with the note "replace the `pins:` block under `sonos:` (or `hue:`) with this
+    one; two `pins:` keys stop the service from starting".
   - **A collision or no-key entry** has no key to offer, so its line is a comment:
     `# choose_a_key: "<id>"  # <name>`.
-  - **Several households:** the `sonos.household` line for the chosen one.
+  - **Several households**, or a `household` setting that matches none: the `household:` line of each, to replace the
+    `household:` line under `sonos:` (a second one stops the service from starting).
   - Restart the service after editing (the services read `config.yaml` at start).
 - **`PinYaml`** builds the text by hand.
   - It emits only keys that pass `ResourceKey.isValid` and ids that pass `DeviceIds.isValid`, double-quoted, and
@@ -865,7 +868,7 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
 - `DiscoveryPageTest`: each "how"; every known unresolved reason and an unknown one; mixed services; one service
   missing; `unresolved` taken from the catalogue when the status resource disagrees.
 - `PinYamlTest`:
-  - the output parses with SnakeYAML, and the parsed maps have **exactly** the expected key set and values;
+  - the output is read with Spring Boot's YAML loader and `Binder` (never a bare SnakeYAML load), and the bound maps have **exactly** the expected key set and values;
   - invalid keys or ids are refused;
   - a name holding a newline, `\r`, U+0085, U+2028, U+2029, a format character, `#`, `:` and `"` stays inside its
     comment and the parse is unchanged;
@@ -880,16 +883,26 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
   missing (a service from before 8.1) is not claimed to be derived.
 - **An unresolved entry has no name.** The API gives `{kind, id, reason, key?}` and nothing else, so the
   `# choose_a_key: "<id>"` comment carries no `# <name>`. A resolved entry's name appears in a trailing comment on its
-  line in the per-service block, through the allow-list; the per-row line is the bare `key: "id"`.
-- **Each service's block starts at `pins:`** and lists every kind of that service (`rooms: {}` when nothing in it is
-  pinned), so replacing the old block cannot leave an old pin behind. An entry whose key or id fails its check, or
-  repeats one already written for the kind (the services would refuse a second pin to one id), is left out and counted
-  in a note above the block.
-- **Several households:** when the catalogue lists more than one, the page shows the `household: "<id>"` line of every
-  household, marking the one followed now, not only the chosen one (with none chosen, as when the choice is
-  ambiguous, the owner needs a line for each). With one household or none the section is absent.
-- **Reasons.** Exactly the five of the plan have words and a fix. `ambiguous` (a `household` entry) is not one of them,
-  so it shows as "Unresolved" with no fix; the households section is what helps there.
+  line in the per-service block, through the allow-list; the per-row line is the bare `"key": "id"`.
+- **Each service's block** is written already indented (`  pins:`, two spaces) to replace the `pins:` block under
+  `sonos:` or `hue:`, and lists every kind of that service. A kind with nothing in it has no value (`    rooms:`,
+  not `{}`), so a pin typed in under it, or a `# choose_a_key` line filled in, is valid YAML; Spring binds it to an
+  empty map. A `pin-unmatched` pin is kept as `"key": "id"  # matched nothing when this page was read`, so replacing
+  the block loses none (the bridge may be offline). If its key or id is already pinned above it, it is written as a
+  comment saying so. An entry whose key or id fails its check, or repeats one already written for the kind, is left
+  out and counted in a note, which says a pin already held for it must be kept by hand. A collision or no-key entry
+  is a comment, and replacing the block removes no other pin.
+- **Duplicate keys.** Spring Boot's YAML loader refuses a duplicate key, so a second `pins:` or `household:` stops the
+  service from starting; the page says that, not that "YAML keeps one" (`PinYamlSpliceTest` shows it).
+- **Several households:** when the catalogue lists more than one, or a `household` setting matched none, the page
+  shows the `household: "<id>"` line of every household, marking the one followed now, and says to replace the
+  `household:` line under `sonos:` (the example config already has one).
+- **Reasons.** All six reasons the services emit have words and a fix: the five of the plan and `ambiguous` (kind
+  `household`). A `pin-unmatched` household has its own words. Only a reason that is none of these shows as
+  "Unresolved" with no fix.
+- **The YAML is proved with Spring's own reader** (`YamlPropertySourceLoader` and `Binder`, `SpringYaml` in the
+  tests), including keys such as `on` and `yes`, two of them in one kind, and the block spliced into the committed
+  `config.example.yaml` with and without a `choose_a_key` line filled in.
 - **The page reads what Devices reads** (`ServiceSource.devices()`: both catalogues, and the state and the deck's
   health only for the sidebar's dots). It takes `unresolved` from the catalogues alone. It does not reload itself,
   and it has a Reload link.
@@ -898,10 +911,10 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
   the two checks live in `read.Checks` (`key` delegates to `ResourceKey`; `id` is the same 16 lower-case hex pattern
   written out), the readers apply them once, and `PinYaml` takes them from `read`. `ChecksTest` fails if `Checks.id`
   and `DeviceIds.isValid` ever disagree. `AdminLayersArchitectureTest` is unchanged.
-- **SnakeYAML** is declared in admin-app's pom at **runtime** scope, not test scope. Spring Boot already brings it in
-  at run time (it reads `application.yaml`), and a test-scoped declaration of the same artifact would override that
-  and leave it out of the fat jar (owner: fine, Boot needs it to read YAML). Runtime scope is what logback uses here,
-  and `dependency:analyze` accepts it with no ignore entry.
+- **SnakeYAML** is not declared in admin-app's pom. Spring Boot brings it in at run time (it reads `application.yaml`),
+  and the tests read the generated YAML with Boot's own loader and binder, which use it from there. (An earlier
+  version of this PR declared it at runtime scope so that a test could parse with it directly; a test scope would
+  have taken it off the runtime path. Nothing names it now, so `dependency:analyze` calls a declaration unused.)
 - **`Frame.of`** takes the path of the current page and builds the sidebar from one list of pages in `Frame`.
 - **Pact:** one catalogue interaction per provider (a second with the same request cannot be told apart by Pact's mock
   server), with a new provider state each. Sonos checks exact arrays (`rooms`, `favourites`, `households` and all six

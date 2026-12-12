@@ -94,9 +94,10 @@ class HueAdminPactTest extends HueApiTestBase {
 
     /**
      * The catalogue of the 8b pact, seeded through the service's own seams: room lounge and light ghost_lamp are
-     * pinned in the configuration (see {@link #pins}, the room's pin names the key its name makes, so no other state
-     * changes), light 100 is renamed so that its name makes no key, scene 302 gets scene 301's name so that the two
-     * collide, and scene 303 loses its group. The state checks the service's own answer says so.
+     * pinned in the configuration (see {@link #pins}; the pins belong to the whole class, so in every other state
+     * of it the pin on ghost_lamp is also listed as unmatched in the catalogue), light 100 is renamed so that its
+     * name makes no key, scene 302 gets scene 301's name so that the two collide, and scene 303 loses its group. The
+     * state checks the service's own answer says so.
      */
     @State(CATALOGUE)
     void catalogueWithPinsAndWhatHasNoKey() throws Exception {

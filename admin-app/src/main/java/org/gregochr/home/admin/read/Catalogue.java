@@ -32,7 +32,7 @@ public record Catalogue(List<CatalogueEntry> entries, List<Unresolved> unresolve
      *
      * @param kind the kind, such as {@code rooms}
      * @param key the key
-     * @return a non-empty text
+     * @return the name; the key itself (the empty text for an empty key) when there is none
      */
     public String nameOf(String kind, String key) {
         return entries.stream().filter(entry -> entry.kind().equals(kind) && entry.key().equals(key))

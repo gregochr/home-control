@@ -117,7 +117,7 @@ class DiscoveryControllerTest {
         assertThat(bedroom.select(".pill").hasClass("good")).isTrue();
         assertThat(bedroom.select(".why").text()).isEqualTo("Held by a pin on its id, so a rename keeps it.");
         assertThat(bedroom.select(".path").text()).isEqualTo("Under sonos.pins.rooms:");
-        assertThat(bedroom.select("code.yaml").text()).isEqualTo("bed1: \"fedcba9876543210\"");
+        assertThat(bedroom.select("code.yaml").text()).isEqualTo("\"bed1\": \"fedcba9876543210\"");
     }
 
     @Test
@@ -125,18 +125,18 @@ class DiscoveryControllerTest {
         Element hue = section(page(), "hue-discovery");
 
         assertThat(hue.select("h3").first().text()).isEqualTo("All of Hue's keys, as they are now");
-        assertThat(hue.select("p.detail").first().text()).contains("Replace your existing hue.pins with this block")
-            .contains("YAML keeps only one of two equal keys");
+        assertThat(hue.select("p.detail").first().text()).contains("Replace the pins: block under hue: with this one")
+            .contains("two pins: keys stop the service from starting").doesNotContain("keeps only one");
         assertThat(hue.select("pre.yaml").first().wholeText()).isEqualTo("""
-            pins:
-              rooms:
-                lounge: "0123456789abcdef"  # Lounge
-              zones:
-                bed_zone: "fedcba9876543210"  # Bed zone
-              scenes:
-                lounge_relax: "00112233445566ff"  # Relax
-              lights:
-                lounge_lamp: "ffeeddccbbaa9988"  # Lounge lamp
+              pins:
+                rooms:
+                  "lounge": "0123456789abcdef"  # Lounge
+                zones:
+                  "bed_zone": "fedcba9876543210"  # Bed zone
+                scenes:
+                  "lounge_relax": "00112233445566ff"  # Relax
+                lights:
+                  "lounge_lamp": "ffeeddccbbaa9988"  # Lounge lamp
             """);
     }
 

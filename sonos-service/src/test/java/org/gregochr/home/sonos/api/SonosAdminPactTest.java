@@ -162,7 +162,8 @@ class SonosAdminPactTest extends SonosApiTestBase {
 
     /**
      * What the configuration holds for the catalogue state: bed1 and radio_one are pinned (the same keys their names
-     * make, so no other state changes), a room pin and a per-room volume cap name nothing that exists.
+     * make), and a room pin and a per-room volume cap name nothing that exists. These properties belong to the whole
+     * class, so in every other state of it the unmatched pin and the cap are also listed as unresolved.
      */
     @DynamicPropertySource
     static void pins(DynamicPropertyRegistry registry) {

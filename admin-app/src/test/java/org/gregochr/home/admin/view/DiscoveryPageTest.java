@@ -9,13 +9,11 @@ import java.util.stream.Stream;
 
 import org.gregochr.home.admin.read.DevicesReads;
 import org.gregochr.home.admin.testing.Reads;
+import org.gregochr.home.admin.testing.SpringYaml;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 class DiscoveryPageTest {
 
@@ -42,8 +40,9 @@ class DiscoveryPageTest {
         return section.sectionRows().stream().filter(row -> row.rowKey().equals(key)).findFirst().orElseThrow();
     }
 
-    private static Object parse(String text) {
-        return new Yaml(new SafeConstructor(new LoaderOptions())).load(text);
+    /** What Spring binds the block's {@code pins:} to. */
+    private static Map<String, Map<String, String>> bound(String block) {
+        return SpringYaml.pins(block, "pins");
     }
 
     @Test
@@ -53,7 +52,7 @@ class DiscoveryPageTest {
 
         assertThat(row).isEqualTo(new DiscoveryRow("rooms", "Lounge", "lounge", LOUNGE_ID, "Pinned", "good",
             "Held by a pin on its id, so a rename keeps it.", "", true, false, "sonos.pins.rooms",
-            "lounge: \"0123456789abcdef\"", true));
+            "\"lounge\": \"0123456789abcdef\"", true));
     }
 
     @Test
@@ -63,7 +62,7 @@ class DiscoveryPageTest {
 
         assertThat(row).isEqualTo(new DiscoveryRow("favourites", "Radio One", "radio_one", RADIO_ID, "Derived", "off",
             "Made from its name, so a rename changes it.", "", true, false, "sonos.pins.favourites",
-            "radio_one: \"00112233445566ff\"", true));
+            "\"radio_one\": \"00112233445566ff\"", true));
     }
 
     @Test
@@ -74,7 +73,7 @@ class DiscoveryPageTest {
         assertThat(row.rowHow()).isEqualTo("Unknown");
         assertThat(row.rowTone()).isEqualTo("warn");
         assertThat(row.rowWhy()).isEqualTo("The service did not say how this key is held.");
-        assertThat(row.rowYaml()).isEqualTo("lounge: \"0123456789abcdef\"");
+        assertThat(row.rowYaml()).isEqualTo("\"lounge\": \"0123456789abcdef\"");
     }
 
     @Test
@@ -186,14 +185,50 @@ class DiscoveryPageTest {
 
         assertThat(section.sectionHasRows()).isTrue();
         assertThat(section.sectionYaml()).isEqualTo("""
-            pins:
-              rooms: {}
-                # choose_a_key: "0123456789abcdef"
-              zones: {}
-              scenes: {}
-              lights: {}
-                # choose_a_key: "fedcba9876543210"
+              pins:
+                rooms:
+                  # choose_a_key: "0123456789abcdef"
+                zones:
+                  "gone": "ffeeddccbbaa9988"  # matched nothing when this page was read
+                scenes:
+                lights:
+                  # choose_a_key: "fedcba9876543210"
             """);
+    }
+
+    @Test
+    void withTheBridgeOfflineEveryPinThatMatchesNothingIsStillInTheBlock() {
+        DiscoverySection section = section(DiscoveryPage.of(reads(EMPTY, "{\"unresolved\":["
+            + "{\"kind\":\"rooms\",\"id\":\"" + LOUNGE_ID + "\",\"reason\":\"pin-unmatched\",\"key\":\"lounge\"},"
+            + "{\"kind\":\"rooms\",\"id\":\"" + BED_ID + "\",\"reason\":\"pin-unmatched\",\"key\":\"on\"},"
+            + "{\"kind\":\"zones\",\"id\":\"" + RADIO_ID + "\",\"reason\":\"pin-unmatched\",\"key\":\"guest\"},"
+            + "{\"kind\":\"lights\",\"id\":\"" + OTHER_ID + "\",\"reason\":\"pin-unmatched\",\"key\":\"lamp\"}]}")),
+            "hue-discovery");
+
+        assertThat(section.sectionHasYamlNote()).isFalse();
+        assertThat(bound(section.sectionYaml())).isEqualTo(Map.of(
+            "rooms", Map.of("lounge", LOUNGE_ID, "on", BED_ID), "zones", Map.of("guest", RADIO_ID),
+            "scenes", Map.of(), "lights", Map.of("lamp", OTHER_ID)));
+        assertThat(section.sectionYaml()).contains("\"on\": \"fedcba9876543210\"  # matched nothing");
+    }
+
+    @Test
+    void anUnmatchedPinThatClashesWithAKeyInTheCatalogueIsACommentNotASecondKey() {
+        DiscoverySection section = section(sonos("{\"rooms\":[{\"key\":\"lounge\",\"id\":\"" + LOUNGE_ID
+            + "\",\"pinned\":true}],\"unresolved\":[{\"kind\":\"rooms\",\"id\":\"" + BED_ID
+            + "\",\"reason\":\"pin-unmatched\",\"key\":\"lounge\"}]}"), "sonos-discovery");
+
+        assertThat(section.sectionYaml()).contains("# \"lounge\": \"" + BED_ID + "\"  # not kept");
+        assertThat(bound(section.sectionYaml()).get("rooms")).isEqualTo(Map.of("lounge", LOUNGE_ID));
+    }
+
+    @Test
+    void anUnmatchedPinWithoutAUsableKeyCannotBeKeptAndIsCounted() {
+        DiscoverySection section = section(sonos("{\"unresolved\":[{\"kind\":\"rooms\",\"id\":\"" + BED_ID
+            + "\",\"reason\":\"pin-unmatched\"}]}"), "sonos-discovery");
+
+        assertThat(section.sectionHasYamlNote()).isTrue();
+        assertThat(section.sectionYamlNote()).startsWith("1 entry was left out of this block");
     }
 
     @Test
@@ -207,19 +242,19 @@ class DiscoveryPageTest {
             """)), "hue-discovery");
 
         assertThat(section.sectionYaml()).isEqualTo("""
-            pins:
-              rooms:
-                lounge: "0123456789abcdef"  # Lounge
-              zones:
-                bed_zone: "fedcba9876543210"  # Bed zone
-              scenes:
-                lounge_relax: "00112233445566ff"  # Relax
-              lights: {}
-                # choose_a_key: "ffeeddccbbaa9988"
+              pins:
+                rooms:
+                  "lounge": "0123456789abcdef"  # Lounge
+                zones:
+                  "bed_zone": "fedcba9876543210"  # Bed zone
+                scenes:
+                  "lounge_relax": "00112233445566ff"  # Relax
+                lights:
+                  # choose_a_key: "ffeeddccbbaa9988"
             """);
-        assertThat(parse(section.sectionYaml())).isEqualTo(Map.of("pins", Map.of(
+        assertThat(bound(section.sectionYaml())).isEqualTo(Map.of(
             "rooms", Map.of("lounge", LOUNGE_ID), "zones", Map.of("bed_zone", BED_ID),
-            "scenes", Map.of("lounge_relax", RADIO_ID), "lights", Map.of())));
+            "scenes", Map.of("lounge_relax", RADIO_ID), "lights", Map.of()));
         assertThat(section.sectionHasYamlNote()).isFalse();
         assertThat(section.sectionYamlNote()).isEmpty();
         assertThat(section.sectionConfigPath()).isEqualTo("hue");
@@ -231,8 +266,8 @@ class DiscoveryPageTest {
             + "\",\"pinned\":false}],\"favourites\":[{\"key\":\"radio_one\",\"id\":\"" + RADIO_ID
             + "\",\"pinned\":true}],\"zones\":[{\"key\":\"z\",\"id\":\"" + BED_ID + "\"}]}"), "sonos-discovery");
 
-        assertThat(parse(section.sectionYaml())).isEqualTo(Map.of("pins", Map.of("rooms",
-            Map.of("lounge", LOUNGE_ID), "favourites", Map.of("radio_one", RADIO_ID))));
+        assertThat(bound(section.sectionYaml())).isEqualTo(Map.of("rooms", Map.of("lounge", LOUNGE_ID),
+            "favourites", Map.of("radio_one", RADIO_ID)));
         assertThat(section.sectionConfigPath()).isEqualTo("sonos");
     }
 
@@ -244,9 +279,11 @@ class DiscoveryPageTest {
 
         assertThat(one.sectionHasYamlNote()).isTrue();
         assertThat(one.sectionYamlNote()).isEqualTo("1 entry was left out of this block: a key or an id the service "
-            + "gave is not one a pin can use.");
+            + "gave is not one a pin can use. Any pin you already have for it is not in this block: keep it by hand.");
         assertThat(one.sectionYaml()).doesNotContain("bed1");
         assertThat(two.sectionYamlNote()).startsWith("2 entries were left out of this block");
+        assertThat(two.sectionYamlNote()).endsWith("Any pin you already have for them is not in this block: keep it "
+            + "by hand.");
     }
 
     @Test
@@ -366,8 +403,7 @@ class DiscoveryPageTest {
 
         assertThat(section.sectionHasRows()).isFalse();
         assertThat(section.sectionRows()).isEmpty();
-        assertThat(parse(section.sectionYaml())).isEqualTo(Map.of("pins", Map.of("rooms", Map.of(), "favourites",
-            Map.of())));
+        assertThat(bound(section.sectionYaml())).isEqualTo(Map.of("rooms", Map.of(), "favourites", Map.of()));
     }
 
     @Test
@@ -410,10 +446,10 @@ class DiscoveryPageTest {
     @Test
     void everyKnownReasonHasWordsAndAFixAndAnUnknownOneNeither() {
         for (String reason : List.of("collision", "no-key", "no-group", "no-room", "pin-unmatched")) {
-            assertThat(Reasons.of(reason).why()).as(reason).isNotEmpty();
-            assertThat(Reasons.of(reason).fix()).as(reason).isNotEmpty();
+            assertThat(Reasons.of("rooms", reason).why()).as(reason).isNotEmpty();
+            assertThat(Reasons.of("rooms", reason).fix()).as(reason).isNotEmpty();
         }
-        assertThat(Reasons.of("other")).isEqualTo(new Reasons.Words("", ""));
+        assertThat(Reasons.of("rooms", "other")).isEqualTo(new Reasons.Words("", ""));
         assertThat(Reasons.needsAKey("collision")).isTrue();
         assertThat(Reasons.needsAKey("no-key")).isTrue();
         assertThat(Reasons.needsAKey("no-group")).isFalse();

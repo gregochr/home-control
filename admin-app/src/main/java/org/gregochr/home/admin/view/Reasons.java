@@ -5,7 +5,8 @@ import java.util.Objects;
 
 /**
  * What the Discovery page says about each reason a catalogue gives for an entry having no usable key, in words, and
- * what fixes it. A reason this app does not know has neither: the page then shows only "Unresolved".
+ * what fixes it. Every reason sonos-service and hue-service emit is here; one this app does not know has
+ * neither, and the page then shows only "Unresolved".
  */
 final class Reasons {
 
@@ -39,7 +40,12 @@ final class Reasons {
         "no-room", new Words("The room this setting names is not among the rooms found.",
             "Correct the key in the configuration, or remove the setting."),
         "pin-unmatched", new Words("No device has the id this pin names.",
-            "Check the id against the catalogue, or remove the pin."));
+            "Check the id against the catalogue, or remove the pin."),
+        "ambiguous", new Words("Several households were found and none is chosen, so no room has a key.",
+            "Choose one with a household line below."));
+
+    private static final Words UNMATCHED_HOUSEHOLD = new Words("No household has the id this setting names.",
+        "Choose a household with a line below, or leave the household blank when only one is found.");
 
     private Reasons() {
     }
@@ -47,11 +53,25 @@ final class Reasons {
     /**
      * Looks a reason up.
      *
+     * @param kind the kind of the entry, since a household that matched nothing has its own words
      * @param reason the reason as the service gave it
      * @return its words, or empty words for a reason that is not known
      */
-    static Words of(String reason) {
+    static Words of(String kind, String reason) {
+        if ("household".equals(kind) && isUnmatchedPin(reason)) {
+            return UNMATCHED_HOUSEHOLD;
+        }
         return KNOWN.getOrDefault(reason, UNKNOWN);
+    }
+
+    /**
+     * Says whether a reason is a pin that matches no device.
+     *
+     * @param reason the reason as the service gave it
+     * @return true for {@code pin-unmatched}
+     */
+    static boolean isUnmatchedPin(String reason) {
+        return "pin-unmatched".equals(reason);
     }
 
     /**

@@ -36,6 +36,8 @@ final class PinYaml {
 
     private static final String ALLOWED_PUNCTUATION = " -_.,()'&";
     private static final String INDENT = "  ";
+    private static final String NOT_FOUND = "  # matched nothing when this page was read";
+    private static final String CLASH = "  # not kept: its key or id is already pinned above";
 
     private PinYaml() {
     }
@@ -66,9 +68,10 @@ final class PinYaml {
      *
      * @param kind the kind, a name of the service's own pins section
      * @param pins what is resolved, in order
+     * @param unmatched the pins that match no device now (the device may be off), kept so a replaced block loses none
      * @param unkeyedIds the ids of what has no key, for a {@code choose_a_key} comment each
      */
-    record Group(String kind, List<Pin> pins, List<String> unkeyedIds) {
+    record Group(String kind, List<Pin> pins, List<Pin> unmatched, List<String> unkeyedIds) {
 
         /**
          * Checks and copies the parts.
@@ -78,7 +81,19 @@ final class PinYaml {
         Group {
             Objects.requireNonNull(kind, "kind");
             pins = List.copyOf(pins);
+            unmatched = List.copyOf(unmatched);
             unkeyedIds = List.copyOf(unkeyedIds);
+        }
+
+        /**
+         * A group with no unmatched pins.
+         *
+         * @param kind the kind
+         * @param pins what is resolved
+         * @param unkeyedIds the ids of what has no key
+         */
+        Group(String kind, List<Pin> pins, List<String> unkeyedIds) {
+            this(kind, pins, List.of(), unkeyedIds);
         }
     }
 
@@ -130,10 +145,12 @@ final class PinYaml {
      *
      * @param key its key
      * @param id its hashed id
-     * @return {@code key: "id"}, or the empty text if the key or the id does not pass its check
+     * @return {@code "key": "id"}, or the empty text if the key or the id does not pass its check; the key is quoted
+     *     because YAML 1.1, which Spring reads, takes {@code on}, {@code yes}, {@code no} and {@code null} for a
+     *     boolean or null, and each of them is a key the services accept
      */
     static String line(String key, String id) {
-        return Checks.key(key) && Checks.id(id) ? key + ": \"" + id + "\"" : "";
+        return Checks.key(key) && Checks.id(id) ? "\"" + key + "\": \"" + id + "\"" : "";
     }
 
     /**
@@ -157,50 +174,65 @@ final class PinYaml {
     }
 
     /**
-     * Writes a service's whole {@code pins:} block, pinning every resolved key as it is now. A kind with nothing
-     * pinned is written as an empty map so that replacing the old block cannot leave an old pin behind, and an
-     * entry with no key is a comment under its kind.
+     * Writes a service's whole {@code pins:} block, ready to replace the old one under the service's own section: it
+     * starts at the indentation it needs there. It pins every resolved key as it is now and keeps every pin that
+     * matches nothing now (marked), so replacing the old block loses no pin. An entry with no key is a comment under
+     * its kind, and a kind with nothing in it is written without a value, so a pin typed in under it is valid.
      *
      * @param groups the kinds, in the order to write them
      * @return the block and how many entries were left out
      */
     static Block block(List<Group> groups) {
-        StringBuilder text = new StringBuilder("pins:\n");
+        StringBuilder text = new StringBuilder(INDENT).append("pins:\n");
         int dropped = 0;
         for (Group group : groups) {
-            List<String> pins = new ArrayList<>();
+            List<String> lines = new ArrayList<>();
             Set<String> keys = new HashSet<>();
             Set<String> ids = new HashSet<>();
             for (Pin pin : group.pins()) {
                 String line = line(pin.key(), pin.id());
-                if (line.isEmpty() || !keys.add(pin.key()) || !ids.add(pin.id())) {
+                if (line.isEmpty() || !claim(keys, ids, pin)) {
                     dropped++;
                 } else {
-                    pins.add(withName(line, pin.name()));
+                    lines.add(withName(line, pin.name()));
                 }
             }
-            List<String> comments = new ArrayList<>();
+            for (Pin pin : group.unmatched()) {
+                String line = line(pin.key(), pin.id());
+                if (line.isEmpty()) {
+                    dropped++;
+                } else if (claim(keys, ids, pin)) {
+                    lines.add(line + NOT_FOUND);
+                } else {
+                    lines.add("# " + line + CLASH);
+                }
+            }
             for (String id : group.unkeyedIds()) {
                 String comment = chooseLine(id);
                 if (comment.isEmpty()) {
                     dropped++;
                 } else {
-                    comments.add(comment);
+                    lines.add(comment);
                 }
             }
-            append(text, group.kind(), pins, comments);
+            text.append(INDENT).append(INDENT).append(group.kind()).append(":\n");
+            lines.forEach(line -> text.append(INDENT).append(INDENT).append(INDENT).append(line).append('\n'));
         }
         return new Block(text.toString(), dropped);
+    }
+
+    /** Takes a key and an id for a pin, unless either is already taken in this kind (the services refuse both). */
+    private static boolean claim(Set<String> keys, Set<String> ids, Pin pin) {
+        if (keys.contains(pin.key()) || ids.contains(pin.id())) {
+            return false;
+        }
+        keys.add(pin.key());
+        ids.add(pin.id());
+        return true;
     }
 
     private static String withName(String line, String rawName) {
         String name = name(rawName);
         return name.isEmpty() ? line : line + "  # " + name;
-    }
-
-    private static void append(StringBuilder text, String kind, List<String> pins, List<String> comments) {
-        text.append(INDENT).append(kind).append(':').append(pins.isEmpty() ? " {}" : "").append('\n');
-        pins.forEach(pin -> text.append(INDENT).append(INDENT).append(pin).append('\n'));
-        comments.forEach(comment -> text.append(INDENT).append(INDENT).append(comment).append('\n'));
     }
 }

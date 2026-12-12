@@ -131,7 +131,7 @@ class HostileTextTest {
         assertThat(block).doesNotContain("<").doesNotContain("{{").doesNotContain("injected: true")
             .doesNotContain(" ");
         assertThat(document.select("code.yaml").eachText()).as("each line to copy is key and id only")
-            .allMatch(line -> line.matches("[a-z][a-z0-9_]*: \"[0-9a-f]{16}\"|household: \"[0-9a-f]{16}\"|"
+            .allMatch(line -> line.matches("\"[a-z][a-z0-9_]*\": \"[0-9a-f]{16}\"|household: \"[0-9a-f]{16}\"|"
                 + "# choose_a_key: \"[0-9a-f]{16}\""));
     }
 

@@ -15,12 +15,15 @@ import java.util.Objects;
  * @param sectionYaml the whole {@code pins:} block
  * @param sectionHasYamlNote whether some entries were left out of the block
  * @param sectionYamlNote how many, in words
- * @param sectionHasHouseholds whether there is more than one household to choose from
+ * @param sectionHasHouseholds whether there are household lines to show: several households, or a household in the
+ *     configuration that matched none
+ * @param sectionHouseholdsTitle the heading over them
  * @param sectionHouseholds the households, each with its line
  */
 public record DiscoverySection(String sectionId, String sectionTitle, String sectionConfigPath,
         List<DiscoveryRow> sectionRows, boolean sectionHasRows, String sectionYaml, boolean sectionHasYamlNote,
-        String sectionYamlNote, boolean sectionHasHouseholds, List<HouseholdLine> sectionHouseholds) {
+        String sectionYamlNote, boolean sectionHasHouseholds, String sectionHouseholdsTitle,
+        List<HouseholdLine> sectionHouseholds) {
 
     /**
      * Checks and copies the parts.
@@ -34,6 +37,7 @@ public record DiscoverySection(String sectionId, String sectionTitle, String sec
         sectionRows = List.copyOf(sectionRows);
         Objects.requireNonNull(sectionYaml, "sectionYaml");
         Objects.requireNonNull(sectionYamlNote, "sectionYamlNote");
+        Objects.requireNonNull(sectionHouseholdsTitle, "sectionHouseholdsTitle");
         sectionHouseholds = List.copyOf(sectionHouseholds);
     }
 }
