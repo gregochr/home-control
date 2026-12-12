@@ -25,12 +25,12 @@ final class HealthCards {
      * Builds the cards.
      *
      * @param reads what was read
-     * @return Sonos, Hue and then the deck adapter when it is configured
+     * @return Hue, Sonos (the order of the sections) and then the deck adapter when it is configured
      */
     static List<HealthCard> of(CommandsReads reads) {
         List<HealthCard> cards = new ArrayList<>();
-        cards.add(sonos(reads));
         cards.add(hue(reads));
+        cards.add(sonos(reads));
         if (reads.deckConfigured()) {
             cards.add(card("Deck", reads.deck(), healthFacts(reads.deck())));
         }

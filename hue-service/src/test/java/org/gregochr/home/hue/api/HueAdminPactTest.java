@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -103,17 +102,22 @@ class HueAdminPactTest extends HueApiTestBase {
 
     @State("recent outcomes: a failed command with its problem, a merged command and a succeeded command")
     void aFailedAMergedAndASucceededCommand() throws Exception {
-        accept(post("/v1/rooms/room_1/on"));
-        Eventually.await("the first command to succeed", () -> anyWithStatus("succeeded"));
+        // Each wait is on the id of the command the step sent, never on "some outcome has this status": the ledger is
+        // shared with the other interactions, so a leftover outcome would let the step go on before its own ran.
+        String succeeded = accept(post("/v1/rooms/room_1/on"));
+        Eventually.await("the first command to succeed", () -> statusOf(succeeded).equals("succeeded"));
         StubBeans.failNextRunWithDeviceOffline();
-        accept(post("/v1/rooms/room_1/off"));
-        Eventually.await("the second command to fail", () -> anyWithStatus("failed"));
-        // The held command keeps the queue busy, so the next light change waits and the one after it merges into it.
+        String failed = accept(post("/v1/rooms/room_1/off"));
+        Eventually.await("the second command to fail", () -> statusOf(failed).equals("failed"));
+        // The held command keeps the queue busy, so the next two light changes wait and the first merges into the
+        // second.
         held = StubBeans.holdNextRun();
         accept(post("/v1/rooms/room_1/on"));
-        accept(put("/v1/rooms/room_1/light").contentType("application/json").content("{\"brightness\":30}"));
+        // The planner folds the earlier of two adjacent light changes into the later one, so the earlier ends merged.
+        String merged = accept(put("/v1/rooms/room_1/light").contentType("application/json")
+            .content("{\"brightness\":30}"));
         accept(put("/v1/rooms/room_1/light").contentType("application/json").content("{\"brightness\":50}"));
-        Eventually.await("the later light change to merge into the earlier", () -> anyWithStatus("merged"));
+        Eventually.await("the earlier light change to merge into the later", () -> statusOf(merged).equals("merged"));
     }
 
     @State("a succeeded command is on record")
@@ -136,11 +140,6 @@ class HueAdminPactTest extends HueApiTestBase {
 
     private String statusOf(String id) {
         return read("/v1/commands/" + id, "$.status");
-    }
-
-    private boolean anyWithStatus(String status) {
-        List<String> statuses = read("/v1/commands", "$.commands[*].status");
-        return statuses.contains(status);
     }
 
     private <T> T read(String path, String expression) {

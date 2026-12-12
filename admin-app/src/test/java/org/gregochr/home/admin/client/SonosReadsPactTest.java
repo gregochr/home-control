@@ -34,6 +34,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 class SonosReadsPactTest {
 
     static final String PROVIDER = "sonos-service";
+    /** A resource the ledger state's commands are sent to. */
+    static final String RESOURCE = "rooms/lounge";
     static final String ROOMS_STATE = "room lounge plays favourite radio_one in a group with bed1 with a volume change "
         + "pending, room kitchen plays a stream, room guest_room sleeps and room study has gone";
     static final String PENDING_ID = "00000000-0000-4000-8000-000000000001";
@@ -93,7 +95,7 @@ class SonosReadsPactTest {
                     favourite.stringType("key", "radio_one");
                     favourite.stringType("name", "Radio One");
                 });
-            })), ReadsPacts.LEDGER_STATE, ReadsPacts.FOUND_STATE,
+            })), RESOURCE, ReadsPacts.LEDGER_STATE, ReadsPacts.FOUND_STATE,
                 ReadsPacts.UNKNOWN_STATE).toPact(V4Pact.class);
     }
 
@@ -133,7 +135,7 @@ class SonosReadsPactTest {
             Catalogue names = ((Read.Got<Catalogue>) catalogue).value();
             assertThat(names.nameOf("rooms", "lounge")).isEqualTo("Lounge");
             assertThat(names.nameOf("favourites", "radio_one")).isEqualTo("Radio One");
-            ReadsPacts.assertCommandsRead(client);
+            ReadsPacts.assertCommandsRead(client, RESOURCE);
         }
     }
 

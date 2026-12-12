@@ -453,6 +453,126 @@
 
         ]
       },
+      "description": "a read of the recent outcomes of one client on one resource",
+      "key": "834ecd38",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "recent outcomes: a failed command with its problem, a merged command and a succeeded command"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/commands",
+        "query": {
+          "client": [
+            "deck"
+          ],
+          "limit": [
+            "200"
+          ],
+          "resource": [
+            "rooms/room_1"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "content": {
+            "commands": [
+              {
+                "clientId": "deck",
+                "command": "on",
+                "commandId": "00000000-0000-4000-8000-0000000000a1",
+                "enqueuedAt": "2026-12-12T10:00:00Z",
+                "resource": "rooms/room_1",
+                "status": "failed"
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.commands": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "arrayContains",
+                  "variants": [
+                    {
+                      "generators": {
+
+                      },
+                      "index": 0,
+                      "rules": {
+                        "$.clientId": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.command": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.commandId": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "regex",
+                              "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                            }
+                          ]
+                        },
+                        "$.enqueuedAt": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.HueReadsPactTest.theAppReadsTheGroupsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
       "description": "a read of the state of the groups",
       "key": "920f2de8",
       "pending": false,

@@ -23,6 +23,7 @@ final class CommandSections {
 
     private static final String PROBLEM_PREFIX = "urn:home-control:problem:";
     private static final String NONE = "-";
+    private static final int LIST_LIMIT = 200;
 
     /** A resource with a command in flight. */
     private record Pending(String resource, String commandId) {
@@ -57,15 +58,19 @@ final class CommandSections {
         List<CommandRow> rows = outcomes.stream()
             .filter(outcome -> query.status().isEmpty() || query.status().equals(outcome.status()))
             .map(outcome -> row(query, service, outcome)).toList();
-        return new CommandSection(service + "-commands", title, note(query, rows.size()),
+        return new CommandSection(service + "-commands", title, note(query, rows.size(), outcomes.size()),
             pendingRows(query, service, outcomes, pending), rows);
     }
 
-    private static String note(CommandsQuery query, int shown) {
+    private static String note(CommandsQuery query, int shown, int listed) {
+        String cap = listed >= LIST_LIMIT ? " The service's list was cut at " + LIST_LIMIT + "." : "";
+        String pending = query.status().isEmpty() && query.client().isEmpty() ? ""
+            : " Pending commands are not listed under a status or client filter.";
         if (query.status().isEmpty()) {
-            return "Showing " + shown + " recent outcomes, newest recorded first.";
+            return "Showing " + shown + " recent outcomes, newest recorded first." + cap + pending;
         }
-        return "Showing " + shown + " " + query.status() + " outcomes in the last 200 recorded, newest first.";
+        return "Showing " + shown + " " + query.status() + " outcomes in the newest " + LIST_LIMIT
+            + " listed, newest first." + cap + pending;
     }
 
     private static CommandRow row(CommandsQuery query, String service, Outcome outcome) {

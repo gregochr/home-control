@@ -126,18 +126,23 @@ class SonosAdminPactTest extends SonosApiTestBase {
 
     @State(LEDGER)
     void aFailedAMergedAndASucceededCommand() throws Exception {
+        // Each wait is on the id of the command the step sent, never on "some outcome has this status": the ledger is
+        // shared with the other interactions, so a leftover outcome would let the step go on before its own ran.
         householdWithTheLoungeKnown();
-        accept(put("/v1/rooms/lounge/volume").contentType("application/json").content("{\"volume\":20}"));
-        Eventually.await("the first command to succeed", () -> anyWithStatus("succeeded"));
+        String succeeded = accept(put("/v1/rooms/lounge/volume").contentType("application/json")
+            .content("{\"volume\":20}"));
+        Eventually.await("the first command to succeed", () -> statusOf(succeeded).equals("succeeded"));
         sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
-        accept(put("/v1/rooms/lounge/volume").contentType("application/json").content("{\"volume\":25}"));
-        Eventually.await("the second command to fail", () -> anyWithStatus("failed"));
-        // The held change keeps the queue busy, so the next step waits and the one after it merges into it.
+        String failed = accept(put("/v1/rooms/lounge/volume").contentType("application/json")
+            .content("{\"volume\":25}"));
+        Eventually.await("the second command to fail", () -> statusOf(failed).equals("failed"));
+        // The held change keeps the queue busy, so the next two steps wait and the first merges into the second.
         held = sonos.hold(Step.SET_VOLUME, 1);
         accept(put("/v1/rooms/lounge/volume").contentType("application/json").content("{\"volume\":30}"));
+        // The planner folds the earlier of two adjacent steps into the later one, so the earlier ends merged.
+        String merged = accept(post("/v1/rooms/lounge/volume/up"));
         accept(post("/v1/rooms/lounge/volume/up"));
-        accept(post("/v1/rooms/lounge/volume/up"));
-        Eventually.await("the later step to merge into the earlier", () -> anyWithStatus("merged"));
+        Eventually.await("the earlier step to merge into the later", () -> statusOf(merged).equals("merged"));
     }
 
     @State(value = LEDGER, action = StateChangeAction.TEARDOWN)
@@ -177,11 +182,6 @@ class SonosAdminPactTest extends SonosApiTestBase {
 
     private String statusOf(String id) {
         return read("/v1/commands/" + id, "$.status");
-    }
-
-    private boolean anyWithStatus(String status) {
-        List<String> statuses = read("/v1/commands", "$.commands[*].status");
-        return statuses.contains(status);
     }
 
     private <T> T read(String path, String expression) {

@@ -108,7 +108,7 @@ public final class HttpServiceSource implements ServiceSource {
             return new Read.Missing<>(CommandsReads.NOT_READ);
         }
         ServiceClient client = CommandsQuery.SONOS.equals(query.service()) ? sonos : hue;
-        return client.get(COMMANDS + "/" + query.id(), "command").flatMap(OutcomeReader::one);
+        return client.getOutcome(COMMANDS + "/" + query.id(), "command").flatMap(OutcomeReader::one);
     }
 
     private <S, T> Parts<S, T> parts(ServiceClient client, boolean listed, String listPath,

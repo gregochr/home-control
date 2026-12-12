@@ -34,6 +34,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 class HueReadsPactTest {
 
     static final String PROVIDER = "hue-service";
+    /** A resource the ledger state's commands are sent to. */
+    static final String RESOURCE = "rooms/room_1";
     static final String GROUPS_STATE = "room lounge is on with a brightness change pending, zone guest_room shows "
         + "scene guest_room_relax and zone bed_zone has gone";
     static final String CATALOGUE_STATE = "the bridge's catalogue is known";
@@ -77,7 +79,7 @@ class HueReadsPactTest {
                     scene.stringType("key", "guest_room_relax");
                     scene.stringType("name", "Relax");
                 });
-            })), ReadsPacts.LEDGER_STATE, ReadsPacts.FOUND_STATE,
+            })), RESOURCE, ReadsPacts.LEDGER_STATE, ReadsPacts.FOUND_STATE,
                 ReadsPacts.UNKNOWN_STATE).toPact(V4Pact.class);
     }
 
@@ -109,7 +111,7 @@ class HueReadsPactTest {
             assertThat(names.nameOf("rooms", "lounge")).isEqualTo("Lounge");
             assertThat(names.nameOf("zones", "guest_room")).isEqualTo("Guest Room");
             assertThat(names.nameOf("scenes", "guest_room_relax")).isEqualTo("Relax");
-            ReadsPacts.assertCommandsRead(client);
+            ReadsPacts.assertCommandsRead(client, RESOURCE);
         }
     }
 

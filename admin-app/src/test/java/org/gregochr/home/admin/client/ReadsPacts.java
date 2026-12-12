@@ -3,6 +3,8 @@ package org.gregochr.home.admin.client;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -67,6 +69,9 @@ final class ReadsPacts {
         return respond(pact.given(state), description, path, body);
     }
 
+    /** The client id the provider states send their commands with. */
+    static final String CLIENT_SENT = "deck";
+
     /** The provider state of the list of outcomes. */
     static final String LEDGER_STATE = "recent outcomes: a failed command with its problem, a merged command and a "
         + "succeeded command";
@@ -92,11 +97,13 @@ final class ReadsPacts {
      * @param pact the pact so far
      * @param description what the interaction is
      * @param state the provider state it needs
+     * @param query the query string, which starts with {@code limit=200}
      * @param body the answer's JSON body
      * @return the pact so far, for the next interaction
      */
-    static PactDslResponse listing(PactDslResponse pact, String description, String state, DslPart body) {
-        return pact.given(state).uponReceiving(description).method("GET").path("/v1/commands").query("limit=200")
+    static PactDslResponse listing(PactDslResponse pact, String description, String state, String query,
+            DslPart body) {
+        return pact.given(state).uponReceiving(description).method("GET").path("/v1/commands").query(query)
             .headers("X-Client-Id", CLIENT, "Accept", "application/json")
             .willRespondWith().status(200).headers(Map.of("Content-Type", "application/json")).body(body);
     }
@@ -151,17 +158,19 @@ final class ReadsPacts {
     }
 
     /**
-     * Adds the three interactions about commands to a pact: the recent outcomes, one outcome and one that is unknown.
+     * Adds the interactions about commands to a pact: the recent outcomes, those of one client on one resource, one
+     * outcome and one that is unknown.
      *
      * @param pact the pact so far
+     * @param resource a resource the ledger state's commands were sent to, such as {@code rooms/lounge}
      * @param ledgerState the provider state of the list: a failed command, a merged one and a succeeded one
      * @param foundState the provider state of the single outcome, which returns {@link #ID_KEY}
      * @param unknownState the provider state of the unknown id
      * @return the pact so far
      */
-    static PactDslResponse commands(PactDslResponse pact, String ledgerState, String foundState,
+    static PactDslResponse commands(PactDslResponse pact, String resource, String ledgerState, String foundState,
             String unknownState) {
-        PactDslResponse listed = listing(pact, "a read of the recent outcomes", ledgerState,
+        PactDslResponse listed = listing(pact, "a read of the recent outcomes", ledgerState, "limit=200",
             object(body -> body.arrayContaining("commands", list -> {
                 list.object(failed -> {
                     failed.stringType("resource", "rooms/lounge");
@@ -183,7 +192,14 @@ final class ReadsPacts {
                     done.stringType("finishedAt", "2026-12-12T10:00:02Z");
                 });
             })));
-        return unknown(found(listed, "a read of one outcome", foundState, object(body -> {
+        PactDslResponse filtered = listing(listed, "a read of the recent outcomes of one client on one resource",
+            ledgerState, "limit=200&client=" + CLIENT_SENT + "&resource=" + resource,
+            object(body -> body.arrayContaining("commands", list -> list.object(failed -> {
+                outcome(failed, "00000000-0000-4000-8000-0000000000a1", "failed");
+                failed.stringValue("resource", resource);
+                failed.stringValue("clientId", CLIENT_SENT);
+            }))));
+        return unknown(found(filtered, "a read of one outcome", foundState, object(body -> {
             outcome(body, EXAMPLE_ID, "succeeded");
             body.stringType("finishedAt", "2026-12-12T10:00:02Z");
         })), "a read of a command the service has no outcome for", unknownState);
@@ -193,8 +209,16 @@ final class ReadsPacts {
      * Reads the three commands interactions through the app's own client and readers, and checks what they got.
      *
      * @param client the client of the mock server
+     * @param resource the resource the filtered read asks about
      */
-    static void assertCommandsRead(ServiceClient client) {
+    static void assertCommandsRead(ServiceClient client, String resource) {
+        List<Outcome> own = ((Read.Got<List<Outcome>>) client
+            .get("/v1/commands?limit=200&client=" + CLIENT_SENT + "&resource=" + encode(resource), "commands")
+            .flatMap(OutcomeReader::list)).value();
+        assertThat(own).isNotEmpty().allSatisfy(each -> {
+            assertThat(each.clientId()).isEqualTo(CLIENT_SENT);
+            assertThat(each.resource()).isEqualTo(resource);
+        });
         List<Outcome> list = ((Read.Got<List<Outcome>>) client.get("/v1/commands?limit=200", "commands")
             .flatMap(OutcomeReader::list)).value();
         Outcome failed = byStatus(list, "failed");
@@ -211,6 +235,10 @@ final class ReadsPacts {
         assertThat(one.commandId()).isEqualTo(EXAMPLE_ID);
         assertThat(one.status()).isEqualTo("succeeded");
         assertThat(client.get("/v1/commands/" + UNKNOWN_ID, "command")).isEqualTo(new Read.Missing<>("status 404"));
+    }
+
+    private static String encode(String resource) {
+        return URLEncoder.encode(resource, StandardCharsets.UTF_8);
     }
 
     private static Outcome byStatus(List<Outcome> list, String status) {

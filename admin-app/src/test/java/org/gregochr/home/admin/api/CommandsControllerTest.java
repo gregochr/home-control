@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 
 import org.gregochr.home.admin.config.AdminApplication;
@@ -159,9 +160,9 @@ class CommandsControllerTest {
     void theHealthCardsAreOnThePage() throws Exception {
         Document document = page(get("/commands"));
 
-        assertThat(document.select("#health-heading ~ ul.cards h3").eachText()).containsExactly("Sonos Up", "Hue Up",
+        assertThat(document.select("#health-heading ~ ul.cards h3").eachText()).containsExactly("Hue Up", "Sonos Up",
             "Deck Up");
-        Element sonos = document.select("#health-heading ~ ul.cards li").first();
+        Element sonos = document.select("#health-heading ~ ul.cards li").get(1);
         assertThat(sonos.select("dt").eachText()).containsExactly("Health", "Health read", "State read", "Online",
             "Players found", "Discovery", "Events silent", "API disabled", "Unresolved");
         assertThat(sonos.select("dd").eachText()).containsExactly("UP", "ok", "ok", "Yes", "3", "ssdp", "Yes", "No",
@@ -220,8 +221,8 @@ class CommandsControllerTest {
             .isEqualTo("No outcomes to show.");
         assertThat(document.select("nav .dots li").eachText()).containsExactly("Sonos Unreachable", "Hue Offline",
             "Deck Unreachable");
-        assertThat(document.select("#health-heading ~ ul.cards h3").eachText()).containsExactly("Sonos Unreachable",
-            "Hue Up", "Deck Unreachable");
+        assertThat(document.select("#health-heading ~ ul.cards h3").eachText()).containsExactly("Hue Up",
+            "Sonos Unreachable", "Deck Unreachable");
     }
 
     @Test
@@ -267,11 +268,16 @@ class CommandsControllerTest {
         assertBadRequest(perform(request), id);
     }
 
+    /** What a template would print for the value if it escaped it, so an escaped echo is caught too. */
+    private static String escaped(String value) {
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    }
+
     private void assertBadRequest(MvcResult result, String value) throws Exception {
         String html = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
         assertThat(result.getResponse().getContentType()).startsWith("text/html");
-        assertThat(html).doesNotContain(value).doesNotContain("00000000-0000-4000");
+        assertThat(html).doesNotContain(value).doesNotContain(escaped(value)).doesNotContain("00000000-0000-4000");
         Document document = Jsoup.parse(html);
         assertThat(document.title()).isEqualTo("Bad request - Home control admin");
         assertThat(document.select("h1").eachText()).containsExactly("Bad request");
@@ -299,5 +305,26 @@ class CommandsControllerTest {
         page(get("/commands").param("limit", "5").param("x", "<script>"));
 
         assertThat(source.lastQuery()).isEqualTo(CommandsQuery.NONE);
+    }
+
+    @Test
+    void aRawPercentEncodedQueryIsDecodedBeforeItIsValidated() throws Exception {
+        page(get(URI.create("/commands?resource=rooms%2Flounge&client=deck")));
+
+        assertThat(source.lastQuery()).isEqualTo(new CommandsQuery("", "", "deck", "rooms/lounge", ""));
+    }
+
+    @Test
+    void aDoubleEncodedSlashIsNotASlashAndIsRefused() throws Exception {
+        MvcResult result = perform(get(URI.create("/commands?resource=rooms%252Flounge")));
+
+        assertBadRequest(result, "rooms%252Flounge");
+    }
+
+    @Test
+    void anEncodedMarkupValueIsRefusedAndNotEchoed() throws Exception {
+        MvcResult result = perform(get(URI.create("/commands?client=%3Cscript%3Ealert(1)%3C%2Fscript%3E")));
+
+        assertBadRequest(result, "<script>");
     }
 }

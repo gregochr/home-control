@@ -84,7 +84,7 @@ class HealthCardsTest {
 
         List<HealthCard> cards = cards(reads(well.sonos(), well.hue(), false, Reads.missing("not configured")));
 
-        assertThat(cards).extracting(HealthCard::cardName).containsExactly("Sonos", "Hue");
+        assertThat(cards).extracting(HealthCard::cardName).containsExactly("Hue", "Sonos");
     }
 
     @Test

@@ -130,10 +130,35 @@ class CommandsPageTest {
         CommandsPage page = page(query("", "merged", "", "", ""));
 
         assertThat(section(page, "Sonos").secRows()).extracting(CommandRow::rowStatus).containsExactly("merged");
-        assertThat(section(page, "Sonos").secNote()).isEqualTo("Showing 1 merged outcomes in the last 200 recorded, "
-            + "newest first.");
+        assertThat(section(page, "Sonos").secNote()).isEqualTo("Showing 1 merged outcomes in the newest 200 "
+            + "listed, newest first. Pending commands are not listed under a status or client filter.");
         assertThat(section(page, "Hue").secRows()).isEmpty();
-        assertThat(section(page, "Hue").secNote()).contains("Showing 0 merged outcomes in the last 200");
+        assertThat(section(page, "Hue").secNote()).contains("Showing 0 merged outcomes in the newest 200 listed");
+    }
+
+    @Test
+    void aClientOrStatusFilterSaysPendingCommandsAreNotListedAndNoFilterOrAResourceFilterDoesNot() {
+        String line = "Pending commands are not listed under a status or client filter.";
+
+        assertThat(section(page(query("", "", "deck", "", "")), "Sonos").secNote()).endsWith(line);
+        assertThat(section(page(query("", "failed", "", "", "")), "Hue").secNote()).endsWith(line);
+        assertThat(section(page(CommandsQuery.NONE), "Sonos").secNote()).doesNotContain("Pending");
+        assertThat(section(page(query("", "", "", "rooms/lounge", "")), "Sonos").secNote())
+            .doesNotContain("Pending");
+    }
+
+    @Test
+    void aListThatReachedTheTwoHundredCapSaysItWasCut() {
+        String outcome = "{\"commandId\":\"" + A1 + "\",\"command\":\"on\",\"status\":\"succeeded\"}";
+        String atCap = "{\"commands\":[" + String.join(",", java.util.Collections.nCopies(200, outcome)) + "]}";
+        String justUnder = "{\"commands\":[" + String.join(",", java.util.Collections.nCopies(199, outcome)) + "]}";
+
+        CommandsPage capped = CommandsPage.of(withOutcomes(CommandsQuery.NONE, atCap, justUnder), 15);
+
+        assertThat(section(capped, "Sonos").secNote())
+            .isEqualTo("Showing 200 recent outcomes, newest recorded first. The service's list was cut at 200.");
+        assertThat(section(capped, "Hue").secNote())
+            .isEqualTo("Showing 199 recent outcomes, newest recorded first.");
     }
 
     @Test
@@ -416,7 +441,7 @@ class CommandsPageTest {
     @Test
     void theCardsAreTheHealthCards() {
         assertThat(page(CommandsQuery.NONE).cards()).extracting(HealthCard::cardName)
-            .containsExactly("Sonos", "Hue", "Deck");
+            .containsExactly("Hue", "Sonos", "Deck");
     }
 
     @Test
