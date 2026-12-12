@@ -332,4 +332,110 @@ class ImageTypeTest {
             assertThat(inspect(png)).as("signature byte %d", at).isEmpty();
         }
     }
+
+    /** A JPEG built from raw segments after the start-of-image marker, so a test can place any marker. */
+    private static byte[] jpegOf(int[]... parts) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xD8});
+        for (int[] part : parts) {
+            for (int value : part) {
+                out.write(value);
+            }
+        }
+        return out.toByteArray();
+    }
+
+    /** A start-of-frame segment of the given marker, 300 wide and 200 high. */
+    private static int[] frame(int marker) {
+        return new int[] {0xFF, marker, 0, 17, 8, 0, 200, 1, 44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    }
+
+    private static void assertDimensions(byte[] body, int width, int height) {
+        assertThat(inspect(body)).contains(new ImageType.Image(ImageType.JPEG, width, height));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0xD9, 0xDA, 0x00})
+    void nothingAfterTheEndOrTheDataOrAStuffedByteIsReadEvenIfItLooksLikeAFrame(int marker) {
+        assertThat(inspect(jpegOf(new int[] {0xFF, marker, 0, 2}, frame(0xC0)))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0x01, 0xD0, 0xD7, 0xD8})
+    void aMarkerWithNoLengthIsSkippedWhateverEndOfTheRangeItIsOn(int marker) {
+        assertDimensions(jpegOf(new int[] {0xFF, marker}, frame(0xC0)), 300, 200);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0x02, 0x7F, 0xBF})
+    void aMarkerBelowTheFramesIsSkippedByItsLengthNotTakenForAFrame(int marker) {
+        int[] other = {0xFF, marker, 0, 11, 8, 0, 1, 0, 1, 1, 0, 0, 0};
+        assertDimensions(jpegOf(other, frame(0xC0)), 300, 200);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0xC0, 0xC3, 0xC5, 0xC7, 0xC9, 0xCB, 0xCD, 0xCF})
+    void everyFrameMarkerFromC0ToCfExceptTheThreeThatAreNotFramesIsAFrame(int marker) {
+        assertDimensions(jpegOf(frame(marker)), 300, 200);
+    }
+
+    @Test
+    void aSegmentOfTheLeastLengthTwoHasNoDataAndIsSkipped() {
+        assertDimensions(jpegOf(new int[] {0xFF, 0xE0, 0, 2}, frame(0xC0)), 300, 200);
+    }
+
+    @Test
+    void aLoneFillByteAtTheVeryEndIsRefusedWithoutReadingPastIt() {
+        assertThat(inspect(jpegOf(new int[] {0xFF, 0xE0, 0, 2, 0xFF}))).isEmpty();
+    }
+
+    @Test
+    void aFrameWhoseSegmentLengthIsExactlyTheMinimumIsRead() {
+        assertDimensions(jpegOf(new int[] {0xFF, 0xC0, 0, 8, 8, 0, 200, 1, 44, 0}), 300, 200);
+    }
+
+    @Test
+    void aFrameWhoseSegmentLengthIsOneUnderTheMinimumIsRefusedEvenWithRoomToRead() {
+        assertThat(inspect(jpegOf(new int[] {0xFF, 0xC0, 0, 7, 8, 0, 200, 1, 44, 0, 0, 0}))).isEmpty();
+    }
+
+    @Test
+    void aFrameSegmentThatEndsExactlyAtTheEndOfTheBodyIsReadAndOneByteLessIsNot() {
+        byte[] exact = jpegOf(frame(0xC0));
+
+        assertDimensions(exact, 300, 200);
+        assertThat(inspect(Arrays.copyOf(exact, exact.length - 1))).isEmpty();
+    }
+
+    @Test
+    void aPngWhoseIhdrEndsExactlyAtTheEndOfTheBodyIsReadAndOneByteLessIsNot() {
+        byte[] full = png(300, 200);
+
+        assertThat(inspect(Arrays.copyOf(full, 29))).contains(new ImageType.Image(ImageType.PNG, 300, 200));
+        assertThat(inspect(Arrays.copyOf(full, 28))).isEmpty();
+    }
+
+    @Test
+    void aPngSideOfTwoToThe31MinusOneIsKeptAndTwoToThe31IsRefusedOnEachSide() {
+        ImageType.Limits all = new ImageType.Limits(Integer.MAX_VALUE, Long.MAX_VALUE);
+
+        assertThat(ImageType.inspect(png(0x7FFF_FFFFL, 1), all))
+            .contains(new ImageType.Image(ImageType.PNG, Integer.MAX_VALUE, 1));
+        assertThat(ImageType.inspect(png(1, 0x7FFF_FFFFL), all))
+            .contains(new ImageType.Image(ImageType.PNG, 1, Integer.MAX_VALUE));
+        assertThat(ImageType.inspect(png(0x8000_0000L, 1), all)).isEmpty();
+        assertThat(ImageType.inspect(png(1, 0x8000_0000L), all)).isEmpty();
+    }
+
+    @Test
+    void aJpegWhoseThirdByteIsNotAMarkerIsNotAJpeg() {
+        assertThat(inspect(new byte[] {(byte) 0xFF, (byte) 0xD8, 0x00, (byte) 0xFF, (byte) 0xC0})).isEmpty();
+        assertThat(inspect(new byte[] {(byte) 0xFF, (byte) 0xD8})).isEmpty();
+    }
+
+    @Test
+    void aContentTypeThatStartsWithAParameterSeparatorNamesNothing() {
+        assertThat(ImageType.fromContentType(";image/png")).isEmpty();
+        assertThat(ImageType.fromContentType("image/png;")).contains(ImageType.PNG);
+    }
 }

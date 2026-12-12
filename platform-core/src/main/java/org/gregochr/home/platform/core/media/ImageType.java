@@ -1,5 +1,6 @@
 package org.gregochr.home.platform.core.media;
 
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -50,6 +51,8 @@ public enum ImageType {
     private static final byte[] PNG_IHDR = {'I', 'H', 'D', 'R'};
     private static final int JPEG_MARKER = 0xFF;
     private static final int JPEG_SOI = 0xD8;
+    private static final byte[] JPEG_SIGNATURE = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
+    private static final int NO_SEGMENT = -1;
     private static final int JPEG_FIRST_SOF = 0xC0;
     private static final int JPEG_LAST_SOF = 0xCF;
     private static final int JPEG_DHT = 0xC4;
@@ -57,6 +60,7 @@ public enum ImageType {
     private static final int JPEG_DAC = 0xCC;
     private static final int JPEG_TEM = 0x01;
     private static final int JPEG_FIRST_RST = 0xD0;
+    private static final int JPEG_LAST_RST = 0xD7;
     private static final int JPEG_EOI = 0xD9;
     private static final int JPEG_SOS = 0xDA;
     private static final int JPEG_SOF_MIN_LENGTH = 8;
@@ -88,9 +92,7 @@ public enum ImageType {
         if (contentType == null) {
             return Optional.empty();
         }
-        int parameters = contentType.indexOf(';');
-        String name = (parameters < 0 ? contentType : contentType.substring(0, parameters)).strip()
-            .toLowerCase(Locale.ROOT);
+        String name = contentType.split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
         for (ImageType type : values()) {
             if (type.mime.equals(name)) {
                 return Optional.of(type);
@@ -125,7 +127,7 @@ public enum ImageType {
         if (startsWith(body, PNG_SIGNATURE)) {
             return png(body);
         }
-        return isJpeg(body) ? jpeg(body) : Optional.empty();
+        return startsWith(body, JPEG_SIGNATURE) ? jpeg(body) : Optional.empty();
     }
 
     private static boolean fits(Image image, Limits limits) {
@@ -138,20 +140,8 @@ public enum ImageType {
     }
 
     private static boolean startsAt(byte[] body, int at, byte[] expected) {
-        if (body.length < at + expected.length) {
-            return false;
-        }
-        for (int offset = 0; offset < expected.length; offset++) {
-            if (body[at + offset] != expected[offset]) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean isJpeg(byte[] body) {
-        return body.length >= 3 && unsigned8(body, 0) == JPEG_MARKER && unsigned8(body, 1) == JPEG_SOI
-            && unsigned8(body, 2) == JPEG_MARKER;
+        return Arrays.mismatch(body, at, Math.min(body.length, at + expected.length), expected, 0,
+            expected.length) < 0;
     }
 
     private static Optional<Image> png(byte[] body) {
@@ -159,11 +149,9 @@ public enum ImageType {
             || !startsAt(body, PNG_CHUNK_AT + 4, PNG_IHDR)) {
             return Optional.empty();
         }
+        // A side of 2^31 or more wraps to a negative int, which fits() refuses with the zero sides.
         long width = unsigned32(body, PNG_CHUNK_AT + 8);
         long height = unsigned32(body, PNG_CHUNK_AT + 12);
-        if (width > Integer.MAX_VALUE || height > Integer.MAX_VALUE) {
-            return Optional.empty();
-        }
         return Optional.of(new Image(PNG, (int) width, (int) height));
     }
 
@@ -197,7 +185,7 @@ public enum ImageType {
                 return frame(body, at);
             } else {
                 int next = skip(body, at);
-                if (next < 0) {
+                if (next == NO_SEGMENT) {
                     return Optional.empty();
                 }
                 at = next;
@@ -206,17 +194,18 @@ public enum ImageType {
         return Optional.empty();
     }
 
-    /** The offset after the length-prefixed segment at {@code at}, or -1 if its length runs past the body. */
+    /** The offset after the length-prefixed segment at {@code at}, or {@code NO_SEGMENT} if it runs past the body. */
     private static int skip(byte[] body, int at) {
         if (at + 4 > body.length) {
-            return -1;
+            return NO_SEGMENT;
         }
         int length = unsigned16(body, at + 2);
-        return length < 2 || at + 2 + length > body.length ? -1 : at + 2 + length;
+        // A length of 0 or 1 lands on the length's own bytes (0x00, or 0x01), which are never a marker: refused next.
+        return at + 2 + length > body.length ? NO_SEGMENT : at + 2 + length;
     }
 
     private static Optional<Image> frame(byte[] body, int at) {
-        if (skip(body, at) < 0 || unsigned16(body, at + 2) < JPEG_SOF_MIN_LENGTH) {
+        if (skip(body, at) == NO_SEGMENT || unsigned16(body, at + 2) < JPEG_SOF_MIN_LENGTH) {
             return Optional.empty();
         }
         return Optional.of(new Image(JPEG, unsigned16(body, at + JPEG_SOF_WIDTH_AT),
@@ -224,7 +213,7 @@ public enum ImageType {
     }
 
     private static boolean hasNoLength(int marker) {
-        return marker == JPEG_TEM || marker == JPEG_SOI || marker >= JPEG_FIRST_RST && marker < JPEG_EOI;
+        return marker == JPEG_TEM || marker == JPEG_SOI || marker >= JPEG_FIRST_RST && marker <= JPEG_LAST_RST;
     }
 
     /** The end of the image, the start of its data, or a byte stuffing that cannot occur before a frame. */

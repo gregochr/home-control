@@ -78,7 +78,20 @@ public final class LinkArtSource implements ArtSource, AutoCloseable {
         if (refusal.isPresent()) {
             return new ArtResult.Refused(refusal.get());
         }
-        return target(address, path.value()).<ArtResult>map(target -> fetcher.fetch(target, deadline))
+        return fetchOver(address, path.value(), deadline);
+    }
+
+    /**
+     * Fetches a path from an address that has passed the address rules, if the URL it makes names that address and
+     * nothing else.
+     *
+     * @param address the player's address
+     * @param path the path and query
+     * @param deadline when the fetch must be over
+     * @return the result; refused for its authority if the URL would not be the player's
+     */
+    ArtResult fetchOver(InetSocketAddress address, String path, Deadline deadline) {
+        return target(address, path).<ArtResult>map(target -> fetcher.fetch(target, deadline))
             .orElseGet(() -> new ArtResult.Refused(ArtRefusal.AUTHORITY));
     }
 
@@ -125,7 +138,13 @@ public final class LinkArtSource implements ArtSource, AutoCloseable {
         return own.isOwn(host) ? Optional.of(ArtRefusal.OWN_ADDRESS) : Optional.empty();
     }
 
-    private static boolean inTailnet(InetAddress host) {
+    /**
+     * Tells whether an address is in the tailnet range 100.64.0.0/10, which only an IPv4 address can be.
+     *
+     * @param host the address
+     * @return true if it is in the range
+     */
+    static boolean inTailnet(InetAddress host) {
         if (!(host instanceof Inet4Address)) {
             return false;
         }

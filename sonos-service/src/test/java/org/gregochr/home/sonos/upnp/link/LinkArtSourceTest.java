@@ -221,4 +221,51 @@ class LinkArtSourceTest {
         topology.set(null);
         assertThat(source().address(PLAYER)).isEmpty();
     }
+
+    @Test
+    void aUrlWhoseAuthorityWouldNotBeThePlayersIsRefusedForItsAuthorityAndNothingIsRequested() {
+        InetSocketAddress player = new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), server.port());
+
+        ArtResult result = source().fetchOver(player, "@" + "evil.example/x", Deadline.after(Ticker.system(),
+            TestPatience.NETWORK));
+
+        assertThat(result).isEqualTo(new ArtResult.Refused(ArtRefusal.AUTHORITY));
+        assertThat(server.requests()).isEmpty();
+    }
+
+    @Test
+    void anAddressThatIsNotResolvedIsRefusedAsAnEndpointEvenWhenThePolicyAcceptsEverything() {
+        Player player = new Player(PLAYER, "Lounge", InetSocketAddress.createUnresolved("lounge.invalid", 1400), 1);
+        topology.set(new Topology(List.of(player), List.of(new Group(PLAYER, List.of(PLAYER))), List.of(), List.of(),
+            1));
+
+        assertThat(fetch()).isEqualTo(new ArtResult.Refused(ArtRefusal.ENDPOINT));
+        assertThat(server.requests()).isEmpty();
+    }
+
+    @Test
+    void onlyAnIpv4AddressCanBeInTheTailnet() {
+        assertThat(LinkArtSource.inTailnet(Ip.v4(100, 64, 0, 1))).isTrue();
+        assertThat(LinkArtSource.inTailnet(Ip.v4(100, 63, 0, 1))).isFalse();
+        byte[] sixteen = new byte[16];
+        sixteen[0] = 100;
+        sixteen[1] = 64;
+        assertThat(LinkArtSource.inTailnet(Ip.raw(sixteen))).isFalse();
+    }
+
+    @Test
+    void aClosedSourceFetchesNothing() {
+        LinkArtSource source = source();
+        source.close();
+
+        ArtResult result;
+        try {
+            result = source.fetch(PLAYER, PATH, Deadline.after(Ticker.system(), TestPatience.NETWORK));
+        } catch (IllegalStateException e) {
+            result = null;
+        }
+
+        assertThat(result).isNotInstanceOf(ArtResult.Image.class);
+        assertThat(server.requests()).isEmpty();
+    }
 }

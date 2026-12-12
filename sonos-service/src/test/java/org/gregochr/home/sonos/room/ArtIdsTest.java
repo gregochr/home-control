@@ -65,6 +65,7 @@ class ArtIdsTest {
 
     @Test
     void neitherTheIdsNorTheReferenceShowTheirSecretInAString() {
+        assertThat(new ArtIds(KEY)).hasToString("ArtIds[redacted]");
         assertThat(new ArtIds(KEY).toString()).doesNotContain("0123");
         assertThat(REF.toString()).doesNotContain("lounge").doesNotContain("getaa");
     }

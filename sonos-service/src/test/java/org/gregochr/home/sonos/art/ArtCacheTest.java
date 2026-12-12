@@ -375,7 +375,7 @@ class ArtCacheTest {
 
     @Test
     void aKeyNeverShowsItsContentInAString() {
-        assertThat(new ArtCache.Key(PLAYER, "secretid").toString()).doesNotContain("secretid");
+        assertThat(new ArtCache.Key(PLAYER, "secretid")).hasToString("Key[redacted]");
     }
 
     private static void awaitLatch(CountDownLatch latch) {

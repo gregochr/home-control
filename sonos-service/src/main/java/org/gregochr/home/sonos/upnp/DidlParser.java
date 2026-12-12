@@ -94,7 +94,7 @@ public final class DidlParser {
      * @throws XmlRejectedException if the document is an attack or breaks the parser's limits
      */
     static ArtRef artOf(String didl) throws XmlRejectedException {
-        if (didl == null || didl.isBlank()) {
+        if (didl == null) {
             return null;
         }
         try {

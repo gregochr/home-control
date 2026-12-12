@@ -159,4 +159,32 @@ class ArtShapeTest {
     void aNullArtPathValueIsRefused(String value) {
         assertThatThrownBy(() -> new ArtPath(value)).isInstanceOf(RuntimeException.class);
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "z", "A", "Z", "0", "9", "%00", "%09", "%0a", "%0f", "%0A", "%0F", "%a0", "%F0",
+        "%41"})
+    void theEdgesOfTheLettersDigitsAndHexDigitsAreAccepted(String text) {
+        assertThat(ArtShape.parse("/getaa?" + text)).isPresent();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"`", "{", "[", "%0g", "%0G", "%0/", "%0:", "%0@", "%0`", "%g0", "%G0", "%/0", "%:0",
+        "%@0", "%`0"})
+    void justPastTheEdgesOfTheLettersDigitsAndHexDigitsIsRefused(String text) {
+        assertThat(ArtShape.parse("/getaa?" + text)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https:" + "//192.0.2.7:1400/getaa?x", "http:" + "//u" + "@192.0.2.7:1400/getaa?x",
+        "http:" + "//192.0.2.7:1400/getaa?x#f", "http:/getaa?x", "ftp:" + "//192.0.2.7:1400/getaa?x"})
+    void anAbsoluteReferenceWithTheWrongSchemeUserInfoFragmentOrAuthorityIsRefused(String text) {
+        assertThat(ArtShape.parse(text)).isEmpty();
+    }
+
+    @Test
+    void theRedactedFormsOfTheShapeTypesNameThemButNothingElse() {
+        assertThat(new ArtShape.Absolute("192.0.2.7:1400", ArtShape.parse("/getaa?x").orElseThrow().path()))
+            .hasToString("Absolute[redacted]");
+        assertThat(new ArtRef("/getaa?x")).hasToString("ArtRef[redacted]");
+    }
 }
