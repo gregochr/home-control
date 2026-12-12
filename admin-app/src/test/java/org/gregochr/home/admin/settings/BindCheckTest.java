@@ -104,6 +104,38 @@ class BindCheckTest {
     }
 
     @Test
+    void anAccessLogThatIsOnIsRefusedByNameBecauseItWouldWriteTheArtIds() {
+        assertThatThrownBy(() -> BindCheck.checkLogging(true, null, null)).isInstanceOf(IllegalStateException.class)
+            .hasMessageStartingWith("server.tomcat.accesslog.enabled must not be true");
+    }
+
+    @Test
+    void anAccessLogThatIsOffPasses() {
+        assertThatCode(() -> BindCheck.checkLogging(false, null, null)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"headers", "all", "", "errors"})
+    void theHttpClientLogIsRefusedWhateverItIsSetToAndNeverQuoted(String value) {
+        assertThatThrownBy(() -> BindCheck.checkLogging(false, value, null)).isInstanceOf(IllegalStateException.class)
+            .hasMessageStartingWith("The system property jdk.httpclient.HttpClient.log must not be set")
+            .hasMessageNotContaining("headers");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"true", "", "all"})
+    void theJdkClientDebugPropertyIsRefusedWhateverItIsSetToAndNeverQuoted(String value) {
+        assertThatThrownBy(() -> BindCheck.checkLogging(false, null, value)).isInstanceOf(IllegalStateException.class)
+            .hasMessageStartingWith("The system property jdk.internal.httpclient.debug must not be set")
+            .hasMessageNotContaining("all");
+    }
+
+    @Test
+    void noSettingAtAllPasses() {
+        assertThatCode(() -> BindCheck.checkLogging(false, null, null)).doesNotThrowAnyException();
+    }
+
+    @Test
     void aBoundLoopbackAddressPasses() throws UnknownHostException {
         assertThatCode(() -> BindCheck.checkBound(InetAddress.getByAddress(new byte[] {127, 0, 0, 1})))
             .doesNotThrowAnyException();

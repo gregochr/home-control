@@ -75,7 +75,11 @@ class HueReadsPactTest {
             }))), "a read of the catalogue", CATALOGUE_STATE, "/v1/catalogue", ReadsPacts.object(body -> {
                 body.eachLike("rooms", room -> entry(room, "lounge", "Lounge"));
                 body.eachLike("zones", zone -> entry(zone, "guest_room", "Guest Room"));
-                body.eachLike("scenes", scene -> entry(scene, "guest_room_relax", "Relax"));
+                body.eachLike("scenes", scene -> {
+                    entry(scene, "guest_room_relax", "Relax");
+                    scene.stringMatcher("group", "(rooms|zones)/[a-z][a-z0-9_]*", "zones/guest_room");
+                    scene.decimalType("level", 50.0);
+                });
                 body.eachLike("lights", light -> entry(light, "lounge_lamp", "Lounge lamp"));
                 body.array("unresolved", unresolved -> {
                     unresolved.object(entry -> unresolved(entry, "lights", "pin-unmatched", "ghost_lamp"));
@@ -133,10 +137,11 @@ class HueReadsPactTest {
             assertThat(names.nameOf("zones", "guest_room")).isEqualTo("Guest Room");
             assertThat(names.nameOf("scenes", "guest_room_relax")).isEqualTo("Relax");
             assertThat(names.entries()).containsExactly(
-                new CatalogueEntry("rooms", "lounge", "Lounge", EXAMPLE_ID, true),
-                new CatalogueEntry("zones", "guest_room", "Guest Room", EXAMPLE_ID, true),
-                new CatalogueEntry("scenes", "guest_room_relax", "Relax", EXAMPLE_ID, true),
-                new CatalogueEntry("lights", "lounge_lamp", "Lounge lamp", EXAMPLE_ID, true));
+                CatalogueEntry.plain("rooms", "lounge", "Lounge", EXAMPLE_ID, true),
+                CatalogueEntry.plain("zones", "guest_room", "Guest Room", EXAMPLE_ID, true),
+                new CatalogueEntry("scenes", "guest_room_relax", "Relax", EXAMPLE_ID, true, "", null, "",
+                    "zones/guest_room", 50.0),
+                CatalogueEntry.plain("lights", "lounge_lamp", "Lounge lamp", EXAMPLE_ID, true));
             assertThat(names.unresolved()).containsExactly(
                 new Unresolved("lights", EXAMPLE_ID, "pin-unmatched", "ghost_lamp"),
                 new Unresolved("lights", EXAMPLE_ID, "no-key", ""),

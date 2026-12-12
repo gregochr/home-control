@@ -726,8 +726,10 @@
             ],
             "scenes": [
               {
+                "group": "zones/guest_room",
                 "id": "0123456789abcdef",
                 "key": "guest_room_relax",
+                "level": 50.0,
                 "name": "Relax",
                 "pinned": true
               }
@@ -869,6 +871,15 @@
                 }
               ]
             },
+            "$.scenes[*].group": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "(rooms|zones)/[a-z][a-z0-9_]*"
+                }
+              ]
+            },
             "$.scenes[*].id": {
               "combine": "AND",
               "matchers": [
@@ -883,6 +894,14 @@
               "matchers": [
                 {
                   "match": "type"
+                }
+              ]
+            },
+            "$.scenes[*].level": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
                 }
               ]
             },

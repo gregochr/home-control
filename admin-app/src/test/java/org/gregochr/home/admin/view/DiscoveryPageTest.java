@@ -414,6 +414,7 @@ class DiscoveryPageTest {
         assertThat(frame.frameRefreshSeconds()).isZero();
         assertThat(frame.frameTitle()).isEqualTo("Discovery");
         assertThat(frame.frameNav()).containsExactly(new Frame.Nav("Devices", "", false),
+            new Frame.Nav("Favourites and scenes", "catalogue", false),
             new Frame.Nav("Commands", "commands", false), new Frame.Nav("Discovery", "discovery", true));
         assertThat(frame.frameDots()).extracting(Dot::dotName).containsExactly("Sonos", "Hue", "Deck");
     }

@@ -9,7 +9,7 @@
 {{^rooms}}<p class="empty">No rooms to show.</p>
 {{/rooms}}<ul class="cards">
 {{#rooms}}<li class="card">
-<div class="tile" aria-hidden="true">{{roomLetter}}</div>
+<div class="tile" aria-hidden="true">{{roomLetter}}{{#roomHasArt}}<img class="art" src="/{{roomArt}}" alt="" loading="lazy">{{/roomHasArt}}</div>
 <div class="card-body">
 <h3>{{roomName}} <span class="pill {{roomPillTone}}">{{roomPillText}}</span>{{#roomPlaying}} <span class="playing" role="img" aria-label="Playing"></span>{{/roomPlaying}}</h3>
 <p class="path">{{roomPath}}</p>

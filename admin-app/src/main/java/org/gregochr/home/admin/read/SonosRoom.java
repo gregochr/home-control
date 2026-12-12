@@ -25,9 +25,11 @@ import java.util.List;
  * @param desiredVolume the volume a command is about to make it, or null
  * @param desiredPresent whether any command's intent is held in {@code desired}
  * @param pendingCommandId the newest queued or running command, or null
+ * @param art the art id of what the group plays, 16 lower-case hex characters, or null when there is none or the
+ *     service sent another form
  */
 public record SonosRoom(String key, Boolean online, boolean gone, Boolean apiDisabled, String coordinator,
         List<String> members, String playback, Integer volume, Boolean muted, Boolean fixedVolume, String title,
         String artist, String source, String favourite, String streamTitle, Integer desiredVolume,
-        boolean desiredPresent, String pendingCommandId) {
+        boolean desiredPresent, String pendingCommandId, String art) {
 }

@@ -125,6 +125,21 @@ class LogsHoldNoValuesTest {
     }
 
     @Test
+    void theCataloguePageLogsNoNameTypeOrGroupItShows() throws Exception {
+        String sonosCatalogue = "{\"favourites\":[{\"key\":\"radio_one\",\"name\":\"" + SECRET
+            + "\",\"type\":\"" + SECRET + "\",\"playable\":true}]}";
+        String hueCatalogue = "{\"scenes\":[{\"key\":\"lounge_relax\",\"name\":\"" + SECRET
+            + "\",\"group\":\"" + SECRET + "\"}]}";
+        source.set(Reads.of("{\"resources\":{}}", sonosCatalogue, "{\"resources\":{}}", hueCatalogue));
+        var request = get("/catalogue");
+        HEADERS.forEach(header -> request.header(header, SECRET));
+
+        mvc.perform(request).andReturn();
+
+        assertNoSecretLogged();
+    }
+
+    @Test
     void aFailedReadLogsNoPartOfTheBodyItGot() throws IOException {
         try (FakeService service = new FakeService();
                 ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {

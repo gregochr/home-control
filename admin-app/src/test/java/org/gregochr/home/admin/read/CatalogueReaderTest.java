@@ -20,9 +20,10 @@ class CatalogueReaderTest {
         Catalogue catalogue = sonos(Bodies.SONOS_CATALOGUE);
 
         assertThat(catalogue.entries()).containsExactly(
-            new CatalogueEntry("rooms", "lounge", "Lounge", "0123456789abcdef", false),
-            new CatalogueEntry("rooms", "bed1", "Bedroom", "fedcba9876543210", true),
-            new CatalogueEntry("favourites", "radio_one", "Radio One", "fedcba9876543210", true));
+            CatalogueEntry.plain("rooms", "lounge", "Lounge", "0123456789abcdef", false),
+            CatalogueEntry.plain("rooms", "bed1", "Bedroom", "fedcba9876543210", true),
+            new CatalogueEntry("favourites", "radio_one", "Radio One", "fedcba9876543210", true, "radio", true,
+                "0f1e2d3c4b5a6978", "", null));
         assertThat(catalogue.nameOf("rooms", "lounge")).isEqualTo("Lounge");
         assertThat(catalogue.nameOf("favourites", "radio_one")).isEqualTo("Radio One");
     }
@@ -32,10 +33,12 @@ class CatalogueReaderTest {
         Catalogue catalogue = hue(Bodies.HUE_CATALOGUE);
 
         assertThat(catalogue.entries()).containsExactly(
-            new CatalogueEntry("rooms", "lounge", "Lounge", "0123456789abcdef", false),
-            new CatalogueEntry("zones", "bed_zone", "Bed zone", "fedcba9876543210", true),
-            new CatalogueEntry("scenes", "lounge_relax", "Relax", "00112233445566ff", false),
-            new CatalogueEntry("lights", "lounge_lamp", "Lounge lamp", "ffeeddccbbaa9988", false));
+            CatalogueEntry.plain("rooms", "lounge", "Lounge", "0123456789abcdef", false),
+            CatalogueEntry.plain("zones", "bed_zone", "Bed zone", "fedcba9876543210", true),
+            new CatalogueEntry("scenes", "lounge_relax", "Relax", "00112233445566ff", false, "", null, "",
+                "rooms/lounge",
+                35.5),
+            CatalogueEntry.plain("lights", "lounge_lamp", "Lounge lamp", "ffeeddccbbaa9988", false));
     }
 
     @Test
@@ -72,8 +75,8 @@ class CatalogueReaderTest {
               {"key":"ok_one"},{"key":"ok_two","name":7},"text",null]}
             """);
 
-        assertThat(catalogue.entries()).containsExactly(new CatalogueEntry("rooms", "ok_one", "", "", null),
-            new CatalogueEntry("rooms", "ok_two", "", "", null));
+        assertThat(catalogue.entries()).containsExactly(CatalogueEntry.plain("rooms", "ok_one", "", "", null),
+            CatalogueEntry.plain("rooms", "ok_two", "", "", null));
     }
 
     @Test

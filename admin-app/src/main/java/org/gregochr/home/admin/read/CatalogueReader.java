@@ -10,9 +10,9 @@ import tools.jackson.databind.JsonNode;
  * Reads {@code GET /v1/catalogue} of each service for the display names of its keys, how each key is held
  * ({@code pinned}), what is {@code unresolved} and the {@code households}, as a tolerant reader: unknown fields and
  * lists are ignored, and an entry without a valid key is skipped. A list that is missing is an empty list, so a
- * service that adds or drops a list never breaks a page. A hashed id that is not 16 lower-case hex characters, and a
- * key that is not a valid key, read as empty text, so nothing that is not one reaches a page's YAML. The body must be
- * a JSON object.
+ * service that adds or drops a list never breaks a page. A hashed id (or a favourite's art id) that is not 16
+ * lower-case hex characters, and a key that is not a valid key, read as empty text, so nothing that is not one
+ * reaches a page's YAML. The body must be a JSON object.
  */
 public final class CatalogueReader {
 
@@ -61,8 +61,9 @@ public final class CatalogueReader {
         String key = Fields.text(element, "key");
         if (Checks.key(key)) {
             String name = Fields.text(element, "name");
-            entries.add(new CatalogueEntry(kind, key, name == null ? "" : name, validId(element),
-                Fields.bool(element, "pinned")));
+            entries.add(new CatalogueEntry(kind, key, text(name), validId(element), Fields.bool(element, "pinned"),
+                text(Fields.text(element, "type")), Fields.bool(element, "playable"),
+                validId(element, "art"), text(Fields.text(element, "group")), Fields.decimal(element, "level")));
         }
     }
 
@@ -96,7 +97,15 @@ public final class CatalogueReader {
     }
 
     private static String validId(JsonNode element) {
-        String id = Fields.text(element, "id");
+        return validId(element, "id");
+    }
+
+    private static String validId(JsonNode element, String field) {
+        String id = Fields.text(element, field);
         return Checks.id(id) ? id : "";
+    }
+
+    private static String text(String value) {
+        return value == null ? "" : value;
     }
 }

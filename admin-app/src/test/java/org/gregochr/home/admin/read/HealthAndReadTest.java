@@ -75,7 +75,7 @@ class HealthAndReadTest {
         java.util.List<Unresolved> unresolved = new java.util.ArrayList<>();
         java.util.List<Household> households = new java.util.ArrayList<>();
         Catalogue catalogue = new Catalogue(entries, unresolved, households);
-        entries.add(new CatalogueEntry("rooms", "a", "A", "", null));
+        entries.add(CatalogueEntry.plain("rooms", "a", "A", "", null));
         unresolved.add(new Unresolved("rooms", "", "collision", ""));
         households.add(new Household("0123456789abcdef", null, true));
 

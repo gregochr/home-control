@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
@@ -54,6 +55,10 @@ class SonosAdminPactTest extends SonosApiTestBase {
     private static final String CATALOGUE = "the catalogue pins a room and a favourite, two rooms make the same key, "
         + "a room and a favourite make none, a pin and a room setting match nothing, and two households are found";
 
+    private static final String ART = "favourite radio_one has art";
+
+    private static final String NO_ART = "favourite quiet_one has no art";
+
     private static final String ROOMS = "room lounge plays favourite radio_one in a group with bed1 with a volume "
         + "change pending, room kitchen plays a stream, room guest_room sleeps and room study has gone";
 
@@ -89,11 +94,11 @@ class SonosAdminPactTest extends SonosApiTestBase {
 
     @State(ROOMS)
     void roomsInTheirStates() throws Exception {
-        List<Favourite> listed = List.of(PactHousehold.instantPlay("FV:2/1", "Radio One", "x-sonosapi-stream:1"));
+        List<Favourite> listed = List.of(PactArt.radioOneWithArt());
         sonos.favouritesAre(new CallResult.Ok<>(listed));
         PactHousehold.publishGroupOf(sonos, store, 2, "Lounge", "Bed1", "Kitchen", "Guest Room", "Study");
         states.favouritesLoaded(listed);
-        sonos.report(1, PactHousehold.playing());
+        sonos.report(1, PactArt.playingWithArt());
         PactHousehold.publishWithASleeper(sonos, store, 2, "guest_room", "Lounge", "Bed1", "Kitchen");
         awaitRoom("study", "the study to be gone", state -> PactHousehold.gone().test(state));
         awaitRoom("lounge", "the lounge to be playing its favourite", room(
@@ -129,7 +134,7 @@ class SonosAdminPactTest extends SonosApiTestBase {
      */
     @State(CATALOGUE)
     void catalogueWithPinsAndWhatHasNoKey() throws Exception {
-        List<Favourite> listed = List.of(PactHousehold.instantPlay("FV:2/1", "Radio One", "x-sonosapi-stream:1"),
+        List<Favourite> listed = List.of(PactArt.radioOneWithArt(),
             PactHousehold.instantPlay("FV:2/2", "!!!", "x-sonosapi-stream:2"));
         sonos.favouritesAre(new CallResult.Ok<>(listed));
         PactHousehold.twoHouseholds(sonos);
@@ -142,6 +147,7 @@ class SonosAdminPactTest extends SonosApiTestBase {
                 return JsonPath.<Integer>read(body, "$.unresolved.length()") == 6
                     && JsonPath.<Integer>read(body, "$.rooms.length()") == 2
                     && JsonPath.<Integer>read(body, "$.favourites.length()") == 1
+                    && JsonPath.<String>read(body, "$.favourites[0].art") != null
                     && JsonPath.<Integer>read(body, "$.households.length()") == 2;
             } catch (Exception e) {
                 throw new IllegalStateException(e);
@@ -160,6 +166,17 @@ class SonosAdminPactTest extends SonosApiTestBase {
         registry.add("sonos.pins.rooms.attic", () -> "0000000000000000");
         registry.add("sonos.pins.favourites.radio_one", () -> FavouriteIds.of("FV:2/1"));
         registry.add("sonos.max-volume-per-room.ghost_room", () -> "40");
+    }
+
+    /** The favourite carries an art reference, and the fake speakers hold a 1 by 1 JPEG made now for it. */
+    @State(ART)
+    void aFavouriteWithArt() throws IOException {
+        PactArt.favouriteWithArt(sonos, store, states);
+    }
+
+    @State(NO_ART)
+    void aFavouriteWithoutArt() {
+        PactArt.favouriteWithoutArt(sonos, store, states);
     }
 
     private static final String LEDGER = "recent outcomes: a failed command with its problem, a merged command and a "

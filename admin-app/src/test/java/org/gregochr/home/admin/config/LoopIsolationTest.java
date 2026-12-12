@@ -21,6 +21,7 @@ import org.gregochr.home.admin.read.ServiceCommands;
 import org.gregochr.home.admin.testing.Bodies;
 import org.gregochr.home.admin.testing.Reads;
 import org.gregochr.home.admin.testing.StubSourceConfig;
+import org.gregochr.home.admin.view.CataloguePage;
 import org.gregochr.home.admin.view.CommandRow;
 import org.gregochr.home.admin.view.CommandSection;
 import org.gregochr.home.admin.view.CommandsPage;
@@ -145,6 +146,32 @@ class LoopIsolationTest {
         assertEachItemRendersAlone("cardFacts", unfiltered.cards().stream()
             .flatMap(each -> each.cardFacts().stream()).toList());
         assertEachItemRendersAlone("frameNav", page.frame().frameNav());
+    }
+
+    @Test
+    void everyLoopOfTheCataloguePageRendersFromItsItemAlone() throws IOException {
+        CataloguePage page = CataloguePage.of(Reads.allWell());
+        DevicesReads missing = Reads.of("{\"resources\":{}}", "{}", "{\"resources\":{}}", "{}");
+        CataloguePage withBanners = CataloguePage.of(new DevicesReads(Reads.missing("timeout"),
+            Reads.missing("timeout"), missing.hueState(), Reads.missing("timeout"), true, Reads.missing("timeout")));
+
+        assertEachItemRendersAlone("banners", withBanners.banners());
+        assertEachItemRendersAlone("favourites", page.favourites());
+        assertEachItemRendersAlone("sceneGroups", page.sceneGroups());
+        assertEachItemRendersAlone("groupScenes", page.sceneGroups().getFirst().groupScenes());
+        assertEachItemRendersAlone("frame", List.of(page.frame()));
+        assertEachItemRendersAlone("frameNav", page.frame().frameNav());
+        assertEachItemRendersAlone("frameDots", page.frame().frameDots());
+    }
+
+    @Test
+    void theRealCataloguePageUsesEveryLoopTheTestAboveChecks() throws IOException {
+        String text = Files.readString(TEMPLATES.resolve("catalogue.mustache"), StandardCharsets.UTF_8);
+
+        for (String loop : List.of("banners", "favourites", "sceneGroups", "groupScenes")) {
+            assertThat(text).contains("{{#" + loop + "}}");
+        }
+        assertThat(allTemplates()).contains("{{#frameNav}}", "{{#frameDots}}");
     }
 
     @Test

@@ -112,6 +112,129 @@
 
         ]
       },
+      "description": "a read of the art of a favourite that has none",
+      "key": "d28c3860",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "favourite quiet_one has no art"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "image/jpeg",
+            "image/png"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/favourites/quiet_one/art"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "reason": "no-art",
+            "type": "urn:home-control:problem:not-found"
+          },
+          "contentType": "application/problem+json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/problem+json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 404
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.SonosReadsPactTest.theAppReadsTheRoomsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of a favourite's art",
+      "key": "a6643751",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "favourite radio_one has art"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "image/jpeg",
+            "image/png"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/favourites/radio_one/art"
+      },
+      "response": {
+        "headers": {
+          "Content-Type": [
+            "image/jpeg"
+          ],
+          "ETag": [
+            "\"0123456789abcdef\""
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "image/(jpeg|png)"
+                }
+              ]
+            },
+            "ETag": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\"[0-9a-f]{16}\""
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.SonosReadsPactTest.theAppReadsTheRoomsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
       "description": "a read of a command the service has no outcome for",
       "key": "7daec647",
       "pending": false,
@@ -632,6 +755,7 @@
                 "pendingCommandId": "00000000-0000-4000-8000-000000000001",
                 "reported": {
                   "apiDisabled": false,
+                  "art": "0123456789abcdef",
                   "coordinator": "lounge",
                   "favourite": "radio_one",
                   "fixedVolume": false,
@@ -721,6 +845,15 @@
               "matchers": [
                 {
                   "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.art": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
                 }
               ]
             },
@@ -851,10 +984,13 @@
           "content": {
             "favourites": [
               {
+                "art": "0123456789abcdef",
                 "id": "0123456789abcdef",
                 "key": "radio_one",
                 "name": "Radio One",
-                "pinned": true
+                "pinned": true,
+                "playable": true,
+                "type": "radio"
               }
             ],
             "households": [
@@ -926,6 +1062,15 @@
         },
         "matchingRules": {
           "body": {
+            "$.favourites[0].art": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
             "$.favourites[0].id": {
               "combine": "AND",
               "matchers": [
@@ -936,6 +1081,22 @@
               ]
             },
             "$.favourites[0].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.favourites[0].playable": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.favourites[0].type": {
               "combine": "AND",
               "matchers": [
                 {

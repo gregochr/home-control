@@ -14,7 +14,38 @@ public final class Links {
     /** The Commands page's path, without its leading slash. */
     public static final String COMMANDS_PATH = "commands";
 
+    /** The Favourites and scenes page's path, without its leading slash. */
+    public static final String CATALOGUE_PATH = "catalogue";
+
     private Links() {
+    }
+
+    /**
+     * Builds the address of a room's art: the art relay's path and the art's id as {@code v}. The id is in the query,
+     * never the path, because a path is what the request log prints.
+     *
+     * @param room the room's key, already checked
+     * @param art the art id, already checked
+     * @return the path and query, without a leading slash
+     */
+    public static String roomArt(String room, String art) {
+        return art("rooms", room, art);
+    }
+
+    /**
+     * Builds the address of a favourite's art.
+     *
+     * @param alias the favourite's key, already checked
+     * @param art the art id, already checked
+     * @return the path and query, without a leading slash
+     */
+    public static String favouriteArt(String alias, String art) {
+        return art("favourites", alias, art);
+    }
+
+    private static String art(String kind, String key, String art) {
+        return "art/sonos/" + kind + "/" + URLEncoder.encode(key, StandardCharsets.UTF_8) + "?v="
+            + URLEncoder.encode(art, StandardCharsets.UTF_8);
     }
 
     /**

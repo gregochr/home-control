@@ -36,6 +36,8 @@ logging:
     # Spring prints a view's whole model (every room's name and track) at DEBUG; never let it.
     org.springframework.web.servlet.view: INFO
     org.springframework.boot.mustache.servlet.view: INFO
+    # Tomcat prints each raw request, query string included, at TRACE; an art id is in the query (STEP-8 8d).
+    org.apache.coyote: INFO
 
 management:
   endpoints:

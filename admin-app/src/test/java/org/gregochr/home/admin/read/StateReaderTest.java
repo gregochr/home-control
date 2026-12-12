@@ -31,7 +31,7 @@ class StateReaderTest {
 
         assertThat(lounge).isEqualTo(new SonosRoom("lounge", true, false, false, "lounge",
             List.of("bed1", "lounge"), "PLAYING", 18, false, false, "Example Song", "Example Artist", "radio",
-            "radio_one", null, 22, true, "00000000-0000-4000-8000-000000000001"));
+            "radio_one", null, 22, true, "00000000-0000-4000-8000-000000000001", "0f1e2d3c4b5a6978"));
     }
 
     @Test
@@ -161,6 +161,16 @@ class StateReaderTest {
         SonosRoom lounge = room(state, "lounge");
         assertThat(lounge.title()).isEqualTo("AB");
         assertThat(lounge.artist()).hasSizeLessThanOrEqualTo(200);
+    }
+
+    @Test
+    void aWellFormedArtIdIsReadAndAnythingElseIsNoArt() {
+        SonosState state = sonos("{\"resources\":{\"rooms/lounge\":{\"reported\":{\"art\":\"0f1e2d3c4b5a6978\"}},"
+            + "\"rooms/bed1\":{\"reported\":{\"art\":\"NOT-AN-ID\"}},\"rooms/study\":{\"reported\":{}}}}");
+
+        assertThat(room(state, "lounge").art()).isEqualTo("0f1e2d3c4b5a6978");
+        assertThat(room(state, "bed1").art()).isNull();
+        assertThat(room(state, "study").art()).isNull();
     }
 
     @Test

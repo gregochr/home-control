@@ -77,6 +77,21 @@ class StartupTest {
         assertStartupFails("server.address must be a loopback", "server.address=" + address);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"true", "on", "yes", "1", "ON", "Yes"})
+    void anAccessLogThatSpringReadsAsOnStopsStartupBecauseItWouldWriteTheArtIds(String value) {
+        assertStartupFails("server.tomcat.accesslog.enabled must not be true",
+            "server.tomcat.accesslog.enabled=" + value);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"false", "off", "no", "0"})
+    void anAccessLogThatSpringReadsAsOffStarts(String value) {
+        try (ConfigurableApplicationContext context = start("server.tomcat.accesslog.enabled=" + value)) {
+            assertThat(context.isRunning()).isTrue();
+        }
+    }
+
     @Test
     void aSeparateManagementPortNeedsALoopbackAddress() {
         assertStartupFails("management.server.address must be a loopback", "management.server.port=0");

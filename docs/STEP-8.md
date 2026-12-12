@@ -1145,6 +1145,59 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
   The provider state serves a JPEG made at test time (`ImageIO`, 1×1) from `FakeSonos`'s `ArtSource`; no image is
   committed.
 
+### 8d as built: deviations (2026-12-12)
+
+- **The relay is a servlet, `ArtServlet`, not a Spring MVC `ArtController`.** MVC logs the URL and query at DEBUG and
+  TRACE, and the art id is in the query. A servlet at `/art/*` is outside the dispatcher, and the starter's request
+  line logs the path and never the query (pinned by a new `ClientIdFilterTest` case). `ArtIdsStayOutOfLogsTest` sends
+  every kind of art request with the root logger at TRACE and finds no id in any event (loggers that
+  `application.yaml` pins, such as `org.apache.coyote`, stay at INFO, as the app runs); every request is read to the end
+  of its socket and a sentinel request's line fences the run. `ArtFailuresStayOutOfLogsTest` does the same for a
+  timeout, the memory of it, a body over the cap, no free slot and an exception from the exchange, through a scripted
+  relay. `ArtIdsStayOutOfLogsTest` also sends a request through Spring MVC, which does log a query, so the check can fail. Tomcat prints each raw request at TRACE
+  (`org.apache.coyote`), so `application.yaml` sets that logger to INFO.
+- **Logging that would leak ids is refused or documented.** The app does not start when
+  `server.tomcat.accesslog.enabled` is true as Spring reads it (`on`, `yes`, `1` and `true` all count; the listener
+  uses `environment.getProperty(name, Boolean.class, false)`) or either system property
+  `jdk.httpclient.HttpClient.log` or `jdk.internal.httpclient.debug` is set (`BindCheck.checkLogging`; the messages
+  never quote the value). Out of scope: `jdk.httpclient.HttpClient.log` set in `$JAVA_HOME/conf/net.properties`, a
+  JDK file that only the operator controls.
+  `org.apache.coyote`, `org.apache.catalina` and `org.springframework.web` at DEBUG or lower can log art ids, so their
+  levels must not be lowered (docs/SETUP.md).
+- **Every relay failure is contained.** `ArtRelay.relay` and `ArtServlet` catch `RuntimeException` (a
+  `CancellationException` included) and answer the empty 404 with `no-store`, never a 500 or an error dispatch (which
+  logs the query). The only log line is a fixed reason (`busy`, `interrupted`, ...); for an unexpected exception it is
+  one WARN line with the exception's class name and never its message or stack (a defect or a misconfiguration, so it
+  must not be invisible). An `Error` (not a `RuntimeException`) is deliberately not caught: it still goes to Tomcat's
+  500 and error dispatch, and nobody should "fix" that by catching `Throwable`; at the shipped log levels that path
+  does not write the query.
+- **The timeout memory is keyed by kind and key only**, not by `v`: the outbound call never sends `v`, so a different
+  `v` is the same call and is answered from memory. The size is bounded exactly (purge, size check and put happen under
+  one lock), and a test proves the lock by holding one thread between the size check and the put (a package-private
+  constructor takes the map). `ArtRelay` takes a package-private `Sender` seam so tests script exchanges and the
+  memory, expiry and bound tests use no short deadline. The tests that exercise the deadline itself (`ArtRelayTest`)
+  still hand a short one to a held or trickling fake, and the slot-wait tests use a 50 ms wait with held gates. The
+  trickle test wraps the client so its deadline starts only after the response headers reach the client, which proves
+  a body-phase timeout on every run.
+- **The Favourites and scenes page does not refresh itself** (decision 3): it has a Reload link like Discovery. A
+  favourite that cannot be played still shows its request, next to "can't be played". Room and zone groups with the
+  same name are ordered by kind and key. `ArtControllerTest` runs on a real socket (MockMvc cannot reach the
+  servlet).
+- **The ArchUnit client rule gains `org.gregochr.home.platform.core.media..`** (for `ImageType`, as the module table
+  says the client may use); no rule was widened beyond that package.
+- `ArtRelay` has a package-private constructor with `memoryMax` so a test can bound the timeout memory at 2; the public
+  one uses 256.
+- `CatalogueEntry.plain(...)` builds an entry with only key, name, id and pin, for the Discovery code and its tests.
+- **Pact:** the 200 interaction has no body (Pact's MockMvc target cannot carry binary bytes back, and its image body
+  matcher needs a detector the provider does not carry), so the consumer test drives the relay and reads the status and headers off the
+  exchange the relay made. The provider state serves a 1x1 JPEG made with `ImageIO` at test time. The "no art" interaction uses the key
+  `quiet_one`, because two interactions with the same request would be answered by the first. The consumer test drives
+  both art reads through `ArtRelay` itself (against the mock server, with the real exchange underneath), so the mock
+  verifies the request the relay really sends, and reads what the service answered off that exchange. The pacts also
+  carry every field the pages read: a favourite's `type`, `playable` and `art`, a room's reported `art`, and a scene's
+  `group` and `level`, with the provider states seeded to match.
+- The Favourites and scenes page reuses the Devices reads (`devices()`), so it adds no new read.
+
 **Done for 8b–8d:** each screen renders its data with every header and the escaping proven; the pacts verify; every
 gate is green.
 

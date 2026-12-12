@@ -134,6 +134,27 @@ public final class FakeService implements AutoCloseable {
     }
 
     /**
+     * Answers with a status, some headers and a body of bytes.
+     *
+     * @param code the status
+     * @param headers the response headers to send
+     * @param body the body
+     * @return the reply
+     */
+    public static Reply bytes(int code, Map<String, String> headers, byte[] body) {
+        return exchange -> {
+            headers.forEach((name, value) -> exchange.getResponseHeaders().add(name, value));
+            exchange.sendResponseHeaders(code, body.length == 0 ? -1 : body.length);
+            if (body.length > 0) {
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(body);
+                }
+            }
+            exchange.close();
+        };
+    }
+
+    /**
      * Answers with a status and a body of that many bytes.
      *
      * @param code the status

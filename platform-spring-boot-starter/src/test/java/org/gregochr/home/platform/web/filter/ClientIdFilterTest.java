@@ -157,6 +157,21 @@ class ClientIdFilterTest {
     }
 
     @Test
+    void theQueryStringIsNeverInTheRequestLineOrAnyOfItsFields() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/art/probe");
+        request.setQueryString("v=0f1e2d3c4b5a6978&token=secret");
+        request.setParameter("v", "0f1e2d3c4b5a6978");
+        new ClientIdFilter().doFilter(request, new MockHttpServletResponse(), (req, res) -> { });
+        assertThat(appender.list).hasSize(1);
+        ILoggingEvent event = appender.list.getFirst();
+        assertThat(event.getFormattedMessage()).startsWith("GET /art/probe 200 ").doesNotContain("0f1e2d3c4b5a6978")
+            .doesNotContain("secret").doesNotContain("?");
+        assertThat(event.getKeyValuePairs()).extracting(pair -> String.valueOf(pair.value))
+            .noneMatch(value -> value.contains("0f1e2d3c4b5a6978") || value.contains("secret"));
+        assertThat(event.getMDCPropertyMap().values()).noneMatch(value -> value.contains("0f1e2d3c4b5a6978"));
+    }
+
+    @Test
     void aChainThatThrowsLogsNothingUntilTheErrorDispatchAndTheFailureStillPropagates() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("PUT", "/v1/state");
         MockHttpServletResponse response = new MockHttpServletResponse();

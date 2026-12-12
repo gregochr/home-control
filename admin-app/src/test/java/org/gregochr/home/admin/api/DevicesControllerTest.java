@@ -77,8 +77,9 @@ class DevicesControllerTest {
     void theSidebarHasTheLinksWithDevicesCurrentAndTheDots() throws Exception {
         Document document = page();
 
-        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/commands", "/discovery");
-        assertThat(document.select("nav a").text()).isEqualTo("Devices Commands Discovery");
+        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/catalogue", "/commands",
+            "/discovery");
+        assertThat(document.select("nav a").text()).isEqualTo("Devices Favourites and scenes Commands Discovery");
         assertThat(document.select("nav a[aria-current]").eachText()).containsExactly("Devices");
         assertThat(document.select("nav .dots li").eachText()).containsExactly("Sonos Online", "Hue Online",
             "Deck Up");
@@ -108,6 +109,22 @@ class DevicesControllerTest {
             "leads Bedroom");
         assertThat(lounge.select(".detail:contains(Volume)").text()).isEqualTo("Volume 18 % → 22 % 18 % → 22 %");
         assertThat(lounge.select(".activity").text()).isEqualTo("pending");
+    }
+
+    @Test
+    void aRoomWithArtShowsTheImageOverItsTileAndOneWithNoneKeepsTheTileAlone() throws Exception {
+        Document document = page();
+        Element lounge = document.select("#sonos-heading ~ ul.cards > li").stream()
+            .filter(card -> card.select("h3").text().startsWith("Lounge")).findFirst().orElseThrow();
+        Element bedroom = document.select("#sonos-heading ~ ul.cards > li").stream()
+            .filter(card -> card.select("h3").text().startsWith("Bedroom")).findFirst().orElseThrow();
+
+        assertThat(lounge.select(".tile img").attr("src")).isEqualTo("/art/sonos/rooms/lounge?v=0f1e2d3c4b5a6978");
+        assertThat(lounge.select(".tile img").attr("alt")).isEmpty();
+        assertThat(lounge.select(".tile").text()).as("the tile's letter is still there beneath the image")
+            .isEqualTo("L");
+        assertThat(bedroom.select(".tile img")).isEmpty();
+        assertThat(bedroom.select(".tile").text()).isEqualTo("B");
     }
 
     @Test

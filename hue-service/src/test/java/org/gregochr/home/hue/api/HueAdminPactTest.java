@@ -120,6 +120,10 @@ class HueAdminPactTest extends HueApiTestBase {
         assertThat(JsonPath.<List<String>>read(body, "$.unresolved[*].reason")).containsExactly("pin-unmatched",
             "no-key", "no-group", "collision", "collision");
         assertThat(JsonPath.<List<Boolean>>read(body, "$.zones[*].pinned")).contains(true);
+        int scenes = JsonPath.<Integer>read(body, "$.scenes.length()");
+        assertThat(scenes).as("the pact reads scenes, so the state must list some").isPositive();
+        assertThat(JsonPath.<List<Object>>read(body, "$.scenes[*].level")).as("every scene carries a level")
+            .hasSize(scenes).doesNotContainNull();
     }
 
     /**

@@ -40,6 +40,18 @@ class DevicesPageTest {
     }
 
     @Test
+    void aRoomWithArtLinksItsImageThroughTheRelayAndOneWithoutShowsNone() {
+        DevicesReads reads = sonosRooms(roomOf("{\"art\":\"0f1e2d3c4b5a6978\"}") + ",\"rooms/bed1\":{\"reported\":{}}");
+
+        DevicesPage page = page(reads);
+
+        assertThat(room(page, "lounge").roomHasArt()).isTrue();
+        assertThat(room(page, "lounge").roomArt()).isEqualTo("art/sonos/rooms/lounge?v=0f1e2d3c4b5a6978");
+        assertThat(room(page, "bed1").roomHasArt()).isFalse();
+        assertThat(room(page, "bed1").roomArt()).isEmpty();
+    }
+
+    @Test
     void theStatsRowCountsEachThingOnce() {
         DevicesPage page = page(Reads.allWell());
 
@@ -95,7 +107,7 @@ class DevicesPageTest {
 
         assertThat(lounge).isEqualTo(new RoomCard("Lounge", "L", "/v1/rooms/lounge", "Online", "good", true, true,
             "Example Artist – Example Song", true, "radio", true, "Radio One", true, 18, "18 % → 22 %", true,
-            "leads Bedroom", true, "pending"));
+            "leads Bedroom", true, "pending", true, "art/sonos/rooms/lounge?v=0f1e2d3c4b5a6978"));
     }
 
     @Test
@@ -446,6 +458,7 @@ class DevicesPageTest {
         assertThat(off.frameRefreshSeconds()).isZero();
         assertThat(on.frameTitle()).isEqualTo("Devices");
         assertThat(on.frameNav()).containsExactly(new Frame.Nav("Devices", "", true),
+            new Frame.Nav("Favourites and scenes", "catalogue", false),
             new Frame.Nav("Commands", "commands", false), new Frame.Nav("Discovery", "discovery", false));
     }
 
