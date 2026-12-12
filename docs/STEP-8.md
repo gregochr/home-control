@@ -921,6 +921,23 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
 - **Pact interactions:** `GET /v1/commands` from each provider (failed with a problem, merged with `intoCommandId`,
   succeeded), and `GET /v1/commands/{id}` (found, and 404).
 
+### 8c as built: deviations (2026-12-12)
+
+- **Pending rows are hidden under a status or client filter** (a pending command has neither a final status nor, in
+  the state, a client); a resource filter keeps only that resource's pending row.
+- The **time column is `finishedAt`**, or `-` when an outcome has none. No `Instant` is parsed or ordered, and there
+  is no "took" column.
+- The service filter reads only the named service's outcomes (the other service's list is `not read`); both
+  services' state and health are always read, so the dots and cards stay whole.
+- `Frame.of` takes the current page's path, so the sidebar marks Commands as current; the sidebar dot logic moved
+  from `DevicesPage` to a shared `view.Dots`.
+- The single outcome has no `resource` (API.md: the listing only), so the detail panel shows none and the pact for it
+  does not ask for one.
+- The pacts use `arrayContaining` for the list, so the order and any other outcome in the ledger do not matter. The
+  provider states run real commands through each service's own seams (Hue's stub executor held, failed and merged;
+  Sonos's `FakeSonos` hold and a failed `SET_VOLUME`), and the single-outcome state returns the id of a command it
+  ran (`pathFromProviderState`).
+
 ## 8d: Favourites and scenes, and art (`GET /catalogue`, `/art/sonos/…`)
 
 - **Favourites** (Sonos catalogue):

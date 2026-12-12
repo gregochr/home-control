@@ -126,4 +126,41 @@ class LogsHoldNoValuesTest {
 
         assertNoSecretLogged();
     }
+
+    @Test
+    void aCommandsPageOfSecretOutcomesLogsNoIdClientResourceOrProblemDetailAtAnyLevel() throws Exception {
+        String id = "00000000-0000-4000-8000-0000000000a1";
+        String text = "\"" + SECRET + "\"";
+        String outcome = "{\"commandId\":\"" + id + "\",\"command\":" + text + ",\"status\":\"failed\","
+            + "\"resource\":" + text + ",\"clientId\":" + text + ",\"problem\":{\"type\":" + text + ",\"detail\":"
+            + text + ",\"reason\":" + text + ",\"failedStep\":" + text + "}}";
+        source.setCommands(query -> Reads.commands(query,
+            Reads.sonosCommands("{\"commands\":[" + outcome + "]}", "{\"resources\":{\"rooms/" + "lounge"
+                + "\":{\"reported\":{},\"pendingCommandId\":" + text + "}}}"),
+            Reads.hueCommands("{\"commands\":[]}", "{\"resources\":{}}"), Reads.outcome(outcome)));
+        var request = get("/commands").param("service", "sonos").param("id", id);
+        HEADERS.forEach(header -> request.header(header, SECRET));
+
+        mvc.perform(request).andReturn();
+        mvc.perform(get("/commands").param("client", SECRET)).andReturn();
+
+        assertNoSecretLogged();
+    }
+
+    @Test
+    void aFailedCommandsReadLogsNoPartOfTheBodyItGot() throws IOException {
+        try (FakeService service = new FakeService();
+                ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            ServiceClient client = new ServiceClient("hue", service.base(),
+                ServiceClient.httpClient(executor, TestPatience.SOCKET), TestPatience.SOCKET);
+            service.script(request -> request.path().equals("/v1/commands")
+                ? FakeService.json(500, "{\"detail\":\"" + SECRET + "\"}")
+                : FakeService.json(404, "{\"detail\":\"" + SECRET + "\",\"commandId\":\"" + SECRET + "\"}"));
+
+            client.get("/v1/commands?limit=200&client=" + SECRET, "commands");
+            client.get("/v1/commands/" + SECRET, "command");
+        }
+
+        assertNoSecretLogged();
+    }
 }

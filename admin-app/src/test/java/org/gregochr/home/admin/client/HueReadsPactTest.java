@@ -41,7 +41,8 @@ class HueReadsPactTest {
 
     @Pact(consumer = "admin-app", provider = PROVIDER)
     V4Pact readsPact(PactDslWithProvider builder) {
-        return ReadsPacts.then(ReadsPacts.read(builder, "a read of the state of the groups", GROUPS_STATE,
+        return ReadsPacts.commands(ReadsPacts.then(ReadsPacts.read(builder,
+            "a read of the state of the groups", GROUPS_STATE,
             "/v1/state", ReadsPacts.object(body -> body.object("resources", resources -> {
                 resources.object("bridge/home", home -> home.object("reported",
                     reported -> reported.booleanValue("online", true)));
@@ -76,7 +77,8 @@ class HueReadsPactTest {
                     scene.stringType("key", "guest_room_relax");
                     scene.stringType("name", "Relax");
                 });
-            })).toPact(V4Pact.class);
+            })), ReadsPacts.LEDGER_STATE, ReadsPacts.FOUND_STATE,
+                ReadsPacts.UNKNOWN_STATE).toPact(V4Pact.class);
     }
 
     @Test
@@ -107,6 +109,7 @@ class HueReadsPactTest {
             assertThat(names.nameOf("rooms", "lounge")).isEqualTo("Lounge");
             assertThat(names.nameOf("zones", "guest_room")).isEqualTo("Guest Room");
             assertThat(names.nameOf("scenes", "guest_room_relax")).isEqualTo("Relax");
+            ReadsPacts.assertCommandsRead(client);
         }
     }
 

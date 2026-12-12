@@ -434,7 +434,7 @@ class DevicesPageTest {
     }
 
     @Test
-    void theFrameCarriesTheRefreshAndTheOnlyLink() {
+    void theFrameCarriesTheRefreshAndTheLinks() {
         Frame on = DevicesPage.of(Reads.allWell(), 15).frame();
         Frame off = DevicesPage.of(Reads.allWell(), 0).frame();
 
@@ -443,7 +443,8 @@ class DevicesPageTest {
         assertThat(off.frameRefreshes()).isFalse();
         assertThat(off.frameRefreshSeconds()).isZero();
         assertThat(on.frameTitle()).isEqualTo("Devices");
-        assertThat(on.frameNav()).containsExactly(new Frame.Nav("Devices", "", true));
+        assertThat(on.frameNav()).containsExactly(new Frame.Nav("Devices", "", true),
+            new Frame.Nav("Commands", "commands", false));
     }
 
     @Test

@@ -6,11 +6,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.nio.charset.StandardCharsets;
 
 import org.gregochr.home.admin.config.AdminApplication;
+import org.gregochr.home.admin.read.CommandsReads;
+import org.gregochr.home.admin.read.Health;
+import org.gregochr.home.admin.read.Read;
+import org.gregochr.home.admin.read.ServiceCommands;
+import org.gregochr.home.admin.read.StatusReader;
+import org.gregochr.home.admin.testing.Bodies;
 import org.gregochr.home.admin.testing.Reads;
 import org.gregochr.home.admin.testing.StubSource;
 import org.gregochr.home.admin.testing.StubSourceConfig;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -100,5 +107,59 @@ class HostileTextTest {
 
         assertThat(document.select(".stats li")).hasSize(4);
         assertThat(document.select("#sonos-heading ~ ul.cards h3").first().text()).contains("{{stats}}");
+    }
+
+    private static final String DETAIL_ID = "00000000-0000-4000-8000-0000000000a1";
+
+    private Document commandsPageWithAllText(String hostile) throws Exception {
+        String text = json(hostile);
+        String outcome = "{\"commandId\":\"" + DETAIL_ID + "\",\"command\":" + text + ",\"status\":" + text
+            + ",\"resource\":" + text + ",\"clientId\":" + text + ",\"enqueuedAt\":" + text + ",\"startedAt\":" + text
+            + ",\"finishedAt\":" + text + ",\"intoCommandId\":" + text + ",\"problem\":{\"type\":" + text
+            + ",\"title\":" + text + ",\"detail\":" + text + ",\"reason\":" + text + ",\"failedStep\":" + text
+            + "}}";
+        String outcomes = "{\"commands\":[" + outcome + "]}";
+        String sonosState = "{\"resources\":{\"household/home\":{\"reported\":{\"online\":true,\"discovery\":"
+            + text + "},\"pendingCommandId\":" + text + "},\"rooms/lounge\":{\"reported\":{},"
+            + "\"pendingCommandId\":" + text + "}}}";
+        source.setCommands(query -> new CommandsReads(query,
+            new ServiceCommands<>(Reads.outcomes(outcomes), Reads.sonosState(sonosState),
+                StatusReader.sonos(Bodies.tree(sonosState)), new Read.Got<>(new Health(hostile))),
+            Reads.hueCommands(outcomes, "{\"resources\":{}}"), true, new Read.Got<>(new Health(hostile)),
+            Reads.outcome(outcome)));
+        String html = mvc.perform(get("/commands").param("service", "sonos").param("id", DETAIL_ID)).andReturn()
+            .getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return Jsoup.parse(html);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"<script>alert(1)</script>", "\"><img src=x onerror=alert(1)>", "{{x}}", "{{{x}}}",
+        "${x}", "<style>*{display:none}</style>", "</main><h1>pwned</h1>", "&lt;b&gt;", "javascript:alert(1)",
+        "' onmouseover='x()", "{{#sections}}{{secTitle}}{{/sections}}", "{{>head}}"})
+    void hostileTextInAnOutcomeAndItsProblemDetailIsPrintedAsTextOnTheCommandsPage(String hostile)
+            throws Exception {
+        Document document = commandsPageWithAllText(hostile);
+
+        assertThat(document.select("script, img, style, iframe, svg, form, a[href^=javascript]")).isEmpty();
+        assertThat(document.select("h1").eachText()).as("no injected heading").containsExactly("Commands");
+        assertThat(document.select("[onerror], [onmouseover], [onclick]")).isEmpty();
+        Element panel = document.selectFirst("section.panel");
+        assertThat(panel.select("dd").eachText()).contains(hostile.strip());
+        assertThat(panel.select("dt:contains(Problem detail) + dd").text()).isEqualTo(hostile.strip());
+        assertThat(panel.select("dt:contains(Reason) + dd").text()).isEqualTo(hostile.strip());
+        Element row = document.selectFirst("section[aria-labelledby=sonos-commands] tbody tr");
+        assertThat(row.select("td").eachText()).contains(hostile.strip());
+        assertThat(document.select("section[aria-labelledby=sonos-commands] h2").text()).isEqualTo("Sonos");
+        assertThat(document.select("#health-heading ~ ul.cards dd").eachText()).contains(hostile.strip());
+    }
+
+    @Test
+    void theRawCommandsPageNeverHoldsAnUnescapedAngleBracketFromAProblemDetail() throws Exception {
+        commandsPageWithAllText("<b>x</b>");
+
+        String html = mvc.perform(get("/commands").param("service", "sonos").param("id", DETAIL_ID)).andReturn()
+            .getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(html).contains("&lt;b&gt;x&lt;/b&gt;").doesNotContain("<b>x</b>");
     }
 }

@@ -1,0 +1,52 @@
+{{>head}}
+{{#banners}}<p class="banner" role="status">{{bannerText}}</p>
+{{/banners}}<h1>Commands</h1>
+<section class="filters" aria-label="Filters">
+<p>Service:{{#serviceLinks}} <a href="/{{filterHref}}"{{#filterCurrent}} aria-current="true"{{/filterCurrent}}>{{filterText}}</a>{{/serviceLinks}}</p>
+<p>Status:{{#statusLinks}} <a href="/{{filterHref}}"{{#filterCurrent}} aria-current="true"{{/filterCurrent}}>{{filterText}}</a>{{/statusLinks}}</p>
+{{#activeFilters}}<p>{{activeText}} <a href="/{{activeHref}}">remove</a></p>
+{{/activeFilters}}</section>
+{{#details}}<section class="panel" aria-labelledby="detail-heading">
+<h2 id="detail-heading">{{detTitle}}</h2>
+{{^detFacts}}<p class="empty">{{detMessage}}</p>
+{{/detFacts}}<dl class="facts">
+{{#detFacts}}<dt>{{factLabel}}</dt>
+<dd class="{{factTone}}">{{#factLinked}}<a href="/{{factHref}}">{{factValue}}</a>{{/factLinked}}{{^factLinked}}{{factValue}}{{/factLinked}}</dd>
+{{/detFacts}}</dl>
+<p><a href="/{{detCloseHref}}">Close</a></p>
+</section>
+{{/details}}{{#sections}}<section aria-labelledby="{{secId}}">
+<h2 id="{{secId}}">{{secTitle}}</h2>
+<p class="detail">{{secNote}}</p>
+{{#secHasPending}}<h3>Pending</h3>
+<table class="outcomes">
+<caption class="visually-hidden">Pending commands</caption>
+<thead><tr><th scope="col">Resource</th><th scope="col">Command id</th></tr></thead>
+<tbody>
+{{#secPending}}<tr><td>{{pendResource}}</td><td>{{#pendCommand}}{{#cellLinked}}<a href="/{{cellHref}}">{{cellText}}</a>{{/cellLinked}}{{^cellLinked}}{{cellText}}{{/cellLinked}}{{/pendCommand}}</td></tr>
+{{/secPending}}</tbody>
+</table>
+{{/secHasPending}}{{^secHasRows}}<p class="empty">No outcomes to show.</p>
+{{/secHasRows}}{{#secHasRows}}<table class="outcomes">
+<caption class="visually-hidden">Recent outcomes</caption>
+<thead><tr><th scope="col">Time</th><th scope="col">Client</th><th scope="col">Resource</th><th scope="col">Command</th><th scope="col">Status</th><th scope="col">Problem</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
+<tbody>
+{{#secRows}}<tr><td>{{rowTime}}</td><td>{{#rowClient}}{{#cellLinked}}<a href="/{{cellHref}}">{{cellText}}</a>{{/cellLinked}}{{^cellLinked}}{{cellText}}{{/cellLinked}}{{/rowClient}}</td><td>{{#rowResource}}{{#cellLinked}}<a href="/{{cellHref}}">{{cellText}}</a>{{/cellLinked}}{{^cellLinked}}{{cellText}}{{/cellLinked}}{{/rowResource}}</td><td>{{rowCommand}}</td><td><span class="pill {{rowTone}}">{{rowStatus}}</span></td><td>{{rowProblem}}</td><td>{{#rowDetail}}{{#cellLinked}}<a href="/{{cellHref}}">{{cellText}}</a>{{/cellLinked}}{{^cellLinked}}{{cellText}}{{/cellLinked}}{{/rowDetail}}</td></tr>
+{{/secRows}}</tbody>
+</table>
+{{/secHasRows}}</section>
+{{/sections}}<section aria-labelledby="health-heading">
+<h2 id="health-heading">Health</h2>
+<ul class="cards">
+{{#cards}}<li class="card">
+<div class="card-body">
+<h3>{{cardName}} <span class="pill {{cardTone}}">{{cardStatus}}</span></h3>
+<dl class="facts">
+{{#cardFacts}}<dt>{{factLabel}}</dt>
+<dd class="{{factTone}}">{{factValue}}</dd>
+{{/cardFacts}}</dl>
+</div>
+</li>
+{{/cards}}</ul>
+</section>
+{{>foot}}

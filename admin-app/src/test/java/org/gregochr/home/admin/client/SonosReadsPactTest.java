@@ -41,7 +41,8 @@ class SonosReadsPactTest {
 
     @Pact(consumer = "admin-app", provider = PROVIDER)
     V4Pact readsPact(PactDslWithProvider builder) {
-        return ReadsPacts.then(ReadsPacts.read(builder, "a read of the state of the rooms", ROOMS_STATE, "/v1/state",
+        return ReadsPacts.commands(ReadsPacts.then(ReadsPacts.read(builder,
+            "a read of the state of the rooms", ROOMS_STATE, "/v1/state",
             ReadsPacts.object(body -> body.object("resources", resources -> {
                 resources.object("household/home", home -> home.object("reported",
                     reported -> reported.booleanValue("online", true)));
@@ -92,7 +93,8 @@ class SonosReadsPactTest {
                     favourite.stringType("key", "radio_one");
                     favourite.stringType("name", "Radio One");
                 });
-            })).toPact(V4Pact.class);
+            })), ReadsPacts.LEDGER_STATE, ReadsPacts.FOUND_STATE,
+                ReadsPacts.UNKNOWN_STATE).toPact(V4Pact.class);
     }
 
     @Test
@@ -131,6 +133,7 @@ class SonosReadsPactTest {
             Catalogue names = ((Read.Got<Catalogue>) catalogue).value();
             assertThat(names.nameOf("rooms", "lounge")).isEqualTo("Lounge");
             assertThat(names.nameOf("favourites", "radio_one")).isEqualTo("Radio One");
+            ReadsPacts.assertCommandsRead(client);
         }
     }
 
