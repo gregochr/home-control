@@ -64,6 +64,58 @@ public final class Bodies {
             "zones":[],"capabilities":["dimming"],"pinned":false}],"unresolved":[]}
         """;
 
+    /** sonos-service's recent outcomes, newest first: a failure with a problem, a merged step and its survivor. */
+    public static final String SONOS_COMMANDS = """
+        {"commands":[
+          {"commandId":"00000000-0000-4000-8000-0000000000a1","command":"play","status":"failed",
+           "resource":"rooms/lounge","clientId":"deck","enqueuedAt":"2026-12-12T10:00:01Z",
+           "startedAt":"2026-12-12T10:00:02Z","finishedAt":"2026-12-12T10:00:03Z",
+           "problem":{"type":"urn:home-control:problem:device-offline","title":"Device offline",
+             "status":503,"detail":"The speaker did not answer","reason":"connect-refused","failedStep":"play"}},
+          {"commandId":"00000000-0000-4000-8000-0000000000a2","command":"volume-up","status":"merged",
+           "intoCommandId":"00000000-0000-4000-8000-0000000000a3","resource":"rooms/bed1","clientId":"deck",
+           "enqueuedAt":"2026-12-12T09:59:01Z","finishedAt":"2026-12-12T09:59:02Z"},
+          {"commandId":"00000000-0000-4000-8000-0000000000a3","command":"volume-up","status":"succeeded",
+           "resource":"rooms/bed1","clientId":"deck","enqueuedAt":"2026-12-12T09:59:02Z",
+           "startedAt":"2026-12-12T09:59:02Z","finishedAt":"2026-12-12T09:59:03Z"}
+        ]}
+        """;
+
+    /** hue-service's recent outcomes, newest first: a success, a superseded light change and a failed all-off. */
+    public static final String HUE_COMMANDS = """
+        {"commands":[
+          {"commandId":"00000000-0000-4000-8000-0000000000b1","command":"on","status":"succeeded",
+           "resource":"rooms/lounge","clientId":"cinelight","enqueuedAt":"2026-12-12T10:10:01Z",
+           "startedAt":"2026-12-12T10:10:01Z","finishedAt":"2026-12-12T10:10:02Z"},
+          {"commandId":"00000000-0000-4000-8000-0000000000b2","command":"light","status":"superseded",
+           "intoCommandId":"00000000-0000-4000-8000-0000000000b1","resource":"rooms/lounge","clientId":"deck",
+           "enqueuedAt":"2026-12-12T10:09:01Z","finishedAt":"2026-12-12T10:09:02Z"},
+          {"commandId":"00000000-0000-4000-8000-0000000000b3","command":"all-off","status":"failed",
+           "resource":"bridge/home","clientId":"deck","finishedAt":"2026-12-12T10:08:02Z",
+           "problem":{"type":"urn:home-control:problem:device-error","title":"Device error","reason":"bridge-5xx"}}
+        ]}
+        """;
+
+    /** Sonos's status resource with every field the health card shows, and a state with a command in flight. */
+    public static final String SONOS_STATE_WITH_STATUS = """
+        {"service":"sonos","resources":{
+          "household/home":{"reported":{"online":true,"playersFound":3,"discovery":"ssdp","apiDisabled":false,
+            "eventsSilent":true,"unresolved":["rooms/dup","favourites/x"]},"desired":null,"pendingCommandId":null},
+          "rooms/lounge":{"reported":{"online":true},"desired":null,
+            "pendingCommandId":"00000000-0000-4000-8000-0000000000c1"}
+        }}
+        """;
+
+    /** Hue's status resource with every field the health card shows, and a state with a command in flight. */
+    public static final String HUE_STATE_WITH_STATUS = """
+        {"service":"hue","resources":{
+          "bridge/home":{"reported":{"online":false,"tlsFailed":true,"keyRejected":false,"unresolved":[]},
+            "desired":null,"pendingCommandId":null},
+          "zones/bed_zone":{"reported":{"online":true},"desired":null,
+            "pendingCommandId":"00000000-0000-4000-8000-0000000000c2"}
+        }}
+        """;
+
     private Bodies() {
     }
 

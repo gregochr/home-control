@@ -16,10 +16,6 @@ import java.util.regex.Pattern;
 public record Frame(String frameTitle, boolean frameRefreshes, int frameRefreshSeconds, List<Nav> frameNav,
         List<Dot> frameDots) {
 
-    /** The pages of the sidebar, in order, each marked as not current. */
-    private static final List<Nav> PAGES = List.of(new Nav("Devices", "", false),
-        new Nav("Discovery", "discovery", false));
-
     /**
      * Checks and copies the parts.
      *
@@ -62,14 +58,17 @@ public record Frame(String frameTitle, boolean frameRefreshes, int frameRefreshS
      * Builds a frame.
      *
      * @param title the page's title
+     * @param current the path of the page being shown, as a {@link Nav} holds it; one that is in no link marks none
      * @param refreshSeconds the configured refresh in seconds, 0 for none
      * @param dots the services' dots
-     * @param currentPath the path of the page being shown, in the form {@link Nav#navPath} takes: empty for Devices
-     * @return the frame, with a link to each page and the current one marked
+     * @return the frame, with the sidebar's links
      */
-    static Frame of(String title, int refreshSeconds, List<Dot> dots, String currentPath) {
-        List<Nav> nav = PAGES.stream().map(page -> new Nav(page.navText(), page.navPath(),
-            page.navPath().equals(currentPath))).toList();
-        return new Frame(title, refreshSeconds > 0, refreshSeconds, nav, dots);
+    static Frame of(String title, String current, int refreshSeconds, List<Dot> dots) {
+        return new Frame(title, refreshSeconds > 0, refreshSeconds, List.of(nav("Devices", "", current),
+            nav("Commands", Links.COMMANDS_PATH, current), nav("Discovery", "discovery", current)), dots);
+    }
+
+    private static Nav nav(String text, String path, String current) {
+        return new Nav(text, path, path.equals(current));
     }
 }

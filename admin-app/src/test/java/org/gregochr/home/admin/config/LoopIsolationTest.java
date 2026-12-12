@@ -14,12 +14,20 @@ import java.util.regex.Pattern;
 
 import com.samskivert.mustache.Mustache;
 import com.samskivert.mustache.MustacheException;
+import org.gregochr.home.admin.read.CommandsQuery;
+import org.gregochr.home.admin.read.CommandsReads;
 import org.gregochr.home.admin.read.DevicesReads;
+import org.gregochr.home.admin.read.ServiceCommands;
+import org.gregochr.home.admin.testing.Bodies;
 import org.gregochr.home.admin.testing.Reads;
 import org.gregochr.home.admin.testing.StubSourceConfig;
+import org.gregochr.home.admin.view.CommandRow;
+import org.gregochr.home.admin.view.CommandSection;
+import org.gregochr.home.admin.view.CommandsPage;
 import org.gregochr.home.admin.view.DevicesPage;
 import org.gregochr.home.admin.view.DiscoveryPage;
 import org.gregochr.home.admin.view.DiscoverySection;
+import org.gregochr.home.admin.view.PendingRow;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -101,10 +109,60 @@ class LoopIsolationTest {
     }
 
     @Test
+    void everyLoopOfTheCommandsPageRendersFromItsItemAlone() throws IOException {
+        String id = "00000000-0000-4000-8000-0000000000a1";
+        CommandsQuery query = CommandsQuery.parse("sonos", "", "deck", "rooms/lounge", id).orElseThrow();
+        CommandsReads well = Reads.commands(query,
+            Reads.sonosCommands(Bodies.SONOS_COMMANDS, Bodies.SONOS_STATE_WITH_STATUS),
+            Reads.hueCommands(Bodies.HUE_COMMANDS, Bodies.HUE_STATE_WITH_STATUS),
+            Reads.outcome(Bodies.tree(Bodies.SONOS_COMMANDS).get("commands").get(0).toString()));
+        CommandsPage page = CommandsPage.of(well, 15);
+        CommandsPage unfiltered = CommandsPage.of(Reads.commandsAllWell(CommandsQuery.NONE), 15);
+        CommandsPage withBanners = CommandsPage.of(Reads.commands(CommandsQuery.NONE,
+            new ServiceCommands<>(Reads.missing("timeout"), Reads.missing("timeout"), Reads.missing("timeout"),
+                Reads.missing("timeout")), well.hue(), Reads.missing("not read")), 15);
+        List<CommandSection> sections = unfiltered.sections();
+
+        assertEachItemRendersAlone("banners", withBanners.banners());
+        assertEachItemRendersAlone("serviceLinks", page.serviceLinks());
+        assertEachItemRendersAlone("statusLinks", page.statusLinks());
+        assertEachItemRendersAlone("activeFilters", page.activeFilters());
+        assertEachItemRendersAlone("details", page.details());
+        assertEachItemRendersAlone("detFacts", page.details().get(0).detFacts());
+        assertEachItemRendersAlone("sections", sections);
+        assertEachItemRendersAlone("secPending", sections.stream().flatMap(each -> each.secPending().stream())
+            .toList());
+        assertEachItemRendersAlone("pendCommand", sections.stream().flatMap(each -> each.secPending().stream())
+            .map(PendingRow::pendCommand).toList());
+        assertEachItemRendersAlone("secRows", sections.stream().flatMap(each -> each.secRows().stream()).toList());
+        assertEachItemRendersAlone("rowClient", sections.stream().flatMap(each -> each.secRows().stream())
+            .map(CommandRow::rowClient).toList());
+        assertEachItemRendersAlone("rowResource", sections.stream().flatMap(each -> each.secRows().stream())
+            .map(CommandRow::rowResource).toList());
+        assertEachItemRendersAlone("rowDetail", sections.stream().flatMap(each -> each.secRows().stream())
+            .map(CommandRow::rowDetail).toList());
+        assertEachItemRendersAlone("cards", unfiltered.cards());
+        assertEachItemRendersAlone("cardFacts", unfiltered.cards().stream()
+            .flatMap(each -> each.cardFacts().stream()).toList());
+        assertEachItemRendersAlone("frameNav", page.frame().frameNav());
+    }
+
+    @Test
     void theRealPageUsesEveryLoopThisTestChecks() throws IOException {
         String text = allTemplates();
 
         for (String loop : List.of("banners", "stats", "rooms", "groups", "frame", "frameNav", "frameDots")) {
+            assertThat(text).contains("{{#" + loop + "}}");
+        }
+    }
+
+    @Test
+    void theRealCommandsPageUsesEveryLoopTheTestAboveChecks() throws IOException {
+        String text = allTemplates();
+
+        for (String loop : List.of("banners", "serviceLinks", "statusLinks", "activeFilters", "details", "detFacts",
+                "sections", "secPending", "pendCommand", "secRows", "rowClient", "rowResource", "rowDetail", "cards",
+                "cardFacts")) {
             assertThat(text).contains("{{#" + loop + "}}");
         }
     }

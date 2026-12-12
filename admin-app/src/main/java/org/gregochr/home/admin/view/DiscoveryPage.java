@@ -50,8 +50,8 @@ public record DiscoveryPage(Frame frame, List<Banner> banners, List<Stat> stats,
         List<Catalogue> catalogues = new ArrayList<>();
         read(DiscoverySections.Service.SONOS, reads.sonosCatalogue(), banners, sections, catalogues);
         read(DiscoverySections.Service.HUE, reads.hueCatalogue(), banners, sections, catalogues);
-        return new DiscoveryPage(Frame.of("Discovery", 0, Dots.of(reads), "discovery"), banners,
-            stats(catalogues), sections);
+        List<Dot> dots = Dots.of(reads.sonosState(), reads.hueState(), reads.deckConfigured(), reads.deck());
+        return new DiscoveryPage(Frame.of("Discovery", "discovery", 0, dots), banners, stats(catalogues), sections);
     }
 
     /**

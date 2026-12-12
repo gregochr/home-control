@@ -3,13 +3,15 @@ package org.gregochr.home.admin.view;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.gregochr.home.admin.read.DevicesReads;
 import org.gregochr.home.admin.read.Health;
 import org.gregochr.home.admin.read.HueState;
 import org.gregochr.home.admin.read.Read;
 import org.gregochr.home.admin.read.SonosState;
 
-/** The services' dots in every page's sidebar, from each service's status resource and the deck's health. */
+/**
+ * The sidebar's dots, which every page shows the same way: each service's dot comes from its status resource (online,
+ * offline, or unreachable when the read failed) and the deck adapter's from its health.
+ */
 final class Dots {
 
     private static final String SONOS = "Sonos";
@@ -19,19 +21,21 @@ final class Dots {
     }
 
     /**
-     * Gives the dots.
+     * Builds the dots.
      *
-     * @param reads what the page read
-     * @return Sonos, Hue, and the deck when the owner configured it
+     * @param sonos sonos-service's state
+     * @param hue hue-service's state
+     * @param deckConfigured whether the owner set {@code admin.deck-url}
+     * @param deck deck-adapter's health
+     * @return the dots, Sonos, Hue and then the deck when it is configured
      */
-    static List<Dot> of(DevicesReads reads) {
+    static List<Dot> of(Read<SonosState> sonos, Read<HueState> hue, boolean deckConfigured, Read<Health> deck) {
         List<Dot> dots = new ArrayList<>();
-        dots.add(reads.sonosState() instanceof Read.Got<SonosState> got
-            ? dot(SONOS, got.value().home().online()) : unreachable(SONOS));
-        dots.add(reads.hueState() instanceof Read.Got<HueState> got
-            ? dot(HUE, got.value().home().online()) : unreachable(HUE));
-        if (reads.deckConfigured()) {
-            dots.add(deckDot(reads.deck()));
+        dots.add(sonos instanceof Read.Got<SonosState> got ? dot(SONOS, got.value().home().online())
+            : unreachable(SONOS));
+        dots.add(hue instanceof Read.Got<HueState> got ? dot(HUE, got.value().home().online()) : unreachable(HUE));
+        if (deckConfigured) {
+            dots.add(deckDot(deck));
         }
         return dots;
     }

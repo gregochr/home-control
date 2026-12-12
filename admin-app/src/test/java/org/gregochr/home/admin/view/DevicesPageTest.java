@@ -446,7 +446,7 @@ class DevicesPageTest {
         assertThat(off.frameRefreshSeconds()).isZero();
         assertThat(on.frameTitle()).isEqualTo("Devices");
         assertThat(on.frameNav()).containsExactly(new Frame.Nav("Devices", "", true),
-            new Frame.Nav("Discovery", "discovery", false));
+            new Frame.Nav("Commands", "commands", false), new Frame.Nav("Discovery", "discovery", false));
     }
 
     @Test

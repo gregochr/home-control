@@ -39,6 +39,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 class SonosReadsPactTest {
 
     static final String PROVIDER = "sonos-service";
+    /** A resource the ledger state's commands are sent to. */
+    static final String RESOURCE = "rooms/lounge";
     static final String ROOMS_STATE = "room lounge plays favourite radio_one in a group with bed1 with a volume change "
         + "pending, room kitchen plays a stream, room guest_room sleeps and room study has gone";
     static final String PENDING_ID = "00000000-0000-4000-8000-000000000001";
@@ -49,7 +51,8 @@ class SonosReadsPactTest {
 
     @Pact(consumer = "admin-app", provider = PROVIDER)
     V4Pact readsPact(PactDslWithProvider builder) {
-        return ReadsPacts.then(ReadsPacts.read(builder, "a read of the state of the rooms", ROOMS_STATE, "/v1/state",
+        return ReadsPacts.commands(ReadsPacts.then(ReadsPacts.read(builder,
+            "a read of the state of the rooms", ROOMS_STATE, "/v1/state",
             ReadsPacts.object(body -> body.object("resources", resources -> {
                 resources.object("household/home", home -> home.object("reported",
                     reported -> reported.booleanValue("online", true)));
@@ -91,7 +94,8 @@ class SonosReadsPactTest {
                     reported.booleanValue("online", false);
                     reported.booleanValue("gone", true);
                 }));
-            }))), "a read of the catalogue", CATALOGUE_STATE, "/v1/catalogue", catalogue()).toPact(V4Pact.class);
+            }))), "a read of the catalogue", CATALOGUE_STATE, "/v1/catalogue", catalogue()), RESOURCE, ReadsPacts.LEDGER_STATE,
+            ReadsPacts.FOUND_STATE, ReadsPacts.UNKNOWN_STATE).toPact(V4Pact.class);
     }
 
     private static DslPart catalogue() {
@@ -193,6 +197,7 @@ class SonosReadsPactTest {
                 new Unresolved("rooms", EXAMPLE_ID, "no-key", ""));
             assertThat(names.households()).containsExactly(new Household(EXAMPLE_ID, 5, true),
                 new Household(EXAMPLE_ID, null, false));
+            ReadsPacts.assertCommandsRead(client, RESOURCE);
         }
     }
 

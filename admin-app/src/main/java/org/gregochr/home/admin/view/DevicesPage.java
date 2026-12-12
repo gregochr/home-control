@@ -70,7 +70,8 @@ public record DevicesPage(Frame frame, List<Banner> banners, List<Stat> stats, L
             .sorted(Comparator.comparing((HueCard card) -> card.hueName().toLowerCase(Locale.ROOT))
                 .thenComparing(HueCard::huePath))
             .toList();
-        return new DevicesPage(Frame.of("Devices", refreshSeconds, Dots.of(reads), ""), banners(reads),
+        List<Dot> dots = Dots.of(reads.sonosState(), reads.hueState(), reads.deckConfigured(), reads.deck());
+        return new DevicesPage(Frame.of("Devices", "", refreshSeconds, dots), banners(reads),
             stats(reads, sonosRooms, hueGroups), rooms, groups);
     }
 

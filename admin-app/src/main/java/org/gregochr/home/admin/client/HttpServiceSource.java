@@ -1,19 +1,32 @@
 package org.gregochr.home.admin.client;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import org.gregochr.home.admin.read.Catalogue;
 import org.gregochr.home.admin.read.CatalogueReader;
+import org.gregochr.home.admin.read.CommandsQuery;
+import org.gregochr.home.admin.read.CommandsReads;
 import org.gregochr.home.admin.read.DevicesReads;
 import org.gregochr.home.admin.read.Health;
 import org.gregochr.home.admin.read.HealthReader;
 import org.gregochr.home.admin.read.HueState;
+import org.gregochr.home.admin.read.HueStatus;
+import org.gregochr.home.admin.read.Outcome;
+import org.gregochr.home.admin.read.OutcomeReader;
 import org.gregochr.home.admin.read.Read;
+import org.gregochr.home.admin.read.ServiceCommands;
 import org.gregochr.home.admin.read.SonosState;
+import org.gregochr.home.admin.read.SonosStatus;
 import org.gregochr.home.admin.read.StateReader;
+import org.gregochr.home.admin.read.StatusReader;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Reads the services over HTTP, every read of a page at the same time on the executor's threads, so a page takes as
@@ -23,6 +36,11 @@ public final class HttpServiceSource implements ServiceSource {
 
     private static final String STATE = "/v1/state";
     private static final String CATALOGUE = "/v1/catalogue";
+    private static final String COMMANDS = "/v1/commands";
+    private static final String HEALTH = "/actuator/health";
+
+    /** The most outcomes a service lists: its own cap. */
+    private static final int COMMANDS_LIMIT = 200;
 
     private final ServiceClient sonos;
     private final ServiceClient hue;
@@ -60,8 +78,63 @@ public final class HttpServiceSource implements ServiceSource {
             deck.isPresent(), deckHealth.join());
     }
 
+    @Override
+    public CommandsReads commands(CommandsQuery query) {
+        String listPath = listPath(query);
+        Parts<SonosState, SonosStatus> sonosParts = parts(sonos, query.shows(CommandsQuery.SONOS), listPath,
+            StateReader::sonos, StatusReader::sonos);
+        Parts<HueState, HueStatus> hueParts = parts(hue, query.shows(CommandsQuery.HUE), listPath, StateReader::hue,
+            StatusReader::hue);
+        CompletableFuture<Read<Health>> deckHealth = async(this::deckHealth);
+        CompletableFuture<Read<Outcome>> detail = async(() -> detail(query));
+        return new CommandsReads(query, sonosParts.join(), hueParts.join(), deck.isPresent(), deckHealth.join(),
+            detail.join());
+    }
+
+    /** What is asked of a service: the filters it understands, passed on already checked and encoded. */
+    private static String listPath(CommandsQuery query) {
+        StringBuilder path = new StringBuilder(COMMANDS).append("?limit=").append(COMMANDS_LIMIT);
+        if (!query.client().isEmpty()) {
+            path.append("&client=").append(URLEncoder.encode(query.client(), StandardCharsets.UTF_8));
+        }
+        if (!query.resource().isEmpty()) {
+            path.append("&resource=").append(URLEncoder.encode(query.resource(), StandardCharsets.UTF_8));
+        }
+        return path.toString();
+    }
+
+    private Read<Outcome> detail(CommandsQuery query) {
+        if (!query.hasId()) {
+            return new Read.Missing<>(CommandsReads.NOT_READ);
+        }
+        ServiceClient client = CommandsQuery.SONOS.equals(query.service()) ? sonos : hue;
+        return client.getOutcome(COMMANDS + "/" + query.id(), "command").flatMap(OutcomeReader::one);
+    }
+
+    private <S, T> Parts<S, T> parts(ServiceClient client, boolean listed, String listPath,
+            Function<JsonNode, Read<S>> stateReader, Function<JsonNode, Read<T>> statusReader) {
+        CompletableFuture<Read<List<Outcome>>> outcomes = listed
+            ? async(() -> client.get(listPath, "commands").flatMap(OutcomeReader::list))
+            : CompletableFuture.completedFuture(new Read.Missing<>(CommandsReads.NOT_READ));
+        CompletableFuture<Read<JsonNode>> state = async(() -> client.get(STATE, "state"));
+        CompletableFuture<Read<Health>> health = async(() -> client.getHealth(HEALTH).flatMap(HealthReader::read));
+        return new Parts<>(outcomes, state, health, stateReader, statusReader);
+    }
+
+    /** The reads of one service's part of the Commands page, all started and none yet awaited. */
+    private record Parts<S, T>(CompletableFuture<Read<List<Outcome>>> outcomes,
+            CompletableFuture<Read<JsonNode>> state, CompletableFuture<Read<Health>> health,
+            Function<JsonNode, Read<S>> stateReader, Function<JsonNode, Read<T>> statusReader) {
+
+        ServiceCommands<S, T> join() {
+            Read<JsonNode> tree = state.join();
+            return new ServiceCommands<>(outcomes.join(), tree.flatMap(stateReader::apply),
+                tree.flatMap(statusReader::apply), health.join());
+        }
+    }
+
     private Read<Health> deckHealth() {
-        return deck.map(client -> client.getHealth("/actuator/health").flatMap(HealthReader::read))
+        return deck.map(client -> client.getHealth(HEALTH).flatMap(HealthReader::read))
             .orElseGet(() -> new Read.Missing<>("not configured"));
     }
 

@@ -101,10 +101,35 @@ public final class ServiceClient {
         return read(path, "health", Set.of(200, 503));
     }
 
+    /**
+     * Reads one command's outcome. A {@code 404} is the expected answer for an id the service no longer holds
+     * (outcomes are kept for 10 minutes), so it is returned as the answer, logged at {@code DEBUG} only and not
+     * counted as a failing read.
+     *
+     * @param path the path, such as {@code /v1/commands/<id>}
+     * @param kind what is being read, for the logs
+     * @return the parsed document, or why there is none
+     */
+    public Read<JsonNode> getOutcome(String path, String kind) {
+        Read<JsonNode> result = send(path, OK);
+        if (result instanceof Read.Missing<JsonNode> missing && Read.statusWhy(404).equals(missing.why())) {
+            LOG.debug("The {} {} read found nothing", service, kind);
+            return result;
+        }
+        return record(kind, result);
+    }
+
     private Read<JsonNode> read(String path, String kind, Set<Integer> accepted) {
+        return record(kind, send(path, accepted));
+    }
+
+    private Read<JsonNode> send(String path, Set<Integer> accepted) {
         HttpRequest.Builder request = HttpRequest.newBuilder(base.resolve(path)).GET()
             .header("X-Client-Id", AdminSettings.CLIENT_ID).header("Accept", "application/json");
-        Read<JsonNode> result = answer(request, accepted);
+        return answer(request, accepted);
+    }
+
+    private Read<JsonNode> record(String kind, Read<JsonNode> result) {
         boolean wasFailing = Boolean.TRUE.equals(failing.put(kind, result instanceof Read.Missing));
         if (result instanceof Read.Missing<JsonNode> missing) {
             LOG.atLevel(wasFailing ? Level.DEBUG : Level.INFO).log("The {} {} read failed: {}", service, kind,
