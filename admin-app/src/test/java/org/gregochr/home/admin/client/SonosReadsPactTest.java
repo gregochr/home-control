@@ -51,7 +51,7 @@ class SonosReadsPactTest {
 
     @Pact(consumer = "admin-app", provider = PROVIDER)
     V4Pact readsPact(PactDslWithProvider builder) {
-        return ReadsPacts.commands(ReadsPacts.then(ReadsPacts.read(builder,
+        return ArtPacts.add(ReadsPacts.commands(ReadsPacts.then(ReadsPacts.read(builder,
             "a read of the state of the rooms", ROOMS_STATE, "/v1/state",
             ReadsPacts.object(body -> body.object("resources", resources -> {
                 resources.object("household/home", home -> home.object("reported",
@@ -95,7 +95,7 @@ class SonosReadsPactTest {
                     reported.booleanValue("gone", true);
                 }));
             }))), "a read of the catalogue", CATALOGUE_STATE, "/v1/catalogue", catalogue()), RESOURCE,
-            ReadsPacts.LEDGER_STATE, ReadsPacts.FOUND_STATE, ReadsPacts.UNKNOWN_STATE).toPact(V4Pact.class);
+            ReadsPacts.LEDGER_STATE, ReadsPacts.FOUND_STATE, ReadsPacts.UNKNOWN_STATE)).toPact(V4Pact.class);
     }
 
     private static DslPart catalogue() {
@@ -185,9 +185,9 @@ class SonosReadsPactTest {
             assertThat(names.nameOf("rooms", "lounge")).isEqualTo("Lounge");
             assertThat(names.nameOf("favourites", "radio_one")).isEqualTo("Radio One");
             assertThat(names.entries()).containsExactly(
-                new CatalogueEntry("rooms", "bed1", "Bed1", EXAMPLE_ID, true),
-                new CatalogueEntry("rooms", "lounge", "Lounge", EXAMPLE_ID, false),
-                new CatalogueEntry("favourites", "radio_one", "Radio One", EXAMPLE_ID, true));
+                CatalogueEntry.plain("rooms", "bed1", "Bed1", EXAMPLE_ID, true),
+                CatalogueEntry.plain("rooms", "lounge", "Lounge", EXAMPLE_ID, false),
+                CatalogueEntry.plain("favourites", "radio_one", "Radio One", EXAMPLE_ID, true));
             assertThat(names.unresolved()).containsExactly(
                 new Unresolved("favourites", EXAMPLE_ID, "no-key", ""),
                 new Unresolved("max-volume-per-room", "", "no-room", "ghost_room"),
@@ -198,6 +198,7 @@ class SonosReadsPactTest {
             assertThat(names.households()).containsExactly(new Household(EXAMPLE_ID, 5, true),
                 new Household(EXAMPLE_ID, null, false));
             ReadsPacts.assertCommandsRead(client, RESOURCE);
+            ArtPacts.assertRead(server, executor);
         }
     }
 

@@ -1145,6 +1145,27 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
   The provider state serves a JPEG made at test time (`ImageIO`, 1×1) from `FakeSonos`'s `ArtSource`; no image is
   committed.
 
+### 8d as built: deviations (2026-12-12)
+
+- **The relay is a servlet, `ArtServlet`, not a Spring MVC `ArtController`.** MVC logs the URL and query at DEBUG and
+  TRACE, and the art id is in the query. A servlet at `/art/*` is outside the dispatcher, and the starter's request
+  line logs the path and never the query (pinned by a new `ClientIdFilterTest` case). `ArtIdsStayOutOfLogsTest` sends
+  every kind of art request with the root logger at TRACE and finds no id in any event; the same test shows Spring MVC
+  does log a query, so the check can fail. Tomcat prints each raw request at TRACE (`org.apache.coyote`), so
+  `application.yaml` sets that logger to INFO. `ArtControllerTest` runs on a real socket (MockMvc cannot reach the
+  servlet).
+- **The ArchUnit client rule gains `org.gregochr.home.platform.core.media..`** (for `ImageType`, as the module table
+  says the client may use); no rule was widened beyond that package.
+- `ArtRelay` has a package-private constructor with `memoryMax` so a test can bound the timeout memory at 2; the public
+  one uses 256.
+- `CatalogueEntry.plain(...)` builds an entry with only key, name, id and pin, for the Discovery code and its tests.
+- **Pact:** the 200 interaction has no body (Pact's MockMvc target cannot carry binary bytes back, and its image body
+  matcher needs a detector the provider does not carry), so the consumer test reads the status and headers with a plain
+  client. The provider state serves a 1x1 JPEG made with `ImageIO` at test time. The "no art" interaction uses the key
+  `quiet_one`, because two interactions with the same request would be answered by the first. The catalogue pact
+  interaction was not extended with `type`, `playable`, `art`, `group` and `level`.
+- The Favourites and scenes page reuses the Devices reads (`devices()`), so it adds no new read.
+
 **Done for 8b–8d:** each screen renders its data with every header and the escaping proven; the pacts verify; every
 gate is green.
 

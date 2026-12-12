@@ -31,7 +31,7 @@ class StateReaderTest {
 
         assertThat(lounge).isEqualTo(new SonosRoom("lounge", true, false, false, "lounge",
             List.of("bed1", "lounge"), "PLAYING", 18, false, false, "Example Song", "Example Artist", "radio",
-            "radio_one", null, 22, true, "00000000-0000-4000-8000-000000000001"));
+            "radio_one", null, 22, true, "00000000-0000-4000-8000-000000000001", "0f1e2d3c4b5a6978"));
     }
 
     @Test

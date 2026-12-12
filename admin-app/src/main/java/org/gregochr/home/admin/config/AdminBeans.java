@@ -10,13 +10,17 @@ import java.util.concurrent.Executors;
 import jakarta.servlet.DispatcherType;
 
 import com.samskivert.mustache.Mustache;
+import org.gregochr.home.admin.api.ArtServlet;
 import org.gregochr.home.admin.api.SecurityHeadersFilter;
+import org.gregochr.home.admin.client.ArtRelay;
 import org.gregochr.home.admin.client.HttpServiceSource;
 import org.gregochr.home.admin.client.ServiceClient;
 import org.gregochr.home.admin.client.ServiceSource;
 import org.gregochr.home.admin.settings.AdminSettings;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
@@ -46,6 +50,25 @@ class AdminBeans {
         ServiceClient hue = client("hue", settings.hueUrl(), readExecutor);
         Optional<ServiceClient> deck = settings.deck().map(url -> client("deck", url, readExecutor));
         return new HttpServiceSource(sonos, hue, deck, readExecutor);
+    }
+
+    /** What fetches art from sonos-service for the browser: one HTTP client, four slots, a deadline of its own. */
+    @Bean
+    ArtRelay artRelay(AdminSettings settings, ExecutorService readExecutor) {
+        return new ArtRelay(settings.sonosUrl(), ServiceClient.httpClient(readExecutor, CONNECT_TIMEOUT),
+            ArtRelay.DEADLINE, ArtRelay.SLOT_WAIT, Ticker.system());
+    }
+
+    /**
+     * Serves {@code /art/*} outside Spring MVC, so that Spring never logs an art URL (see {@link ArtServlet}). The
+     * registration is the only thing that maps the path.
+     */
+    @Bean
+    ServletRegistrationBean<ArtServlet> artServlet(ArtRelay relay) {
+        ServletRegistrationBean<ArtServlet> registration = new ServletRegistrationBean<>(new ArtServlet(relay),
+            "/art/*");
+        registration.setName("artServlet");
+        return registration;
     }
 
     /**

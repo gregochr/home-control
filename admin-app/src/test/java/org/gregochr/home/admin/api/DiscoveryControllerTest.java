@@ -84,7 +84,8 @@ class DiscoveryControllerTest {
     void theSidebarMarksDiscoveryAsTheCurrentPage() throws Exception {
         Document document = page();
 
-        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/commands", "/discovery");
+        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/catalogue", "/commands",
+            "/discovery");
         assertThat(document.select("nav a[aria-current=page]").text()).isEqualTo("Discovery");
         assertThat(document.select("nav .dots li").eachText()).containsExactly("Sonos Online", "Hue Online",
             "Deck Up");

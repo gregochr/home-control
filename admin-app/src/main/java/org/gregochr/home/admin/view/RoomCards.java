@@ -41,7 +41,8 @@ final class RoomCards {
         return new RoomCard(name, Letters.of(name), "/v1/rooms/" + room.key(), pill.text(), pill.tone().css(),
             playing, !track.isEmpty(), track, !source.isEmpty(), source, hasFavourite,
             favourite, room.volume() != null, Percent.meter(volume(room)), volumeText(room),
-            !group.isEmpty(), group, !activity.isEmpty(), activity);
+            !group.isEmpty(), group, !activity.isEmpty(), activity, room.art() != null,
+            room.art() == null ? "" : Links.roomArt(room.key(), room.art()));
     }
 
     private record Pill(String text, Tone tone) {

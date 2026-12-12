@@ -15,7 +15,7 @@ public final class Bodies {
           "rooms/lounge":{"reported":{"id":"0123456789abcdef","online":true,"apiDisabled":false,
             "coordinator":"lounge","members":["bed1","lounge"],"playback":"PLAYING","volume":18,"muted":false,
             "fixedVolume":false,"track":{"title":"Example Song","artist":"Example Artist","album":"Example Album"},
-            "source":"radio","favourite":"radio_one","streamTitle":null},
+            "source":"radio","favourite":"radio_one","streamTitle":null,"art":"0f1e2d3c4b5a6978"},
             "desired":{"volume":{"volume":22}},"pendingCommandId":"00000000-0000-4000-8000-000000000001"},
           "rooms/bed1":{"reported":{"id":"fedcba9876543210","online":true,"apiDisabled":false,
             "coordinator":"lounge","members":["bed1","lounge"],"playback":"PLAYING","volume":10,"muted":true,
@@ -35,7 +35,7 @@ public final class Bodies {
             "coordinator":"lounge","volumeCap":60,"pinned":false},
           {"key":"bed1","id":"fedcba9876543210","name":"Bedroom","coordinator":"lounge","pinned":true}],
          "favourites":[{"key":"radio_one","id":"fedcba9876543210","name":"Radio One","type":"radio","playable":true,
-            "pinned":true}],
+            "pinned":true,"art":"0f1e2d3c4b5a6978"}],
          "households":[{"id":"00112233445566ff","players":3,"chosen":true}],"unresolved":[]}
         """;
 

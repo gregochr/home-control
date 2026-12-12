@@ -222,4 +222,46 @@ class HostileTextTest {
 
         assertThat(html).contains("&lt;b&gt;x&lt;/b&gt;").doesNotContain("<b>x</b>");
     }
+
+    private Document cataloguePageWithAllText(String hostile) throws Exception {
+        String text = json(hostile);
+        String sonosCatalogue = "{\"favourites\":[{\"key\":\"radio_one\",\"name\":" + text
+            + ",\"type\":" + text + ",\"playable\":true,\"art\":" + text + "},{\"key\":" + text + ",\"name\":"
+            + text + "}]}";
+        String hueState = "{\"resources\":{\"rooms/lounge\":{\"reported\":{\"activeScene\":\"lounge_relax\"}}}}";
+        String hueCatalogue = "{\"rooms\":[{\"key\":\"lounge\",\"name\":" + text + "}],\"scenes\":["
+            + "{\"key\":\"lounge_relax\",\"name\":" + text + ",\"group\":\"rooms/lounge\",\"level\":50},"
+            + "{\"key\":" + text + ",\"name\":" + text + ",\"group\":" + text + "}]}";
+        source.set(Reads.of("{\"resources\":{}}", sonosCatalogue, hueState, hueCatalogue));
+        String html = mvc.perform(get("/catalogue")).andReturn().getResponse()
+            .getContentAsString(StandardCharsets.UTF_8);
+        return Jsoup.parse(html);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"<script>alert(1)</script>", "\"><img src=x onerror=alert(1)>", "{{x}}", "{{{x}}}",
+        "${x}", "<style>*{display:none}</style>", "</main><h1>pwned</h1>", "&lt;b&gt;", "javascript:alert(1)",
+        "' onmouseover='x()", "{{#favourites}}{{favName}}{{/favourites}}", "{{>head}}", "../../x", "a/b?v=1&w=2"})
+    void hostileNamesKeysTypesAndArtIdsPrintAsTextOrNotAtAllOnTheCataloguePage(String hostile) throws Exception {
+        Document document = cataloguePageWithAllText(hostile);
+
+        assertThat(document.select("script, style, iframe, svg, form, button, a[href^=javascript]")).isEmpty();
+        assertThat(document.select("h1").eachText()).as("no injected heading").containsExactly("Favourites and scenes");
+        assertThat(document.select("[onerror], [onmouseover], [onclick]")).isEmpty();
+        assertThat(document.select("img").eachAttr("src")).as("a hostile art id is not an image").isEmpty();
+        assertThat(document.select("#favourites-heading ~ ul.cards h3").first().text()).contains(hostile.strip());
+        assertThat(document.select("#scenes-heading ~ ul.cards h4").first().text()).contains(hostile.strip());
+        assertThat(document.select("code").eachText()).as("a hostile key is never printed in a request")
+            .noneMatch(code -> code.contains(hostile.strip()) && code.startsWith("POST"));
+    }
+
+    @Test
+    void theRawCataloguePageNeverHoldsAnUnescapedAngleBracketFromAName() throws Exception {
+        cataloguePageWithAllText("<b>x</b>");
+
+        String html = mvc.perform(get("/catalogue")).andReturn().getResponse()
+            .getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(html).contains("&lt;b&gt;x&lt;/b&gt;").doesNotContain("<b>x</b>");
+    }
 }

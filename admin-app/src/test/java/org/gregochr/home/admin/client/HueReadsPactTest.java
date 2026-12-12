@@ -133,10 +133,10 @@ class HueReadsPactTest {
             assertThat(names.nameOf("zones", "guest_room")).isEqualTo("Guest Room");
             assertThat(names.nameOf("scenes", "guest_room_relax")).isEqualTo("Relax");
             assertThat(names.entries()).containsExactly(
-                new CatalogueEntry("rooms", "lounge", "Lounge", EXAMPLE_ID, true),
-                new CatalogueEntry("zones", "guest_room", "Guest Room", EXAMPLE_ID, true),
-                new CatalogueEntry("scenes", "guest_room_relax", "Relax", EXAMPLE_ID, true),
-                new CatalogueEntry("lights", "lounge_lamp", "Lounge lamp", EXAMPLE_ID, true));
+                CatalogueEntry.plain("rooms", "lounge", "Lounge", EXAMPLE_ID, true),
+                CatalogueEntry.plain("zones", "guest_room", "Guest Room", EXAMPLE_ID, true),
+                CatalogueEntry.plain("scenes", "guest_room_relax", "Relax", EXAMPLE_ID, true),
+                CatalogueEntry.plain("lights", "lounge_lamp", "Lounge lamp", EXAMPLE_ID, true));
             assertThat(names.unresolved()).containsExactly(
                 new Unresolved("lights", EXAMPLE_ID, "pin-unmatched", "ghost_lamp"),
                 new Unresolved("lights", EXAMPLE_ID, "no-key", ""),

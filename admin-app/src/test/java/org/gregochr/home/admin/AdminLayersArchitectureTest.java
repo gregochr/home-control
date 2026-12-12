@@ -94,7 +94,8 @@ class AdminLayersArchitectureTest {
         .that().resideInAPackage(BASE + ".client..")
         .should().onlyDependOnClassesThat(resideInAnyPackage(BASE + ".client..", BASE + ".read..",
             BASE + ".settings..", "java..", "tools.jackson..", "org.slf4j..",
-            "org.gregochr.home.platform.core.http..", "org.gregochr.home.platform.core.json.."))
+            "org.gregochr.home.platform.core.http..", "org.gregochr.home.platform.core.json..",
+            "org.gregochr.home.platform.core.media.."))
         .because("the client is plain Java over the JDK HTTP client; the module table lists exactly these");
 
     @ArchTest

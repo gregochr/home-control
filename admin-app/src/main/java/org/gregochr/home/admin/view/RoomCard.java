@@ -24,12 +24,14 @@ import java.util.Objects;
  * @param roomGroup the group line, such as {@code leads bed1}
  * @param roomHasActivity whether a command is pending or settling
  * @param roomActivity {@code pending} or {@code settling}
+ * @param roomHasArt whether the room has art, which shows over the tile
+ * @param roomArt the art's address on the relay, without its leading slash; empty when there is none
  */
 public record RoomCard(String roomName, String roomLetter, String roomPath, String roomPillText,
         String roomPillTone, boolean roomPlaying, boolean roomHasTrack, String roomTrack, boolean roomHasSource,
         String roomSource, boolean roomHasFavourite, String roomFavourite, boolean roomHasVolume, int roomVolume,
         String roomVolumeText, boolean roomHasGroup, String roomGroup, boolean roomHasActivity,
-        String roomActivity) {
+        String roomActivity, boolean roomHasArt, String roomArt) {
 
     /**
      * Checks the text parts.
@@ -48,5 +50,6 @@ public record RoomCard(String roomName, String roomLetter, String roomPath, Stri
         Objects.requireNonNull(roomVolumeText, "roomVolumeText");
         Objects.requireNonNull(roomGroup, "roomGroup");
         Objects.requireNonNull(roomActivity, "roomActivity");
+        Objects.requireNonNull(roomArt, "roomArt");
     }
 }

@@ -112,6 +112,129 @@
 
         ]
       },
+      "description": "a read of the art of a favourite that has none",
+      "key": "d28c3860",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "favourite quiet_one has no art"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "image/jpeg",
+            "image/png"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/favourites/quiet_one/art"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "reason": "no-art",
+            "type": "urn:home-control:problem:not-found"
+          },
+          "contentType": "application/problem+json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/problem+json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 404
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.SonosReadsPactTest.theAppReadsTheRoomsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of a favourite's art",
+      "key": "a6643751",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "favourite radio_one has art"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "image/jpeg",
+            "image/png"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/favourites/radio_one/art"
+      },
+      "response": {
+        "headers": {
+          "Content-Type": [
+            "image/jpeg"
+          ],
+          "ETag": [
+            "\"0123456789abcdef\""
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "image/(jpeg|png)"
+                }
+              ]
+            },
+            "ETag": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\"[0-9a-f]{16}\""
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.SonosReadsPactTest.theAppReadsTheRoomsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
       "description": "a read of a command the service has no outcome for",
       "key": "7daec647",
       "pending": false,

@@ -111,7 +111,13 @@ public final class StateReader {
             Fields.bool(reported, "muted"), Fields.bool(reported, "fixedVolume"), Fields.text(track, "title"),
             Fields.text(track, "artist"), Fields.text(reported, "source"), Fields.text(reported, "favourite"),
             Fields.text(reported, "streamTitle"), Fields.integer(resource.desired().path("volume"), "volume"),
-            resource.desiredPresent(), resource.pending());
+            resource.desiredPresent(), resource.pending(), artId(reported));
+    }
+
+    /** The art id, if it is the well-formed one the services make; anything else is no art. */
+    private static String artId(JsonNode reported) {
+        String art = Fields.text(reported, "art");
+        return Checks.id(art) ? art : null;
     }
 
     private static HueGroup group(Resource resource) {
