@@ -665,6 +665,11 @@ Where the build departs from, or settles, the text above (PR 8.0):
   `/v1/favourites/*` that is an art path, so the starter's Origin 403 and the framework's 404 and 405 carry them.
 - **Advertised subnet** is read once per advertise address (`InterfaceSubnet`, over a reader function so a test can
   script it), not on every fetch; a prefix shorter than /16 logs one WARN for each advertise address, when its prefix is first read. An address no interface has is asked about again only every 10 s.
+- **Art headers** are set by `ArtHeadersFilter`, which judges the decoded servlet path (path parameters removed, never the raw
+  request URI), and again by `ArtController`, so a path spelled `art;x=1` or `%72ooms` cannot miss them
+  (`ArtHeadersOnTheWireTest`, on a real socket).
+- **A speaker error (502) is cached for 10 s**, like a timeout; the response bytes are written from the cached read-only
+  buffer, not copied per request.
 - **Absolute art URLs** no longer test for user info separately: the dotted-quad authority check already refuses it.
 - **Art bytes are shared and immutable**: `Served` holds a read-only `ByteBuffer`, so a request makes no copy.
 - **A DEBUG refusal line names the kind** (`Refused:subnet`), never the URI.
@@ -674,18 +679,15 @@ Where the build departs from, or settles, the text above (PR 8.0):
 - **The art endpoints' OpenAPI** (200 as `image/jpeg` and `image/png`, format binary, and 304, 404, 406, 502, 503,
   504) is stated by a customizer in `OpenApiDocumentTest`, because springdoc is a test dependency and the running
   service carries no OpenAPI annotations.
-- **PIT (final run, 8.0):** platform-core `media` 99% (130 of 131), sonos `upnp` 95% (553 of 583), `upnp.link` 95%,
-  and the rest of sonos 94%; the threshold is 85%. What is left on the art code is equivalent: `ImageType.skip` (bounds
-  of a skip that is bounded again by the caller), `ArtFetches.tryAcquire`'s interrupt branch (`return false` mutated
-  to `return false`), and the multi-pattern `switch` in `ArtFetches.fetched` (the compiler's type-switch restart
-  index, which both branches of the one case share); the loop guard `eldest.hasNext()` in `ArtCache.keep` cannot be
-  false while the size or the bytes are over a bound. A blank document in `DidlParser.artOf` is answered without
-  parsing; parsing it would give the same answer, so that guard is a pure shortcut.
-
-## 8a: the module, deploy wiring and the Devices page
-
-### Changes outside the module
-
+- **PIT (final run, 8.0, on the merged tree):** platform-core `media` 99% (130 of 131), sonos `upnp` 95% (556 of 586),
+  `upnp.link` 96% (1,564 of 1,626) and the rest of sonos 94% (1,961 of 2,085); the threshold is 85%. What is left on the
+  art code is equivalent: `ImageType.skip` (a bound that the caller bounds again), `ArtFetches.tryAcquire`'s interrupt
+  branch (`return false` mutated to `return false`), the multi-pattern `switch` in `ArtFetches.fetched` (the compiler's
+  type-switch restart index, which the cases share), and the loop guard `eldest.hasNext()` in `ArtCache.keep`, which
+  cannot be false while the size or the bytes are over a bound. A blank document in `DidlParser.artOf` is answered
+  without parsing; parsing it gives the same answer, so that guard is a pure shortcut. The other survivors are in code
+  this PR does not touch (the parsers, `SecureXml`, `SoapArg`, `BrowseParser`, `CatalogueBuilder.build` and `rooms`,
+  `StateProjector.favourite`).
 - **Starter: filter order.** `OriginRejectingFilter`, `ClientIdFilter`, `BodyLimitFilter` and `EmptyBodyFilter` move
   from `HIGHEST_PRECEDENCE` … `+3` to `HIGHEST_PRECEDENCE + 2` … `+5`, in the same relative order, so a client app's
   own first filter can run before the Origin filter's 403 and Boot's observation filter (`+ 1`) stays ahead of them. Nothing in the services registers a filter at

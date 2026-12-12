@@ -31,11 +31,6 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
 
     static final PlayerParts EMPTY = new PlayerParts(null, null, null, null, null, null, null, null, null, null);
 
-    PlayerParts(TransportState transport, String avTransportUri, SourceKind source, Track track, Integer volume,
-                Boolean muted, Boolean fixedVolume) {
-        this(transport, avTransportUri, source, track, volume, muted, fixedVolume, null, null, null);
-    }
-
     PlayerParts merge(PlayerReport report) {
         return new PlayerParts(
             report.transport() != null ? report.transport() : transport,
