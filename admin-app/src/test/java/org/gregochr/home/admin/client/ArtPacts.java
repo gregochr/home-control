@@ -2,17 +2,17 @@ package org.gregochr.home.admin.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicReference;
 
 import au.com.dius.pact.consumer.MockServer;
 import au.com.dius.pact.consumer.dsl.PactDslResponse;
+import org.gregochr.home.platform.core.http.DeadlineExchange;
+import org.gregochr.home.platform.core.http.Exchange;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Ticker;
 
 /**
  * The art interactions of the sonos pact (STEP-8, 8d): an image whose type and tag are matched by pattern and whose
@@ -52,35 +52,34 @@ final class ArtPacts {
     }
 
     /**
-     * Makes both reads against the mock server: the image one plainly, so its headers can be read, and the other
-     * through the relay.
+     * Makes both reads through the relay itself, so the mock server verifies the request the relay really sends (its
+     * path, {@code Accept} and {@code X-Client-Id}). The image interaction has no body, so the relay answers nothing
+     * for it; what the service said is read off the exchange the relay made, with the real exchange underneath.
      *
      * @param server the mock server
      * @param executor what the relay's calls run on
      */
     static void assertRead(MockServer server, ExecutorService executor) {
-        HttpResponse<byte[]> image = get(server, "/v1/favourites/radio_one/art");
-        assertThat(image.statusCode()).isEqualTo(200);
-        assertThat(image.headers().firstValue("Content-Type")).hasValueSatisfying(
-            type -> assertThat(type).matches("image/(jpeg|png)"));
-        assertThat(image.headers().firstValue("ETag")).hasValue("\"" + EXAMPLE_ID + "\"");
-        ArtRelay relay = new ArtRelay(URI.create(server.getUrl()),
-            ServiceClient.httpClient(executor, TestPatience.SOCKET), ArtRelay.DEADLINE, ArtRelay.SLOT_WAIT,
-            System::nanoTime);
+        DeadlineExchange real = new DeadlineExchange(ServiceClient.httpClient(executor, TestPatience.SOCKET),
+            ArtRelay.MAX_BODY_BYTES);
+        AtomicReference<Exchange> seen = new AtomicReference<>();
+        ArtRelay relay = new ArtRelay(URI.create(server.getUrl()), (request, deadline) -> {
+            Exchange outcome = real.send(request, deadline);
+            seen.set(outcome);
+            return outcome;
+        }, ArtRelay.DEADLINE, ArtRelay.SLOT_WAIT, Ticker.system(), ArtRelay.MEMORY_MAX);
+
+        assertThat(relay.relay("/sonos/favourites/radio_one", "v=" + EXAMPLE_ID))
+            .as("the mock sends no body, so there is no image to relay").isEqualTo(new ArtRelay.Answer.NotFound());
+        assertThat(seen.get()).isInstanceOfSatisfying(Exchange.Answered.class, answered -> {
+            assertThat(answered.status()).isEqualTo(200);
+            assertThat(answered.headers().firstValue("Content-Type")).hasValueSatisfying(
+                type -> assertThat(type).matches("image/(jpeg|png)"));
+            assertThat(answered.headers().firstValue("ETag")).hasValue("\"" + EXAMPLE_ID + "\"");
+        });
         assertThat(relay.relay("/sonos/favourites/quiet_one", "v=" + EXAMPLE_ID))
             .isEqualTo(new ArtRelay.Answer.NotFound());
-    }
-
-    private static HttpResponse<byte[]> get(MockServer server, String path) {
-        try (HttpClient http = HttpClient.newHttpClient()) {
-            return http.send(HttpRequest.newBuilder(URI.create(server.getUrl() + path))
-                .header("X-Client-Id", ReadsPacts.CLIENT).header("Accept", ACCEPT).timeout(TestPatience.SOCKET)
-                .GET().build(), HttpResponse.BodyHandlers.ofByteArray());
-        } catch (IOException e) {
-            throw new java.io.UncheckedIOException(e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
-        }
+        assertThat(seen.get()).isInstanceOfSatisfying(Exchange.Answered.class,
+            answered -> assertThat(answered.status()).isEqualTo(404));
     }
 }

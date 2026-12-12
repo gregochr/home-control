@@ -19,7 +19,7 @@ class CataloguePageTest {
     private static final String STATE = "{\"resources\":{}}";
 
     private static CataloguePage page(DevicesReads reads) {
-        return CataloguePage.of(reads, 15);
+        return CataloguePage.of(reads);
     }
 
     private static CataloguePage pageOf(String sonosCatalogue, String hueState, String hueCatalogue) {
@@ -49,32 +49,31 @@ class CataloguePageTest {
             ",\"type\":\"radio\",\"playable\":true,\"art\":\"" + ART + "\"")), STATE, "{}");
 
         assertThat(page.favourites()).containsExactly(new FavouriteRow("Radio One", "R", "radio_one", "Radio station",
-            "Playable", "good", true, "POST /v1/rooms/{room}/favourites/radio_one", true,
+            "Playable", "good", "POST /v1/rooms/{room}/favourites/radio_one", true,
             "art/sonos/favourites/radio_one?v=" + ART));
     }
 
     @Test
-    void aFavouriteThatCannotBePlayedHasNoRequestToCopy() {
+    void aFavouriteThatCannotBePlayedStillShowsItsRequestNextToThat() {
         CataloguePage page = pageOf(favourites(favourite("shortcut", "Shortcut", ",\"type\":\"other\","
             + "\"playable\":false")), STATE, "{}");
 
         FavouriteRow row = page.favourites().getFirst();
         assertThat(row.favPlayText()).isEqualTo("Can't be played");
         assertThat(row.favPlayTone()).isEqualTo("off");
-        assertThat(row.favHasRequest()).isFalse();
+        assertThat(row.favRequest()).isEqualTo("POST /v1/rooms/{room}/favourites/shortcut");
         assertThat(row.favType()).isEqualTo("Other");
         assertThat(row.favHasArt()).isFalse();
         assertThat(row.favArt()).isEmpty();
     }
 
     @Test
-    void aFavouriteWhoseServiceSaidNothingAboutPlayingOrTypeIsUnknownAndKeepsItsRequest() {
+    void aFavouriteWhoseServiceSaidNothingAboutPlayingOrTypeIsUnknown() {
         CataloguePage page = pageOf(favourites(favourite("mystery", "Mystery", "")), STATE, "{}");
 
         FavouriteRow row = page.favourites().getFirst();
         assertThat(row.favPlayText()).isEqualTo("Unknown");
         assertThat(row.favPlayTone()).isEqualTo("warn");
-        assertThat(row.favHasRequest()).isTrue();
         assertThat(row.favType()).isEqualTo("Unknown");
     }
 
@@ -189,6 +188,40 @@ class CataloguePageTest {
     }
 
     @Test
+    void aRoomAndAZoneOfOneNameAreInAFixedOrderWhateverTheCatalogueOrderIs() {
+        String body = "{\"rooms\":[{\"key\":\"den\",\"name\":\"Den\"}],\"zones\":[{\"key\":\"den\","
+            + "\"name\":\"Den\"}],\"scenes\":[" + scene("z_scene", "Z", "zones/den", "") + ","
+            + scene("r_scene", "R", "rooms/den", "") + "]}";
+
+        CataloguePage page = pageOf("{}", STATE, body);
+
+        assertThat(page.sceneGroups()).extracting(SceneGroup::groupKind).containsExactly("room", "zone");
+    }
+
+    @Test
+    void theGroupWithNoRoomOrZoneIsLastEvenWhenItsNameWouldSortEarlier() {
+        String body = "{\"rooms\":[{\"key\":\"zed\",\"name\":\"Zed\"}],\"scenes\":["
+            + scene("a_scene", "A", "", "") + "," + scene("z_scene", "Z", "rooms/zed", "") + "]}";
+
+        CataloguePage page = pageOf("{}", STATE, body);
+
+        assertThat(page.sceneGroups()).extracting(SceneGroup::groupName).containsExactly("Zed", "No room or zone");
+    }
+
+    @Test
+    void groupsAreByNameIgnoringCaseAndThenByTheCaseOfTheName() {
+        String body = "{\"rooms\":[{\"key\":\"b\",\"name\":\"Beta\"},{\"key\":\"a\",\"name\":\"alpha\"},"
+            + "{\"key\":\"den\",\"name\":\"den\"}],\"zones\":[{\"key\":\"den\",\"name\":\"Den\"}],"
+            + "\"scenes\":[" + scene("b_s", "B", "rooms/b", "") + "," + scene("a_s", "A", "rooms/a", "") + ","
+            + scene("r_s", "R", "rooms/den", "") + "," + scene("z_s", "Z", "zones/den", "") + "]}";
+
+        CataloguePage page = pageOf("{}", STATE, body);
+
+        assertThat(page.sceneGroups()).extracting(SceneGroup::groupName).containsExactly("alpha", "Beta", "Den",
+            "den");
+    }
+
+    @Test
     void scenesAreByNameThenKeyAndASceneWithNoNameIsShownByItsKey() {
         CataloguePage page = pageOf("{}", STATE, scenes(scene("lounge_z", "Same", "rooms/lounge", ""),
             scene("lounge_a", "same", "rooms/lounge", ""), scene("lounge_b", "", "rooms/lounge", "")));
@@ -235,22 +268,19 @@ class CataloguePageTest {
     }
 
     @Test
-    void theFrameMarksThePageCurrentCarriesTheRefreshAndTheDots() {
-        CataloguePage page = CataloguePage.of(Reads.allWell(), 15);
-        CataloguePage off = CataloguePage.of(Reads.allWell(), 0);
+    void theFrameMarksThePageCurrentNeverRefreshesItselfAndCarriesTheDots() {
+        CataloguePage page = CataloguePage.of(Reads.allWell());
 
         assertThat(page.frame().frameTitle()).isEqualTo("Favourites and scenes");
         assertThat(page.frame().frameNav()).filteredOn(Frame.Nav::navCurrent).extracting(Frame.Nav::navPath)
             .containsExactly("catalogue");
-        assertThat(page.frame().frameRefreshes()).isTrue();
-        assertThat(page.frame().frameRefreshSeconds()).isEqualTo(15);
-        assertThat(off.frame().frameRefreshes()).isFalse();
+        assertThat(page.frame().frameRefreshes()).as("a request being copied must never be lost").isFalse();
         assertThat(page.frame().frameDots()).extracting(Dot::dotName).containsExactly("Sonos", "Hue", "Deck");
     }
 
     @Test
     void theRealPlaceholderCataloguesGiveTheFavouriteAndTheActiveScene() {
-        CataloguePage page = CataloguePage.of(Reads.allWell(), 15);
+        CataloguePage page = CataloguePage.of(Reads.allWell());
 
         assertThat(page.favourites()).extracting(FavouriteRow::favName).containsExactly("Radio One");
         assertThat(page.favourites().getFirst().favArt()).isEqualTo("art/sonos/favourites/radio_one?v=" + ART);
@@ -261,7 +291,7 @@ class CataloguePageTest {
 
     @Test
     void theModelHasEachPartUnderTheNameTheTemplateUses() {
-        CataloguePage page = CataloguePage.of(Reads.allWell(), 15);
+        CataloguePage page = CataloguePage.of(Reads.allWell());
 
         assertThat(page.model()).containsOnlyKeys("frame", "banners", "favourites", "sceneGroups");
         assertThat(page.model().get("favourites")).isEqualTo(page.favourites());

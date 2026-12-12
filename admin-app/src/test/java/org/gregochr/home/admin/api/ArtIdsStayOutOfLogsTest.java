@@ -3,28 +3,23 @@ package org.gregochr.home.admin.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.classic.spi.IThrowableProxy;
-import ch.qos.logback.core.AppenderBase;
 import org.gregochr.home.admin.config.AdminApplication;
 import org.gregochr.home.admin.testing.FakeService;
+import org.gregochr.home.admin.testing.LogCapture;
+import org.gregochr.home.admin.testing.LogLeaks;
 import org.gregochr.home.admin.testing.Pictures;
 import org.gregochr.home.admin.testing.StubSourceConfig;
 import org.gregochr.home.admin.testing.Wire;
-import org.gregochr.home.platform.core.testing.Eventually;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
@@ -33,10 +28,14 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * An art id never reaches a log line, at any level. The art relay is a servlet of its own, so Spring MVC never sees
- * the URL (it would print the path, the query and the handler's arguments at DEBUG and TRACE), and the starter's
- * request line logs the path of a request and never its query, which is where the id is. This sends art requests
- * through the whole app, every kind of answer, with every logger at TRACE, and reads everything that was logged.
+ * An art id never reaches a log line. The art relay is a servlet of its own, so Spring MVC never sees the URL (it
+ * would print the path, the query and the handler's arguments at DEBUG and TRACE), and the starter's request line logs
+ * the path of a request and never its query, which is where the id is. This sends art requests through the whole app,
+ * each kind of answer a service can give, with the root logger at TRACE, and reads everything that was logged. (The
+ * loggers that {@code application.yaml} pins, such as Tomcat's {@code org.apache.coyote}, stay where it puts them: that
+ * is the configuration the app runs with, and the app refuses to start with an access log.) Every request is read to
+ * the end of its socket and a sentinel request closes the run, so no line can be written after the check. The
+ * failure kinds, which need a scripted exchange, are in {@link ArtFailuresStayOutOfLogsTest}.
  */
 @Tag("spring")
 @ActiveProfiles("test")
@@ -48,34 +47,13 @@ class ArtIdsStayOutOfLogsTest {
     private static final String ID = "5a5a3c3c9e9e1b1b";
     private static final String OTHER_ID = "c4d4e4f4a1b1c1d1";
     private static final String KEY = "art_probe";
+    private static final String SENTINEL = "/art/sonos/rooms/sentinel_probe";
     private static final FakeService SONOS = start();
 
-    private final Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
-    private final Capture appender = new Capture();
-    private Level before;
+    private LogCapture logs;
 
     @LocalServerPort
     private int port;
-
-    /** Server threads log while the test reads, so the list is one that can be read at any time. */
-    private static final class Capture extends AppenderBase<ILoggingEvent> {
-        private final List<ILoggingEvent> list = new CopyOnWriteArrayList<>();
-
-        @Override
-        protected void append(ILoggingEvent event) {
-            list.add(event);
-        }
-    }
-
-    private static boolean isRequestLine(ILoggingEvent event) {
-        return event.getLoggerName().endsWith("ClientIdFilter");
-    }
-
-    /** The request line is written as the response ends, so a test waits for the lines of the requests it sent. */
-    private void awaitRequestLines(int count) {
-        Eventually.await(count + " request lines", () -> appender.list.stream().filter(
-            ArtIdsStayOutOfLogsTest::isRequestLine).count() >= count);
-    }
 
     private static FakeService start() {
         try {
@@ -105,51 +83,25 @@ class ArtIdsStayOutOfLogsTest {
 
     @BeforeEach
     void listenAtEveryLevel() {
-        before = root.getLevel();
-        root.setLevel(Level.TRACE);
-        appender.start();
-        root.addAppender(appender);
+        logs = new LogCapture(Logger.ROOT_LOGGER_NAME, Level.TRACE);
     }
 
     @AfterEach
     void stopListening() {
-        root.detachAppender(appender);
-        appender.stop();
-        root.setLevel(before);
+        logs.close();
     }
 
-    /** Everything one event holds that a reader of the log could see. */
-    private static List<String> textsOf(ILoggingEvent event) {
-        List<String> texts = new ArrayList<>();
-        texts.add(event.getFormattedMessage());
-        texts.add(String.valueOf(event.getMessage()));
-        texts.add(event.getLoggerName());
-        texts.add(event.getThreadName());
-        texts.addAll(event.getMDCPropertyMap().values());
-        if (event.getArgumentArray() != null) {
-            for (Object argument : event.getArgumentArray()) {
-                texts.add(String.valueOf(argument));
-            }
-        }
-        if (event.getKeyValuePairs() != null) {
-            event.getKeyValuePairs().forEach(pair -> texts.add(pair.key + "=" + pair.value));
-        }
-        for (IThrowableProxy proxy = event.getThrowableProxy(); proxy != null; proxy = proxy.getCause()) {
-            texts.add(String.valueOf(proxy.getMessage()));
-        }
-        return texts;
+    private void fence() throws IOException {
+        Wire.send(port, "GET", SENTINEL + "?v=" + ID, "");
+        LogLeaks.awaitSentinel(logs, SENTINEL);
     }
 
-    private void assertNoIdWasLogged() {
-        assertThat(appender.list).as("something was logged, so the check can see").isNotEmpty();
-        for (ILoggingEvent event : appender.list) {
-            List<String> texts = textsOf(event);
-            assertThat(texts).as(event.getLoggerName()).noneMatch(text -> text.contains(ID))
-                .noneMatch(text -> text.contains(OTHER_ID));
-        }
+    private static boolean isRequestLine(ILoggingEvent event) {
+        return event.getLoggerName().endsWith("ClientIdFilter");
     }
 
-    private void artRequests() throws IOException {
+    @Test
+    void noArtIdIsLoggedForAnyKindOfAnswerWithTheRootLoggerAtTrace() throws IOException {
         Wire.send(port, "GET", "/art/sonos/rooms/" + KEY + "?v=" + ID, "");
         Wire.send(port, "GET", "/art/sonos/rooms/" + KEY + "?v=" + OTHER_ID, "");
         Wire.send(port, "HEAD", "/art/sonos/rooms/" + KEY + "?v=" + ID, "");
@@ -158,45 +110,42 @@ class ArtIdsStayOutOfLogsTest {
         Wire.send(port, "GET", "/art/sonos/rooms/Bad_Key?v=" + ID, "");
         Wire.send(port, "GET", "/art/sonos/rooms/" + KEY + "?v=" + ID + "&x=1", "");
         Wire.send(port, "POST", "/art/sonos/rooms/" + KEY + "?v=" + ID, "");
+        // Answered 403 by the origin filter before the request line is written, so it has no line of its own.
         Wire.send(port, "GET", "/art/sonos/rooms/" + KEY + "?v=" + ID, "Origin: http://evil.example\r\n");
-    }
+        fence();
 
-    @Test
-    void noArtIdIsLoggedForAnyKindOfAnswerWithEveryLoggerAtTrace() throws IOException {
-        artRequests();
-        awaitRequestLines(8);
-
-        assertNoIdWasLogged();
+        LogLeaks.assertNoneLogged(logs, ID, OTHER_ID);
+        assertThat(logs.events()).filteredOn(ArtIdsStayOutOfLogsTest::isRequestLine).hasSizeGreaterThanOrEqualTo(9);
     }
 
     @Test
     void theRequestLineStillLogsThePathAndNeverTheQuery() throws IOException {
         Wire.send(port, "GET", "/art/sonos/rooms/" + KEY + "?v=" + ID, "");
-        awaitRequestLines(1);
+        fence();
 
-        assertThat(appender.list).filteredOn(ArtIdsStayOutOfLogsTest::isRequestLine)
-            .isNotEmpty().allSatisfy(event -> {
+        assertThat(logs.events()).filteredOn(ArtIdsStayOutOfLogsTest::isRequestLine)
+            .filteredOn(event -> event.getFormattedMessage().contains(KEY)).isNotEmpty().allSatisfy(event -> {
                 assertThat(event.getFormattedMessage()).contains("/art/sonos/rooms/" + KEY).doesNotContain("?")
                     .doesNotContain(ID);
-                assertThat(textsOf(event)).noneMatch(text -> text.contains(ID));
+                assertThat(LogLeaks.textsOf(event)).noneMatch(text -> text.contains(ID));
             });
     }
 
     @Test
     void theArtServletIsTheOnlyThingMappedUnderArtSoMvcNeverSeesTheUrl() throws IOException {
         Wire.send(port, "GET", "/art/sonos/rooms/" + KEY + "?v=" + ID, "");
-        awaitRequestLines(1);
+        fence();
 
-        assertThat(appender.list).extracting(ILoggingEvent::getLoggerName)
+        assertThat(logs.events()).extracting(ILoggingEvent::getLoggerName)
             .doesNotContain("org.springframework.web.servlet.DispatcherServlet");
     }
 
     @Test
     void theCheckWouldSeeAQueryThatSpringMvcLogsSoTheServletIsWhatKeepsTheIdOut() throws IOException {
         Wire.send(port, "GET", "/commands?client=query_probe", "");
-        awaitRequestLines(1);
+        fence();
 
-        assertThat(appender.list).as("Spring MVC logs the query of a page it dispatches")
-            .anyMatch(event -> textsOf(event).stream().anyMatch(text -> text.contains("query_probe")));
+        assertThat(logs.events()).as("Spring MVC logs the query of a page it dispatches")
+            .anyMatch(event -> LogLeaks.textsOf(event).stream().anyMatch(text -> text.contains("query_probe")));
     }
 }

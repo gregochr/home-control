@@ -11,13 +11,12 @@ import java.util.Objects;
  * @param favType the type in words, such as {@code Radio station}
  * @param favPlayText {@code Playable}, {@code Can't be played} or {@code Unknown}
  * @param favPlayTone the CSS class suffix of the playable text's colour
- * @param favHasRequest whether there is a request to copy: not for a favourite that can't be played
  * @param favRequest the request, such as {@code POST /v1/rooms/{room}/favourites/radio_one}
  * @param favHasArt whether the favourite has art
  * @param favArt the art's address on the relay, without its leading slash; empty when there is none
  */
 public record FavouriteRow(String favName, String favLetter, String favKey, String favType, String favPlayText,
-        String favPlayTone, boolean favHasRequest, String favRequest, boolean favHasArt, String favArt) {
+        String favPlayTone, String favRequest, boolean favHasArt, String favArt) {
 
     /**
      * Checks the text parts.

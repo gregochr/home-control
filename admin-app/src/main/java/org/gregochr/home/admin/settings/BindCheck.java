@@ -41,6 +41,26 @@ public final class BindCheck {
     }
 
     /**
+     * Refuses two settings that would write an art id to a log: the Tomcat access log, whose default pattern prints
+     * the request line with its query, and the JDK HTTP client's log, which prints the {@code ETag} of the art next to
+     * the request. The art relay's id travels in the query (STEP-8 8d), and an identifier must never be logged.
+     *
+     * @param accessLogEnabled {@code server.tomcat.accesslog.enabled}, null if unset
+     * @param httpClientLog the system property {@code jdk.httpclient.HttpClient.log}, null if unset
+     * @throws IllegalStateException naming the setting that breaks the rule
+     */
+    public static void checkLogging(String accessLogEnabled, String httpClientLog) {
+        if (accessLogEnabled != null && Boolean.parseBoolean(accessLogEnabled.trim())) {
+            throw new IllegalStateException("server.tomcat.accesslog.enabled must not be true: the access log would "
+                + "write the art ids in the request lines");
+        }
+        if (httpClientLog != null) {
+            throw new IllegalStateException("The system property jdk.httpclient.HttpClient.log must not be set: it "
+                + "would write the art ids the service sends back");
+        }
+    }
+
+    /**
      * Checks the address a server bound.
      *
      * @param bound the address the server's connector listens on; null means every interface

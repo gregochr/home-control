@@ -42,6 +42,12 @@ before the PR that raised them merges.
 - [ ] `image.yml`: the skipped `publish` and `build` jobs show their names unexpanded (`Publish — ${{ matrix.module
   }}`) in the checks list. Cosmetic: give each a static name when skipped, or accept it.
 
+### Step 8 (admin app)
+
+- [ ] 8d: art bytes are copied more than needed on the way through (`Exchange.Answered` clones in its constructor and
+  accessor in platform-core, and again in `ArtRelay.Answer.Image`). Each copy is under 1 MiB and four are in flight at
+  most; remove them when `Exchange` gets a read-only view of its bytes.
+
 ### H6e.1 (shared architecture rules)
 
 - [ ] `TestRules.noParking` exempts the package `org.gregochr.home.platform.core.testing..` by name, so a consumer

@@ -55,7 +55,7 @@ class CatalogueControllerTest {
     }
 
     @Test
-    void thePageIsHtmlWithItsTitleTheStylesheetAndTheRefresh() throws Exception {
+    void thePageIsHtmlWithItsTitleTheStylesheetAndAReloadLinkButNoRefresh() throws Exception {
         MvcResult result = result();
         Document document = Jsoup.parse(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
 
@@ -64,7 +64,9 @@ class CatalogueControllerTest {
         assertThat(document.title()).isEqualTo("Favourites and scenes - Home control admin");
         assertThat(document.select("h1").text()).isEqualTo("Favourites and scenes");
         assertThat(document.select("link[rel=stylesheet]").attr("href")).isEqualTo("/static/admin.css");
-        assertThat(document.select("meta[http-equiv=refresh]").attr("content")).isEqualTo("15");
+        assertThat(document.select("meta[http-equiv=refresh]")).as("a request being copied must never be lost")
+            .isEmpty();
+        assertThat(document.select("a:contains(Reload)").eachAttr("href")).containsExactly("/catalogue");
     }
 
     @Test
@@ -110,8 +112,8 @@ class CatalogueControllerTest {
         Document document = page();
 
         assertThat(document.select("button, form, input, select, script, iframe, svg, [style], [onclick]")).isEmpty();
-        assertThat(document.select("a[href]").eachAttr("href")).containsExactly("/", "/catalogue", "/commands",
-            "/discovery");
+        assertThat(document.select("a[href]").eachAttr("href")).containsExactlyInAnyOrder("/", "/catalogue",
+            "/commands", "/discovery", "/catalogue");
         assertThat(document.select("img").eachAttr("src")).containsExactly(
             "/art/sonos/favourites/radio_one?v=0f1e2d3c4b5a6978");
     }

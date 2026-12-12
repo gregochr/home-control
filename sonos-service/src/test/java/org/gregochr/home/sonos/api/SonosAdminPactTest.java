@@ -94,11 +94,11 @@ class SonosAdminPactTest extends SonosApiTestBase {
 
     @State(ROOMS)
     void roomsInTheirStates() throws Exception {
-        List<Favourite> listed = List.of(PactHousehold.instantPlay("FV:2/1", "Radio One", "x-sonosapi-stream:1"));
+        List<Favourite> listed = List.of(PactArt.radioOneWithArt());
         sonos.favouritesAre(new CallResult.Ok<>(listed));
         PactHousehold.publishGroupOf(sonos, store, 2, "Lounge", "Bed1", "Kitchen", "Guest Room", "Study");
         states.favouritesLoaded(listed);
-        sonos.report(1, PactHousehold.playing());
+        sonos.report(1, PactArt.playingWithArt());
         PactHousehold.publishWithASleeper(sonos, store, 2, "guest_room", "Lounge", "Bed1", "Kitchen");
         awaitRoom("study", "the study to be gone", state -> PactHousehold.gone().test(state));
         awaitRoom("lounge", "the lounge to be playing its favourite", room(
@@ -134,7 +134,7 @@ class SonosAdminPactTest extends SonosApiTestBase {
      */
     @State(CATALOGUE)
     void catalogueWithPinsAndWhatHasNoKey() throws Exception {
-        List<Favourite> listed = List.of(PactHousehold.instantPlay("FV:2/1", "Radio One", "x-sonosapi-stream:1"),
+        List<Favourite> listed = List.of(PactArt.radioOneWithArt(),
             PactHousehold.instantPlay("FV:2/2", "!!!", "x-sonosapi-stream:2"));
         sonos.favouritesAre(new CallResult.Ok<>(listed));
         PactHousehold.twoHouseholds(sonos);
@@ -147,6 +147,7 @@ class SonosAdminPactTest extends SonosApiTestBase {
                 return JsonPath.<Integer>read(body, "$.unresolved.length()") == 6
                     && JsonPath.<Integer>read(body, "$.rooms.length()") == 2
                     && JsonPath.<Integer>read(body, "$.favourites.length()") == 1
+                    && JsonPath.<String>read(body, "$.favourites[0].art") != null
                     && JsonPath.<Integer>read(body, "$.households.length()") == 2;
             } catch (Exception e) {
                 throw new IllegalStateException(e);

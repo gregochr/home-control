@@ -356,6 +356,11 @@ always `127.0.0.1`. Needs no ufw rule. The example already has the right shape: 
 `admin.deck-url` are IP literals or `localhost` (blank `deck-url` hides the deck card), and `admin.refresh` is `5s` to
 `60s`, or `0s` for never.
 
+Artwork ids travel in the query of `/art/...` requests, so the app refuses to start when
+`server.tomcat.accesslog.enabled` is true or the system property `jdk.httpclient.HttpClient.log` is set. Do not lower
+the levels of `org.apache.coyote`, `org.apache.catalina` or `org.springframework.web` to DEBUG or below: they can log
+art ids.
+
 Reach it from other machines through Tailscale, never through a public address:
 
 1. In the Tailscale admin console enable HTTPS certificates (DNS page), and add an ACL so that only your own devices

@@ -73,6 +73,12 @@ public final class Wire {
         }
         List<String> length = headers.getOrDefault("Content-Length", List.of());
         byte[] body = headOnly || length.isEmpty() ? new byte[0] : in.readNBytes(Integer.parseInt(length.getFirst()));
+        // The request said Connection: close, so the server closes the socket once the whole request is finished, its
+        // access log and every filter after the body included. Reading to the end is what waits for that.
+        byte[] rest = in.readAllBytes();
+        if (rest.length > 0) {
+            throw new IOException("The server sent more than its Content-Length said");
+        }
         return new Answer(status, headers, body);
     }
 

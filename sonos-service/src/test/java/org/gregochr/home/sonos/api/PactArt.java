@@ -9,10 +9,16 @@ import javax.imageio.ImageIO;
 
 import org.gregochr.home.platform.core.media.ImageType;
 import org.gregochr.home.platform.core.state.StateStore;
+import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.ArtResult;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
+import org.gregochr.home.sonos.device.PlayerReport;
+import org.gregochr.home.sonos.device.SourceKind;
+import org.gregochr.home.sonos.device.Track;
+import org.gregochr.home.sonos.device.TrackState;
+import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.testing.FakeSonos;
 
@@ -25,10 +31,22 @@ final class PactArt {
     private PactArt() {
     }
 
+    /** The favourite {@code radio_one}, which carries an art reference. */
+    static Favourite radioOneWithArt() {
+        return new Favourite("FV:2/1", "Radio One", FavouriteType.INSTANT_PLAY, "x-sonosapi-stream:1", "<DIDL/>",
+            DIDL_CLASS, null, ART_URI);
+    }
+
+    /** What the lounge's speaker reports while it plays: a track whose art the speakers can fetch. */
+    static PlayerReport playingWithArt() {
+        return new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:1", SourceKind.RADIO, null, null, null,
+            new TrackState.Present(new Track("Track A", "Artist A", "Album A"), new ArtRef("/getaa?s=2&u=lounge")), 20,
+            false, false);
+    }
+
     /** A favourite {@code radio_one} that carries an art reference, whose picture the speakers hold. */
     static void favouriteWithArt(FakeSonos sonos, StateStore store, RoomStates states) throws IOException {
-        publish(sonos, store, states, new Favourite("FV:2/1", "Radio One", FavouriteType.INSTANT_PLAY,
-            "x-sonosapi-stream:1", "<DIDL/>", DIDL_CLASS, null, ART_URI));
+        publish(sonos, store, states, radioOneWithArt());
         byte[] jpeg = onePixelJpeg();
         sonos.art().of(1, new ArtResult.Image(ImageType.JPEG, jpeg));
         sonos.art().of(2, new ArtResult.Image(ImageType.JPEG, jpeg));

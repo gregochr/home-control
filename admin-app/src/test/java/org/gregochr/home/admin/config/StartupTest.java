@@ -78,6 +78,11 @@ class StartupTest {
     }
 
     @Test
+    void anAccessLogThatIsOnStopsStartupBecauseItWouldWriteTheArtIds() {
+        assertStartupFails("server.tomcat.accesslog.enabled must not be true", "server.tomcat.accesslog.enabled=true");
+    }
+
+    @Test
     void aSeparateManagementPortNeedsALoopbackAddress() {
         assertStartupFails("management.server.address must be a loopback", "management.server.port=0");
         assertStartupFails("management.server.address must be a loopback", "management.server.port=0",

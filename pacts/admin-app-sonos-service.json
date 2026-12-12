@@ -755,6 +755,7 @@
                 "pendingCommandId": "00000000-0000-4000-8000-000000000001",
                 "reported": {
                   "apiDisabled": false,
+                  "art": "0123456789abcdef",
                   "coordinator": "lounge",
                   "favourite": "radio_one",
                   "fixedVolume": false,
@@ -844,6 +845,15 @@
               "matchers": [
                 {
                   "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.art": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
                 }
               ]
             },
@@ -974,10 +984,13 @@
           "content": {
             "favourites": [
               {
+                "art": "0123456789abcdef",
                 "id": "0123456789abcdef",
                 "key": "radio_one",
                 "name": "Radio One",
-                "pinned": true
+                "pinned": true,
+                "playable": true,
+                "type": "radio"
               }
             ],
             "households": [
@@ -1049,6 +1062,15 @@
         },
         "matchingRules": {
           "body": {
+            "$.favourites[0].art": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
             "$.favourites[0].id": {
               "combine": "AND",
               "matchers": [
@@ -1059,6 +1081,22 @@
               ]
             },
             "$.favourites[0].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.favourites[0].playable": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.favourites[0].type": {
               "combine": "AND",
               "matchers": [
                 {

@@ -130,9 +130,12 @@ public final class ArtRelay {
             return "/v1/" + kind + "/" + key + "/art";
         }
 
-        /** The text that names the request for the memory of timeouts: it is only ever a map key, never logged. */
+        /**
+         * The text that names the request for the memory of timeouts: it is only ever a map key, never logged. The
+         * call to the service never carries the version, so a different one is the same call.
+         */
         String memoryKey() {
-            return kind + "/" + key + "?" + version;
+            return kind + "/" + key;
         }
 
         static Optional<Target> parse(String pathInfo, String query) {
@@ -149,13 +152,14 @@ public final class ArtRelay {
     }
 
     private final URI base;
-    private final DeadlineExchange exchange;
+    private final Sender exchange;
     private final Duration deadline;
     private final Duration slotWait;
     private final LongSupplier ticker;
     private final int memoryMax;
     private final Semaphore slots = new Semaphore(SLOTS, true);
     private final Map<String, Long> timedOut = new ConcurrentHashMap<>();
+    private final Object memoryLock = new Object();
 
     /**
      * Creates a relay.
@@ -182,8 +186,29 @@ public final class ArtRelay {
      * @param memoryMax the most timeouts remembered at one time
      */
     ArtRelay(URI base, HttpClient http, Duration deadline, Duration slotWait, LongSupplier ticker, int memoryMax) {
+        this(base, new DeadlineExchange(http, MAX_BODY_BYTES)::send, deadline, slotWait, ticker, memoryMax);
+    }
+
+    /** What sends the request to the service and says how it went: a seam, so a test can script the outcome. */
+    @FunctionalInterface
+    interface Sender {
+
+        Exchange send(HttpRequest.Builder request, Duration deadline) throws InterruptedException;
+    }
+
+    /**
+     * Creates a relay whose exchange is scripted: for a test of what the relay does with each outcome.
+     *
+     * @param base the service's base URL
+     * @param exchange what sends the request
+     * @param deadline how long one fetch may take
+     * @param slotWait how long to wait for a slot
+     * @param ticker the monotonic source the memory of timeouts is measured on, in nanoseconds
+     * @param memoryMax the most timeouts remembered at one time
+     */
+    ArtRelay(URI base, Sender exchange, Duration deadline, Duration slotWait, LongSupplier ticker, int memoryMax) {
         this.base = base;
-        this.exchange = new DeadlineExchange(http, MAX_BODY_BYTES);
+        this.exchange = exchange;
         this.deadline = deadline;
         this.slotWait = slotWait;
         this.ticker = ticker;
@@ -195,9 +220,36 @@ public final class ArtRelay {
      *
      * @param pathInfo the path below {@code /art}, such as {@code /sonos/rooms/lounge}; may be null
      * @param query the raw query string, such as {@code v=0123456789abcdef}; may be null
-     * @return the image, or {@link Answer.NotFound}
+     * @return the image, or {@link Answer.NotFound}; nothing that goes wrong, an unexpected exception included, comes
+     *     out as anything else
      */
     public Answer relay(String pathInfo, String query) {
+        try {
+            return relayChecked(pathInfo, query);
+        } catch (RuntimeException e) {
+            return refused("error");
+        }
+    }
+
+    /**
+     * Says how many relays are waiting for a slot: for a test to know a relay is waiting, without a sleep.
+     *
+     * @return the number of relays waiting
+     */
+    int waiting() {
+        return slots.getQueueLength();
+    }
+
+    /**
+     * Says how many timeouts are remembered: for a test of the bound.
+     *
+     * @return the number of timeouts remembered, expired ones not yet dropped included
+     */
+    int memorySize() {
+        return timedOut.size();
+    }
+
+    private Answer relayChecked(String pathInfo, String query) {
         Optional<Target> checked = Target.parse(pathInfo, query);
         if (checked.isEmpty()) {
             return refused("input");
@@ -206,22 +258,18 @@ public final class ArtRelay {
         if (remembered(target)) {
             return refused("timeout-memory");
         }
-        if (!takeSlot()) {
-            return refused("busy");
+        try {
+            if (!slots.tryAcquire(slotWait.toNanos(), TimeUnit.NANOSECONDS)) {
+                return refused("busy");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return refused("interrupted");
         }
         try {
             return fetch(target);
         } finally {
             slots.release();
-        }
-    }
-
-    private boolean takeSlot() {
-        try {
-            return slots.tryAcquire(slotWait.toNanos(), TimeUnit.NANOSECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
         }
     }
 
@@ -281,11 +329,13 @@ public final class ArtRelay {
 
     private void remember(Target target) {
         long now = ticker.getAsLong();
-        if (timedOut.size() >= memoryMax) {
-            timedOut.values().removeIf(until -> now - until >= 0);
-        }
-        if (timedOut.size() < memoryMax) {
-            timedOut.put(target.memoryKey(), now + TIMEOUT_MEMORY.toNanos());
+        synchronized (memoryLock) {
+            if (timedOut.size() >= memoryMax) {
+                timedOut.values().removeIf(until -> now - until >= 0);
+            }
+            if (timedOut.size() < memoryMax || timedOut.containsKey(target.memoryKey())) {
+                timedOut.put(target.memoryKey(), now + TIMEOUT_MEMORY.toNanos());
+            }
         }
     }
 }

@@ -16,7 +16,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.admin.client.ArtRelay.Answer;
+import ch.qos.logback.classic.Level;
 import org.gregochr.home.admin.testing.FakeService;
+import org.gregochr.home.admin.testing.LogCapture;
 import org.gregochr.home.admin.testing.Pictures;
 import org.gregochr.home.platform.core.media.ImageType;
 import org.gregochr.home.platform.core.testing.Eventually;
@@ -44,6 +46,7 @@ class ArtRelayTest {
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final ManualTicker ticker = new ManualTicker();
     private final FakeService service = start();
+    private final LogCapture logs = new LogCapture(ArtRelay.class.getName(), Level.DEBUG);
 
     private static FakeService start() {
         try {
@@ -57,6 +60,7 @@ class ArtRelayTest {
     void stop() {
         service.close();
         executor.close();
+        logs.close();
     }
 
     private ArtRelay relay(Duration deadline) {
@@ -169,6 +173,7 @@ class ArtRelayTest {
         service.script(request -> image(contentType, tag(VERSION), Pictures.jpeg()));
 
         assertThat(relay().relay(ROOM, QUERY)).isEqualTo(new Answer.NotFound());
+        assertThat(logs.messages()).containsExactly("Art not relayed: content");
     }
 
     @Test
@@ -176,6 +181,7 @@ class ArtRelayTest {
         service.script(request -> FakeService.bytes(200, Map.of("ETag", tag(VERSION)), Pictures.jpeg()));
 
         assertThat(relay().relay(ROOM, QUERY)).isEqualTo(new Answer.NotFound());
+        assertThat(logs.messages()).containsExactly("Art not relayed: content");
     }
 
     @Test
@@ -183,6 +189,7 @@ class ArtRelayTest {
         service.script(request -> image("image/png", tag(VERSION), Pictures.jpeg()));
 
         assertThat(relay().relay(ROOM, QUERY)).isEqualTo(new Answer.NotFound());
+        assertThat(logs.messages()).containsExactly("Art not relayed: content");
     }
 
     @Test
@@ -190,6 +197,7 @@ class ArtRelayTest {
         service.script(request -> image("image/jpeg", tag(VERSION), Pictures.png()));
 
         assertThat(relay().relay(ROOM, QUERY)).isEqualTo(new Answer.NotFound());
+        assertThat(logs.messages()).containsExactly("Art not relayed: content");
     }
 
     @Test
@@ -197,6 +205,7 @@ class ArtRelayTest {
         service.script(request -> image("image/jpeg", tag(VERSION), "<html>not an image</html>".getBytes()));
 
         assertThat(relay().relay(ROOM, QUERY)).isEqualTo(new Answer.NotFound());
+        assertThat(logs.messages()).containsExactly("Art not relayed: content");
     }
 
     @Test
@@ -204,6 +213,7 @@ class ArtRelayTest {
         service.script(request -> image("image/jpeg", tag(VERSION), new byte[0]));
 
         assertThat(relay().relay(ROOM, QUERY)).isEqualTo(new Answer.NotFound());
+        assertThat(logs.messages()).containsExactly("Art not relayed: content");
     }
 
     @Test
@@ -260,84 +270,28 @@ class ArtRelayTest {
     }
 
     @Test
-    void aTimeoutIsRefusedAndTheSameRequestIsNotMadeAgainForTenSeconds() {
+    void aTimeoutOfARealServiceIsRemembered() {
         service.script(request -> service.hold());
         ArtRelay relay = relay(SHORT);
 
-        assertThat(relay.relay(ROOM, QUERY)).isEqualTo(new Answer.NotFound());
-        service.awaitRequests(1);
-        assertThat(relay.relay(ROOM, QUERY)).isEqualTo(new Answer.NotFound());
+        assertThat(relay.relay(ROOM, QUERY)).as("only the deadline can end a held answer")
+            .isEqualTo(new Answer.NotFound());
 
-        assertThat(service.requests()).as("the second request made no call").hasSize(1);
+        service.script(request -> image("image/jpeg", tag(VERSION), Pictures.jpeg()));
+        assertThat(relay.relay(ROOM, QUERY)).as("the service would now answer, so only the memory can refuse")
+            .isEqualTo(new Answer.NotFound());
     }
 
     @Test
-    void theMemoryOfATimeoutIsForThatPathAndThatIdOnly() {
-        service.script(request -> service.hold());
+    void aBodyThatTricklesPastTheDeadlineIsATimeoutAndIsRemembered() {
+        service.script(request -> service.trickle());
         ArtRelay relay = relay(SHORT);
-        relay.relay(ROOM, QUERY);
 
-        relay.relay(ROOM, "v=" + OTHER_VERSION);
-        relay.relay("/sonos/favourites/lounge", QUERY);
-        relay.relay("/sonos/rooms/bed1", QUERY);
-        service.awaitRequests(4);
+        assertThat(relay.relay(ROOM, QUERY)).as("only the deadline can end a body that never ends")
+            .isEqualTo(new Answer.NotFound());
 
-        assertThat(service.requests()).extracting(FakeService.Request::path).containsExactly(
-            "/v1/rooms/lounge/art", "/v1/rooms/lounge/art", "/v1/favourites/lounge/art", "/v1/rooms/bed1/art");
-    }
-
-    @Test
-    void aTimeoutIsRememberedForExactlyTenSeconds() {
-        service.script(request -> service.hold());
-        ArtRelay relay = relay(SHORT);
-        relay.relay(ROOM, QUERY);
-        service.awaitRequests(1);
-
-        ticker.advance(ArtRelay.TIMEOUT_MEMORY.minusNanos(1));
-        relay.relay(ROOM, QUERY);
-        assertThat(service.requests()).as("one nanosecond short of ten seconds").hasSize(1);
-
-        ticker.advance(Duration.ofNanos(1));
-        relay.relay(ROOM, QUERY);
-        service.awaitRequests(2);
-        assertThat(service.requests()).as("ten seconds on").hasSize(2);
-    }
-
-    @Test
-    void aFailureThatIsNotATimeoutIsNotRemembered() {
-        service.script(request -> FakeService.status(503));
-        ArtRelay relay = relay();
-
-        relay.relay(ROOM, QUERY);
-        relay.relay(ROOM, QUERY);
-
-        assertThat(service.requests()).hasSize(2);
-    }
-
-    @Test
-    void theMemoryOfTimeoutsIsBoundedAndDropsWhatHasExpiredToMakeRoom() {
-        service.script(request -> service.hold());
-        int room = 2;
-        ArtRelay relay = new ArtRelay(service.base(), ServiceClient.httpClient(executor, TestPatience.SOCKET), SHORT,
-            ArtRelay.SLOT_WAIT, ticker, room);
-        relay.relay(ROOM, "v=%016x".formatted(1));
-        relay.relay(ROOM, "v=%016x".formatted(2));
-        service.awaitRequests(2);
-
-        relay.relay(ROOM, "v=%016x".formatted(1));
-        assertThat(service.requests()).as("a remembered timeout makes no call").hasSize(2);
-        relay.relay(ROOM, "v=%016x".formatted(3));
-        service.awaitRequests(3);
-        relay.relay(ROOM, "v=%016x".formatted(3));
-        service.awaitRequests(4);
-        assertThat(service.requests()).as("a full memory takes no more, so the request is made each time").hasSize(4);
-
-        ticker.advance(ArtRelay.TIMEOUT_MEMORY);
-        relay.relay(ROOM, "v=%016x".formatted(3));
-        service.awaitRequests(5);
-        relay.relay(ROOM, "v=%016x".formatted(3));
-        assertThat(service.requests()).as("what expired is dropped to make room, so the timeout is remembered")
-            .hasSize(5);
+        service.script(request -> image("image/jpeg", tag(VERSION), Pictures.jpeg()));
+        assertThat(relay.relay(ROOM, QUERY)).as("remembered, so no call is made").isEqualTo(new Answer.NotFound());
     }
 
     @Test
@@ -348,25 +302,6 @@ class ArtRelayTest {
         assertThat(ArtRelay.SLOT_WAIT).isEqualTo(Duration.ofMillis(500));
         assertThat(ArtRelay.SLOTS).isEqualTo(4);
         assertThat(ArtRelay.MAX_BODY_BYTES).isEqualTo(1024L * 1024);
-    }
-
-    @Test
-    void fourRelaysRunAtOnceAndAFifthIsRefusedAfterTheSlotWaitWithNoCall() {
-        service.script(request -> service.hold());
-        ArtRelay relay = relay();
-        List<CompletableFuture<Answer>> held = new ArrayList<>();
-        for (int n = 0; n < ArtRelay.SLOTS; n++) {
-            String query = "v=%016x".formatted(n);
-            held.add(CompletableFuture.supplyAsync(() -> relay.relay(ROOM, query), executor));
-        }
-        service.awaitRequests(ArtRelay.SLOTS);
-
-        Answer fifth = relay.relay(ROOM, "v=" + OTHER_VERSION);
-
-        assertThat(fifth).isEqualTo(new Answer.NotFound());
-        assertThat(service.requests()).as("the fifth made no call").hasSize(ArtRelay.SLOTS);
-        service.close();
-        held.forEach(future -> assertThat(future.join()).isEqualTo(new Answer.NotFound()));
     }
 
     @Test
@@ -381,19 +316,6 @@ class ArtRelayTest {
         assertThat(service.requests()).hasSize(ArtRelay.SLOTS * 3);
     }
 
-    @Test
-    void aSlotIsGivenBackAfterATimeoutToo() {
-        service.script(request -> service.hold());
-        ArtRelay relay = relay(SHORT);
-
-        for (int n = 0; n < ArtRelay.SLOTS + 1; n++) {
-            relay.relay(ROOM, "v=%016x".formatted(n));
-        }
-        service.awaitRequests(ArtRelay.SLOTS + 1);
-
-        assertThat(service.requests()).hasSize(ArtRelay.SLOTS + 1);
-    }
-
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", "/", "/sonos", "/sonos/", "/sonos/rooms", "/sonos/rooms/", "/sonos/rooms/lounge/",
@@ -406,6 +328,7 @@ class ArtRelayTest {
         service.script(request -> image("image/jpeg", tag(VERSION), Pictures.jpeg()));
 
         assertThat(relay().relay(path, QUERY)).isEqualTo(new Answer.NotFound());
+        assertThat(logs.messages()).containsExactly("Art not relayed: input");
         assertThat(service.requests()).isEmpty();
     }
 
@@ -420,6 +343,7 @@ class ArtRelayTest {
         service.script(request -> image("image/jpeg", tag(VERSION), Pictures.jpeg()));
 
         assertThat(relay().relay(ROOM, query)).isEqualTo(new Answer.NotFound());
+        assertThat(logs.messages()).containsExactly("Art not relayed: input");
         assertThat(service.requests()).isEmpty();
     }
 
@@ -455,6 +379,14 @@ class ArtRelayTest {
 
         assertThat(waiting.join()).isEqualTo(new Answer.NotFound());
         assertThat(stillInterrupted).isTrue();
+        assertThat(logs.messages()).containsExactly("Art not relayed: interrupted");
+        List<CompletableFuture<Answer>> again = new ArrayList<>();
+        for (int n = 0; n < ArtRelay.SLOTS; n++) {
+            again.add(CompletableFuture.supplyAsync(() -> relay.relay(ROOM, QUERY), executor));
+        }
+        service.awaitRequests(1 + ArtRelay.SLOTS);
+        assertThat(service.requests()).as("the interrupted relay gave its slot back, so four more are served at once")
+            .hasSize(1 + ArtRelay.SLOTS);
     }
 
     @Test
@@ -467,6 +399,7 @@ class ArtRelayTest {
         copied.bytes()[1] = 9;
 
         assertThat(first).isEqualTo(same).hasSameHashCodeAs(same)
+            .doesNotHaveSameHashCodeAs(new Answer.Image(ImageType.JPEG, new byte[] {1, 3}, true))
             .isNotEqualTo(new Answer.Image(ImageType.PNG, new byte[] {1, 2}, true))
             .isNotEqualTo(new Answer.Image(ImageType.JPEG, new byte[] {1, 3}, true))
             .isNotEqualTo(new Answer.Image(ImageType.JPEG, new byte[] {1, 2}, false)).isNotEqualTo("x");

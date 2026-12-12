@@ -150,11 +150,10 @@ class LoopIsolationTest {
 
     @Test
     void everyLoopOfTheCataloguePageRendersFromItsItemAlone() throws IOException {
-        CataloguePage page = CataloguePage.of(Reads.allWell(), 15);
+        CataloguePage page = CataloguePage.of(Reads.allWell());
         DevicesReads missing = Reads.of("{\"resources\":{}}", "{}", "{\"resources\":{}}", "{}");
         CataloguePage withBanners = CataloguePage.of(new DevicesReads(Reads.missing("timeout"),
-            Reads.missing("timeout"), missing.hueState(), Reads.missing("timeout"), true, Reads.missing("timeout")),
-            15);
+            Reads.missing("timeout"), missing.hueState(), Reads.missing("timeout"), true, Reads.missing("timeout")));
 
         assertEachItemRendersAlone("banners", withBanners.banners());
         assertEachItemRendersAlone("favourites", page.favourites());

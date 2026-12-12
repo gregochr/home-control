@@ -65,7 +65,7 @@ class AdminBeans {
      */
     @Bean
     ServletRegistrationBean<ArtServlet> artServlet(ArtRelay relay) {
-        ServletRegistrationBean<ArtServlet> registration = new ServletRegistrationBean<>(new ArtServlet(relay),
+        ServletRegistrationBean<ArtServlet> registration = new ServletRegistrationBean<>(new ArtServlet(relay::relay),
             "/art/*");
         registration.setName("artServlet");
         return registration;

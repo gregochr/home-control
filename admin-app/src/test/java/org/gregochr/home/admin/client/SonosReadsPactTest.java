@@ -72,6 +72,7 @@ class SonosReadsPactTest {
                         });
                         reported.stringType("source", "radio");
                         reported.stringType("favourite", "radio_one");
+                        reported.stringMatcher("art", ID, EXAMPLE_ID);
                     });
                     room.object("desired", desired -> desired.object("volume",
                         volume -> volume.integerType("volume", 35)));
@@ -104,8 +105,12 @@ class SonosReadsPactTest {
                 rooms.object(room -> entry(room, "bed1", "Bed1", true));
                 rooms.object(room -> entry(room, "lounge", "Lounge", false));
             });
-            body.array("favourites", favourites -> favourites.object(favourite -> entry(favourite, "radio_one",
-                "Radio One", true)));
+            body.array("favourites", favourites -> favourites.object(favourite -> {
+                entry(favourite, "radio_one", "Radio One", true);
+                favourite.stringType("type", "radio");
+                favourite.booleanType("playable", true);
+                favourite.stringMatcher("art", ID, EXAMPLE_ID);
+            }));
             body.array("households", households -> {
                 households.object(household -> {
                     household.stringMatcher("id", ID, EXAMPLE_ID);
@@ -169,6 +174,7 @@ class SonosReadsPactTest {
             assertThat(lounge.artist()).isEqualTo("Artist A");
             assertThat(lounge.source()).isEqualTo("radio");
             assertThat(lounge.favourite()).isEqualTo("radio_one");
+            assertThat(lounge.art()).isEqualTo(EXAMPLE_ID);
             assertThat(lounge.desiredPresent()).isTrue();
             assertThat(lounge.desiredVolume()).isEqualTo(35);
             assertThat(lounge.pendingCommandId()).isEqualTo(PENDING_ID);
@@ -187,7 +193,8 @@ class SonosReadsPactTest {
             assertThat(names.entries()).containsExactly(
                 CatalogueEntry.plain("rooms", "bed1", "Bed1", EXAMPLE_ID, true),
                 CatalogueEntry.plain("rooms", "lounge", "Lounge", EXAMPLE_ID, false),
-                CatalogueEntry.plain("favourites", "radio_one", "Radio One", EXAMPLE_ID, true));
+                new CatalogueEntry("favourites", "radio_one", "Radio One", EXAMPLE_ID, true, "radio", true, EXAMPLE_ID,
+                    "", null));
             assertThat(names.unresolved()).containsExactly(
                 new Unresolved("favourites", EXAMPLE_ID, "no-key", ""),
                 new Unresolved("max-volume-per-room", "", "no-room", "ghost_room"),

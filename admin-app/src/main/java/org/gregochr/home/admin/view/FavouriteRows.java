@@ -33,10 +33,9 @@ final class FavouriteRows {
 
     private static FavouriteRow row(CatalogueEntry entry) {
         String name = entry.name().isEmpty() ? entry.key() : entry.name();
-        boolean playable = !Boolean.FALSE.equals(entry.playable());
         boolean hasArt = !entry.art().isEmpty();
         return new FavouriteRow(name, Letters.of(name), entry.key(), type(entry.type()), playText(entry.playable()),
-            playTone(entry.playable()), playable, "POST /v1/rooms/{room}/favourites/" + entry.key(), hasArt,
+            playTone(entry.playable()), "POST /v1/rooms/{room}/favourites/" + entry.key(), hasArt,
             hasArt ? Links.favouriteArt(entry.key(), entry.art()) : "");
     }
 

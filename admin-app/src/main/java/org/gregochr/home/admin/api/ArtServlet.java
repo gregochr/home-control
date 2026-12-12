@@ -1,6 +1,7 @@
 package org.gregochr.home.admin.api;
 
 import java.io.IOException;
+import java.util.function.BiFunction;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServlet;
@@ -26,14 +27,14 @@ public final class ArtServlet extends HttpServlet {
 
     private static final long serialVersionUID = 1L;
 
-    private final transient ArtRelay relay;
+    private final transient BiFunction<String, String, ArtRelay.Answer> relay;
 
     /**
      * Creates the servlet.
      *
-     * @param relay what fetches and checks the images
+     * @param relay what fetches and checks the images, given the path below {@code /art} and the query string
      */
-    public ArtServlet(ArtRelay relay) {
+    public ArtServlet(BiFunction<String, String, ArtRelay.Answer> relay) {
         this.relay = relay;
     }
 
@@ -49,9 +50,21 @@ public final class ArtServlet extends HttpServlet {
         }
     }
 
+    /**
+     * Asks the relay. Whatever it throws is a 404 and nothing else: an exception that left the servlet would become a
+     * 500 and an error dispatch, which would answer with the page's headers and could log the query, the art id.
+     */
+    private ArtRelay.Answer answerFor(HttpServletRequest request) {
+        try {
+            return relay.apply(request.getPathInfo(), request.getQueryString());
+        } catch (RuntimeException e) {
+            return new ArtRelay.Answer.NotFound();
+        }
+    }
+
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        ArtRelay.Answer answer = relay.relay(request.getPathInfo(), request.getQueryString());
+        ArtRelay.Answer answer = answerFor(request);
         ArtHeaders.of(answer).forEach(response::setHeader);
         switch (answer) {
             case ArtRelay.Answer.Image image -> {

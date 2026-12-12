@@ -1,7 +1,7 @@
 {{>head}}
 {{#banners}}<p class="banner" role="status">{{bannerText}}</p>
 {{/banners}}<h1>Favourites and scenes</h1>
-<p class="intro">What the services can play and recall. This page changes nothing: the request under each one is text to copy, for your own client to send.</p>
+<p class="intro">What the services can play and recall. This page changes nothing: the request under each one is text to copy, for your own client to send. <a href="/catalogue">Reload</a></p>
 <section aria-labelledby="favourites-heading">
 <h2 id="favourites-heading">Sonos favourites</h2>
 {{^favourites}}<p class="empty">No favourites to show.</p>
@@ -12,8 +12,8 @@
 <h3>{{favName}} <span class="pill {{favPlayTone}}">{{favPlayText}}</span></h3>
 <p class="detail">{{favType}}</p>
 <p class="path">Key <code>{{favKey}}</code></p>
-{{#favHasRequest}}<p class="path">Request <code class="request">{{favRequest}}</code></p>
-{{/favHasRequest}}</div>
+<p class="path">Request <code class="request">{{favRequest}}</code></p>
+</div>
 </li>
 {{/favourites}}</ul>
 </section>

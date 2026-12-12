@@ -72,11 +72,17 @@ final class SceneGroups {
                 byGroup.computeIfAbsent(path, none -> new ArrayList<>()).add(row(entry, on));
             }
         }
-        List<SceneGroup> found = new ArrayList<>();
-        byGroup.forEach((path, rows) -> found.add(group(path, rows, catalogue)));
-        found.sort(Comparator.comparing((SceneGroup group) -> group.groupKind().isEmpty())
-            .thenComparing(group -> group.groupName().toLowerCase(Locale.ROOT)).thenComparing(SceneGroup::groupName));
-        return found;
+        List<Built> found = new ArrayList<>();
+        byGroup.forEach((path, rows) -> found.add(new Built(path.map(Path::text).orElse(""),
+            group(path, rows, catalogue))));
+        found.sort(Comparator.comparing((Built built) -> built.group().groupKind().isEmpty())
+            .thenComparing(built -> built.group().groupName().toLowerCase(Locale.ROOT))
+            .thenComparing(built -> built.group().groupName()).thenComparing(Built::pathText));
+        return found.stream().map(Built::group).toList();
+    }
+
+    /** A group with the path it was made from, which breaks a tie between two groups of one name. */
+    private record Built(String pathText, SceneGroup group) {
     }
 
     private static SceneGroup group(Optional<Path> path, List<SceneRow> rows, Catalogue catalogue) {

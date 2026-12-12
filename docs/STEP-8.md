@@ -1150,9 +1150,27 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
 - **The relay is a servlet, `ArtServlet`, not a Spring MVC `ArtController`.** MVC logs the URL and query at DEBUG and
   TRACE, and the art id is in the query. A servlet at `/art/*` is outside the dispatcher, and the starter's request
   line logs the path and never the query (pinned by a new `ClientIdFilterTest` case). `ArtIdsStayOutOfLogsTest` sends
-  every kind of art request with the root logger at TRACE and finds no id in any event; the same test shows Spring MVC
-  does log a query, so the check can fail. Tomcat prints each raw request at TRACE (`org.apache.coyote`), so
-  `application.yaml` sets that logger to INFO. `ArtControllerTest` runs on a real socket (MockMvc cannot reach the
+  every kind of art request with the root logger at TRACE and finds no id in any event (loggers that
+  `application.yaml` pins, such as `org.apache.coyote`, stay at INFO, as the app runs); every request is read to the end
+  of its socket and a sentinel request's line fences the run. `ArtFailuresStayOutOfLogsTest` does the same for a
+  timeout, the memory of it, a body over the cap, no free slot and an exception from the exchange, through a scripted
+  relay. The same test shows Spring MVC does log a query, so the check can fail. Tomcat prints each raw request at TRACE
+  (`org.apache.coyote`), so `application.yaml` sets that logger to INFO.
+- **Logging that would leak ids is refused or documented.** The app does not start when
+  `server.tomcat.accesslog.enabled` is true (it would write the query) or the system property
+  `jdk.httpclient.HttpClient.log` is set (`BindCheck.checkLogging`; the messages never quote the value).
+  `org.apache.coyote`, `org.apache.catalina` and `org.springframework.web` at DEBUG or lower can log art ids, so their
+  levels must not be lowered (docs/SETUP.md).
+- **Every relay failure is contained.** `ArtRelay.relay` and `ArtServlet` catch `RuntimeException` (a
+  `CancellationException` included) and answer the empty 404 with `no-store`, never a 500 or an error dispatch (which
+  logs the query). The only log line is a fixed reason (`error`, `busy`, `interrupted`, ...).
+- **The timeout memory is keyed by kind and key only**, not by `v`: the outbound call never sends `v`, so a different
+  `v` is the same call and is answered from memory. The size is bounded exactly (purge, size check and put happen under
+  one lock). `ArtRelay` takes a package-private `Sender` seam so tests script exchanges (a timeout, a trickling body)
+  with no literal short deadline handed to the code.
+- **The Favourites and scenes page does not refresh itself** (decision 3): it has a Reload link like Discovery. A
+  favourite that cannot be played still shows its request, next to "can't be played". Room and zone groups with the
+  same name are ordered by kind and key. `ArtControllerTest` runs on a real socket (MockMvc cannot reach the
   servlet).
 - **The ArchUnit client rule gains `org.gregochr.home.platform.core.media..`** (for `ImageType`, as the module table
   says the client may use); no rule was widened beyond that package.
@@ -1162,8 +1180,11 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
 - **Pact:** the 200 interaction has no body (Pact's MockMvc target cannot carry binary bytes back, and its image body
   matcher needs a detector the provider does not carry), so the consumer test reads the status and headers with a plain
   client. The provider state serves a 1x1 JPEG made with `ImageIO` at test time. The "no art" interaction uses the key
-  `quiet_one`, because two interactions with the same request would be answered by the first. The catalogue pact
-  interaction was not extended with `type`, `playable`, `art`, `group` and `level`.
+  `quiet_one`, because two interactions with the same request would be answered by the first. The consumer test drives
+  both art reads through `ArtRelay` itself (against the mock server, with the real exchange underneath), so the mock
+  verifies the request the relay really sends, and reads what the service answered off that exchange. The pacts also
+  carry every field the pages read: a favourite's `type`, `playable` and `art`, a room's reported `art`, and a scene's
+  `group` and `level`, with the provider states seeded to match.
 - The Favourites and scenes page reuses the Devices reads (`devices()`), so it adds no new read.
 
 **Done for 8b–8d:** each screen renders its data with every header and the escaping proven; the pacts verify; every
