@@ -106,7 +106,7 @@ class OutcomeReaderTest {
         String hostile = "a\\u0000b\\u202ec" + "x".repeat(300);
         Outcome outcome = one("{\"command\":\"" + hostile + "\",\"problem\":{\"detail\":\"" + hostile + "\"}}");
 
-        assertThat(outcome.command()).doesNotContain("\u0000").doesNotContain("‮").hasSizeLessThanOrEqualTo(200);
+        assertThat(outcome.command()).doesNotContain("\u0000").doesNotContain("\u202e").hasSizeLessThanOrEqualTo(200);
         assertThat(outcome.problem().detail()).doesNotContain("\u0000").hasSizeLessThanOrEqualTo(200);
     }
 

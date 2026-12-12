@@ -139,6 +139,8 @@ class SonosAdminPactTest extends SonosApiTestBase {
         // The held change keeps the queue busy, so the next two steps wait and the first merges into the second.
         held = sonos.hold(Step.SET_VOLUME, 1);
         accept(put("/v1/rooms/lounge/volume").contentType("application/json").content("{\"volume\":30}"));
+        // Nothing more is sent until the volume write is waiting at the gate, so both steps queue behind it.
+        held.awaitEntered();
         // The planner folds the earlier of two adjacent steps into the later one, so the earlier ends merged.
         String merged = accept(post("/v1/rooms/lounge/volume/up"));
         accept(post("/v1/rooms/lounge/volume/up"));

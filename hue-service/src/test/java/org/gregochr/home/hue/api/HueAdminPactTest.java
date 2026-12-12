@@ -113,6 +113,9 @@ class HueAdminPactTest extends HueApiTestBase {
         // second.
         held = StubBeans.holdNextRun();
         accept(post("/v1/rooms/room_1/on"));
+        // Nothing more is sent until the executor is inside the held command: a light change that arrived while the
+        // held "on" was still queued would merge with it, and the worker could take that merged command instead.
+        held.awaitEntered();
         // The planner folds the earlier of two adjacent light changes into the later one, so the earlier ends merged.
         String merged = accept(put("/v1/rooms/room_1/light").contentType("application/json")
             .content("{\"brightness\":30}"));

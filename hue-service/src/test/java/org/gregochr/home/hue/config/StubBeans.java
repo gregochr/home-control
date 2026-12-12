@@ -53,7 +53,20 @@ public class StubBeans {
     /** A hold on the stub executor's next command: it does not finish until a test releases it. */
     public static final class Gate {
 
+        private final CountDownLatch entered = new CountDownLatch(1);
         private final CountDownLatch released = new CountDownLatch(1);
+
+        /**
+         * Waits until the stub executor has taken the held command and is waiting at the gate, so that anything sent
+         * after this returns queues behind it.
+         *
+         * @throws InterruptedException if interrupted
+         */
+        public void awaitEntered() throws InterruptedException {
+            if (!entered.await(BridgeKit.patience().toMillis(), TimeUnit.MILLISECONDS)) {
+                throw new AssertionError("The stub executor did not reach the hold");
+            }
+        }
 
         /** Lets the held command finish, and every later one through. */
         public void release() {
@@ -61,6 +74,7 @@ public class StubBeans {
         }
 
         private void await() throws InterruptedException {
+            entered.countDown();
             released.await(BridgeKit.patience().toMillis(), TimeUnit.MILLISECONDS);
         }
     }
