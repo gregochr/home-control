@@ -10,6 +10,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -23,6 +24,7 @@ import org.gregochr.home.admin.testing.Pictures;
 import org.gregochr.home.admin.testing.StubSourceConfig;
 import org.gregochr.home.admin.testing.Wire;
 import org.gregochr.home.platform.core.http.Exchange;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -133,7 +135,7 @@ class ArtFailuresStayOutOfLogsTest {
             exchanges.answerWithJpeg(Pictures.jpeg(), "\"" + ID + "\"");
             exchanges.release();
             for (CompletableFuture<Wire.Answer> each : held) {
-                assertThat(each.get().status()).isEqualTo(200);
+                assertThat(each.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS).status()).isEqualTo(200);
             }
         }
         fenceAndCheck();

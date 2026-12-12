@@ -153,11 +153,11 @@ public final class ArtRelay {
 
     private final URI base;
     private final Sender exchange;
-    private final Duration deadline;
+    private final Duration fetchDeadline;
     private final Duration slotWait;
     private final LongSupplier ticker;
     private final int memoryMax;
-    private final Semaphore slots = new Semaphore(SLOTS, true);
+    private final Semaphore slotPermits = new Semaphore(SLOTS, true);
     private final Map<String, Long> timedOut;
     private final Object memoryLock = new Object();
 
@@ -227,7 +227,7 @@ public final class ArtRelay {
         this.timedOut = memory;
         this.base = base;
         this.exchange = exchange;
-        this.deadline = deadline;
+        this.fetchDeadline = deadline;
         this.slotWait = slotWait;
         this.ticker = ticker;
         this.memoryMax = memoryMax;
@@ -258,7 +258,7 @@ public final class ArtRelay {
      * @return the number of relays waiting
      */
     int waiting() {
-        return slots.getQueueLength();
+        return slotPermits.getQueueLength();
     }
 
     /**
@@ -280,7 +280,7 @@ public final class ArtRelay {
             return refused("timeout-memory");
         }
         try {
-            if (!slots.tryAcquire(slotWait.toNanos(), TimeUnit.NANOSECONDS)) {
+            if (!slotPermits.tryAcquire(slotWait.toNanos(), TimeUnit.NANOSECONDS)) {
                 return refused("busy");
             }
         } catch (InterruptedException e) {
@@ -290,7 +290,7 @@ public final class ArtRelay {
         try {
             return fetch(target);
         } finally {
-            slots.release();
+            slotPermits.release();
         }
     }
 
@@ -299,7 +299,7 @@ public final class ArtRelay {
             .header("X-Client-Id", AdminSettings.CLIENT_ID).header("Accept", "image/jpeg, image/png");
         Exchange outcome;
         try {
-            outcome = exchange.send(request, deadline);
+            outcome = exchange.send(request, fetchDeadline);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return refused("interrupted");

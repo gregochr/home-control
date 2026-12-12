@@ -56,6 +56,10 @@ class ArtRelayScriptedTest {
         logs.close();
     }
 
+    private static <T> T within(CompletableFuture<T> future) {
+        return future.orTimeout(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS).join();
+    }
+
     private static String tag(String version) {
         return "\"" + version + "\"";
     }
@@ -182,7 +186,9 @@ class ArtRelayScriptedTest {
             if (Thread.currentThread() == chosen && reads.incrementAndGet() == 2) {
                 parked.countDown();
                 try {
-                    go.await();
+                    if (!go.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)) {
+                        throw new AssertionError("the held relay was never let go");
+                    }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -199,7 +205,7 @@ class ArtRelayScriptedTest {
         Thread first = Thread.ofPlatform().unstarted(() -> relay.relay("/sonos/rooms/one", QUERY));
         memory.chosen = first;
         first.start();
-        assertThat(memory.parked.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS))
+        assertThat(memory.parked.await(TestPatience.SECONDS, TimeUnit.SECONDS))
             .as("the first relay saw room for one timeout and is held before it records it").isTrue();
         AtomicBoolean secondDone = new AtomicBoolean();
         Thread second = Thread.ofPlatform().start(() -> {
@@ -210,8 +216,9 @@ class ArtRelayScriptedTest {
             () -> secondDone.get() || second.getState() == Thread.State.BLOCKED);
 
         memory.go.countDown();
-        first.join();
-        second.join();
+        first.join(TestPatience.NETWORK);
+        second.join(TestPatience.NETWORK);
+        assertThat(first.isAlive() || second.isAlive()).as("both relays finished").isFalse();
 
         assertThat(relay.memorySize()).as("a lock around the check and the put keeps the bound exact").isEqualTo(1);
     }
@@ -314,7 +321,9 @@ class ArtRelayScriptedTest {
         Exchange send(HttpRequest.Builder request, Duration deadline) throws InterruptedException {
             CountDownLatch gate = new CountDownLatch(1);
             arrived.add(gate);
-            gate.await();
+            if (!gate.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)) {
+                throw new AssertionError("a held call was never released");
+            }
             return jpegAnswer();
         }
 
@@ -344,7 +353,7 @@ class ArtRelayScriptedTest {
         assertThat(gates.arrived).as("the fifth made no call").hasSize(ArtRelay.SLOTS);
         assertThat(logs.messages()).containsExactly("Art not relayed: busy");
         gates.releaseAll();
-        held.forEach(future -> assertThat(future.join()).isInstanceOf(Answer.Image.class));
+        held.forEach(future -> assertThat(within(future)).isInstanceOf(Answer.Image.class));
     }
 
     @Test
@@ -365,8 +374,8 @@ class ArtRelayScriptedTest {
         gates.awaitArrivals(ArtRelay.SLOTS + 1);
         gates.releaseAll();
 
-        assertThat(fifth.join()).isInstanceOf(Answer.Image.class);
-        held.forEach(future -> assertThat(future.join()).isInstanceOf(Answer.Image.class));
+        assertThat(within(fifth)).isInstanceOf(Answer.Image.class);
+        held.forEach(future -> assertThat(within(future)).isInstanceOf(Answer.Image.class));
         assertThat(relay.waiting()).isZero();
     }
 
@@ -391,10 +400,10 @@ class ArtRelayScriptedTest {
 
         thread.interrupt();
 
-        assertThat(waiting.join()).isEqualTo(new Answer.NotFound());
+        assertThat(within(waiting)).isEqualTo(new Answer.NotFound());
         assertThat(stillInterrupted).isTrue();
         assertThat(logs.messages()).containsExactly("Art not relayed: interrupted");
         gates.releaseAll();
-        held.forEach(CompletableFuture::join);
+        held.forEach(ArtRelayScriptedTest::within);
     }
 }

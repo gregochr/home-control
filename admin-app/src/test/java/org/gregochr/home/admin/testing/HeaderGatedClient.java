@@ -59,7 +59,7 @@ public final class HeaderGatedClient extends HttpClient {
 
         @Override
         public T get(long timeout, TimeUnit unit) throws InterruptedException, ExecutionException, TimeoutException {
-            if (!headers.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS)) {
+            if (!headers.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)) {
                 throw new IllegalStateException("the headers never arrived");
             }
             return super.get(timeout, unit);

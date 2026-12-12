@@ -10,12 +10,15 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.gregochr.home.admin.client.ArtHeaders;
 import org.gregochr.home.admin.client.ArtRelay;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Serves {@code GET /art/sonos/rooms/{room}?v=<art id>} and {@code GET /art/sonos/favourites/{alias}?v=<art id>}
  * (STEP-8 8d). It is a servlet of its own, mapped to {@code /art/*} and never reached through Spring MVC, because
  * Spring logs the path, the query and the handler's arguments of a request it dispatches (at DEBUG and TRACE), and an
- * art id must never reach a log line. Nothing here logs. Every rule is {@link ArtRelay}'s and every header is
+ * art id must never reach a log line. The only line written is a fixed DEBUG one for a client that went away.
+ * Every rule is {@link ArtRelay}'s and every header is
  * {@link ArtHeaders}'; this only carries the request in and the answer out.
  *
  * <p>The answer is written with {@code setStatus} and never {@code sendError}, so a failure is an empty 404 and not
@@ -26,6 +29,7 @@ import org.gregochr.home.admin.client.ArtRelay;
 public final class ArtServlet extends HttpServlet {
 
     private static final long serialVersionUID = 1L;
+    private static final Logger LOG = LoggerFactory.getLogger(ArtServlet.class);
 
     private final transient BiFunction<String, String, ArtRelay.Answer> relay;
 
@@ -62,6 +66,18 @@ public final class ArtServlet extends HttpServlet {
         }
     }
 
+    /**
+     * Writes the image. A browser that went away mid-write is normal, so it is a fixed DEBUG line and no more: never
+     * the exception, whose message may name the request, and never the id.
+     */
+    private static void write(HttpServletResponse response, byte[] bytes) {
+        try {
+            response.getOutputStream().write(bytes);
+        } catch (IOException e) {
+            LOG.debug("Art not written: the client went away");
+        }
+    }
+
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
         ArtRelay.Answer answer = answerFor(request);
@@ -69,7 +85,7 @@ public final class ArtServlet extends HttpServlet {
         switch (answer) {
             case ArtRelay.Answer.Image image -> {
                 response.setStatus(HttpServletResponse.SC_OK);
-                response.getOutputStream().write(image.bytes());
+                write(response, image.bytes());
             }
             case ArtRelay.Answer.NotFound _ -> response.setStatus(HttpServletResponse.SC_NOT_FOUND);
         }

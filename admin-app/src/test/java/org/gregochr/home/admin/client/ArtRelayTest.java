@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.admin.client.ArtRelay.Answer;
@@ -381,7 +382,8 @@ class ArtRelayTest {
         thread.interrupt();
         Eventually.await("the relay to give up", waiting::isDone);
 
-        assertThat(waiting.join()).isEqualTo(new Answer.NotFound());
+        assertThat(waiting.orTimeout(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS).join())
+            .isEqualTo(new Answer.NotFound());
         assertThat(stillInterrupted).isTrue();
         assertThat(logs.messages()).containsExactly("Art not relayed: interrupted");
         List<CompletableFuture<Answer>> again = new ArrayList<>();

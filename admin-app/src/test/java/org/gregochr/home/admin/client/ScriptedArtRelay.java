@@ -7,11 +7,13 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.http.Exchange;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.ManualTicker;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -41,7 +43,9 @@ public class ScriptedArtRelay {
                 case ANSWER -> answer;
                 case THROW -> throw failure;
                 case HOLD -> {
-                    gate.await();
+                    if (!gate.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)) {
+                        throw new AssertionError("a held call was never released");
+                    }
                     yield answer;
                 }
             };
