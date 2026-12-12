@@ -63,4 +63,14 @@ class DiscoveryHouseholdsTest {
         assertThat(Reasons.isUnmatchedPin("pin-unmatched")).isTrue();
         assertThat(Reasons.isUnmatchedPin("collision")).isFalse();
     }
+
+    @Test
+    void onlyThePinUnmatchedCollisionAndNoKeyReasonsAreWrittenByTheBlock() {
+        assertThat(Reasons.inBlock("pin-unmatched")).isTrue();
+        assertThat(Reasons.inBlock("collision")).isTrue();
+        assertThat(Reasons.inBlock("no-key")).isTrue();
+        assertThat(Reasons.inBlock("no-group")).isFalse();
+        assertThat(Reasons.inBlock("no-room")).isFalse();
+        assertThat(Reasons.inBlock("ambiguous")).isFalse();
+    }
 }

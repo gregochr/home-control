@@ -134,6 +134,44 @@ class DiscoveryControllerTest {
     }
 
     @Test
+    void aSceneWhoseGroupIsGoneIsLeftOutAndNamedBecauseItsPinIsHidden() throws Exception {
+        String catalogue = "{\"scenes\":[],\"unresolved\":[{\"kind\":\"scenes\",\"id\":\"00112233445566ff\","
+            + "\"reason\":\"no-group\"}]}";
+        source.set(Reads.of(NO_STATE, "{}", NO_STATE, catalogue));
+
+        Element hue = section(page(), "hue-discovery");
+
+        assertThat(hue.select("p.detail").first().text())
+            .endsWith("Replacing the block removes no other pin, except the entries the note below lists.");
+        assertThat(hue.select("p.banner").text()).isEqualTo("1 entry was left out of this block because the "
+            + "service gives it no key to pin: scenes 00112233445566ff (no-group): if config.yaml pins this one, "
+            + "keep that line by hand; this page cannot see its key.");
+    }
+
+    @Test
+    void everyEntryTheBlockCannotWriteIsCountedAndNamedButSettingsAreNot() throws Exception {
+        String catalogue = "{\"unresolved\":[{\"kind\":\"scenes\",\"id\":\"00112233445566ff\",\"reason\":\"no-group\"},"
+            + "{\"kind\":\"lights\",\"id\":\"0123456789abcdef\",\"reason\":\"odd\"},"
+            + "{\"kind\":\"gadgets\",\"id\":\"fedcba9876543210\",\"reason\":\"collision\"},"
+            + "{\"kind\":\"household\",\"reason\":\"ambiguous\"},"
+            + "{\"kind\":\"max-volume-per-room\",\"reason\":\"no-room\",\"key\":\"attic\"},"
+            + "{\"kind\":\"default-coordinator\",\"reason\":\"no-room\"}]}";
+        source.set(Reads.of(NO_STATE, "{}", NO_STATE, catalogue));
+        Element sonosBefore = section(page(), "sonos-discovery");
+        assertThat(sonosBefore.select("p.banner")).isEmpty();
+
+        source.set(Reads.of(NO_STATE, catalogue, NO_STATE, catalogue));
+        Element sonos = section(page(), "sonos-discovery");
+        Element hue = section(page(), "hue-discovery");
+
+        assertThat(hue.select("p.banner").text()).startsWith("3 entries were left out of this block because")
+            .contains("scenes 00112233445566ff (no-group)", "lights 0123456789abcdef (odd)",
+                "gadgets fedcba9876543210 (collision)")
+            .doesNotContain("household", "max-volume-per-room", "default-coordinator");
+        assertThat(sonos.select("p.banner").text()).startsWith("3 entries were left out of this block because");
+    }
+
+    @Test
     void theWholeBlockIsInAPreWithItsInstruction() throws Exception {
         Element hue = section(page(), "hue-discovery");
 

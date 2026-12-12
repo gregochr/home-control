@@ -75,6 +75,17 @@ final class Reasons {
     }
 
     /**
+     * Says whether the block writes an entry of this reason: a pin that matches nothing is kept, and an entry that
+     * needs a key is a comment. Every other reason leaves the entry out of the block.
+     *
+     * @param reason the reason as the service gave it
+     * @return true for {@code pin-unmatched}, {@code collision} and {@code no-key}
+     */
+    static boolean inBlock(String reason) {
+        return isUnmatchedPin(reason) || needsAKey(reason);
+    }
+
+    /**
      * Says whether a reason is one whose fix is to choose a key for the entry.
      *
      * @param reason the reason as the service gave it

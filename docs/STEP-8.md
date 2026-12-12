@@ -900,6 +900,23 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
 - **Reasons.** All six reasons the services emit have words and a fix: the five of the plan and `ambiguous` (kind
   `household`). A `pin-unmatched` household has its own words. Only a reason that is none of these shows as
   "Unresolved" with no fix.
+- **Which reasons can hide a pin (Codex P1, checked in both services' code).** The block can write only what the
+  catalogue lists. Reason by reason:
+  - `no-group` (Hue scene): **hides a pin.** `CatalogueBuilder.scenes()` drops a scene's pin
+    (`pinned.values().removeAll(unroutableIds)`) before `KeyResolver` runs, so a pinned scene that lost its group is
+    in neither the entries nor `pin-unmatched`. The page cannot see its key.
+  - `collision`, `no-key`: no pin is hidden. `KeyResolver` lists only candidates with no pin (a pinned candidate
+    always keeps its key); the block writes each as a `# choose_a_key` comment.
+  - `pin-unmatched`: no pin is hidden; the block keeps the line (a live line, or a comment when it clashes).
+  - `no-room` (`max-volume-per-room` and `default-coordinator`) and household `ambiguous` / `pin-unmatched`: no
+    pin is hidden. These name settings (`max-volume-per-room`, `default-coordinator`, `household`), not `pins:`
+    entries, so replacing the `pins:` block never removes them; the household lines cover the household.
+  - An entry of a kind the page does not pin (or a reason it does not know) is treated like `no-group`: a newer
+    service may drop a pin the same way.
+  So every unresolved entry that is not a setting and that the block does not write as a live line or a comment
+  counts as left out: the intro takes its "except" form and the note names it by kind, id and reason, saying that
+  if `config.yaml` pins it, that line is to be kept by hand because the page cannot see its key. Entries with an
+  invalid key or id were already counted.
 - **The YAML is proved with Spring's own reader** (`YamlPropertySourceLoader` and `Binder`, `SpringYaml` in the
   tests), including keys such as `on` and `yes`, two of them in one kind, and the block spliced into the committed
   `config.example.yaml` with and without a `choose_a_key` line filled in.
