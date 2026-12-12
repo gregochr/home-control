@@ -10,7 +10,6 @@ import java.util.Objects;
 
 import org.gregochr.home.admin.read.Catalogue;
 import org.gregochr.home.admin.read.DevicesReads;
-import org.gregochr.home.admin.read.Health;
 import org.gregochr.home.admin.read.HueGroup;
 import org.gregochr.home.admin.read.HueState;
 import org.gregochr.home.admin.read.Read;
@@ -71,7 +70,8 @@ public record DevicesPage(Frame frame, List<Banner> banners, List<Stat> stats, L
             .sorted(Comparator.comparing((HueCard card) -> card.hueName().toLowerCase(Locale.ROOT))
                 .thenComparing(HueCard::huePath))
             .toList();
-        return new DevicesPage(Frame.of("Devices", refreshSeconds, dots(reads)), banners(reads),
+        List<Dot> dots = Dots.of(reads.sonosState(), reads.hueState(), reads.deckConfigured(), reads.deck());
+        return new DevicesPage(Frame.of("Devices", "", refreshSeconds, dots), banners(reads),
             stats(reads, sonosRooms, hueGroups), rooms, groups);
     }
 
@@ -92,36 +92,6 @@ public record DevicesPage(Frame frame, List<Banner> banners, List<Stat> stats, L
 
     private static Catalogue namesOf(Read<Catalogue> read) {
         return read instanceof Read.Got<Catalogue> got ? got.value() : Catalogue.EMPTY;
-    }
-
-    private static List<Dot> dots(DevicesReads reads) {
-        List<Dot> dots = new ArrayList<>();
-        dots.add(reads.sonosState() instanceof Read.Got<SonosState> got
-            ? dot(SONOS, got.value().home().online()) : unreachable(SONOS));
-        dots.add(reads.hueState() instanceof Read.Got<HueState> got
-            ? dot(HUE, got.value().home().online()) : unreachable(HUE));
-        if (reads.deckConfigured()) {
-            dots.add(deckDot(reads.deck()));
-        }
-        return dots;
-    }
-
-    private static Dot unreachable(String name) {
-        return Dot.of(name, Tone.BAD, "Unreachable");
-    }
-
-    private static Dot dot(String name, Boolean online) {
-        if (online == null) {
-            return Dot.of(name, Tone.WARN, "Unknown");
-        }
-        return online ? Dot.of(name, Tone.GOOD, "Online") : Dot.of(name, Tone.BAD, "Offline");
-    }
-
-    private static Dot deckDot(Read<Health> read) {
-        if (read instanceof Read.Got<Health> got) {
-            return got.value().up() ? Dot.of("Deck", Tone.GOOD, "Up") : Dot.of("Deck", Tone.BAD, "Down");
-        }
-        return unreachable("Deck");
     }
 
     private static List<Banner> banners(DevicesReads reads) {

@@ -71,6 +71,15 @@ class SecurityHeadersTest {
     }
 
     @Test
+    void theBadRequestPageHasThemToo() throws Exception {
+        HttpServletResponse response = respond(get("/commands").param("status", "bad"));
+
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(response.getContentType()).startsWith("text/html");
+        assertHeaders(response, "no-store");
+    }
+
+    @Test
     void aFrameworkNotFoundHasThemToo() throws Exception {
         HttpServletResponse response = respond(get("/nowhere"));
 

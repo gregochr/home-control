@@ -31,7 +31,7 @@ import org.gregochr.home.platform.core.testing.TestPatience;
 public final class FakeService implements AutoCloseable {
 
     /** One request as it arrived: header names in lower case, the first value of each. */
-    public record Request(String method, String path, Map<String, String> headers) {
+    public record Request(String method, String path, String query, Map<String, String> headers) {
     }
 
     /** How to answer one request. */
@@ -189,7 +189,9 @@ public final class FakeService implements AutoCloseable {
         Map<String, String> headers = exchange.getRequestHeaders().entrySet().stream().collect(
             Collectors.toMap(entry -> entry.getKey().toLowerCase(Locale.ROOT), entry -> entry.getValue().get(0),
                 (first, second) -> first));
-        Request request = new Request(exchange.getRequestMethod(), exchange.getRequestURI().getRawPath(), headers);
+        String query = exchange.getRequestURI().getRawQuery();
+        Request request = new Request(exchange.getRequestMethod(), exchange.getRequestURI().getRawPath(),
+            query == null ? "" : query, headers);
         requests.add(request);
         script.apply(request).answer(exchange);
     }

@@ -58,11 +58,17 @@ public record Frame(String frameTitle, boolean frameRefreshes, int frameRefreshS
      * Builds a frame.
      *
      * @param title the page's title
+     * @param current the path of the page being shown, as a {@link Nav} holds it; one that is in no link marks none
      * @param refreshSeconds the configured refresh in seconds, 0 for none
      * @param dots the services' dots
-     * @return the frame, whose only link so far is Devices
+     * @return the frame, with the sidebar's links
      */
-    static Frame of(String title, int refreshSeconds, List<Dot> dots) {
-        return new Frame(title, refreshSeconds > 0, refreshSeconds, List.of(new Nav("Devices", "", true)), dots);
+    static Frame of(String title, String current, int refreshSeconds, List<Dot> dots) {
+        return new Frame(title, refreshSeconds > 0, refreshSeconds, List.of(nav("Devices", "", current),
+            nav("Commands", Links.COMMANDS_PATH, current)), dots);
+    }
+
+    private static Nav nav(String text, String path, String current) {
+        return new Nav(text, path, path.equals(current));
     }
 }

@@ -1,10 +1,12 @@
 package org.gregochr.home.sonos.api;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Map;
 import java.util.function.Predicate;
 
 import au.com.dius.pact.provider.junit5.PactVerificationContext;
@@ -14,6 +16,7 @@ import au.com.dius.pact.provider.junitsupport.State;
 import au.com.dius.pact.provider.junitsupport.StateChangeAction;
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder;
 import au.com.dius.pact.provider.spring.spring7.Spring7MockMvcTestTarget;
+import com.jayway.jsonpath.JsonPath;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.testing.EventProbe;
 import org.gregochr.home.platform.core.testing.Eventually;
@@ -29,6 +32,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
@@ -117,8 +121,76 @@ class SonosAdminPactTest extends SonosApiTestBase {
         PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
     }
 
+    private static final String LEDGER = "recent outcomes: a failed command with its problem, a merged command and a "
+        + "succeeded command";
+
+    @State(LEDGER)
+    void aFailedAMergedAndASucceededCommand() throws Exception {
+        // Each wait is on the id of the command the step sent, never on "some outcome has this status": the ledger is
+        // shared with the other interactions, so a leftover outcome would let the step go on before its own ran.
+        householdWithTheLoungeKnown();
+        String succeeded = accept(put("/v1/rooms/lounge/volume").contentType("application/json")
+            .content("{\"volume\":20}"));
+        Eventually.await("the first command to succeed", () -> statusOf(succeeded).equals("succeeded"));
+        sonos.failNext(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+        String failed = accept(put("/v1/rooms/lounge/volume").contentType("application/json")
+            .content("{\"volume\":25}"));
+        Eventually.await("the second command to fail", () -> statusOf(failed).equals("failed"));
+        // The held change keeps the queue busy, so the next two steps wait and the first merges into the second.
+        held = sonos.hold(Step.SET_VOLUME, 1);
+        accept(put("/v1/rooms/lounge/volume").contentType("application/json").content("{\"volume\":30}"));
+        // Nothing more is sent until the volume write is waiting at the gate, so both steps queue behind it.
+        held.awaitEntered();
+        // The planner folds the earlier of two adjacent steps into the later one, so the earlier ends merged.
+        String merged = accept(post("/v1/rooms/lounge/volume/up"));
+        accept(post("/v1/rooms/lounge/volume/up"));
+        Eventually.await("the earlier step to merge into the later", () -> statusOf(merged).equals("merged"));
+    }
+
+    @State(value = LEDGER, action = StateChangeAction.TEARDOWN)
+    void theHeldChangeIsLetGo() {
+        roomsAreLetGo();
+    }
+
+    @State("a succeeded command is on record")
+    Map<String, Object> aSucceededCommand() throws Exception {
+        householdWithTheLoungeKnown();
+        String id = accept(put("/v1/rooms/lounge/volume").contentType("application/json").content("{\"volume\":20}"));
+        Eventually.await("the command to succeed", () -> statusOf(id).equals("succeeded"));
+        return Map.of("commandId", id);
+    }
+
+    @State("no command is on record under the id asked for")
+    void noCommandUnderTheId() {
+        // Nothing to arrange: the id the pact asks for is not one the service ever issued.
+    }
+
+    private void householdWithTheLoungeKnown() {
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
+        sonos.report(1, PactHousehold.playing());
+        awaitRoom("lounge", "the lounge to be playing", room(lounge -> "PLAYING".equals(lounge.playback())));
+    }
+
     /** A command of client {@code deck}, which the service answers with 202. */
     private void mvcAccepted(MockHttpServletRequestBuilder request) throws Exception {
-        mvc.perform(request.header("X-Client-Id", "deck")).andExpect(status().isAccepted());
+        accept(request);
+    }
+
+    private String accept(MockHttpServletRequestBuilder request) throws Exception {
+        MvcResult accepted = mvc.perform(request.header("X-Client-Id", "deck")).andExpect(status().isAccepted())
+            .andReturn();
+        return JsonPath.read(accepted.getResponse().getContentAsString(), "$.commandId");
+    }
+
+    private String statusOf(String id) {
+        return read("/v1/commands/" + id, "$.status");
+    }
+
+    private <T> T read(String path, String expression) {
+        try {
+            return JsonPath.read(mvc.perform(get(path)).andReturn().getResponse().getContentAsString(), expression);
+        } catch (Exception e) {
+            throw new IllegalStateException("The read of " + path + " failed", e);
+        }
     }
 }

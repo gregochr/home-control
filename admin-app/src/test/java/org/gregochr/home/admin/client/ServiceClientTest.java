@@ -6,8 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.Socket;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -207,15 +206,19 @@ class ServiceClientTest {
 
     @Test
     void aServiceThatIsNotListeningIsUnreachable() throws IOException {
-        // A socket that is bound and never listens holds its port for the whole test, so nothing else can take it, and
-        // a connect to it is refused at once.
-        try (Socket held = new Socket()) {
-            held.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
-            URI unopened = URI.create("http://127.0.0.1:" + held.getLocalPort());
-
-            assertThat(client(unopened, TestPatience.SOCKET).get("/v1/state", "state"))
-                .isEqualTo(new Read.Missing<>(Read.UNREACHABLE));
+        // A port that was just listened on and closed is refused at once on macOS and on Linux. (A socket that is only
+        // bound is refused on Linux but silently dropped on macOS, so a connect to it waits out the kernel's retries,
+        // about 8 s, and can cross the 20 s deadline under load.) The only honest way to get a refusal on both is a
+        // port that has been released, so there is a tiny window in which another process could take it; the test
+        // does not hold the port, and a connect that did reach something else would fail the assertion, never pass it.
+        int port;
+        try (ServerSocket listening = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            port = listening.getLocalPort();
         }
+        URI unopened = URI.create("http://127.0.0.1:" + port);
+
+        assertThat(client(unopened, TestPatience.SOCKET).get("/v1/state", "state"))
+            .isEqualTo(new Read.Missing<>(Read.UNREACHABLE));
     }
 
     @Test

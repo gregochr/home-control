@@ -921,6 +921,32 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
 - **Pact interactions:** `GET /v1/commands` from each provider (failed with a problem, merged with `intoCommandId`,
   succeeded), and `GET /v1/commands/{id}` (found, and 404).
 
+### 8c as built: deviations (2026-12-12)
+
+- **Pending rows are hidden under a status or client filter** (a pending command has neither a final status nor, in
+  the state, a client); a resource filter keeps only that resource's pending row. So that the hiding is never silent,
+  the section's note then says "Pending commands are not listed under a status or client filter."
+- **The 200 label.** The services filter by `client` and `resource` before they take the limit, so the label reads
+  "in the newest 200 listed" (not "last 200 recorded"), and the note says "The service's list was cut at 200." when the
+  list reached the cap.
+- A `404` on the detail read is the expected answer for an id the service no longer holds (outcomes are kept for 10
+  minutes): it is logged at `DEBUG` only and does not count as a failed read (`ServiceClient.getOutcome`).
+- The health cards follow the section order: Hue, Sonos, then the deck adapter.
+- The **time column is `finishedAt`**, or `-` when an outcome has none. No `Instant` is parsed or ordered, and there
+  is no "took" column.
+- The service filter reads only the named service's outcomes (the other service's list is `not read`); both
+  services' state and health are always read, so the dots and cards stay whole.
+- `Frame.of` takes the current page's path, so the sidebar marks Commands as current; the sidebar dot logic moved
+  from `DevicesPage` to a shared `view.Dots`.
+- The single outcome has no `resource` (API.md: the listing only), so the pact for it does not ask for one; the panel
+  still shows a resource if one is present, and a missing one is simply not shown.
+- The pacts use `arrayContaining` for the list, so the order and any other outcome in the ledger do not matter. The
+  provider states run real commands through each service's own seams (Hue's stub executor held, failed and merged;
+  Sonos's `FakeSonos` hold and a failed `SET_VOLUME`), and the single-outcome state returns the id of a command it
+  ran (`pathFromProviderState`). Every wait in a provider state is on the id of the command the step sent, so
+  an outcome an earlier interaction left in the shared ledger cannot satisfy it. One more interaction sends `client`
+  and `resource` to each provider.
+
 ## 8d: Favourites and scenes, and art (`GET /catalogue`, `/art/sonos/…`)
 
 - **Favourites** (Sonos catalogue):
