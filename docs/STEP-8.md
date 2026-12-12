@@ -346,7 +346,7 @@ For this step in particular:
 | An absolute URL whose authority matches no current player | 404 `not-found`, `reason: no-art` | no (an in-memory check) |
 | The source speaker left the topology between the snapshot and the fetch | re-resolve the source once; if it is still gone, 503 `device-offline`, `Retry-After: 5` | no |
 | Source known offline, or no online player | 503 `device-offline`, `Retry-After: 5` | no |
-| The speaker answered 5xx | 502 `device-error` | no |
+| The speaker answered 5xx | 502 `device-error` | 10 s, per key |
 | The fetch ran past its deadline | 504 `device-timeout` | 10 s, per key |
 | No fetch slot within 500 ms, or 16 requests already waiting | 503 `busy`, `Retry-After: 5` | no |
 | The sniffed type is allowed but not acceptable to `Accept` (`Accept: image/png` and the art is JPEG) | 406 `not-acceptable` | the image is |
@@ -491,9 +491,9 @@ offline: art failing says nothing about commands.
   - keyed by **(source player id, art id)**, so the same reference fetched from another speaker or household is a
     different entry;
   - at most **64 entries** and **16 MiB** of image bytes, least recently used evicted first, until under both bounds;
-  - accepted images expire after **10 min**, no-art after **60 s**, timeouts after **10 s**, all on the monotonic
-    `Ticker`;
-  - offline, busy, source-gone and 5xx are not cached;
+  - accepted images expire after **10 min**, no-art after **60 s**, timeouts and speaker errors (502) after **10 s**,
+    all on the monotonic `Ticker`;
+  - offline, busy and source-gone are not cached;
   - one lock guards the map, and no I/O runs under it.
 - **Single flight.** Concurrent requests for one key share one fetch.
   - The first request (the leader) fetches on its own request thread. The rest wait on its future, each within the
@@ -506,8 +506,10 @@ offline: art failing says nothing about commands.
 - **Fetch slots:** at most **4** fetches at once, and at most **1 per source player**. A request waits for a slot with
   `tryAcquire`, then answers 503 `busy`. **One deadline covers the whole flight:** it starts when the leader starts
   and is the 3 s fetch deadline; the leader's two slot waits (the per-player slot, then a global one; each at most
-  500 ms) and its fetch all spend that one budget, and the followers wait on the same deadline. So a request thread
-  blocks for at most about **3 s** (not 3.5 s). At most 16 requests wait in total, across every speaker. A test hook
+  500 ms) and its fetch all spend that one budget, and the followers wait on the same deadline plus a fixed **250 ms
+  grace** (`ArtCache.POST_FETCH_GRACE`) for the leader's own bounded work after its fetch ends (checks, copy, caching), so
+  a flight about to succeed is never answered 504. So a request thread blocks for at most about **3 s** (3.25 s with the
+  grace; not 3.5 s). At most 16 requests wait in total, across every speaker. A test hook
   (`ArtService.slotWaiters()`, public for the `api` tests) reports how many requests wait for a slot.
 - **A deliberate exception to "no blocking device call on a request thread"** (AGENTS focus 1, which is about
   commands): an art read blocks its request thread for a bounded time, at most four at a time, and takes no lock.
@@ -587,7 +589,7 @@ offline: art failing says nothing about commands.
   - an asleep room gives 404 `not-found`, `reason: no-art`;
   - a member gets its coordinator's art, from the coordinator;
   - a relative favourite is fetched from the lowest hashed online player, and from the next when that one is offline;
-  - speaker 404 is no-art and cached; 5xx is 502 and not cached; a timeout is 504 and served from the negative cache
+  - speaker 404 is no-art and cached; 5xx is 502 and a timeout is 504, and each is served from the negative cache
     for 10 s (ticker), then fetched again;
   - **slots:** four held fetches (the fake awaits four arrivals), a fifth for another player answers `busy` after the
     500 ms `tryAcquire` (a short constructor-param wait); a second fetch from the same player waits for that player's
@@ -645,7 +647,7 @@ Where the build departs from, or settles, the text above (PR 8.0):
 - **`ImageType` (platform-core)** was reshaped for the fetcher and for mutation testing: `fromContentType` takes the
   part before `;`; `inspect(body, limits)` reads a PNG IHDR or walks JPEG segments to the first frame marker
   (`C0`-`CF` except `C4`, `C8`, `CC`), skipping markers that carry no length (`01`, `D0`-`D8`) and stopping at `D9`,
-  `DA` or a stuffed `00`; a PNG side of 2^31 or more wraps negative and is refused by the size check. The 12 MP limit is
+  `DA` or a stuffed `00`; a PNG side is read as unsigned and clamped, so one of 2^31 or more is refused by the size check, not wrapped. The 12 MP limit is
   tested through `ImageType.Limits`.
 - **`DidlParser.artOf` never fails.** A blank document is answered without parsing; a hostile one (an entity, too deep,
   not XML) names no art, so art can never fail a `LastChange` event or a `GetMediaInfo` read.
@@ -662,7 +664,7 @@ Where the build departs from, or settles, the text above (PR 8.0):
   starter's filters) sets CORP, nosniff and the sandbox CSP on every response under `/v1/rooms/*` and
   `/v1/favourites/*` that is an art path, so the starter's Origin 403 and the framework's 404 and 405 carry them.
 - **Advertised subnet** is read once per advertise address (`InterfaceSubnet`, over a reader function so a test can
-  script it), not on every fetch; a prefix shorter than /16 logs one WARN each time it is read.
+  script it), not on every fetch; a prefix shorter than /16 logs one WARN for each advertise address, when its prefix is first read. An address no interface has is asked about again only every 10 s.
 - **Absolute art URLs** no longer test for user info separately: the dotted-quad authority check already refuses it.
 - **Art bytes are shared and immutable**: `Served` holds a read-only `ByteBuffer`, so a request makes no copy.
 - **A DEBUG refusal line names the kind** (`Refused:subnet`), never the URI.

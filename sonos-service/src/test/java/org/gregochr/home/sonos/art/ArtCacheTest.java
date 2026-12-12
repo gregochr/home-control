@@ -355,8 +355,8 @@ class ArtCacheTest {
     }
 
     @Test
-    void aFollowerWaitsNoLongerThanTheFlightsDeadline() throws Exception {
-        ArtCache cache = cache();
+    void aFollowerWaitsNoLongerThanTheFlightsDeadlineAndItsGrace() throws Exception {
+        ArtCache cache = new ArtCache(ticker, limits(64, 16L * 1024 * 1024, 16), Duration.ZERO);
         CountDownLatch leaderIn = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         Future<ArtAnswer> leader = pool.submit(() -> cache.get(KEY, _ -> {
@@ -373,6 +373,35 @@ class ArtCacheTest {
         assertThat(cache.followers()).isZero();
         release.countDown();
         leader.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void aFollowerStillGetsTheAnswerOfALeaderThatFinishesJustPastTheDeadlineWithinTheGrace() throws Exception {
+        // A long grace, so that only the answer can end the wait; production uses a quarter second.
+        ArtCache cache = new ArtCache(ticker, limits(64, 16L * 1024 * 1024, 16), Duration.ofSeconds(30));
+        CountDownLatch leaderIn = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Future<ArtAnswer> leader = pool.submit(() -> cache.get(KEY, _ -> {
+            leaderIn.countDown();
+            awaitLatch(release);
+            return ArtAnswer.NO_ART;
+        }));
+        assertThat(leaderIn.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
+        ticker.advance(TestPatience.SOCKET.plusNanos(1));
+        Future<ArtAnswer> follower = pool.submit(() -> cache.get(KEY, _ -> ArtAnswer.TIMED_OUT));
+        while (cache.followers() == 0) {
+            Thread.onSpinWait();
+        }
+
+        release.countDown();
+
+        assertThat(follower.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isSameAs(ArtAnswer.NO_ART);
+        assertThat(leader.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isSameAs(ArtAnswer.NO_ART);
+    }
+
+    @Test
+    void theProductionGraceIsAQuarterSecond() {
+        assertThat(ArtCache.POST_FETCH_GRACE).isEqualTo(Duration.ofMillis(250));
     }
 
     @Test

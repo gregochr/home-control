@@ -45,18 +45,6 @@ public sealed interface ArtOutcome {
             return content.duplicate();
         }
 
-        /**
-         * The image, copied out for a caller that needs an array.
-         *
-         * @return a new array
-         */
-        public byte[] bytes() {
-            ByteBuffer read = content();
-            byte[] out = new byte[read.remaining()];
-            read.get(out);
-            return out;
-        }
-
         @Override
         public boolean equals(Object other) {
             return other instanceof Served served && type == served.type && artId.equals(served.artId)

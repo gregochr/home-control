@@ -6,10 +6,13 @@ import java.util.List;
 import java.util.function.BiFunction;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.gregochr.home.platform.web.problem.ProblemResponses;
 import org.gregochr.home.sonos.art.ArtOutcome;
 import org.gregochr.home.sonos.art.ArtRequest;
 import org.gregochr.home.sonos.art.ArtService;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.InvalidMediaTypeException;
@@ -27,8 +30,8 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>Every response on an art path, an error too, carries {@code Cross-Origin-Resource-Policy: same-origin},
  * {@code X-Content-Type-Options: nosniff} and {@code Content-Security-Policy: default-src 'none'; sandbox}, put there
- * by {@link ArtHeadersFilter}. The
- * {@code Accept} header is judged here and not by Spring, so a refusal is the same problem JSON as every other.
+ * by {@link ArtHeadersFilter} and, as a second layer, here. The {@code Accept} header is judged here and not by
+ * Spring, so a refusal is the same problem JSON as every other.
  */
 @RestController
 public class ArtController {
@@ -52,11 +55,13 @@ public class ArtController {
      *
      * @param room the room's key
      * @param request the HTTP request
+     * @param response the HTTP response, which gets the protective headers
      * @return the image, a 304, or a problem
      */
     @GetMapping("/v1/rooms/{room}/art")
-    public ResponseEntity<Object> roomArt(@PathVariable String room, HttpServletRequest request) {
-        return answer(request, art::room, room, NO_CACHE);
+    public ResponseEntity<Object> roomArt(@PathVariable String room, HttpServletRequest request,
+                                          HttpServletResponse response) {
+        return answer(request, response, art::room, room, NO_CACHE);
     }
 
     /**
@@ -64,22 +69,27 @@ public class ArtController {
      *
      * @param alias the favourite's key
      * @param request the HTTP request
+     * @param response the HTTP response, which gets the protective headers
      * @return the image, a 304, or a problem
      */
     @GetMapping("/v1/favourites/{alias}/art")
-    public ResponseEntity<Object> favouriteArt(@PathVariable String alias, HttpServletRequest request) {
-        return answer(request, art::favourite, alias, FAVOURITE_CACHE);
+    public ResponseEntity<Object> favouriteArt(@PathVariable String alias, HttpServletRequest request,
+                                               HttpServletResponse response) {
+        return answer(request, response, art::favourite, alias, FAVOURITE_CACHE);
     }
 
-    private ResponseEntity<Object> answer(HttpServletRequest request,
+    private ResponseEntity<Object> answer(HttpServletRequest request, HttpServletResponse response,
                                           BiFunction<String, ArtRequest, ArtOutcome> find, String key,
                                           String cache) {
+        ArtHeadersFilter.protect(response);
         ArtRequest asked = new ArtRequest(request.getHeader(HttpHeaders.IF_NONE_MATCH),
             accepts(Collections.list(request.getHeaders(HttpHeaders.ACCEPT))));
         return switch (find.apply(key, asked)) {
             case ArtOutcome.Served served -> ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, cache)
                 .eTag("\"" + served.artId() + "\"").contentType(MediaType.parseMediaType(served.type().mime()))
-                .body(served.bytes());
+                .contentLength(served.content().remaining())
+                .body(new InputStreamResource(DefaultDataBufferFactory.sharedInstance.wrap(served.content())
+                    .asInputStream()));
             case ArtOutcome.NotModified modified -> ResponseEntity.status(HttpStatus.NOT_MODIFIED)
                 .header(HttpHeaders.CACHE_CONTROL, cache).eTag("\"" + modified.artId() + "\"").build();
             case ArtOutcome.Failed failed -> ProblemResponses.entity(failed.problem());

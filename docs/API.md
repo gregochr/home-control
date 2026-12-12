@@ -478,7 +478,7 @@ The checks run in this order, and the first that applies answers:
 | Unknown room | 404 `unknown-resource` | |
 | No art; a reference or content the service refuses (type, size, dimensions, a redirect); the speaker had none | 404 `not-found`, `reason: no-art` | 60 s |
 | The speaker to ask is offline, or has just left the household | 503 `device-offline`, `Retry-After: 5` | |
-| The speaker answered with an error | 502 `device-error` | |
+| The speaker answered with an error | 502 `device-error` | 10 s |
 | The speaker did not answer in time | 504 `device-timeout` | 10 s |
 | The service is already fetching as much as it allows, or too many requests wait | 503 `busy`, `Retry-After: 5` | |
 | The image is a type the `Accept` header refuses (`Accept: image/png` for a JPEG) | 406 `not-acceptable` | the image is kept |

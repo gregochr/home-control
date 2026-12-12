@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.art;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.concurrent.ExecutorService;
@@ -238,9 +239,15 @@ class ArtFetchesTest {
     void theSlotsAreGivenBackWhenTheFetchEndsEvenIfItThrows() {
         ArtFetches fetches = fetches(16, 1);
         PlayerId one = FakeIds.player(1);
+        sonos.art().beforeAnswering(1, () -> {
+            throw new IllegalStateException("the fetch fails");
+        });
 
+        assertThatThrownBy(() -> fetches.load(one, PATH, deadline())).isInstanceOf(IllegalStateException.class);
+
+        // The one global slot and the player's slot are free again: neither this player nor another waits for them.
         assertThat(fetches.load(one, PATH, deadline())).isEqualTo(ArtAnswer.NO_ART);
-        assertThat(fetches.load(one, PATH, deadline())).isEqualTo(ArtAnswer.NO_ART);
+        assertThat(fetches.load(FakeIds.player(2), PATH, deadline())).isEqualTo(ArtAnswer.NO_ART);
         assertThat(sonos.art().fetches(1)).isEqualTo(2);
     }
 }

@@ -18,17 +18,32 @@ public final class ArtHeadersFilter extends OncePerRequestFilter {
 
     private static final Pattern ART_PATH = Pattern.compile("/v1/(?:rooms|favourites)/[^/]+/art");
 
+    /**
+     * Whether the request is for an art path, judged on the path the servlet container routes by: decoded, with
+     * path parameters ({@code ;x=1}) removed. The raw request URI is never matched, because it can differ from the
+     * path the controller is chosen by.
+     */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !ART_PATH.matcher(request.getRequestURI()).matches();
+        String info = request.getPathInfo();
+        return !ART_PATH.matcher(request.getServletPath() + (info == null ? "" : info)).matches();
+    }
+
+    /**
+     * Sets the three protective headers.
+     *
+     * @param response the response of an art path
+     */
+    public static void protect(HttpServletResponse response) {
+        response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        response.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
         throws ServletException, IOException {
-        response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
-        response.setHeader("X-Content-Type-Options", "nosniff");
-        response.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+        protect(response);
         chain.doFilter(request, response);
     }
 }

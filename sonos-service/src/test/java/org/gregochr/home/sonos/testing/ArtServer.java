@@ -43,6 +43,7 @@ public final class ArtServer implements AutoCloseable {
     private final List<String> requests = new CopyOnWriteArrayList<>();
     private final CountDownLatch released = new CountDownLatch(1);
     private final Set<String> stalled = ConcurrentHashMap.newKeySet();
+    private final CountDownLatch bodyStarted = new CountDownLatch(1);
     private volatile boolean holding;
     private volatile CountDownLatch arrived = new CountDownLatch(1);
 
@@ -68,6 +69,7 @@ public final class ArtServer implements AutoCloseable {
                         // A body that trickles: the first byte, then nothing until the test lets go.
                         out.write(answer.body(), 0, 1);
                         out.flush();
+                        bodyStarted.countDown();
                         awaitReleased();
                     }
                     out.write(answer.body(), stalled.contains(target) ? 1 : 0,
@@ -111,6 +113,11 @@ public final class ArtServer implements AutoCloseable {
     /** Lets every held request, and later ones, answer. */
     public void release() {
         released.countDown();
+    }
+
+    /** Whether a stalled body has sent its first byte, which is after the headers. */
+    public boolean bodyStarted() {
+        return bodyStarted.getCount() == 0;
     }
 
     /** Waits until a request has arrived. */

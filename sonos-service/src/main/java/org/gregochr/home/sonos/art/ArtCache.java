@@ -28,8 +28,9 @@ import org.gregochr.home.sonos.device.PlayerId;
  * <p>Requests for a key that is being fetched share the fetch: the first is its leader and fetches on its own thread,
  * and the rest wait for the leader's answer. The flight has one deadline, made when it starts: the leader's slot
  * waits and its fetch run within it, and the followers wait on it, so a follower cannot give up while the leader
- * succeeds. At most {@link ArtLimits#waiters()} followers wait in all; the next one is told {@code busy}. A leader
- * whose load throws completes the flight exceptionally, so its followers fail with it rather than wait.
+ * succeeds; they wait a short {@linkplain #POST_FETCH_GRACE grace} past it for the leader's own bounded work
+ * after its fetch ends. At most {@link ArtLimits#waiters()} followers wait in all; the next one is told
+ * {@code busy}. A leader whose load throws completes the flight exceptionally, so its followers fail with it rather than wait.
  */
 final class ArtCache {
 
@@ -60,8 +61,16 @@ final class ArtCache {
         }
     }
 
+    /**
+     * How long past the flight's deadline a follower still waits: the leader's bounded work after its fetch ends (the
+     * type and size checks, the copy, keeping the answer) can run a little past the deadline, and a follower must not
+     * answer 504 for a flight that is about to succeed.
+     */
+    static final Duration POST_FETCH_GRACE = Duration.ofMillis(250);
+
     private final LongSupplier ticker;
     private final ArtLimits limits;
+    private final Duration grace;
     private final Object lock = new Object();
     private final LinkedHashMap<Key, Entry> entries = new LinkedHashMap<>(16, 0.75f, true);
     private final Map<Key, Flight> flights = new HashMap<>();
@@ -69,8 +78,13 @@ final class ArtCache {
     private int followers;
 
     ArtCache(LongSupplier ticker, ArtLimits limits) {
+        this(ticker, limits, POST_FETCH_GRACE);
+    }
+
+    ArtCache(LongSupplier ticker, ArtLimits limits, Duration grace) {
         this.ticker = ticker;
         this.limits = limits;
+        this.grace = grace;
     }
 
     /**
@@ -161,7 +175,8 @@ final class ArtCache {
 
     private ArtAnswer follow(Flight flight) {
         try {
-            return flight.future.get(Math.max(0, flight.deadline.remainingNanos()), TimeUnit.NANOSECONDS);
+            long wait = Math.max(0, flight.deadline.remainingNanos()) + grace.toNanos();
+            return flight.future.get(wait, TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
             return ArtAnswer.TIMED_OUT;
         } catch (ExecutionException e) {

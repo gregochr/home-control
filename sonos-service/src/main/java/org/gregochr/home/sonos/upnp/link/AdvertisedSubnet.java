@@ -73,14 +73,15 @@ public interface AdvertisedSubnet {
      * The production seam: the prefix of the interface address that matches the advertise address, read from the
      * host's interfaces when the advertise address is first known, and read again if the address changes (the link may
      * choose another one later). No address, or none that an interface has, means no prefix. A prefix shorter than
-     * /16 is used all the same, and one WARN says so, because it makes the subnet check nearly vacuous (ADR-0030).
+     * /16 is used all the same, and one WARN for each advertise address says so, because it makes the subnet check
+     * nearly vacuous (ADR-0030). An address no interface has is looked for again only every ten seconds.
      *
      * @param advertise the address the link advertises its callback on, empty until the link has chosen one
      * @param lookup finds the interface the address is bound to
      * @return the seam
      */
     static AdvertisedSubnet ofInterfaces(Supplier<Optional<InetAddress>> advertise, InterfaceLookup lookup) {
-        return new InterfaceSubnet(advertise, address -> prefixOf(address, lookup));
+        return new InterfaceSubnet(advertise, address -> prefixOf(address, lookup), System::nanoTime);
     }
 
     /**

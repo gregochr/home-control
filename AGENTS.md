@@ -430,6 +430,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `Retry-After: 5`. Every art error is problem JSON whatever the `Accept` (H5 D27): the starter writes its problems
   as `application/problem+json` directly, never through content negotiation.
   [ADR-0030](docs/adr/0030-artwork-proxy.md)
+- A 502 speaker error is cached for 10 s like a timeout (not only the 504); offline, busy and source-gone are never
+  cached. An art-path response gets its headers from `ArtHeadersFilter`, which judges the decoded servlet path (never
+  the raw URI) and again from `ArtController`. [ADR-0030](docs/adr/0030-artwork-proxy.md)
 - Absolute-URL art applies to rooms too, not only favourites: an absolute `http:` reference is fetched from the
   speaker whose `host:port` it names, under the same rules, and is no art if none matches. `/getaa?u=` naming an
   `http` URL (which the speaker fetches) and a subnet check with no minimum prefix (one WARN below /16) are accepted

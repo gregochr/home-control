@@ -87,7 +87,7 @@ class ArtServiceSourcesTest {
 
         ArtOutcome outcome = rig.room(1);
 
-        assertThat(outcome).isInstanceOf(ArtOutcome.Failed.class);
+        assertProblem(outcome, ProblemType.UNKNOWN_RESOURCE);
         assertThat(rig.sonos.art().fetches(1)).isEqualTo(1);
     }
 

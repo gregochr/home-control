@@ -67,10 +67,13 @@ other device call is a command on a queue; this one is a read that a page wants 
   directly can run nothing.
 - Bad: a request thread blocks for at most about 3 s; commands still answer 202 while every slot is held (tested).
 - Bad: art on outside hosts is never shown; ids change on a restart.
+- A speaker error (502) is cached for 10 s, like a timeout, so a speaker that is failing is not asked again on every
+  request; offline, busy and source-gone answers are never cached. A follower waits 250 ms past the flight's deadline
+  for a leader that is finishing, so a flight about to succeed is not answered 504.
 - Risk accepted: the DHCP TOCTOU above, and that a device on the LAN can claim to be a speaker within these bounds.
 - Risk accepted (a): the subnet check has no minimum prefix length, so on a very wide network it admits many
-  addresses. It is defence in depth beside the other rules, and the service logs one WARN at startup if the
-  advertised prefix is shorter than /16.
+  addresses. It is defence in depth beside the other rules, and the service logs one WARN for each advertise
+  address (when its prefix is first read, not on every fetch) if the prefix is shorter than /16.
 - Risk accepted (b): `/getaa?u=` can name an `http` URL that the speaker itself fetches, and the service relays any
   valid JPEG or PNG the speaker returns. The service never connects outside the LAN itself. Revisit refusing an
   `http(s)` `u=` after the 8e.3 hardware check (`docs/STEP-8.md`).

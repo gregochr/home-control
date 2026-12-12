@@ -278,6 +278,8 @@ class ArtFetcherTest {
 
         assertThat(fetcher.fetch(url(PATH), Deadline.after(Ticker.system(), Duration.ofMillis(200))))
             .isEqualTo(new ArtResult.TimedOut());
+        // The headers and the first byte were sent before the deadline, so it was the body that ran out of time.
+        assertThat(server.bodyStarted()).isTrue();
     }
 
     @Test
