@@ -22,7 +22,7 @@
 {{/sectionRows}}</tbody>
 </table>
 <h3>All of {{sectionTitle}}'s keys, as they are now</h3>
-<p class="detail">Replace the <code>pins:</code> block under <code>{{sectionConfigPath}}:</code> with this one; it starts at the indentation it needs there. Do not add it beside the old one: two <code>pins:</code> keys stop the service from starting. It pins every key above that has one, and keeps every pin that matched nothing when this page was read (marked, so you can remove it yourself). A collision, or a name that makes no key, is a comment, because there is no key to pin: to pin it, replace <code># choose_a_key</code> with a key of your own in double quotes. Replacing the block removes no other pin.</p>
+<p class="detail">Replace the <code>pins:</code> block under <code>{{sectionConfigPath}}:</code> with this one; it starts at the indentation it needs there. Do not add it beside the old one: two <code>pins:</code> keys stop the service from starting. It pins every key above that has one, and keeps every pin that matched nothing when this page was read (marked, so you can remove it yourself). A collision, or a name that makes no key, is a comment, because there is no key to pin: to pin it, replace <code># choose_a_key</code> with a key of your own in double quotes. {{^sectionHasYamlNote}}Replacing the block removes no other pin.{{/sectionHasYamlNote}}{{#sectionHasYamlNote}}Replacing the block removes no other pin, except the entries the note below lists.{{/sectionHasYamlNote}}</p>
 {{#sectionHasYamlNote}}<p class="banner" role="status">{{sectionYamlNote}}</p>
 {{/sectionHasYamlNote}}<pre class="yaml">{{sectionYaml}}</pre>
 {{/sectionHasRows}}{{#sectionHasHouseholds}}<h3>{{sectionHouseholdsTitle}}</h3>

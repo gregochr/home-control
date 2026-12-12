@@ -121,6 +121,19 @@ class DiscoveryControllerTest {
     }
 
     @Test
+    void theIntroSaysNothingElseIsRemovedOnlyWhenNothingWasLeftOut() throws Exception {
+        String intro = section(page(), "hue-discovery").select("p.detail").first().text();
+        assertThat(intro).endsWith("Replacing the block removes no other pin.").doesNotContain("except");
+
+        source.set(Reads.of(NO_STATE, "{\"rooms\":[{\"key\":\"lounge\"}]}", NO_STATE, "{}"));
+        Element sonos = section(page(), "sonos-discovery");
+
+        assertThat(sonos.select("p.detail").first().text())
+            .endsWith("Replacing the block removes no other pin, except the entries the note below lists.");
+        assertThat(sonos.select("p.banner").text()).contains("1 entry was left out of this block");
+    }
+
+    @Test
     void theWholeBlockIsInAPreWithItsInstruction() throws Exception {
         Element hue = section(page(), "hue-discovery");
 
