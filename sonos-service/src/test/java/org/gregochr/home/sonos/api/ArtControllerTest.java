@@ -124,6 +124,22 @@ class ArtControllerTest extends SonosApiTestBase {
     }
 
     @Test
+    void theTagStopsAnswering304OnceTheSpeakerClearsItsMetadataAndTheArtIsGone() throws Exception {
+        sonos.report(1, new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:1", SourceKind.RADIO, "<DIDL/>",
+            null, null, TrackState.CLEARED, 25, false, false, new ArtRef(art), null));
+        String id = roomId();
+        mvc.perform(get("/v1/rooms/room_1/art").header("If-None-Match", "\"" + id + "\""))
+            .andExpect(status().isNotModified());
+
+        sonos.report(1, new PlayerReport(null, null, null, "", null, null, TrackState.ABSENT, null, null, null, null,
+            null));
+
+        assertThat(states.roomArt(ResourceKey.of("room_1")).orElseThrow().id()).isNull();
+        mvc.perform(get("/v1/rooms/room_1/art").header("If-None-Match", "\"" + id + "\""))
+            .andExpect(status().isNotFound()).andExpect(problem("not-found")).andExpect(securityHeaders());
+    }
+
+    @Test
     void aFavourites304KeepsItsCacheControl() throws Exception {
         String key = favourite(art);
         String id = states.catalogue().favourites().get(0).art();

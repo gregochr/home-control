@@ -9,6 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
 
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.config.ApiStubs;
 import org.gregochr.home.sonos.config.SonosServiceApplication;
 import org.junit.jupiter.api.Tag;
@@ -65,9 +66,9 @@ class ArtHeadersOnTheWireTest {
         HttpClient client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
         URI uri = URI.create("http://127.0.0.1:" + port + path);
 
-        HttpResponse<String> wrongMethod = client.send(HttpRequest.newBuilder(uri)
+        HttpResponse<String> wrongMethod = client.send(HttpRequest.newBuilder(uri).timeout(TestPatience.SOCKET)
             .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
-        HttpResponse<String> withOrigin = client.send(HttpRequest.newBuilder(uri)
+        HttpResponse<String> withOrigin = client.send(HttpRequest.newBuilder(uri).timeout(TestPatience.SOCKET)
             .header("Origin", "http://192.0.2.7").GET().build(), HttpResponse.BodyHandlers.ofString());
 
         assertThat(wrongMethod.statusCode()).isEqualTo(405);
@@ -91,7 +92,8 @@ class ArtHeadersOnTheWireTest {
 
     private HttpResponse<String> get(String path) throws IOException, InterruptedException {
         HttpClient client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
-        return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).GET().build(),
+        return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).timeout(TestPatience.SOCKET)
+            .GET().build(),
             HttpResponse.BodyHandlers.ofString());
     }
 }

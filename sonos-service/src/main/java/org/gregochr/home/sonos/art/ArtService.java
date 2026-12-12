@@ -46,8 +46,9 @@ public final class ArtService {
                       LongSupplier ticker) {
         this.states = states;
         this.policy = new ArtPolicy(transport, source);
-        this.cache = new ArtCache(ticker, limits);
-        this.fetches = new ArtFetches(source, limits, ticker);
+        WaiterBudget waiters = new WaiterBudget(limits.waiters());
+        this.cache = new ArtCache(ticker, limits, ArtCache.POST_FETCH_GRACE, waiters);
+        this.fetches = new ArtFetches(source, limits, ticker, waiters);
     }
 
     /**

@@ -62,9 +62,9 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
     }
 
     /**
-     * The art of what is loaded goes with the metadata that names it: a report that carries the metadata replaces it,
-     * and a report of a different URI that carries none leaves the old art behind, so a station's logo never outlives
-     * the station.
+     * The art of what is loaded goes with the metadata that names it: a report that carries the metadata replaces it
+     * (an empty document, which is the speaker saying it cleared it, clears the art), and a report of a different URI
+     * that carries none leaves the old art behind, so a station's logo never outlives the station.
      */
     private ArtRef mergedAvTransportArt(PlayerReport report) {
         if (report.avTransportMetadata() != null) {

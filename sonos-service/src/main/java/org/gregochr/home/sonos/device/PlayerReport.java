@@ -10,7 +10,9 @@ import java.util.Objects;
  * @param avTransportUri the AVTransport URI, or null
  * @param source the kind of source that URI means, or null when there was no URI
  * @param avTransportMetadata the DIDL-Lite document that goes with the AVTransport URI (an event's
- *     {@code AVTransportURIMetaData}, a read's {@code CurrentURIMetaData}), or null
+ *     {@code AVTransportURIMetaData}, a read's {@code CurrentURIMetaData}). Three states: null when the report does
+ *     not say (an event that leaves the variable out), empty when it says there is none (the speaker cleared it, or
+ *     a full read found it blank), else the document
  * @param enqueuedMetadata the {@code EnqueuedTransportURIMetaData} of an event; a full read does not carry it, so
  *     it is always null on that path
  * @param currentTrackUri the current track's URI, or null

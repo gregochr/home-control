@@ -3,7 +3,6 @@ package org.gregochr.home.sonos.art;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -17,8 +16,9 @@ import org.slf4j.LoggerFactory;
 /**
  * Runs one art fetch against a speaker under the service's bounds: a slot against that speaker (one at a time) and
  * one of the service's own (four at once). Both are waited for within one budget, {@link ArtLimits#slotWait()} (and
- * never past the flight's deadline), by no more than {@link ArtLimits#waiters()} requests in all, whatever the
- * speaker; a request that gets no slot is {@code busy}. It never holds a lock while it fetches. It logs one DEBUG
+ * never past the flight's deadline), by no more than {@link ArtLimits#waiters()} requests in all (one
+ * {@link WaiterBudget}, shared with the followers of a flight), whatever the speaker; a request that gets no slot is
+ * {@code busy}. It never holds a lock while it fetches. It logs one DEBUG
  * line per fetch: the outcome's kind (a refusal's kind too), the sniffed type, the size and the milliseconds, and
  * never a reference, a path, an art id or a player.
  */
@@ -32,12 +32,17 @@ final class ArtFetches {
     private final LongSupplier ticker;
     private final Semaphore global;
     private final ConcurrentHashMap<PlayerId, Semaphore> perPlayer = new ConcurrentHashMap<>();
-    private final AtomicInteger waiting = new AtomicInteger();
+    private final WaiterBudget waiters;
 
     ArtFetches(ArtSource source, ArtLimits limits, LongSupplier ticker) {
+        this(source, limits, ticker, new WaiterBudget(limits.waiters()));
+    }
+
+    ArtFetches(ArtSource source, ArtLimits limits, LongSupplier ticker, WaiterBudget waiters) {
         this.source = source;
         this.limits = limits;
         this.ticker = ticker;
+        this.waiters = waiters;
         this.global = new Semaphore(limits.slots());
     }
 
@@ -75,15 +80,14 @@ final class ArtFetches {
      * @return the number waiting
      */
     int slotWaiters() {
-        return waiting.get();
+        return waiters.slots();
     }
 
     private boolean tryAcquire(Semaphore slot, Deadline budget) {
         if (slot.tryAcquire()) {
             return true;
         }
-        if (waiting.incrementAndGet() > limits.waiters()) {
-            waiting.decrementAndGet();
+        if (!waiters.tryEnter(WaiterBudget.Kind.SLOT)) {
             return false;
         }
         try {
@@ -92,7 +96,7 @@ final class ArtFetches {
             Thread.currentThread().interrupt();
             return false;
         } finally {
-            waiting.decrementAndGet();
+            waiters.leave(WaiterBudget.Kind.SLOT);
         }
     }
 

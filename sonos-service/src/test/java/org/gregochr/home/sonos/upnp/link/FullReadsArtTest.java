@@ -54,6 +54,17 @@ class FullReadsArtTest {
     }
 
     @Test
+    void aReadWithBlankMetadataIsAuthoritativeSoItClearsTheArt() {
+        loaded(" ");
+
+        reads.read(av);
+
+        PlayerReport report = rig.heard.reports.get(0);
+        assertThat(report.avTransportMetadata()).isEmpty();
+        assertThat(report.avTransportArt()).isNull();
+    }
+
+    @Test
     void aHostileMetadataDocumentNamesNoArtAndTheReadStillReports() {
         loaded(HOSTILE);
 

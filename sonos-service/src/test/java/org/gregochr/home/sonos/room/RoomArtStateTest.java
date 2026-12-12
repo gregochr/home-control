@@ -147,6 +147,20 @@ class RoomArtStateTest {
     }
 
     @Test
+    void aReportThatSaysTheMetadataIsEmptyClearsTheStationArtAndOneThatOmitsItKeepsIt() {
+        sonos.report(1, new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:1", SourceKind.RADIO, "<DIDL/>",
+            null, null, TrackState.ABSENT, 25, false, false, new ArtRef("/getaa?s=station"), null));
+        sonos.report(1, new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, 30, null, null));
+        assertThat(room(ROOM_1).art()).isEqualTo(id("/getaa?s=station"));
+
+        sonos.report(1, new PlayerReport(null, null, null, "", null, null, TrackState.ABSENT, null, null, null, null,
+            null));
+
+        assertThat(room(ROOM_1).art()).isNull();
+        assertThat(states.roomArt(ResourceKey.of("room_1")).orElseThrow().id()).isNull();
+    }
+
+    @Test
     void aStationsArtIsKeptByAReportWithNoUriAndByOneOfTheSameUriWithNoMetadata() {
         sonos.report(1, new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:1", SourceKind.RADIO, "<DIDL/>",
             null, null, TrackState.ABSENT, 25, false, false, new ArtRef("/getaa?s=station"), null));

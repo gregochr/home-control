@@ -29,9 +29,9 @@ import org.gregochr.home.sonos.device.PlayerId;
  * and the rest wait for the leader's answer. The flight has one deadline, made when it starts: the leader's slot
  * waits and its fetch run within it, and the followers wait on it, so a follower cannot give up while the leader
  * succeeds; they wait a short {@linkplain #POST_FETCH_GRACE grace} past it for the leader's own bounded work
- * after its fetch ends. At most {@link ArtLimits#waiters()} followers wait in all; the next one is told
- * {@code busy}. A leader whose load throws completes the flight exceptionally, so its followers fail with it rather
- * than wait.
+ * after its fetch ends. At most {@link ArtLimits#waiters()} requests wait in all, followers and slot waiters
+ * together (one {@link WaiterBudget}); the next one is told {@code busy}. A leader whose load throws completes the
+ * flight exceptionally, so its followers fail with it rather than wait.
  */
 final class ArtCache {
 
@@ -72,20 +72,25 @@ final class ArtCache {
     private final LongSupplier ticker;
     private final ArtLimits limits;
     private final Duration grace;
+    private final WaiterBudget waiters;
     private final Object lock = new Object();
     private final LinkedHashMap<Key, Entry> entries = new LinkedHashMap<>(16, 0.75f, true);
     private final Map<Key, Flight> flights = new HashMap<>();
     private long bytes;
-    private int followers;
 
     ArtCache(LongSupplier ticker, ArtLimits limits) {
         this(ticker, limits, POST_FETCH_GRACE);
     }
 
     ArtCache(LongSupplier ticker, ArtLimits limits, Duration grace) {
+        this(ticker, limits, grace, new WaiterBudget(limits.waiters()));
+    }
+
+    ArtCache(LongSupplier ticker, ArtLimits limits, Duration grace, WaiterBudget waiters) {
         this.ticker = ticker;
         this.limits = limits;
         this.grace = grace;
+        this.waiters = waiters;
     }
 
     /**
@@ -113,10 +118,8 @@ final class ArtCache {
             if (leader) {
                 flight = new Flight(Deadline.after(ticker, limits.fetchTimeout()));
                 flights.put(key, flight);
-            } else if (followers >= limits.waiters()) {
+            } else if (!waiters.tryEnter(WaiterBudget.Kind.FOLLOWER)) {
                 return ArtAnswer.BUSY;
-            } else {
-                followers++;
             }
         }
         return leader ? lead(key, flight, loader) : follow(flight);
@@ -128,9 +131,7 @@ final class ArtCache {
      * @return the number of followers
      */
     int followers() {
-        synchronized (lock) {
-            return followers;
-        }
+        return waiters.followers();
     }
 
     /**
@@ -186,9 +187,7 @@ final class ArtCache {
             Thread.currentThread().interrupt();
             return ArtAnswer.BUSY;
         } finally {
-            synchronized (lock) {
-                followers--;
-            }
+            waiters.leave(WaiterBudget.Kind.FOLLOWER);
         }
     }
 

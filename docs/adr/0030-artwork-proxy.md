@@ -45,7 +45,7 @@ other device call is a command on a queue; this one is a read that a page wants 
   above, and is no art if no player has it. A favourite with such a reference is fetched from that speaker; a
   favourite with a relative path is fetched from the online speaker with the lowest hashed id.
 - **A bounded blocking read on the request thread**, the one exception to "no blocking device call on a request
-  thread" (which is about commands): at most 4 fetches at once and 1 per speaker, at most 16 waiters in total, then
+  thread" (which is about commands): at most 4 fetches at once and 1 per speaker, at most 16 waiters in total across followers and slot waiters (one admission budget), then
   503 `busy`. One deadline of 3 s, made when a flight starts, covers the leader's slot waits (each at most 500 ms) and
   its fetch, and every follower waits on the same deadline. It takes no lock, no queue and no `DeviceReports`, and never marks a player offline.
 

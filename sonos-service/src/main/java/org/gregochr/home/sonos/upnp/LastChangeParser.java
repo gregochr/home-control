@@ -72,10 +72,7 @@ public final class LastChangeParser {
                 case "TransportState" -> transport = transportStates.map(value);
                 case "AVTransportURI" -> uri = value;
                 case "CurrentTrackURI" -> trackUri = value;
-                case "AVTransportURIMetaData" -> {
-                    avTransportMetadata = blankToNull(value);
-                    avTransportArt = DidlParser.artOf(value);
-                }
+                case "AVTransportURIMetaData" -> setAvTransportMetadata(value);
                 case "CurrentTrackMetaData" -> track = DidlParser.trackState(value);
                 case "EnqueuedTransportURIMetaData" -> enqueued = blankToNull(value);
                 case "EnqueuedTransportURI" -> enqueuedUri = value;
@@ -86,6 +83,12 @@ public final class LastChangeParser {
                     // A variable the service does not use.
                 }
             }
+        }
+
+        /** A variable that is present but blank is the speaker clearing it: empty, not null (which is absent). */
+        private void setAvTransportMetadata(String value) {
+            avTransportMetadata = value.isBlank() ? "" : value;
+            avTransportArt = DidlParser.artOf(value);
         }
 
         PlayerReport report() {

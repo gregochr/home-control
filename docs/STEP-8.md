@@ -498,7 +498,8 @@ offline: art failing says nothing about commands.
 - **Single flight.** Concurrent requests for one key share one fetch.
   - The first request (the leader) fetches on its own request thread. The rest wait on its future, each within the
     leader's deadline.
-  - At most **16 followers** wait in total; the 17th answers 503 `busy`.
+  - At most **16 requests wait in total across followers and slot waiters** (one admission budget, `WaiterBudget`);
+    the 17th, of either kind, answers 503 `busy`. Each permit is given back in a `finally`.
   - A leader that fails or is interrupted completes the future exceptionally, and the followers answer as it did
     (504 for a timeout).
   - A test hook (`ArtCache.followers()`, package-private) reports how many followers are waiting, so tests release the
@@ -509,7 +510,7 @@ offline: art failing says nothing about commands.
   500 ms) and its fetch all spend that one budget, and the followers wait on the same deadline plus a fixed **250 ms
   grace** (`ArtCache.POST_FETCH_GRACE`) for the leader's own bounded work after its fetch ends (checks, copy, caching), so
   a flight about to succeed is never answered 504. So a request thread blocks for at most about **3 s** (3.25 s with the
-  grace; not 3.5 s). At most 16 requests wait in total, across every speaker. A test hook
+  grace; not 3.5 s). At most 16 requests wait in total, across every speaker and across followers and slot waiters together. A test hook
   (`ArtService.slotWaiters()`, public for the `api` tests) reports how many requests wait for a slot.
 - **A deliberate exception to "no blocking device call on a request thread"** (AGENTS focus 1, which is about
   commands): an art read blocks its request thread for a bounded time, at most four at a time, and takes no lock.
@@ -581,7 +582,8 @@ offline: art failing says nothing about commands.
     fetch;
   - a failed leader gives the follower the same answer: the test awaits `followers() == 1` before failing the
     leader, and asserts the fake counted one fetch;
-  - the 17th waiter gets `busy` while 16 wait.
+  - the 17th waiter of either kind gets `busy` while 16 wait in total (6 followers and 10 slot waiters in
+    `ArtMixedWaitersTest`), and the counts return to zero.
 - **`ArtServiceTest`** (against `FakeSonos`):
   - unknown and gone keys give 404 `unknown-resource`;
   - `If-None-Match` with the current (kept) id gives 304 with zero fetches, even with the coordinator known offline;
@@ -665,6 +667,8 @@ Where the build departs from, or settles, the text above (PR 8.0):
   `/v1/favourites/*` that is an art path, so the starter's Origin 403 and the framework's 404 and 405 carry them.
 - **Advertised subnet** is read once per advertise address (`InterfaceSubnet`, over a reader function so a test can
   script it), not on every fetch; a prefix shorter than /16 logs one WARN for each advertise address, when its prefix is first read. An address no interface has is asked about again only every 10 s.
+- **Station art follows its metadata in three states:** an event that leaves `AVTransportURIMetaData` out keeps the art,
+  one that sends it empty clears it, and a full read (`GetMediaInfo`, authoritative) with blank metadata clears it.
 - **Art headers** are set by `ArtHeadersFilter`, which judges the decoded servlet path (path parameters removed, never the raw
   request URI), and again by `ArtController`, so a path spelled `art;x=1` or `%72ooms` cannot miss them
   (`ArtHeadersOnTheWireTest`, on a real socket).

@@ -450,7 +450,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
   [ADR-0022](docs/adr/0022-admin-app-read-only-client.md) (amended 2026-12-11)
 - A Sonos art read **blocks its request thread**, deliberately, the one exception to "endpoints must enqueue and
   return 202" (review focus 1, which is about commands): at most 4 fetches at once and 1 per speaker, a 500 ms
-  `tryAcquire` for a slot, at most 16 waiters in total, one 3 s deadline per flight that the slot waits and the fetch
+  `tryAcquire` for a slot, at most 16 waiters in total across followers and slot waiters (one budget), one 3 s deadline per flight that the slot waits and the fetch
   share, and no lock, queue or `DeviceReports` taken.
   Commands still answer 202 while every slot is held. [ADR-0030](docs/adr/0030-artwork-proxy.md)
 - "No art" is 404 `not-found` with `reason: no-art`, covering a missing reference, one refused by the shape or fetch
