@@ -11,10 +11,20 @@ import java.nio.file.Path;
 
 import org.gregochr.home.sonos.config.ApiStubs;
 import org.gregochr.home.sonos.config.SonosServiceApplication;
+import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.media.Content;
+import io.swagger.v3.oas.models.media.MediaType;
+import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.responses.ApiResponse;
+import io.swagger.v3.oas.models.responses.ApiResponses;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
@@ -37,7 +47,7 @@ import tools.jackson.databind.node.ObjectNode;
 @SpringBootTest(classes = SonosServiceApplication.class, properties = "springdoc.api-docs.enabled=true")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import(ApiStubs.class)
+@Import({ApiStubs.class, OpenApiDocumentTest.ArtDescriptions.class})
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 class OpenApiDocumentTest {
 
@@ -47,6 +57,40 @@ class OpenApiDocumentTest {
     private static final Path COMMITTED = Path.of("openapi.json");
     private static final JsonMapper SORTED = JsonMapper.builder()
         .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).enable(SerializationFeature.INDENT_OUTPUT).build();
+
+    /**
+     * Describes the two art endpoints, whose bodies are images and not JSON: springdoc cannot read that from the
+     * controller (it is a test dependency, and the running service carries no OpenAPI annotations), so the test's
+     * document states it. The 200 is a binary JPEG or PNG; the others are the statuses a caller must handle.
+     */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class ArtDescriptions {
+
+        @Bean
+        OpenApiCustomizer artOperations() {
+            return openApi -> {
+                for (String path : new String[] {"/v1/rooms/{room}/art", "/v1/favourites/{alias}/art"}) {
+                    Operation get = openApi.getPaths().get(path).getGet();
+                    Schema<?> binary = new StringSchema().format("binary");
+                    Content image = new Content().addMediaType("image/jpeg", new MediaType().schema(binary))
+                        .addMediaType("image/png", new MediaType().schema(binary));
+                    ApiResponses responses = get.getResponses() == null ? new ApiResponses() : get.getResponses();
+                    responses.addApiResponse("200", new ApiResponse().description("The image").content(image));
+                    responses.addApiResponse("304", new ApiResponse().description("The If-None-Match tag matches"));
+                    Content problems = new Content().addMediaType("application/problem+json",
+                        new MediaType().schema(new Schema<>().$ref("#/components/schemas/Problem")));
+                    for (String[] problem : new String[][] {{"404", "Unknown resource, or the art is gone or none"},
+                        {"406", "Accept admits neither image type"}, {"502", "The speaker answered badly"},
+                        {"503", "The speaker is offline or art fetching is busy"},
+                        {"504", "The speaker timed out"}}) {
+                        responses.addApiResponse(problem[0], new ApiResponse().description(problem[1])
+                            .content(problems));
+                    }
+                    get.setResponses(responses);
+                }
+            };
+        }
+    }
 
     @Autowired
     private MockMvc mvc;
@@ -106,6 +150,22 @@ class OpenApiDocumentTest {
         assertThat(schema.path("properties").path("volume").path("maximum").asInt()).isEqualTo(100);
         assertThat(schema.path("example").path("volume").asInt()).isEqualTo(30);
         assertThat(schema.path("properties").has("value")).isFalse();
+    }
+
+    @Test
+    void theArtEndpointsDescribeAnImageBodyAndEveryStatusACallerMustHandle() throws Exception {
+        JsonNode paths = SORTED.readTree(generated()).path("paths");
+        for (String path : new String[] {"/v1/rooms/{room}/art", "/v1/favourites/{alias}/art"}) {
+            JsonNode responses = paths.path(path).path("get").path("responses");
+            for (String status : new String[] {"200", "304", "404", "406", "502", "503", "504"}) {
+                assertThat(responses.has(status)).as(path + " " + status).isTrue();
+            }
+            JsonNode content = responses.path("200").path("content");
+            assertThat(content.has("image/jpeg")).isTrue();
+            assertThat(content.has("image/png")).isTrue();
+            assertThat(content.path("image/png").path("schema").path("format").asString()).isEqualTo("binary");
+            assertThat(content.has("*/*")).isFalse();
+        }
     }
 
     @Test

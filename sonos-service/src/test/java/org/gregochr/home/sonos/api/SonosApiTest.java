@@ -14,7 +14,7 @@ import java.util.stream.Stream;
 import com.jayway.jsonpath.JsonPath;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.device.Step;
-import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.Gate;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -95,7 +95,7 @@ class SonosApiTest extends SonosApiTestBase {
 
     @Test
     void aPendingMuteIsDesiredStateUntilTheSpeakerHasBeenToldAndUnmuteIsNotRead() throws Exception {
-        FakeSonos.Gate gate = sonos.hold(Step.SET_MUTE, 1);
+        Gate gate = sonos.hold(Step.SET_MUTE, 1);
         try {
             mvc.perform(post("/v1/rooms/room_1/mute")).andExpect(status().isAccepted());
             gate.awaitEntered();

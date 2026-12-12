@@ -27,7 +27,7 @@ import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.room.RoomState;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.testing.FakeIds;
-import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.Gate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestTemplate;
@@ -61,7 +61,7 @@ class SonosAdminPactTest extends SonosApiTestBase {
     private RoomStates states;
 
     /** The volume change held at the lounge's speaker while the interaction is verified. */
-    private FakeSonos.Gate held;
+    private Gate held;
 
     @BeforeEach
     void chooseTheTarget(PactVerificationContext context) {

@@ -263,10 +263,11 @@ class SonosCallsTest {
             + "<CurrentURIMetaData> </CurrentURIMetaData>"));
         PlayerReport noMetadata = value(calls.mediaInfo(PLAYER, later()));
         assertThat(noMetadata.source()).isEqualTo(SourceKind.LINEIN);
-        assertThat(noMetadata.avTransportMetadata()).isNull();
+        assertThat(noMetadata.avTransportMetadata()).isEmpty();
+        assertThat(noMetadata.avTransportArt()).isNull();
         speaker.answer("GetMediaInfo", SoapAnswers.response("GetMediaInfo", "AVTransport",
             "<CurrentURI>x-rincon-stream:RINCON_00000000000201400</CurrentURI>"));
-        assertThat(value(calls.mediaInfo(PLAYER, later())).avTransportMetadata()).isNull();
+        assertThat(value(calls.mediaInfo(PLAYER, later())).avTransportMetadata()).isEmpty();
     }
 
     @Test

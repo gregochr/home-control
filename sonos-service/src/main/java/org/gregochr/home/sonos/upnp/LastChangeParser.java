@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.upnp;
 
 import java.util.Optional;
 
+import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.TrackState;
@@ -54,6 +55,7 @@ public final class LastChangeParser {
         private String uri;
         private String trackUri;
         private String avTransportMetadata;
+        private ArtRef avTransportArt;
         private TrackState track = TrackState.ABSENT;
         private String enqueued;
         private String enqueuedUri;
@@ -70,7 +72,7 @@ public final class LastChangeParser {
                 case "TransportState" -> transport = transportStates.map(value);
                 case "AVTransportURI" -> uri = value;
                 case "CurrentTrackURI" -> trackUri = value;
-                case "AVTransportURIMetaData" -> avTransportMetadata = blankToNull(value);
+                case "AVTransportURIMetaData" -> setAvTransportMetadata(value);
                 case "CurrentTrackMetaData" -> track = DidlParser.trackState(value);
                 case "EnqueuedTransportURIMetaData" -> enqueued = blankToNull(value);
                 case "EnqueuedTransportURI" -> enqueuedUri = value;
@@ -83,10 +85,16 @@ public final class LastChangeParser {
             }
         }
 
+        /** A variable that is present but blank is the speaker clearing it: empty, not null (which is absent). */
+        private void setAvTransportMetadata(String value) {
+            avTransportMetadata = value.isBlank() ? "" : value;
+            avTransportArt = DidlParser.artOf(value);
+        }
+
         PlayerReport report() {
             SourceKind source = uri == null ? null : SourceKinds.of(uri);
             return new PlayerReport(transport, uri, source, avTransportMetadata, enqueued, trackUri, track, volume,
-                muted, fixed, enqueuedUri);
+                muted, fixed, avTransportArt, enqueuedUri);
         }
     }
 

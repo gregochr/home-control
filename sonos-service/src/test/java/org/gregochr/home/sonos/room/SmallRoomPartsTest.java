@@ -133,15 +133,14 @@ class SmallRoomPartsTest {
     @Test
     void theMediaUriOfAQueueIsItsEnqueuedUriUnlessThatIsBlankOrAbsent() {
         PlayerParts queue = PlayerParts.EMPTY.merge(new PlayerReport(null, "x-rincon-queue:RINCON_00000000000101400#0",
-            null, null, null, null, TrackState.ABSENT, null, null, null, "x-test:source"));
+            null, null, null, null, TrackState.ABSENT, null, null, null, null, "x-test:source"));
 
         assertThat(queue.mediaUri()).isEqualTo("x-test:source");
         assertThat(queue.merge(PlayerReport.empty()).mediaUri()).isEqualTo("x-test:source");
-        assertThat(queue.merge(new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, null, null, null,
-            " "))
-            .mediaUri()).isNull();
+        assertThat(queue.merge(new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, null, null,
+            null, null, " ")).mediaUri()).isNull();
         assertThat(PlayerParts.EMPTY.merge(new PlayerReport(null, "x-test:direct", null, null, null, null,
-            TrackState.ABSENT, null, null, null, "x-test:ignored")).mediaUri()).isEqualTo("x-test:direct");
+            TrackState.ABSENT, null, null, null, null, "x-test:ignored")).mediaUri()).isEqualTo("x-test:direct");
     }
 
     @Test
@@ -192,7 +191,7 @@ class SmallRoomPartsTest {
         assertThat(grouped.rooms().get(1).volumeCap()).isEqualTo(40);
         assertThat(unknown.rooms()).extracting(CatalogueBody.RoomBody::coordinator).containsOnlyNulls();
         assertThat(grouped.favourites().get(0)).isEqualTo(new CatalogueBody.FavouriteBody("jazz", "fv1", "jazz",
-            "radio", true, false));
+            "radio", true, false, null));
         assertThat(grouped.rooms()).extracting(CatalogueBody.RoomBody::pinned).containsExactly(true, false);
         assertThat(grouped.households()).containsExactly(new CatalogueBody.HouseholdBody("hh", 2, true));
         assertThat(grouped.unresolved()).containsExactly(new CatalogueBody.UnresolvedBody("rooms", "x",

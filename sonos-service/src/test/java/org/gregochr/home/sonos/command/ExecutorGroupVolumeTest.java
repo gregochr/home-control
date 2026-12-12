@@ -12,7 +12,7 @@ import org.gregochr.home.sonos.command.TransportSpec.Action;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.testing.Bodies;
-import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.Gate;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.testing.Topologies;
@@ -100,7 +100,7 @@ class ExecutorGroupVolumeTest {
     @Test
     void itSupersedesASetVolumeStillQueuedOnAMember() throws Exception {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
-            FakeSonos.Gate gate = rig.sonos.hold(Step.PLAY, 1);
+            Gate gate = rig.sonos.hold(Step.PLAY, 1);
             rig.commands.transport("room_2", Action.PLAY, SonosRig.CLIENT);
             gate.awaitEntered();
             CommandId queued = rig.commands.setVolume("room_2", Bodies.value(10), SonosRig.CLIENT);

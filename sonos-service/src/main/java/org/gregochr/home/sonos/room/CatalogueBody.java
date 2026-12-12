@@ -43,9 +43,10 @@ public record CatalogueBody(List<RoomBody> rooms, List<FavouriteBody> favourites
      * @param type radio, playlist, album, artist, track, container or other
      * @param playable whether the service can play it
      * @param pinned true if its key came from a pin
+     * @param art the keyed id of its art, or null when it has none or none that can be fetched
      */
     public record FavouriteBody(String key, String id, String name, String type, boolean playable,
-                                  boolean pinned) {
+                                boolean pinned, String art) {
     }
 
     /**
@@ -82,7 +83,8 @@ public record CatalogueBody(List<RoomBody> rooms, List<FavouriteBody> favourites
             catalogue.rooms().stream().map(room -> new RoomBody(room.key().value(), room.id(), room.name(),
                 room.model(), coordinator(room, catalogue, topology), room.volumeCap(), room.pinned())).toList(),
             catalogue.favourites().stream().map(favourite -> new FavouriteBody(favourite.key().value(),
-                favourite.id(), favourite.name(), favourite.type(), favourite.playable(), favourite.pinned())).toList(),
+                favourite.id(), favourite.name(), favourite.type(), favourite.playable(), favourite.pinned(),
+                favourite.art())).toList(),
             catalogue.households().stream().map(household -> new HouseholdBody(household.id(),
                 household.players(), household.chosen())).toList(),
             catalogue.unresolved().stream().map(entry -> new UnresolvedBody(entry.kind(), entry.id(),

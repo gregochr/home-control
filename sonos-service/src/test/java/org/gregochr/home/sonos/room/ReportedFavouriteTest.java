@@ -59,7 +59,7 @@ class ReportedFavouriteTest {
 
     private static PlayerReport loaded(String uri, String enqueuedUri) {
         return new PlayerReport(TransportState.PLAYING, uri, null, null, null, null, TrackState.ABSENT, null, null,
-            null, enqueuedUri);
+            null, null, enqueuedUri);
     }
 
     private static Favourite favourite(String id, String title, String uri) {

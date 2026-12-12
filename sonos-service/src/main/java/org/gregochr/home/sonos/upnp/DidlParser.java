@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.gregochr.home.platform.core.text.DeviceText;
+import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.BadReason;
 import org.gregochr.home.sonos.device.Track;
 import org.gregochr.home.sonos.device.TrackState;
@@ -34,11 +35,10 @@ public final class DidlParser {
      * @throws XmlRejectedException if the document is rejected or is not DIDL-Lite
      */
     public static Optional<Track> track(String didl) throws XmlRejectedException {
-        List<DidlItem> items = items(didl);
-        if (items.isEmpty()) {
-            return Optional.empty();
-        }
-        DidlItem item = items.get(0);
+        return firstItem(didl).flatMap(DidlParser::trackOf);
+    }
+
+    private static Optional<Track> trackOf(DidlItem item) {
         String title = item.title();
         String artist = item.creator();
         if (item.streamContent() != null) {
@@ -75,11 +75,37 @@ public final class DidlParser {
             return TrackState.ABSENT;
         }
         try {
-            return track(text).<TrackState>map(TrackState.Present::new).orElse(TrackState.CLEARED);
+            return firstItem(text).flatMap(item -> trackOf(item).<TrackState>map(
+                    track -> new TrackState.Present(track, art(item))))
+                .orElse(TrackState.CLEARED);
         } catch (XmlRejectedException e) {
             rethrowIfAttack(e);
             return TrackState.ABSENT;
         }
+    }
+
+    /**
+     * Reads the art of the first item of a DIDL-Lite document that is the metadata of what is loaded (the
+     * {@code AVTransportURIMetaData}, such as a radio station's). The art is optional, so a document that cannot be
+     * read, or that the parser rejects (a DTD, too deep, too many elements), names no art and costs nothing else: the
+     * read or event it came in still counts.
+     *
+     * @param didl the metadata, or null
+     * @return the art reference, or null if the document names none or cannot be read
+     */
+    static ArtRef artOf(String didl) {
+        if (didl == null || didl.isBlank()) {
+            return null;
+        }
+        try {
+            return firstItem(didl).map(DidlParser::art).orElse(null);
+        } catch (XmlRejectedException e) {
+            return null;
+        }
+    }
+
+    private static ArtRef art(DidlItem item) {
+        return item.albumArtUri() == null ? null : new ArtRef(item.albumArtUri());
     }
 
     /**
@@ -144,7 +170,8 @@ public final class DidlParser {
             clean(node.childText("streamContent").orElse(null)),
             raw(node.childText("res").map(String::strip).orElse(null)),
             clean(node.childText("type").orElse(null)),
-            raw(node.childText("resMD").orElse(null)));
+            raw(node.childText("resMD").orElse(null)),
+            raw(node.childText("albumArtURI").map(String::strip).orElse(null)));
     }
 
     private static String[] splitStream(String streamContent) {

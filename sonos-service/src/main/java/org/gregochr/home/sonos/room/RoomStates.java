@@ -4,10 +4,13 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.device.DeviceListener;
@@ -48,6 +51,7 @@ public final class RoomStates implements DeviceListener {
     private final DeviceReports reports;
     private final SonosSettings settings;
     private final StateLock lock;
+    private final ArtIds artIds;
     private final Set<ResourceId> registered = new HashSet<>();
     private final Map<ResourceId, String> lastIds = new HashMap<>();
     private final Set<String> warned = new HashSet<>();
@@ -69,10 +73,37 @@ public final class RoomStates implements DeviceListener {
      * @param lock the lock every change is made under
      */
     public RoomStates(SonosTransport transport, DeviceReports reports, SonosSettings settings, StateLock lock) {
+        this(transport, reports, settings, lock, ArtIds.random());
+    }
+
+    /**
+     * Creates the assembler with art ids of a given key. Nothing is registered until {@link #start()}.
+     *
+     * @param transport the speakers, for health and household status
+     * @param reports where states and occurrences go
+     * @param settings the owner's configuration
+     * @param lock the lock every change is made under
+     * @param artIds makes the ids that stand for art in state and the catalogue
+     */
+    public RoomStates(SonosTransport transport, DeviceReports reports, SonosSettings settings, StateLock lock,
+                      ArtIds artIds) {
         this.transport = transport;
         this.reports = reports;
         this.settings = settings;
         this.lock = lock;
+        this.artIds = artIds;
+    }
+
+    /**
+     * Reads a room's art and its coordinator together, under the assembler's lock and with no device I/O.
+     *
+     * @param key the room's key
+     * @return the snapshot, or empty if no such room is in the catalogue (unknown, or gone)
+     */
+    public Optional<RoomArtView> roomArt(ResourceKey key) {
+        AtomicReference<RoomArtView> view = new AtomicReference<>();
+        lock.run(() -> view.set(ArtViews.of(built.catalogue(), topology, parts, artIds, key)));
+        return Optional.ofNullable(view.get());
     }
 
     /**
@@ -235,7 +266,7 @@ public final class RoomStates implements DeviceListener {
     private void refresh() {
         Catalogue previous = built.catalogue();
         Catalogue next = CatalogueBuilder.build(new CatalogueBuilder.Inputs(topology, favourites, Map.copyOf(models),
-            transport.household(), previous), settings);
+            transport.household(), previous, artIds), settings);
         if (published != null) {
             CatalogueDiff.renames(published, next).forEach(rename -> LOG.info(
                 "key changed kind={} from={} to={}", rename.kind(), rename.from(), rename.to()));
@@ -269,7 +300,8 @@ public final class RoomStates implements DeviceListener {
     private void publishRooms(Catalogue current) {
         for (Catalogue.RoomEntry room : current.rooms()) {
             PlayerStatus status = transport.status(room.player());
-            reports.report(room.resource(), StateProjector.room(room, current, topology, parts, played, status));
+            reports.report(room.resource(), StateProjector.room(room, current, topology, parts, played, status,
+                artIds));
         }
     }
 

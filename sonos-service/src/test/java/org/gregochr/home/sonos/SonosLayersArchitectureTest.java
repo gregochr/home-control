@@ -31,6 +31,7 @@ class SonosLayersArchitectureTest {
         .layer("Config").definedBy(BASE + ".config..")
         .layer("Api").definedBy(BASE + ".api..")
         .layer("Command").definedBy(BASE + ".command..")
+        .layer("Art").definedBy(BASE + ".art..")
         .layer("Room").definedBy(BASE + ".room..")
         .layer("Link").definedBy(BASE + ".upnp.link..")
         .layer("Upnp").definedBy(BASE + ".upnp")
@@ -38,17 +39,18 @@ class SonosLayersArchitectureTest {
         .whereLayer("Config").mayNotBeAccessedByAnyLayer()
         .whereLayer("Api").mayOnlyBeAccessedByLayers("Config")
         .whereLayer("Command").mayOnlyBeAccessedByLayers("Api", "Config")
-        .whereLayer("Room").mayOnlyBeAccessedByLayers("Api", "Command", "Config")
+        .whereLayer("Art").mayOnlyBeAccessedByLayers("Api", "Config")
+        .whereLayer("Room").mayOnlyBeAccessedByLayers("Api", "Command", "Config", "Art")
         .whereLayer("Link").mayOnlyBeAccessedByLayers("Config")
         .whereLayer("Upnp").mayOnlyBeAccessedByLayers("Link", "Config")
-        .whereLayer("Device").mayOnlyBeAccessedByLayers("Command", "Room", "Upnp", "Link", "Config")
+        .whereLayer("Device").mayOnlyBeAccessedByLayers("Command", "Room", "Upnp", "Link", "Config", "Art")
         .because("config wires, api answers HTTP, command and room hold the behaviour, and only the wiring reaches "
             + "the speaker client, which they see through the device seam");
 
     @ArchTest
     static final ArchRule EVERY_CLASS_IS_IN_A_LAYER = classes()
         .should().resideInAnyPackage(BASE + ".config..", BASE + ".api..", BASE + ".command..",
-            BASE + ".room..", BASE + ".upnp", BASE + ".upnp.link..", BASE + ".device..")
+            BASE + ".room..", BASE + ".art..", BASE + ".upnp", BASE + ".upnp.link..", BASE + ".device..")
         .because("a new package must be added to the layers above, with the direction its dependencies may take");
 
     @ArchTest

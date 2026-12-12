@@ -87,6 +87,9 @@
       },
       "FavouriteBody" : {
         "properties" : {
+          "art" : {
+            "type" : "string"
+          },
           "id" : {
             "type" : "string"
           },
@@ -469,6 +472,103 @@
         "tags" : [ "events-controller" ]
       }
     },
+    "/v1/favourites/{alias}/art" : {
+      "get" : {
+        "operationId" : "favouriteArt",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "alias",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "image/jpeg" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              },
+              "image/png" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "The image"
+          },
+          "304" : {
+            "description" : "The If-None-Match tag matches"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unknown resource, or the art is gone or none"
+          },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Accept admits neither image type"
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The speaker answered badly"
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The speaker is offline or art fetching is busy"
+          },
+          "504" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The speaker timed out"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "The artwork of a favourite, fetched from a speaker; revalidate with If-None-Match",
+        "tags" : [ "art-controller" ]
+      }
+    },
     "/v1/rooms/{room}" : {
       "get" : {
         "operationId" : "room",
@@ -504,6 +604,103 @@
         },
         "summary" : "One room's reported and desired state",
         "tags" : [ "room-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/art" : {
+      "get" : {
+        "operationId" : "roomArt",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "image/jpeg" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              },
+              "image/png" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "The image"
+          },
+          "304" : {
+            "description" : "The If-None-Match tag matches"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unknown resource, or the art is gone or none"
+          },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Accept admits neither image type"
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The speaker answered badly"
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The speaker is offline or art fetching is busy"
+          },
+          "504" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The speaker timed out"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "The artwork of what the room's group is playing, fetched from the speaker; revalidate with If-None-Match",
+        "tags" : [ "art-controller" ]
       }
     },
     "/v1/rooms/{room}/favourites/{alias}" : {

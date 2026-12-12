@@ -13,6 +13,8 @@ import java.util.Set;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.naming.KeyDerivation;
 import org.gregochr.home.platform.core.text.DeviceText;
+import org.gregochr.home.sonos.device.ArtRef;
+import org.gregochr.home.sonos.device.ArtShape;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouriteRouting;
@@ -37,9 +39,10 @@ public final class CatalogueBuilder {
      * @param models each player's model, for the players that have been read
      * @param household what discovery knows
      * @param previous the catalogue before, which keeps a sleeping portable's key
+     * @param artIds makes the ids of the favourites' art
      */
     public record Inputs(Topology topology, List<Favourite> favourites, Map<PlayerId, String> models,
-                         HouseholdStatus household, Catalogue previous) {
+                         HouseholdStatus household, Catalogue previous, ArtIds artIds) {
     }
 
     private CatalogueBuilder() {
@@ -56,7 +59,7 @@ public final class CatalogueBuilder {
         List<Catalogue.Unresolved> unresolved = new ArrayList<>();
         List<Catalogue.RoomEntry> rooms = rooms(inputs, settings, unresolved);
         List<Catalogue.FavouriteEntry> favourites = favourites(inputs.favourites(), settings.pins().favourites(),
-            unresolved);
+            unresolved, inputs.artIds());
         unresolved.addAll(configuration(rooms, settings, inputs.household()));
         unresolved.sort(Comparator.comparing(Catalogue.Unresolved::kind)
             .thenComparing(Catalogue.Unresolved::id, Comparator.nullsFirst(Comparator.naturalOrder()))
@@ -133,7 +136,7 @@ public final class CatalogueBuilder {
     }
 
     private static List<Catalogue.FavouriteEntry> favourites(List<Favourite> found, Map<String, String> pins,
-                                                             List<Catalogue.Unresolved> unresolved) {
+                                                             List<Catalogue.Unresolved> unresolved, ArtIds artIds) {
         List<KeyResolver.Candidate> candidates = found.stream().map(favourite -> new KeyResolver.Candidate(
             favouriteId(favourite), KeyDerivation.derive(favourite.title()))).toList();
         KeyResolver.Result result = KeyResolver.resolve("favourites", pins, candidates);
@@ -142,14 +145,20 @@ public final class CatalogueBuilder {
         for (Favourite favourite : found) {
             String key = result.keys().get(favouriteId(favourite));
             if (key != null) {
+                ArtRef art = fetchableArt(favourite);
                 favourites.add(new Catalogue.FavouriteEntry(ResourceKey.of(key), favouriteId(favourite),
                     DeviceText.sanitize(favourite.title(), NAME_LENGTH),
                     FavouriteTypes.of(favourite.metadataClass()), favourite.playable(), mediaUri(favourite),
-                    result.pinned().contains(favouriteId(favourite))));
+                    result.pinned().contains(favouriteId(favourite)), art, StateProjector.idOf(art, artIds)));
             }
         }
         favourites.sort(Comparator.comparing(favourite -> favourite.key().value()));
         return List.copyOf(favourites);
+    }
+
+    /** The favourite's art reference, or null when it has none or breaks the shape rules. */
+    private static ArtRef fetchableArt(Favourite favourite) {
+        return ArtShape.parse(favourite.artUri()).isPresent() ? new ArtRef(favourite.artUri()) : null;
     }
 
     /**

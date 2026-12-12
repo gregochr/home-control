@@ -1,28 +1,22 @@
 package org.gregochr.home.sonos.testing;
 
 import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
-import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
-import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.FavouritePlay;
-import org.gregochr.home.sonos.device.HouseholdChoice;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
@@ -39,25 +33,6 @@ import org.gregochr.home.sonos.device.TransportState;
  */
 public final class FakeSonos implements SonosTransport {
 
-    /** A call that waits until the test lets it go. */
-    public static final class Gate {
-
-        private final CountDownLatch entered = new CountDownLatch(1);
-        private final CountDownLatch released = new CountDownLatch(1);
-
-        /** Waits until a call is waiting at the gate. */
-        public void awaitEntered() throws InterruptedException {
-            if (!entered.await(TestPatience.SECONDS, TimeUnit.SECONDS)) {
-                throw new AssertionError("No call reached the gate");
-            }
-        }
-
-        /** Lets the waiting call, and every later one, through. */
-        public void release() {
-            released.countDown();
-        }
-    }
-
     /** One call the fake received. */
     public record Call(String text, Deadline deadline) {
     }
@@ -66,6 +41,7 @@ public final class FakeSonos implements SonosTransport {
     private static final Set<String> READ_ONLY = Set.of("readTopology", "transportInfo", "volume", "mute",
         "favourites", "model", "refresh");
 
+    private final FakeArt art = new FakeArt(this);
     private final List<DeviceListener> listeners = new CopyOnWriteArrayList<>();
     private final List<Call> calls = new CopyOnWriteArrayList<>();
     private final Map<PlayerId, Integer> volumes = new ConcurrentHashMap<>();
@@ -73,10 +49,10 @@ public final class FakeSonos implements SonosTransport {
     private final Map<PlayerId, TransportState> transports = new ConcurrentHashMap<>();
     private final Map<PlayerId, String> models = new ConcurrentHashMap<>();
     private final Map<PlayerId, PlayerStatus> statuses = new ConcurrentHashMap<>();
-    private final Map<String, Deque<CallResult.Failure<?>>> failures = new ConcurrentHashMap<>();
+    private final Map<String, ArrayDeque<CallResult.Failure<?>>> failures = new ConcurrentHashMap<>();
     private final Map<String, CallResult.Failure<?>> standing = new ConcurrentHashMap<>();
     private final Map<String, Gate> gates = new ConcurrentHashMap<>();
-    private final Deque<CallResult<Topology>> reads = new ArrayDeque<>();
+    private final ArrayDeque<CallResult<Topology>> reads = new ArrayDeque<>();
     private volatile Consumer<String> afterLogging = text -> { };
     private volatile Consumer<Deadlines> compound = deadlines -> { };
     private final List<StreamTarget> streams = new CopyOnWriteArrayList<>();
@@ -85,8 +61,7 @@ public final class FakeSonos implements SonosTransport {
     private volatile CallResult<FavouritePlay> favouritePlay = new CallResult.Ok<>(FavouritePlay.played("x-test:fv"));
     private volatile Topology topology;
     private volatile CallResult<List<Favourite>> favourites = new CallResult.Ok<>(List.of());
-    private volatile HouseholdStatus household = new HouseholdStatus(Discovery.SSDP, HouseholdChoice.CHOSEN,
-        List.of(), null, 0, false, false);
+    private volatile HouseholdStatus household = FakeIds.household();
 
     /** The number a fake player has, 1 to 9. */
     public static int number(PlayerId player) {
@@ -233,6 +208,7 @@ public final class FakeSonos implements SonosTransport {
     /** Forgets the calls received so far. */
     public void clearCalls() {
         calls.clear();
+        art.reset();
     }
 
     /** Sets the topology and tells every listener. */
@@ -273,11 +249,8 @@ public final class FakeSonos implements SonosTransport {
         afterLogging.accept(text);
         Gate gate = gates.get(step.name() + ":" + number);
         if (gate != null) {
-            gate.entered.countDown();
             try {
-                if (!gate.released.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS)) {
-                    throw new AssertionError("A held call was never released");
-                }
+                gate.pass();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -287,7 +260,7 @@ public final class FakeSonos implements SonosTransport {
     }
 
     private synchronized <T> CallResult.Failure<T> failureFor(Step step, int number) {
-        Deque<CallResult.Failure<?>> once = failures.get(step.name() + ":" + number);
+        ArrayDeque<CallResult.Failure<?>> once = failures.get(step.name() + ":" + number);
         if (once != null && !once.isEmpty()) {
             return once.poll().retype();
         }
@@ -448,6 +421,15 @@ public final class FakeSonos implements SonosTransport {
     @Override
     public void addListener(DeviceListener listener) {
         listeners.add(listener);
+    }
+
+    /**
+     * The art this fake's speakers hold, as the {@code ArtSource} the service fetches from.
+     *
+     * @return the art source
+     */
+    public FakeArt art() {
+        return art;
     }
 
     private synchronized void edit(PlayerId player, PlayerId coordinator) {

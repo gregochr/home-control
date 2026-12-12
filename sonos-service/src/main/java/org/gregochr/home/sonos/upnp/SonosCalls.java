@@ -235,8 +235,8 @@ public final class SonosCalls implements DeviceCalls {
             String uri = required(out, "CurrentURI");
             String metadata = out.get("CurrentURIMetaData");
             return new PlayerReport(null, uri, SourceKinds.of(uri),
-                metadata == null || metadata.isBlank() ? null : metadata, null, null, TrackState.ABSENT, null, null,
-                null);
+                metadata == null || metadata.isBlank() ? "" : metadata, null, null, TrackState.ABSENT, null, null,
+                null, DidlParser.artOf(metadata), null);
         });
     }
 

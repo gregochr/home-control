@@ -3,6 +3,9 @@ package org.gregochr.home.sonos.testing;
 import java.util.List;
 import java.util.Set;
 
+import org.gregochr.home.sonos.device.Discovery;
+import org.gregochr.home.sonos.device.HouseholdChoice;
+import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
 
 /** The fake identifiers every fixture and test uses; the fixture scanner allows these and nothing else. */
@@ -25,6 +28,15 @@ public final class FakeIds {
     public static final String HOUSEHOLD_2 = "Sonos_FAKEHOUSEHOLD000000000002";
 
     public static final Set<String> HOUSEHOLDS = Set.of(HOUSEHOLD_1, HOUSEHOLD_2);
+
+    /**
+     * A household that was discovered by SSDP, with nothing special about it.
+     *
+     * @return the status a fake starts with
+     */
+    public static HouseholdStatus household() {
+        return new HouseholdStatus(Discovery.SSDP, HouseholdChoice.CHOSEN, List.of(), null, 0, false, false);
+    }
 
     private FakeIds() {
     }

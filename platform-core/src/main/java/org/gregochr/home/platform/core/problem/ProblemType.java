@@ -31,6 +31,8 @@ public enum ProblemType {
     API_DISABLED("api-disabled", 503),
     /** The device kept answering that it is rate limited. */
     RATE_LIMITED("rate-limited", 503),
+    /** The service is already doing as much of a kind of work as it allows (the art fetches). */
+    BUSY("busy", 503),
     /** A command arriving after shutdown has started. */
     SHUTTING_DOWN("shutting-down", 503),
     /** The 33rd event subscriber. */

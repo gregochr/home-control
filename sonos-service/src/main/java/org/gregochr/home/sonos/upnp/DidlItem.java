@@ -14,9 +14,10 @@ package org.gregochr.home.sonos.upnp;
  * @param res the {@code res} text, or null
  * @param type {@code r:type}, or null
  * @param resMd {@code r:resMD} as a string, unescaped once, or null
+ * @param albumArtUri {@code upnp:albumArtURI}, stripped and unescaped once, or null
  */
 record DidlItem(String id, String title, String creator, String album, String upnpClass, String streamContent,
-                String res, String type, String resMd) {
+                String res, String type, String resMd, String albumArtUri) {
 
     @Override
     public String toString() {

@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.room;
 
+import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.Track;
@@ -18,30 +19,59 @@ import org.gregochr.home.sonos.device.TransportState;
  * @param volume the player's volume
  * @param muted whether the player is muted
  * @param fixedVolume whether the player's output is fixed
+ * @param trackArt where the current track's art is, or null; never shown
+ * @param avTransportArt where the art of what the player is loaded with is (a radio station's), or null; never shown
  * @param enqueuedUri what the queue was filled from, as the last event said (blank when an event cleared it);
  *     never shown
  */
 record PlayerParts(TransportState transport, String avTransportUri, SourceKind source, Track track, Integer volume,
-                   Boolean muted, Boolean fixedVolume, String enqueuedUri) {
+                   Boolean muted, Boolean fixedVolume, ArtRef trackArt, ArtRef avTransportArt, String enqueuedUri) {
 
     private static final String QUEUE_PREFIX = "x-rincon-queue:";
 
-    static final PlayerParts EMPTY = new PlayerParts(null, null, null, null, null, null, null, null);
+    static final PlayerParts EMPTY = new PlayerParts(null, null, null, null, null, null, null, null, null, null);
 
     PlayerParts merge(PlayerReport report) {
         return new PlayerParts(
             report.transport() != null ? report.transport() : transport,
             report.avTransportUri() != null ? report.avTransportUri() : avTransportUri,
             report.source() != null ? report.source() : source,
-            switch (report.track()) {
-                case TrackState.Absent _ -> track;
-                case TrackState.Cleared _ -> null;
-                case TrackState.Present present -> present.track();
-            },
+            mergedTrack(report),
             report.volume() != null ? report.volume() : volume,
             report.muted() != null ? report.muted() : muted,
             report.fixedVolume() != null ? report.fixedVolume() : fixedVolume,
+            mergedTrackArt(report),
+            mergedAvTransportArt(report),
             report.enqueuedUri() != null ? report.enqueuedUri() : enqueuedUri);
+    }
+
+    private Track mergedTrack(PlayerReport report) {
+        return switch (report.track()) {
+            case TrackState.Absent _ -> track;
+            case TrackState.Cleared _ -> null;
+            case TrackState.Present present -> present.track();
+        };
+    }
+
+    private ArtRef mergedTrackArt(PlayerReport report) {
+        return switch (report.track()) {
+            case TrackState.Absent _ -> trackArt;
+            case TrackState.Cleared _ -> null;
+            case TrackState.Present present -> present.art();
+        };
+    }
+
+    /**
+     * The art of what is loaded goes with the metadata that names it: a report that carries the metadata replaces it
+     * (an empty document, which is the speaker saying it cleared it, clears the art), and a report of a different URI
+     * that carries none leaves the old art behind, so a station's logo never outlives the station.
+     */
+    private ArtRef mergedAvTransportArt(PlayerReport report) {
+        if (report.avTransportMetadata() != null) {
+            return report.avTransportArt();
+        }
+        String uri = report.avTransportUri();
+        return uri != null && !uri.equals(avTransportUri) ? null : avTransportArt;
     }
 
     /**

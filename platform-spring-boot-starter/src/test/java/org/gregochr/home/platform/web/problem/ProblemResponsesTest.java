@@ -44,7 +44,7 @@ class ProblemResponsesTest {
 
     @ParameterizedTest
     @CsvSource({"QUEUE_FULL,1", "RATE_LIMITED,1", "DEVICE_OFFLINE,5", "API_DISABLED,5", "SHUTTING_DOWN,5",
-        "SUBSCRIBER_LIMIT,5", "NOT_FOUND,0", "STALE,0", "INTERNAL,0"})
+        "SUBSCRIBER_LIMIT,5", "BUSY,5", "NOT_FOUND,0", "STALE,0", "INTERNAL,0"})
     void retryAfterIsOneSecondForBackPressureFiveForOtherUnavailableAndNoneElse(ProblemType type, int seconds) {
         assertThat(ProblemResponses.retryAfterSeconds(type)).isEqualTo(seconds);
     }

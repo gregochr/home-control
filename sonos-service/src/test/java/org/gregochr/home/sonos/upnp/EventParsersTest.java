@@ -185,12 +185,17 @@ class EventParsersTest {
     }
 
     @Test
-    void aBlankAVTransportMetadataIsNullAndAnEventKeepsTheTwoMetadataFieldsApart() throws Exception {
+    void theAVTransportMetadataHasThreeStatesAndAnEventKeepsTheTwoMetadataFieldsApart() throws Exception {
         PlayerReport blank = parser.parse(event("<AVTransportURIMetaData val=' '/>"));
+        PlayerReport empty = parser.parse(event("<AVTransportURIMetaData val=''/>"));
+        PlayerReport omitted = parser.parse(event("<TransportState val='PLAYING'/>"));
         PlayerReport both = parser.parse(event("<AVTransportURIMetaData val='a'/>"
             + "<EnqueuedTransportURIMetaData val='b'/>"));
 
-        assertThat(blank.avTransportMetadata()).isNull();
+        assertThat(blank.avTransportMetadata()).isEmpty();
+        assertThat(empty.avTransportMetadata()).isEmpty();
+        assertThat(empty.avTransportArt()).isNull();
+        assertThat(omitted.avTransportMetadata()).isNull();
         assertThat(both.avTransportMetadata()).isEqualTo("a");
         assertThat(both.enqueuedMetadata()).isEqualTo("b");
     }

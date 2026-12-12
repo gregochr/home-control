@@ -77,7 +77,7 @@ does not keep a LAN page from using or probing it. Every art response (200, 304 
 `Content-Security-Policy: default-src 'none'; sandbox`: a LAN page can neither embed the image nor tell art from
 no-art by probing, and a body opened directly can run nothing. The art URI never leaves the service; state and the
 catalogue carry a keyed hash of it (an HMAC keyed at each start), never an unkeyed hash that a client could confirm a
-guessed URI against. Not built yet (PR 8.0).
+guessed URI against. Built in PR 8.0.
 
 The admin app (ADR-0022, ADR-0029) has no login of its own: it is bound to loopback and reached through
 `tailscale serve` or an SSH tunnel, so the tailnet ACL is its access control. That is this ADR's boundary, applied to

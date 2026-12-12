@@ -33,7 +33,7 @@ class CatalogueBuilderTest {
     private static CatalogueBuilder.Inputs inputs(Topology topology, List<Favourite> favourites,
                                                   Map<PlayerId, String> models, HouseholdStatus household,
                                                   Catalogue previous) {
-        return new CatalogueBuilder.Inputs(topology, favourites, models, household, previous);
+        return new CatalogueBuilder.Inputs(topology, favourites, models, household, previous, ArtIds.random());
     }
 
     private static Topology rooms(String... names) {
@@ -274,6 +274,8 @@ class CatalogueBuilderTest {
         assertThat(catalogue.favourites()).extracting(Catalogue.FavouriteEntry::playable)
             .containsExactly(true, true, false);
         assertThat(catalogue.favourites().get(0).toString()).doesNotContain("x-sonosapi");
+        assertThat(catalogue.favourites().get(0).toString()).startsWith("FavouriteEntry[key=").contains("type=")
+            .contains("playable=");
     }
 
     @Test

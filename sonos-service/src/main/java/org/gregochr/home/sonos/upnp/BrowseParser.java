@@ -82,7 +82,8 @@ public final class BrowseParser {
             }
         }
         String title = item.title() == null ? "" : item.title();
-        return new Favourite(item.id(), title, type, item.res(), item.resMd(), metadataClass, metadataItemId);
+        return new Favourite(item.id(), title, type, item.res(), item.resMd(), metadataClass, metadataItemId,
+            item.albumArtUri());
     }
 
     private static int count(String text) throws XmlRejectedException {

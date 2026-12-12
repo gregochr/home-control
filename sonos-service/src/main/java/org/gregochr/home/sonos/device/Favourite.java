@@ -15,9 +15,10 @@ import java.util.Optional;
  * @param metadataClass the {@code upnp:class} read from inside the metadata, or null
  * @param metadataItemId the {@code id} of the item inside the metadata, or null: a favourite with no {@code res}
  *     is played from it
+ * @param artUri the favourite's own {@code upnp:albumArtURI}, or null; a reference that is never shown
  */
 public record Favourite(String id, String title, FavouriteType type, String uri, String metadata,
-                        String metadataClass, String metadataItemId) {
+                        String metadataClass, String metadataItemId, String artUri) {
 
     /** Why a favourite has no way to be played. The routing in step 4d may find further reasons. */
     public static final String NO_PLAYABLE_URI = "no-playable-uri";
@@ -37,7 +38,7 @@ public record Favourite(String id, String title, FavouriteType type, String uri,
     }
 
     /**
-     * A favourite whose metadata holds no item id.
+     * A favourite whose metadata holds no item id and which has no art.
      *
      * @param id the item id
      * @param title the title
@@ -48,7 +49,23 @@ public record Favourite(String id, String title, FavouriteType type, String uri,
      */
     public Favourite(String id, String title, FavouriteType type, String uri, String metadata,
                      String metadataClass) {
-        this(id, title, type, uri, metadata, metadataClass, null);
+        this(id, title, type, uri, metadata, metadataClass, null, null);
+    }
+
+    /**
+     * A favourite which has no art.
+     *
+     * @param id the item id
+     * @param title the title
+     * @param type the type
+     * @param uri the URI, or null
+     * @param metadata the metadata, or null
+     * @param metadataClass the class inside the metadata, or null
+     * @param metadataItemId the id of the item inside the metadata, or null
+     */
+    public Favourite(String id, String title, FavouriteType type, String uri, String metadata,
+                     String metadataClass, String metadataItemId) {
+        this(id, title, type, uri, metadata, metadataClass, metadataItemId, null);
     }
 
     /**

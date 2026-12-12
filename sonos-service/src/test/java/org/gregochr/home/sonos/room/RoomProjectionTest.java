@@ -14,7 +14,7 @@ class RoomProjectionTest {
     void theProjectionReadsVolumeAndGroupingOutOfARoomsReportedState() {
         SonosFamilyProjection projection = new SonosFamilyProjection();
         RoomState state = new RoomState("id", true, false, "kitchen", List.of("kitchen", "study"), "PLAYING", 22,
-            false, false, null, null, null, null);
+            false, false, null, null, null, null, null);
 
         assertThat(projection.reported(state, SonosKinds.VOLUME)).isEqualTo(new VolumeValue(22));
         assertThat(projection.reported(state, SonosKinds.GROUPING)).isEqualTo(new GroupingValue("kitchen",
@@ -28,9 +28,9 @@ class RoomProjectionTest {
     void theProjectionReadsTheMuteOfARoomAndNothingWhenItIsNotKnown() {
         SonosFamilyProjection projection = new SonosFamilyProjection();
         RoomState muted = new RoomState("id", true, false, "kitchen", List.of("kitchen"), "PLAYING", 22, true,
-            false, null, null, null, null);
+            false, null, null, null, null, null);
         RoomState unmuted = new RoomState("id", true, false, "kitchen", List.of("kitchen"), "PLAYING", 22, false,
-            false, null, null, null, null);
+            false, null, null, null, null, null);
 
         assertThat(projection.reported(muted, SonosKinds.MUTE)).isEqualTo(new MuteValue(true));
         assertThat(projection.reported(unmuted, SonosKinds.MUTE)).isEqualTo(new MuteValue(false));
