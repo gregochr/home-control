@@ -305,8 +305,23 @@ Where a decision has an architecture decision record, the entry links to it (`do
   that rule lives; only `StateProjector` and `Catalogue` use it.
 - deck-adapter's `sonos_room_<room>_favourite` is one variable per room holding the favourite's key (or empty), not a
   flag per favourite: it mirrors the state field one to one, needs no list of favourites in the config, and a flag
-  would need the room in its name. A room has six variables, so the most Sonos rooms a deck can have fell from 49 to 41
-  (256 variables in all, and `_favourite` makes 53 characters the longest name).
+  would need the room in its name. A room has seven variables (`_muted` joined them), so the most Sonos rooms a deck
+  can have fell from 49 to 41 and then to 35 (256 variables in all, and `_favourite` makes 53 characters the longest
+  name; `sonos_room_<32>_muted` is 49).
+- Sonos mute (owner moved it into v1, 2026-12-11, so the deck has a mute key): `mute`, `unmute` and `mute/toggle` act
+  on **one room's own speaker** (`SetMute`, channel Master), never the group; there is no group mute. They take **no
+  household lock** and no coordinator check: the room's queue is the only writer of its mute, and the runner only
+  checks the player is still in the topology (`unknown-resource` if not). `mute/toggle` reads `GetMute` on the
+  speaker when it runs, not `desired`, and **never combines** with another toggle (as `playpause`): the planner
+  cancels before the stale check, so a stale first press plus a second press made because nothing happened would
+  otherwise flip zero times. `mute` and `unmute` are desired state (family `mute`, never stale) and cover earlier
+  mute commands. **A play never unmutes**, as in the Sonos app: a favourite or stream play with or without `volume`
+  leaves mute alone (step 9's ramps decide for themselves); the owner can reverse this. Settling is cleared **per
+  family** (`clearSettling(resource, families)`), so a group-volume, a failed play volume step or a regroup keeps a
+  settling `mute`. The 60 s probe also calls `GetMute`, so a lost mute NOTIFY is repaired within a minute.
+  Why not `PUT /mute {"muted": bool}`: Companion's buttons are bodyless; it mirrors Hue `on`/`off`/`toggle` and Sonos
+  `group`/`ungroup`/`group/toggle`; a HomeKit Speaker's absolute Mute maps 1:1 onto `mute`/`unmute`; and a boolean body
+  would need new platform infrastructure (only an integer body exists).
 - `group-volume` skips fixed-volume rooms, continues after a failed room and reports the first failure; nothing is
   rolled back. A Sonos room that leaves the household is `gone`, never unregistered (as Hue).
 - During AirPlay every Sonos command is allowed and its refusals are mapped like any other, until the step 4

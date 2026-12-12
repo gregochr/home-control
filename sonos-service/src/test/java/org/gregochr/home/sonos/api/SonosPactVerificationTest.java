@@ -110,6 +110,11 @@ class SonosPactVerificationTest extends SonosApiTestBase {
         PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
     }
 
+    @State("room lounge is muted and can be unmuted")
+    void mutedAndUnmutable() {
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
+    }
+
     @State("room lounge plays a stream started through the service")
     void streamStarted() {
         PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
@@ -179,6 +184,25 @@ class SonosPactVerificationTest extends SonosApiTestBase {
                 send(post("/v1/rooms/lounge/group").contentType("application/json").content("{\"to\":\"bed1\"}"));
             }, EventProbe.state(LOUNGE, state -> state.desired() != null && state.desired().containsKey("volume")
                 && state.desired().containsKey("grouping"))));
+        } finally {
+            gate.release();
+            EventProbe.awaitNoneInFlight(store);
+        }
+    }
+
+    /**
+     * The speaker reports the room muted, then an unmute is held at the speaker's {@code SetMute} call, so the room
+     * is muted as reported and unmuted as desired until the gate is let go.
+     */
+    @PactVerifyProvider("a state event for a muted room with a pending unmute")
+    String mutedWithAPendingUnmute() throws InterruptedException {
+        sonos.report(1, PactHousehold.muted());
+        PactHousehold.awaitMuted(store);
+        FakeSonos.Gate gate = sonos.hold(Step.SET_MUTE, 1);
+        try {
+            return codec.encode(EventProbe.firstMatching(store,
+                () -> send(post("/v1/rooms/lounge/unmute")), EventProbe.state(LOUNGE,
+                    PactHousehold.mutedWithPendingUnmute())));
         } finally {
             gate.release();
             EventProbe.awaitNoneInFlight(store);

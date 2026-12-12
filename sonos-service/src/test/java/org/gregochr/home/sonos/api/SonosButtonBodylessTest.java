@@ -33,6 +33,9 @@ class SonosButtonBodylessTest extends SonosApiTestBase {
         "/v1/rooms/room_1/volume/down",
         "/v1/rooms/room_1/next",
         "/v1/rooms/room_1/previous",
+        "/v1/rooms/room_1/mute",
+        "/v1/rooms/room_1/unmute",
+        "/v1/rooms/room_1/mute/toggle",
         "/v1/rooms/room_2/group/toggle",
         "/v1/rooms/room_2/ungroup");
 

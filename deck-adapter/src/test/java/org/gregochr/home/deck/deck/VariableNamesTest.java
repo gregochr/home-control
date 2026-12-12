@@ -26,9 +26,10 @@ class VariableNamesTest {
             "hue_room_lounge_on", "hue_room_lounge_brightness", "hue_zone_guest_room_on",
             "hue_zone_guest_room_brightness", "hue_scene_lounge_relax_active", "hue_scene_guest_room_relax_active",
             "sonos_room_lounge_online", "sonos_room_lounge_playing", "sonos_room_lounge_grouped",
-            "sonos_room_lounge_volume", "sonos_room_lounge_track", "sonos_room_lounge_favourite",
-            "sonos_room_bed1_online", "sonos_room_bed1_playing", "sonos_room_bed1_grouped",
-            "sonos_room_bed1_volume", "sonos_room_bed1_track", "sonos_room_bed1_favourite");
+            "sonos_room_lounge_muted", "sonos_room_lounge_volume", "sonos_room_lounge_track",
+            "sonos_room_lounge_favourite", "sonos_room_bed1_online", "sonos_room_bed1_playing",
+            "sonos_room_bed1_grouped", "sonos_room_bed1_muted", "sonos_room_bed1_volume", "sonos_room_bed1_track",
+            "sonos_room_bed1_favourite");
     }
 
     @Test
@@ -98,12 +99,13 @@ class VariableNamesTest {
     private static Map<String, String> namesOf(String key) {
         Map<String, String> names = new HashMap<>();
         List<String> kinds = new ArrayList<>(List.of("room-on", "room-brightness", "zone-on", "zone-brightness",
-            "scene", "s-online", "s-playing", "s-grouped", "s-volume", "s-track", "s-favourite"));
+            "scene", "s-online", "s-playing", "s-grouped", "s-muted", "s-volume", "s-track", "s-favourite"));
         List<String> produced = List.of(VariableNames.hueRoomOn(key), VariableNames.hueRoomBrightness(key),
             VariableNames.hueZoneOn(key), VariableNames.hueZoneBrightness(key), VariableNames.hueSceneActive(key),
             VariableNames.sonosRoomOnline(key), VariableNames.sonosRoomPlaying(key),
-            VariableNames.sonosRoomGrouped(key), VariableNames.sonosRoomVolume(key),
-            VariableNames.sonosRoomTrack(key), VariableNames.sonosRoomFavourite(key));
+            VariableNames.sonosRoomGrouped(key), VariableNames.sonosRoomMuted(key),
+            VariableNames.sonosRoomVolume(key), VariableNames.sonosRoomTrack(key),
+            VariableNames.sonosRoomFavourite(key));
         for (int index = 0; index < kinds.size(); index++) {
             names.put(produced.get(index), kinds.get(index) + ":" + key);
         }

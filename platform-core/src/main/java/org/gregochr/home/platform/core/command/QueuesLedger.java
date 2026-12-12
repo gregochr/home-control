@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.command;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -33,6 +34,11 @@ final class QueuesLedger implements CommandLedger {
     @Override
     public void clearSettling(ResourceId resource) {
         queues.clearSettling(resource);
+    }
+
+    @Override
+    public void clearSettling(ResourceId resource, Set<CommandFamily> families) {
+        queues.clearSettling(resource, families);
     }
 
     @Override

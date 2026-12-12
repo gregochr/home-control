@@ -124,6 +124,13 @@ public final class SonosCalls implements DeviceCalls {
     }
 
     @Override
+    public CallResult<Void> setMute(PlayerId player, boolean muted, Deadline deadline) {
+        List<SoapArg> args = List.of(new SoapArg("InstanceID", INSTANCE), new SoapArg("Channel", MASTER),
+            new SoapArg("DesiredMute", muted ? "1" : "0"));
+        return call(player, Action.SET_MUTE, args, deadline, out -> null);
+    }
+
+    @Override
     public CallResult<Void> join(PlayerId player, PlayerId coordinator, Deadline deadline) {
         return call(player, Action.JOIN, uriArgs("x-rincon:" + coordinator.uuid(), ""), deadline, out -> null);
     }
@@ -247,13 +254,7 @@ public final class SonosCalls implements DeviceCalls {
         });
     }
 
-    /**
-     * Reads whether the player is muted.
-     *
-     * @param player the player
-     * @param deadline when the call must be over
-     * @return true if muted
-     */
+    @Override
     public CallResult<Boolean> mute(PlayerId player, Deadline deadline) {
         return call(player, Action.GET_MUTE, master(), deadline, out -> flag(required(out, "CurrentMute")));
     }

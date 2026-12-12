@@ -26,6 +26,8 @@ import org.gregochr.home.sonos.upnp.ZoneGroupStateParser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * What a probe that gets no answer does to player health, against fake speakers that never answer and a real clock.
@@ -67,7 +69,7 @@ class RecoveryHealthTest {
     }
 
     private void goSilent() {
-        for (String action : new String[] {"GetTransportInfo", "GetVolume"}) {
+        for (String action : new String[] {"GetTransportInfo", "GetVolume", "GetMute"}) {
             rig.speaker(1).always(action, new Held(rig.speaker(1).gate(), new FakeSpeaker.Answer(200, "")));
         }
     }
@@ -125,12 +127,88 @@ class RecoveryHealthTest {
     }
 
     @Test
+    void aProbeWhoseTransportAndVolumeCallsAreSilentButWhoseMuteCallIsAnsweredDoesNotCountATimeout() {
+        silent("GetTransportInfo");
+        silent("GetVolume");
+        recovery.probe();
+        recovery.probe();
+        assertThat(rig.health.status(rig.player(1)).online()).isTrue();
+    }
+
+    @Test
+    void aProbeWhoseOnlySilentCallIsTheMuteDoesNotCountATimeout() {
+        silent("GetMute");
+        recovery.probe();
+        recovery.probe();
+        assertThat(rig.health.status(rig.player(1)).online()).isTrue();
+    }
+
+    @Test
+    void aProbeWhoseOnlyAnsweredCallIsTheTransportCallDoesNotCountATimeout() {
+        silent("GetVolume");
+        silent("GetMute");
+        recovery.probe();
+        recovery.probe();
+        assertThat(rig.health.status(rig.player(1)).online()).isTrue();
+    }
+
+    @Test
+    void aProbeWhoseOnlyAnsweredCallIsTheVolumeCallDoesNotCountATimeout() {
+        silent("GetTransportInfo");
+        silent("GetMute");
+        recovery.probe();
+        recovery.probe();
+        assertThat(rig.health.status(rig.player(1)).online()).isTrue();
+    }
+
+    @Test
+    void aProbeThatEveryCallFailedAtOnceIsNotATimeoutSoOneSilentProbeAfterItLeavesThePlayerOnline() {
+        for (String action : new String[] {"GetTransportInfo", "GetVolume", "GetMute"}) {
+            rig.speaker(1).fail(action, 500, "");
+        }
+        recovery.probe();
+        goSilent();
+        recovery.probe();
+        assertThat(rig.health.status(rig.player(1)).online()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GetTransportInfo", "GetVolume", "GetMute"})
+    void aProbeWhoseOnlyUnansweredCallIsOneKindCountsATimeoutWhenTheOtherCallsFailAtOnce(String silent) {
+        for (String action : new String[] {"GetTransportInfo", "GetVolume", "GetMute"}) {
+            if (action.equals(silent)) {
+                silent(action);
+            } else {
+                rig.speaker(1).fail(action, 500, "");
+            }
+        }
+        recovery.probe();
+        goSilent();
+        recovery.probe();
+        assertThat(rig.health.status(rig.player(1)).online()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GetTransportInfo", "GetVolume", "GetMute"})
+    void aProbeAnsweredByOnlyOneKindOfCallIsNotCountedSoOneSilentProbeAfterItLeavesThePlayerOnline(String answered) {
+        for (String action : new String[] {"GetTransportInfo", "GetVolume", "GetMute"}) {
+            if (!action.equals(answered)) {
+                silent(action);
+            }
+        }
+        recovery.probe();
+        goSilent();
+        recovery.probe();
+        assertThat(rig.health.status(rig.player(1)).online()).isTrue();
+    }
+
+    @Test
     void aProbeWithTimeToSpareLetsTheClientsOwnDeadlineCountAndIsNotCountedAgain() {
         Recovery patient = new Recovery(transport, rig.cache, rig.health, new Anchors(), rig.told, key -> { }, pool,
             new ManualScheduler(rig.clock), REAL_TIME, TestTimings.probing(Duration.ofSeconds(5)));
         goSilent();
         patient.probe();
-        // Both calls ran the client's own deadline, and each was counted by health on its own: two in a row.
+        // Every call ran the client's own deadline, and each was counted by health on its own: two in a row.
         assertThat(rig.health.status(rig.player(1)).online()).isFalse();
     }
 }

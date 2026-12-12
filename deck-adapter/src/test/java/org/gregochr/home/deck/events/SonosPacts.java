@@ -5,9 +5,10 @@ import au.com.dius.pact.core.model.PactSpecVersion;
 import au.com.dius.pact.core.model.V4Pact;
 
 /**
- * What the adapter reads from {@code sonos-service}'s event stream, as one pact (STEP-5, 5c): seven messages (a
- * snapshot, a state change with pending commands, a room that has gone, a failed and a succeeded command, the
- * household going offline and an occurrence) and the one HTTP answer the adapter acts on, a refused open. The provider
+ * What the adapter reads from {@code sonos-service}'s event stream, as one pact (STEP-5, 5c): eleven messages (a
+ * snapshot, state changes with pending commands, with a stream title, a favourite and a pending unmute, a room that
+ * has gone, a dropped-stale, a failed and a succeeded command, the household going offline and an occurrence) and the
+ * one HTTP answer the adapter acts on, a refused open. The provider
  * states are read by {@code SonosPactVerificationTest} in sonos-service, which makes each message from the service's
  * own state store.
  */
@@ -19,6 +20,7 @@ final class SonosPacts {
     static final String PENDING = "a state event for a room with pending volume and grouping";
     static final String STREAM_TITLE = "a state event for a room that plays a stream and has no track";
     static final String FAVOURITE = "a state event for a room that is loaded with a favourite";
+    static final String MUTED_PENDING = "a state event for a muted room with a pending unmute";
     static final String STALE = "a dropped-stale command event from the deck";
     static final String ROOM_GONE = "a state event for a room that has gone";
     static final String FAILED = "a failed command event from the deck";
@@ -32,6 +34,7 @@ final class SonosPacts {
     private static final String STREAMING = "room lounge plays a stream started through the service";
     private static final String LOADED = "room lounge is loaded with a favourite that its speaker reports "
         + "with other flags";
+    private static final String MUTED = "room lounge is muted and can be unmuted";
     private static final String STALE_NEXT = "room lounge plays and its next command is dropped as stale";
     private static final String IDLE = "room lounge is in a group with bed1";
     private static final String HAS_BED1 = "room bed1 is in the household";
@@ -87,6 +90,13 @@ final class SonosPacts {
                 reported.stringValue("playback", "PLAYING");
                 reported.stringType("favourite", "radio_one");
             })));
+        PactBodies.message(builder, MUTED_PENDING, MUTED, PactBodies.state(11, "rooms/lounge", data -> {
+            data.object("reported", reported -> {
+                reported.booleanValue("online", true);
+                reported.booleanValue("muted", true);
+            });
+            data.object("desired", desired -> desired.object("mute", mute -> mute.booleanValue("muted", false)));
+        }));
         PactBodies.message(builder, STALE, STALE_NEXT,
             PactBodies.command(9, "rooms/lounge", "set-volume", "dropped_stale", null));
         PactBodies.message(builder, ROOM_GONE, HAS_BED1, PactBodies.stateReporting(3, "rooms/bed1", "gone", true));

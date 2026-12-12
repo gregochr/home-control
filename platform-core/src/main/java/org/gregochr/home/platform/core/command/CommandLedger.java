@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -75,6 +76,18 @@ public interface CommandLedger {
      * @throws IllegalArgumentException if the resource is not registered
      */
     void clearSettling(ResourceId resource);
+
+    /**
+     * Gives up the settling values of the named families only, and recomputes the resource's desired state. A
+     * settling value of any other family is kept.
+     *
+     * <p>Locking: as {@link #clearSettling(ResourceId)}.
+     *
+     * @param resource the resource
+     * @param families the families whose settling values are given up; an empty set gives up nothing
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    void clearSettling(ResourceId resource, Set<CommandFamily> families);
 
     /**
      * Removes the queued commands of a family on one resource that were accepted before {@code into}, and records

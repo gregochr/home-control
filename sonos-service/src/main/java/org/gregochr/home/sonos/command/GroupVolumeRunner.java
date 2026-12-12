@@ -92,7 +92,8 @@ final class GroupVolumeRunner {
         Outcome.Executed outcome = locks.underVolume(group.coordinator(), run.lockDeadline(),
             () -> setAll(run, spec, targets));
         targets.forEach(target -> {
-            target.resource().ifPresent(run.context().ledger()::clearSettling);
+            target.resource().ifPresent(resource -> run.context().ledger()
+                .clearSettling(resource, SonosKinds.VOLUME_AND_GROUPING));
             transport.refresh(target.player(), EventService.RENDERING_CONTROL);
         });
         return outcome;

@@ -40,7 +40,7 @@ public record DeckLayout(URI companionUrl, URI sonosUrl, URI hueUrl, String clie
     private static final int GLOBAL_VARIABLES = 8;
     private static final int PER_HUE_GROUP = 2;
     private static final int PER_HUE_SCENE = 1;
-    private static final int PER_SONOS_ROOM = 6;
+    private static final int PER_SONOS_ROOM = 7;
     private static final String COMPANION_HOST = "127.0.0.1";
     private static final Duration RESYNC_MIN = Duration.ofSeconds(10);
     private static final Duration RESYNC_MAX = Duration.ofMinutes(10);

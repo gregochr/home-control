@@ -32,10 +32,10 @@ class SonosEventsPactTest {
     private static final List<String> BOTH = List.of("bed1", "lounge");
 
     @Test
-    void thePactHasTheTenMessagesAndTheRefusal() {
+    void thePactHasTheElevenMessagesAndTheRefusal() {
         assertThat(PACT.getInteractions()).extracting(interaction -> interaction.getDescription())
             .containsExactlyInAnyOrder(SonosPacts.SNAPSHOT, SonosPacts.PENDING, SonosPacts.STREAM_TITLE,
-                SonosPacts.FAVOURITE, SonosPacts.STALE,
+                SonosPacts.FAVOURITE, SonosPacts.MUTED_PENDING, SonosPacts.STALE,
                 SonosPacts.ROOM_GONE,
                 SonosPacts.FAILED, SonosPacts.SUCCEEDED, SonosPacts.HOUSEHOLD_OFFLINE, SonosPacts.OCCURRENCE,
                 SonosPacts.REFUSED);
@@ -49,7 +49,7 @@ class SonosEventsPactTest {
 
         assertThat(feed.mirror().epoch()).isEqualTo(PactBodies.EPOCH);
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new SonosRoomView(true, false, "PLAYING", 20, false, BOTH,
-            "Track A", "Artist A", null, null, null, null));
+            "Track A", "Artist A", null, null, null, null, null, null));
         assertThat(feed.mirror().view("household/home")).hasValue(new SonosHomeView(true));
         assertThat(feed.mirror().views()).hasSize(2);
     }
@@ -62,7 +62,7 @@ class SonosEventsPactTest {
         assertThat(feed.apply(SonosPacts.PENDING)).isEqualTo(StreamApplier.Result.STATE);
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new SonosRoomView(true, false, null, null, null, null, null,
-            null, null, null, 35, BOTH));
+            null, null, null, 35, BOTH, null, null));
     }
 
     @Test
@@ -73,7 +73,7 @@ class SonosEventsPactTest {
         assertThat(feed.apply(SonosPacts.STREAM_TITLE)).isEqualTo(StreamApplier.Result.STATE);
 
         assertThat(feed.mirror().view("rooms/lounge")).hasValue(new SonosRoomView(true, false, "PLAYING", null, null,
-            null, null, null, "Stream A", null, null, null));
+            null, null, null, "Stream A", null, null, null, null, null));
     }
 
     @Test
@@ -84,7 +84,18 @@ class SonosEventsPactTest {
         assertThat(feed.apply(SonosPacts.FAVOURITE)).isEqualTo(StreamApplier.Result.STATE);
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new SonosRoomView(true, false, "PLAYING", null, null,
-            null, null, null, null, "radio_one", null, null));
+            null, null, null, null, "radio_one", null, null, null, null));
+    }
+
+    @Test
+    void aMutedRoomWithAPendingUnmuteShowsBothTheReportedAndTheDesiredMute() {
+        PactFeed feed = new PactFeed(ServiceName.SONOS, PACT);
+        feed.apply(SonosPacts.SNAPSHOT);
+
+        assertThat(feed.apply(SonosPacts.MUTED_PENDING)).isEqualTo(StreamApplier.Result.STATE);
+
+        assertThat(feed.mirror().view(LOUNGE)).hasValue(new SonosRoomView(true, false, null, null, null, null, null,
+            null, null, null, null, null, true, false));
     }
 
     @Test
@@ -106,7 +117,7 @@ class SonosEventsPactTest {
         assertThat(feed.apply(SonosPacts.ROOM_GONE)).isEqualTo(StreamApplier.Result.STATE);
 
         assertThat(feed.mirror().view("rooms/bed1")).hasValue(new SonosRoomView(null, true, null, null, null, null,
-            null, null, null, null, null, null));
+            null, null, null, null, null, null, null, null));
     }
 
     @Test

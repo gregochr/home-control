@@ -98,11 +98,13 @@ final class ViewReader {
         JsonNode track = reported.path("track");
         JsonNode volume = desired.path("volume");
         JsonNode grouping = desired.path("grouping");
+        JsonNode mute = desired.path("mute");
         return new SonosRoomView(Fields.bool(reported, "online"), Fields.isTrue(reported, "gone"),
             Fields.text(reported, "playback"), Fields.integer(reported, "volume"),
             Fields.bool(reported, "fixedVolume"), Fields.strings(reported, "members"),
             Fields.text(track, "title"), Fields.text(track, "artist"), Fields.text(reported, "streamTitle"),
             Fields.text(reported, "favourite"),
-            Fields.integer(volume, "volume"), Fields.strings(grouping, "members"));
+            Fields.integer(volume, "volume"), Fields.strings(grouping, "members"),
+            Fields.bool(reported, "muted"), Fields.bool(mute, "muted"));
     }
 }

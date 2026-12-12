@@ -44,6 +44,9 @@ public enum Action {
     /** {@code GetMute}. */
     GET_MUTE(Service.RENDERING_CONTROL, "GetMute", Step.GET_MUTE, true),
 
+    /** {@code SetMute}, to an absolute value. */
+    SET_MUTE(Service.RENDERING_CONTROL, "SetMute", Step.SET_MUTE, true),
+
     /** {@code GetOutputFixed}. */
     GET_OUTPUT_FIXED(Service.RENDERING_CONTROL, "GetOutputFixed", Step.GET_OUTPUT_FIXED, true),
 

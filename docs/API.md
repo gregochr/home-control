@@ -27,7 +27,7 @@ every command.
 | What | Rule |
 |---|---|
 | `X-Client-Id` | A short label for your app, such as `cinelight`. It is optional on every request except `GET /v1/events`, where a valid one is required (400 `invalid-request` without it). It must be shaped like a resource key (below). A missing header is logged as `unknown`, and a malformed one as `invalid`. It is a label for logs and for picking out your own commands in the outcome list. It is **not** authentication: any caller can send any value. |
-| `Content-Type` | `application/json` when you send a body to an endpoint that takes one. Another type there is 415 `unsupported-media-type`. An endpoint that takes no body (play, pause, playpause, next, previous, volume up and down, ungroup, group/toggle, and Hue snapshot) ignores any body and its `Content-Type`. |
+| `Content-Type` | `application/json` when you send a body to an endpoint that takes one. Another type there is 415 `unsupported-media-type`. An endpoint that takes no body (play, pause, playpause, next, previous, volume up and down, mute, unmute, mute/toggle, ungroup, group/toggle, and Hue snapshot) ignores any body and its `Content-Type`. |
 | Body | Commands that take an optional body also accept no body at all, or `{}`. A body whose `Content-Length` is 0 counts as no body whatever its `Content-Type`, so it is never 415. A required body that is missing is 400. Unknown fields are ignored. On an endpoint that takes a body, one that is not valid JSON, or not a JSON object, is 400 `invalid-request`. |
 | Size | At most 16 KB (16,384 bytes). More is 413 `payload-too-large`. |
 | `Origin` | Must be absent. Any request with an `Origin` header, including `Origin: null`, is 403 `forbidden-origin`. No caller is a browser, and this stops web pages from sending commands. There is no CORS, ever. |
@@ -186,7 +186,7 @@ Content-Type: application/json
 ```
 
 `status` is the command's real state at that moment, usually `queued`. If enqueueing already settled the command
-the answer says so: a pair of Hue toggles that cancel out is `succeeded` with `"noop":true`. A command id is a
+the answer says so: a pair of Hue toggles that cancel out is `succeeded` with `"noop":true` (Sonos mute toggles never cancel). A command id is a
 lowercase UUID.
 
 ### Command statuses
@@ -197,7 +197,7 @@ lowercase UUID.
 | `running` | Being carried out now. |
 | `succeeded` | The device did what was asked. A clamped volume still succeeds; `reported` shows the truth. |
 | `failed` | It failed; the outcome carries a `problem`. |
-| `dropped_stale` | The command was dropped without being applied: a relative command (transport, volume up or down, favourite, stream) that did not start within 5 seconds (so a recovered speaker does not replay a burst of old button presses); a volume set (`set-volume` or `group-volume`) overtaken by a newer volume write to the same room; or any command still queued when the service stopped. |
+| `dropped_stale` | The command was dropped without being applied: a relative command (transport, volume up or down, mute/toggle, favourite, stream) that did not start within 5 seconds (so a recovered speaker does not replay a burst of old button presses); a volume set (`set-volume` or `group-volume`) overtaken by a newer volume write to the same room; or any command still queued when the service stopped. |
 | `superseded` | A later command of the same family for the same resource replaced it before it ran. `intoCommandId` names the later one. |
 | `merged` | It was folded into an adjacent command (volume steps merge into one). `intoCommandId` names the survivor. |
 | `abandoned` | It was running when the service shut down, so it may or may not have been applied. |
@@ -211,7 +211,7 @@ The body of an outcome (the same shape in `GET /v1/commands/{id}`, in each item 
 | Field | Meaning |
 |---|---|
 | `commandId` | The command's id. |
-| `command` | The command's name: `play`, `pause`, `playpause`, `next`, `previous`, `volume-up`, `volume-down`, `set-volume`, `group-volume`, `group`, `ungroup`, `group-toggle`, `favourite`, `stream` (Sonos); `on`, `off`, `toggle`, `light`, `recall`, `all-off`, `snapshot`, `restore` (Hue). |
+| `command` | The command's name: `play`, `pause`, `playpause`, `next`, `previous`, `volume-up`, `volume-down`, `set-volume`, `group-volume`, `mute`, `unmute`, `mute-toggle`, `group`, `ungroup`, `group-toggle`, `favourite`, `stream` (Sonos); `on`, `off`, `toggle`, `light`, `recall`, `all-off`, `snapshot`, `restore` (Hue). |
 | `status` | One of the statuses above. |
 | `intoCommandId` | For `superseded` and `merged`. |
 | `noop` | `true` when a pair of commands cancelled out, or a Sonos volume step found the room already at its cap or at 0. |
@@ -350,7 +350,7 @@ server itself, and on the server's LAN address from elsewhere. The resources are
 
 A **room** is one visible speaker (or stereo pair), keyed from its name: `lounge`, `bed1`, `guest_room`. A **group**
 is rooms playing together; one of them is the group's **coordinator**, and transport commands (play, pause, next,
-favourites, streams) act on it whichever room you name. Volume commands act on the room you name.
+favourites, streams) act on it whichever room you name. Volume and mute commands act on the room you name.
 
 ### Rooms: reported state
 
@@ -365,7 +365,7 @@ favourites, streams) act on it whichever room you name. Volume commands act on t
 | `members` | Every room of the group, **including this one**, sorted by key. A room on its own has just itself (except a sleeping one, below). |
 | `playback` | `PLAYING`, `PAUSED`, `STOPPED`, `TRANSITIONING` or `NO_MEDIA`. A member shows its coordinator's. |
 | `volume` | This room's own volume, 0 to 100, as the speaker reports it. |
-| `muted` | `true` if this room is muted. |
+| `muted` | `true` if this room's own speaker is muted. The rest of its group is not affected; there is no group mute. |
 | `fixedVolume` | `true` if this room's output is fixed, so volume commands cannot change it. |
 | `track` | `{"title","artist","album"}` of what the coordinator is playing; each part may be null. |
 | `source` | What the coordinator plays from: `queue`, `radio`, `stream`, `tv`, `linein`, `airplay`, `connect`, `none` or `other`. |
@@ -378,9 +378,10 @@ other fields null; commands to it get
 503 `device-offline`. Text that came from a speaker (track and names) has control characters removed and is cut to
 length.
 
-`desired` for a room can hold two families: **`volume`**, `{"volume": 30}`, and **`grouping`**,
+`desired` for a room can hold three families: **`volume`**, `{"volume": 30}`, **`grouping`**,
 `{"coordinator": "lounge", "members": ["bed1", "lounge"]}` (a join wants the members, and no particular coordinator,
-so `coordinator` may be null).
+so `coordinator` may be null), and **`mute`**, `{"muted": true}` (while a mute command is queued, running or
+settling).
 
 ### household/home: reported state
 
@@ -487,7 +488,7 @@ Every command endpoint below checks, in this order, and stops at the first probl
 2. The room key matches a room (else 404 `unknown-resource`). For a favourite, the favourite key too.
 3. The body (else 400 `invalid-request`).
 4. The speakers' last-known health: the room, and for a transport command its group's coordinator, is not asleep,
-   offline or refusing the service (else 503). `group` and `group/toggle` also check the room they join and that room's
+   offline or refusing the service (else 503). A mute command checks only the room's own speaker. `group` and `group/toggle` also check the room they join and that room's
    coordinator. A play that names `members` skips the coordinator check, since it decides the coordinator itself.
 5. The queue has room (else 429).
 
@@ -583,6 +584,53 @@ Idempotent.
 ```bash
 curl -s -X PUT -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' -d '{"volume":20}' \
   http://127.0.0.1:8781/v1/rooms/lounge/group-volume
+```
+
+### POST /v1/rooms/{room}/mute
+
+Mutes **that room's own speaker**, the one a volume command writes. The other rooms of its group keep playing: there
+is no group mute. A stereo pair or home-theatre set is one room and is muted as one. No body. Absolute and
+idempotent, so it can be repeated safely, and it is never stale. It covers an earlier `mute`, `unmute` or
+`mute/toggle` of the room that is still waiting in the queue (that one ends `superseded`). While it is queued,
+running or settling, `desired.mute` is `{"muted": true}`; `reported.muted` is the truth.
+
+A play never unmutes: a muted room stays muted when a favourite or stream play starts, as in the Sonos app. Send
+`unmute` first if you need sound. The service asks the speaker and does not check first whether it can be muted: a
+speaker that refuses fails the command with `failedStep: set-mute`.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/mute
+```
+
+### POST /v1/rooms/{room}/unmute
+
+Unmutes that room's own speaker. No body. Absolute and idempotent, never stale, and it covers an earlier `mute`,
+`unmute` or `mute/toggle` of the room still waiting in the queue, as `mute` does. While it is queued, running or
+settling, `desired.mute` is `{"muted": false}`. It does not change the volume.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/unmute
+```
+
+### POST /v1/rooms/{room}/mute/toggle
+
+Mutes the room if its speaker is not muted, and unmutes it if it is, **judged on the speaker when the command runs**
+(a `GetMute`, then the opposite is set). That differs from the Hue `toggle`, which reads `desired` and then
+`reported`: a mute toggle never relies on a state that may be a moment behind, so N presses flip the speaker N times
+whatever the events have shown yet. No body.
+
+While it is queued or running, `desired.mute` is the opposite of the room's current desired-or-reported mute (absent
+when that is unknown), as a forecast only: the speaker's read decides what is set, and when it succeeds the result
+settles in `desired.mute` like a `mute` or `unmute` does, until the speaker reports it, 3 seconds pass, or a later
+dependent command succeeds.
+
+It is relative. It is `dropped_stale` if it does not start within 5 seconds, so a recovered speaker does not replay a
+burst of presses; a toggle never combines with another one (two queued toggles do not cancel, they flip twice), and
+a later `mute` or `unmute` for the room covers a queued toggle. A failed read fails the command with
+`failedStep: get-mute`, and a failed write with `failedStep: set-mute`. Not safe to retry blindly.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge/mute/toggle
 ```
 
 ### POST /v1/rooms/{room}/group
@@ -1001,11 +1049,12 @@ rejected what was sent) or `conflict` (`no-snapshot`).
 2. **A `404` can mean an unknown or expired command id, or an id from before a restart.** Outcomes live for 10
    minutes, and a service restart (a new `epoch`) forgets every command. A 404 on a command you have only just made
    a call for is therefore not a sign the command failed: read the resource's state, or the event stream.
-3. **Desired-state commands are idempotent; relative ones are not.** `PUT …/volume`, `PUT …/group-volume`, `on`,
+3. **Desired-state commands are idempotent; relative ones are not.** `PUT …/volume`, `PUT …/group-volume`, `mute`,
+   `unmute`, `on`,
    `off`, `PUT …/light`, a scene recall, `all-off`, `group`, `ungroup` and a snapshot restore can be repeated
    safely. Even these can end `dropped_stale` (a volume set overtaken by a newer volume write, or a command still
    queued when the service stopped), which a caller using `Prefer: wait` sees as 409 `stale`: that means it was not
-   applied, so send it again if it still matters. Do not blindly retry `volume/up`, `volume/down`, `next`, `previous`, `playpause`, `group/toggle`, a Hue
+   applied, so send it again if it still matters. Do not blindly retry `volume/up`, `volume/down`, `next`, `previous`, `playpause`, `mute/toggle`, `group/toggle`, a Hue
    `toggle`, or a play that you cannot tell has not already started.
 4. **Topology commands for different rooms run in the order they reach the household's topology lock, which is not
    the order you sent them. The last to run wins.** Two callers regrouping different rooms at once may therefore
@@ -1015,7 +1064,7 @@ rejected what was sent) or `conflict` (`no-snapshot`).
    play on that room alone, or a list to set the group.
 6. **Two Sonos behaviours that catch people out.** When the coordinator of a group is the room that **leaves**
    (`ungroup`, or a `members` play that does not list it), Sonos hands playback to another member: the old group
-   keeps playing and the room that left goes quiet. And after one of your volume or Hue lighting commands succeeds, an outside change (a
+   keeps playing and the room that left goes quiet. And after one of your volume, mute or Hue lighting commands succeeds, an outside change (a
    Sonos or Hue app) is hidden from `desired` for up to 3 seconds (a Sonos `grouping` value is cleared as soon as the
    command succeeds): a device reports a change a moment after the
    command succeeds, so the service keeps the commanded value in `desired` until the report matches it, 3 seconds

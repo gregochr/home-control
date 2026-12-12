@@ -784,6 +784,9 @@ Content, from both `GET /v1/state` responses and the catalogues' display names, 
 - The startup test on a second loopback address is dropped (macOS binds only 127.0.0.1 on the loopback interface by default, so the
   test could not run on the owner's Mac).
 - `Frame.Nav` paths have no leading slash; the headers' logic lives in `view.SecurityHeaders`.
+- **Follow-up (after mute, 2026-12-11), scheduled with 8b:** the Devices card shows muted → unmuted from
+  `desired.mute.muted` when it differs from `reported.muted`, which adds a `desired.mute.muted` field to the
+  admin-app's pact with each service.
 
 ### 8a tests
 

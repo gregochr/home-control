@@ -121,7 +121,8 @@ final class PlayWrites {
     private void release(Run run, List<PlayerId> volumeSet) {
         Catalogue catalogue = states.catalogue();
         for (PlayerId player : volumeSet) {
-            catalogue.roomOf(player).ifPresent(room -> run.context().ledger().clearSettling(room.resource()));
+            catalogue.roomOf(player).ifPresent(room -> run.context().ledger()
+                .clearSettling(room.resource(), SonosKinds.VOLUME_AND_GROUPING));
             transport.refresh(player, EventService.RENDERING_CONTROL);
         }
     }

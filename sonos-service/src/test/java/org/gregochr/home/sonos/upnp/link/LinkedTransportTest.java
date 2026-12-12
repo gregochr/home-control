@@ -78,10 +78,11 @@ class LinkedTransportTest {
         value(rig.transport.next(rig.player(1), rig.later()));
         value(rig.transport.previous(rig.player(1), rig.later()));
         value(rig.transport.setVolume(rig.player(1), 30, rig.later()));
+        value(rig.transport.setMute(rig.player(1), true, rig.later()));
         assertThat(rig.transport.status(rig.player(1)).online()).isTrue();
         assertThat(rig.transport.status(rig.player(2)).online()).isFalse();
         assertThat(rig.speaker(2).requests()).isEmpty();
-        assertThat(rig.speaker(1).requests()).hasSize(11);
+        assertThat(rig.speaker(1).requests()).hasSize(12);
     }
 
     @Test

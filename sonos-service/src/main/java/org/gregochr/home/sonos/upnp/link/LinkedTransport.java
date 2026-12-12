@@ -173,8 +173,14 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
         return tracked(player, calls.positionInfo(player, deadline));
     }
 
-    CallResult<Boolean> mute(PlayerId player, Deadline deadline) {
+    @Override
+    public CallResult<Boolean> mute(PlayerId player, Deadline deadline) {
         return tracked(player, calls.mute(player, deadline));
+    }
+
+    @Override
+    public CallResult<Void> setMute(PlayerId player, boolean muted, Deadline deadline) {
+        return tracked(player, calls.setMute(player, muted, deadline));
     }
 
     CallResult<Boolean> outputFixed(PlayerId player, Deadline deadline) {

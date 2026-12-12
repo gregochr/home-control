@@ -18,6 +18,7 @@ import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.room.Catalogue;
 import org.gregochr.home.sonos.room.GroupingValue;
 import org.gregochr.home.sonos.room.RoomStates;
+import org.gregochr.home.sonos.room.SonosKinds;
 
 /**
  * What every command that changes the topology does around its calls, all under the topology write lock: a fresh
@@ -126,7 +127,7 @@ final class TopologyWork {
         for (Catalogue.RoomEntry room : catalogue.rooms()) {
             boolean volumeChanged = volumeSet.contains(room.player());
             if (volumeChanged || changed(catalogue, before, after, room.player())) {
-                ledger.clearSettling(room.resource());
+                ledger.clearSettling(room.resource(), SonosKinds.VOLUME_AND_GROUPING);
             }
             if (volumeChanged) {
                 transport.refresh(room.player(), EventService.RENDERING_CONTROL);

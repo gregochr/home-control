@@ -24,6 +24,10 @@ final class SonosApiSummaries {
             Map.entry("POST " + ROOM + "/previous", "Go back to the previous track"),
             Map.entry("POST " + ROOM + "/volume/up", "Raise the room's volume by one step, never above its cap"),
             Map.entry("POST " + ROOM + "/volume/down", "Lower the room's volume by one step, never below zero"),
+            Map.entry("POST " + ROOM + "/mute", "Mute the room's own speaker; the rest of its group keeps playing"),
+            Map.entry("POST " + ROOM + "/unmute", "Unmute the room's own speaker"),
+            Map.entry("POST " + ROOM + "/mute/toggle", "Mute the room if it is not muted, else unmute it, judged "
+                + "on the speaker when the command runs"),
             Map.entry("PUT " + ROOM + "/volume", "Set the room's volume (0 to 100), clamped to its cap"),
             Map.entry("PUT " + ROOM + "/group-volume", "Set every room of the room's group to one volume, each "
                 + "capped at its own maximum; rooms with a fixed output are skipped"),

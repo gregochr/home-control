@@ -388,6 +388,20 @@ result down in public-safe terms (behaviour and timings only; no names or ids).
    Expected: `"succeeded"`, the favourite plays at volume 15, and `.reported.favourite` is that key. A favourite the
    catalogue marks `playable: false` is refused: record which kinds are (check 11).
 
+4b. **Mute** (check 24). Mute and unmute the Lounge room, and toggle it twice, each with `Prefer: wait=10`:
+
+   ```bash
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/lounge/mute | jq '{status}'
+   curl -s http://127.0.0.1:8781/v1/rooms/lounge | jq '.reported.muted'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/lounge/unmute | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/lounge/mute/toggle | jq '{status}'
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Prefer: wait=10' http://127.0.0.1:8781/v1/rooms/lounge/mute/toggle | jq '{status}'
+   ```
+
+   Expected: `"succeeded"` each time, `.reported.muted` is `true` after the mute, the toggle flips it back and forth, and
+   only the named room goes quiet when it is grouped. Record whether a volume step unmutes the room (it may), and
+   what a speaker with a fixed output answers to `mute`.
+
 5. **AirPlay** (checks 17 and 18; check 23 for AirPlay 2 to two rooms picked separately). From a phone, AirPlay audio to the
    Lounge room. Then:
 

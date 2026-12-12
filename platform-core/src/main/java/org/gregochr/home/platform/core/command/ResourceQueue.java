@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.concurrent.locks.Condition;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -86,7 +87,7 @@ final class ResourceQueue {
 
     /** Drops what is queued and abandons what is running; the first settle of each command wins. */
     private void dropLeftovers() {
-        queued.forEach(this::dropped);
+        queued.forEach(command -> settle(command, Outcomes.droppedStale()));
         queued = new ArrayList<>();
         if (running != null) {
             settler.settle(running.command(), Outcomes.abandoned(), running.startedAt());
@@ -167,10 +168,21 @@ final class ResourceQueue {
     }
 
     /** Gives up every settling value, then recomputes and emits. */
-    void clearSettling() {
+    void clearAllSettling() {
         lock.lock();
         try {
             tracker.clearAll();
+            publish(reported());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Gives up the settling values of these families only, then recomputes and emits. */
+    void clearSettling(Set<CommandFamily> families) {
+        lock.lock();
+        try {
+            tracker.clear(families);
             publish(reported());
         } finally {
             lock.unlock();
@@ -398,10 +410,6 @@ final class ResourceQueue {
         if (tracker.expire(family, entry)) {
             publish(reported());
         }
-    }
-
-    private void dropped(QueuedCommand command) {
-        settle(command, Outcomes.droppedStale());
     }
 
     /** Records an outcome for a command that never started; the first settle of a command wins. */

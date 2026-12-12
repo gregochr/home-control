@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
@@ -271,7 +272,20 @@ public final class CommandQueues {
      * @throws IllegalArgumentException if the resource is not registered
      */
     public void clearSettling(ResourceId resource) {
-        requireQueue(resource).clearSettling();
+        requireQueue(resource).clearAllSettling();
+    }
+
+    /**
+     * Gives up the settling values of the named families of a resource, and keeps those of every other family.
+     *
+     * @param resource the resource
+     * @param families the families to clear
+     * @throws IllegalArgumentException if the resource is not registered
+     * @throws NullPointerException if {@code families} is null
+     */
+    public void clearSettling(ResourceId resource, Set<CommandFamily> families) {
+        Objects.requireNonNull(families, "families");
+        requireQueue(resource).clearSettling(Set.copyOf(families));
     }
 
     /**

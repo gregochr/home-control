@@ -10,9 +10,7 @@ import java.util.TreeSet;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
-import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
-import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.device.Topology;
@@ -91,6 +89,21 @@ public final class SonosCommands {
         available(entry, topology, false);
         return queues.enqueue(SonosKinds.room(entry.key()),
             new VolumeStepSpec(direction, 1, settings.volumeStep(), entry.volumeCap()), clientId);
+    }
+
+    /**
+     * Queues muting, unmuting or toggling one room's own player.
+     *
+     * @param room the room key
+     * @param action mute, unmute or toggle
+     * @param clientId the caller
+     * @return the command's id
+     */
+    public CommandId mute(String room, MuteSpec.Action action, String clientId) {
+        Topology topology = household();
+        Catalogue.RoomEntry entry = rooms.find(room);
+        available(entry, topology, false);
+        return queues.enqueue(SonosKinds.room(entry.key()), new MuteSpec(action), clientId);
     }
 
     /**
@@ -279,8 +292,8 @@ public final class SonosCommands {
 
     /** Whether the two rooms are in one group now, so that a toggle would leave it rather than join. */
     private static boolean together(Catalogue.RoomEntry entry, Catalogue.RoomEntry target, Topology topology) {
-        Optional<PlayerId> own = topology.groupOf(entry.player()).map(Group::coordinator);
-        return own.isPresent() && own.equals(topology.groupOf(target.player()).map(Group::coordinator));
+        Optional<PlayerId> own = topology.coordinatorOf(entry.player());
+        return own.isPresent() && own.equals(topology.coordinatorOf(target.player()));
     }
 
     private void available(Catalogue.RoomEntry entry, Topology topology, boolean needsCoordinator) {
@@ -289,7 +302,7 @@ public final class SonosCommands {
         }
         check(entry.player(), "The room is offline");
         if (needsCoordinator) {
-            Optional<PlayerId> coordinator = topology.groupOf(entry.player()).map(Group::coordinator);
+            Optional<PlayerId> coordinator = topology.coordinatorOf(entry.player());
             if (coordinator.isPresent() && !coordinator.get().equals(entry.player())) {
                 check(coordinator.get(), "The room's group coordinator is offline");
             }
@@ -297,12 +310,6 @@ public final class SonosCommands {
     }
 
     private void check(PlayerId player, String offlineDetail) {
-        PlayerStatus status = transport.status(player);
-        if (status.apiDisabled()) {
-            throw SonosProblems.roomApiDisabled();
-        }
-        if (!status.online()) {
-            throw SonosProblems.roomOffline(offlineDetail);
-        }
+        SonosProblems.requireUsable(transport.status(player), offlineDetail);
     }
 }

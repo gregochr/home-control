@@ -63,12 +63,13 @@ public final class FakeSonos implements SonosTransport {
     }
 
     /** The kinds of call that only read a device, whatever caused them. Every other kind is a command. */
-    private static final Set<String> READ_ONLY = Set.of("readTopology", "transportInfo", "volume", "favourites",
-        "model", "refresh");
+    private static final Set<String> READ_ONLY = Set.of("readTopology", "transportInfo", "volume", "mute",
+        "favourites", "model", "refresh");
 
     private final List<DeviceListener> listeners = new CopyOnWriteArrayList<>();
     private final List<Call> calls = new CopyOnWriteArrayList<>();
     private final Map<PlayerId, Integer> volumes = new ConcurrentHashMap<>();
+    private final Map<PlayerId, Boolean> mutes = new ConcurrentHashMap<>();
     private final Map<PlayerId, TransportState> transports = new ConcurrentHashMap<>();
     private final Map<PlayerId, String> models = new ConcurrentHashMap<>();
     private final Map<PlayerId, PlayerStatus> statuses = new ConcurrentHashMap<>();
@@ -100,6 +101,16 @@ public final class FakeSonos implements SonosTransport {
     /** Sets the volume the fake player reports to a read. */
     public void volumeOf(int player, int volume) {
         volumes.put(FakeIds.player(player), volume);
+    }
+
+    /** Sets whether a fake player reports itself muted to a read. */
+    public void muteOf(int player, boolean muted) {
+        mutes.put(FakeIds.player(player), muted);
+    }
+
+    /** Whether a fake player is muted now (not muted unless a test or a call set it). */
+    public boolean mutedNow(int player) {
+        return mutes.getOrDefault(FakeIds.player(player), false);
     }
 
     /** Sets the transport state a fake player reports to a read. */
@@ -379,6 +390,20 @@ public final class FakeSonos implements SonosTransport {
     public CallResult<Void> setVolume(PlayerId player, int volume, Deadline deadline) {
         return run(Step.SET_VOLUME, player, deadline, "setVolume(" + number(player) + "," + volume + ")", () -> {
             volumes.put(player, volume);
+            return new CallResult.Ok<>(null);
+        });
+    }
+
+    @Override
+    public CallResult<Boolean> mute(PlayerId player, Deadline deadline) {
+        return run(Step.GET_MUTE, player, deadline, "mute(" + number(player) + ")",
+            () -> new CallResult.Ok<>(mutes.getOrDefault(player, false)));
+    }
+
+    @Override
+    public CallResult<Void> setMute(PlayerId player, boolean muted, Deadline deadline) {
+        return run(Step.SET_MUTE, player, deadline, "setMute(" + number(player) + "," + muted + ")", () -> {
+            mutes.put(player, muted);
             return new CallResult.Ok<>(null);
         });
     }

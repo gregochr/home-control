@@ -53,9 +53,14 @@ class RecoveryTest {
         return new LinkKey(rig.player(player), service);
     }
 
+    /** Tells the listeners a state, a volume and that the player is muted, which is what the rig's speakers answer. */
     private void told(int player, TransportState state, Integer volume) {
+        told(player, state, volume, true);
+    }
+
+    private void told(int player, TransportState state, Integer volume, Boolean muted) {
         rig.told.update(rig.player(player), new PlayerReport(state, null, null, null, null, null,
-            org.gregochr.home.sonos.device.TrackState.ABSENT, volume, null, null));
+            org.gregochr.home.sonos.device.TrackState.ABSENT, volume, muted, null));
     }
 
     @Test
@@ -67,16 +72,17 @@ class RecoveryTest {
     }
 
     @Test
-    void theProbeAsksEveryPlayerForItsTransportStateAndVolumeAndFeedsHealth() {
+    void theProbeAsksEveryPlayerForItsTransportStateVolumeAndMuteAndFeedsHealth() {
         recovery.probe();
         assertThat(rig.count("GetTransportInfo")).isEqualTo(2);
         assertThat(rig.count("GetVolume")).isEqualTo(2);
+        assertThat(rig.count("GetMute")).isEqualTo(2);
         assertThat(rig.transport.status(rig.player(1)).online()).isTrue();
         assertThat(rig.transport.status(rig.player(2)).online()).isTrue();
     }
 
     @Test
-    void aTransportStateThatDiffersForACoordinatorAndEveryDifferingVolumeRequestAFullRead() {
+    void aTransportStateThatDiffersForACoordinatorAndEveryDifferingVolumeOrMuteRequestAFullRead() {
         recovery.probe();
         assertThat(requested).containsExactlyInAnyOrder(key(1, EventService.AV_TRANSPORT),
             key(1, EventService.RENDERING_CONTROL), key(2, EventService.RENDERING_CONTROL));
@@ -99,11 +105,47 @@ class RecoveryTest {
     }
 
     @Test
+    void aCoordinatorWhoseTransportCallFailsIsNeverTakenForOneWhoseStateDiffers() {
+        told(1, TransportState.PLAYING, 25);
+        told(2, TransportState.STOPPED, 25);
+        rig.speaker(1).fail("GetTransportInfo", 500, "");
+        rig.speaker(2).fail("GetTransportInfo", 500, "");
+        recovery.probe();
+        assertThat(requested).doesNotContain(key(1, EventService.AV_TRANSPORT), key(2, EventService.AV_TRANSPORT));
+    }
+
+    @Test
     void aDifferingVolumeAloneRequestsOnlyRenderingControl() {
         told(1, TransportState.PLAYING, 25);
         told(2, null, 10);
         recovery.probe();
         assertThat(requested).containsExactly(key(2, EventService.RENDERING_CONTROL));
+    }
+
+    @Test
+    void aDifferingMuteAloneRequestsOnlyRenderingControl() {
+        told(1, TransportState.PLAYING, 25, true);
+        told(2, TransportState.STOPPED, 25, false);
+        recovery.probe();
+        assertThat(requested).containsExactly(key(2, EventService.RENDERING_CONTROL));
+    }
+
+    @Test
+    void aMuteThatTheListenersWereNeverToldRequestsRenderingControl() {
+        told(1, TransportState.PLAYING, 25, null);
+        told(2, TransportState.STOPPED, 25, true);
+        recovery.probe();
+        assertThat(requested).containsExactly(key(1, EventService.RENDERING_CONTROL));
+    }
+
+    @Test
+    void aMuteThatCouldNotBeReadRequestsNothingForIt() {
+        rig.speaker(1).fail("GetMute", 500, "");
+        rig.speaker(2).fail("GetMute", 500, "");
+        told(1, TransportState.PLAYING, 25, null);
+        told(2, TransportState.STOPPED, 25, null);
+        recovery.probe();
+        assertThat(requested).isEmpty();
     }
 
     @Test
@@ -116,10 +158,11 @@ class RecoveryTest {
 
     @Test
     void aProbeThatFailsRequestsNothing() {
-        rig.speaker(1).fail("GetTransportInfo", 500, "");
-        rig.speaker(1).fail("GetVolume", 500, "");
-        rig.speaker(2).fail("GetVolume", 500, "");
-        rig.speaker(2).fail("GetTransportInfo", 500, "");
+        for (int player = 1; player <= 2; player++) {
+            rig.speaker(player).fail("GetTransportInfo", 500, "");
+            rig.speaker(player).fail("GetVolume", 500, "");
+            rig.speaker(player).fail("GetMute", 500, "");
+        }
         recovery.probe();
         assertThat(requested).isEmpty();
     }
@@ -211,7 +254,7 @@ class RecoveryTest {
     }
 
     @Test
-    void aPlayersTransportStateAndVolumeAreAskedInParallel() throws Exception {
+    void aPlayersTransportStateVolumeAndMuteAreAskedInParallel() throws Exception {
         CountDownLatch gate = rig.speaker(1).gate();
         rig.speaker(1).always("GetTransportInfo", new Held(gate,
             new Answer(200, Fixtures.text("soap/transport-info.xml"), Map.of())));
@@ -220,13 +263,15 @@ class RecoveryTest {
                 requested::add, pool, scheduler, rig.clocks, TestTimings.normal());
             CompletableFuture<Void> probing = CompletableFuture.runAsync(parallel::probe, pool);
             // Done one after the other the volume would never be asked for, as the first call is held.
-            Eventually.await("the volume to be asked for while the transport state is held",
-                () -> rig.speaker(1).requests().stream().anyMatch(r -> r.soapAction().contains("#GetVolume")));
+            Eventually.await("the volume and the mute to be asked for while the transport state is held",
+                () -> rig.speaker(1).requests().stream().anyMatch(r -> r.soapAction().contains("#GetVolume"))
+                    && rig.speaker(1).requests().stream().anyMatch(r -> r.soapAction().contains("#GetMute")));
             gate.countDown();
             probing.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
         }
         assertThat(rig.count("GetTransportInfo")).isEqualTo(2);
         assertThat(rig.count("GetVolume")).isEqualTo(2);
+        assertThat(rig.count("GetMute")).isEqualTo(2);
     }
 
     private Recovery queuedRecovery(List<Runnable> queue) {
@@ -277,6 +322,7 @@ class RecoveryTest {
         for (int player = 1; player <= 2; player++) {
             rig.speaker(player).fail("GetTransportInfo", 500, "");
             rig.speaker(player).fail("GetVolume", 500, "");
+            rig.speaker(player).fail("GetMute", 500, "");
         }
 
         rig.health.reachable(rig.player(1));
@@ -305,6 +351,8 @@ class RecoveryTest {
     void aVolumeThatCouldNotBeReadRequestsOnlyTheCoordinatorsTransportRead() {
         rig.speaker(1).fail("GetVolume", 500, "");
         rig.speaker(2).fail("GetVolume", 500, "");
+        told(1, null, null, true);
+        told(2, null, null, true);
 
         recovery.probe();
 
