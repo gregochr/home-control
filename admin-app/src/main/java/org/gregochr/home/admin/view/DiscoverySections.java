@@ -1,0 +1,132 @@
+package org.gregochr.home.admin.view;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.gregochr.home.admin.read.Catalogue;
+import org.gregochr.home.admin.read.CatalogueEntry;
+import org.gregochr.home.admin.read.Household;
+import org.gregochr.home.admin.read.Unresolved;
+
+/** Builds one service's part of the Discovery page from its catalogue. */
+final class DiscoverySections {
+
+    /** The two services, with the kinds of key each has and where its pins go in {@code config.yaml}. */
+    enum Service {
+        /** sonos-service. */
+        SONOS("sonos-discovery", "Sonos", "sonos", List.of("rooms", "favourites")),
+        /** hue-service. */
+        HUE("hue-discovery", "Hue", "hue", List.of("rooms", "zones", "scenes", "lights"));
+
+        private final String id;
+        private final String title;
+        private final String config;
+        private final List<String> kinds;
+
+        Service(String id, String title, String config, List<String> kinds) {
+            this.id = id;
+            this.title = title;
+            this.config = config;
+            this.kinds = kinds;
+        }
+
+        String title() {
+            return title;
+        }
+    }
+
+    /** How a key that has an entry is held. */
+    private enum How {
+        PINNED("Pinned", Tone.GOOD, "Held by a pin on its id, so a rename keeps it."),
+        DERIVED("Derived", Tone.OFF, "Made from its name, so a rename changes it."),
+        UNKNOWN("Unknown", Tone.WARN, "The service did not say how this key is held.");
+
+        private final String label;
+        private final Tone tone;
+        private final String why;
+
+        How(String label, Tone tone, String why) {
+            this.label = label;
+            this.tone = tone;
+            this.why = why;
+        }
+
+        static How of(Boolean pinned) {
+            if (pinned == null) {
+                return UNKNOWN;
+            }
+            return pinned ? PINNED : DERIVED;
+        }
+    }
+
+    private static final String NONE = "none";
+    private static final String NOT_GIVEN = "-";
+    private static final String UNRESOLVED = "Unresolved";
+
+    private DiscoverySections() {
+    }
+
+    /**
+     * Builds a service's section.
+     *
+     * @param service the service
+     * @param catalogue what its catalogue said
+     * @return the section
+     */
+    static DiscoverySection of(Service service, Catalogue catalogue) {
+        List<DiscoveryRow> rows = new ArrayList<>();
+        catalogue.entries().forEach(entry -> rows.add(entryRow(service, entry)));
+        catalogue.unresolved().forEach(unresolved -> rows.add(unresolvedRow(service, unresolved)));
+        PinYaml.Block block = PinYaml.block(groups(service, catalogue));
+        List<HouseholdLine> households = catalogue.households().size() > 1
+            ? catalogue.households().stream().map(DiscoverySections::household).toList() : List.of();
+        return new DiscoverySection(service.id, service.title, service.config, rows, !rows.isEmpty(),
+            block.text(), block.dropped() > 0, droppedNote(block.dropped()), !households.isEmpty(), households);
+    }
+
+    private static String droppedNote(int dropped) {
+        return dropped == 0 ? "" : dropped + (dropped == 1 ? " entry was" : " entries were")
+            + " left out of this block: a key or an id the service gave is not one a pin can use.";
+    }
+
+    private static List<PinYaml.Group> groups(Service service, Catalogue catalogue) {
+        List<PinYaml.Group> groups = new ArrayList<>();
+        for (String kind : service.kinds) {
+            List<PinYaml.Pin> pins = catalogue.entries().stream().filter(entry -> entry.kind().equals(kind))
+                .map(entry -> new PinYaml.Pin(entry.key(), entry.id(), entry.name())).toList();
+            List<String> unkeyed = catalogue.unresolved().stream()
+                .filter(unresolved -> unresolved.kind().equals(kind) && Reasons.needsAKey(unresolved.reason()))
+                .map(Unresolved::id).toList();
+            groups.add(new PinYaml.Group(kind, pins, unkeyed));
+        }
+        return groups;
+    }
+
+    private static DiscoveryRow entryRow(Service service, CatalogueEntry entry) {
+        String line = PinYaml.line(entry.key(), entry.id());
+        How how = How.of(entry.pinned());
+        return new DiscoveryRow(entry.kind(), entry.name().isEmpty() ? NOT_GIVEN : entry.name(), entry.key(),
+            entry.id().isEmpty() ? NONE : entry.id(), how.label, how.tone.css(), how.why, "", true, false,
+            line.isEmpty() ? "" : path(service, entry.kind()), line, !line.isEmpty());
+    }
+
+    private static DiscoveryRow unresolvedRow(Service service, Unresolved unresolved) {
+        Reasons.Words words = Reasons.of(unresolved.reason());
+        boolean known = service.kinds.contains(unresolved.kind());
+        String line = known && Reasons.needsAKey(unresolved.reason()) ? PinYaml.chooseLine(unresolved.id()) : "";
+        return new DiscoveryRow(unresolved.kind(), NOT_GIVEN, unresolved.key().isEmpty() ? NONE : unresolved.key(),
+            unresolved.id().isEmpty() ? NONE : unresolved.id(), UNRESOLVED, Tone.BAD.css(), words.why(),
+            words.fix(), !words.why().isEmpty(), !words.fix().isEmpty(), line.isEmpty() ? "" : path(service,
+                unresolved.kind()), line, !line.isEmpty());
+    }
+
+    private static String path(Service service, String kind) {
+        return service.config + ".pins." + kind;
+    }
+
+    private static HouseholdLine household(Household household) {
+        String players = household.players() == null ? "" : ", players: " + household.players();
+        String followed = household.chosen() ? ", followed now" : "";
+        return new HouseholdLine(household.id() + players + followed, PinYaml.householdLine(household.id()));
+    }
+}

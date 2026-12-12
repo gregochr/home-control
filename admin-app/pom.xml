@@ -131,6 +131,14 @@
             <artifactId>jsoup</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- SnakeYAML reaches the app at run time through Spring Boot (it reads application.yaml), and PinYamlTest
+             parses the YAML the Discovery page writes with it. Runtime scope, as for logback below: a test scope here
+             would override the transitive run time one and leave it out of the fat jar. The version is Boot's. -->
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
+            <scope>runtime</scope>
+        </dependency>
         <!-- Run time for the app, and the tests name them (log capture): runtime scope keeps them in the fat jar. -->
         <dependency>
             <groupId>ch.qos.logback</groupId>

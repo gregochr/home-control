@@ -874,6 +874,44 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
 - `DiscoveryControllerTest` (`spring`), with `HostileTextTest`.
 - **Pact interactions:** the catalogue interactions gain `pinned` and `unresolved` entries.
 
+### 8b as built: deviations (2026-12-12)
+
+- **The four "how" values** are Pinned, Derived, Unresolved and **Unknown**: a catalogue entry whose `pinned` is
+  missing (a service from before 8.1) is not claimed to be derived.
+- **An unresolved entry has no name.** The API gives `{kind, id, reason, key?}` and nothing else, so the
+  `# choose_a_key: "<id>"` comment carries no `# <name>`. A resolved entry's name appears in a trailing comment on its
+  line in the per-service block, through the allow-list; the per-row line is the bare `key: "id"`.
+- **Each service's block starts at `pins:`** and lists every kind of that service (`rooms: {}` when nothing in it is
+  pinned), so replacing the old block cannot leave an old pin behind. An entry whose key or id fails its check, or
+  repeats one already written for the kind (the services would refuse a second pin to one id), is left out and counted
+  in a note above the block.
+- **Several households:** when the catalogue lists more than one, the page shows the `household: "<id>"` line of every
+  household, marking the one followed now, not only the chosen one (with none chosen, as when the choice is
+  ambiguous, the owner needs a line for each). With one household or none the section is absent.
+- **Reasons.** Exactly the five of the plan have words and a fix. `ambiguous` (a `household` entry) is not one of them,
+  so it shows as "Unresolved" with no fix; the households section is what helps there.
+- **The page reads what Devices reads** (`ServiceSource.devices()`: both catalogues, and the state and the deck's
+  health only for the sidebar's dots). It takes `unresolved` from the catalogues alone. It does not reload itself,
+  and it has a Reload link.
+- **Layers: no rule changed.** The plan has `PinYaml` check keys and ids with `ResourceKey.isValid` and
+  `DeviceIds.isValid`, but `view` may use only `read`, and `read` may use `ResourceKey` and not the naming package. So
+  the two checks live in `read.Checks` (`key` delegates to `ResourceKey`; `id` is the same 16 lower-case hex pattern
+  written out), the readers apply them once, and `PinYaml` takes them from `read`. `ChecksTest` fails if `Checks.id`
+  and `DeviceIds.isValid` ever disagree. `AdminLayersArchitectureTest` is unchanged.
+- **SnakeYAML** is declared in admin-app's pom at **runtime** scope, not test scope. Spring Boot already brings it in
+  at run time (it reads `application.yaml`), and a test-scoped declaration of the same artifact would override that
+  and leave it out of the fat jar (owner: fine, Boot needs it to read YAML). Runtime scope is what logback uses here,
+  and `dependency:analyze` accepts it with no ignore entry.
+- **`Frame.of`** takes the path of the current page and builds the sidebar from one list of pages in `Frame`.
+- **Pact:** one catalogue interaction per provider (a second with the same request cannot be told apart by Pact's mock
+  server), with a new provider state each. Sonos checks exact arrays (`rooms`, `favourites`, `households` and all six
+  `unresolved` entries, with reasons and kinds as literals); Hue's four lists are type-matched with `pinned` and `id`
+  and its five `unresolved` entries are exact, and the Hue provider state itself asserts that a room is pinned.
+  The states are seeded through the services' own seams: `@DynamicPropertySource` pins and a per-room volume cap,
+  `FakeSonos` favourites, household and topology (two rooms named alike, one named `!!!`), and `Fx` renames and a
+  removed `group` for Hue. All five known reasons are seeded honestly (`no-room` through a per-room volume cap that
+  names no room; `no-group` by a scene that lost its group); none had to be left out.
+
 ## 8c: Commands and health (`GET /commands`)
 
 - **Recent commands, one section per service** (Hue, then Sonos). There is **no merge**: each section lists

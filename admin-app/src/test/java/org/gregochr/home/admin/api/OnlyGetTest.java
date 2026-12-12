@@ -65,7 +65,7 @@ class OnlyGetTest {
 
     @Test
     void thePagesOfTheAppAreTheOnesTheStepNames() {
-        assertThat(ourPaths()).containsExactly("/");
+        assertThat(ourPaths()).containsExactlyInAnyOrder("/", "/discovery");
     }
 
     @ParameterizedTest

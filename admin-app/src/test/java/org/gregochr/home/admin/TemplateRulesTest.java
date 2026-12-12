@@ -30,7 +30,7 @@ class TemplateRulesTest {
     void theScanSeesTheTemplatesOfTheApp() throws IOException {
         try (var files = Files.list(TEMPLATES)) {
             assertThat(files.map(file -> file.getFileName().toString()).sorted().toList())
-                .containsExactly("devices.mustache", "foot.mustache", "head.mustache");
+                .containsExactly("devices.mustache", "discovery.mustache", "foot.mustache", "head.mustache");
         }
     }
 

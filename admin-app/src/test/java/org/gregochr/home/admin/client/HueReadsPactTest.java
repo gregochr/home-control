@@ -7,6 +7,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import au.com.dius.pact.consumer.MockServer;
+import au.com.dius.pact.consumer.dsl.LambdaDslObject;
 import au.com.dius.pact.consumer.dsl.PactDslWithProvider;
 import au.com.dius.pact.consumer.junit.MockServerConfig;
 import au.com.dius.pact.consumer.junit5.PactConsumerTestExt;
@@ -15,19 +16,21 @@ import au.com.dius.pact.core.model.PactSpecVersion;
 import au.com.dius.pact.core.model.V4Pact;
 import au.com.dius.pact.core.model.annotations.Pact;
 import org.gregochr.home.admin.read.Catalogue;
+import org.gregochr.home.admin.read.CatalogueEntry;
 import org.gregochr.home.admin.read.CatalogueReader;
 import org.gregochr.home.admin.read.HueGroup;
 import org.gregochr.home.admin.read.HueState;
 import org.gregochr.home.admin.read.Read;
 import org.gregochr.home.admin.read.StateReader;
+import org.gregochr.home.admin.read.Unresolved;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 /**
- * What the admin app reads from hue-service (STEP-8, 8a). The one test writes {@code pacts/} through Pact's mock
- * server and reads both answers through the app's own client and readers; hue-service verifies the file in
- * {@code HueAdminPactTest}.
+ * What the admin app reads from hue-service (STEP-8, 8a; 8b adds {@code pinned} and {@code unresolved} to the
+ * catalogue). The one test writes {@code pacts/} through Pact's mock server and reads both answers through the app's
+ * own client and readers; hue-service verifies the file in {@code HueAdminPactTest}.
  */
 @Tag("pact")
 @ExtendWith(PactConsumerTestExt.class)
@@ -36,7 +39,10 @@ class HueReadsPactTest {
     static final String PROVIDER = "hue-service";
     static final String GROUPS_STATE = "room lounge is on with a brightness change pending, zone guest_room shows "
         + "scene guest_room_relax and zone bed_zone has gone";
-    static final String CATALOGUE_STATE = "the bridge's catalogue is known";
+    static final String CATALOGUE_STATE = "the catalogue pins room lounge, a light makes no key, two scenes make the "
+        + "same key, a scene has no group and a pin matches nothing";
+    static final String ID = "[0-9a-f]{16}";
+    static final String EXAMPLE_ID = "0123456789abcdef";
     static final String PENDING_ID = "00000000-0000-4000-8000-000000000001";
 
     @Pact(consumer = "admin-app", provider = PROVIDER)
@@ -64,19 +70,34 @@ class HueReadsPactTest {
                     reported.booleanValue("gone", true);
                 }));
             }))), "a read of the catalogue", CATALOGUE_STATE, "/v1/catalogue", ReadsPacts.object(body -> {
-                body.eachLike("rooms", room -> {
-                    room.stringType("key", "lounge");
-                    room.stringType("name", "Lounge");
-                });
-                body.eachLike("zones", zone -> {
-                    zone.stringType("key", "guest_room");
-                    zone.stringType("name", "Guest Room");
-                });
-                body.eachLike("scenes", scene -> {
-                    scene.stringType("key", "guest_room_relax");
-                    scene.stringType("name", "Relax");
+                body.eachLike("rooms", room -> entry(room, "lounge", "Lounge"));
+                body.eachLike("zones", zone -> entry(zone, "guest_room", "Guest Room"));
+                body.eachLike("scenes", scene -> entry(scene, "guest_room_relax", "Relax"));
+                body.eachLike("lights", light -> entry(light, "lounge_lamp", "Lounge lamp"));
+                body.array("unresolved", unresolved -> {
+                    unresolved.object(entry -> unresolved(entry, "lights", "pin-unmatched", "ghost_lamp"));
+                    unresolved.object(entry -> unresolved(entry, "lights", "no-key", null));
+                    unresolved.object(entry -> unresolved(entry, "scenes", "no-group", null));
+                    unresolved.object(entry -> unresolved(entry, "scenes", "collision", null));
+                    unresolved.object(entry -> unresolved(entry, "scenes", "collision", null));
                 });
             })).toPact(V4Pact.class);
+    }
+
+    private static void entry(LambdaDslObject entry, String key, String name) {
+        entry.stringType("key", key);
+        entry.stringType("name", name);
+        entry.stringMatcher("id", ID, EXAMPLE_ID);
+        entry.booleanType("pinned", true);
+    }
+
+    private static void unresolved(LambdaDslObject entry, String kind, String reason, String key) {
+        entry.stringValue("kind", kind);
+        entry.stringMatcher("id", ID, EXAMPLE_ID);
+        entry.stringValue("reason", reason);
+        if (key != null) {
+            entry.stringValue("key", key);
+        }
     }
 
     @Test
@@ -107,6 +128,17 @@ class HueReadsPactTest {
             assertThat(names.nameOf("rooms", "lounge")).isEqualTo("Lounge");
             assertThat(names.nameOf("zones", "guest_room")).isEqualTo("Guest Room");
             assertThat(names.nameOf("scenes", "guest_room_relax")).isEqualTo("Relax");
+            assertThat(names.entries()).containsExactly(
+                new CatalogueEntry("rooms", "lounge", "Lounge", EXAMPLE_ID, true),
+                new CatalogueEntry("zones", "guest_room", "Guest Room", EXAMPLE_ID, true),
+                new CatalogueEntry("scenes", "guest_room_relax", "Relax", EXAMPLE_ID, true),
+                new CatalogueEntry("lights", "lounge_lamp", "Lounge lamp", EXAMPLE_ID, true));
+            assertThat(names.unresolved()).containsExactly(
+                new Unresolved("lights", EXAMPLE_ID, "pin-unmatched", "ghost_lamp"),
+                new Unresolved("lights", EXAMPLE_ID, "no-key", ""),
+                new Unresolved("scenes", EXAMPLE_ID, "no-group", ""),
+                new Unresolved("scenes", EXAMPLE_ID, "collision", ""),
+                new Unresolved("scenes", EXAMPLE_ID, "collision", ""));
         }
     }
 

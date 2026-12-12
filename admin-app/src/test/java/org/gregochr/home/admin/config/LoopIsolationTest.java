@@ -18,6 +18,8 @@ import org.gregochr.home.admin.read.DevicesReads;
 import org.gregochr.home.admin.testing.Reads;
 import org.gregochr.home.admin.testing.StubSourceConfig;
 import org.gregochr.home.admin.view.DevicesPage;
+import org.gregochr.home.admin.view.DiscoveryPage;
+import org.gregochr.home.admin.view.DiscoverySection;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -82,6 +84,20 @@ class LoopIsolationTest {
         assertEachItemRendersAlone("frame", List.of(page.frame()));
         assertEachItemRendersAlone("frameNav", page.frame().frameNav());
         assertEachItemRendersAlone("frameDots", page.frame().frameDots());
+    }
+
+    @Test
+    void everyLoopOfTheDiscoveryPageRendersFromItsItemAlone() throws IOException {
+        String catalogue = "{\"rooms\":[{\"key\":\"lounge\",\"id\":\"0123456789abcdef\",\"name\":\"Lounge\","
+            + "\"pinned\":true}],\"households\":[{\"id\":\"00112233445566ff\",\"chosen\":true},"
+            + "{\"id\":\"ffeeddccbbaa9988\"}],\"unresolved\":[{\"kind\":\"rooms\",\"id\":\"fedcba9876543210\","
+            + "\"reason\":\"collision\"}]}";
+        DiscoveryPage page = DiscoveryPage.of(Reads.of("{\"resources\":{}}", catalogue, "{\"resources\":{}}", "{}"));
+        DiscoverySection section = page.sections().getFirst();
+
+        assertEachItemRendersAlone("sections", page.sections());
+        assertEachItemRendersAlone("sectionRows", section.sectionRows());
+        assertEachItemRendersAlone("sectionHouseholds", section.sectionHouseholds());
     }
 
     @Test

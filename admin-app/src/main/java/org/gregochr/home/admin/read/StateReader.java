@@ -35,7 +35,7 @@ public final class StateReader {
         static Resource of(Map.Entry<String, JsonNode> entry) {
             String path = entry.getKey();
             int slash = path.indexOf('/');
-            if (slash <= 0 || !ResourceKey.isValid(path.substring(slash + 1))) {
+            if (slash == -1 || !ResourceKey.isValid(path.substring(slash + 1))) {
                 return null;
             }
             JsonNode node = entry.getValue();

@@ -94,6 +94,16 @@ meter { width: 6rem; height: 0.6rem; vertical-align: middle; }
 @media (prefers-reduced-motion: reduce) {
   .playing { animation: none; }
 }
+.intro { max-width: 60rem; color: var(--muted); }
+table.keys { width: 100%; border-collapse: collapse; background: var(--card); }
+table.keys th, table.keys td { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+table.keys th { color: var(--muted); font-size: 0.85rem; font-weight: 500; }
+table.keys p { margin: 0.25rem 0 0; font-size: 0.85rem; }
+.why { color: var(--muted); }
+.fix { color: var(--warn); }
+.yaml { user-select: all; }
+pre.yaml { padding: 0.75rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--card); overflow-x: auto; }
+.households { padding-left: 1.25rem; }
 @media (max-width: 40rem) {
   body { flex-direction: column; }
   .sidebar { flex: none; border-right: 0; border-bottom: 1px solid var(--line); }

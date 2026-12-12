@@ -46,7 +46,7 @@ class HostileTextTest {
     }
 
     private static String json(String text) {
-        return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\"";
     }
 
     private Document pageWithAllNames(String hostile) throws Exception {
@@ -83,6 +83,66 @@ class HostileTextTest {
         assertThat(document.select(".track").eachText()).contains(hostile.strip() + " – " + hostile.strip());
         assertThat(document.select(".detail").eachText()).contains("Source: " + hostile.strip());
         assertThat(document.select("#hue-heading ~ ul.cards .detail").eachText()).contains("Scene: " + hostile.strip());
+    }
+
+    private Document discoveryWithAllNames(String hostile) throws Exception {
+        String catalogue = "{\"rooms\":[{\"key\":\"lounge\",\"id\":\"0123456789abcdef\",\"name\":" + json(hostile)
+            + ",\"pinned\":true},{\"key\":\"bed1\",\"id\":\"fedcba9876543210\",\"name\":" + json(hostile)
+            + ",\"pinned\":false}],\"favourites\":[{\"key\":\"radio_one\",\"id\":\"00112233445566ff\",\"name\":"
+            + json(hostile) + "}],\"households\":[{\"id\":\"00112233445566ff\",\"chosen\":true},"
+            + "{\"id\":\"ffeeddccbbaa9988\"}],\"unresolved\":[{\"kind\":" + json(hostile)
+            + ",\"id\":\"ffeeddccbbaa9988\",\"reason\":" + json(hostile) + ",\"key\":" + json(hostile)
+            + "},{\"kind\":\"rooms\",\"id\":" + json(hostile) + ",\"reason\":\"collision\"}]}";
+        source.set(Reads.of("{\"resources\":{}}", catalogue, "{\"resources\":{}}", catalogue));
+        String html = mvc.perform(get("/discovery")).andReturn().getResponse()
+            .getContentAsString(StandardCharsets.UTF_8);
+        return Jsoup.parse(html);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"<script>alert(1)</script>", "\"><img src=x onerror=alert(1)>", "{{x}}", "{{{x}}}",
+        "${x}", "<style>*{display:none}</style>", "</main><h1>pwned</h1>", "&lt;b&gt;", "javascript:alert(1)",
+        "' onmouseover='x()", "{{#sections}}{{sectionTitle}}{{/sections}}", "{{>head}}", "</pre><h1>pwned</h1>",
+        "</code></td></tr></table><h1>pwned</h1>"})
+    void hostileTextIsPrintedAsTextOnEveryPlaceItAppearsOnTheDiscoveryPage(String hostile) throws Exception {
+        Document document = discoveryWithAllNames(hostile);
+
+        assertThat(document.select("script, img, style, iframe, svg, form, a[href^=javascript]")).isEmpty();
+        assertThat(document.select("h1").eachText()).as("no injected heading").containsExactly("Discovery and keys");
+        assertThat(document.select("[onerror], [onmouseover], [onclick]")).isEmpty();
+        assertThat(document.select("section h2").eachText()).containsExactly("Sonos", "Hue");
+        // The name is shown, escaped, in the table's second column.
+        assertThat(document.select("#sonos-discovery ~ table tbody tr").first().select("td").get(1).text())
+            .isEqualTo(hostile.replaceAll("\\s+", " ").strip());
+        // The unresolved row prints the kind as text; its reason is not known, so only "Unresolved" is said.
+        assertThat(document.select("#sonos-discovery ~ table tbody tr").eachText()).anyMatch(
+            text -> text.contains("Unresolved"));
+        assertThat(document.select(".why, .fix").eachText()).noneMatch(text -> text.contains(hostile.strip()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"<b>x</b>", "{{stats}}", "a\"b#c:d", "line1\nline2: yaml", " - injected: true"})
+    void aNameInTheYamlIsOnlyEverATrailingCommentOnTheDiscoveryPage(String hostile) throws Exception {
+        Document document = discoveryWithAllNames(hostile);
+
+        String block = document.select("#sonos-discovery ~ pre.yaml").first().wholeText();
+
+        assertThat(block.lines().toList()).as("a name adds no line to the block").hasSize(6);
+        assertThat(block).doesNotContain("<").doesNotContain("{{").doesNotContain("injected: true")
+            .doesNotContain(" ");
+        assertThat(document.select("code.yaml").eachText()).as("each line to copy is key and id only")
+            .allMatch(line -> line.matches("[a-z][a-z0-9_]*: \"[0-9a-f]{16}\"|household: \"[0-9a-f]{16}\"|"
+                + "# choose_a_key: \"[0-9a-f]{16}\""));
+    }
+
+    @Test
+    void theRawDiscoveryResponseNeverHoldsAnUnescapedAngleBracketFromAName() throws Exception {
+        discoveryWithAllNames("<b>x</b>");
+
+        String html = mvc.perform(get("/discovery")).andReturn().getResponse()
+            .getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(html).contains("&lt;b&gt;x&lt;/b&gt;").doesNotContain("<b>x</b>");
     }
 
     @Test

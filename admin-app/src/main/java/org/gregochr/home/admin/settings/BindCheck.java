@@ -76,7 +76,7 @@ public final class BindCheck {
     private static void requireLoopbackLiteral(String property, String address) {
         String problem = property + " must be a loopback IP address (127.0.0.1 or ::1), written as a number: the app "
             + "has no login and listens on this machine only";
-        if (address == null || address.isBlank()) {
+        if (address == null) {
             throw new IllegalStateException(problem);
         }
         InetAddress parsed;

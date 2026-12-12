@@ -91,6 +91,19 @@ final class PactHousehold {
     }
 
     /**
+     * Publishes the named rooms on fake players 1, 2, and so on, all alone, as a topology newer than the fake's
+     * current one, without waiting for the service to apply it: some of the names make no key (two the same, or none
+     * at all), so the rooms to wait for are the caller's to say.
+     *
+     * @param sonos the fake household
+     * @param names the room names, in player order
+     */
+    static void publishWithoutWaiting(FakeSonos sonos, String... names) {
+        long newer = sonos.topology().map(Topology::readSeq).orElse(0L) + 1;
+        sonos.publish(of(newer, 1, names));
+    }
+
+    /**
      * Publishes a household in which the visible rooms (fake players 1, 2, and so on) are as given, and the next
      * fake player is a portable that has fallen asleep: it left the topology with the reason {@code sleeping}. Any
      * room the service knew before and that is not named is gone. The service must already know the sleeper, as it

@@ -1,12 +1,15 @@
 package org.gregochr.home.hue.api;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.hue.api.HuePactFixtures.gone;
 import static org.gregochr.home.hue.api.HuePactFixtures.lounge;
 import static org.gregochr.home.hue.api.HuePactFixtures.named;
 import static org.gregochr.home.hue.api.HuePactFixtures.sceneActive;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import java.util.function.Consumer;
 
 import au.com.dius.pact.provider.junit5.PactVerificationContext;
@@ -15,7 +18,9 @@ import au.com.dius.pact.provider.junitsupport.Provider;
 import au.com.dius.pact.provider.junitsupport.State;
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder;
 import au.com.dius.pact.provider.spring.spring7.Spring7MockMvcTestTarget;
+import com.jayway.jsonpath.JsonPath;
 import org.gregochr.home.hue.catalogue.Fx;
+import org.gregochr.home.hue.catalogue.HueIds;
 import org.gregochr.home.hue.config.StubBeans;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.state.StateStore;
@@ -27,6 +32,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.node.ArrayNode;
 
 /**
@@ -39,6 +46,9 @@ import tools.jackson.databind.node.ArrayNode;
 @au.com.dius.pact.provider.junitsupport.Consumer("admin-app")
 @PactFolder("${pact.rootDir}")
 class HueAdminPactTest extends HueApiTestBase {
+
+    private static final String CATALOGUE = "the catalogue pins room lounge, a light makes no key, two scenes make the "
+        + "same key, a scene has no group and a pin matches nothing";
 
     @Autowired
     private StateStore store;
@@ -82,8 +92,28 @@ class HueAdminPactTest extends HueApiTestBase {
         });
     }
 
-    @State("the bridge's catalogue is known")
-    void catalogueKnown() {
-        service.cacheChanged(Fx.changed(named()));
+    /**
+     * The catalogue of the 8b pact, seeded through the service's own seams: room lounge and light ghost_lamp are
+     * pinned in the configuration (see {@link #pins}, the room's pin names the key its name makes, so no other state
+     * changes), light 100 is renamed so that its name makes no key, scene 302 gets scene 301's name so that the two
+     * collide, and scene 303 loses its group. The state checks the service's own answer says so.
+     */
+    @State(CATALOGUE)
+    void catalogueWithPinsAndWhatHasNoKey() throws Exception {
+        Consumer<ArrayNode> change = named().andThen(Fx.rename(100, "!!!")).andThen(Fx.rename(302, "Scene 1"))
+            .andThen(data -> Fx.find(data, 303).remove("group"));
+        service.cacheChanged(Fx.changed(change));
+        String body = mvc.perform(get("/v1/catalogue").header("X-Client-Id", "admin")).andReturn().getResponse()
+            .getContentAsString();
+        assertThat(JsonPath.<List<String>>read(body, "$.unresolved[*].reason")).containsExactly("pin-unmatched",
+            "no-key", "no-group", "collision", "collision");
+        assertThat(JsonPath.<List<Boolean>>read(body, "$.rooms[*].pinned")).contains(true);
+    }
+
+    /** The pins of the catalogue state: room lounge, and a light that no bridge has. */
+    @DynamicPropertySource
+    static void pins(DynamicPropertyRegistry registry) {
+        registry.add("hue.pins.rooms.lounge", () -> HueIds.of(Fx.id(10)));
+        registry.add("hue.pins.lights.ghost_lamp", () -> "0000000000000000");
     }
 }

@@ -32,9 +32,10 @@ public final class Bodies {
     /** sonos-service's catalogue, names and keys. */
     public static final String SONOS_CATALOGUE = """
         {"rooms":[{"key":"lounge","id":"0123456789abcdef","name":"Lounge","model":"Example Model",
-            "coordinator":"lounge","volumeCap":60},
-          {"key":"bed1","id":"fedcba9876543210","name":"Bedroom","coordinator":"lounge"}],
-         "favourites":[{"key":"radio_one","id":"fedcba9876543210","name":"Radio One","type":"radio","playable":true}],
+            "coordinator":"lounge","volumeCap":60,"pinned":false},
+          {"key":"bed1","id":"fedcba9876543210","name":"Bedroom","coordinator":"lounge","pinned":true}],
+         "favourites":[{"key":"radio_one","id":"fedcba9876543210","name":"Radio One","type":"radio","playable":true,
+            "pinned":true}],
          "households":[{"id":"00112233445566ff","players":3,"chosen":true}],"unresolved":[]}
         """;
 
@@ -54,11 +55,13 @@ public final class Bodies {
 
     /** hue-service's catalogue. */
     public static final String HUE_CATALOGUE = """
-        {"rooms":[{"key":"lounge","id":"0123456789abcdef","name":"Lounge","lights":["lounge_lamp"]}],
-         "zones":[{"key":"bed_zone","id":"fedcba9876543210","name":"Bed zone","lights":["bed_lamp"]}],
-         "scenes":[{"key":"lounge_relax","id":"00112233445566ff","name":"Relax","group":"rooms/lounge","level":35.5}],
+        {"rooms":[{"key":"lounge","id":"0123456789abcdef","name":"Lounge","lights":["lounge_lamp"],
+            "pinned":false}],
+         "zones":[{"key":"bed_zone","id":"fedcba9876543210","name":"Bed zone","lights":["bed_lamp"],"pinned":true}],
+         "scenes":[{"key":"lounge_relax","id":"00112233445566ff","name":"Relax","group":"rooms/lounge","level":35.5,
+            "pinned":false}],
          "lights":[{"key":"lounge_lamp","id":"ffeeddccbbaa9988","name":"Lounge lamp","rooms":["rooms/lounge"],
-            "zones":[],"capabilities":["dimming"]}],"unresolved":[]}
+            "zones":[],"capabilities":["dimming"],"pinned":false}],"unresolved":[]}
         """;
 
     private Bodies() {
