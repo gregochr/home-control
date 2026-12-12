@@ -36,7 +36,10 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** The client label, the MDC, and the one log line per request. */
+/**
+ * The client label, the MDC, and the one log line per request: DEBUG for a read that worked, INFO for everything
+ * else. The capture is at DEBUG so that every line is seen, and the level is asserted on each.
+ */
 @Tag("spring")
 @SpringBootTest(classes = LampTestApplication.class)
 @AutoConfigureMockMvc
@@ -53,7 +56,7 @@ class ClientIdFilterTest {
     void capture() {
         appender.start();
         filterLog.addAppender(appender);
-        filterLog.setLevel(Level.INFO);
+        filterLog.setLevel(Level.DEBUG);
     }
 
     @AfterEach
@@ -91,12 +94,53 @@ class ClientIdFilterTest {
             })).andExpect(status().isOk());
         assertThat(appender.list).hasSize(1);
         ILoggingEvent event = appender.list.getFirst();
+        assertThat(event.getLevel()).isEqualTo(Level.DEBUG);
         assertThat(event.getFormattedMessage())
             .isEqualTo("GET /v1/probe/mdc 200 client=desk_panel remote=203.0.113.9 " + millisOf(event) + " ms");
         assertThat(event.getKeyValuePairs()).extracting(pair -> pair.key, pair -> pair.value)
             .contains(tuple("method", "GET"),
                 tuple("path", "/v1/probe/mdc"),
                 tuple("status", 200));
+    }
+
+    @Test
+    void aCommandIsLoggedAtInfoWhereASuccessfulReadIsLoggedAtDebug() throws Exception {
+        mvc.perform(get("/v1/probe/mdc")).andExpect(status().isOk());
+        mvc.perform(post("/v1/lamps/desk/on").header(ClientIdFilter.HEADER, "level_panel"))
+            .andExpect(status().isAccepted());
+
+        assertThat(appender.list).extracting(ILoggingEvent::getLevel, event -> event.getFormattedMessage()
+            .substring(0, event.getFormattedMessage().indexOf(" client=")))
+            .containsExactly(tuple(Level.DEBUG, "GET /v1/probe/mdc 200"),
+                tuple(Level.INFO, "POST /v1/lamps/desk/on 202"));
+    }
+
+    @Test
+    void atTheDefaultInfoLevelASuccessfulReadLeavesNoLineAndEveryOtherRequestDoes() throws Exception {
+        filterLog.setLevel(Level.INFO);
+
+        mvc.perform(get("/v1/probe/mdc")).andExpect(status().isOk());
+        assertThat(appender.list).isEmpty();
+
+        mvc.perform(get("/v1/nowhere")).andExpect(status().isNotFound());
+        mvc.perform(post("/v1/lamps/desk/on")).andExpect(status().isAccepted());
+
+        assertThat(appender.list).extracting(ILoggingEvent::getLevel).containsExactly(Level.INFO, Level.INFO);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "GET,200,DEBUG", "GET,204,DEBUG", "GET,299,DEBUG", "GET,304,DEBUG", "HEAD,200,DEBUG", "HEAD,304,DEBUG",
+        "GET,199,INFO", "GET,300,INFO", "GET,301,INFO", "GET,303,INFO", "GET,305,INFO", "GET,400,INFO",
+        "GET,404,INFO", "GET,500,INFO", "HEAD,404,INFO",
+        "POST,200,INFO", "POST,202,INFO", "PUT,200,INFO", "DELETE,204,INFO", "OPTIONS,200,INFO", "PATCH,304,INFO"})
+    void onlyASuccessfulGetOrHeadIsQuiet(String method, int status, String expected) {
+        assertThat(ClientIdFilter.levelOf(method, status).name()).isEqualTo(expected);
+    }
+
+    @Test
+    void aLowerCaseMethodIsNotARead() {
+        assertThat(ClientIdFilter.levelOf("get", 200).name()).isEqualTo("INFO");
     }
 
     private static Object millisOf(ILoggingEvent event) {

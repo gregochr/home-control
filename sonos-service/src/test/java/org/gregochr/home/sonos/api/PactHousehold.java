@@ -27,6 +27,7 @@ import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.Track;
 import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.device.VanishedDevice;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandFamily;
@@ -69,13 +70,49 @@ final class PactHousehold {
      * @param names the room names, in player order
      */
     static void publish(FakeSonos sonos, StateStore store, boolean grouped, String... names) {
-        long newer = sonos.topology().map(Topology::readSeq).orElse(0L) + 1;
-        sonos.publish(of(newer, grouped, names));
-        Eventually.await("the household to be applied", () -> Arrays.stream(names)
-            .allMatch(name -> store.snapshot().containsKey("rooms/" + name.toLowerCase(Locale.ROOT))));
+        publishGroupOf(sonos, store, grouped ? names.length : 1, names);
     }
 
-    private static Topology of(long readSeq, boolean grouped, String... names) {
+    /**
+     * Publishes the named rooms like {@link #publish}, with the first {@code groupSize} of them one group, the first
+     * coordinating, and every other room alone.
+     *
+     * @param sonos the fake household
+     * @param store the service's state store
+     * @param groupSize how many of the first rooms are one group
+     * @param names the room names, in player order
+     */
+    static void publishGroupOf(FakeSonos sonos, StateStore store, int groupSize, String... names) {
+        long newer = sonos.topology().map(Topology::readSeq).orElse(0L) + 1;
+        sonos.publish(of(newer, groupSize, names));
+        Eventually.await("the household to be applied", () -> Arrays.stream(names)
+            .allMatch(name -> store.snapshot()
+                .containsKey("rooms/" + name.toLowerCase(Locale.ROOT).replace(' ', '_'))));
+    }
+
+    /**
+     * Publishes a household in which the visible rooms (fake players 1, 2, and so on) are as given, and the next
+     * fake player is a portable that has fallen asleep: it left the topology with the reason {@code sleeping}. Any
+     * room the service knew before and that is not named is gone. The service must already know the sleeper, as it
+     * only keeps a sleeping portable it has seen.
+     *
+     * @param sonos the fake household
+     * @param store the service's state store
+     * @param groupSize how many of the first visible rooms are one group, the first coordinating
+     * @param sleeperKey the sleeping room's key, such as {@code guest_room}
+     * @param visible the names of the rooms still visible, in player order
+     */
+    static void publishWithASleeper(FakeSonos sonos, StateStore store, int groupSize, String sleeperKey,
+            String... visible) {
+        Topology visibleOnly = of(0, groupSize, visible);
+        long newer = sonos.topology().map(Topology::readSeq).orElse(0L) + 1;
+        sonos.publish(new Topology(visibleOnly.players(), visibleOnly.groups(), List.of(),
+            List.of(new VanishedDevice(FakeIds.player(visible.length + 1), VanishedDevice.SLEEPING_REASON)), newer));
+        Eventually.await("the sleeper to be applied", () -> store.snapshot().containsKey("rooms/" + sleeperKey)
+            && offline().test(store.snapshot().get("rooms/" + sleeperKey)));
+    }
+
+    private static Topology of(long readSeq, int groupSize, String... names) {
         List<Player> players = new ArrayList<>();
         List<PlayerId> ids = new ArrayList<>();
         for (int index = 0; index < names.length; index++) {
@@ -85,11 +122,8 @@ final class PactHousehold {
                 new InetSocketAddress(InetAddress.getLoopbackAddress(), 1400), 1));
         }
         List<Group> groups = new ArrayList<>();
-        if (grouped) {
-            groups.add(new Group(ids.get(0), ids));
-        } else {
-            ids.forEach(id -> groups.add(new Group(id, List.of(id))));
-        }
+        groups.add(new Group(ids.get(0), List.copyOf(ids.subList(0, groupSize))));
+        ids.subList(groupSize, ids.size()).forEach(id -> groups.add(new Group(id, List.of(id))));
         return new Topology(players, groups, List.of(), List.of(), readSeq);
     }
 

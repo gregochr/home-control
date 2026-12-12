@@ -453,9 +453,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `Content-Security-Policy: default-src 'none'; sandbox`. The admin relay marks an image `immutable` only when the
   service's `ETag` equals the version in its URL, and `no-store` otherwise.
   [ADR-0030](docs/adr/0030-artwork-proxy.md), [ADR-0014](docs/adr/0014-lan-boundary-no-auth.md) (amended 2026-12-11)
-- The starter's filters start at `HIGHEST_PRECEDENCE + 1` (Origin, client id, body limit, empty body, in that order),
-  leaving the first place to a client app's own header filter, so admin-app's security headers are on the Origin
-  filter's 403 too. Nothing in the services registers a filter at `HIGHEST_PRECEDENCE`.
+- The starter's filters start at `HIGHEST_PRECEDENCE + 2` (Origin, client id, body limit, empty body, in that order).
+  `HIGHEST_PRECEDENCE` is left to Boot's encoding filter and a client app's own header filter, so admin-app's security
+  headers are on the Origin filter's 403 too; `HIGHEST_PRECEDENCE + 1` is Boot's `ServerHttpObservationFilter`, which
+  stays ahead of all four. Nothing in the services registers a filter at `HIGHEST_PRECEDENCE` or `+ 1`.
 - The starter logs a successful (2xx or 304) `GET` or `HEAD` at DEBUG, so an open admin page refreshing does not
   flood the INFO log; every other request, including every command, stays INFO.
 - The admin app's Commands page never merges the two services' outcomes: one section per service, each in that

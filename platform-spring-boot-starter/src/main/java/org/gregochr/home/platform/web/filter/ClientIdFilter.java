@@ -15,6 +15,7 @@ import org.gregochr.home.platform.core.time.Ticker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.slf4j.event.Level;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -30,6 +31,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * ({@code Prefer: wait}, an event stream) is logged when its async dispatch finishes, so the status is the real
  * one and the duration covers the whole wait. A request that throws is logged by the error dispatch, with the status
  * the error controller sent.
+ *
+ * <p>A successful (2xx or 304) {@code GET} or {@code HEAD} is logged at DEBUG, so a page that refreshes itself does
+ * not flood the INFO log; every other request, every command (all {@code POST}) included, is logged at INFO.
  */
 public final class ClientIdFilter extends OncePerRequestFilter {
 
@@ -111,6 +115,14 @@ public final class ClientIdFilter extends OncePerRequestFilter {
         return ResourceKey.isValid(header) ? header : INVALID;
     }
 
+    /** DEBUG for a read that worked (2xx or 304), INFO for everything else. */
+    static Level levelOf(String method, int status) {
+        boolean read = "GET".equals(method) || "HEAD".equals(method);
+        boolean worked = (status >= HttpServletResponse.SC_OK && status < HttpServletResponse.SC_MULTIPLE_CHOICES)
+            || status == HttpServletResponse.SC_NOT_MODIFIED;
+        return read && worked ? Level.DEBUG : Level.INFO;
+    }
+
     private record RequestLine(String method, String path) {
     }
 
@@ -119,8 +131,8 @@ public final class ClientIdFilter extends OncePerRequestFilter {
         long started = (Long) request.getAttribute(STARTED_ATTRIBUTE);
         long millis = Duration.ofNanos(Ticker.system().getAsLong() - started).toMillis();
         RequestLine line = (RequestLine) request.getAttribute(REQUEST_LINE_ATTRIBUTE);
-        LOG.atInfo().addKeyValue("method", line.method()).addKeyValue("path", line.path())
-            .addKeyValue("status", status).addKeyValue("durationMs", millis)
+        LOG.atLevel(levelOf(line.method(), status)).addKeyValue("method", line.method())
+            .addKeyValue("path", line.path()).addKeyValue("status", status).addKeyValue("durationMs", millis)
             .log("{} {} {} client={} remote={} {} ms", line.method(), line.path(), status, client,
                 request.getRemoteAddr(), millis);
     }

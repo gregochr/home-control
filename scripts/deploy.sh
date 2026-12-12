@@ -23,7 +23,7 @@
 # read from a file into a shell variable and handed to the one `gh` call that needs it. It is never exported, put
 # on a command line or printed.
 #
-# HC_MODULES (space-separated, default all three) may also be used on a first deploy to stage it, for example
+# HC_MODULES (space-separated, default all four) may also be used on a first deploy to stage it, for example
 # HC_MODULES="hue-service sonos-service" ./deploy.sh sha-1234567 before the deck's config exists (docs/FIRST-DEPLOY.md).
 # An unknown module fails at once. A subset deploy leaves the other modules running and records them unchanged in
 # release.json (their digests and tags), so a later rollback never removes a healthy container it did not deploy.
@@ -43,7 +43,7 @@ unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN
 root="${HC_ROOT:-/opt/home-control}"
 repo="${HC_REPO:-gregochr/home-control}"
 registry="${HC_REGISTRY:-ghcr.io/gregochr}"
-modules="${HC_MODULES:-sonos-service hue-service deck-adapter}"
+modules="${HC_MODULES:-sonos-service hue-service deck-adapter admin-app}"
 workflow="${HC_WORKFLOW:-image.yml}"
 token_file="${HC_GH_TOKEN_FILE:-$root/secrets/gh-token}"
 health_timeout="${HC_HEALTH_TIMEOUT:-180}"
@@ -68,6 +68,7 @@ port_for() {
         sonos-service) echo 8781 ;;
         hue-service) echo 8782 ;;
         deck-adapter) echo 8783 ;;
+        admin-app) echo 8784 ;;
         *) fail "no health port known for module '$1'" ;;
     esac
 }
@@ -137,7 +138,7 @@ fi
 
 # previous_images: one "module=image@digest" line per module of the last successful release, checked against the
 # registry and the module's name before anything is written from it.
-all_modules=(sonos-service hue-service deck-adapter)
+all_modules=(sonos-service hue-service deck-adapter admin-app)
 previous_images=""
 previous_version=""
 old_current="null"

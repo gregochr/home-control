@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{{#frame}}{{#frameRefreshes}}<meta http-equiv="refresh" content="{{frameRefreshSeconds}}">
+{{/frameRefreshes}}<title>{{frameTitle}} - Home control admin</title>
+<link rel="stylesheet" href="/static/admin.css">
+</head>
+<body>
+<nav class="sidebar" aria-label="Pages">
+<p class="brand">Home control</p>
+<ul class="nav">
+{{#frameNav}}<li><a href="/{{navPath}}"{{#navCurrent}} aria-current="page"{{/navCurrent}}>{{navText}}</a></li>
+{{/frameNav}}</ul>
+<ul class="dots">
+{{#frameDots}}<li><span class="dot {{dotTone}}" aria-hidden="true"></span>{{dotName}} <span class="dot-label">{{dotLabel}}</span></li>
+{{/frameDots}}</ul>
+</nav>
+<main>
+{{/frame}}

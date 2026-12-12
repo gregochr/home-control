@@ -623,8 +623,8 @@ offline: art failing says nothing about commands.
 ### Changes outside the module
 
 - **Starter: filter order.** `OriginRejectingFilter`, `ClientIdFilter`, `BodyLimitFilter` and `EmptyBodyFilter` move
-  from `HIGHEST_PRECEDENCE` … `+3` to `HIGHEST_PRECEDENCE + 1` … `+4`, in the same relative order, so a client app's
-  own first filter can run before the Origin filter's 403. Nothing in the services registers a filter at
+  from `HIGHEST_PRECEDENCE` … `+3` to `HIGHEST_PRECEDENCE + 2` … `+5`, in the same relative order, so a client app's
+  own first filter can run before the Origin filter's 403 and Boot's observation filter (`+ 1`) stays ahead of them. Nothing in the services registers a filter at
   `HIGHEST_PRECEDENCE`, apart from Boot's character-encoding filter, which writes no response, so they behave as
   before. A starter test pins the four orders.
 - **Starter: quieter successful reads.** `ClientIdFilter` logs a successful (2xx or 304) `GET` or `HEAD` at DEBUG;
@@ -669,7 +669,7 @@ admin:
   - headers: `X-Client-Id: admin`, `Accept: application/json`; no `Origin`.
 - **Results:**
   - a 200 with JSON is parsed by the readers;
-  - anything else becomes `Missing(why)`, where `why` is one of `refused`, `timeout`, `too-large`, `bad-json` or
+  - anything else becomes `Missing(why)`, where `why` is one of `unreachable`, `timeout`, `too-large`, `bad-json` or
     `status <n>`. The page banner names the service and the kind.
 
   Logs name the service and the kind, never a body.
@@ -747,8 +747,12 @@ Content, from both `GET /v1/state` responses and the catalogues' display names, 
     admin-app's container and restores the three others from `release.json`.
 - **`scripts/release.sh`:** `all_modules`, the remote default module list, and port `8784` in the probe; the header
   comment's "probes ports 8781-8783" (line 18) becomes 8781-8784; its test updated. **Redeploying a tag from before
-  admin-app** needs `HC_MODULES="sonos-service hue-service deck-adapter"`, since that tag has no admin-app image; the
-  script's comment and SETUP say so.
+  admin-app** cannot use `HC_MODULES`: that tag's own `deploy.sh` has no `port_for admin-app` and its `compose.yaml`
+  has no admin-app service. So `--redeploy` finds that the tag's `compose.yaml` has no admin-app service, and the host
+  first stops and removes the admin-app container (`docker compose rm -sf admin-app`, against the current files) and
+  drops admin-app from `release.json`, says so, and then runs the old tag's deploy with the other three modules; only
+  three Publish jobs and three packages are expected. The script's comment, SETUP and `release.test.sh` say and
+  prove it.
 - **`image.yml`:** `admin-app` with `port: "8784"` in the build-only matrix **and** the publish matrix, in this PR,
   because publish, compose and deploy change together (STEP-5 5d).
 - **The new GHCR package is private when first published.** `release.sh` step 5 checks every image is public, so the
@@ -769,8 +773,17 @@ Content, from both `GET /v1/state` responses and the catalogues' display names, 
   - adding the MagicDNS name to `home.allowed-hosts` if check 8e.1 shows it arrives as `Host`;
   - that the app has no login, so the tailnet ACL is its access control;
   - that behind `serve` the logged remote address is always `127.0.0.1`;
-  - making the GHCR package public, and the `HC_MODULES` note for older tags;
+  - making the GHCR package public, and how redeploying a tag from before admin-app removes the container;
   - 8784 needs no ufw rule.
+
+### 8a as built: deviations (2026-12-11)
+
+- The **400 page** and `view.Links` are deferred to 8c: 8a has no query parameters, so neither has a user yet.
+- The deck is optional: `DevicesReads` and `HttpServiceSource` take an `Optional<ServiceClient>` for it, not a
+  nullable one, and the Devices page hides the deck card when it is empty.
+- The startup test on a second loopback address is dropped (macOS binds only 127.0.0.1 on the loopback interface by default, so the
+  test could not run on the owner's Mac).
+- `Frame.Nav` paths have no leading slash; the headers' logic lives in `view.SecurityHeaders`.
 
 ### 8a tests
 
@@ -940,6 +953,11 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
     remembered for 10 s per path and `v` (monotonic `Ticker`), during which the relay answers 404 without a call.
 - **Devices** gains the room art image (8a's tile stays as the fallback beneath it).
 
+- **Art ids must never reach logs.** `ClientIdFilter` logs the request path of every request (DEBUG for a successful
+  GET or HEAD, INFO otherwise), so an art id in a path would be logged. The art relay must therefore take the id in a
+  way that keeps it out of that path logging (for example by logging a fixed route template), and a test must prove
+  it.
+
 ### 8d tests and pacts
 
 - `CataloguePageTest`.
@@ -1041,7 +1059,7 @@ After the release that carries 8d. Results go into PLAN §10 step 8 in public-sa
   - "no art" is 404 `not-found` with `reason: no-art`; `busy` is 503;
   - art ids and `pinned` are additive; art ids change at restart;
   - the art endpoints' caching and security headers (ADR-0030, ADR-0014);
-  - the starter's filters start at `HIGHEST_PRECEDENCE + 1`, leaving the first place to a client's header filter;
+  - the starter's filters start at `HIGHEST_PRECEDENCE + 2`, leaving the first place to a client's header filter and the second to Boot's observation filter;
   - successful GETs are logged at DEBUG;
   - the Commands page never merges services' outcomes;
   - the controllers sit in `api` for PIT's exclusion, and never throw for bad input.
@@ -1101,7 +1119,7 @@ log).
   - **§5.1:** the two art endpoints, `art` in room state and favourites, `pinned`, `busy`.
   - **§6.1:** `pinned`.
   - **§8:** the `admin-app` consumer and its pact files.
-  - **§9:** the fourth module in compose, deploy and release; the `HC_MODULES` note for older tags.
+  - **§9:** the fourth module in compose, deploy and release; redeploying a tag from before admin-app.
   - **§10 step 8:** this split and order, the narrowed bind, D9 moved, D27 folded into 8.0, and "needs its own auth"
     corrected to "has no login; the tailnet ACL is its access control" (ADR-0014). The hardening tail gains D31 and,
     as a post-v1 idea, a service-side `durationMs` on outcomes.

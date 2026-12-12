@@ -1,0 +1,55 @@
+# admin-app. Everything the owner sets is in config.yaml (docs/PLAN.md section 4), imported below.
+spring:
+  application:
+    name: admin-app
+  web:
+    resources:
+      # The starter turns resource mappings off for the services; this app serves its stylesheet, and only from
+      # /static/ (below), never anything else on the classpath.
+      add-mappings: true
+      static-locations: classpath:/static/
+      cache:
+        cachecontrol:
+          no-cache: true
+  mvc:
+    static-path-pattern: /static/**
+  mustache:
+    servlet:
+      # A template may read the model and nothing else: no request, no session, no request-time override.
+      expose-request-attributes: false
+      expose-session-attributes: false
+      allow-request-override: false
+      allow-session-override: false
+      # No RequestContext in the model either: {{springMacroRequestContext}} must not be there to read.
+      expose-spring-macro-helpers: false
+
+server:
+  # The app has no login: it listens on this machine only (BindCheck refuses anything else) and is reached through
+  # tailscale serve or an SSH tunnel.
+  address: 127.0.0.1
+  port: ${admin.server-port:8784}
+  # It never trusts X-Forwarded-* headers.
+  forward-headers-strategy: none
+
+logging:
+  level:
+    # Spring prints a view's whole model (every room's name and track) at DEBUG; never let it.
+    org.springframework.web.servlet.view: INFO
+    org.springframework.boot.mustache.servlet.view: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Only health: /actuator/env and /actuator/configprops must stay 404.
+        include: health
+
+---
+# A missing or unreadable config.yaml stops the app: this import is not optional. Tests run with the "test" profile,
+# which has no such file.
+spring:
+  config:
+    activate:
+      on-profile: "!test"
+    # The location can be moved with admin.config-file (a context test points it at a temporary file).
+    import: file:${admin.config-file:/config/config.yaml}

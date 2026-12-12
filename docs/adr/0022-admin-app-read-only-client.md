@@ -7,7 +7,7 @@ on 2026-12-07 (`docs/PLAN.md` §10 step 8;
 `CLAUDE.md`, "Scope for v1": "read-only, inside the LAN/Tailscale boundary"). Admin screens as a separate client
 date from the API review of 2026-12-05; rolled into v1 by the owner on 2026-12-07.
 
-Notes: nothing is built yet (step 8). Four screens exist as mockups (devices, discovery and keys, commands and
+Notes: the module and the Devices screen are built (PR 8a); the rest is steps 8b to 8d. Four screens exist as mockups (devices, discovery and keys, commands and
 health, favourites and scenes). The artwork proxy on sonos-service, which the admin app needs, is part of step 8.
 The owner confirmed the read-only default on 2026-12-08, "for now": editing can be revisited after v1.
 

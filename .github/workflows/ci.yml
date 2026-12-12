@@ -249,6 +249,9 @@ jobs:
           - shard: deck-adapter
             module: deck-adapter
             extra: ''
+          - shard: admin-app
+            module: admin-app
+            extra: ''
           - shard: hue-service-bridge
             module: hue-service
             extra: '-Dpit.targetClasses=org.gregochr.home.hue.bridge.*'

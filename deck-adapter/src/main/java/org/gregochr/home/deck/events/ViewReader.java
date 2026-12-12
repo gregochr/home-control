@@ -3,6 +3,7 @@ package org.gregochr.home.deck.events;
 import java.util.Optional;
 
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.json.Fields;
 import tools.jackson.databind.JsonNode;
 
 /**

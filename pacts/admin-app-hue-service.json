@@ -1,0 +1,268 @@
+{
+  "consumer": {
+    "name": "admin-app"
+  },
+  "interactions": [
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.HueReadsPactTest.theAppReadsTheGroupsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of the state of the groups",
+      "key": "920f2de8",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge is on with a brightness change pending, zone guest_room shows scene guest_room_relax and zone bed_zone has gone"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/state"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "resources": {
+              "bridge/home": {
+                "reported": {
+                  "online": true
+                }
+              },
+              "rooms/lounge": {
+                "desired": {
+                  "lighting": {
+                    "brightness": 60.0
+                  }
+                },
+                "pendingCommandId": "00000000-0000-4000-8000-000000000001",
+                "reported": {
+                  "brightness": 40.0,
+                  "on": true,
+                  "online": true
+                }
+              },
+              "zones/bed_zone": {
+                "reported": {
+                  "gone": true,
+                  "online": false
+                }
+              },
+              "zones/guest_room": {
+                "reported": {
+                  "activeScene": "guest_room_relax",
+                  "online": true
+                }
+              }
+            }
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.resources['rooms/lounge'].desired.lighting.brightness": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].pendingCommandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.brightness": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.resources['zones/guest_room'].reported.activeScene": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.HueReadsPactTest.theAppReadsTheGroupsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of the catalogue",
+      "key": "29971124",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the bridge's catalogue is known"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/catalogue"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "rooms": [
+              {
+                "key": "lounge",
+                "name": "Lounge"
+              }
+            ],
+            "scenes": [
+              {
+                "key": "guest_room_relax",
+                "name": "Relax"
+              }
+            ],
+            "zones": [
+              {
+                "key": "guest_room",
+                "name": "Guest Room"
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.rooms": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scenes": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scenes[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scenes[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "hue-service"
+  }
+}

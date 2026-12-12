@@ -1,0 +1,89 @@
+package org.gregochr.home.hue.api;
+
+import static org.gregochr.home.hue.api.HuePactFixtures.gone;
+import static org.gregochr.home.hue.api.HuePactFixtures.lounge;
+import static org.gregochr.home.hue.api.HuePactFixtures.named;
+import static org.gregochr.home.hue.api.HuePactFixtures.sceneActive;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.function.Consumer;
+
+import au.com.dius.pact.provider.junit5.PactVerificationContext;
+import au.com.dius.pact.provider.junit5.PactVerificationInvocationContextProvider;
+import au.com.dius.pact.provider.junitsupport.Provider;
+import au.com.dius.pact.provider.junitsupport.State;
+import au.com.dius.pact.provider.junitsupport.loader.PactFolder;
+import au.com.dius.pact.provider.spring.spring7.Spring7MockMvcTestTarget;
+import org.gregochr.home.hue.catalogue.Fx;
+import org.gregochr.home.hue.config.StubBeans;
+import org.gregochr.home.platform.core.state.ResourceState;
+import org.gregochr.home.platform.core.state.StateStore;
+import org.gregochr.home.platform.core.testing.EventProbe;
+import org.gregochr.home.platform.core.testing.Eventually;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.TestTemplate;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import tools.jackson.databind.node.ArrayNode;
+
+/**
+ * Verifies the pact admin-app wrote for hue-service (STEP-8, 8a) from the committed {@code pacts/} folder: the two
+ * reads it makes, answered by the running service over MockMvc with the real filters, from a bridge the provider
+ * state arranges through the service's own cache.
+ */
+@Tag("pact")
+@Provider("hue-service")
+@au.com.dius.pact.provider.junitsupport.Consumer("admin-app")
+@PactFolder("${pact.rootDir}")
+class HueAdminPactTest extends HueApiTestBase {
+
+    @Autowired
+    private StateStore store;
+
+    @BeforeEach
+    void chooseTheTarget(PactVerificationContext context) {
+        EventProbe.awaitNoneInFlight(store);
+        context.setTarget(new Spring7MockMvcTestTarget(mvc));
+    }
+
+    @AfterEach
+    void nothingIsLeftInFlight() {
+        StubBeans.reset();
+        EventProbe.awaitNoneInFlight(store);
+    }
+
+    @TestTemplate
+    @ExtendWith(PactVerificationInvocationContextProvider.class)
+    void verify(PactVerificationContext context) {
+        context.verifyInteraction();
+    }
+
+    @State("room lounge is on with a brightness change pending, zone guest_room shows scene guest_room_relax and "
+        + "zone bed_zone has gone")
+    void pendingChangeSceneShowingAndZoneGone() throws Exception {
+        Consumer<ArrayNode> shown = named().andThen(Fx.rename(12, "Bed Zone")).andThen(sceneActive(308))
+            .andThen(lounge(true, 40.0));
+        service.cacheChanged(Fx.changed(shown));
+        service.cacheChanged(Fx.changed(shown.andThen(Fx.remove(12))));
+        Eventually.await("the zone to be gone", () -> store.snapshot().get("zones/bed_zone") != null
+            && gone().test(store.snapshot().get("zones/bed_zone")));
+        // The stub executor holds the command after recording it, so the room stays pending until the test ends
+        // (the after-each hook lets it go).
+        StubBeans.holdNextRun();
+        mvc.perform(put("/v1/rooms/lounge/light").contentType("application/json").content("{\"brightness\":60}")
+            .header("X-Client-Id", "deck")).andExpect(status().isAccepted());
+        Eventually.await("the brightness change to be pending", () -> {
+            ResourceState state = store.snapshot().get("rooms/lounge");
+            return state != null && state.pendingCommandId() != null && state.desired() != null
+                && state.desired().containsKey("lighting");
+        });
+    }
+
+    @State("the bridge's catalogue is known")
+    void catalogueKnown() {
+        service.cacheChanged(Fx.changed(named()));
+    }
+}
