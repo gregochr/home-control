@@ -179,7 +179,7 @@ public final class RoomStates implements DeviceListener {
      *
      * @param coordinator the coordinator
      * @param alias the favourite's key
-     * @param uri the AVTransport URI the coordinator was loaded with
+     * @param uri the media URI that was played (the favourite's own, even when it was queued)
      */
     public void playedFavourite(PlayerId coordinator, String alias, String uri) {
         lock.run(() -> {
@@ -194,7 +194,7 @@ public final class RoomStates implements DeviceListener {
      *
      * @param coordinator the coordinator
      * @param title the caller's title
-     * @param uri the AVTransport URI the coordinator was loaded with
+     * @param uri the media URI that was played (the favourite's own, even when it was queued)
      */
     public void playedStream(PlayerId coordinator, String title, String uri) {
         lock.run(() -> {

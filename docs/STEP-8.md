@@ -195,7 +195,7 @@ Dependencies (declared directly, because `dependency:analyze` runs with `failOnW
   `spring-context`, `spring-beans`, `spring-core`, `spring-boot-mustache`, `jmustache`, Jackson 3 (`jackson-core`,
   `jackson-databind`), `slf4j-api`; whatever else `dependency:analyze` names, declared rather than suppressed;
 - test scope: `platform-core`'s test fixtures, Pact's `junit5` consumer, `jsoup` (parsing rendered pages; version
-  managed in the root pom), SnakeYAML (managed by Boot) to parse the generated YAML, and the Spring test artifacts
+  managed in the root pom), Spring Boot's own YAML loader and binder (already on the class path) to read the generated YAML, and the Spring test artifacts
   deck-adapter declares;
 - copied from deck-adapter's pom: the enforcer's `bannedDependencies`, surefire's `pact.writer.overwrite` and
   `pact.rootDir`, and the `pit` profile.
@@ -687,8 +687,8 @@ Where the build departs from, or settles, the text above (PR 8.0):
 ### Changes outside the module
 
 - **Starter: filter order.** `OriginRejectingFilter`, `ClientIdFilter`, `BodyLimitFilter` and `EmptyBodyFilter` move
-  from `HIGHEST_PRECEDENCE` … `+3` to `HIGHEST_PRECEDENCE + 1` … `+4`, in the same relative order, so a client app's
-  own first filter can run before the Origin filter's 403. Nothing in the services registers a filter at
+  from `HIGHEST_PRECEDENCE` … `+3` to `HIGHEST_PRECEDENCE + 2` … `+5`, in the same relative order, so a client app's
+  own first filter can run before the Origin filter's 403 and Boot's observation filter (`+ 1`) stays ahead of them. Nothing in the services registers a filter at
   `HIGHEST_PRECEDENCE`, apart from Boot's character-encoding filter, which writes no response, so they behave as
   before. A starter test pins the four orders.
 - **Starter: quieter successful reads.** `ClientIdFilter` logs a successful (2xx or 304) `GET` or `HEAD` at DEBUG;
@@ -733,7 +733,7 @@ admin:
   - headers: `X-Client-Id: admin`, `Accept: application/json`; no `Origin`.
 - **Results:**
   - a 200 with JSON is parsed by the readers;
-  - anything else becomes `Missing(why)`, where `why` is one of `refused`, `timeout`, `too-large`, `bad-json` or
+  - anything else becomes `Missing(why)`, where `why` is one of `unreachable`, `timeout`, `too-large`, `bad-json` or
     `status <n>`. The page banner names the service and the kind.
 
   Logs name the service and the kind, never a body.
@@ -811,8 +811,12 @@ Content, from both `GET /v1/state` responses and the catalogues' display names, 
     admin-app's container and restores the three others from `release.json`.
 - **`scripts/release.sh`:** `all_modules`, the remote default module list, and port `8784` in the probe; the header
   comment's "probes ports 8781-8783" (line 18) becomes 8781-8784; its test updated. **Redeploying a tag from before
-  admin-app** needs `HC_MODULES="sonos-service hue-service deck-adapter"`, since that tag has no admin-app image; the
-  script's comment and SETUP say so.
+  admin-app** cannot use `HC_MODULES`: that tag's own `deploy.sh` has no `port_for admin-app` and its `compose.yaml`
+  has no admin-app service. So `--redeploy` finds that the tag's `compose.yaml` has no admin-app service, and the host
+  first stops and removes the admin-app container (`docker compose rm -sf admin-app`, against the current files) and
+  drops admin-app from `release.json`, says so, and then runs the old tag's deploy with the other three modules; only
+  three Publish jobs and three packages are expected. The script's comment, SETUP and `release.test.sh` say and
+  prove it.
 - **`image.yml`:** `admin-app` with `port: "8784"` in the build-only matrix **and** the publish matrix, in this PR,
   because publish, compose and deploy change together (STEP-5 5d).
 - **The new GHCR package is private when first published.** `release.sh` step 5 checks every image is public, so the
@@ -833,8 +837,20 @@ Content, from both `GET /v1/state` responses and the catalogues' display names, 
   - adding the MagicDNS name to `home.allowed-hosts` if check 8e.1 shows it arrives as `Host`;
   - that the app has no login, so the tailnet ACL is its access control;
   - that behind `serve` the logged remote address is always `127.0.0.1`;
-  - making the GHCR package public, and the `HC_MODULES` note for older tags;
+  - making the GHCR package public, and how redeploying a tag from before admin-app removes the container;
   - 8784 needs no ufw rule.
+
+### 8a as built: deviations (2026-12-11)
+
+- The **400 page** and `view.Links` are deferred to 8c: 8a has no query parameters, so neither has a user yet.
+- The deck is optional: `DevicesReads` and `HttpServiceSource` take an `Optional<ServiceClient>` for it, not a
+  nullable one, and the Devices page hides the deck card when it is empty.
+- The startup test on a second loopback address is dropped (macOS binds only 127.0.0.1 on the loopback interface by default, so the
+  test could not run on the owner's Mac).
+- `Frame.Nav` paths have no leading slash; the headers' logic lives in `view.SecurityHeaders`.
+- **Follow-up (after mute, 2026-12-11), scheduled with 8b:** the Devices card shows muted → unmuted from
+  `desired.mute.muted` when it differs from `reported.muted`, which adds a `desired.mute.muted` field to the
+  admin-app's pact with each service.
 
 ### 8a tests
 
@@ -887,14 +903,17 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
     `no-key`, `no-group`, `no-room` and `pin-unmatched`. A reason this app does not know is shown as "unresolved"
     with no fix offered.
 - **The YAML to copy:**
-  - **Per row:** the one-line pin for that entry, for example `lounge: "0123456789abcdef"` under its
-    `sonos.pins.rooms` or `hue.pins.scenes` path.
-  - **Per service:** the whole `pins:` block pinning every resolved key as it is now (already-pinned entries
-    included), with the note "replace your existing `sonos.pins` (or `hue.pins`) with this block; YAML keeps only one
-    of two equal keys".
+  - **Per row:** the one-line pin for that entry, for example `"lounge": "0123456789abcdef"` under its
+    `sonos.pins.rooms` or `hue.pins.scenes` path. The key is always double-quoted: `ResourceKey` accepts `on`, `yes`,
+    `no`, `true`, `false` and `null`, which Spring's YAML 1.1 reader takes for a boolean or null when unquoted.
+  - **Per service:** the whole `pins:` block, already indented to go under `sonos:` or `hue:`, pinning every
+    resolved key as it is now (already-pinned entries included) and keeping every `pin-unmatched` pin (marked, so
+    replacing the block loses none), with the note "replace the `pins:` block under `sonos:` (or `hue:`) with this
+    one; two `pins:` keys stop the service from starting".
   - **A collision or no-key entry** has no key to offer, so its line is a comment:
     `# choose_a_key: "<id>"  # <name>`.
-  - **Several households:** the `sonos.household` line for the chosen one.
+  - **Several households**, or a `household` setting that matches none: the `household:` line of each, to replace the
+    `household:` line under `sonos:` (a second one stops the service from starting).
   - Restart the service after editing (the services read `config.yaml` at start).
 - **`PinYaml`** builds the text by hand.
   - It emits only keys that pass `ResourceKey.isValid` and ids that pass `DeviceIds.isValid`, double-quoted, and
@@ -916,7 +935,7 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
 - `DiscoveryPageTest`: each "how"; every known unresolved reason and an unknown one; mixed services; one service
   missing; `unresolved` taken from the catalogue when the status resource disagrees.
 - `PinYamlTest`:
-  - the output parses with SnakeYAML, and the parsed maps have **exactly** the expected key set and values;
+  - the output is read with Spring Boot's YAML loader and `Binder` (never a bare SnakeYAML load), and the bound maps have **exactly** the expected key set and values;
   - invalid keys or ids are refused;
   - a name holding a newline, `\r`, U+0085, U+2028, U+2029, a format character, `#`, `:` and `"` stays inside its
     comment and the parse is unchanged;
@@ -924,6 +943,71 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
   - the empty-catalogue case.
 - `DiscoveryControllerTest` (`spring`), with `HostileTextTest`.
 - **Pact interactions:** the catalogue interactions gain `pinned` and `unresolved` entries.
+
+### 8b as built: deviations (2026-12-12)
+
+- **The four "how" values** are Pinned, Derived, Unresolved and **Unknown**: a catalogue entry whose `pinned` is
+  missing (a service from before 8.1) is not claimed to be derived.
+- **An unresolved entry has no name.** The API gives `{kind, id, reason, key?}` and nothing else, so the
+  `# choose_a_key: "<id>"` comment carries no `# <name>`. A resolved entry's name appears in a trailing comment on its
+  line in the per-service block, through the allow-list; the per-row line is the bare `"key": "id"`.
+- **Each service's block** is written already indented (`  pins:`, two spaces) to replace the `pins:` block under
+  `sonos:` or `hue:`, and lists every kind of that service. A kind with nothing in it has no value (`    rooms:`,
+  not `{}`), so a pin typed in under it, or a `# choose_a_key` line filled in, is valid YAML; Spring binds it to an
+  empty map. A `pin-unmatched` pin is kept as `"key": "id"  # matched nothing when this page was read`, so replacing
+  the block loses none (the bridge may be offline). If its key or id is already pinned above it, it is written as a
+  comment saying so. An entry whose key or id fails its check, or repeats one already written for the kind, is left
+  out and counted in a note, which says a pin already held for it must be kept by hand. A collision or no-key entry
+  is a comment, and replacing the block removes no other pin.
+- **Duplicate keys.** Spring Boot's YAML loader refuses a duplicate key, so a second `pins:` or `household:` stops the
+  service from starting; the page says that, not that "YAML keeps one" (`PinYamlSpliceTest` shows it).
+- **Several households:** when the catalogue lists more than one, or a `household` setting matched none, the page
+  shows the `household: "<id>"` line of every household, marking the one followed now, and says to replace the
+  `household:` line under `sonos:` (the example config already has one).
+- **Reasons.** All six reasons the services emit have words and a fix: the five of the plan and `ambiguous` (kind
+  `household`). A `pin-unmatched` household has its own words. Only a reason that is none of these shows as
+  "Unresolved" with no fix.
+- **Which reasons can hide a pin (Codex P1, checked in both services' code).** The block can write only what the
+  catalogue lists. Reason by reason:
+  - `no-group` (Hue scene): **hides a pin.** `CatalogueBuilder.scenes()` drops a scene's pin
+    (`pinned.values().removeAll(unroutableIds)`) before `KeyResolver` runs, so a pinned scene that lost its group is
+    in neither the entries nor `pin-unmatched`. The page cannot see its key.
+  - `collision`, `no-key`: no pin is hidden. `KeyResolver` lists only candidates with no pin (a pinned candidate
+    always keeps its key); the block writes each as a `# choose_a_key` comment.
+  - `pin-unmatched`: no pin is hidden; the block keeps the line (a live line, or a comment when it clashes).
+  - `no-room` (`max-volume-per-room` and `default-coordinator`) and household `ambiguous` / `pin-unmatched`: no
+    pin is hidden. These name settings (`max-volume-per-room`, `default-coordinator`, `household`), not `pins:`
+    entries, so replacing the `pins:` block never removes them; the household lines cover the household.
+  - An entry of a kind the page does not pin (or a reason it does not know) is treated like `no-group`: a newer
+    service may drop a pin the same way.
+  So every unresolved entry that is not a setting and that the block does not write as a live line or a comment
+  counts as left out: the intro takes its "except" form and the note names it by kind, id and reason, saying that
+  if `config.yaml` pins it, that line is to be kept by hand because the page cannot see its key. Entries with an
+  invalid key or id were already counted.
+- **The YAML is proved with Spring's own reader** (`YamlPropertySourceLoader` and `Binder`, `SpringYaml` in the
+  tests), including keys such as `on` and `yes`, two of them in one kind, and the block spliced into the committed
+  `config.example.yaml` with and without a `choose_a_key` line filled in.
+- **The page reads what Devices reads** (`ServiceSource.devices()`: both catalogues, and the state and the deck's
+  health only for the sidebar's dots). It takes `unresolved` from the catalogues alone. It does not reload itself,
+  and it has a Reload link.
+- **Layers: no rule changed.** The plan has `PinYaml` check keys and ids with `ResourceKey.isValid` and
+  `DeviceIds.isValid`, but `view` may use only `read`, and `read` may use `ResourceKey` and not the naming package. So
+  the two checks live in `read.Checks` (`key` delegates to `ResourceKey`; `id` is the same 16 lower-case hex pattern
+  written out), the readers apply them once, and `PinYaml` takes them from `read`. `ChecksTest` fails if `Checks.id`
+  and `DeviceIds.isValid` ever disagree. `AdminLayersArchitectureTest` is unchanged.
+- **SnakeYAML** is not declared in admin-app's pom. Spring Boot brings it in at run time (it reads `application.yaml`),
+  and the tests read the generated YAML with Boot's own loader and binder, which use it from there. (An earlier
+  version of this PR declared it at runtime scope so that a test could parse with it directly; a test scope would
+  have taken it off the runtime path. Nothing names it now, so `dependency:analyze` calls a declaration unused.)
+- **`Frame.of`** takes the path of the current page and builds the sidebar from one list of pages in `Frame`.
+- **Pact:** one catalogue interaction per provider (a second with the same request cannot be told apart by Pact's mock
+  server), with a new provider state each. Sonos checks exact arrays (`rooms`, `favourites`, `households` and all six
+  `unresolved` entries, with reasons and kinds as literals); Hue's four lists are type-matched with `pinned` and `id`
+  and its five `unresolved` entries are exact, and the Hue provider state itself asserts that a zone is pinned (a zone, not a room: the pins belong to the whole provider class, and the 8c command states address `room_1` by its derived key).
+  The states are seeded through the services' own seams: `@DynamicPropertySource` pins and a per-room volume cap,
+  `FakeSonos` favourites, household and topology (two rooms named alike, one named `!!!`), and `Fx` renames and a
+  removed `group` for Hue. All five known reasons are seeded honestly (`no-room` through a per-room volume cap that
+  names no room; `no-group` by a scene that lost its group); none had to be left out.
 
 ## 8c: Commands and health (`GET /commands`)
 
@@ -972,6 +1056,32 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
 - **Pact interactions:** `GET /v1/commands` from each provider (failed with a problem, merged with `intoCommandId`,
   succeeded), and `GET /v1/commands/{id}` (found, and 404).
 
+### 8c as built: deviations (2026-12-12)
+
+- **Pending rows are hidden under a status or client filter** (a pending command has neither a final status nor, in
+  the state, a client); a resource filter keeps only that resource's pending row. So that the hiding is never silent,
+  the section's note then says "Pending commands are not listed under a status or client filter."
+- **The 200 label.** The services filter by `client` and `resource` before they take the limit, so the label reads
+  "in the newest 200 listed" (not "last 200 recorded"), and the note says "The service's list was cut at 200." when the
+  list reached the cap.
+- A `404` on the detail read is the expected answer for an id the service no longer holds (outcomes are kept for 10
+  minutes): it is logged at `DEBUG` only and does not count as a failed read (`ServiceClient.getOutcome`).
+- The health cards follow the section order: Hue, Sonos, then the deck adapter.
+- The **time column is `finishedAt`**, or `-` when an outcome has none. No `Instant` is parsed or ordered, and there
+  is no "took" column.
+- The service filter reads only the named service's outcomes (the other service's list is `not read`); both
+  services' state and health are always read, so the dots and cards stay whole.
+- `Frame.of` takes the current page's path, so the sidebar marks Commands as current; the sidebar dot logic moved
+  from `DevicesPage` to a shared `view.Dots`.
+- The single outcome has no `resource` (API.md: the listing only), so the pact for it does not ask for one; the panel
+  still shows a resource if one is present, and a missing one is simply not shown.
+- The pacts use `arrayContaining` for the list, so the order and any other outcome in the ledger do not matter. The
+  provider states run real commands through each service's own seams (Hue's stub executor held, failed and merged;
+  Sonos's `FakeSonos` hold and a failed `SET_VOLUME`), and the single-outcome state returns the id of a command it
+  ran (`pathFromProviderState`). Every wait in a provider state is on the id of the command the step sent, so
+  an outcome an earlier interaction left in the shared ledger cannot satisfy it. One more interaction sends `client`
+  and `resource` to each provider.
+
 ## 8d: Favourites and scenes, and art (`GET /catalogue`, `/art/sonos/…`)
 
 - **Favourites** (Sonos catalogue):
@@ -1003,6 +1113,11 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
   - **Failure:** every failure is 404 with an empty body and `no-store`. No service header is relayed. A timeout is
     remembered for 10 s per path and `v` (monotonic `Ticker`), during which the relay answers 404 without a call.
 - **Devices** gains the room art image (8a's tile stays as the fallback beneath it).
+
+- **Art ids must never reach logs.** `ClientIdFilter` logs the request path of every request (DEBUG for a successful
+  GET or HEAD, INFO otherwise), so an art id in a path would be logged. The art relay must therefore take the id in a
+  way that keeps it out of that path logging (for example by logging a fixed route template), and a test must prove
+  it.
 
 ### 8d tests and pacts
 
@@ -1107,7 +1222,7 @@ After the release that carries 8d. Results go into PLAN §10 step 8 in public-sa
   - "no art" is 404 `not-found` with `reason: no-art`; `busy` is 503;
   - art ids and `pinned` are additive; art ids change at restart;
   - the art endpoints' caching and security headers (ADR-0030, ADR-0014);
-  - the starter's filters start at `HIGHEST_PRECEDENCE + 1`, leaving the first place to a client's header filter;
+  - the starter's filters start at `HIGHEST_PRECEDENCE + 2`, leaving the first place to a client's header filter and the second to Boot's observation filter;
   - successful GETs are logged at DEBUG;
   - the Commands page never merges services' outcomes;
   - the controllers sit in `api` for PIT's exclusion, and never throw for bad input.
@@ -1167,7 +1282,7 @@ log).
   - **§5.1:** the two art endpoints, `art` in room state and favourites, `pinned`, `busy`.
   - **§6.1:** `pinned`.
   - **§8:** the `admin-app` consumer and its pact files.
-  - **§9:** the fourth module in compose, deploy and release; the `HC_MODULES` note for older tags.
+  - **§9:** the fourth module in compose, deploy and release; redeploying a tag from before admin-app.
   - **§10 step 8:** this split and order, the narrowed bind, D9 moved, D27 folded into 8.0, and "needs its own auth"
     corrected to "has no login; the tailnet ACL is its access control" (ADR-0014). The hardening tail gains D31 and,
     as a post-v1 idea, a service-side `durationMs` on outcomes.

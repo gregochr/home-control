@@ -146,6 +146,138 @@
         "content": {
           "data": {
             "reported": {
+              "favourite": "radio_one",
+              "online": true,
+              "playback": "PLAYING"
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 10,
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for a room that is loaded with a favourite",
+      "key": "3559e211",
+      "matchingRules": {
+        "body": {
+          "$.data.reported.favourite": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge is loaded with a favourite that its speaker reports with other flags"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.SonosEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "desired": {
+              "mute": {
+                "muted": false
+              }
+            },
+            "reported": {
+              "muted": true,
+              "online": true
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 11,
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for a muted room with a pending unmute",
+      "key": "af5e8400",
+      "matchingRules": {
+        "body": {
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge is muted and can be unmuted"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.SonosEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "reported": {
               "online": true,
               "playback": "PLAYING",
               "streamTitle": "Stream A"

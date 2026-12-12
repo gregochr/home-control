@@ -87,6 +87,25 @@ public interface DeviceCalls {
     CallResult<Void> setVolume(PlayerId player, int volume, Deadline deadline);
 
     /**
+     * Reads whether a player's own output is muted.
+     *
+     * @param player the player
+     * @param deadline when the call must be over
+     * @return true if muted
+     */
+    CallResult<Boolean> mute(PlayerId player, Deadline deadline);
+
+    /**
+     * Mutes or unmutes a player's own output ({@code SetMute}, channel Master).
+     *
+     * @param player the player
+     * @param muted true to mute
+     * @param deadline when the call must be over
+     * @return nothing, or why it failed (at {@link Step#SET_MUTE})
+     */
+    CallResult<Void> setMute(PlayerId player, boolean muted, Deadline deadline);
+
+    /**
      * Browses the favourites, page by page, until every one is read (at most 500).
      *
      * @param from the player to ask

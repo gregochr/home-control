@@ -15,6 +15,7 @@ final class CommandRunners {
     private final GroupVolumeRunner groupVolumes;
     private final GroupRunner groupings;
     private final PlayRunner plays;
+    private final MuteRunner mutes;
 
     CommandRunners(SonosTransport transport, RoomStates states, HouseholdLocks locks,
                    Runnable refreshFavourites, Waiter waiter, Duration verifyCap) {
@@ -23,8 +24,8 @@ final class CommandRunners {
         this.volumes = new VolumeRunner(transport, states, locks);
         this.groupVolumes = new GroupVolumeRunner(transport, states, locks);
         this.groupings = new GroupRunner(transport, states, locks, work);
-        this.plays = new PlayRunner(transport, states, locks, new PlayWrites(transport, states, work, locks),
-            refreshFavourites);
+        this.plays = new PlayRunner(transport, states, locks, work, refreshFavourites);
+        this.mutes = new MuteRunner(transport);
     }
 
     Outcome.Executed run(Run run, SonosSpec spec) throws InterruptedException, HouseholdLocks.LockWaitException {
@@ -35,6 +36,7 @@ final class CommandRunners {
             case GroupVolumeSpec group -> groupVolumes.run(run, group);
             case GroupingSpec grouping -> groupings.run(run, grouping);
             case PlaySpec play -> plays.run(run, play);
+            case MuteSpec mute -> mutes.run(run, mute);
         };
     }
 }

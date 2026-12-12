@@ -112,7 +112,7 @@ class RoomArtStateTest {
     @Test
     void whenTheTrackHasNoArtTheStationsArtIsUsed() {
         sonos.report(1, new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:1", SourceKind.RADIO, "<DIDL/>",
-            null, null, track(null), 25, false, false, new ArtRef("/getaa?s=station")));
+            null, null, track(null), 25, false, false, new ArtRef("/getaa?s=station"), null));
 
         assertThat(room(ROOM_1).art()).isEqualTo(id("/getaa?s=station"));
     }
@@ -120,7 +120,7 @@ class RoomArtStateTest {
     @Test
     void theTrackArtWinsOverTheStationArt() {
         sonos.report(1, new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:1", SourceKind.RADIO, "<DIDL/>",
-            null, null, track("/getaa?s=track"), 25, false, false, new ArtRef("/getaa?s=station")));
+            null, null, track("/getaa?s=track"), 25, false, false, new ArtRef("/getaa?s=station"), null));
 
         assertThat(room(ROOM_1).art()).isEqualTo(id("/getaa?s=track"));
     }
@@ -128,7 +128,7 @@ class RoomArtStateTest {
     @Test
     void whenTheTrackIsClearedTheStationArtIsUsedAgain() {
         sonos.report(1, new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:1", SourceKind.RADIO, "<DIDL/>",
-            null, null, track("/getaa?s=track"), 25, false, false, new ArtRef("/getaa?s=station")));
+            null, null, track("/getaa?s=track"), 25, false, false, new ArtRef("/getaa?s=station"), null));
 
         sonos.report(1, playing(null, null, TrackState.CLEARED));
 
@@ -138,7 +138,7 @@ class RoomArtStateTest {
     @Test
     void aStationsArtDoesNotOutliveTheStation() {
         sonos.report(1, new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:1", SourceKind.RADIO, "<DIDL/>",
-            null, null, TrackState.ABSENT, 25, false, false, new ArtRef("/getaa?s=station")));
+            null, null, TrackState.ABSENT, 25, false, false, new ArtRef("/getaa?s=station"), null));
         assertThat(room(ROOM_1).art()).isEqualTo(id("/getaa?s=station"));
 
         sonos.report(1, playing("x-sonosapi-stream:2", null, TrackState.ABSENT));

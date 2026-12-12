@@ -17,6 +17,7 @@ import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.ArtShape;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
+import org.gregochr.home.sonos.device.FavouriteRouting;
 import org.gregochr.home.sonos.device.HouseholdChoice;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Player;
@@ -147,7 +148,7 @@ public final class CatalogueBuilder {
                 ArtRef art = fetchableArt(favourite);
                 favourites.add(new Catalogue.FavouriteEntry(ResourceKey.of(key), favouriteId(favourite),
                     DeviceText.sanitize(favourite.title(), NAME_LENGTH),
-                    FavouriteTypes.of(favourite.metadataClass()), favourite.playable(), favourite.uri(),
+                    FavouriteTypes.of(favourite.metadataClass()), favourite.playable(), mediaUri(favourite),
                     result.pinned().contains(favouriteId(favourite)), art, StateProjector.idOf(art, artIds)));
             }
         }
@@ -158,6 +159,18 @@ public final class CatalogueBuilder {
     /** The favourite's art reference, or null when it has none or breaks the shape rules. */
     private static ArtRef fetchableArt(Favourite favourite) {
         return ArtShape.parse(favourite.artUri()).isPresent() ? new ArtRef(favourite.artUri()) : null;
+    }
+
+    /**
+     * The address the favourite plays from once loaded: the route's own (a favourite with no {@code res} is queued
+     * through a synthesised container address), else the raw {@code res}, or null.
+     */
+    private static String mediaUri(Favourite favourite) {
+        return switch (FavouriteRouting.of(favourite)) {
+            case FavouriteRouting.Route.Direct direct -> direct.uri();
+            case FavouriteRouting.Route.Queued queued -> queued.uri();
+            case FavouriteRouting.Route.None _ -> favourite.uri();
+        };
     }
 
     private static String favouriteId(Favourite favourite) {

@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
@@ -114,10 +115,24 @@ final class DesiredTracker {
         });
     }
 
-    /** Drops every settling value (for effects on other resources, such as all-off). */
+    /** Drops every settling value. */
     void clearAll() {
-        settling.values().forEach(entry -> entry.timer.cancel());
-        settling.clear();
+        clear(family -> true);
+    }
+
+    /** Drops the settling values of these families, and keeps every other. */
+    void clear(Set<CommandFamily> families) {
+        clear(families::contains);
+    }
+
+    private void clear(Predicate<CommandFamily> which) {
+        settling.entrySet().removeIf(mapping -> {
+            boolean matched = which.test(mapping.getKey());
+            if (matched) {
+                mapping.getValue().timer.cancel();
+            }
+            return matched;
+        });
     }
 
     /**

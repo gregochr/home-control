@@ -53,3 +53,10 @@ deck:
     hue-rooms: []
     hue-zones: [lounge]
     hue-scenes: [lounge_relax]  # scene keys are <group key>_<scene key>, e.g. lounge_relax
+
+admin:                         # the admin app: read-only pages, no login (docs/SETUP.md, "The admin app")
+  server-port: 8784            # bound to 127.0.0.1 always; reach it with tailscale serve or an SSH tunnel
+  sonos-url: http://127.0.0.1:8781   # an IP literal or localhost
+  hue-url: http://127.0.0.1:8782
+  deck-url: http://127.0.0.1:8783    # health only; blank hides the deck card
+  refresh: 15s                 # the Devices and Commands pages reload themselves (5s to 60s, or 0s for never)

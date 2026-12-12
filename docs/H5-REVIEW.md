@@ -293,7 +293,8 @@ it.
 - Kind: api. Timing: before v1 (step 9). Size: S.
 
 **D30. ⚠ OWNER: is Sonos mute in scope for v1?** `muted` is reported, but no command sets it, and HAP's Speaker
-service requires one.
+service requires one. **Answered (owner, 2026-12-11): in v1**, so the deck can have a mute key: per-room `mute`,
+`unmute` and `mute/toggle`, and the deck variable `sonos_room_<room>_muted`.
 - Raised by: clients #9.
 - Kind: api. Size: S. Recommendation: later, unless D28 wants Speaker accessories.
 
@@ -417,7 +418,7 @@ Each PR follows the usual workflow: Opus plans, Sonnet builds, Codex, and zero S
 - Hardening tail, after 5c and before 7: D10 (SPI), D11 (naming to core), D12 (service template and Hue seam), D16
   (wake on recovery), D19 (PIT holes), D20 (test seams ADR), D21 (system test, smoke, weekly run), D24 (lock order),
   D26 (`ProblemType` ADR).
-- Owner decisions before the v1 tag: D18, D25, D30. D28 is needed before any HAP work.
+- Owner decisions before the v1 tag: D18, D25 (D30 answered 2026-12-11: mute is in v1). D28 is needed before any HAP work.
 
 ## 5. Rejected or deferred
 

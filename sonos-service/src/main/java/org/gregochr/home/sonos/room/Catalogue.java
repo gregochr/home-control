@@ -57,7 +57,9 @@ public record Catalogue(List<RoomEntry> rooms, List<FavouriteEntry> favourites, 
      * @param name the favourite's title, cleaned
      * @param type radio, playlist, album, artist, track, container or other
      * @param playable true if the service knows how to play it
-     * @param uri the favourite's own URI, kept only to recognise it in a room's state; never shown
+     * @param uri the address the favourite plays from once loaded (its route's address, which for a favourite with no
+     *     {@code res} is the container address it is queued under, else the raw {@code res}), kept only to recognise
+     *     it in a room's state; never shown
      * @param pinned true if the favourite's key came from a pin
      * @param artRef where the favourite's art is, or null when it has none or breaks the shape rules; never shown
      * @param art the keyed id of that reference, or null with it
@@ -141,13 +143,13 @@ public record Catalogue(List<RoomEntry> rooms, List<FavouriteEntry> favourites, 
     }
 
     /**
-     * Finds the favourite a URI belongs to.
+     * The favourites, with a key, that a media URI names: the same station or item up to the parameters a speaker
+     * rewrites (see {@link MediaUris}). More than one is possible when two favourites point at one thing.
      *
-     * @param uri a transport URI
-     * @return the favourite, or empty
+     * @param mediaUri what a room plays from, or null
+     * @return the matching favourites, in key order; empty when none or the URI is null
      */
-    public Optional<FavouriteEntry> favouriteWithUri(String uri) {
-        return uri == null ? Optional.empty()
-            : favourites.stream().filter(favourite -> uri.equals(favourite.uri())).findFirst();
+    List<FavouriteEntry> favouritesWithUri(String mediaUri) {
+        return favourites.stream().filter(favourite -> MediaUris.same(favourite.uri(), mediaUri)).toList();
     }
 }

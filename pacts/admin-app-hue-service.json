@@ -1,0 +1,1010 @@
+{
+  "consumer": {
+    "name": "admin-app"
+  },
+  "interactions": [
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.HueReadsPactTest.theAppReadsTheGroupsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of one outcome",
+      "key": "d86b2bdf",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a succeeded command is on record"
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "STRING",
+            "expression": "/v1/commands/${commandId}",
+            "type": "ProviderState"
+          }
+        },
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/commands/00000000-0000-4000-8000-0000000000a1"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "clientId": "deck",
+            "command": "on",
+            "commandId": "00000000-0000-4000-8000-0000000000a1",
+            "enqueuedAt": "2026-12-12T10:00:00Z",
+            "finishedAt": "2026-12-12T10:00:02Z",
+            "status": "succeeded"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.clientId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.command": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.commandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$.enqueuedAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.finishedAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.HueReadsPactTest.theAppReadsTheGroupsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of a command the service has no outcome for",
+      "key": "7daec647",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "no command is on record under the id asked for"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/commands/00000000-0000-4000-8000-0000000000ff"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "type": "urn:home-control:problem:not-found"
+          },
+          "contentType": "application/problem+json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/problem+json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 404
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.HueReadsPactTest.theAppReadsTheGroupsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of the recent outcomes",
+      "key": "93eaafb",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "recent outcomes: a failed command with its problem, a merged command and a succeeded command"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/commands",
+        "query": {
+          "limit": [
+            "200"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "content": {
+            "commands": [
+              {
+                "clientId": "deck",
+                "command": "on",
+                "commandId": "00000000-0000-4000-8000-0000000000a1",
+                "enqueuedAt": "2026-12-12T10:00:00Z",
+                "finishedAt": "2026-12-12T10:00:03Z",
+                "problem": {
+                  "detail": "The device did not answer",
+                  "type": "urn:home-control:problem:device-offline"
+                },
+                "resource": "rooms/lounge",
+                "status": "failed"
+              },
+              {
+                "clientId": "deck",
+                "command": "on",
+                "commandId": "00000000-0000-4000-8000-0000000000a2",
+                "enqueuedAt": "2026-12-12T10:00:00Z",
+                "intoCommandId": "00000000-0000-4000-8000-0000000000a3",
+                "resource": "rooms/lounge",
+                "status": "merged"
+              },
+              {
+                "clientId": "deck",
+                "command": "on",
+                "commandId": "00000000-0000-4000-8000-0000000000a3",
+                "enqueuedAt": "2026-12-12T10:00:00Z",
+                "finishedAt": "2026-12-12T10:00:02Z",
+                "resource": "rooms/lounge",
+                "status": "succeeded"
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.commands": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "arrayContains",
+                  "variants": [
+                    {
+                      "generators": {
+
+                      },
+                      "index": 0,
+                      "rules": {
+                        "$.clientId": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.command": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.commandId": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "regex",
+                              "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                            }
+                          ]
+                        },
+                        "$.enqueuedAt": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.finishedAt": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.problem.detail": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.problem.type": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.resource": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "generators": {
+
+                      },
+                      "index": 1,
+                      "rules": {
+                        "$.clientId": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.command": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.commandId": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "regex",
+                              "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                            }
+                          ]
+                        },
+                        "$.enqueuedAt": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.intoCommandId": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "regex",
+                              "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                            }
+                          ]
+                        },
+                        "$.resource": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "generators": {
+
+                      },
+                      "index": 2,
+                      "rules": {
+                        "$.clientId": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.command": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.commandId": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "regex",
+                              "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                            }
+                          ]
+                        },
+                        "$.enqueuedAt": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.finishedAt": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.resource": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.HueReadsPactTest.theAppReadsTheGroupsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of the recent outcomes of one client on one resource",
+      "key": "834ecd38",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "recent outcomes: a failed command with its problem, a merged command and a succeeded command"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/commands",
+        "query": {
+          "client": [
+            "deck"
+          ],
+          "limit": [
+            "200"
+          ],
+          "resource": [
+            "rooms/room_1"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "content": {
+            "commands": [
+              {
+                "clientId": "deck",
+                "command": "on",
+                "commandId": "00000000-0000-4000-8000-0000000000a1",
+                "enqueuedAt": "2026-12-12T10:00:00Z",
+                "resource": "rooms/room_1",
+                "status": "failed"
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.commands": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "arrayContains",
+                  "variants": [
+                    {
+                      "generators": {
+
+                      },
+                      "index": 0,
+                      "rules": {
+                        "$.clientId": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.command": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        },
+                        "$.commandId": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "regex",
+                              "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                            }
+                          ]
+                        },
+                        "$.enqueuedAt": {
+                          "combine": "AND",
+                          "matchers": [
+                            {
+                              "match": "type"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.HueReadsPactTest.theAppReadsTheGroupsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of the state of the groups",
+      "key": "920f2de8",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge is on with a brightness change pending, zone guest_room shows scene guest_room_relax and zone bed_zone has gone"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/state"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "resources": {
+              "bridge/home": {
+                "reported": {
+                  "online": true
+                }
+              },
+              "rooms/lounge": {
+                "desired": {
+                  "lighting": {
+                    "brightness": 60.0
+                  }
+                },
+                "pendingCommandId": "00000000-0000-4000-8000-000000000001",
+                "reported": {
+                  "brightness": 40.0,
+                  "on": true,
+                  "online": true
+                }
+              },
+              "zones/bed_zone": {
+                "reported": {
+                  "gone": true,
+                  "online": false
+                }
+              },
+              "zones/guest_room": {
+                "reported": {
+                  "activeScene": "guest_room_relax",
+                  "online": true
+                }
+              }
+            }
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.resources['rooms/lounge'].desired.lighting.brightness": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].pendingCommandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.resources['rooms/lounge'].reported.brightness": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.resources['zones/guest_room'].reported.activeScene": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.admin.client.HueReadsPactTest.theAppReadsTheGroupsAndTheCatalogueItAsksFor(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of the catalogue",
+      "key": "5f61e4ba",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the catalogue pins room lounge, a light makes no key, two scenes make the same key, a scene has no group and a pin matches nothing"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "X-Client-Id": [
+            "admin"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/catalogue"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "lights": [
+              {
+                "id": "0123456789abcdef",
+                "key": "lounge_lamp",
+                "name": "Lounge lamp",
+                "pinned": true
+              }
+            ],
+            "rooms": [
+              {
+                "id": "0123456789abcdef",
+                "key": "lounge",
+                "name": "Lounge",
+                "pinned": true
+              }
+            ],
+            "scenes": [
+              {
+                "id": "0123456789abcdef",
+                "key": "guest_room_relax",
+                "name": "Relax",
+                "pinned": true
+              }
+            ],
+            "unresolved": [
+              {
+                "id": "0123456789abcdef",
+                "key": "ghost_lamp",
+                "kind": "lights",
+                "reason": "pin-unmatched"
+              },
+              {
+                "id": "0123456789abcdef",
+                "kind": "lights",
+                "reason": "no-key"
+              },
+              {
+                "id": "0123456789abcdef",
+                "kind": "scenes",
+                "reason": "no-group"
+              },
+              {
+                "id": "0123456789abcdef",
+                "kind": "scenes",
+                "reason": "collision"
+              },
+              {
+                "id": "0123456789abcdef",
+                "kind": "scenes",
+                "reason": "collision"
+              }
+            ],
+            "zones": [
+              {
+                "id": "0123456789abcdef",
+                "key": "guest_room",
+                "name": "Guest Room",
+                "pinned": true
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.lights": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.lights[*].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.lights[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.lights[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.lights[*].pinned": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.rooms[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].pinned": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scenes": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scenes[*].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.scenes[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scenes[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scenes[*].pinned": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.unresolved[0].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.unresolved[1].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.unresolved[2].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.unresolved[3].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.unresolved[4].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.zones": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones[*].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.zones[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones[*].pinned": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "hue-service"
+  }
+}

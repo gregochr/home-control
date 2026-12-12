@@ -608,7 +608,7 @@ keep and grey, refused presses not shown, all variables, `GET /v1/variables`).
 
 Every name is `[a-z0-9_]`, so it goes into the URL path unencoded (a name that doesn't match is a bug, and
 `VariableNames` asserts it). `<key>` is a `ResourceKey` (at most 32 characters), so the longest name is
-`hue_scene_<32>_active`, 49 characters.
+`sonos_room_<32>_favourite`, 53 characters (the longest before it was `hue_scene_<32>_active`, 49). `sonos_room_<32>_muted` is 49, so `_favourite`'s 53 characters stay the longest name.
 
 | Variable | Per | Value |
 |---|---|---|
@@ -623,8 +623,10 @@ Every name is `[a-z0-9_]`, so it goes into the URL path unencoded (a name that d
 | `sonos_room_<key>_online` | Sonos room | `1` / `0` |
 | `sonos_room_<key>_playing` | Sonos room | `1` / `0` |
 | `sonos_room_<key>_grouped` | Sonos room | `1` / `0` |
+| `sonos_room_<key>_muted` | Sonos room | `1` / `0`: the room's own speaker is muted |
 | `sonos_room_<key>_volume` | Sonos room | `0`–`100`, or empty |
 | `sonos_room_<key>_track` | Sonos room | Text, at most 40 characters, or empty |
+| `sonos_room_<key>_favourite` | Sonos room | The key of the favourite the room is loaded with, or empty |
 
 Each suffix set is fixed per kind and no suffix ends with `_<another suffix>`, so two different keys can never
 produce the same name. Sonos rooms get a `room_` segment, as Hue's do (interpretation 5).
@@ -644,7 +646,9 @@ family (playback, track, online) are reported only.
 | `sonos_room_*_online` | `1` if `online` and not `gone`, else `0` |
 | `sonos_room_*_playing` | `1` if online and `playback` is `PLAYING` or `TRANSITIONING` (as `playpause` counts it, PLAN §3.3), else `0` |
 | `sonos_room_*_grouped` | `0` if offline or gone; else `1` if the effective members (`desired.grouping.members` if present, else `reported.members`) number more than one |
+| `sonos_room_*_muted` | `0` if offline or gone; else `1` if `desired.mute.muted` is true when present, else `reported.muted` is true; `null` is `0`. The `mute` family, like volume, shows the intent |
 | `sonos_room_*_volume` | empty if offline, gone or `fixedVolume`; else `desired.volume.volume` if present, else `reported.volume`; empty if both are null |
+| `sonos_room_*_favourite` | empty if offline or gone; else `reported.favourite` (reported only: no command family) when it is a valid key, else empty. One variable per room rather than a flag per favourite: it mirrors the state field, needs no new config list, and a favourite's key compares with `$(custom:sonos_room_<key>_favourite) == '<favourite>'` |
 | `sonos_room_*_track` | empty if offline or gone; else `Artist – Title` (en dash) when both exist, the title alone, or `streamTitle`; else empty |
 | `hue_online`, `sonos_online` | `1` if the home resource is `online`, else `0`; not pushed before the first snapshot |
 
@@ -815,7 +819,7 @@ a missing variable or a stopped Companion degrades as above; every gate is green
 
 **5c.1 (bodyless buttons) is done.** `HueButtonBodylessTest` and `SonosButtonBodylessTest` send each of the four
 shapes to every button endpoint of the controllers (hue: room and zone `on`, `off`, `toggle`, scene `recall`,
-`all-off`; sonos: `play`, `pause`, `playpause`, `next`, `previous`, `volume/up`, `volume/down`, `group/toggle`,
+`all-off`; sonos: `play`, `pause`, `playpause`, `next`, `previous`, `volume/up`, `volume/down`, `mute`, `unmute`, `mute/toggle`, `group/toggle`,
 `ungroup`) and all get 202 with a command id; no shape is refused. `group/toggle` needs a default coordinator, so the
 sonos test sets `sonos.default-coordinator`.
 
@@ -836,9 +840,9 @@ sonos test sets `sonos.default-coordinator`.
 - **Counts.** hue-service: 10 messages (snapshot; pending lighting, pending scene recall with a literal
   `desired.lighting.activeScene`, pending brightness with none (a manual change clears the scene; the provider test
   asserts the absence, since Pact cannot); zone gone; failed, succeeded and dropped-stale commands; bridge offline;
-  catalogue-change occurrence) and the refusal. sonos-service: 9 messages (snapshot; pending volume and grouping; a
-  stream title with no track; room gone; failed, succeeded and dropped-stale commands; household offline; occurrence)
-  and the refusal. `ts`, `id` and `pendingCommandId` are left out of every body, `seq` is any non-negative integer.
+  catalogue-change occurrence) and the refusal. sonos-service: 11 messages (snapshot; pending volume and grouping; a
+  muted room with a pending unmute; a stream title with no track; a room loaded with a favourite; room gone; failed,
+  succeeded and dropped-stale commands; household offline; occurrence) and the refusal. `ts`, `id` and `pendingCommandId` are left out of every body, `seq` is any non-negative integer.
 - **Writing.** The refusal test (a `@Nested` class holding Pact's extension) is the only test that writes a file, so
   the bytes do not depend on test order; the message tests decode the same built pact with the real `EnvelopeDecoder`.
   `pact_do_not_track=true` is set in the root surefire configuration.
@@ -898,6 +902,9 @@ consumer test feeds the message's content through the real `EnvelopeDecoder` int
 | hue | a failed command event from the deck | `a toggle from client deck failed with device-offline` |
 | sonos | a snapshot with a playing grouped room and the household | `room lounge plays a track in a group with bed1, the household is online` |
 | sonos | a state event for a room with pending volume and grouping | `room lounge has a volume and a group command queued` |
+| sonos | a state event for a muted room with a pending unmute | `room lounge is muted and can be unmuted` |
+| sonos | a state event for a room that plays a stream and has no track | `room lounge plays a stream started through the service` |
+| sonos | a state event for a room that is loaded with a favourite | `room lounge is loaded with a favourite that its speaker reports with other flags` |
 | sonos | a failed command event from the deck | `a playpause from client deck failed with device-offline` |
 | hue | a succeeded command event from the deck | `a toggle from client deck succeeded` |
 | hue | a state event for the bridge going offline | `the bridge is unreachable` |
@@ -1030,8 +1037,9 @@ change and a follow-up PR, never a silent code change.
    `client=deck_adapter`). The `Host` must pass the Host check: `127.0.0.1:<port>` (an IP literal) does; a name would
    need `home.allowed-hosts`. If Generic HTTP sends a chunked empty body, 5.1 doesn't cover it: that becomes a
    follow-up.
-2. **The same press on every button endpoint** the layout uses returns 202 (the list in 5c's bodyless tests).
-3. **Companion's variable names**: the longest name (49 characters) and names with digits and `_` can be created,
+2. **The same press on every button endpoint** the layout uses returns 202 (the list in 5c's bodyless tests, which
+   includes `mute`, `unmute` and `mute/toggle`).
+3. **Companion's variable names**: the longest name (53 characters since `sonos_room_<key>_favourite`; re-check it) and names with digits and `_` can be created,
    set through the API and read in a `$(custom:…)` expression.
 4. **End-to-end latency**: from a press to the key's feedback changing (press → service → event → adapter →
    Companion), with the deck's optimistic value and with a reported-only one (a change made in the Hue app).
@@ -1056,7 +1064,12 @@ change and a follow-up PR, never a silent code change.
     and custom variables only, **Import, Preserving unselected components**) and creates the two Generic HTTP
     connections and every variable of `companion/variables.txt`. It was built from Companion's source, never exported
     from a running Companion, so this is its first test.
-13. **The owner confirms or changes the layout** proposed in `companion/README.md`; the real buttons are then made in
+13. **Mute** (2026-12-11; with PLAN's step 4 list): `SetMute` on a fixed line-out player (which fault comes
+    back; it maps through `UpnpFaults` today); whether `SetVolume` or a volume change in the Sonos app unmutes (if so,
+    API.md says a volume change may unmute); whether a stereo pair or home-theatre Master mute covers the whole set;
+    that a grouped member's mute NOTIFY arrives on its own RenderingControl subscription; and that the deck's mute
+    key lights and clears with the speaker's own state.
+14. **The owner confirms or changes the layout** proposed in `companion/README.md`; the real buttons are then made in
     the UI and exported to the private backup, never to the repository.
 
 ## What step 6 needs from step 5, and what step 5 needs from step 6

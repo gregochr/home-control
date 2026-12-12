@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -27,6 +28,11 @@ enum Unavailable implements CommandLedger {
 
     @Override
     public void clearSettling(ResourceId resource) {
+        throw unavailable();
+    }
+
+    @Override
+    public void clearSettling(ResourceId resource, Set<CommandFamily> families) {
         throw unavailable();
     }
 

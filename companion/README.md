@@ -66,6 +66,20 @@ Companion's own feedbacks read the variables; nothing polls.
   (`$(custom:sonos_room_lounge_playing)` equal to `1`, `$(custom:hue_zone_lounge_on)` equal to `1`,
   `$(custom:hue_scene_lounge_relax_active)` equal to `1`). Show a value as text with `$(custom:<name>)` in the
   button text, for example `$(custom:sonos_room_lounge_volume)`.
+- **Muted**: `sonos_room_<key>_muted` is `1` while that room's own speaker is muted (or a mute has just been sent and
+  the speaker has not reported yet), else `0`. A mute key uses **Variable: Check value** on
+  `$(custom:sonos_room_lounge_muted)` equal to `1`; its press action is `sonos` POST
+  `/v1/rooms/lounge/mute/toggle`, which the service decides on the speaker when it runs, so quick presses flip once
+  each. It mutes that room only, never the rest of its group.
+- **A favourite is playing**: `sonos_room_<key>_favourite` holds the key of the favourite the room is loaded with,
+  or is empty, so a button for one favourite uses the internal feedback **Variable: Check boolean expression** with
+  `$(custom:sonos_room_lounge_favourite) == 'radio_one' && $(custom:sonos_room_lounge_playing) == 1`. The key is set
+  whichever app started the favourite, and while it is paused too, so the playing check is yours to add.
+- **A play/pause toggle for one favourite**: the button's press action is the internal **Logic: If expression**
+  (Companion 4 and later) with the same expression: when true, run a `POST /v1/rooms/lounge/pause` action (idempotent), else a
+  `POST /v1/rooms/lounge/favourites/radio_one` action. Both go through the `sonos` connection with the
+  `X-Client-Id` header as above. The variable changes only when the speaker's event arrives, so a second press made
+  before that replays the favourite instead of pausing it; leave a moment between presses.
 - **Grey when a service's data is stale**: the internal feedback **Variable: Check boolean expression**
   with the expression `$(internal:time_unix) - $(custom:sonos_sync_ts) > 90` on every Sonos key, and the same with
   `hue_sync_ts` on every Hue key. The sync timestamp only advances while the adapter's stream to that service is
@@ -103,6 +117,13 @@ placeholders of `config.example.yaml`.
 | Volume up | `sonos` POST `/v1/rooms/lounge/volume/up` | shows `sonos_room_lounge_volume` |
 | Volume down | `sonos` POST `/v1/rooms/lounge/volume/down` | shows `sonos_room_lounge_volume` |
 | Back | go to the home page | none |
+
+A Mini has no seventh key, so Mute is an alternative to one of these rather than an addition (a larger deck can have
+both):
+
+| Key | Action | Feedback |
+|---|---|---|
+| Mute | `sonos` POST `/v1/rooms/lounge/mute/toggle` (mutes that room only, not its group) | lit while `sonos_room_lounge_muted` is `1` |
 
 **Hue page**
 

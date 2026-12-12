@@ -294,6 +294,34 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - A Sonos favourite is played by its id from a fresh browse, not by name and never from the cache. A favourite with
   no `res` is tried through the queue only when its `r:resMD` is a container (provisional until the step 4
   hardware check); otherwise it fails `no-playable-uri`. An empty URI is never sent.
+- A Sonos room's `favourite` is matched by address: the favourites browse says `flags=8292` for a station and the
+  speaker reports `flags=40` once it is loaded, so for two `x-sonosapi-*` addresses of one scheme the text before `?`
+  must be equal and the parameters equal as a multiset, **ignoring `flags` and `sn`** (`sid` and the rest must match).
+  Every other address compares exactly, and a blank address matches nothing. A queued favourite is matched by the
+  queue's `EnqueuedTransportURI`, not by the queue's own address; an event that carries it empty clears it, and an
+  event without the variable keeps it. The catalogue holds each favourite's effective address (the route's, so a
+  favourite with no `res` is the `x-rincon-cpcontainer:` address it is queued under). When two favourites share an address only the service's own play names one, and a mark never
+  names a key the catalogue no longer holds. A favourite without a key is never reported. `MediaUris` is the one place
+  that rule lives; only `StateProjector` and `Catalogue` use it.
+- deck-adapter's `sonos_room_<room>_favourite` is one variable per room holding the favourite's key (or empty), not a
+  flag per favourite: it mirrors the state field one to one, needs no list of favourites in the config, and a flag
+  would need the room in its name. A room has seven variables (`_muted` joined them), so the most Sonos rooms a deck
+  can have fell from 49 to 41 and then to 35 (256 variables in all, and `_favourite` makes 53 characters the longest
+  name; `sonos_room_<32>_muted` is 49).
+- Sonos mute (owner moved it into v1, 2026-12-11, so the deck has a mute key): `mute`, `unmute` and `mute/toggle` act
+  on **one room's own speaker** (`SetMute`, channel Master), never the group; there is no group mute. They take **no
+  household lock** and no coordinator check: the room's queue is the only writer of its mute, and the runner only
+  checks the player is still in the topology (`unknown-resource` if not). `mute/toggle` reads `GetMute` on the
+  speaker when it runs, not `desired`, and **never combines** with another toggle (as `playpause`): the planner
+  cancels before the stale check, so a stale first press plus a second press made because nothing happened would
+  otherwise flip zero times. `mute` and `unmute` are desired state (family `mute`, never stale) and cover earlier
+  mute commands. **A play never unmutes**, as in the Sonos app: a favourite or stream play with or without `volume`
+  leaves mute alone (step 9's ramps decide for themselves); the owner can reverse this. Settling is cleared **per
+  family** (`clearSettling(resource, families)`), so a group-volume, a failed play volume step or a regroup keeps a
+  settling `mute`. The 60 s probe also calls `GetMute`, so a lost mute NOTIFY is repaired within a minute.
+  Why not `PUT /mute {"muted": bool}`: Companion's buttons are bodyless; it mirrors Hue `on`/`off`/`toggle` and Sonos
+  `group`/`ungroup`/`group/toggle`; a HomeKit Speaker's absolute Mute maps 1:1 onto `mute`/`unmute`; and a boolean body
+  would need new platform infrastructure (only an integer body exists).
 - `group-volume` skips fixed-volume rooms, continues after a failed room and reports the first failure; nothing is
   rolled back. A Sonos room that leaves the household is `gone`, never unregistered (as Hue).
 - During AirPlay every Sonos command is allowed and its refusals are mapped like any other, until the step 4
@@ -448,11 +476,12 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `Content-Security-Policy: default-src 'none'; sandbox`. The admin relay marks an image `immutable` only when the
   service's `ETag` equals the version in its URL, and `no-store` otherwise.
   [ADR-0030](docs/adr/0030-artwork-proxy.md), [ADR-0014](docs/adr/0014-lan-boundary-no-auth.md) (amended 2026-12-11)
-- The starter's filters start at `HIGHEST_PRECEDENCE + 1` (Origin, client id, body limit, empty body, in that order),
-  leaving the first place to a client app's own header filter, so admin-app's security headers are on the Origin
-  filter's 403 too. Nothing in the services registers a filter at `HIGHEST_PRECEDENCE` except sonos-service's
-  `ArtHeadersFilter`, which must run first so the starter's 403, 404 and 405 on an art path carry the protective
-  headers.
+- The starter's filters start at `HIGHEST_PRECEDENCE + 2` (Origin, client id, body limit, empty body, in that order).
+  `HIGHEST_PRECEDENCE` is left to Boot's encoding filter and a client app's own header filter, so admin-app's security
+  headers are on the Origin filter's 403 too; `HIGHEST_PRECEDENCE + 1` is Boot's `ServerHttpObservationFilter`, which
+  stays ahead of all four. Nothing in the services registers a filter at `HIGHEST_PRECEDENCE` or `+ 1` except sonos-service's
+  `ArtHeadersFilter`, at `HIGHEST_PRECEDENCE`, which must run before the starter's filters so their 403, 404 and 405
+  on an art path carry the protective headers; it and Boot's encoding filter do not depend on each other.
 - The starter logs a successful (2xx or 304) `GET` or `HEAD` at DEBUG, so an open admin page refreshing does not
   flood the INFO log; every other request, including every command, stays INFO.
 - The admin app's Commands page never merges the two services' outcomes: one section per service, each in that

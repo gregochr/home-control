@@ -1,9 +1,11 @@
 package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -221,6 +223,67 @@ class SettlingTest {
 
         assertThat(h.state("lounge").desired()).isNull();
         assertThat(h.scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void clearingOneFamilyKeepsTheSettlingOfTheOthers() {
+        h.enqueue("lounge", TestSpecs.on());
+        h.enqueue("lounge", TestSpecs.setVolume(30));
+        h.runNext("lounge");
+        h.runNext("lounge");
+        assertThat(h.scheduler.pendingTasks()).isEqualTo(2);
+
+        h.queues.clearSettling(QueueHarness.room("lounge"), Set.of(CommandFamily.of(TestSpecs.VOLUME)));
+
+        assertThat(h.desired("lounge", "lighting")).isEqualTo("on");
+        assertThat(h.state("lounge").desired()).doesNotContainKey("volume");
+        assertThat(h.scheduler.pendingTasks()).isEqualTo(1);
+    }
+
+    @Test
+    void aClearedFamilyThatWasNotSettlingChangesNothing() {
+        h.enqueue("lounge", TestSpecs.on());
+        h.runNext("lounge");
+
+        h.queues.clearSettling(QueueHarness.room("lounge"), Set.of(CommandFamily.of(TestSpecs.VOLUME)));
+
+        assertThat(h.desired("lounge", "lighting")).isEqualTo("on");
+        assertThat(h.scheduler.pendingTasks()).isEqualTo(1);
+    }
+
+    @Test
+    void clearingFamiliesLeavesTheQueueLockFreeForAnotherThread() throws Exception {
+        h.enqueue("lounge", TestSpecs.setVolume(30));
+        h.runNext("lounge");
+        h.queues.clearSettling(QueueHarness.room("lounge"), Set.of(CommandFamily.of(TestSpecs.VOLUME)));
+
+        Thread other = Thread.ofVirtual().start(() -> h.enqueue("lounge", TestSpecs.on()));
+        other.join(PATIENCE);
+
+        assertThat(other.isAlive()).as("another thread could take the queue lock").isFalse();
+    }
+
+    @Test
+    void clearingNoFamilyChangesNothing() {
+        h.enqueue("lounge", TestSpecs.on());
+        h.runNext("lounge");
+
+        h.queues.clearSettling(QueueHarness.room("lounge"), Set.of());
+
+        assertThat(h.desired("lounge", "lighting")).isEqualTo("on");
+    }
+
+    @Test
+    void aFamilyClearedOnItsOwnLeavesAStaleSettleTimeoutHarmless() {
+        h.enqueue("lounge", TestSpecs.setVolume(30));
+        h.runNext("lounge");
+        h.queues.clearSettling(QueueHarness.room("lounge"), Set.of(CommandFamily.of(TestSpecs.VOLUME)));
+        assertThat(h.scheduler.pendingTasks()).isZero();
+        long seq = h.store.seq();
+
+        h.scheduler.advance(Duration.ofSeconds(10));
+
+        assertThat(h.store.seq()).isEqualTo(seq);
     }
 
     @Test

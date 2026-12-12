@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
@@ -55,6 +56,19 @@ class CommandLedgerTest {
 
         assertThat(h.state("lounge").desired()).isNull();
         assertThat(h.scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
+    void clearSettlingOfFamiliesGivesUpOnlyThoseFamiliesThroughTheLedger() {
+        h.enqueue("lounge", TestSpecs.on());
+        h.enqueue("lounge", TestSpecs.setVolume(30));
+        h.runNext("lounge");
+        h.runNext("lounge");
+
+        ledger.clearSettling(lounge, Set.of(CommandFamily.of(TestSpecs.VOLUME)));
+
+        assertThat(h.desired("lounge", "lighting")).isEqualTo("on");
+        assertThat(h.state("lounge").desired()).doesNotContainKey("volume");
     }
 
     @Test
@@ -141,6 +155,7 @@ class CommandLedgerTest {
             .withMessageContaining("hue:rooms/nowhere");
         assertThatIllegalArgumentException().isThrownBy(() -> ledger.newerApplied(nowhere, LIGHTING, into));
         assertThatIllegalArgumentException().isThrownBy(() -> ledger.clearSettling(nowhere));
+        assertThatIllegalArgumentException().isThrownBy(() -> ledger.clearSettling(nowhere, Set.of(LIGHTING)));
         assertThatIllegalArgumentException().isThrownBy(() -> ledger.supersedeQueued(nowhere, LIGHTING, into));
         assertThatIllegalArgumentException().isThrownBy(() -> ledger.runningBefore(nowhere, LIGHTING, into));
         assertThatNullPointerException().isThrownBy(() -> new QueuesLedger(null)).withMessage("queues");
@@ -156,6 +171,7 @@ class CommandLedgerTest {
             () -> none.recordApplied(lounge, LIGHTING, id),
             () -> none.newerApplied(lounge, LIGHTING, id),
             () -> none.clearSettling(lounge),
+            () -> none.clearSettling(lounge, Set.of(LIGHTING)),
             () -> none.supersedeQueued(lounge, LIGHTING, id),
             () -> none.runningBefore(lounge, LIGHTING, id),
             () -> none.await(id, WAIT)

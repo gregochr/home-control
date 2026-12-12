@@ -68,7 +68,7 @@ class ArtHeadersOnTheWireTest {
         HttpResponse<String> wrongMethod = client.send(HttpRequest.newBuilder(uri)
             .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
         HttpResponse<String> withOrigin = client.send(HttpRequest.newBuilder(uri)
-            .header("Origin", "http://example.test").GET().build(), HttpResponse.BodyHandlers.ofString());
+            .header("Origin", "http://192.0.2.7").GET().build(), HttpResponse.BodyHandlers.ofString());
 
         assertThat(wrongMethod.statusCode()).isEqualTo(405);
         assertThat(withOrigin.statusCode()).isEqualTo(403);

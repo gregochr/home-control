@@ -3,7 +3,10 @@ package org.gregochr.home.sonos.room;
 import org.gregochr.home.platform.core.command.CommandFamily;
 import org.gregochr.home.platform.core.command.FamilyProjection;
 
-/** Reads the {@code volume} and {@code grouping} families out of a room's state, and says when a report settles one. */
+/**
+ * Reads the {@code volume}, {@code grouping} and {@code mute} families out of a room's state, and says when a report
+ * settles one.
+ */
 public final class SonosFamilyProjection implements FamilyProjection {
 
     @Override
@@ -17,6 +20,9 @@ public final class SonosFamilyProjection implements FamilyProjection {
         if (SonosKinds.GROUPING.equals(family)) {
             return new GroupingValue(room.coordinator(), room.members());
         }
+        if (SonosKinds.MUTE.equals(family)) {
+            return room.muted() == null ? null : new MuteValue(room.muted());
+        }
         return null;
     }
 
@@ -29,6 +35,10 @@ public final class SonosFamilyProjection implements FamilyProjection {
         if (SonosKinds.GROUPING.equals(family)) {
             return settling instanceof GroupingValue want && reported instanceof GroupingValue got
                 && groupingSettled(want, got);
+        }
+        if (SonosKinds.MUTE.equals(family)) {
+            return settling instanceof MuteValue want && reported instanceof MuteValue got
+                && want.muted() == got.muted();
         }
         return false;
     }

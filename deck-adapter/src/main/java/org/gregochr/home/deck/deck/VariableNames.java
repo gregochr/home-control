@@ -137,6 +137,16 @@ public final class VariableNames {
     }
 
     /**
+     * Names a Sonos room's muted variable: {@code 1} while the room's own speaker is muted or about to be.
+     *
+     * @param key the room key
+     * @return the name
+     */
+    public static String sonosRoomMuted(String key) {
+        return checked("sonos_room_" + key + "_muted");
+    }
+
+    /**
      * Names a Sonos room's volume variable.
      *
      * @param key the room key
@@ -154,6 +164,16 @@ public final class VariableNames {
      */
     public static String sonosRoomTrack(String key) {
         return checked("sonos_room_" + key + "_track");
+    }
+
+    /**
+     * Names a Sonos room's favourite variable: the key of the favourite it is loaded with, or empty.
+     *
+     * @param key the room key
+     * @return the name
+     */
+    public static String sonosRoomFavourite(String key) {
+        return checked("sonos_room_" + key + "_favourite");
     }
 
     /**
@@ -187,8 +207,10 @@ public final class VariableNames {
             names.add(sonosRoomOnline(key));
             names.add(sonosRoomPlaying(key));
             names.add(sonosRoomGrouped(key));
+            names.add(sonosRoomMuted(key));
             names.add(sonosRoomVolume(key));
             names.add(sonosRoomTrack(key));
+            names.add(sonosRoomFavourite(key));
         }
         return List.copyOf(names);
     }

@@ -1,0 +1,95 @@
+package org.gregochr.home.admin.settings;
+
+import java.net.Inet4Address;
+import java.net.InetAddress;
+
+/**
+ * Keeps the admin app on the loopback interface (ADR-0022, narrowed 2026-12-11; STEP-8 decision 4). The app has no
+ * login, so the only thing between it and the LAN is where it listens. Two checks, each of which fails startup:
+ *
+ * <ul>
+ *   <li>{@link #checkConfigured}: {@code server.address} is a non-blank IP literal, parsed and never resolved, that is
+ *       a loopback address (any address in 127/8, or {@code ::1}); and if {@code management.server.port} is set and
+ *       differs from the server port, {@code management.server.address} is set and passes the same check;
+ *   <li>{@link #checkBound}: the address a server actually bound is loopback. An environment override that binds
+ *       every interface (a blank {@code SERVER_ADDRESS=}, say) is caught by the first, anything that slips past it by
+ *       this one.
+ * </ul>
+ *
+ * <p>A message names the property, never a value.
+ */
+public final class BindCheck {
+
+    private BindCheck() {
+    }
+
+    /**
+     * Checks the configured addresses and ports.
+     *
+     * @param serverAddress {@code server.address}, null if unset
+     * @param serverPort {@code server.port}, null if unset
+     * @param managementPort {@code management.server.port}, null or blank if unset
+     * @param managementAddress {@code management.server.address}, null or blank if unset
+     * @throws IllegalStateException naming the property that breaks a rule
+     */
+    public static void checkConfigured(String serverAddress, String serverPort, String managementPort,
+            String managementAddress) {
+        requireLoopbackLiteral("server.address", serverAddress);
+        if (hasSeparateManagementServer(serverPort, managementPort)) {
+            requireLoopbackLiteral("management.server.address", managementAddress);
+        }
+    }
+
+    /**
+     * Checks the address a server bound.
+     *
+     * @param bound the address the server's connector listens on; null means every interface
+     * @throws IllegalStateException if it is not a loopback address
+     */
+    public static void checkBound(InetAddress bound) {
+        if (bound == null || !bound.isLoopbackAddress()) {
+            throw new IllegalStateException("A server of this app listens on an address that is not loopback: the app "
+                + "has no login and must be reached through tailscale serve or an SSH tunnel");
+        }
+    }
+
+    /**
+     * Says whether Boot starts a second server for management: when {@code management.server.port} is set, is not
+     * negative (which turns management off) and is not the server's own port. Port 0 means a random port, so two
+     * zeros are two servers, as in Boot. A port that is not a number is treated as a second server, to fail closed.
+     */
+    private static boolean hasSeparateManagementServer(String serverPort, String managementPort) {
+        if (managementPort == null || managementPort.isBlank()) {
+            return false;
+        }
+        try {
+            int management = Integer.parseInt(managementPort.trim());
+            if (management < 0) {
+                return false;
+            }
+            return management == 0 || serverPort == null || Integer.parseInt(serverPort.trim()) != management;
+        } catch (NumberFormatException e) {
+            return true;
+        }
+    }
+
+    private static void requireLoopbackLiteral(String property, String address) {
+        String problem = property + " must be a loopback IP address (127.0.0.1 or ::1), written as a number: the app "
+            + "has no login and listens on this machine only";
+        if (address == null) {
+            throw new IllegalStateException(problem);
+        }
+        InetAddress parsed;
+        try {
+            parsed = InetAddress.ofLiteral(address);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(problem, e);
+        }
+        // An address that is not written the way it prints (127.1, 0177.0.0.1) is refused: a loopback address is
+        // accepted only in the form nobody can read two ways. IPv6 prints in a long form, so its text is not compared.
+        boolean canonical = !(parsed instanceof Inet4Address) || parsed.getHostAddress().equals(address);
+        if (!parsed.isLoopbackAddress() || !canonical) {
+            throw new IllegalStateException(problem);
+        }
+    }
+}

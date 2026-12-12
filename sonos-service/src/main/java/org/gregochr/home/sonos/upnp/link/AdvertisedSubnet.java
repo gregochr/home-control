@@ -7,6 +7,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 
+import org.gregochr.home.platform.core.time.Ticker;
+
 /**
  * The subnet of the interface the service advertises its event callback on: the one network a speaker's art may be
  * fetched from. It is a seam, so a test scripts it; if no prefix is known, every art fetch is refused.
@@ -81,7 +83,7 @@ public interface AdvertisedSubnet {
      * @return the seam
      */
     static AdvertisedSubnet ofInterfaces(Supplier<Optional<InetAddress>> advertise, InterfaceLookup lookup) {
-        return new InterfaceSubnet(advertise, address -> prefixOf(address, lookup), System::nanoTime);
+        return new InterfaceSubnet(advertise, address -> prefixOf(address, lookup), Ticker.system());
     }
 
     /**

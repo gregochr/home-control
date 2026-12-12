@@ -1,0 +1,1 @@
+org.springframework.context.ApplicationListener=org.gregochr.home.admin.config.BindCheckListener

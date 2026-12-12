@@ -30,7 +30,8 @@ import org.gregochr.home.sonos.device.PlayerId;
  * waits and its fetch run within it, and the followers wait on it, so a follower cannot give up while the leader
  * succeeds; they wait a short {@linkplain #POST_FETCH_GRACE grace} past it for the leader's own bounded work
  * after its fetch ends. At most {@link ArtLimits#waiters()} followers wait in all; the next one is told
- * {@code busy}. A leader whose load throws completes the flight exceptionally, so its followers fail with it rather than wait.
+ * {@code busy}. A leader whose load throws completes the flight exceptionally, so its followers fail with it rather
+ * than wait.
  */
 final class ArtCache {
 

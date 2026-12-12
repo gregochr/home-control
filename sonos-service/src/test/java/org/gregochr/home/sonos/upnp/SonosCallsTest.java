@@ -147,6 +147,39 @@ class SonosCallsTest {
     }
 
     @Test
+    void setMuteSendsOneForMutedAndZeroForUnmutedToTheMasterChannel() throws Exception {
+        speaker.answer("SetMute", Fixtures.text("soap/set-mute-response.xml"));
+
+        assertThat(calls.setMute(PLAYER, true, later())).isEqualTo(new CallResult.Ok<Void>(null));
+        assertThat(lastBody()).contains(arguments("SetMute", "RenderingControl",
+            "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>1</DesiredMute>"));
+        assertThat(calls.setMute(PLAYER, false, later())).isEqualTo(new CallResult.Ok<Void>(null));
+        assertThat(lastBody()).contains(arguments("SetMute", "RenderingControl",
+            "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>0</DesiredMute>"));
+        assertThat(speaker.requests()).hasSize(2);
+    }
+
+    @Test
+    void setMuteIsSentToTheRenderingControlServiceUnderItsOwnSoapAction() {
+        speaker.answer("SetMute", Fixtures.text("soap/set-mute-response.xml"));
+
+        calls.setMute(PLAYER, true, later());
+
+        assertThat(speaker.requests()).singleElement().satisfies(request -> {
+            assertThat(request.soapAction()).contains("urn:schemas-upnp-org:service:RenderingControl:1#SetMute");
+            assertThat(request.path()).isEqualTo("/MediaRenderer/RenderingControl/Control");
+        });
+    }
+
+    @Test
+    void aFaultOnSetMuteIsARefusalAtTheSetMuteStep() {
+        speaker.fail("SetMute", 500, Fixtures.text("soap/fault-701.xml"));
+
+        assertThat(calls.setMute(PLAYER, true, later()))
+            .isEqualTo(new CallResult.Refused<Void>(Refusal.NOT_AVAILABLE_NOW, 701, Step.SET_MUTE));
+    }
+
+    @Test
     void muteAndOutputFixedReadZeroOrOneOnly() {
         speaker.answer("GetMute", Fixtures.text("soap/mute.xml"));
         speaker.answer("GetOutputFixed", Fixtures.text("soap/output-fixed.xml"));

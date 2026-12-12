@@ -21,15 +21,19 @@ import org.gregochr.home.sonos.device.TransportState;
  * @param fixedVolume whether the player's output is fixed
  * @param trackArt where the current track's art is, or null; never shown
  * @param avTransportArt where the art of what the player is loaded with is (a radio station's), or null; never shown
+ * @param enqueuedUri what the queue was filled from, as the last event said (blank when an event cleared it);
+ *     never shown
  */
 record PlayerParts(TransportState transport, String avTransportUri, SourceKind source, Track track, Integer volume,
-                   Boolean muted, Boolean fixedVolume, ArtRef trackArt, ArtRef avTransportArt) {
+                   Boolean muted, Boolean fixedVolume, ArtRef trackArt, ArtRef avTransportArt, String enqueuedUri) {
 
-    static final PlayerParts EMPTY = new PlayerParts(null, null, null, null, null, null, null);
+    private static final String QUEUE_PREFIX = "x-rincon-queue:";
+
+    static final PlayerParts EMPTY = new PlayerParts(null, null, null, null, null, null, null, null, null, null);
 
     PlayerParts(TransportState transport, String avTransportUri, SourceKind source, Track track, Integer volume,
                 Boolean muted, Boolean fixedVolume) {
-        this(transport, avTransportUri, source, track, volume, muted, fixedVolume, null, null);
+        this(transport, avTransportUri, source, track, volume, muted, fixedVolume, null, null, null);
     }
 
     PlayerParts merge(PlayerReport report) {
@@ -42,7 +46,8 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
             report.muted() != null ? report.muted() : muted,
             report.fixedVolume() != null ? report.fixedVolume() : fixedVolume,
             mergedTrackArt(report),
-            mergedAvTransportArt(report));
+            mergedAvTransportArt(report),
+            report.enqueuedUri() != null ? report.enqueuedUri() : enqueuedUri);
     }
 
     private Track mergedTrack(PlayerReport report) {
@@ -72,5 +77,18 @@ record PlayerParts(TransportState transport, String avTransportUri, SourceKind s
         }
         String uri = report.avTransportUri();
         return uri != null && !uri.equals(avTransportUri) ? null : avTransportArt;
+    }
+
+    /**
+     * What the room is playing from: the queue's source when the player is loaded with its own queue, else the
+     * loaded URI. Null when it is not known.
+     *
+     * @return the media URI, or null
+     */
+    String mediaUri() {
+        if (avTransportUri != null && avTransportUri.startsWith(QUEUE_PREFIX)) {
+            return enqueuedUri == null || enqueuedUri.isBlank() ? null : enqueuedUri;
+        }
+        return avTransportUri;
     }
 }

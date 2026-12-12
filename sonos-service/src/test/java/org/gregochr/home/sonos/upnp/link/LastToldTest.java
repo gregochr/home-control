@@ -13,13 +13,38 @@ class LastToldTest {
     private final LastTold told = new LastTold();
 
     private static PlayerReport report(TransportState transport, Integer volume) {
-        return new PlayerReport(transport, null, null, null, null, null, TrackState.ABSENT, volume, null, null);
+        return report(transport, volume, null);
+    }
+
+    private static PlayerReport report(TransportState transport, Integer volume, Boolean muted) {
+        return new PlayerReport(transport, null, null, null, null, null, TrackState.ABSENT, volume, muted, null);
     }
 
     @Test
     void nothingIsKnownAboutAPlayerNeverTold() {
         assertThat(told.transport(FakeIds.player(1))).isNull();
         assertThat(told.volume(FakeIds.player(1))).isNull();
+        assertThat(told.muted(FakeIds.player(1))).isNull();
+    }
+
+    @Test
+    void aMutedReportIsRememberedAndAnUnmutedOneReplacesIt() {
+        told.update(FakeIds.player(1), report(null, null, true));
+        assertThat(told.muted(FakeIds.player(1))).isTrue();
+        told.update(FakeIds.player(1), report(null, null, false));
+        assertThat(told.muted(FakeIds.player(1))).isFalse();
+    }
+
+    @Test
+    void aReportWithoutAMuteKeepsTheMuteAndItsOtherFields() {
+        told.update(FakeIds.player(1), report(TransportState.PLAYING, 10, true));
+        told.update(FakeIds.player(1), report(TransportState.PAUSED, 20));
+        assertThat(told.muted(FakeIds.player(1))).isTrue();
+        assertThat(told.transport(FakeIds.player(1))).isEqualTo(TransportState.PAUSED);
+        assertThat(told.volume(FakeIds.player(1))).isEqualTo(20);
+        told.update(FakeIds.player(1), report(null, null, false));
+        assertThat(told.transport(FakeIds.player(1))).isEqualTo(TransportState.PAUSED);
+        assertThat(told.volume(FakeIds.player(1))).isEqualTo(20);
     }
 
     @Test

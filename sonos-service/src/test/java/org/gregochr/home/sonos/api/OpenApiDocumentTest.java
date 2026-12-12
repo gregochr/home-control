@@ -124,7 +124,8 @@ class OpenApiDocumentTest {
         for (String path : new String[] {"/v1/rooms/{room}", "/v1/rooms/{room}/play", "/v1/rooms/{room}/pause",
             "/v1/rooms/{room}/playpause", "/v1/rooms/{room}/next", "/v1/rooms/{room}/previous",
             "/v1/rooms/{room}/volume", "/v1/rooms/{room}/volume/up", "/v1/rooms/{room}/volume/down",
-            "/v1/rooms/{room}/group-volume", "/v1/catalogue", "/v1/state", "/v1/events", "/v1/commands",
+            "/v1/rooms/{room}/group-volume", "/v1/rooms/{room}/mute", "/v1/rooms/{room}/unmute",
+            "/v1/rooms/{room}/mute/toggle", "/v1/catalogue", "/v1/state", "/v1/events", "/v1/commands",
             "/v1/commands/{id}"}) {
             assertThat(paths.has(path)).as(path).isTrue();
         }

@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
@@ -61,6 +62,11 @@ class VolumeWriteLedgerTest {
         @Override
         public void clearSettling(ResourceId resource) {
             real.clearSettling(resource);
+        }
+
+        @Override
+        public void clearSettling(ResourceId resource, Set<CommandFamily> families) {
+            real.clearSettling(resource, families);
         }
 
         @Override

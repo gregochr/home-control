@@ -64,6 +64,8 @@ class DeviceRecordsTest {
         assertThat(topology.player(FakeIds.player(2))).isEmpty();
         assertThat(topology.groupOf(FakeIds.player(1))).contains(group);
         assertThat(topology.groupOf(FakeIds.player(2))).isEmpty();
+        assertThat(topology.coordinatorOf(FakeIds.player(1))).contains(FakeIds.player(1));
+        assertThat(topology.coordinatorOf(FakeIds.player(2))).isEmpty();
     }
 
     @Test

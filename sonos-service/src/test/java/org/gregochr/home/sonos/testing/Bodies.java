@@ -35,6 +35,11 @@ public final class Bodies {
         return new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, volume, null, null);
     }
 
+    /** A report that says only whether the player is muted. */
+    public static PlayerReport muted(boolean muted) {
+        return new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, null, muted, null);
+    }
+
     /** A report of a transport state. */
     public static PlayerReport transport(TransportState state) {
         return new PlayerReport(state, null, null, null, null, null, TrackState.ABSENT, null, null, null);

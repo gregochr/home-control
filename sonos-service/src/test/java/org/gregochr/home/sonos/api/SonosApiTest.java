@@ -13,6 +13,8 @@ import java.util.stream.Stream;
 
 import com.jayway.jsonpath.JsonPath;
 import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.testing.Gate;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -45,7 +47,10 @@ class SonosApiTest extends SonosApiTestBase {
             Arguments.of("POST", "/v1/rooms/room_1/volume/up", null, "setVolume(1,23)"),
             Arguments.of("POST", "/v1/rooms/room_2/volume/down", null, "setVolume(2,17)"),
             Arguments.of("PUT", "/v1/rooms/room_1/volume", "{\"volume\":35}", "setVolume(1,35)"),
-            Arguments.of("PUT", "/v1/rooms/room_1/group-volume", "{\"volume\":30}", "setVolume(2,30)"));
+            Arguments.of("PUT", "/v1/rooms/room_1/group-volume", "{\"volume\":30}", "setVolume(2,30)"),
+            Arguments.of("POST", "/v1/rooms/room_1/mute", null, "setMute(1,true)"),
+            Arguments.of("POST", "/v1/rooms/room_2/unmute", "", "setMute(2,false)"),
+            Arguments.of("POST", "/v1/rooms/room_1/mute/toggle", null, "setMute(1,true)"));
     }
 
     @ParameterizedTest
@@ -74,6 +79,34 @@ class SonosApiTest extends SonosApiTestBase {
         assertThat((String) JsonPath.read(response.getContentAsString(), "$.status")).isEqualTo("succeeded");
         assertThat(response.getHeader("Preference-Applied")).isEqualTo("wait");
         assertThat(sonos.volumeNow(1)).isEqualTo(41);
+    }
+
+    @Test
+    void aMuteToggleReadsTheSpeakerAndPreferWaitReturnsWhatItSet() throws Exception {
+        sonos.muteOf(2, true);
+
+        MockHttpServletResponse response = performAndWait(post("/v1/rooms/room_2/mute/toggle"));
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat((String) JsonPath.read(response.getContentAsString(), "$.status")).isEqualTo("succeeded");
+        assertThat(sonos.mutedNow(2)).isFalse();
+        assertThat(sonos.calls()).containsSubsequence("mute(2)", "setMute(2,false)");
+    }
+
+    @Test
+    void aPendingMuteIsDesiredStateUntilTheSpeakerHasBeenToldAndUnmuteIsNotRead() throws Exception {
+        Gate gate = sonos.hold(Step.SET_MUTE, 1);
+        try {
+            mvc.perform(post("/v1/rooms/room_1/mute")).andExpect(status().isAccepted());
+            gate.awaitEntered();
+
+            mvc.perform(get("/v1/rooms/room_1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.desired.mute.muted").value(true));
+        } finally {
+            gate.release();
+        }
+        Eventually.await("the mute to be written", () -> sonos.mutedNow(1));
+        assertThat(sonos.calls()).doesNotContain("mute(1)");
     }
 
     @Test

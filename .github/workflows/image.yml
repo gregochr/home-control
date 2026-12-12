@@ -102,6 +102,8 @@ jobs:
           - module: deck-adapter
             port: "8783"
             plain: true
+          - module: admin-app
+            port: "8784"
     steps:
       - uses: actions/checkout@v4
         if: env.DOCS_ONLY != 'true'
@@ -158,6 +160,8 @@ jobs:
             port: "8782"
           - module: deck-adapter
             port: "8783"
+          - module: admin-app
+            port: "8784"
     steps:
       - uses: actions/checkout@v4
 

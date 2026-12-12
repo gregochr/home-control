@@ -64,7 +64,7 @@ final class FavouritePlays {
             .flatMap(track -> calls.setUri(coordinator, queue, "", deadlines.next())
                 .flatMap(loaded -> calls.seek(coordinator, track, deadlines.next())))
             .flatMap(sought -> calls.play(coordinator, deadlines.next()))
-            .map(started -> FavouritePlay.played(queue));
+            .map(started -> FavouritePlay.played(route.uri()));
     }
 
     private static String metadataOf(String metadata) {

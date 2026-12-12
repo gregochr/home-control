@@ -20,14 +20,17 @@ import java.util.Objects;
  * @param fixedVolume whether the player's output volume is fixed, or null
  * @param avTransportArt the art the AVTransport metadata names (a radio station's logo), or null; it goes with
  *     {@code avTransportMetadata}: a report that carries that metadata carries its art, or none
+ * @param enqueuedUri the {@code EnqueuedTransportURI} of an event: what the queue was filled from. Null when the
+ *     event does not carry the variable (a full read never does), and so the last value is kept; empty when the
+ *     event says it is empty, which clears it
  */
 public record PlayerReport(TransportState transport, String avTransportUri, SourceKind source,
                            String avTransportMetadata, String enqueuedMetadata, String currentTrackUri,
                            TrackState track, Integer volume, Boolean muted, Boolean fixedVolume,
-                           ArtRef avTransportArt) {
+                           ArtRef avTransportArt, String enqueuedUri) {
 
     /**
-     * A report that names no AVTransport art.
+     * A report that names no AVTransport art and no enqueued URI.
      *
      * @param transport the transport state, or null
      * @param avTransportUri the AVTransport URI, or null
@@ -44,7 +47,7 @@ public record PlayerReport(TransportState transport, String avTransportUri, Sour
                         String avTransportMetadata, String enqueuedMetadata, String currentTrackUri,
                         TrackState track, Integer volume, Boolean muted, Boolean fixedVolume) {
         this(transport, avTransportUri, source, avTransportMetadata, enqueuedMetadata, currentTrackUri, track,
-            volume, muted, fixedVolume, null);
+            volume, muted, fixedVolume, null, null);
     }
 
     /**
@@ -62,7 +65,7 @@ public record PlayerReport(TransportState transport, String avTransportUri, Sour
      * @return an empty report
      */
     public static PlayerReport empty() {
-        return new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, null, null, null, null);
+        return new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, null, null, null, null, null);
     }
 
     @Override

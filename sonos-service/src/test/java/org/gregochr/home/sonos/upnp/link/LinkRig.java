@@ -126,6 +126,7 @@ final class LinkRig implements AutoCloseable {
         speaker.answer("Next", Fixtures.text("soap/next-response.xml"));
         speaker.answer("Previous", Fixtures.text("soap/previous-response.xml"));
         speaker.answer("SetVolume", Fixtures.text("soap/set-volume-response.xml"));
+        speaker.answer("SetMute", Fixtures.text("soap/set-mute-response.xml"));
     }
 
     PlayerId player(int number) {

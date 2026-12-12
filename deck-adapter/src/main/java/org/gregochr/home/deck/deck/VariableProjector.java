@@ -10,6 +10,7 @@ import org.gregochr.home.deck.events.ServiceName;
 import org.gregochr.home.deck.events.SonosHomeView;
 import org.gregochr.home.deck.events.SonosRoomView;
 import org.gregochr.home.deck.events.View;
+import org.gregochr.home.platform.core.ResourceKey;
 
 /**
  * Turns one service's mirror into the values of its Companion variables (STEP-5 5b, "Values"). It is pure: the same
@@ -83,8 +84,10 @@ public final class VariableProjector {
             values.put(VariableNames.sonosRoomOnline(key), Formats.bool(usable));
             values.put(VariableNames.sonosRoomPlaying(key), Formats.bool(usable && playing(room)));
             values.put(VariableNames.sonosRoomGrouped(key), Formats.bool(usable && grouped(room)));
+            values.put(VariableNames.sonosRoomMuted(key), Formats.bool(usable && muted(room)));
             values.put(VariableNames.sonosRoomVolume(key), usable ? volume(room) : EMPTY);
             values.put(VariableNames.sonosRoomTrack(key), usable ? track(room) : EMPTY);
+            values.put(VariableNames.sonosRoomFavourite(key), usable ? favourite(room) : EMPTY);
         }
         return values;
     }
@@ -147,6 +150,12 @@ public final class VariableProjector {
         return members != null && members.size() > 1;
     }
 
+    /** The mute as the deck shows it: desired before reported, so a key flips at once and settles on the report. */
+    private static boolean muted(SonosRoomView room) {
+        Boolean muted = room.desiredMuted() != null ? room.desiredMuted() : room.reportedMuted();
+        return Boolean.TRUE.equals(muted);
+    }
+
     private static String volume(SonosRoomView room) {
         if (Boolean.TRUE.equals(room.fixedVolume())) {
             return EMPTY;
@@ -164,6 +173,11 @@ public final class VariableProjector {
             return Formats.text(room.trackTitle());
         }
         return Formats.text(room.streamTitle());
+    }
+
+    /** The favourite's key as the service sent it: a key is already safe in a variable, anything else is dropped. */
+    private static String favourite(SonosRoomView room) {
+        return ResourceKey.isValid(room.favourite()) ? room.favourite() : EMPTY;
     }
 
     private static boolean present(String text) {

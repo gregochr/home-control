@@ -1,0 +1,34 @@
+{{>head}}
+{{#banners}}<p class="banner" role="status">{{bannerText}}</p>
+{{/banners}}<h1>Discovery and keys</h1>
+<p class="intro">How each key the services use is held. A pinned key stays with its device's id when the device is renamed; a derived key is made from the name and changes with it. This page changes nothing: copy the YAML you want into <code>config.yaml</code>, then restart the service, which reads that file only at start. <a href="/discovery">Reload</a></p>
+<ul class="stats">
+{{#stats}}<li><span class="stat-value">{{statValue}}</span> <span class="stat-label">{{statLabel}}</span></li>
+{{/stats}}</ul>
+{{#services}}<section aria-labelledby="{{sectionId}}">
+<h2 id="{{sectionId}}">{{sectionTitle}}</h2>
+{{^sectionHasRows}}<p class="empty">Nothing discovered yet.</p>
+{{/sectionHasRows}}{{#sectionHasRows}}<table class="keys">
+<thead><tr><th scope="col">Kind</th><th scope="col">Name on the device</th><th scope="col">Key in use</th><th scope="col">Hashed id</th><th scope="col">How it is held</th><th scope="col">YAML to copy</th></tr></thead>
+<tbody>
+{{#sectionRows}}<tr>
+<td>{{rowKind}}</td>
+<td>{{rowName}}</td>
+<td><code>{{rowKey}}</code></td>
+<td><code>{{rowId}}</code></td>
+<td><span class="pill {{rowTone}}">{{rowHow}}</span>{{#rowHasWhy}}<p class="why">{{rowWhy}}</p>{{/rowHasWhy}}{{#rowHasFix}}<p class="fix">{{rowFix}}</p>{{/rowHasFix}}</td>
+<td>{{#rowHasYaml}}<p class="path">Under {{rowYamlPath}}:</p><code class="yaml">{{rowYaml}}</code>{{/rowHasYaml}}</td>
+</tr>
+{{/sectionRows}}</tbody>
+</table>
+<h3>All of {{sectionTitle}}'s keys, as they are now</h3>
+<p class="detail">Replace the <code>pins:</code> block under <code>{{sectionConfigPath}}:</code> with this one; it starts at the indentation it needs there. Do not add it beside the old one: two <code>pins:</code> keys stop the service from starting. It pins every key above that has one, and keeps every pin that matched nothing when this page was read (marked, so you can remove it yourself). A collision, or a name that makes no key, is a comment, because there is no key to pin: to pin it, replace <code># choose_a_key</code> with a key of your own in double quotes. {{^sectionHasYamlNote}}Replacing the block removes no other pin.{{/sectionHasYamlNote}}{{#sectionHasYamlNote}}Replacing the block removes no other pin, except the entries the note below lists.{{/sectionHasYamlNote}}</p>
+{{#sectionHasYamlNote}}<p class="banner" role="status">{{sectionYamlNote}}</p>
+{{/sectionHasYamlNote}}<pre class="yaml">{{sectionYaml}}</pre>
+{{/sectionHasRows}}{{#sectionHasHouseholds}}<h3>{{sectionHouseholdsTitle}}</h3>
+<p class="detail">The service follows one. To choose which, replace the <code>household:</code> line under <code>{{sectionConfigPath}}:</code> with one of these. Do not add a second <code>household:</code> line: the service would not start.</p>
+<ul class="households">
+{{#sectionHouseholds}}<li>{{householdText}}<br><code class="yaml">{{householdYaml}}</code></li>
+{{/sectionHouseholds}}</ul>
+{{/sectionHasHouseholds}}</section>
+{{/services}}{{>foot}}

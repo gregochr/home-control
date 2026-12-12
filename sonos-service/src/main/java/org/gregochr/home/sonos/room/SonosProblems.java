@@ -5,6 +5,7 @@ import java.util.Map;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.sonos.device.PlayerStatus;
 
 /** The problems this service raises itself, as exceptions at enqueue and as values in outcomes. */
 public final class SonosProblems {
@@ -49,6 +50,22 @@ public final class SonosProblems {
      */
     public static CommandRejectedException roomOffline(String detail) {
         return new CommandRejectedException(offline(detail));
+    }
+
+    /**
+     * Refuses a command for a speaker that refuses the service or is offline.
+     *
+     * @param status the speaker's last-known health
+     * @param offlineDetail what to say if it is offline
+     * @throws CommandRejectedException 503 {@code api-disabled} or {@code device-offline}
+     */
+    public static void requireUsable(PlayerStatus status, String offlineDetail) {
+        if (status.apiDisabled()) {
+            throw roomApiDisabled();
+        }
+        if (!status.online()) {
+            throw roomOffline(offlineDetail);
+        }
     }
 
     /**

@@ -926,6 +926,100 @@
         "tags" : [ "sonos-command-controller" ]
       }
     },
+    "/v1/rooms/{room}/mute" : {
+      "post" : {
+        "operationId" : "mute",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Mute the room's own speaker; the rest of its group keeps playing",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/mute/toggle" : {
+      "post" : {
+        "operationId" : "muteToggle",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Mute the room if it is not muted, else unmute it, judged on the speaker when the command runs",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
     "/v1/rooms/{room}/next" : {
       "post" : {
         "operationId" : "next",
@@ -1261,6 +1355,53 @@
           }
         },
         "summary" : "Leave the room's group to be on its own",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/unmute" : {
+      "post" : {
+        "operationId" : "unmute",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Unmute the room's own speaker",
         "tags" : [ "sonos-command-controller" ]
       }
     },

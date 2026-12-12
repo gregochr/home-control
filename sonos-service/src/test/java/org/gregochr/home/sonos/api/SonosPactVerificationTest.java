@@ -6,7 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 
-import au.com.dius.pact.core.model.Interaction;
 import au.com.dius.pact.provider.PactVerifyProvider;
 import au.com.dius.pact.provider.junit5.MessageTestTarget;
 import au.com.dius.pact.provider.junit5.PactVerificationContext;
@@ -26,6 +25,7 @@ import org.gregochr.home.platform.core.testing.EventProbe;
 import org.gregochr.home.platform.web.sse.SubscriberSlots;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.testing.Gate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,13 +64,16 @@ class SonosPactVerificationTest extends SonosApiTestBase {
     private SubscriberSlots slots;
 
     @Autowired
+    private RoomStates states;
+
+    @Autowired
     private CommandQueues queues;
 
     @BeforeEach
     void chooseTheTarget(PactVerificationContext context) {
         sonos.clearFailures();
         EventProbe.awaitNoneInFlight(store);
-        Interaction interaction = context.getInteraction();
+        var interaction = context.getInteraction();
         context.setTarget(interaction.isAsynchronousMessage() ? new MessageTestTarget()
             : new Spring7MockMvcTestTarget(mvc));
     }
@@ -107,9 +110,20 @@ class SonosPactVerificationTest extends SonosApiTestBase {
         PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
     }
 
+    @State("room lounge is muted and can be unmuted")
+    void mutedAndUnmutable() {
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
+    }
+
     @State("room lounge plays a stream started through the service")
     void streamStarted() {
         PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
+    }
+
+    @State("room lounge is loaded with a favourite that its speaker reports with other flags")
+    void favouriteLoaded() {
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
+        states.favouritesLoaded(PactHousehold.favourites());
     }
 
     @State("room lounge plays and its speaker stops answering while a command runs")
@@ -176,12 +190,37 @@ class SonosPactVerificationTest extends SonosApiTestBase {
         }
     }
 
+    /**
+     * The speaker reports the room muted, then an unmute is held at the speaker's {@code SetMute} call, so the room
+     * is muted as reported and unmuted as desired until the gate is let go.
+     */
+    @PactVerifyProvider("a state event for a muted room with a pending unmute")
+    String mutedWithAPendingUnmute() throws InterruptedException {
+        sonos.report(1, PactHousehold.muted());
+        PactHousehold.awaitMuted(store);
+        Gate gate = sonos.hold(Step.SET_MUTE, 1);
+        try {
+            return codec.encode(EventProbe.firstMatching(store,
+                () -> send(post("/v1/rooms/lounge/unmute")), EventProbe.state(LOUNGE,
+                    PactHousehold.mutedWithPendingUnmute())));
+        } finally {
+            gate.release();
+            EventProbe.awaitNoneInFlight(store);
+        }
+    }
+
     @PactVerifyProvider("a state event for a room that plays a stream and has no track")
     String streamTitle() throws InterruptedException {
         String json = codec.encode(EventProbe.firstMatching(store, this::startAStream,
             EventProbe.state(LOUNGE, PactHousehold.streaming())));
         PactHousehold.assertNoTrack(json);
         return json;
+    }
+
+    @PactVerifyProvider("a state event for a room that is loaded with a favourite")
+    String favourite() throws InterruptedException {
+        return codec.encode(EventProbe.firstMatching(store, () -> sonos.report(1, PactHousehold.playingFavourite()),
+            EventProbe.state(LOUNGE, PactHousehold.favourite())));
     }
 
     @PactVerifyProvider("a state event for a room that has gone")

@@ -23,6 +23,7 @@
         <module>platform-core</module>
         <module>platform-spring-boot-starter</module>
         <module>deck-adapter</module>
+        <module>admin-app</module>
         <module>hue-service</module>
         <module>sonos-service</module>
     </modules>
@@ -43,7 +44,9 @@
         <swagger.version>3.0.0</swagger.version>
         <json-schema-validator.version>3.0.9</json-schema-validator.version>
         <!-- Test scope only: generates the stand-in certificates for the Hue bridge fake. Boot doesn't manage it. -->
-        <bcpkix.version>1.85</bcpkix.version>
+        <bcpkix.version>1.87</bcpkix.version>
+        <!-- Test scope only: admin-app's page tests parse the rendered HTML. Boot doesn't manage it. -->
+        <jsoup.version>1.23.2</jsoup.version>
 
         <!-- Plugin versions (goldenhour's, unless noted) -->
         <checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>
@@ -121,6 +124,11 @@
                         <artifactId>tomcat-annotations-api</artifactId>
                     </exclusion>
                 </exclusions>
+            </dependency>
+            <dependency>
+                <groupId>org.jsoup</groupId>
+                <artifactId>jsoup</artifactId>
+                <version>${jsoup.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.networknt</groupId>

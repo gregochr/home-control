@@ -8,8 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.gregochr.home.platform.core.json.Fields;
+import org.gregochr.home.platform.core.json.Json;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Reads a service's event envelope (PLAN 3.4) as a tree with Jackson 3, ignoring every field it does not need
@@ -20,6 +23,13 @@ import tools.jackson.databind.JsonNode;
  * {@code seq}) decodes to nothing, which the caller treats as a break in the stream.
  */
 public final class EnvelopeDecoder {
+
+    /** The most characters one event may have: 1 MiB (STEP-5, "Parsing and decoding"). */
+    private static final long MAX_DOCUMENT_CHARS = 1_048_576L;
+
+    private static final int MAX_DEPTH = 32;
+
+    private static final JsonMapper MAPPER = Json.mapper(MAX_DOCUMENT_CHARS, MAX_DEPTH);
 
     private final ViewReader views;
 
@@ -40,7 +50,7 @@ public final class EnvelopeDecoder {
      */
     public Optional<Envelope> decode(String payload) {
         try {
-            return read(Json.mapper().readTree(payload));
+            return read(MAPPER.readTree(payload));
         } catch (JacksonException e) {
             return Optional.empty();
         }

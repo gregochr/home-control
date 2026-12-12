@@ -70,4 +70,14 @@ public record Topology(List<Player> players, List<Group> groups, List<NonRoom> n
     public Optional<Group> groupOf(PlayerId id) {
         return groups.stream().filter(group -> group.members().contains(id)).findFirst();
     }
+
+    /**
+     * Finds the coordinator of the group a room is in.
+     *
+     * @param id the room's player
+     * @return the coordinator, or empty if the room is in no group or its group has no known coordinator
+     */
+    public Optional<PlayerId> coordinatorOf(PlayerId id) {
+        return groupOf(id).map(Group::coordinator);
+    }
 }

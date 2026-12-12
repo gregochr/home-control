@@ -88,41 +88,53 @@
       "persistCurrentValue": false,
       "sortOrder": 9
     },
-    "sonos_room_lounge_grouped": {
+    "sonos_room_lounge_favourite": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
       "persistCurrentValue": false,
       "sortOrder": 10
     },
-    "sonos_room_lounge_online": {
+    "sonos_room_lounge_grouped": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
       "persistCurrentValue": false,
       "sortOrder": 11
     },
-    "sonos_room_lounge_playing": {
+    "sonos_room_lounge_muted": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
       "persistCurrentValue": false,
       "sortOrder": 12
     },
-    "sonos_room_lounge_track": {
+    "sonos_room_lounge_online": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
       "persistCurrentValue": false,
       "sortOrder": 13
     },
-    "sonos_room_lounge_volume": {
+    "sonos_room_lounge_playing": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
       "persistCurrentValue": false,
       "sortOrder": 14
     },
-    "sonos_sync_ts": {
+    "sonos_room_lounge_track": {
       "description": "Written by deck-adapter",
       "defaultValue": "",
       "persistCurrentValue": false,
       "sortOrder": 15
+    },
+    "sonos_room_lounge_volume": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 16
+    },
+    "sonos_sync_ts": {
+      "description": "Written by deck-adapter",
+      "defaultValue": "",
+      "persistCurrentValue": false,
+      "sortOrder": 17
     }
   }
 }

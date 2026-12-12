@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.web.endpoint.CommandResponses;
 import org.gregochr.home.platform.web.filter.ClientIdFilter;
+import org.gregochr.home.sonos.command.MuteSpec;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.TransportSpec;
 import org.gregochr.home.sonos.command.VolumeStepSpec;
@@ -123,6 +124,42 @@ public class SonosCommandController {
     }
 
     /**
+     * Mutes the room's own speaker; the rest of its group keeps playing.
+     *
+     * @param room the room's key
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/rooms/{room}/mute")
+    public Object mute(@PathVariable String room, HttpServletRequest request) {
+        return muted(room, MuteSpec.Action.MUTE, request);
+    }
+
+    /**
+     * Unmutes the room's own speaker.
+     *
+     * @param room the room's key
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/rooms/{room}/unmute")
+    public Object unmute(@PathVariable String room, HttpServletRequest request) {
+        return muted(room, MuteSpec.Action.UNMUTE, request);
+    }
+
+    /**
+     * Mutes the room if it is not muted and unmutes it if it is, judged on the speaker when the command runs.
+     *
+     * @param room the room's key
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/rooms/{room}/mute/toggle")
+    public Object muteToggle(@PathVariable String room, HttpServletRequest request) {
+        return muted(room, MuteSpec.Action.TOGGLE, request);
+    }
+
+    /**
      * Sets the volume, clamped to the room's cap.
      *
      * @param room the room's key
@@ -219,6 +256,10 @@ public class SonosCommandController {
 
     private Object transport(String room, TransportSpec.Action action, HttpServletRequest request) {
         return answer(request, commands.transport(room, action, ClientIdFilter.clientId(request)));
+    }
+
+    private Object muted(String room, MuteSpec.Action action, HttpServletRequest request) {
+        return answer(request, commands.mute(room, action, ClientIdFilter.clientId(request)));
     }
 
     private Object step(String room, VolumeStepSpec.Direction direction, HttpServletRequest request) {
