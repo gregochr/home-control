@@ -14,9 +14,13 @@ import java.util.function.Predicate;
 import com.jayway.jsonpath.JsonPath;
 
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.device.Group;
+import org.gregochr.home.sonos.device.HouseholdChoice;
+import org.gregochr.home.sonos.device.HouseholdIds;
+import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
@@ -182,6 +186,22 @@ final class PactHousehold {
      *
      * @return the report
      */
+    static Favourite instantPlay(String id, String name, String uri) {
+        return new Favourite(id, name, FavouriteType.INSTANT_PLAY, uri, "<DIDL/>",
+            "object.item.audioItem.audioBroadcast");
+    }
+
+    /**
+     * Makes the speakers report two households, the first chosen, with five players in it.
+     *
+     * @param sonos the fake speakers
+     */
+    static void twoHouseholds(FakeSonos sonos) {
+        String first = HouseholdIds.hashed(FakeIds.HOUSEHOLD_1);
+        sonos.household(new HouseholdStatus(Discovery.SSDP, HouseholdChoice.CHOSEN,
+            List.of(first, HouseholdIds.hashed(FakeIds.HOUSEHOLD_2)), first, 5, false, false));
+    }
+
     static PlayerReport playingFavourite() {
         return new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:s12345?sid=279&flags=40&sn=1",
             SourceKind.RADIO, null, null, null, TrackState.ABSENT, 20, false, false);

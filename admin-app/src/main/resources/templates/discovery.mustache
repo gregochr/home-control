@@ -5,7 +5,7 @@
 <ul class="stats">
 {{#stats}}<li><span class="stat-value">{{statValue}}</span> <span class="stat-label">{{statLabel}}</span></li>
 {{/stats}}</ul>
-{{#sections}}<section aria-labelledby="{{sectionId}}">
+{{#services}}<section aria-labelledby="{{sectionId}}">
 <h2 id="{{sectionId}}">{{sectionTitle}}</h2>
 {{^sectionHasRows}}<p class="empty">Nothing discovered yet.</p>
 {{/sectionHasRows}}{{#sectionHasRows}}<table class="keys">
@@ -31,4 +31,4 @@
 {{#sectionHouseholds}}<li>{{householdText}}<br><code class="yaml">{{householdYaml}}</code></li>
 {{/sectionHouseholds}}</ul>
 {{/sectionHasHouseholds}}</section>
-{{/sections}}{{>foot}}
+{{/services}}{{>foot}}

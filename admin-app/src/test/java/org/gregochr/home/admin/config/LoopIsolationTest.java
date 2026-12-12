@@ -103,7 +103,7 @@ class LoopIsolationTest {
         DiscoveryPage page = DiscoveryPage.of(Reads.of("{\"resources\":{}}", catalogue, "{\"resources\":{}}", "{}"));
         DiscoverySection section = page.sections().getFirst();
 
-        assertEachItemRendersAlone("sections", page.sections());
+        assertEachItemRendersAlone("services", page.sections());
         assertEachItemRendersAlone("sectionRows", section.sectionRows());
         assertEachItemRendersAlone("sectionHouseholds", section.sectionHouseholds());
     }

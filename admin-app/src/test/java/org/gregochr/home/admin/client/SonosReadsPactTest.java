@@ -94,8 +94,8 @@ class SonosReadsPactTest {
                     reported.booleanValue("online", false);
                     reported.booleanValue("gone", true);
                 }));
-            }))), "a read of the catalogue", CATALOGUE_STATE, "/v1/catalogue", catalogue()), RESOURCE, ReadsPacts.LEDGER_STATE,
-            ReadsPacts.FOUND_STATE, ReadsPacts.UNKNOWN_STATE).toPact(V4Pact.class);
+            }))), "a read of the catalogue", CATALOGUE_STATE, "/v1/catalogue", catalogue()), RESOURCE,
+            ReadsPacts.LEDGER_STATE, ReadsPacts.FOUND_STATE, ReadsPacts.UNKNOWN_STATE).toPact(V4Pact.class);
     }
 
     private static DslPart catalogue() {

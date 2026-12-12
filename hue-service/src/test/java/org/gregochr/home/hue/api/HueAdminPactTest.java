@@ -104,7 +104,7 @@ class HueAdminPactTest extends HueApiTestBase {
     }
 
     /**
-     * The catalogue of the 8b pact, seeded through the service's own seams: room lounge and light ghost_lamp are
+     * The catalogue of the 8b pact, seeded through the service's own seams: zone guest_room and light ghost_lamp are
      * pinned in the configuration (see {@link #pins}; the pins belong to the whole class, so in every other state
      * of it the pin on ghost_lamp is also listed as unmatched in the catalogue), light 100 is renamed so that its
      * name makes no key, scene 302 gets scene 301's name so that the two collide, and scene 303 loses its group. The
@@ -119,13 +119,16 @@ class HueAdminPactTest extends HueApiTestBase {
             .getContentAsString();
         assertThat(JsonPath.<List<String>>read(body, "$.unresolved[*].reason")).containsExactly("pin-unmatched",
             "no-key", "no-group", "collision", "collision");
-        assertThat(JsonPath.<List<Boolean>>read(body, "$.rooms[*].pinned")).contains(true);
+        assertThat(JsonPath.<List<Boolean>>read(body, "$.zones[*].pinned")).contains(true);
     }
 
-    /** The pins of the catalogue state: room lounge, and a light that no bridge has. */
+    /**
+     * The pins of the catalogue state: zone guest_room, and a light that no bridge has. A room is not pinned here:
+     * the pins belong to the whole class, and the command states address room room_1 by its derived key.
+     */
     @DynamicPropertySource
     static void pins(DynamicPropertyRegistry registry) {
-        registry.add("hue.pins.rooms.lounge", () -> HueIds.of(Fx.id(10)));
+        registry.add("hue.pins.zones.guest_room", () -> HueIds.of(Fx.id(11)));
         registry.add("hue.pins.lights.ghost_lamp", () -> "0000000000000000");
     }
 

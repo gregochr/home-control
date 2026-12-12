@@ -84,7 +84,7 @@ class DiscoveryControllerTest {
     void theSidebarMarksDiscoveryAsTheCurrentPage() throws Exception {
         Document document = page();
 
-        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/discovery");
+        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/commands", "/discovery");
         assertThat(document.select("nav a[aria-current=page]").text()).isEqualTo("Discovery");
         assertThat(document.select("nav .dots li").eachText()).containsExactly("Sonos Online", "Hue Online",
             "Deck Up");
@@ -143,8 +143,8 @@ class DiscoveryControllerTest {
 
         assertThat(hue.select("p.detail").first().text())
             .endsWith("Replacing the block removes no other pin, except the entries the note below lists.");
-        assertThat(hue.select("p.banner").text()).isEqualTo("1 entry was left out of this block because the "
-            + "service gives it no key to pin: scenes 00112233445566ff (no-group): if config.yaml pins this one, "
+        assertThat(hue.select("p.banner").text()).isEqualTo("1 entry was left out of this block, because the "
+            + "service gave no key for it: scenes 00112233445566ff (no-group): if config.yaml pins this one, "
             + "keep that line by hand; this page cannot see its key.");
     }
 
@@ -164,11 +164,11 @@ class DiscoveryControllerTest {
         Element sonos = section(page(), "sonos-discovery");
         Element hue = section(page(), "hue-discovery");
 
-        assertThat(hue.select("p.banner").text()).startsWith("3 entries were left out of this block because")
+        assertThat(hue.select("p.banner").text()).startsWith("3 entries were left out of this block, because")
             .contains("scenes 00112233445566ff (no-group)", "lights 0123456789abcdef (odd)",
                 "gadgets fedcba9876543210 (collision)")
             .doesNotContain("household", "max-volume-per-room", "default-coordinator");
-        assertThat(sonos.select("p.banner").text()).startsWith("3 entries were left out of this block because");
+        assertThat(sonos.select("p.banner").text()).startsWith("3 entries were left out of this block, because");
     }
 
     @Test

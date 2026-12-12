@@ -414,7 +414,7 @@ class DiscoveryPageTest {
         assertThat(frame.frameRefreshSeconds()).isZero();
         assertThat(frame.frameTitle()).isEqualTo("Discovery");
         assertThat(frame.frameNav()).containsExactly(new Frame.Nav("Devices", "", false),
-            new Frame.Nav("Discovery", "discovery", true));
+            new Frame.Nav("Commands", "commands", false), new Frame.Nav("Discovery", "discovery", true));
         assertThat(frame.frameDots()).extracting(Dot::dotName).containsExactly("Sonos", "Hue", "Deck");
     }
 
@@ -424,11 +424,11 @@ class DiscoveryPageTest {
 
         Map<String, Object> model = page.model();
 
-        assertThat(model).containsOnlyKeys("frame", "banners", "stats", "sections");
+        assertThat(model).containsOnlyKeys("frame", "banners", "stats", "services");
         assertThat(model.get("frame")).isSameAs(page.frame());
         assertThat(model.get("banners")).isEqualTo(page.banners());
         assertThat(model.get("stats")).isEqualTo(page.stats());
-        assertThat(model.get("sections")).isEqualTo(page.sections());
+        assertThat(model.get("services")).isEqualTo(page.sections());
     }
 
     @Test

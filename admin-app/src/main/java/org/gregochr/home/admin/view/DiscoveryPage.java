@@ -64,7 +64,7 @@ public record DiscoveryPage(Frame frame, List<Banner> banners, List<Stat> stats,
         model.put("frame", frame);
         model.put("banners", banners);
         model.put("stats", stats);
-        model.put("sections", sections);
+        model.put("services", sections);
         return model;
     }
 

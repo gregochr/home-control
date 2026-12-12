@@ -21,13 +21,8 @@ import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.testing.EventProbe;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.device.CallResult;
-import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
-import org.gregochr.home.sonos.device.FavouriteType;
-import org.gregochr.home.sonos.device.HouseholdChoice;
-import org.gregochr.home.sonos.device.HouseholdIds;
-import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.room.RoomState;
 import org.gregochr.home.sonos.room.RoomStates;
@@ -94,8 +89,7 @@ class SonosAdminPactTest extends SonosApiTestBase {
 
     @State(ROOMS)
     void roomsInTheirStates() throws Exception {
-        List<Favourite> listed = List.of(new Favourite("FV:2/1", "Radio One", FavouriteType.INSTANT_PLAY,
-            "x-sonosapi-stream:1", "<DIDL/>", "object.item.audioItem.audioBroadcast"));
+        List<Favourite> listed = List.of(PactHousehold.instantPlay("FV:2/1", "Radio One", "x-sonosapi-stream:1"));
         sonos.favouritesAre(new CallResult.Ok<>(listed));
         PactHousehold.publishGroupOf(sonos, store, 2, "Lounge", "Bed1", "Kitchen", "Guest Room", "Study");
         states.favouritesLoaded(listed);
@@ -135,12 +129,10 @@ class SonosAdminPactTest extends SonosApiTestBase {
      */
     @State(CATALOGUE)
     void catalogueWithPinsAndWhatHasNoKey() throws Exception {
-        List<Favourite> listed = List.of(favourite("FV:2/1", "Radio One", "x-sonosapi-stream:1"),
-            favourite("FV:2/2", "!!!", "x-sonosapi-stream:2"));
+        List<Favourite> listed = List.of(PactHousehold.instantPlay("FV:2/1", "Radio One", "x-sonosapi-stream:1"),
+            PactHousehold.instantPlay("FV:2/2", "!!!", "x-sonosapi-stream:2"));
         sonos.favouritesAre(new CallResult.Ok<>(listed));
-        String first = HouseholdIds.hashed(FakeIds.HOUSEHOLD_1);
-        sonos.household(new HouseholdStatus(Discovery.SSDP, HouseholdChoice.CHOSEN,
-            List.of(first, HouseholdIds.hashed(FakeIds.HOUSEHOLD_2)), first, 5, false, false));
+        PactHousehold.twoHouseholds(sonos);
         PactHousehold.publishWithoutWaiting(sonos, "Lounge", "Bed1", "Den", "Den", "!!!");
         states.favouritesLoaded(listed);
         Eventually.await("the catalogue to say what the pact needs", () -> {
@@ -155,11 +147,6 @@ class SonosAdminPactTest extends SonosApiTestBase {
                 throw new IllegalStateException(e);
             }
         });
-    }
-
-    private static Favourite favourite(String id, String name, String uri) {
-        return new Favourite(id, name, FavouriteType.INSTANT_PLAY, uri, "<DIDL/>",
-            "object.item.audioItem.audioBroadcast");
     }
 
     /**

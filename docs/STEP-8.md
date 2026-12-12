@@ -936,7 +936,7 @@ From both catalogues (8.1's `pinned`, and `unresolved`) and Sonos `households[]`
 - **Pact:** one catalogue interaction per provider (a second with the same request cannot be told apart by Pact's mock
   server), with a new provider state each. Sonos checks exact arrays (`rooms`, `favourites`, `households` and all six
   `unresolved` entries, with reasons and kinds as literals); Hue's four lists are type-matched with `pinned` and `id`
-  and its five `unresolved` entries are exact, and the Hue provider state itself asserts that a room is pinned.
+  and its five `unresolved` entries are exact, and the Hue provider state itself asserts that a zone is pinned (a zone, not a room: the pins belong to the whole provider class, and the 8c command states address `room_1` by its derived key).
   The states are seeded through the services' own seams: `@DynamicPropertySource` pins and a per-room volume cap,
   `FakeSonos` favourites, household and topology (two rooms named alike, one named `!!!`), and `Fx` renames and a
   removed `group` for Hue. All five known reasons are seeded honestly (`no-room` through a per-room volume cap that

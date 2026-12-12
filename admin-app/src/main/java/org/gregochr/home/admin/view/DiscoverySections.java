@@ -123,7 +123,8 @@ final class DiscoverySections {
         if (!unseen.isEmpty()) {
             note.append(note.isEmpty() ? "" : " ").append(unseen.size())
                 .append(unseen.size() == 1 ? " entry was" : " entries were")
-                .append(" left out of this block because the service gives it no key to pin:");
+                .append(" left out of this block, because the service gave no key for ")
+                .append(unseen.size() == 1 ? "it:" : "them:");
             unseen.forEach(unresolved -> note.append(' ').append(unresolved.kind()).append(' ')
                 .append(unresolved.id().isEmpty() ? NONE : unresolved.id()).append(" (").append(unresolved.reason())
                 .append("): if config.yaml pins this one, keep that line by hand; this page cannot see its key."));
