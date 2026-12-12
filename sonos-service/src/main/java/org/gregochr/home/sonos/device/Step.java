@@ -38,6 +38,9 @@ public enum Step {
     /** {@code GetMute}. */
     GET_MUTE,
 
+    /** {@code SetMute}. */
+    SET_MUTE,
+
     /** {@code GetOutputFixed}. */
     GET_OUTPUT_FIXED,
 

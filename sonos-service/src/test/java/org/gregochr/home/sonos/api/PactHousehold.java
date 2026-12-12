@@ -147,6 +147,20 @@ final class PactHousehold {
         return state -> state.reported() instanceof RoomState room && room.favourite() != null;
     }
 
+    /** A state of a room that is reported muted and has an unmute pending (desired unmuted). */
+    static Predicate<ResourceState> mutedWithPendingUnmute() {
+        return state -> state.reported() instanceof RoomState room && Boolean.TRUE.equals(room.muted())
+            && state.desired() != null && state.desired().containsKey("mute");
+    }
+
+    /** Waits until the store has the room reported muted. */
+    static void awaitMuted(StateStore store) {
+        Eventually.await("the room to be reported muted", () -> {
+            ResourceState state = store.snapshot().get("rooms/lounge");
+            return state != null && state.reported() instanceof RoomState room && Boolean.TRUE.equals(room.muted());
+        });
+    }
+
     /** A stream has no track, which Pact cannot say: the service's own bytes must not have one. */
     static void assertNoTrack(String json) {
         Map<String, Object> reported = JsonPath.read(json, "$.data.reported");
@@ -161,6 +175,15 @@ final class PactHousehold {
     static PlayerReport playing() {
         return new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:1", SourceKind.RADIO, null, null, null,
             new TrackState.Present(new Track("Track A", "Artist A", "Album A")), 20, false, false);
+    }
+
+    /**
+     * What a speaker reports when it has been muted and says nothing else.
+     *
+     * @return the report
+     */
+    static PlayerReport muted() {
+        return new PlayerReport(null, null, null, null, null, null, TrackState.ABSENT, null, true, null);
     }
 
     /**

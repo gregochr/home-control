@@ -68,6 +68,8 @@ abstract class SonosApiTestBase {
         sonos.statusOf(2, true, false);
         sonos.volumeOf(1, 20);
         sonos.volumeOf(2, 20);
+        sonos.muteOf(1, false);
+        sonos.muteOf(2, false);
         sonos.publish(Topologies.grouped(READ_SEQ.incrementAndGet(), 1, 2));
     }
 

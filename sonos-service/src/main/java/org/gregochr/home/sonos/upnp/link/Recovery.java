@@ -23,9 +23,10 @@ import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TransportState;
 
 /**
- * What recovers lost NOTIFYs (PLAN 5.7). The probe asks every visible player for its transport state and volume
- * (each with its own deadline, in parallel); the results feed player health, and a coordinator's transport state or
- * any player's volume that differs from what the listeners were last told requests a full read of that service.
+ * What recovers lost NOTIFYs (PLAN 5.7). The probe asks every visible player for its transport state, volume and
+ * mute (each with its own deadline, in parallel); the results feed player health, and a coordinator's transport
+ * state or any player's volume or mute that differs from what the listeners were last told requests a full read of
+ * that service.
  * Reconciliation re-reads the topology, every coordinator's AVTransport and every visible player's RenderingControl,
  * each request scheduled at an even share of the period so the speakers see no burst; the reads go through the
  * coalescer and are ordinary full reads.
@@ -38,7 +39,7 @@ final class Recovery {
     private volatile boolean stopped;
 
     /** What one player answered to the probe; a field is null if its call failed. */
-    private record Probed(PlayerId player, TransportState transport, Integer volume) {
+    private record Probed(PlayerId player, TransportState transport, Integer volume, Boolean muted) {
     }
 
     private final LinkedTransport transport;
@@ -111,10 +112,20 @@ final class Recovery {
                 && probed.transport() != told.transport(probed.player())) {
                 request.accept(new LinkKey(probed.player(), EventService.AV_TRANSPORT));
             }
-            if (probed.volume() != null && !probed.volume().equals(told.volume(probed.player()))) {
+            if (renderingDiffers(probed)) {
                 request.accept(new LinkKey(probed.player(), EventService.RENDERING_CONTROL));
             }
         }
+    }
+
+    /** Whether the probed volume or mute differs from what the listeners were told; an unanswered call never does. */
+    private boolean renderingDiffers(Probed probed) {
+        return differs(probed.volume(), told.volume(probed.player()))
+            || differs(probed.muted(), told.muted(probed.player()));
+    }
+
+    private static boolean differs(Object probed, Object last) {
+        return probed != null && !probed.equals(last);
     }
 
     /** Asks a player that has just appeared for its transport state, so its health is known at once. */
@@ -123,25 +134,31 @@ final class Recovery {
     }
 
     /**
-     * Asks for the transport state and the volume in parallel, each call with its own deadline. The probe's deadline
-     * is taken before the client's own, so a probe that gets no answer never looks to the client like it ran its
-     * full own deadline; it is the probe's budget that ran out, and that is the probe's to count: when nothing came
-     * back at all and a call timed out, the player is told a timeout once (the second in a row marks it offline).
+     * Asks for the transport state, the volume and the mute in parallel, each call with its own deadline. The
+     * probe's deadline is taken before the client's own, so a probe that gets no answer never looks to the client
+     * like it ran its full own deadline; it is the probe's budget that ran out, and that is the probe's to count:
+     * when nothing came back at all and a call timed out, the player is told a timeout once (the second in a row
+     * marks it offline).
      */
     private Probed probeOne(PlayerId player) {
         CompletableFuture<CallResult<TransportState>> state = CompletableFuture.supplyAsync(
             () -> transport.transportInfo(player, deadline()), executor);
         CompletableFuture<CallResult<Integer>> volume = CompletableFuture.supplyAsync(
             () -> transport.volume(player, deadline()), executor);
+        CompletableFuture<CallResult<Boolean>> mute = CompletableFuture.supplyAsync(
+            () -> transport.mute(player, deadline()), executor);
         CallResult<TransportState> stateResult = state.join();
         CallResult<Integer> volumeResult = volume.join();
-        boolean timedOut = budgetRanOut(stateResult) || budgetRanOut(volumeResult);
-        boolean answered = stateResult instanceof CallResult.Ok || volumeResult instanceof CallResult.Ok;
+        CallResult<Boolean> muteResult = mute.join();
+        boolean timedOut = budgetRanOut(stateResult) || budgetRanOut(volumeResult) || budgetRanOut(muteResult);
+        boolean answered = stateResult instanceof CallResult.Ok || volumeResult instanceof CallResult.Ok
+            || muteResult instanceof CallResult.Ok;
         if (timedOut && !answered) {
             health.timedOut(player);
         }
         return new Probed(player, stateResult instanceof CallResult.Ok<TransportState> ok ? ok.value() : null,
-            volumeResult instanceof CallResult.Ok<Integer> ok ? ok.value() : null);
+            volumeResult instanceof CallResult.Ok<Integer> ok ? ok.value() : null,
+            muteResult instanceof CallResult.Ok<Boolean> ok ? ok.value() : null);
     }
 
     /** A timeout the client took for the probe's deadline, which health did not count; its own deadline it did. */

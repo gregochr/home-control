@@ -74,7 +74,8 @@ class SonosApiErrorsTest extends SonosApiTestBase {
     @ParameterizedTest
     @ValueSource(strings = {"/v1/rooms/nowhere/play", "/v1/rooms/Room%201/pause", "/v1/rooms/1room/playpause",
         "/v1/rooms/nowhere/next", "/v1/rooms/nowhere/previous", "/v1/rooms/nowhere/volume/up",
-        "/v1/rooms/nowhere/volume/down"})
+        "/v1/rooms/nowhere/volume/down", "/v1/rooms/nowhere/mute", "/v1/rooms/nowhere/unmute",
+        "/v1/rooms/nowhere/mute/toggle"})
     void anUnknownNameIs404UnknownResource(String path) throws Exception {
         mvc.perform(post(path)).andExpect(status().isNotFound())
             .andExpect(problem("unknown-resource"));
@@ -108,7 +109,8 @@ class SonosApiErrorsTest extends SonosApiTestBase {
 
         for (String path : new String[] {"/v1/rooms/room_2/play", "/v1/rooms/room_2/pause",
             "/v1/rooms/room_2/playpause", "/v1/rooms/room_2/next", "/v1/rooms/room_2/previous",
-            "/v1/rooms/room_2/volume/up", "/v1/rooms/room_2/volume/down"}) {
+            "/v1/rooms/room_2/volume/up", "/v1/rooms/room_2/volume/down", "/v1/rooms/room_2/mute",
+            "/v1/rooms/room_2/unmute", "/v1/rooms/room_2/mute/toggle"}) {
             mvc.perform(post(path)).andExpect(status().isServiceUnavailable())
                 .andExpect(problem("device-offline"))
                 .andExpect(header().exists("Retry-After"));

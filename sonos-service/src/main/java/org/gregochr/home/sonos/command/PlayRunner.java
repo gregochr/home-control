@@ -30,12 +30,12 @@ final class PlayRunner {
     private final PlayWrites writes;
     private final Runnable refreshFavourites;
 
-    PlayRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks, PlayWrites writes,
+    PlayRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks, TopologyWork work,
                Runnable refreshFavourites) {
         this.transport = transport;
         this.states = states;
         this.locks = locks;
-        this.writes = writes;
+        this.writes = new PlayWrites(transport, states, work, locks);
         this.refreshFavourites = refreshFavourites;
     }
 

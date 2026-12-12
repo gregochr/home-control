@@ -84,6 +84,7 @@ public final class VariableProjector {
             values.put(VariableNames.sonosRoomOnline(key), Formats.bool(usable));
             values.put(VariableNames.sonosRoomPlaying(key), Formats.bool(usable && playing(room)));
             values.put(VariableNames.sonosRoomGrouped(key), Formats.bool(usable && grouped(room)));
+            values.put(VariableNames.sonosRoomMuted(key), Formats.bool(usable && muted(room)));
             values.put(VariableNames.sonosRoomVolume(key), usable ? volume(room) : EMPTY);
             values.put(VariableNames.sonosRoomTrack(key), usable ? track(room) : EMPTY);
             values.put(VariableNames.sonosRoomFavourite(key), usable ? favourite(room) : EMPTY);
@@ -147,6 +148,12 @@ public final class VariableProjector {
     private static boolean grouped(SonosRoomView room) {
         List<String> members = room.desiredMembers() != null ? room.desiredMembers() : room.reportedMembers();
         return members != null && members.size() > 1;
+    }
+
+    /** The mute as the deck shows it: desired before reported, so a key flips at once and settles on the report. */
+    private static boolean muted(SonosRoomView room) {
+        Boolean muted = room.desiredMuted() != null ? room.desiredMuted() : room.reportedMuted();
+        return Boolean.TRUE.equals(muted);
     }
 
     private static String volume(SonosRoomView room) {

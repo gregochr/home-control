@@ -1,5 +1,7 @@
 package org.gregochr.home.sonos.room;
 
+import java.util.Set;
+
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.ResourceKind;
@@ -20,6 +22,13 @@ public final class SonosKinds {
     public static final CommandFamily VOLUME = CommandFamily.of("volume");
     /** The family of commands that change which group a room is in. */
     public static final CommandFamily GROUPING = CommandFamily.of("grouping");
+    /** The family of commands that mute or unmute a room. */
+    public static final CommandFamily MUTE = CommandFamily.of("mute");
+    /**
+     * The families a regroup or a volume write gives up the settling of. A settling {@link #MUTE} is not among them:
+     * neither changes whether a room is muted, so its settling must survive until the speaker's own report.
+     */
+    public static final Set<CommandFamily> VOLUME_AND_GROUPING = Set.of(VOLUME, GROUPING);
 
     private SonosKinds() {
     }

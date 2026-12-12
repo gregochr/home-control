@@ -738,20 +738,22 @@ included (as hue's `BridgeHealth`):
   RenderingControl: `GetVolume`, `GetMute` and `GetOutputFixed`; ZoneGroupTopology: `GetZoneGroupState`;
   ContentDirectory: `favouritesChanged()` (4c's cache re-browses, coalesced in its own right).
 - **The probe** (`sonos-link` scheduler, every **60 s**): for **every visible player** (not only coordinators:
-  interpretation 8), `GetTransportInfo` and `GetVolume`, in parallel, each with its own 5 s deadline. Results feed
-  `PlayerHealth`. If a coordinator's transport state or any player's volume differs from what the listeners were
+  interpretation 8), `GetTransportInfo`, `GetVolume` and `GetMute`, in parallel, each with its own 5 s deadline.
+  Results feed `PlayerHealth` (a probe whose three calls all time out counts one timeout; any answered call is not
+  a timeout). If a coordinator's transport state or any player's volume or mute differs from what the listeners were
   last told, a full read of that service is requested. This is what recovers **lost NOTIFYs** that change transport
-  state or volume within a minute.
+  state, volume or mute within a minute.
 - **Reconciliation** (every **5 minutes**, through the coalescer): `GetZoneGroupState`, plus a full AVTransport read
   of every coordinator and a full RenderingControl read of every visible player, spread evenly over the period so
-  the speakers see no burst. The probe can't see a lost NOTIFY that changed only metadata, source, mute or the
+  the speakers see no burst. The probe can't see a lost NOTIFY that changed only metadata, source or the
   fixed-volume flag, so those fields are repaired within 5 minutes by this sweep. A sweep read is an ordinary full
   read: it is discarded if a NOTIFY was applied while it ran.
 - **Recovery cases**, each with a test:
   - a SEQ gap → full read;
   - a lost NOTIFY with no gap (the last event of a burst) → the probe's mismatch → full read;
-  - a lost NOTIFY that changed only track metadata, or only mute → the probe sees no mismatch → reconciliation's
-    full read repairs it (both tested with the manual clock);
+  - a lost NOTIFY that changed only track metadata → the probe sees no mismatch → reconciliation's full read repairs
+    it (tested with the manual clock); a lost NOTIFY that changed only mute → the probe's `GetMute` differs from
+    what was told → a RenderingControl full read within a minute;
   - a lost topology NOTIFY → reconciliation;
   - a speaker that rebooted → `BootSeq` change → re-subscribe; its old SID's renewal gets 412 → fresh SUBSCRIBE;
   - a speaker that vanished → its calls and the probe fail → offline; the topology drops it or lists it in
@@ -1039,6 +1041,8 @@ calls plus one call deadline plus the verify wait; hardware check 9 measures it.
 | play, pause, next, previous | 4c | read | C(coordinator) | 1 (+ on fault 800, one topology re-read and one retry, below) |
 | `playpause` | 4c | read | C(coordinator) | `GetTransportInfo`, then `Play` or `Pause` |
 | set volume | 4c | read | V(coordinator) | `SetVolume` on the room's own player |
+| mute, unmute | mute | no household lock: the room's own player, one writer queue | — | `SetMute` on the room's own player (after a check that the player is still in the topology) |
+| `mute/toggle` | mute | no household lock: as above | — | `GetMute`, then `SetMute` with the opposite, on the room's own player |
 | volume up, down | 4c | read | V(coordinator) | `GetVolume`, then `SetVolume` (or none) |
 | `group-volume` | 4c | read | V(coordinator), after `supersedeQueued` per member | `SetVolume` on each member, in key order |
 | group, ungroup, `group/toggle` | 4d | write | — | `GetZoneGroupState`, at most one join or leave, `GetZoneGroupState` (+ one verifying re-read) |
@@ -1088,17 +1092,31 @@ clamped value) is fixed at enqueue.
 | `volume-up`, `volume-down` | 4c | — | `volume` | no | 5 s | — | an adjacent step **in the same direction** merges: steps add |
 | `set-volume` | 4c | `volume` | — | no | never | earlier `set-volume` | no |
 | `group-volume` | 4c | — | `grouping` | no | never | — | no |
+| `mute`, `unmute` | mute | `mute` | — | no | never | every earlier `mute`, `unmute` and `mute-toggle` | no |
+| `mute-toggle` | mute | `mute` | `mute` | yes (the device: `GetMute`) | 5 s | nothing | never (a stale first press plus a second press made because nothing happened must flip once) |
 | `group` | 4d | `grouping` | — | no | never | every earlier `grouping` command | no |
 | `ungroup` | 4d | `grouping` | — | no | never | every earlier `grouping` command | no |
 | `group-toggle` | 4d | `grouping` | `grouping` | yes (the fresh read under T write) | never | nothing | never |
 | `favourite` | 4d | — | `grouping`, plus `volume` when `volume` is given | no | 5 s | — | no |
 | `stream` | 4d | — | as `favourite` | no | 5 s | — | no |
 
-- **`desired`**: `set-volume` → `{"volume": min(value, cap)}`; `group(to=X)` → `{"coordinator": null, "members":
+- **`desired`**: `set-volume` → `{"volume": min(value, cap)}`; `mute` → `{"muted": true}`, `unmute` →
+  `{"muted": false}`, `mute-toggle(before)` → the opposite of `before.muted`, null if `before` is null (the run-time
+  read then decides); `group(to=X)` → `{"coordinator": null, "members":
   [self, X]}`; `ungroup` → `{"coordinator": self, "members": [self]}`; `group-toggle(before)` → the ungroup value if
   `before.members` has more than one entry and contains the default coordinator's key, else the group value with
   `X` = default; null if `before` is null (the executor then decides from its fresh read). The others have no
   family and return `before`.
+- **Mute takes no household lock** (decided with mute, 2026-12-11). It acts only on the room's own player and the
+  room's queue is the only writer of a room's mute, one command at a time and in order, so there is nothing to
+  order against: no T, V, W or C, so it never waits behind a `members` play's T write, and no applied ledger or
+  stale-by-newer check. The runner checks only that the room's player is still in `transport.topology()`; a player
+  that has left it ends `unknown-resource`, as for any other runner. A UPnP fault is `failed` with `failedStep:
+  set-mute` (or `get-mute` for the toggle's read); a fixed line-out player is not pre-checked, the speaker decides
+  (hardware check, below).
+- **Settling is cleared per family** (platform `clearSettling(resource, families)`): `group-volume`, a play's failed
+  volume step and a regroup give up the settling of `volume` and `grouping` on the rooms they touch, never a
+  settling `mute`, which only the speaker's own report, 3 s, or a later dependent command ends.
 - **Up and down never cancel.** An up and a down aren't an exact inverse once a cap or 0 clips either, so they don't
   combine (PLAN §3.3 allows `CancelOut` only for exact involutions).
 - **`playpause`** reads the device, not `desired` (PLAN §3.3): under C, `GetTransportInfo` on the coordinator;
@@ -1126,7 +1144,7 @@ clamped value) is fixed at enqueue.
   member doesn't stop the rest; the outcome is the **first** failure with `failedStep: volume/<room>`, else
   `Succeeded`. If every member is fixed, `conflict` with `reason: fixed-volume`. Afterwards `clearSettling` on every
   member and `refresh(player, RENDERING)` for each, so their state is re-read (PLAN §5.1). `clearSettling` clears
-  every family's settling on those rooms, grouping included; accepted, since the re-read follows at once.
+  the `volume` and `grouping` settling on those rooms (not `mute`); accepted, since the re-read follows at once.
 - **After a call**, the executor doesn't predict state: events, the requested refresh or settling show the result.
 
 ### Failure mapping
@@ -1639,6 +1657,10 @@ runs read-only checks over Tailscale SSH. 4e follows hue's 3d (publish job, `dep
       256 KB cap.
   23. **AirPlay 2 to two rooms picked separately** in the sender (not a Sonos group): what each room and the
       topology report, and what `group` and `ungroup` do then.
+  24. **Mute** (added with mute commands, 2026-12-11): `SetMute` on a fixed line-out player (which fault comes back;
+      it maps through `UpnpFaults` today); whether `SetVolume`, or a volume change in the Sonos app, unmutes (if so,
+      API.md says a volume change may unmute); whether a stereo pair or home-theatre Master mute covers the whole
+      set; and that a grouped member's mute NOTIFY arrives on its own RenderingControl subscription.
 
 ## 4f: hardware follow-ups
 
@@ -1710,8 +1732,8 @@ PR.
    `sonos.favourites-refresh`. `config.example.yaml`'s stale `home.rooms` registry is replaced by PLAN §4's `home`
    keys.
 8. **Probe and recovery** (PLAN §5.7): the probe covers every visible player and compares state, so lost NOTIFYs
-   that change transport state or volume are recovered within 60 s; reconciliation every 5 minutes re-reads
-   topology and every player's AVTransport and RenderingControl state, so a lost metadata-, source- or mute-only
+   that change transport state, volume or mute are recovered within 60 s; reconciliation every 5 minutes re-reads
+   topology and every player's AVTransport and RenderingControl state, so a lost metadata- or source-only
    NOTIFY is repaired within 5 minutes; a player comes back online only on our own
    successful call, never from a NOTIFY; the anchor is sticky (the online player with the lowest hashed id when it is first chosen, and
    kept while it is online and in the household). Favourites are

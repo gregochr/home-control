@@ -560,6 +560,7 @@ sonos_link
 sonos_online
 sonos_room_lounge_favourite
 sonos_room_lounge_grouped
+sonos_room_lounge_muted
 sonos_room_lounge_online
 sonos_room_lounge_playing
 sonos_room_lounge_track
@@ -568,10 +569,10 @@ sonos_sync_ts
 ```
 
 Other keys give the same shapes: `hue_room_<key>_on` and `_brightness`, `hue_zone_<key>_on` and `_brightness`,
-`hue_scene_<key>_active`, and `sonos_room_<key>_online`, `_playing`, `_grouped`, `_volume`, `_track` and `_favourite` (the key of the favourite the room is loaded with, or empty).
+`hue_scene_<key>_active`, and `sonos_room_<key>_online`, `_playing`, `_grouped`, `_muted`, `_volume`, `_track` and `_favourite` (the key of the favourite the room is loaded with, or empty).
 
 On/off values are `1` and `0`, never `true` and `false`: a feedback compares with `1` (`_on`, `_playing`,
-`_grouped`, `_online`, `hue_scene_<key>_active`). The `_link` variables hold `ok`, `syncing`, `stale` or `offline`.
+`_grouped`, `_muted`, `_online`, `hue_scene_<key>_active`). The `_link` variables hold `ok`, `syncing`, `stale` or `offline`.
 
 **The grid.** Companion's editor starts with an 8×4 grid and puts UP, PAGE and DOWN keys in the first column; a Mini
 shows only the top-left 3×2 of it. In **Settings → Buttons → Button Grid → Grid Size**, set rows 0 to 1 and columns 0 to

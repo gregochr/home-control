@@ -10,6 +10,7 @@ import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -142,6 +143,18 @@ class CommandQueuesTest {
         assertThatIllegalArgumentException().isThrownBy(() -> h.queues.updateReported(nowhere, "x"))
             .withMessageContaining("hue:rooms/nowhere");
         assertThatIllegalArgumentException().isThrownBy(() -> h.queues.clearSettling(nowhere));
+        assertThatIllegalArgumentException().isThrownBy(() -> h.queues.clearSettling(nowhere, Set.of()));
+    }
+
+    @Test
+    void clearingTheSettlingOfNullFamiliesIsRefusedNotTakenForEveryFamily() {
+        h.enqueue("lounge", TestSpecs.setVolume(30));
+        h.runNext("lounge");
+
+        assertThatThrownBy(() -> h.queues.clearSettling(QueueHarness.room("lounge"), null))
+            .isInstanceOf(NullPointerException.class).hasMessage("families");
+
+        assertThat(h.desired("lounge", "volume")).isNotNull();
     }
 
     @Test

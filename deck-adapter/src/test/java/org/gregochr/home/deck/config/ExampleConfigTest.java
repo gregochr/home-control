@@ -53,7 +53,8 @@ class ExampleConfigTest {
             "hue_sync_ts", "sonos_online", "sonos_link", "sonos_sync_ts",
             "hue_zone_lounge_on", "hue_zone_lounge_brightness", "hue_scene_lounge_relax_active",
             "sonos_room_lounge_online", "sonos_room_lounge_playing", "sonos_room_lounge_grouped",
-            "sonos_room_lounge_volume", "sonos_room_lounge_track", "sonos_room_lounge_favourite");
+            "sonos_room_lounge_muted", "sonos_room_lounge_volume", "sonos_room_lounge_track",
+            "sonos_room_lounge_favourite");
     }
 
     private static DeckProperties bind() throws IOException {

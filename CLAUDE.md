@@ -55,8 +55,8 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
   by liminal) are not changed by this project.
 
 ## Scope for v1
-- Sonos: play/pause, next/previous, volume up/down and set, set every room of a group to one volume (each capped
-  at its own maximum), group/ungroup, play a named favourite, play a stream URL (for liminal later); a play can name
+- Sonos: play/pause, next/previous, volume up/down and set, mute, unmute and mute toggle (per room), set every
+  room of a group to one volume (each capped at its own maximum), group/ungroup, play a named favourite, play a stream URL (for liminal later); a play can name
   the member rooms and a volume to set before audio starts. A `household/home` state resource mirrors Hue's
   `bridge/home`.
 - A `GET /v1/catalogue` on both services listing rooms, zones, scenes, lights and favourites, each entry saying

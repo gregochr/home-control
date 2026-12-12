@@ -244,10 +244,10 @@ not new conventions.
 
   | Class | Commands | Rule |
   |---|---|---|
-  | Relative | transport (play, pause, next, previous), volume up/down, favourite, stream | `dropped_stale` if not started within 5 s, so a recovered speaker doesn't replay a burst |
-  | Desired state | on, off, light, scene recall, snapshot restore, set volume, group, ungroup, all-off | never stale; `superseded` only by a later command of the **same family** for the same resource |
+  | Relative | transport (play, pause, next, previous), volume up/down, mute toggle, favourite, stream | `dropped_stale` if not started within 5 s, so a recovered speaker doesn't replay a burst |
+  | Desired state | on, off, light, scene recall, snapshot restore, set volume, mute, unmute, group, ungroup, all-off | never stale; `superseded` only by a later command of the **same family** for the same resource |
   | Read at run time | Hue toggle, `group/toggle` | reads `desired`, else `reported`, when it starts |
-  | Read from the device | `playpause` | calls `GetTransportInfo` on the coordinator under the coordinator lock; `PLAYING` and `TRANSITIONING` count as playing, so a press mid-start pauses |
+  | Read from the device | `playpause`, `mute/toggle` | `playpause` calls `GetTransportInfo` on the coordinator under the coordinator lock; `PLAYING` and `TRANSITIONING` count as playing, so a press mid-start pauses. `mute/toggle` calls `GetMute` on the room's own player (no household lock) and sets the opposite |
 
 - **Supersession is per family, not per resource.** A family is the part of a resource's state that commands
   replace wholesale:
@@ -256,6 +256,7 @@ not new conventions.
   |---|---|---|
   | Sonos `volume` | set volume | `rooms/{room}` |
   | Sonos `grouping` | group, ungroup, `group/toggle` | `rooms/{room}` |
+  | Sonos `mute` | mute, unmute, `mute/toggle` | `rooms/{room}` |
   | Hue `lighting` | on, off, toggle, light, scene recall | the room or zone |
   | Hue `all-off` | all-off | `bridge/home` |
 
@@ -269,8 +270,8 @@ not new conventions.
 
   **Combining** happens only with the adjacent queued command: volume steps merge into one, which keeps the later
   ID and the earlier enqueue time; a pair whose net effect is exactly nothing (a Hue toggle pair) cancels, and both
-  are recorded `succeeded` with `noop`. `group/toggle` and `playpause` pairs never cancel, because their end state
-  can differ from the start. A Hue toggle pair on a **partly lit** room also cancels, although the room is
+  are recorded `succeeded` with `noop`. `group/toggle`, `playpause` and mute toggle pairs never cancel: the first two because their end state
+  can differ from the start, a mute pair because a stale first toggle must not take the second press with it. A Hue toggle pair on a **partly lit** room also cancels, although the room is
   unchanged only if it was fully on or fully off: accepted on purpose (AGENTS). The 16-entry bound counts queued commands only, not the running one, and a 429 leaves
   no outcome or event behind. Nothing ever combines with, supersedes or interrupts the running command.
 
@@ -293,13 +294,15 @@ not new conventions.
   - a snapshot restore (6.6) covers nothing; off, all-off and a scene recall cover a restore;
   - a partial `light` covers only earlier `light` commands whose fields it fully includes. It never covers a scene
     recall: brightness after a scene runs after the scene, so the scene's colours stay.
-  - Sonos set volume, group and ungroup replace their family's state wholesale, so each covers its own family. These commands
+  - Sonos set volume, group and ungroup replace their family's state wholesale, so each covers its own family.
+    `mute` and `unmute` cover every earlier mute, unmute or mute toggle of the room; a mute toggle covers nothing. These commands
   depend on a family:
 
   | Family | Depended on by |
   |---|---|
   | Sonos `grouping` | every coordinator command: transport, `playpause`, favourite, stream, and `group/toggle` |
   | Sonos `volume` | volume up and down (relative to the current volume) |
+  | Sonos `mute` | `mute/toggle` (it flips the mute it reads) |
   | Hue `lighting` | toggle (reads the current on state); snapshot (6.6) |
   | Hue `all-off` | nothing |
 
@@ -590,6 +593,8 @@ admin:                         # step 8 (STEP-8); every key optional, with these
 | `POST /v1/rooms/{room}/next`, `/previous` | On radio and streams the outcome fails with `conflict` (Sonos returns UPnP 701/711) |
 | `POST /v1/rooms/{room}/volume/up`, `/volume/down` | That room's own volume (its visible player, never a bonded sub or surround), by `GetVolume` then `SetVolume` (not `SetRelativeVolume`, which can't be capped without overshooting), capped at the room's cap; up never lowers a room already above its cap (STEP-4) |
 | `PUT /v1/rooms/{room}/volume` `{"volume":0-100}` | Set that room's volume, capped at `max-volume`; a fixed-volume player fails with `conflict` |
+| `POST /v1/rooms/{room}/mute`, `/unmute` | Mute or unmute that room's own player (`SetMute`, channel Master, the player volume commands write); the rest of its group is untouched, there is no group mute. Absolute and idempotent. A play never unmutes (owner-reversible decision, 2026-12-11) |
+| `POST /v1/rooms/{room}/mute/toggle` | Mute if the speaker is not muted, else unmute, judged on the speaker when it runs (`GetMute`, then `SetMute`), so N presses flip N times; relative (stale after 5 s), never combines with another toggle |
 | `POST /v1/rooms/{room}/group` `{"to":"<room>"}` | Join the *coordinator* of `to`'s group; `to` defaults to `default-coordinator`; synchronous 409 for self-join; an unknown `to` is 400 (`reason: unknown-target`), an unresolved default 400 (`no-default-coordinator`) |
 | `POST /v1/rooms/{room}/ungroup` | Leave the group (see 5.4) |
 | `POST /v1/rooms/{room}/group/toggle` | Join the default coordinator's group, or leave if already in it; 409 on the default coordinator's own room |
@@ -601,7 +606,8 @@ admin:                         # step 8 (STEP-8); every key optional, with these
 | `GET /v1/favourites/{alias}/art` | The favourite's album art, fetched from a speaker by the service and served as an image (step 8.0; below) |
 | `GET /v1/rooms/{room}/art` | The art of what the room's group is playing, from its coordinator; a member answers with its coordinator's (step 8.0; below) |
 
-Not in v1, noted for later: mute, seek. Setting every room of a group to one volume moved into v1 for liminal
+Not in v1, noted for later: seek (and a group mute, `group-mute` beside `group-volume`). Mute, unmute and mute toggle
+(per room) moved into v1 by the owner on 2026-12-11, so the deck can have a mute key (H5-REVIEW D30). Setting every room of a group to one volume moved into v1 for liminal
 (2026-12-05, 5.4a). There is no proportional group volume (11, question 10).
 
 Room `reported` state: `online` (false while `apiDisabled` is true), `apiDisabled`, `gone` (only when true: the
@@ -814,11 +820,12 @@ tries AAC and FLAC) shows more (STEP-4 owner question 5).
   NOTIFY while it ran discards its result, so it never overwrites a newer event.
 - On graceful shutdown, UNSUBSCRIBE every SID, including one whose renewal is in flight or failed while its lease
   may still run (best effort, 2 s); no late SUBSCRIBE or renewal result reactivates a subscription after that.
-- A periodic liveness probe (`GetTransportInfo` and `GetVolume` on **every visible player** every 60 s; STEP-4)
-  catches a speaker that vanished between renewals, and a result that differs from state requests a full read, so
-  a lost NOTIFY that changes transport state or volume is recovered within a minute. Every 5 minutes a
+- A periodic liveness probe (`GetTransportInfo`, `GetVolume` and `GetMute` on **every visible player** every 60 s;
+  STEP-4) catches a speaker that vanished between renewals, and a result that differs from state requests a full
+  read, so a lost NOTIFY that changes transport state, volume or mute is recovered within a minute (mute joined the
+  probe when mute commands came into v1, 2026-12-11, because a deck key shows it). Every 5 minutes a
   reconciliation re-reads `GetZoneGroupState` and every player's AVTransport and RenderingControl state, spread
-  over the period, recovering a lost topology event and any lost metadata-, source- or mute-only event. A player is marked offline on a refused or unroutable connection, a second reset or two
+  over the period, recovering a lost topology event and any lost metadata- or source-only event. A player is marked offline on a refused or unroutable connection, a second reset or two
   consecutive full-length timeouts (as Hue, STEP-3), and online again only on one of our own successful calls,
   never on a NOTIFY. ZoneGroupTopology and ContentDirectory live on the online player with the lowest hashed id,
   and move when it goes.
@@ -1090,6 +1097,7 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
 |---|---|
 | `sonos_room_<room>_playing`, `_online` | `1` / `0`; playing counts `PLAYING` and `TRANSITIONING` |
 | `sonos_room_<room>_grouped` | `1` when the room's (effective) group has more than one room |
+| `sonos_room_<room>_muted` | `1` while the room's own speaker is muted (a pending mute counts, from `desired.mute`), else `0` |
 | `sonos_room_<room>_track` | `Artist – Title`, the title alone or the stream title, cut to 40 characters (already sanitised by the service) |
 | `sonos_room_<room>_volume` | `0`–`100`, or empty (offline or fixed volume) |
 | `sonos_room_<room>_favourite` | The key of the favourite the room is loaded with, or empty (offline, gone, or nothing known loaded); a feedback compares it with a key, `$(custom:sonos_room_lounge_favourite) == 'radio_one'` |
@@ -1378,8 +1386,9 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
      with special characters; how long the topology and coordinator locks are held across a play; household pinning
      with a second household present; playing the no-`res` favourites (Apple Music stations, "Essentials"); transport
      sent to a group member; whether a favourite's id survives reordering; how long an unplugged speaker takes to
-     leave the topology; the initial NOTIFY against the SUBSCRIBE response; `SetVolume` on a fixed output; and two
-     **AirPlay** checks (owner, 2026-12-07): what the speakers report during an AirPlay session (transport state,
+     leave the topology; the initial NOTIFY against the SUBSCRIBE response; `SetVolume` on a fixed output; the mute checks (STEP-4 check 24: `SetMute` on a fixed
+     output, whether a volume change unmutes, a stereo pair's or home-theatre set's mute, a grouped member's mute
+     NOTIFY); and two **AirPlay** checks (owner, 2026-12-07): what the speakers report during an AirPlay session (transport state,
      `source`, track metadata, topology), and what group and volume commands (and transport) do during one. Until
      then AirPlay is labelled `source: airplay` and every command is allowed, its refusals mapped like any other.
      The STEP-4 review added: regroup settle time and cross-player lag; two SUBSCRIBEs with different callback
@@ -1432,7 +1441,7 @@ is picked up when the later PR merges main in:
      - **D31** (added by STEP-8, 2026-12-11), in the hardening tail but taken only when a second stream consumer
        arrives (the admin app with live updates, or Apple Home): extract deck-adapter's stream follower (its loop,
        session, resume and applier) into a `platform-client` module, rather than copy it (ADR-0029);
-     - owner decisions before the v1 tag: D18, D25, D30; D28 before any HomeKit (HAP) work.
+     - owner decisions before the v1 tag: D18, D25 (D30 answered 2026-12-11: mute is in v1); D28 before any HomeKit (HAP) work.
    H runs as small PRs in the usual way; 5a's fixes proceed meanwhile, as they touch none of this code.
 5. deck-adapter, with the first pacts, provider verification and the `pacts/` stale check (moved from step 2: until
    a consumer writes a pact there is nothing to verify, and "a missing pact fails" would break step 3).
@@ -1446,7 +1455,8 @@ is picked up when the later PR merges main in:
    (expected: no `Content-Type`, no `Origin`, and the configured `X-Client-Id`), and that its `Host` passes the Host
    check (3.5); every button endpoint answers 202; the longest variable name works in Companion; end-to-end latency;
    Companion restarted and stopped; a service restarted; the adapter stopped (keys grey within about 95 s); a burst of
-   presses; a failed adapter deploy and its rollback; a variable created late. The full list, numbered, is in STEP-5
+   presses; a failed adapter deploy and its rollback; a variable created late; the mute key lights and clears with the
+   speaker. The full list, numbered, is in STEP-5
    5d.
 6. `companion/` layout and variables for the Mini, `docs/API.md` (including the statements of 3.7). The public repo
    gets only a **placeholder Companion export template** (connections and custom variables, no buttons) and a

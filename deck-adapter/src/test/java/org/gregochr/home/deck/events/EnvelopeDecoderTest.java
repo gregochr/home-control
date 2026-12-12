@@ -170,11 +170,11 @@ class EnvelopeDecoderTest {
     void aSonosRoomReadsEveryReportedAndDesiredField() {
         SonosRoomView view = sonosRoom("{\"online\":true,\"playback\":\"PLAYING\",\"volume\":20,"
             + "\"fixedVolume\":false,\"members\":[\"bed1\",\"lounge\"],\"track\":{\"title\":\"Song\","
-            + "\"artist\":\"Band\"},\"streamTitle\":\"Radio\",\"favourite\":\"radio_one\"}",
-            "{\"volume\":{\"volume\":35},\"grouping\":{\"members\":[\"lounge\"]}}");
+            + "\"artist\":\"Band\"},\"streamTitle\":\"Radio\",\"favourite\":\"radio_one\",\"muted\":true}",
+            "{\"volume\":{\"volume\":35},\"grouping\":{\"members\":[\"lounge\"]},\"mute\":{\"muted\":false}}");
 
         assertThat(view).isEqualTo(new SonosRoomView(true, false, "PLAYING", 20, false,
-            List.of("bed1", "lounge"), "Song", "Band", "Radio", "radio_one", 35, List.of("lounge")));
+            List.of("bed1", "lounge"), "Song", "Band", "Radio", "radio_one", 35, List.of("lounge"), true, false));
     }
 
     @Test
@@ -187,6 +187,19 @@ class EnvelopeDecoderTest {
         assertThat(view.trackTitle()).isEqualTo("Song");
         assertThat(view.streamTitle()).isNull();
         assertThat(view.favourite()).isNull();
+        assertThat(view.reportedMuted()).isFalse();
+        assertThat(view.desiredMuted()).isNull();
+    }
+
+    @Test
+    void aMuteThatIsNotABooleanIsUnknown() {
+        SonosRoomView notBooleans = sonosRoom("{\"muted\":\"yes\"}", "{\"mute\":{\"muted\":1}}");
+        assertThat(notBooleans.reportedMuted()).isNull();
+        assertThat(notBooleans.desiredMuted()).isNull();
+        SonosRoomView booleans = sonosRoom("{\"muted\":false}", "{\"mute\":{\"muted\":true}}");
+        assertThat(booleans.reportedMuted()).isFalse();
+        assertThat(booleans.desiredMuted()).isTrue();
+        assertThat(sonosRoom("{}", "{\"mute\":null}").desiredMuted()).isNull();
     }
 
     @Test
