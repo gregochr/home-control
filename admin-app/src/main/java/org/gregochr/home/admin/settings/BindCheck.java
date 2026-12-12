@@ -45,17 +45,23 @@ public final class BindCheck {
      * the request line with its query, and the JDK HTTP client's log, which prints the {@code ETag} of the art next to
      * the request. The art relay's id travels in the query (STEP-8 8d), and an identifier must never be logged.
      *
-     * @param accessLogEnabled {@code server.tomcat.accesslog.enabled}, null if unset
+     * @param accessLogEnabled {@code server.tomcat.accesslog.enabled} as Spring binds it ({@code on}, {@code yes},
+     *     {@code 1} and {@code true} are all true), false if unset
      * @param httpClientLog the system property {@code jdk.httpclient.HttpClient.log}, null if unset
+     * @param httpClientDebug the system property {@code jdk.internal.httpclient.debug}, null if unset
      * @throws IllegalStateException naming the setting that breaks the rule
      */
-    public static void checkLogging(String accessLogEnabled, String httpClientLog) {
-        if (accessLogEnabled != null && Boolean.parseBoolean(accessLogEnabled.trim())) {
+    public static void checkLogging(boolean accessLogEnabled, String httpClientLog, String httpClientDebug) {
+        if (accessLogEnabled) {
             throw new IllegalStateException("server.tomcat.accesslog.enabled must not be true: the access log would "
                 + "write the art ids in the request lines");
         }
         if (httpClientLog != null) {
             throw new IllegalStateException("The system property jdk.httpclient.HttpClient.log must not be set: it "
+                + "would write the art ids the service sends back");
+        }
+        if (httpClientDebug != null) {
+            throw new IllegalStateException("The system property jdk.internal.httpclient.debug must not be set: it "
                 + "would write the art ids the service sends back");
         }
     }

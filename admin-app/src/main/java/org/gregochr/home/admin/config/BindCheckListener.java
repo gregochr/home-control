@@ -20,8 +20,8 @@ public final class BindCheckListener
         BindCheck.checkConfigured(environment.getProperty("server.address"), environment.getProperty("server.port"),
             environment.getProperty("management.server.port"),
             environment.getProperty("management.server.address"));
-        BindCheck.checkLogging(environment.getProperty("server.tomcat.accesslog.enabled"),
-            System.getProperty("jdk.httpclient.HttpClient.log"));
+        BindCheck.checkLogging(environment.getProperty("server.tomcat.accesslog.enabled", Boolean.class, false),
+            System.getProperty("jdk.httpclient.HttpClient.log"), System.getProperty("jdk.internal.httpclient.debug"));
     }
 
     @Override

@@ -12,11 +12,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import ch.qos.logback.classic.Level;
 import org.gregochr.home.admin.client.ArtRelay.Answer;
@@ -162,6 +166,93 @@ class ArtRelayScriptedTest {
         assertThat(relay.memorySize()).isEqualTo(1);
     }
 
+    /**
+     * A memory whose size, read for the second time by one chosen thread (the check that decides the put), parks that
+     * thread after the answer is known and before the put, until the test lets it go.
+     */
+    private static final class ParkingMemory extends ConcurrentHashMap<String, Long> {
+        private final AtomicInteger reads = new AtomicInteger();
+        private final CountDownLatch parked = new CountDownLatch(1);
+        private final CountDownLatch go = new CountDownLatch(1);
+        private volatile Thread chosen;
+
+        @Override
+        public int size() {
+            int size = super.size();
+            if (Thread.currentThread() == chosen && reads.incrementAndGet() == 2) {
+                parked.countDown();
+                try {
+                    go.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return size;
+        }
+    }
+
+    @Test
+    void theMemoryNeverHoldsMoreThanItsBoundEvenWhenAThreadIsHeldBetweenTheSizeCheckAndThePut() throws Exception {
+        ParkingMemory memory = new ParkingMemory();
+        ArtRelay relay = new ArtRelay(URI.create("http://127.0.0.1:1"), new Script()::send, ArtRelay.DEADLINE,
+            ArtRelay.SLOT_WAIT, ticker, 1, memory);
+        Thread first = Thread.ofPlatform().unstarted(() -> relay.relay("/sonos/rooms/one", QUERY));
+        memory.chosen = first;
+        first.start();
+        assertThat(memory.parked.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS))
+            .as("the first relay saw room for one timeout and is held before it records it").isTrue();
+        AtomicBoolean secondDone = new AtomicBoolean();
+        Thread second = Thread.ofPlatform().start(() -> {
+            relay.relay("/sonos/rooms/two", QUERY);
+            secondDone.set(true);
+        });
+        Eventually.await("the second relay to be through or stopped at the lock",
+            () -> secondDone.get() || second.getState() == Thread.State.BLOCKED);
+
+        memory.go.countDown();
+        first.join();
+        second.join();
+
+        assertThat(relay.memorySize()).as("a lock around the check and the put keeps the bound exact").isEqualTo(1);
+    }
+
+    @Test
+    void anExpiredTimeoutIsDroppedOnlyWhenTheMemoryIsFull() {
+        Script script = new Script();
+        ArtRelay relay = scripted(script::send, 3);
+        relay.relay("/sonos/rooms/one", QUERY);
+        ticker.advance(ArtRelay.TIMEOUT_MEMORY);
+
+        relay.relay("/sonos/rooms/two", QUERY);
+
+        assertThat(relay.memorySize()).as("not full, so nothing is purged to make room").isEqualTo(2);
+    }
+
+    @Test
+    void aSecondTimeoutOfARequestInFlightRenewsItsExpiryEvenWhenTheMemoryIsFull() {
+        Script script = new Script();
+        AtomicReference<ArtRelay> relayRef = new AtomicReference<>();
+        AtomicBoolean inner = new AtomicBoolean();
+        ArtRelay relay = scripted((request, deadline) -> {
+            script.calls.add(new Call(request.build().uri().getPath()));
+            if (inner.compareAndSet(false, true)) {
+                // While the outer fetch is in flight, the same request is made again, times out and is remembered;
+                // then time moves on, and the outer one times out last.
+                relayRef.get().relay(ROOM, QUERY);
+                ticker.advance(Duration.ofSeconds(5));
+            }
+            return new Exchange.TimedOut();
+        }, 1);
+        relayRef.set(relay);
+
+        relay.relay(ROOM, QUERY);
+        ticker.advance(Duration.ofSeconds(6));
+        relay.relay(ROOM, QUERY);
+
+        assertThat(script.calls).as("the later timeout renewed the memory to 15 s, so eleven seconds on it holds")
+            .hasSize(2);
+    }
+
     @Test
     void theMemoryNeverHoldsMoreThanItsBoundWhateverTheRelaysDoAtOnce() {
         Script script = new Script();
@@ -193,8 +284,15 @@ class ArtRelayScriptedTest {
             }
 
             assertThat(script.calls).as("every relay got a slot, so none leaked").hasSize(ArtRelay.SLOTS + 1);
-            assertThat(logs.messages()).as("a fixed reason, never the exception or what it holds")
-                .containsOnly("Art not relayed: error").hasSize(ArtRelay.SLOTS + 1);
+            assertThat(logs.messages()).as("the class of the exception only, never its message or what it holds")
+                .containsOnly("Art not relayed: error (" + failure.getClass().getName() + ")")
+                .hasSize(ArtRelay.SLOTS + 1);
+            assertThat(logs.events()).allSatisfy(event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                assertThat(event.getThrowableProxy()).as("no stack").isNull();
+                assertThat(event.getFormattedMessage()).doesNotContain(VERSION).doesNotContain("boom")
+                    .doesNotContain("/v1/rooms");
+            });
             logs.clear();
         }
     }
@@ -205,7 +303,8 @@ class ArtRelayScriptedTest {
             ArtRelay.MEMORY_MAX);
 
         assertThat(relay.relay(ROOM, QUERY)).isEqualTo(new Answer.NotFound());
-        assertThat(logs.messages()).containsExactly("Art not relayed: error");
+        assertThat(logs.messages()).hasSize(1).first().asString().startsWith("Art not relayed: error (")
+            .contains("NullPointerException").doesNotContain(VERSION);
     }
 
     /** A scripted exchange that holds every call at its own gate until the test lets it go. */

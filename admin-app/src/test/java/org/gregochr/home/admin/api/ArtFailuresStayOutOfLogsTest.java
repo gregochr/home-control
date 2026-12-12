@@ -152,6 +152,8 @@ class ArtFailuresStayOutOfLogsTest {
             .as("no error dispatch reached Spring MVC, which would log the query")
             .doesNotContain("org.springframework.web.servlet.DispatcherServlet");
         assertThat(logs.messages()).as("the reason is fixed and the exception is never printed")
-            .contains("Art not relayed: error").noneMatch(message -> message.contains("boom "));
+            .contains("Art not relayed: error (java.lang.IllegalStateException)",
+                "Art not relayed: error (java.util.concurrent.CancellationException)")
+            .noneMatch(message -> message.contains("boom ") || message.contains("cancelled "));
     }
 }

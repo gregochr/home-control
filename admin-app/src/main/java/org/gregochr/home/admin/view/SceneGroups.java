@@ -60,9 +60,8 @@ final class SceneGroups {
     static List<SceneGroup> of(Catalogue catalogue, List<HueGroup> groups) {
         Map<String, String> active = new HashMap<>();
         for (HueGroup group : groups) {
-            if (group.activeScene() != null) {
-                active.put(group.kind() + "/" + group.key(), group.activeScene());
-            }
+            // A group with no active scene maps to null, which no scene key equals.
+            active.put(group.kind() + "/" + group.key(), group.activeScene());
         }
         Map<Optional<Path>, List<SceneRow>> byGroup = new LinkedHashMap<>();
         for (CatalogueEntry entry : catalogue.entries()) {

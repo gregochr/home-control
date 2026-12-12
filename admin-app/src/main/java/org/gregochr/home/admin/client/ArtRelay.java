@@ -158,7 +158,7 @@ public final class ArtRelay {
     private final LongSupplier ticker;
     private final int memoryMax;
     private final Semaphore slots = new Semaphore(SLOTS, true);
-    private final Map<String, Long> timedOut = new ConcurrentHashMap<>();
+    private final Map<String, Long> timedOut;
     private final Object memoryLock = new Object();
 
     /**
@@ -207,6 +207,24 @@ public final class ArtRelay {
      * @param memoryMax the most timeouts remembered at one time
      */
     ArtRelay(URI base, Sender exchange, Duration deadline, Duration slotWait, LongSupplier ticker, int memoryMax) {
+        this(base, exchange, deadline, slotWait, ticker, memoryMax, new ConcurrentHashMap<>());
+    }
+
+    /**
+     * Creates a relay whose memory of timeouts is the map given: a seam for a test that must hold a thread between
+     * the size check and the put, to prove the lock around them. The map must be safe for concurrent use.
+     *
+     * @param base the service's base URL
+     * @param exchange what sends the request
+     * @param deadline how long one fetch may take
+     * @param slotWait how long to wait for a slot
+     * @param ticker the monotonic source the memory of timeouts is measured on, in nanoseconds
+     * @param memoryMax the most timeouts remembered at one time
+     * @param memory where the timeouts are remembered
+     */
+    ArtRelay(URI base, Sender exchange, Duration deadline, Duration slotWait, LongSupplier ticker, int memoryMax,
+            Map<String, Long> memory) {
+        this.timedOut = memory;
         this.base = base;
         this.exchange = exchange;
         this.deadline = deadline;
@@ -227,7 +245,10 @@ public final class ArtRelay {
         try {
             return relayChecked(pathInfo, query);
         } catch (RuntimeException e) {
-            return refused("error");
+            // A defect or a misconfiguration, so it is worth a line at the default level: the class of the exception
+            // only, never its message or stack, which may hold the URI and so the id.
+            LOG.warn("Art not relayed: error ({})", e.getClass().getName());
+            return NOT_FOUND;
         }
     }
 

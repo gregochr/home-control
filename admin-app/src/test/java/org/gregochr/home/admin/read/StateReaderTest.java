@@ -164,6 +164,16 @@ class StateReaderTest {
     }
 
     @Test
+    void aWellFormedArtIdIsReadAndAnythingElseIsNoArt() {
+        SonosState state = sonos("{\"resources\":{\"rooms/lounge\":{\"reported\":{\"art\":\"0f1e2d3c4b5a6978\"}},"
+            + "\"rooms/bed1\":{\"reported\":{\"art\":\"NOT-AN-ID\"}},\"rooms/study\":{\"reported\":{}}}}");
+
+        assertThat(room(state, "lounge").art()).isEqualTo("0f1e2d3c4b5a6978");
+        assertThat(room(state, "bed1").art()).isNull();
+        assertThat(room(state, "study").art()).isNull();
+    }
+
+    @Test
     void aGroupIsReadFieldByField() {
         HueGroup lounge = group(hue(Bodies.HUE_STATE), "lounge");
 

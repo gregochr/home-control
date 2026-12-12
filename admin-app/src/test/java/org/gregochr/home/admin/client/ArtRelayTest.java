@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.gregochr.home.admin.client.ArtRelay.Answer;
 import ch.qos.logback.classic.Level;
 import org.gregochr.home.admin.testing.FakeService;
+import org.gregochr.home.admin.testing.HeaderGatedClient;
 import org.gregochr.home.admin.testing.LogCapture;
 import org.gregochr.home.admin.testing.Pictures;
 import org.gregochr.home.platform.core.media.ImageType;
@@ -283,15 +284,18 @@ class ArtRelayTest {
     }
 
     @Test
-    void aBodyThatTricklesPastTheDeadlineIsATimeoutAndIsRemembered() {
+    void aBodyThatTricklesPastTheDeadlineIsATimeoutAfterTheHeadersAndIsRemembered() {
         service.script(request -> service.trickle());
-        ArtRelay relay = relay(SHORT);
+        HeaderGatedClient client = new HeaderGatedClient(ServiceClient.httpClient(executor, TestPatience.SOCKET));
+        ArtRelay relay = new ArtRelay(service.base(), client, SHORT, ArtRelay.SLOT_WAIT, ticker);
 
         assertThat(relay.relay(ROOM, QUERY)).as("only the deadline can end a body that never ends")
             .isEqualTo(new Answer.NotFound());
 
+        assertThat(client.headersReceived()).as("the deadline ran out in the body phase: the headers were in").isTrue();
         service.script(request -> image("image/jpeg", tag(VERSION), Pictures.jpeg()));
         assertThat(relay.relay(ROOM, QUERY)).as("remembered, so no call is made").isEqualTo(new Answer.NotFound());
+        assertThat(service.requests()).hasSize(1);
     }
 
     @Test
