@@ -65,7 +65,7 @@ public record Frame(String frameTitle, boolean frameRefreshes, int frameRefreshS
      */
     static Frame of(String title, String current, int refreshSeconds, List<Dot> dots) {
         return new Frame(title, refreshSeconds > 0, refreshSeconds, List.of(nav("Devices", "", current),
-            nav("Commands", Links.COMMANDS_PATH, current)), dots);
+            nav("Commands", Links.COMMANDS_PATH, current), nav("Discovery", "discovery", current)), dots);
     }
 
     private static Nav nav(String text, String path, String current) {

@@ -71,6 +71,16 @@ class HealthAndReadTest {
         assertThatThrownBy(() -> new SonosState(null, java.util.List.of())).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new HueState(null, java.util.List.of())).isInstanceOf(NullPointerException.class);
         assertThat(new HueState(HueHome.UNKNOWN, java.util.List.of()).groups()).isEmpty();
-        assertThat(new Catalogue(new java.util.ArrayList<>()).entries()).isEmpty();
+        java.util.List<CatalogueEntry> entries = new java.util.ArrayList<>();
+        java.util.List<Unresolved> unresolved = new java.util.ArrayList<>();
+        java.util.List<Household> households = new java.util.ArrayList<>();
+        Catalogue catalogue = new Catalogue(entries, unresolved, households);
+        entries.add(new CatalogueEntry("rooms", "a", "A", "", null));
+        unresolved.add(new Unresolved("rooms", "", "collision", ""));
+        households.add(new Household("0123456789abcdef", null, true));
+
+        assertThat(catalogue.entries()).isEmpty();
+        assertThat(catalogue.unresolved()).isEmpty();
+        assertThat(catalogue.households()).isEmpty();
     }
 }

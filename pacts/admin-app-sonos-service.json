@@ -827,11 +827,11 @@
         ]
       },
       "description": "a read of the catalogue",
-      "key": "b0173bfc",
+      "key": "58a5c4ae",
       "pending": false,
       "providerStates": [
         {
-          "name": "the household's catalogue is known"
+          "name": "the catalogue pins a room and a favourite, two rooms make the same key, a room and a favourite make none, a pin and a room setting match nothing, and two households are found"
         }
       ],
       "request": {
@@ -851,14 +851,68 @@
           "content": {
             "favourites": [
               {
+                "id": "0123456789abcdef",
                 "key": "radio_one",
-                "name": "Radio One"
+                "name": "Radio One",
+                "pinned": true
+              }
+            ],
+            "households": [
+              {
+                "chosen": true,
+                "id": "0123456789abcdef",
+                "players": 5
+              },
+              {
+                "chosen": false,
+                "id": "0123456789abcdef"
               }
             ],
             "rooms": [
               {
+                "id": "0123456789abcdef",
+                "key": "bed1",
+                "name": "Bed1",
+                "pinned": true
+              },
+              {
+                "id": "0123456789abcdef",
                 "key": "lounge",
-                "name": "Lounge"
+                "name": "Lounge",
+                "pinned": false
+              }
+            ],
+            "unresolved": [
+              {
+                "id": "0123456789abcdef",
+                "kind": "favourites",
+                "reason": "no-key"
+              },
+              {
+                "key": "ghost_room",
+                "kind": "max-volume-per-room",
+                "reason": "no-room"
+              },
+              {
+                "id": "0123456789abcdef",
+                "key": "attic",
+                "kind": "rooms",
+                "reason": "pin-unmatched"
+              },
+              {
+                "id": "0123456789abcdef",
+                "kind": "rooms",
+                "reason": "collision"
+              },
+              {
+                "id": "0123456789abcdef",
+                "kind": "rooms",
+                "reason": "collision"
+              },
+              {
+                "id": "0123456789abcdef",
+                "kind": "rooms",
+                "reason": "no-key"
               }
             ]
           },
@@ -872,7 +926,16 @@
         },
         "matchingRules": {
           "body": {
-            "$.favourites": {
+            "$.favourites[0].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.favourites[0].name": {
               "combine": "AND",
               "matchers": [
                 {
@@ -880,7 +943,42 @@
                 }
               ]
             },
-            "$.favourites[*].key": {
+            "$.households[0].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.households[0].players": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.households[1].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.rooms[0].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.rooms[0].name": {
               "combine": "AND",
               "matchers": [
                 {
@@ -888,7 +986,16 @@
                 }
               ]
             },
-            "$.favourites[*].name": {
+            "$.rooms[1].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.rooms[1].name": {
               "combine": "AND",
               "matchers": [
                 {
@@ -896,27 +1003,48 @@
                 }
               ]
             },
-            "$.rooms": {
+            "$.unresolved[0].id": {
               "combine": "AND",
               "matchers": [
                 {
-                  "match": "type"
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
                 }
               ]
             },
-            "$.rooms[*].key": {
+            "$.unresolved[2].id": {
               "combine": "AND",
               "matchers": [
                 {
-                  "match": "type"
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
                 }
               ]
             },
-            "$.rooms[*].name": {
+            "$.unresolved[3].id": {
               "combine": "AND",
               "matchers": [
                 {
-                  "match": "type"
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.unresolved[4].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.unresolved[5].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
                 }
               ]
             }

@@ -1,5 +1,6 @@
 package org.gregochr.home.hue.api;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.hue.api.HuePactFixtures.gone;
 import static org.gregochr.home.hue.api.HuePactFixtures.lounge;
 import static org.gregochr.home.hue.api.HuePactFixtures.named;
@@ -9,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -20,6 +22,7 @@ import au.com.dius.pact.provider.junitsupport.loader.PactFolder;
 import au.com.dius.pact.provider.spring.spring7.Spring7MockMvcTestTarget;
 import com.jayway.jsonpath.JsonPath;
 import org.gregochr.home.hue.catalogue.Fx;
+import org.gregochr.home.hue.catalogue.HueIds;
 import org.gregochr.home.hue.config.StubBeans;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.state.StateStore;
@@ -31,6 +34,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.node.ArrayNode;
@@ -45,6 +50,9 @@ import tools.jackson.databind.node.ArrayNode;
 @au.com.dius.pact.provider.junitsupport.Consumer("admin-app")
 @PactFolder("${pact.rootDir}")
 class HueAdminPactTest extends HueApiTestBase {
+
+    private static final String CATALOGUE = "the catalogue pins room lounge, a light makes no key, two scenes make the "
+        + "same key, a scene has no group and a pin matches nothing";
 
     @Autowired
     private StateStore store;
@@ -95,9 +103,33 @@ class HueAdminPactTest extends HueApiTestBase {
         });
     }
 
-    @State("the bridge's catalogue is known")
-    void catalogueKnown() {
-        service.cacheChanged(Fx.changed(named()));
+    /**
+     * The catalogue of the 8b pact, seeded through the service's own seams: zone guest_room and light ghost_lamp are
+     * pinned in the configuration (see {@link #pins}; the pins belong to the whole class, so in every other state
+     * of it the pin on ghost_lamp is also listed as unmatched in the catalogue), light 100 is renamed so that its
+     * name makes no key, scene 302 gets scene 301's name so that the two collide, and scene 303 loses its group. The
+     * state checks the service's own answer says so.
+     */
+    @State(CATALOGUE)
+    void catalogueWithPinsAndWhatHasNoKey() throws Exception {
+        Consumer<ArrayNode> change = named().andThen(Fx.rename(100, "!!!")).andThen(Fx.rename(302, "Scene 1"))
+            .andThen(data -> Fx.find(data, 303).remove("group"));
+        service.cacheChanged(Fx.changed(change));
+        String body = mvc.perform(get("/v1/catalogue").header("X-Client-Id", "admin")).andReturn().getResponse()
+            .getContentAsString();
+        assertThat(JsonPath.<List<String>>read(body, "$.unresolved[*].reason")).containsExactly("pin-unmatched",
+            "no-key", "no-group", "collision", "collision");
+        assertThat(JsonPath.<List<Boolean>>read(body, "$.zones[*].pinned")).contains(true);
+    }
+
+    /**
+     * The pins of the catalogue state: zone guest_room, and a light that no bridge has. A room is not pinned here:
+     * the pins belong to the whole class, and the command states address room room_1 by its derived key.
+     */
+    @DynamicPropertySource
+    static void pins(DynamicPropertyRegistry registry) {
+        registry.add("hue.pins.zones.guest_room", () -> HueIds.of(Fx.id(11)));
+        registry.add("hue.pins.lights.ghost_lamp", () -> "0000000000000000");
     }
 
     @State("recent outcomes: a failed command with its problem, a merged command and a succeeded command")

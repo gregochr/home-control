@@ -433,7 +433,7 @@ curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/catalogue
 | `favourites[].type` | `radio`, `playlist`, `album`, `artist`, `track`, `container` or `other`. |
 | `favourites[].playable` | `true` when the service has a way to play it. Shortcuts, favourites whose details cannot be read and ones of an unknown kind are `false`. |
 | `households[]` | Every household found; `chosen` marks the one followed. |
-| `unresolved[]` | `{kind, id, reason, key?}` for what has no usable key. |
+| `unresolved[]` | `{kind, id, reason, key?}` for what has no usable key, or a setting that matches nothing. `reason` is `collision` (two rooms or favourites whose names make the same key), `no-key` (a name that makes no usable key), `pin-unmatched` (a pin whose id matches nothing now, with the pinned `key`; for `kind` `household` it is `sonos.household` naming no household found), `no-room` (kind `max-volume-per-room` or `default-coordinator`: a setting that names a room that is not among those found) or `ambiguous` (kind `household`: several households were found and none is chosen). `id` and `key` are absent when the entry has none. |
 
 The catalogue is read from the service's cache and never causes speaker traffic. If no speaker has been found yet,
 the lists are empty.
@@ -842,7 +842,7 @@ curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/catalogue
 | `scenes[]` | `key` (`<groupkey>_<scenekey>`), `id`, `name`, `group` (the path of its room or zone) and `level`, the mean brightness of its actions in percent (an "off" action counts as 0), or null, and `pinned`. A scene whose key would be over 32 characters or collide is unresolved unless the owner pinned its key. |
 | `pinned` (every entry) | `true` when the entry's key came from a pin in the service's config, `false` when it was derived from the name (and so changes if the name does). A pin that matched nothing is not an entry: it stays in `unresolved[]`. |
 | `lights[]` | `key`, `id`, `name`, the `rooms` and `zones` paths that hold it, `capabilities` (`dimming`, `colour_temperature`, `colour`, `gradient`, `effects`), and `pinned`. |
-| `unresolved[]` | `{kind, id, reason, key?}`: `reason` is `collision`, `no-key`, `no-group` or `pin-unmatched` (with the pinned `key`). |
+| `unresolved[]` | `{kind, id, reason, key?}`: `reason` is `collision` (two entries whose names make the same key), `no-key` (a name that makes no usable key), `no-group` (a scene whose room or zone has no key) or `pin-unmatched` (a pin whose id matches nothing now, with the pinned `key`; it is not an error, since the bridge may be offline). |
 
 It is served from the service's cache and never causes bridge traffic. Before the bridge has been read for the first
 time it is 503 `device-offline`.

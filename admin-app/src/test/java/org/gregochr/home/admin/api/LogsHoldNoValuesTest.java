@@ -111,6 +111,20 @@ class LogsHoldNoValuesTest {
     }
 
     @Test
+    void theDiscoveryPageLogsNoNameKindOrReasonItShows() throws Exception {
+        String catalogue = "{\"rooms\":[{\"key\":\"lounge\",\"id\":\"0123456789abcdef\",\"name\":\"" + SECRET
+            + "\",\"pinned\":true}],\"unresolved\":[{\"kind\":\"" + SECRET + "\",\"reason\":\"" + SECRET
+            + "\"}]}";
+        source.set(Reads.of("{\"resources\":{}}", catalogue, "{\"resources\":{}}", catalogue));
+        var request = get("/discovery");
+        HEADERS.forEach(header -> request.header(header, SECRET));
+
+        mvc.perform(request).andReturn();
+
+        assertNoSecretLogged();
+    }
+
+    @Test
     void aFailedReadLogsNoPartOfTheBodyItGot() throws IOException {
         try (FakeService service = new FakeService();
                 ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {

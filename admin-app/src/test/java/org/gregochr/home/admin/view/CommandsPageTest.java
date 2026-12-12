@@ -406,7 +406,7 @@ class CommandsPageTest {
 
         assertThat(frame.frameTitle()).isEqualTo("Commands");
         assertThat(frame.frameNav()).containsExactly(new Frame.Nav("Devices", "", false),
-            new Frame.Nav("Commands", "commands", true));
+            new Frame.Nav("Commands", "commands", true), new Frame.Nav("Discovery", "discovery", false));
         assertThat(frame.frameRefreshes()).isTrue();
         assertThat(frame.frameRefreshSeconds()).isEqualTo(15);
         assertThat(off.frameRefreshes()).isFalse();

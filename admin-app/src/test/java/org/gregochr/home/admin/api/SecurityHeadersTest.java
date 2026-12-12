@@ -71,6 +71,14 @@ class SecurityHeadersTest {
     }
 
     @Test
+    void theDiscoveryPageHasEveryHeaderOnceAndIsNotCached() throws Exception {
+        HttpServletResponse response = respond(get("/discovery"));
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertHeaders(response, "no-store");
+    }
+
+    @Test
     void theBadRequestPageHasThemToo() throws Exception {
         HttpServletResponse response = respond(get("/commands").param("status", "bad"));
 

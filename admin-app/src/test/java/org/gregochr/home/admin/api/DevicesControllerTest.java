@@ -74,11 +74,11 @@ class DevicesControllerTest {
     }
 
     @Test
-    void theSidebarHasTheLinksAndTheDots() throws Exception {
+    void theSidebarHasTheLinksWithDevicesCurrentAndTheDots() throws Exception {
         Document document = page();
 
-        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/commands");
-        assertThat(document.select("nav a").text()).isEqualTo("Devices Commands");
+        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/commands", "/discovery");
+        assertThat(document.select("nav a").text()).isEqualTo("Devices Commands Discovery");
         assertThat(document.select("nav a[aria-current]").eachText()).containsExactly("Devices");
         assertThat(document.select("nav .dots li").eachText()).containsExactly("Sonos Online", "Hue Online",
             "Deck Up");

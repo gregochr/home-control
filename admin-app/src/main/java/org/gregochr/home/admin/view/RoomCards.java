@@ -33,13 +33,14 @@ final class RoomCards {
         boolean playing = playing(room);
         String track = track(room);
         String source = text(room.source());
+        // With no favourite the key is empty, and an empty key is its own name.
         String favourite = names.nameOf("favourites", text(room.favourite()));
         boolean hasFavourite = !text(room.favourite()).isEmpty();
         String group = group(room, names);
         String activity = Activity.of(room.pendingCommandId(), room.desiredPresent());
         return new RoomCard(name, Letters.of(name), "/v1/rooms/" + room.key(), pill.text(), pill.tone().css(),
             playing, !track.isEmpty(), track, !source.isEmpty(), source, hasFavourite,
-            hasFavourite ? favourite : "", room.volume() != null, Percent.meter(volume(room)), volumeText(room),
+            favourite, room.volume() != null, Percent.meter(volume(room)), volumeText(room),
             !group.isEmpty(), group, !activity.isEmpty(), activity);
     }
 

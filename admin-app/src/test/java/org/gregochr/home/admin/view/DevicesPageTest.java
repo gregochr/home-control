@@ -136,6 +136,8 @@ class DevicesPageTest {
         assertThat(pillOf("{\"online\":false,\"apiDisabled\":null,\"members\":[]}")).as("not known to be asleep")
             .containsExactly("Offline", "bad");
         assertThat(pillOf("{\"online\":false,\"apiDisabled\":false,\"members\":[]}")).containsExactly("Asleep", "off");
+        assertThat(pillOf("{\"online\":false,\"apiDisabled\":false,\"members\":[\"lounge\"]}"))
+            .as("still has members, so not asleep").containsExactly("Offline", "bad");
         assertThat(pillOf("{\"online\":false,\"apiDisabled\":false}")).as("members not known")
             .containsExactly("Offline", "bad");
         assertThat(pillOf("{\"online\":false,\"apiDisabled\":true,\"members\":[]}"))
@@ -434,7 +436,7 @@ class DevicesPageTest {
     }
 
     @Test
-    void theFrameCarriesTheRefreshAndTheLinks() {
+    void theFrameCarriesTheRefreshAndTheLinksWithDevicesCurrent() {
         Frame on = DevicesPage.of(Reads.allWell(), 15).frame();
         Frame off = DevicesPage.of(Reads.allWell(), 0).frame();
 
@@ -444,7 +446,7 @@ class DevicesPageTest {
         assertThat(off.frameRefreshSeconds()).isZero();
         assertThat(on.frameTitle()).isEqualTo("Devices");
         assertThat(on.frameNav()).containsExactly(new Frame.Nav("Devices", "", true),
-            new Frame.Nav("Commands", "commands", false));
+            new Frame.Nav("Commands", "commands", false), new Frame.Nav("Discovery", "discovery", false));
     }
 
     @Test

@@ -19,8 +19,10 @@ class CatalogueReaderTest {
     void sonosRoomsAndFavouritesAreNamed() {
         Catalogue catalogue = sonos(Bodies.SONOS_CATALOGUE);
 
-        assertThat(catalogue.entries()).containsExactly(new CatalogueEntry("rooms", "lounge", "Lounge"),
-            new CatalogueEntry("rooms", "bed1", "Bedroom"), new CatalogueEntry("favourites", "radio_one", "Radio One"));
+        assertThat(catalogue.entries()).containsExactly(
+            new CatalogueEntry("rooms", "lounge", "Lounge", "0123456789abcdef", false),
+            new CatalogueEntry("rooms", "bed1", "Bedroom", "fedcba9876543210", true),
+            new CatalogueEntry("favourites", "radio_one", "Radio One", "fedcba9876543210", true));
         assertThat(catalogue.nameOf("rooms", "lounge")).isEqualTo("Lounge");
         assertThat(catalogue.nameOf("favourites", "radio_one")).isEqualTo("Radio One");
     }
@@ -29,9 +31,11 @@ class CatalogueReaderTest {
     void hueRoomsZonesScenesAndLightsAreNamed() {
         Catalogue catalogue = hue(Bodies.HUE_CATALOGUE);
 
-        assertThat(catalogue.entries()).containsExactly(new CatalogueEntry("rooms", "lounge", "Lounge"),
-            new CatalogueEntry("zones", "bed_zone", "Bed zone"), new CatalogueEntry("scenes", "lounge_relax", "Relax"),
-            new CatalogueEntry("lights", "lounge_lamp", "Lounge lamp"));
+        assertThat(catalogue.entries()).containsExactly(
+            new CatalogueEntry("rooms", "lounge", "Lounge", "0123456789abcdef", false),
+            new CatalogueEntry("zones", "bed_zone", "Bed zone", "fedcba9876543210", true),
+            new CatalogueEntry("scenes", "lounge_relax", "Relax", "00112233445566ff", false),
+            new CatalogueEntry("lights", "lounge_lamp", "Lounge lamp", "ffeeddccbbaa9988", false));
     }
 
     @Test
@@ -68,8 +72,8 @@ class CatalogueReaderTest {
               {"key":"ok_one"},{"key":"ok_two","name":7},"text",null]}
             """);
 
-        assertThat(catalogue.entries()).containsExactly(new CatalogueEntry("rooms", "ok_one", ""),
-            new CatalogueEntry("rooms", "ok_two", ""));
+        assertThat(catalogue.entries()).containsExactly(new CatalogueEntry("rooms", "ok_one", "", "", null),
+            new CatalogueEntry("rooms", "ok_two", "", "", null));
     }
 
     @Test
@@ -107,5 +111,87 @@ class CatalogueReaderTest {
     @Test
     void theEmptyCatalogueNamesNothing() {
         assertThat(Catalogue.EMPTY.nameOf("rooms", "lounge")).isEqualTo("lounge");
+    }
+
+    @Test
+    void pinnedIsReadAsTrueFalseOrUnknown() {
+        Catalogue catalogue = hue("""
+            {"rooms":[{"key":"a","pinned":true},{"key":"b","pinned":false},{"key":"c"},{"key":"d","pinned":"yes"},
+              {"key":"e","pinned":null}]}
+            """);
+
+        assertThat(catalogue.entries()).extracting(CatalogueEntry::pinned).containsExactly(true, false, null, null,
+            null);
+    }
+
+    @Test
+    void anIdThatIsNotSixteenLowerCaseHexCharactersIsEmpty() {
+        Catalogue catalogue = sonos("""
+            {"rooms":[{"key":"a","id":"0123456789abcdef"},{"key":"b","id":"0123456789ABCDEF"},
+              {"key":"c","id":"0123456789abcde"},{"key":"d","id":"0123456789abcdef0"},{"key":"e","id":7},
+              {"key":"f","id":"x\\ny"},{"key":"g"}]}
+            """);
+
+        assertThat(catalogue.entries()).extracting(CatalogueEntry::id).containsExactly("0123456789abcdef", "", "", "",
+            "", "", "");
+    }
+
+    @Test
+    void unresolvedEntriesAreReadWithTheirKindIdReasonAndKey() {
+        Catalogue catalogue = hue("""
+            {"unresolved":[
+              {"kind":"scenes","id":"0123456789abcdef","reason":"no-group","key":null},
+              {"kind":"lights","id":"fedcba9876543210","reason":"pin-unmatched","key":"lamp"},
+              {"kind":"rooms","reason":"collision"},
+              {"kind":"rooms","id":"not an id","reason":"no-key","key":"Bad Key"}]}
+            """);
+
+        assertThat(catalogue.unresolved()).containsExactly(
+            new Unresolved("scenes", "0123456789abcdef", "no-group", ""),
+            new Unresolved("lights", "fedcba9876543210", "pin-unmatched", "lamp"),
+            new Unresolved("rooms", "", "collision", ""),
+            new Unresolved("rooms", "", "no-key", ""));
+    }
+
+    @Test
+    void anUnresolvedEntryWithoutAKindOrAReasonIsSkipped() {
+        Catalogue catalogue = sonos("""
+            {"unresolved":[{"reason":"collision"},{"kind":"rooms"},{"kind":3,"reason":"x"},{"kind":"rooms","reason":4},
+              "text",null,{"kind":"household","reason":"ambiguous"}]}
+            """);
+
+        assertThat(catalogue.unresolved()).containsExactly(new Unresolved("household", "", "ambiguous", ""));
+    }
+
+    @Test
+    void unresolvedTextIsCleaned() {
+        Catalogue catalogue = sonos("{\"unresolved\":[{\"kind\":\"ro\\u0007oms\",\"reason\":\"co\\u0000llision\"}]}");
+
+        assertThat(catalogue.unresolved()).containsExactly(new Unresolved("rooms", "", "collision", ""));
+    }
+
+    @Test
+    void anUnresolvedListThatIsNotAnArrayIsEmpty() {
+        assertThat(sonos("{\"unresolved\":{\"a\":{\"kind\":\"rooms\",\"reason\":\"x\"}}}").unresolved()).isEmpty();
+        assertThat(sonos("{}").unresolved()).isEmpty();
+    }
+
+    @Test
+    void householdsAreReadWithTheirPlayersAndWhetherTheyAreChosen() {
+        Catalogue catalogue = sonos("""
+            {"households":[{"id":"00112233445566ff","players":3,"chosen":true},
+              {"id":"ffeeddccbbaa9988","players":null,"chosen":false},{"id":"aabbccddeeff0011"},
+              {"id":"bad","players":2,"chosen":true},{"players":1},"text"]}
+            """);
+
+        assertThat(catalogue.households()).containsExactly(new Household("00112233445566ff", 3, true),
+            new Household("ffeeddccbbaa9988", null, false), new Household("aabbccddeeff0011", null, false));
+    }
+
+    @Test
+    void aHouseholdsListThatIsNotAnArrayIsEmptyAndHueHasNone() {
+        assertThat(sonos("{\"households\":{\"a\":{\"id\":\"00112233445566ff\"}}}").households()).isEmpty();
+        assertThat(hue(Bodies.HUE_CATALOGUE).households()).isEmpty();
+        assertThat(hue(Bodies.HUE_CATALOGUE).unresolved()).isEmpty();
     }
 }

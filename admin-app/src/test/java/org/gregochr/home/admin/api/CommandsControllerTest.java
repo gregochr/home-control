@@ -86,7 +86,7 @@ class CommandsControllerTest {
     void theSidebarMarksCommandsAsTheCurrentPage() throws Exception {
         Document document = page(get("/commands"));
 
-        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/commands");
+        assertThat(document.select("nav a").eachAttr("href")).containsExactly("/", "/commands", "/discovery");
         assertThat(document.select("nav a[aria-current]").eachText()).containsExactly("Commands");
     }
 

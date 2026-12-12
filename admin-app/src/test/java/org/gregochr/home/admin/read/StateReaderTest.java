@@ -225,7 +225,7 @@ class StateReaderTest {
     void wronglyTypedGroupFieldsAreUnknownForThatGroupOnly() {
         HueState state = hue("""
             {"resources":{"rooms/lounge":{"reported":{"online":"yes","on":1,"brightness":"bright",
-              "activeScene":[]},"desired":[]},"rooms/bed1":{"reported":{"on":true}}}}
+              "activeScene":[]},"desired":[]},"rooms/bed1":{"reported":{"on":true},"desired":[1]}}}
             """);
 
         HueGroup lounge = group(state, "lounge");
@@ -235,6 +235,7 @@ class StateReaderTest {
         assertThat(lounge.activeScene()).isNull();
         assertThat(lounge.desiredPresent()).isFalse();
         assertThat(group(state, "bed1").on()).isTrue();
+        assertThat(group(state, "bed1").desiredPresent()).as("a non-empty array is not a desired").isFalse();
     }
 
     @Test

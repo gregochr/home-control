@@ -22,16 +22,19 @@ import org.gregochr.home.platform.core.testing.EventProbe;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
-import org.gregochr.home.sonos.device.FavouriteType;
+import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.room.RoomState;
 import org.gregochr.home.sonos.room.RoomStates;
+import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -47,6 +50,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @au.com.dius.pact.provider.junitsupport.Consumer("admin-app")
 @PactFolder("${pact.rootDir}")
 class SonosAdminPactTest extends SonosApiTestBase {
+
+    private static final String CATALOGUE = "the catalogue pins a room and a favourite, two rooms make the same key, "
+        + "a room and a favourite make none, a pin and a room setting match nothing, and two households are found";
 
     private static final String ROOMS = "room lounge plays favourite radio_one in a group with bed1 with a volume "
         + "change pending, room kitchen plays a stream, room guest_room sleeps and room study has gone";
@@ -83,8 +89,7 @@ class SonosAdminPactTest extends SonosApiTestBase {
 
     @State(ROOMS)
     void roomsInTheirStates() throws Exception {
-        List<Favourite> listed = List.of(new Favourite("FV:2/1", "Radio One", FavouriteType.INSTANT_PLAY,
-            "x-sonosapi-stream:1", "<DIDL/>", "object.item.audioItem.audioBroadcast"));
+        List<Favourite> listed = List.of(PactHousehold.instantPlay("FV:2/1", "Radio One", "x-sonosapi-stream:1"));
         sonos.favouritesAre(new CallResult.Ok<>(listed));
         PactHousehold.publishGroupOf(sonos, store, 2, "Lounge", "Bed1", "Kitchen", "Guest Room", "Study");
         states.favouritesLoaded(listed);
@@ -116,9 +121,45 @@ class SonosAdminPactTest extends SonosApiTestBase {
         EventProbe.awaitNoneInFlight(store);
     }
 
-    @State("the household's catalogue is known")
-    void catalogueKnown() {
-        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
+    /**
+     * The catalogue of the 8b pact, seeded through the service's own seams: pins and a room setting in the
+     * configuration (see {@link #pins}), the favourites list and the household the fake speakers report, and room
+     * names that make the same key (two "Den") or none ("!!!"). The state waits until the service's own catalogue
+     * says all of it, so what the pact verifies is what a client would read.
+     */
+    @State(CATALOGUE)
+    void catalogueWithPinsAndWhatHasNoKey() throws Exception {
+        List<Favourite> listed = List.of(PactHousehold.instantPlay("FV:2/1", "Radio One", "x-sonosapi-stream:1"),
+            PactHousehold.instantPlay("FV:2/2", "!!!", "x-sonosapi-stream:2"));
+        sonos.favouritesAre(new CallResult.Ok<>(listed));
+        PactHousehold.twoHouseholds(sonos);
+        PactHousehold.publishWithoutWaiting(sonos, "Lounge", "Bed1", "Den", "Den", "!!!");
+        states.favouritesLoaded(listed);
+        Eventually.await("the catalogue to say what the pact needs", () -> {
+            try {
+                String body = mvc.perform(get("/v1/catalogue").header("X-Client-Id", "admin")).andReturn().getResponse()
+                    .getContentAsString();
+                return JsonPath.<Integer>read(body, "$.unresolved.length()") == 6
+                    && JsonPath.<Integer>read(body, "$.rooms.length()") == 2
+                    && JsonPath.<Integer>read(body, "$.favourites.length()") == 1
+                    && JsonPath.<Integer>read(body, "$.households.length()") == 2;
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
+    /**
+     * What the configuration holds for the catalogue state: bed1 and radio_one are pinned (the same keys their names
+     * make), and a room pin and a per-room volume cap name nothing that exists. These properties belong to the whole
+     * class, so in every other state of it the unmatched pin and the cap are also listed as unresolved.
+     */
+    @DynamicPropertySource
+    static void pins(DynamicPropertyRegistry registry) {
+        registry.add("sonos.pins.rooms.bed1", () -> FakeIds.player(2).hashed());
+        registry.add("sonos.pins.rooms.attic", () -> "0000000000000000");
+        registry.add("sonos.pins.favourites.radio_one", () -> FavouriteIds.of("FV:2/1"));
+        registry.add("sonos.max-volume-per-room.ghost_room", () -> "40");
     }
 
     private static final String LEDGER = "recent outcomes: a failed command with its problem, a merged command and a "
