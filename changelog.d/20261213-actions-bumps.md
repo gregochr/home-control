@@ -1,0 +1,3 @@
+# GitHub Actions moved to their Node 24 releases
+
+`actions/cache` (and `cache/restore`) is now v6, `actions/upload-artifact` v7, `actions/setup-python` v7, `actions/github-script` v9 and `dependabot/fetch-metadata` v3.1.0 (still pinned by SHA), in every workflow and in the composite actions under `.github/actions/`, including `maven-m2-context` and `maven-deps`, which Dependabot's own pull requests missed. All of them run on the Node 24 runtime. The inputs, scripts and outputs in use are unchanged: `setup-python` sets only `python-version`, the `github-script` step uses neither `require('@actions/github')` nor `getOctokit`, and the auto-merge workflow reads the same `fetch-metadata` outputs. This supersedes Dependabot's pull requests #4, #5, #6, #8, #9 and #11.
