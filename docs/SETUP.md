@@ -393,7 +393,7 @@ curl -s http://127.0.0.1:8781/v1/state | jq '.resources["household/home"].report
   and see `seed`, check that ufw allows 1905/udp from the LAN (section 5) and read the log: each search that dropped
   replies logs one line of counts per reason (`SSDP round found no speaker read=... reasons={...}`, at INFO when it
   found nothing and at DEBUG otherwise), and a search whose replies were not confirmed over TCP logs
-  `SSDP claims were not confirmed ...`. Neither line holds an address, an id or a household.
+  `SSDP claims were not confirmed ...`. Neither line holds an address, an id or a household. The reasons are `STATUS`, `LOCATION_MISSING`, `LOCATION_SCHEME`, `LOCATION_HOST`, `LOCATION_PORT_FORM`, `LOCATION_PATH`, `SOURCE`, `PORT`, `ENDPOINT`, `USN`, `HOUSEHOLD` and `UNREADABLE`; the `LOCATION_*` ones say which part of the reply's `LOCATION` failed (scheme, host, port form or path), checked in that order.
 
 ### If the bridge's certificate is rejected
 

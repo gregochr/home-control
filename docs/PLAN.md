@@ -676,6 +676,9 @@ players" and an unresolved name show, not in health (3.6).
   `Location` in `ZoneGroupState` must be an IPv4 literal on port 1400 too: the service only ever connects to speaker
   addresses (STEP-4). In both, loopback, 0.0.0.0/8, link-local, multicast, broadcast and the service's own
   address are rejected.
+- A dropped SSDP reply is counted under the name of the first check it failed, never logged: `STATUS`,
+  `LOCATION_MISSING`, `LOCATION_SCHEME`, `LOCATION_HOST`, `LOCATION_PORT_FORM`, `LOCATION_PATH` (the `LOCATION` parts, in
+  that order), `SOURCE`, `PORT`, `ENDPOINT`, `USN`, `HOUSEHOLD`, `UNREADABLE`.
 - The host firewall rules are in 3.5. `household/home` reports `playersFound: 0` (5.1).
 
 ### 5.3 Topology
