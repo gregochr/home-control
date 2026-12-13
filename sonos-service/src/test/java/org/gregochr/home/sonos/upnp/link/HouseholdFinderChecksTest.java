@@ -3,7 +3,6 @@ package org.gregochr.home.sonos.upnp.link;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.InetSocketAddress;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -28,8 +27,6 @@ import org.junit.jupiter.api.Test;
  */
 class HouseholdFinderChecksTest {
 
-    /** Long enough that a loaded machine never cuts a scripted answer off: the call returns when all are done. */
-    private static final Duration PATIENT = Duration.ofSeconds(30);
     private static final InetSocketAddress A = new InetSocketAddress(Ip.doc(1), 1400);
     private static final InetSocketAddress B = new InetSocketAddress(Ip.doc(2), 1400);
 
@@ -60,7 +57,7 @@ class HouseholdFinderChecksTest {
                                    List<InetSocketAddress> seeds,
                                    Function<InetSocketAddress, Optional<PlayerId>> playerOf) {
         return new HouseholdFinder(() -> ssdp, () -> mdns, calls, seeds, address -> true, Ticker.system(),
-            PATIENT, address -> Optional.of(FakeIds.HOUSEHOLD_1), playerOf);
+            TestPatience.SOCKET, address -> Optional.of(FakeIds.HOUSEHOLD_1), playerOf);
     }
 
     private List<SsdpReplies.Found> found(HouseholdFinder finder, List<InetSocketAddress> lastKnown) {
@@ -112,7 +109,7 @@ class HouseholdFinderChecksTest {
     @Test
     void withNoPlayerCheckAnMdnsClaimNeedsOnlyTheHousehold() {
         HouseholdFinder finder = new HouseholdFinder(List::of, () -> List.of(claim(A, 1)), calls, List.of(),
-            address -> true, Ticker.system(), PATIENT, address -> Optional.of(FakeIds.HOUSEHOLD_1));
+            address -> true, Ticker.system(), TestPatience.SOCKET, address -> Optional.of(FakeIds.HOUSEHOLD_1));
 
         assertThat(found(finder, List.of())).containsExactly(claim(A, 1));
     }
