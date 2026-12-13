@@ -339,4 +339,13 @@ class MdnsSearchTest {
             assertThat(SsdpReplies.rejectionOf(failure).name()).isEqualTo(failure.name());
         }
     }
+
+    @Test
+    void aQueryDueExactlyWhenTheWindowEndsIsNotSent() {
+        new MdnsSearch(() -> rig.channel, rig.clock.ticker(), MdnsRig.ANY_1400, 5, Duration.ofSeconds(1),
+            Duration.ofSeconds(3)).search();
+
+        assertThat(rig.channel.sendOffsets()).containsExactly(Duration.ZERO, Duration.ofSeconds(1),
+            Duration.ofSeconds(2));
+    }
 }

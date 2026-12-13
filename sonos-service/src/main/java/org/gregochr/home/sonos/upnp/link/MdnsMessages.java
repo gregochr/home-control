@@ -201,7 +201,6 @@ final class MdnsMessages {
                 }
             }
             case TYPE_SRV -> {
-                DnsReader.require(end - start >= SRV_FIXED + 1);
                 in.name(start + SRV_FIXED, end);
             }
             default -> DnsReader.require(end - start == A_LENGTH);

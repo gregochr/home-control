@@ -217,7 +217,7 @@ final class HouseholdFinder {
         Confirmed discovered = confirm(search(), lastKnown);
         boolean discoveredWanted = anyWanted(discovered.ssdp(), wanted) || anyWanted(discovered.mdns(), wanted);
         List<SsdpReplies.Found> probed = List.of();
-        if (!discoveredWanted || seedsToo && !seeds.isEmpty()) {
+        if (!discoveredWanted || seedsToo) {
             probed = probe(seeds);
             if (!discoveredWanted && !anyWanted(probed, wanted)) {
                 probed = Stream.concat(probed.stream(), probe(lastKnown).stream()).toList();
@@ -250,9 +250,7 @@ final class HouseholdFinder {
 
     private static void run(Supplier<List<SsdpReplies.Found>> round, AtomicReference<List<SsdpReplies.Found>> into,
                             String source, Map<String, String> context) {
-        if (context != null) {
-            MDC.setContextMap(context);
-        }
+        Optional.ofNullable(context).ifPresent(MDC::setContextMap);
         try {
             into.set(List.copyOf(round.get()));
         } catch (RuntimeException e) {
@@ -362,12 +360,14 @@ final class HouseholdFinder {
 
     /** Asks an address for its household and, when an mDNS claim named it, which player it is. */
     private Optional<Answer> ask(InetSocketAddress address, boolean claimedByMdns) {
-        Optional<String> household = householdOf.apply(address);
-        if (household.isEmpty()) {
-            return Optional.empty();
+        return householdOf.apply(address).map(household -> new Answer(household, playerFor(address, claimedByMdns)));
+    }
+
+    private PlayerId playerFor(InetSocketAddress address, boolean claimedByMdns) {
+        if (!claimedByMdns || playerOf == null) {
+            return null;
         }
-        PlayerId player = claimedByMdns && playerOf != null ? playerOf.apply(address).orElse(null) : null;
-        return Optional.of(new Answer(household.get(), player));
+        return playerOf.apply(address).orElse(null);
     }
 
     /** One line per confirmation, with counts only: INFO if a search named speakers and none was confirmed. */
