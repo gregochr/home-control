@@ -178,9 +178,9 @@ class SsdpRepliesTest {
         String good = reply(location(source, 1400));
         assertThat(rejection("garbage", source, ANY_1400)).isEqualTo(SsdpReplies.Rejection.STATUS);
         assertThat(rejection(good.replaceAll("(?m)^LOCATION.*\n", ""), source, ANY_1400))
-            .isEqualTo(SsdpReplies.Rejection.LOCATION);
+            .isEqualTo(SsdpReplies.Rejection.LOCATION_MISSING);
         assertThat(rejection(reply("http://speaker.invalid:1400" + PATH), source, ANY_1400))
-            .isEqualTo(SsdpReplies.Rejection.LOCATION);
+            .isEqualTo(SsdpReplies.Rejection.LOCATION_HOST);
         assertThat(rejection(reply(location(Ip.doc(11), 1400)), source, ANY_1400))
             .isEqualTo(SsdpReplies.Rejection.SOURCE);
         assertThat(rejection(reply(location(source, 99999)), source, address -> true))
@@ -219,5 +219,108 @@ class SsdpRepliesTest {
         String good = reply(location(source, 1400));
         String noisy = good.replaceFirst("\r?\n", "\r\nno colon here\r\n: no name\r\n");
         assertThat(SsdpReplies.parse(noisy, source, ANY_1400)).isPresent();
+    }
+
+    private static void assertRejected(String location, SsdpReplies.Rejection expected) {
+        InetAddress source = Ip.doc(10);
+        assertThat(rejection(reply(location), source, ANY_1400)).as("[" + location + "]").isEqualTo(expected);
+        assertThat(SsdpReplies.parse(reply(location), source, ANY_1400)).isEmpty();
+    }
+
+    @Test
+    void aMissingLocationIsLocationMissing() {
+        InetAddress source = Ip.doc(10);
+        String text = reply(location(source, 1400)).replaceAll("(?m)^LOCATION.*\n", "");
+        assertThat(rejection(text, source, ANY_1400)).isEqualTo(SsdpReplies.Rejection.LOCATION_MISSING);
+    }
+
+    @Test
+    void anEmptyLocationIsLocationMissing() {
+        assertRejected("", SsdpReplies.Rejection.LOCATION_MISSING);
+        assertRejected("   ", SsdpReplies.Rejection.LOCATION_MISSING);
+    }
+
+    @Test
+    void aWrongSchemeIsLocationScheme() {
+        String rest = "192.0.2.10:1400" + PATH;
+        assertRejected("HTTP://" + rest, SsdpReplies.Rejection.LOCATION_SCHEME);
+        assertRejected("https://" + rest, SsdpReplies.Rejection.LOCATION_SCHEME);
+        assertRejected("x http://" + rest, SsdpReplies.Rejection.LOCATION_SCHEME);
+        assertRejected("http:/" + rest, SsdpReplies.Rejection.LOCATION_SCHEME);
+        assertRejected("http://", SsdpReplies.Rejection.LOCATION_HOST);
+    }
+
+    @Test
+    void aHostThatIsNotADottedQuadIsLocationHost() {
+        assertRejected("http://speaker.invalid:1400" + PATH, SsdpReplies.Rejection.LOCATION_HOST);
+        assertRejected("http://" + "[2001:db8::1]:1400" + PATH, SsdpReplies.Rejection.LOCATION_HOST);
+        assertRejected("http://192.0.2.10%eth0:1400" + PATH, SsdpReplies.Rejection.LOCATION_HOST);
+        assertRejected("http://:1400" + PATH, SsdpReplies.Rejection.LOCATION_HOST);
+        assertRejected("http://192.0.2.10.5:1400" + PATH, SsdpReplies.Rejection.LOCATION_HOST);
+        assertRejected("http://192.0.2.1000:1400" + PATH, SsdpReplies.Rejection.LOCATION_HOST);
+    }
+
+    @Test
+    void aMissingOrMalformedPortIsLocationPortForm() {
+        assertRejected("http://192.0.2.10" + PATH, SsdpReplies.Rejection.LOCATION_PORT_FORM);
+        assertRejected("http://192.0.2.10:" + PATH, SsdpReplies.Rejection.LOCATION_PORT_FORM);
+        assertRejected("http://192.0.2.10:abc" + PATH, SsdpReplies.Rejection.LOCATION_PORT_FORM);
+        assertRejected("http://192.0.2.10:140a" + PATH, SsdpReplies.Rejection.LOCATION_PORT_FORM);
+        assertRejected("http://192.0.2.10:123456" + PATH, SsdpReplies.Rejection.LOCATION_PORT_FORM);
+        assertRejected("http://192.0.2.10:-1" + PATH, SsdpReplies.Rejection.LOCATION_PORT_FORM);
+        assertRejected("http://192.0.2.10:1400:1" + PATH, SsdpReplies.Rejection.LOCATION_PORT_FORM);
+    }
+
+    @Test
+    void aWrongPathOrTrailingTextIsLocationPath() {
+        String base = "http://192.0.2.10:1400";
+        assertRejected(base + "/other.xml", SsdpReplies.Rejection.LOCATION_PATH);
+        assertRejected(base + PATH + "/", SsdpReplies.Rejection.LOCATION_PATH);
+        assertRejected(base + PATH + "?x=1", SsdpReplies.Rejection.LOCATION_PATH);
+        assertRejected(base + PATH + "#f", SsdpReplies.Rejection.LOCATION_PATH);
+        assertRejected(base + PATH + " x", SsdpReplies.Rejection.LOCATION_PATH);
+        assertRejected(base + "/XML/DEVICE_DESCRIPTION.XML", SsdpReplies.Rejection.LOCATION_PATH);
+        assertRejected(base, SsdpReplies.Rejection.LOCATION_PATH);
+        assertRejected(base + "/", SsdpReplies.Rejection.LOCATION_PATH);
+        assertRejected(base + "?x=1", SsdpReplies.Rejection.LOCATION_PATH);
+        assertRejected(base + "#f", SsdpReplies.Rejection.LOCATION_PATH);
+    }
+
+    @Test
+    void locationChecksRunInOrderSchemeHostPortPath() {
+        assertRejected("HTTP://speaker.invalid/x", SsdpReplies.Rejection.LOCATION_SCHEME);
+        assertRejected("http://speaker.invalid/x", SsdpReplies.Rejection.LOCATION_HOST);
+        assertRejected("http://192.0.2.10/x", SsdpReplies.Rejection.LOCATION_PORT_FORM);
+        assertRejected("http://192.0.2.10:1400/x", SsdpReplies.Rejection.LOCATION_PATH);
+    }
+
+    @Test
+    void sourceAndPortChecksStillFollowALocationThatIsWellFormed() {
+        InetAddress source = Ip.doc(10);
+        assertThat(rejection(reply(location(Ip.doc(11), 99999)), source, address -> true))
+            .isEqualTo(SsdpReplies.Rejection.SOURCE);
+        assertThat(rejection(reply(location(source, 99999)), source, address -> true))
+            .isEqualTo(SsdpReplies.Rejection.PORT);
+        assertThat(rejection(reply("http://203.0.113.99:1400" + PATH), source, ANY_1400))
+            .isEqualTo(SsdpReplies.Rejection.SOURCE);
+        assertThat(rejection(reply(location(source, 0)), source, address -> false))
+            .isEqualTo(SsdpReplies.Rejection.ENDPOINT);
+    }
+
+    @Test
+    void theValidFormsAreStillAccepted() {
+        InetAddress source = Ip.doc(10);
+        assertThat(SsdpReplies.parse(reply(location(source, 1400)), source, ANY_1400)).isPresent();
+        assertThat(SsdpReplies.parse(reply(location(source, 1)), source, address -> true)).isPresent();
+        assertThat(SsdpReplies.parse(reply(location(source, 65535)), source, address -> true)).isPresent();
+        assertThat(SsdpReplies.parse(reply("  " + location(source, 1400) + "  "), source, ANY_1400)).isPresent();
+    }
+
+    @Test
+    void aLocationRejectionNeverHoldsAnyPartOfTheValue() {
+        InetAddress source = Ip.doc(10);
+        SsdpReplies.Outcome outcome = SsdpReplies.read(reply("http://speaker.invalid:1400/secret.xml"), source,
+            ANY_1400);
+        assertThat(outcome.toString()).doesNotContain("speaker").doesNotContain("secret").doesNotContain("1400");
     }
 }

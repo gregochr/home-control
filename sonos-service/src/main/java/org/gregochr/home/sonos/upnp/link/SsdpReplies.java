@@ -12,10 +12,13 @@ import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 
 /**
  * Reads an SSDP reply (PLAN 5.2). A reply is accepted only if its {@code LOCATION} is
- * {@code http://<host>:<port>/xml/device_description.xml}, {@code <host>} is the datagram's own source address, and
+ * {@code http://<host>:<port>/xml/device_description.xml} ({@code <host>} a dotted-quad IPv4 literal, {@code <port>}
+ * 1 to 5 digits, the scheme and path exactly as written), {@code <host>} is the datagram's own source address, and
  * the {@link SpeakerEndpointPolicy} accepts the address and port. Anything else is dropped; nothing in a dropped
  * reply is ever logged. A dropped reply is given a {@link Rejection}, which is only the name of the check it failed,
- * so a round can count why replies were dropped without keeping any of what they said.
+ * so a round can count why replies were dropped without keeping any of what they said. A bad {@code LOCATION} is
+ * named by the first part that failed, in the order scheme, host, port form, path; no value, length or fragment of it
+ * is kept.
  */
 public final class SsdpReplies {
 
@@ -38,8 +41,16 @@ public final class SsdpReplies {
     public enum Rejection {
         /** No status line, or not a 200. */
         STATUS,
-        /** {@code LOCATION} missing or not {@code http://<ipv4>:<port>/xml/device_description.xml}. */
-        LOCATION,
+        /** {@code LOCATION} absent or empty. */
+        LOCATION_MISSING,
+        /** {@code LOCATION} does not start with exactly {@code http://} (so {@code HTTP://}, {@code https://}, junk). */
+        LOCATION_SCHEME,
+        /** The {@code LOCATION} host is not a dotted-quad IPv4 literal (a name, a bracketed IPv6, a zone, empty). */
+        LOCATION_HOST,
+        /** The {@code LOCATION} has no {@code :port}, or the port is not 1 to 5 digits. */
+        LOCATION_PORT_FORM,
+        /** The {@code LOCATION} path is not exactly {@code /xml/device_description.xml}, or something follows it. */
+        LOCATION_PATH,
         /** {@code LOCATION} names a host other than the datagram's source. */
         SOURCE,
         /** The {@code LOCATION} port is above 65535. */
@@ -77,8 +88,10 @@ public final class SsdpReplies {
     private record Located(InetSocketAddress address, Rejection failed) {
     }
 
-    private static final Pattern LOCATION = Pattern.compile(
-        "http://(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}):(\\d{1,5})/xml/device_description\\.xml");
+    private static final String SCHEME = "http://";
+    private static final String PATH = "/xml/device_description.xml";
+    private static final Pattern IPV4 = Pattern.compile("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
+    private static final Pattern PORT_DIGITS = Pattern.compile("\\d{1,5}");
     private static final Pattern HOUSEHOLD = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
     private static final Pattern USN = Pattern.compile("uuid:(RINCON_[0-9A-Za-z]{1,40})::.*");
     private static final int MAX_PORT = 65_535;
@@ -130,19 +143,55 @@ public final class SsdpReplies {
     }
 
     private static Located location(String value, InetAddress source, SpeakerEndpointPolicy policy) {
-        Matcher matcher = value == null ? null : LOCATION.matcher(value);
-        if (matcher == null || !matcher.matches()) {
-            return new Located(null, Rejection.LOCATION);
+        Rejection malformed = malformed(value);
+        if (malformed != null) {
+            return new Located(null, malformed);
         }
-        if (!matcher.group(1).equals(source.getHostAddress())) {
+        String authority = value.substring(SCHEME.length(), authorityEnd(value));
+        int colon = authority.indexOf(':');
+        if (!authority.substring(0, colon).equals(source.getHostAddress())) {
             return new Located(null, Rejection.SOURCE);
         }
-        int port = Integer.parseInt(matcher.group(2));
+        int port = Integer.parseInt(authority.substring(colon + 1));
         if (port > MAX_PORT) {
             return new Located(null, Rejection.PORT);
         }
         InetSocketAddress address = new InetSocketAddress(source, port);
         return policy.accepts(address) ? new Located(address, null) : new Located(null, Rejection.ENDPOINT);
+    }
+
+    /**
+     * Names the first part of a {@code LOCATION} that is not {@code http://<dotted quad>:<1-5 digits>/xml/...}, or
+     * null if the whole value is well formed. Only the name of a check leaves here, never any of the value.
+     */
+    private static Rejection malformed(String value) {
+        if (value == null || value.isEmpty()) {
+            return Rejection.LOCATION_MISSING;
+        }
+        if (!value.startsWith(SCHEME)) {
+            return Rejection.LOCATION_SCHEME;
+        }
+        int end = authorityEnd(value);
+        String authority = value.substring(SCHEME.length(), end);
+        int colon = authority.indexOf(':');
+        if (!IPV4.matcher(colon < 0 ? authority : authority.substring(0, colon)).matches()) {
+            return Rejection.LOCATION_HOST;
+        }
+        if (colon < 0 || !PORT_DIGITS.matcher(authority.substring(colon + 1)).matches()) {
+            return Rejection.LOCATION_PORT_FORM;
+        }
+        return value.substring(end).equals(PATH) ? null : Rejection.LOCATION_PATH;
+    }
+
+    /** Where the authority of a {@code http://} value ends: at the first {@code /}, {@code ?} or {@code #}. */
+    private static int authorityEnd(String value) {
+        for (int i = SCHEME.length(); i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '/' || c == '?' || c == '#') {
+                return i;
+            }
+        }
+        return value.length();
     }
 
     private static Optional<PlayerId> playerId(String usn) {
