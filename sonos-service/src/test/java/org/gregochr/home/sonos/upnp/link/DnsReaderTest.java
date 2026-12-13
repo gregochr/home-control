@@ -69,4 +69,54 @@ class DnsReaderTest {
 
         assertMalformed(() -> new DnsReader(data).name(14, 15));
     }
+
+    @Test
+    void aNameWhoseTerminatorIsTheFirstByteOutsideItsBoundIsMalformed() {
+        DnsReader inner = new DnsReader(new byte[] {3, 'a', 'b', 'c', 0});
+
+        assertMalformed(() -> inner.name(0, 4));
+        assertThat(inner.name(0, 5).labels()).containsExactly("abc");
+    }
+
+    @Test
+    void aPointerThatEndsExactlyAtTheBoundIsFollowedToTheFirstByteAfterTheHeader() {
+        byte[] data = new byte[16];
+        data[14] = (byte) 0xC0;
+        data[15] = 12;
+
+        DnsName name = new DnsReader(data).name(14, 16);
+
+        assertThat(name.labels()).isEmpty();
+        assertThat(name.end()).isEqualTo(16);
+    }
+
+    @Test
+    void aPointerIntoTheHeaderToItselfOrForwardIsMalformed() {
+        byte[] data = new byte[20];
+        data[14] = (byte) 0xC0;
+        data[15] = 11;
+        assertMalformed(() -> new DnsReader(data).name(14, 20));
+        data[15] = 14;
+        assertMalformed(() -> new DnsReader(data).name(14, 20));
+        data[15] = 17;
+        assertMalformed(() -> new DnsReader(data).name(14, 20));
+        data[15] = 13;
+        assertThat(new DnsReader(data).name(14, 20).labels()).isEmpty();
+    }
+
+    @Test
+    void aNameMayFollowSixteenPointersButNotSeventeen() {
+        byte[] data = new byte[12 + 1 + 17 * 2];
+        data[12] = 0;
+        for (int i = 0; i < 17; i++) {
+            int at = 13 + i * 2;
+            data[at] = (byte) 0xC0;
+            data[at + 1] = (byte) (i == 0 ? 12 : at - 2);
+        }
+        int sixteenth = 13 + 15 * 2;
+        int seventeenth = 13 + 16 * 2;
+
+        assertThat(new DnsReader(data).name(sixteenth, data.length).labels()).isEmpty();
+        assertMalformed(() -> new DnsReader(data).name(seventeenth, data.length));
+    }
 }

@@ -166,6 +166,18 @@ class MulticastMdnsChannelTest {
     }
 
     @Test
+    void aMomentThatIsExactlyNowGivesEmptyAtOnceAndNeverWaitsWithNoTimeout() throws IOException {
+        MulticastMdnsChannel channel = open(new InetSocketAddress(loopback, 9), new ArrayList<>());
+        try {
+            long frozen = 5_000L;
+
+            assertThat(channel.receive(Deadline.at(() -> frozen, frozen))).isEmpty();
+        } finally {
+            channel.close();
+        }
+    }
+
+    @Test
     void aClosedChannelCannotSend() throws IOException {
         MulticastMdnsChannel channel = open(new InetSocketAddress(loopback, 9), new ArrayList<>());
         channel.close();
