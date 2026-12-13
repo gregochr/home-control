@@ -2,7 +2,7 @@
 
 Plan v2, 2026-12-13. The owner asked for it after v0.2.1 showed that SSDP finds no speaker on the house network. v1
 was reviewed through a security lens and a correctness lens; every must-fix and should-fix is folded in below and
-listed in the review log at the end. Two questions for the owner are at the end.
+listed in the review log at the end. Three questions for the owner are at the end.
 
 ## Why
 
@@ -23,7 +23,7 @@ The speakers do advertise over mDNS (DNS-SD, RFC 6762/6763), which is how the So
 box on 2026-12-13 printed every check as true or false only, never a value:
 
 - **The query:** one QM query for the PTR `_sonos._tcp.local`, from a socket bound to `0.0.0.0:5353` with
-  `SO_REUSEADDR` and `SO_REUSEPORT`, beside the host's avahi-daemon, joined to `224.0.0.251`. (This was Python as the
+  `SO_REUSEADDR` and `SO_REUSEPORT`, beside the host's avahi-daemon, joined to the mDNS group (RFC 6762's IPv4 group address). (This was Python as the
   owner's user; the Java socket as uid 10001 is checked before the build, see Delivery.)
 - **The answers:** one multicast response from each of the 7 players, the Sub and the surrounds included, 700–730
   bytes each, with PTR in the answer section and TXT, SRV, A, AAAA and NSEC in the additional section. Everything
@@ -34,7 +34,7 @@ box on 2026-12-13 printed every check as true or false only, never a value:
   starts the instance name (`RINCON_…@<room name>`).
 - **From an ephemeral port** the query got nothing back: a query from a port other than 5353 is a legacy unicast
   query (RFC 6762 §6.7), answered by unicast, and the host firewall drops that. Inbound multicast on 5353 already
-  reaches the box, because Ubuntu's stock ufw `before.rules` accept `224.0.0.251:5353`.
+  reaches the box, because Ubuntu's stock ufw `before.rules` accept mDNS to the group on 5353.
 
 So mDNS gives the same three facts SSDP gives (player id, household, address), in a form the existing checks
 already accept.
@@ -66,7 +66,7 @@ for good. So the channel is **opened, joined and closed inside each round**, nev
 
 - **Socket:** IPv4 only (a `DatagramChannel` opened with `StandardProtocolFamily.INET`), `SO_REUSEADDR` set before
   the bind, **never `SO_REUSEPORT`** (on Linux it needs the same uid as avahi, and it would split avahi's traffic).
-- **Bind:** to the group address, `224.0.0.251:5353`, not the wildcard. On Linux that receives only datagrams sent to
+- **Bind:** to the mDNS group address and port 5353, not the wildcard. On Linux that receives only datagrams sent to
   the group, so the socket never takes unicast meant for avahi or another service. If the spike (Delivery) shows the
   query can't be sent from a socket bound to the group address, the plan falls back to a second, send-only socket
   bound to the interface address and port 5353, opened only to send and closed at once, never read, and the PR says
@@ -214,7 +214,8 @@ place of the hop limit; and the unchanged confirmation rule.
 ## Tests
 
 None touches the real network or binds port 5353. Packets are built in test code by an `MdnsPacketBuilder` with
-placeholder ids (`RINCON_000000000000001400`), RFC 5737 addresses and `Sonos_PLACEHOLDER` households. No captured
+the fake ids `PublicFilesScanner` already allows (`RINCON_00000000000101400`, `Sonos_FAKEHOUSEHOLD1`), RFC 5737
+addresses, and the mDNS group address (question 3). No captured
 packet is committed; `SonosFixtureScanTest` and `PublicFilesScanTest` pass with no change.
 
 - **`MdnsMessagesTest`:**
@@ -261,7 +262,7 @@ packet is committed; `SonosFixtureScanTest` and `PublicFilesScanTest` pass with 
 
 1. **Spike on the box, before the build** (done by the planning session; nothing committed, nothing private kept):
    a throwaway single-file Java program in the `eclipse-temurin:25` image with host networking, as uid 10001, opens
-   the channel exactly as section 2 says (IPv4 `DatagramChannel`, `SO_REUSEADDR` only, bound to `224.0.0.251:5353`,
+   the channel exactly as section 2 says (IPv4 `DatagramChannel`, `SO_REUSEADDR` only, bound to the mDNS group on 5353,
    joined on the LAN interface), sends the fixed query and prints only counts. It settles whether the query can be
    sent from the group-bound socket, and that avahi still works (`avahi-browse` before and after). The answers go
    into the build brief.
@@ -283,6 +284,11 @@ packet is committed; `SonosFixtureScanTest` and `PublicFilesScanTest` pass with 
 2. **Remove `seed-ips` from the box once mDNS is proven?** Without seeds, a restart while mDNS is broken (a router
    change that stops multicast, say) leaves the service with nothing to find speakers by, since the last known
    addresses don't survive a restart. **Default: keep one seed, a speaker with a reserved address, as a backstop.**
+3. **May `PublicFilesScanner.ALLOWED_ADDRESSES` gain the mDNS group address?** It is RFC 6762's fixed IPv4 group,
+   the same for every network, so it identifies nothing, and it sits beside the SSDP group that the list already
+   allows. The code and docs must name it, and hiding the literal from the scan would be working around a gate, so
+   this widens the allowlist by one entry and needs the owner's yes. **Default: yes.** (This plan names it in words
+   for that reason.)
 
 ## Review log
 
