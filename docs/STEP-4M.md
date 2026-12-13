@@ -51,8 +51,12 @@ In `sonos-service`'s `upnp.link` package, shaped like `SsdpSearch`:
 - **Time:** read from the monotonic ticker, and waiting goes through an `MdnsChannel` seam, so a test drives both.
 - **Bounds:** the socket hears every mDNS packet on the LAN, so packets are sorted cheaply before anything is parsed,
   and counted in separate buckets:
-  - **Ignored:** not from source port 5353, not a response (QR 0), or no `_sonos._tcp` bytes. Counted as ignored,
-    not dropped, and never parsed. A round stops reading after **1,024** packets in all.
+  - **Ignored:** not from source port 5353, not a response (QR 0), or with no `_sonos` label. The label test looks
+    for the label in wire form, its length byte then its bytes (`06 5F 73 6F 6E 6F 73`, `_sonos`), with ASCII case
+    folding, anywhere after the 12-byte header; never for the dotted text `_sonos._tcp`, which a valid packet doesn't
+    contain. Compression can only point backwards, so a packet that names the service at all holds that label
+    uncompressed at its first mention. A false match only costs a parse. Counted as ignored, not dropped, and never
+    parsed. A round stops reading after **1,024** packets in all.
   - **Parsed:** at most **64** candidate packets per round are parsed. Each ends in one claim or one rejection.
   - **Claims:** at most **64** distinct claims kept, as SSDP. A packet yields **at most one** claim: a response with
     more than one `_sonos._tcp` instance is rejected (`MULTIPLE`). The probe shows a speaker sends one.
@@ -232,7 +236,9 @@ packet is committed; `SonosFixtureScanTest` and `PublicFilesScanTest` pass with 
 - **A seeded fuzz test, against the parser directly** (not through the search's catch-all): 10,000 packets from a
   fixed seed plus mutations of a valid packet; each ends in a claim or a rejection, never another exception.
 - **`MdnsSearchTest`** (fake channel, manual ticker): the 3 sends 1 s apart and the 3.5 s window; ignored traffic
-  (wrong port, queries, other services) counted but not parsed; the 1,024, 64 and 64 caps with the at-limit cases;
+  (wrong port, queries, other services) counted but not parsed; a valid Sonos response passes the label test with
+  its service name uncompressed, compressed after its first mention, and in mixed case, and the dotted text alone
+  does not; the 1,024, 64 and 64 caps with the at-limit cases;
   one claim per packet; two forged packets unable to fill the claim cap; `OFF_LINK`; one test per rejection name;
   INFO only when nothing was found, captured with `LogCapture` and checked for leaks with `LogLeaks`.
 - **`LocationRulesTest`** for the shared checks; `SsdpRepliesTest` unchanged.
