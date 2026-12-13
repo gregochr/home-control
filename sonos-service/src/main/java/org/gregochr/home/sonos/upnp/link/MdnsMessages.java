@@ -13,8 +13,9 @@ import java.util.Set;
  *
  * <p>It is stricter than the RFC: a truncated (TC) packet is refused rather than reassembled, a packet is refused if
  * any TXT record of a Sonos instance repeats one of the three keys, and a packet with more than one instance is
- * refused. Counts are unsigned and bounded before use (at most {@value #MAX_RECORDS} records, 12 to
- * {@value #MAX_PACKET} bytes), no count drives an allocation, every read is bounds-checked, and nothing a packet
+ * refused. Counts are unsigned and bounded before use (at most {@value #MAX_RECORDS} entries in all, questions
+ * and records together, in 12 to {@value #MAX_PACKET} bytes), no count drives an allocation (a question's name is
+ * checked, not built), every read is bounds-checked, and nothing a packet
  * held is ever put into a rejection, an exception or a {@code toString}. A record with a time to live of 0 (a
  * goodbye) is ignored.
  */
@@ -148,9 +149,10 @@ final class MdnsMessages {
         if ((flags & TRUNCATED_BIT) != 0) {
             throw new PacketException(MdnsRejection.TRUNCATED);
         }
+        int questions = in.u16(QUESTIONS);
         int records = in.u16(ANSWERS) + in.u16(AUTHORITY) + in.u16(ADDITIONAL);
-        DnsReader.require(records <= MAX_RECORDS);
-        int position = skipQuestions(in, in.u16(QUESTIONS));
+        DnsReader.require(questions + records <= MAX_RECORDS);
+        int position = skipQuestions(in, questions);
         Collected collected = new Collected();
         for (int i = 0; i < records; i++) {
             position = readRecord(in, position, collected);
@@ -161,7 +163,7 @@ final class MdnsMessages {
     private static int skipQuestions(DnsReader in, int questions) {
         int position = DnsReader.HEADER;
         for (int i = 0; i < questions; i++) {
-            position = in.name(position, in.length()).end() + QUESTION_TAIL;
+            position = in.skipName(position, in.length()) + QUESTION_TAIL;
             DnsReader.require(position <= in.length());
         }
         return position;

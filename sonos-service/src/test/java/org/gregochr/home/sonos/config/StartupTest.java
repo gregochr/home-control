@@ -131,7 +131,7 @@ class StartupTest {
         int eventPort = freePort();
         int ssdpPort = freePort();
         Path config = Files.writeString(directory.resolve("config.yaml"), "sonos:\n  advertise-ip: 127.0.0.1\n"
-            + "  event-port: " + eventPort + "\n  ssdp-port: " + ssdpPort + "\n");
+            + "  mdns: false\n  event-port: " + eventPort + "\n  ssdp-port: " + ssdpPort + "\n");
 
         try (ConfigurableApplicationContext context = new SpringApplicationBuilder(SonosServiceApplication.class)
             .profiles("production").web(WebApplicationType.SERVLET)
@@ -142,6 +142,7 @@ class StartupTest {
                     .isEqualTo(factory);
             }
             assertThat(context.getBean(LinkSettings.class).eventBind().getPort()).isEqualTo(eventPort);
+            assertThat(context.getBean(LinkSettings.class).mdnsChannels()).as("mdns is off, so no 5353").isNull();
             assertThat(context.getBean(SpeakerEndpointPolicy.class).accepts(new InetSocketAddress("192.0.2.9", 1400)))
                 .isTrue();
             MulticastSsdpChannel channel = (MulticastSsdpChannel) context.getBean(SsdpChannel.class);

@@ -49,7 +49,7 @@ public final class SonosLink implements AutoCloseable {
         core.hub.add(new LinkReactions(core.health, core.cache, core.anchors, eventing.subscriptions(), executor,
             core.reads::request, this::probeNew));
         this.liveness = new LinkLiveness(clocks.ticker(), timings.livenessWindow());
-        HouseholdFinder finder = Finders.of(settings, clocks, channel, core.calls, policy);
+        HouseholdFinder finder = Finders.of(settings, clocks, channel, core.calls, policy, addresses);
         this.bootstrap = new Bootstrap(finder, household, settings.householdPin(), core.cache,
             core.transport::readTopology, scheduler, executor, clocks.ticker(), timings, core.hub::householdChanged);
         this.recovery = new Recovery(core.transport, core.cache, core.health, core.anchors, core.told,

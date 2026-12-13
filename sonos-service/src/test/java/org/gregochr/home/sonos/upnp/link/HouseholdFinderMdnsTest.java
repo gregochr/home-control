@@ -1,5 +1,8 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import org.slf4j.MDC;
+import org.gregochr.home.sonos.device.LinkThreads;
+import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.qos.logback.classic.Level;
@@ -312,5 +315,32 @@ class HouseholdFinderMdnsTest {
                 + "contradicted=0");
             assertThat(log.events()).extracting(event -> event.getLevel()).containsExactly(Level.DEBUG);
         }
+    }
+
+    @Test
+    void bothRoundsRunOnLinkThreadsThatCarryTheCallersLogContext() {
+        AtomicReference<Boolean> ssdpMarked = new AtomicReference<>();
+        AtomicReference<Boolean> mdnsMarked = new AtomicReference<>();
+        AtomicReference<String> ssdpContext = new AtomicReference<>();
+        AtomicReference<String> mdnsContext = new AtomicReference<>();
+        MDC.put("test-key", "test-value");
+        try {
+            finder(() -> {
+                ssdpMarked.set(LinkThreads.isLinkThread());
+                ssdpContext.set(MDC.get("test-key"));
+                return List.of();
+            }, () -> {
+                mdnsMarked.set(LinkThreads.isLinkThread());
+                mdnsContext.set(MDC.get("test-key"));
+                return List.of();
+            }).find(List.of(), HouseholdFinderTest.ANY);
+        } finally {
+            MDC.clear();
+        }
+
+        assertThat(ssdpMarked.get()).isTrue();
+        assertThat(mdnsMarked.get()).isTrue();
+        assertThat(ssdpContext.get()).isEqualTo("test-value");
+        assertThat(mdnsContext.get()).isEqualTo("test-value");
     }
 }

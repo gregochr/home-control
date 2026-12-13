@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -92,10 +93,29 @@ public final class MulticastMdnsChannel implements MdnsChannel {
             channel.setOption(StandardSocketOptions.IP_MULTICAST_IF, through);
             channel.setOption(StandardSocketOptions.IP_MULTICAST_TTL, HOP_LIMIT);
             joiner.join(channel, group, through);
-        } catch (IOException | RuntimeException e) {
-            channel.close();
-            throw e;
+        } catch (IOException e) {
+            throw closing(channel, e);
+        } catch (RuntimeException e) {
+            throw closing(channel, e);
         }
+    }
+
+    /**
+     * Closes what failed to open and gives back the original failure, so a failure of the close is attached to it
+     * and cannot replace it.
+     *
+     * @param what the channel to close
+     * @param failure the failure that made it unusable
+     * @param <E> the failure's type
+     * @return the failure, with any failure of the close suppressed into it
+     */
+    static <E extends Exception> E closing(Closeable what, E failure) {
+        try {
+            what.close();
+        } catch (IOException e) {
+            failure.addSuppressed(e);
+        }
+        return failure;
     }
 
     /**
@@ -107,8 +127,33 @@ public final class MulticastMdnsChannel implements MdnsChannel {
      * @throws IOException if it cannot be opened, bound or joined
      */
     static MulticastMdnsChannel open(NetworkInterface through, AdvertisedSubnet.Prefix network) throws IOException {
-        InetSocketAddress group = new InetSocketAddress(InetAddress.ofLiteral(GROUP), PORT);
-        return new MulticastMdnsChannel(group, group, group.getAddress(), through, network, MulticastChannel::join);
+        return open(through, network, PORT, MulticastChannel::join);
+    }
+
+    /**
+     * Opens a channel bound to the mDNS group on a port, joined through a joiner: production's wiring of the group,
+     * the port and the join, with the port and the join replaced by a test so that port 5353 is never bound.
+     *
+     * @param through the interface to join on and to send by
+     * @param network the IPv4 network of that interface
+     * @param port the port to bind and send to ({@value #PORT} in production)
+     * @param joiner joins the group
+     * @return the channel
+     * @throws IOException if it cannot be opened, bound or joined
+     */
+    static MulticastMdnsChannel open(NetworkInterface through, AdvertisedSubnet.Prefix network, int port,
+                                     Joiner joiner) throws IOException {
+        InetSocketAddress group = new InetSocketAddress(InetAddress.ofLiteral(GROUP), port);
+        return new MulticastMdnsChannel(group, group, group.getAddress(), through, network, joiner);
+    }
+
+    /**
+     * Where the query is sent.
+     *
+     * @return the address
+     */
+    InetSocketAddress target() {
+        return target;
     }
 
     /**

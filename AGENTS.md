@@ -491,7 +491,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   rule: they take query parameters as `String`, the view model validates them, and bad input returns the 400 page
   through a `ModelAndView`, never a thrown exception (which the starter would turn into problem JSON).
 - Sonos speakers are found over mDNS as well as SSDP, both rounds run on their own virtual threads and joined, never
-  cancelled or interrupted. A packet's claim is confirmed over TCP like an SSDP reply, once per address, so mDNS adds
-  no trust. The parser is hand-written and stricter than the RFC, the channel is opened per round, and nothing from a
+  cancelled or interrupted. A packet's claim is confirmed over TCP like an SSDP reply, once per address, and must be confirmed as the
+  player it names. Confirmation bounds a forged claim, but an on-link impostor that answers both questions correctly
+  can still be chosen (a residual risk that predates mDNS; with no seeds, mDNS and SSDP are the only paths). The parser is hand-written and stricter than the RFC, the channel is opened per round, and nothing from a
   packet (ids, names, addresses, the source) is ever logged or printed. Don't add a library, a long-lived socket or a
   logged packet field. [ADR-0031](docs/adr/0031-sonos-discovery-over-mdns.md)

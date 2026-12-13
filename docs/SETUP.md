@@ -393,12 +393,15 @@ curl -s http://127.0.0.1:8781/v1/state | jq '.resources["household/home"].report
 - `apiDisabled: true`: a speaker refuses the service. In the Sonos app, check the **Connection Security** (authorisation)
   setting, which blocks local control when it is on.
 - `discovery`: how the speakers were found. `ssdp` and `mdns` are the normal paths: the service searches the LAN by both at once and needs no
-  addresses (`ssdp` is shown if SSDP confirmed a speaker, otherwise `mdns`). `seed` means neither found anything and `sonos.seed-ips` was used instead; `seed-ips` is a rarely needed fallback for a LAN
-  where multicast does not get through, not the way to run. `none` means neither found a speaker. If you expect `ssdp`
+  addresses (`ssdp` is shown if SSDP confirmed a speaker, otherwise `mdns`). `seed` means neither found anything (or only a household that is not wanted) and `sonos.seed-ips` was used instead; `seed-ips` is a rarely needed fallback for a LAN
+  where multicast does not get through, not the way to run. `none` means neither found a speaker. If you expect `ssdp` or `mdns`
   and see `seed`, check that ufw allows 1905/udp from the LAN (section 5) and read the log: each search that dropped
   replies logs one line of counts per reason (`SSDP round found no speaker read=... reasons={...}`, or `mDNS round found no speaker read=... ignored=...
   parsed=... dropped=... reasons={...}`, at INFO when it found nothing and at DEBUG otherwise), and a search whose replies were not confirmed over TCP logs
-  `Discovery claims were not confirmed ...`. Neither line holds an address, an id or a household. The reasons are `STATUS`, `LOCATION_MISSING`, `LOCATION_SCHEME`, `LOCATION_HOST`, `LOCATION_PORT_FORM`, `LOCATION_PATH`, `SOURCE`, `PORT`, `ENDPOINT`, `USN`, `HOUSEHOLD` and `UNREADABLE`; the `LOCATION_*` ones say which part of the reply's `LOCATION` failed (scheme, host, port form or path), checked in that order.
+  `Discovery claims were not confirmed ...`. None of these three lines holds an address, an id or a household. The reasons are `STATUS`, `LOCATION_MISSING`, `LOCATION_SCHEME`, `LOCATION_HOST`, `LOCATION_PORT_FORM`, `LOCATION_PATH`, `SOURCE`, `PORT`, `ENDPOINT`, `USN`, `HOUSEHOLD` and `UNREADABLE`; the mDNS round adds `MALFORMED`, `TRUNCATED`, `MULTIPLE`, `INCOMPLETE`, `OFF_LINK` and `ID`; the `LOCATION_*` ones say which part of the reply's `LOCATION` failed (scheme, host, port form or path), checked in that order.
+  `mDNS search unavailable: <ExceptionClass>` (WARN, once per outage; `mDNS search available again` at INFO) is the only
+  sign that mDNS is broken once no seeds are set: the service has no accepted local address yet, or no interface has
+  it, or the group could not be joined.
 
 ### If the bridge's certificate is rejected
 

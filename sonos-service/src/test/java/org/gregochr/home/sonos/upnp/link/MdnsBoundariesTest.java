@@ -164,4 +164,18 @@ class MdnsBoundariesTest {
 
         assertThat(rig.search(3).search().rejected()).containsEntry(MdnsRejection.ID, 1);
     }
+
+    @Test
+    void sixtyFourQuestionsAreReadAndSixtyFiveEntriesInAllAreRefusedBeforeAnyIsRead() {
+        MdnsPacketBuilder atLimit = MdnsPacketBuilder.response();
+        for (int i = 0; i < 64; i++) {
+            atLimit.question(service(), TYPE_PTR, CLASS_IN);
+        }
+
+        assertThat(rejectionOf(atLimit.build())).isNotEqualTo(MdnsRejection.MALFORMED);
+        assertThat(rejectionOf(MdnsPacketBuilder.response().buildWithCounts(65, 0, 0, 0)))
+            .isEqualTo(MdnsRejection.MALFORMED);
+        assertThat(rejectionOf(MdnsPacketBuilder.response().buildWithCounts(1, 64, 0, 0)))
+            .isEqualTo(MdnsRejection.MALFORMED);
+    }
 }

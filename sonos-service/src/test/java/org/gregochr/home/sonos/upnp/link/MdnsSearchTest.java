@@ -302,4 +302,41 @@ class MdnsSearchTest {
         assertThat(round.found()).isEmpty();
         assertThat(rig.channel.closed()).isTrue();
     }
+
+    @Test
+    void aPacketAfterTheWindowIsNeverReadEvenWhenAnotherSendWouldHaveBeenDueLater() {
+        rig.speaks(10, 3700);
+
+        MdnsSearch.Round round = rig.search(20).search();
+
+        assertThat(round.read()).isZero();
+        assertThat(round.found()).isEmpty();
+    }
+
+    @Test
+    void aReceiveThatComesBackPastTheEndOfTheWindowEndsTheRoundWithNoFurtherQuery() {
+        rig.channel.stallOnNextReceive(Duration.ofSeconds(5));
+
+        rig.search(3).search();
+
+        assertThat(rig.channel.sendOffsets()).containsExactly(Duration.ZERO);
+    }
+
+    @Test
+    void aReceiveThatComesBackLateButInsideTheWindowLeavesTheRemainingQueriesToGoOutAtOnce() {
+        rig.channel.stallOnNextReceive(Duration.ofMillis(1500));
+
+        rig.search(3).search();
+
+        assertThat(rig.channel.sendOffsets()).containsExactly(Duration.ZERO, Duration.ofMillis(2500),
+            Duration.ofMillis(2500));
+    }
+
+    @Test
+    void everyLocationCheckMapsToTheRejectionOfTheSameName() {
+        for (LocationRules.Failure failure : LocationRules.Failure.values()) {
+            assertThat(MdnsSearch.rejectionOf(failure).name()).isEqualTo(failure.name());
+            assertThat(SsdpReplies.rejectionOf(failure).name()).isEqualTo(failure.name());
+        }
+    }
 }

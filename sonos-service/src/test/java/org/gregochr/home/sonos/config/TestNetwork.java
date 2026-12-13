@@ -108,7 +108,7 @@ public class TestNetwork {
             Duration.ofSeconds(1), Duration.ofMinutes(5), 0.8, Duration.ofSeconds(2), 16, 32, 256 * 1024,
             Duration.ofMinutes(3), 1, Duration.ofMillis(10), Duration.ofMillis(50));
         return new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), seeds, timings, TestPatience.SOCKET, SilentMdnsChannel::new);
+            new InetSocketAddress(loopback, 0), seeds, timings, TestPatience.SOCKET, local -> new SilentMdnsChannel());
     }
 
     @Bean

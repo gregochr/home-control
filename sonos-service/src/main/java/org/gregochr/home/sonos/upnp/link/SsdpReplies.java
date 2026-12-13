@@ -103,6 +103,20 @@ public final class SsdpReplies {
             : Optional.empty();
     }
 
+    /** Maps each location check to the rejection of the same name; a new check will not compile until it is here. */
+    static Rejection rejectionOf(LocationRules.Failure failure) {
+        return switch (failure) {
+            case LOCATION_MISSING -> Rejection.LOCATION_MISSING;
+            case LOCATION_SCHEME -> Rejection.LOCATION_SCHEME;
+            case LOCATION_HOST -> Rejection.LOCATION_HOST;
+            case LOCATION_PORT_FORM -> Rejection.LOCATION_PORT_FORM;
+            case LOCATION_PATH -> Rejection.LOCATION_PATH;
+            case SOURCE -> Rejection.SOURCE;
+            case PORT -> Rejection.PORT;
+            case ENDPOINT -> Rejection.ENDPOINT;
+        };
+    }
+
     /**
      * Reads a reply and says why it was dropped, if it was. The reason is only a name: nothing of the reply goes
      * into it.
@@ -120,7 +134,7 @@ public final class SsdpReplies {
         }
         LocationRules.Located location = LocationRules.locate(header(lines, "location"), source, policy);
         if (location.address() == null) {
-            return new Outcome.Rejected(Rejection.valueOf(location.failed().name()));
+            return new Outcome.Rejected(rejectionOf(location.failed()));
         }
         Optional<PlayerId> id = playerId(header(lines, "usn"));
         if (id.isEmpty()) {

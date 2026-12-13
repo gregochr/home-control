@@ -239,4 +239,43 @@ class MulticastMdnsChannelTest {
         assertThat(group.isMulticastAddress()).isTrue();
         assertThat(group.getAddress()).containsExactly(224, 0, 0, 251);
     }
+
+    @Test
+    void theProductionWiringBindsAndSendsToTheMdnsGroupOnTheGivenPortAndJoinsItOnTheInterface() throws IOException {
+        List<Join> joins = new ArrayList<>();
+
+        MulticastMdnsChannel channel = MulticastMdnsChannel.open(loopbackInterface(), NETWORK, 0,
+            (opened, address, network) -> {
+                joins.add(new Join(opened, address, network));
+                return null;
+            });
+        try {
+            assertThat(channel.target()).isEqualTo(new InetSocketAddress(group, 0));
+            assertThat(joins).hasSize(1);
+            assertThat(joins.get(0).group()).isEqualTo(group);
+            assertThat(joins.get(0).network()).isEqualTo(loopbackInterface());
+            assertThat(channel.network()).isEqualTo(NETWORK);
+        } finally {
+            channel.close();
+        }
+    }
+
+    @Test
+    void aFailureToCloseIsAttachedToTheFailureThatCausedItAndDoesNotReplaceIt() {
+        IOException original = new IOException("join failed");
+        IOException closing = new IOException("close failed");
+
+        IOException given = MulticastMdnsChannel.closing(() -> {
+            throw closing;
+        }, original);
+
+        assertThat(given).isSameAs(original);
+        assertThat(given.getSuppressed()).containsExactly(closing);
+        assertThat(MulticastMdnsChannel.closing(() -> { }, new IOException("x")).getSuppressed()).isEmpty();
+    }
+
+    @Test
+    void theMdnsPortIsTheDefaultOfTheProductionWiring() {
+        assertThat(MulticastMdnsChannel.PORT).isEqualTo(5353);
+    }
 }

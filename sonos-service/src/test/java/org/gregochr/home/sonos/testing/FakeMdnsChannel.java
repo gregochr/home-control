@@ -37,6 +37,7 @@ public final class FakeMdnsChannel implements MdnsChannel {
     private IOException receiveFailure;
     private boolean interrupt;
     private boolean closed;
+    private Duration stall = Duration.ZERO;
 
     public FakeMdnsChannel(ManualClock clock) {
         this.clock = clock;
@@ -67,6 +68,15 @@ public final class FakeMdnsChannel implements MdnsChannel {
 
     public FakeMdnsChannel interruptOnReceive() {
         this.interrupt = true;
+        return this;
+    }
+
+    /**
+     * Makes the next receive that waits out its moment come back late, as a socket does when its timeout is rounded
+     * up or the thread is scheduled late: the clock ends that long past the moment it was asked to wait until.
+     */
+    public FakeMdnsChannel stallOnNextReceive(Duration overrun) {
+        this.stall = overrun;
         return this;
     }
 
@@ -105,6 +115,10 @@ public final class FakeMdnsChannel implements MdnsChannel {
         }
         if (until.isAfter(clock.instant())) {
             clock.advance(Duration.between(clock.instant(), until));
+        }
+        if (!stall.isZero()) {
+            clock.advance(stall);
+            stall = Duration.ZERO;
         }
         return Optional.empty();
     }

@@ -119,4 +119,45 @@ class DnsReaderTest {
         assertThat(new DnsReader(data).name(sixteenth, data.length).labels()).isEmpty();
         assertMalformed(() -> new DnsReader(data).name(seventeenth, data.length));
     }
+
+    @Test
+    void aPointerBackToTheStartOfTheNameItIsInIsALoopAndMalformed() {
+        byte[] data = new byte[16];
+        data[12] = 1;
+        data[13] = 'a';
+        data[14] = (byte) 0xC0;
+        data[15] = 12;
+
+        assertMalformed(() -> new DnsReader(data).name(12, 16));
+        assertMalformed(() -> new DnsReader(data).skipName(12, 16));
+    }
+
+    @Test
+    void twoNamesThatPointAtEachOtherAreMalformedWhicheverIsReadFirst() {
+        byte[] data = new byte[18];
+        data[12] = 1;
+        data[13] = 'a';
+        data[14] = (byte) 0xC0;
+        data[15] = 16;
+        data[16] = 1;
+        data[17] = 'b';
+        assertMalformed(() -> new DnsReader(data).name(12, 16));
+    }
+
+    @Test
+    void skippingANameEndsWhereReadingItDoesAndAppliesTheSameRules() {
+        byte[] data = new byte[20];
+        data[12] = 2;
+        data[13] = 'a';
+        data[14] = 'b';
+        data[15] = 0;
+        data[16] = (byte) 0xC0;
+        data[17] = 12;
+        DnsReader reader = new DnsReader(data);
+
+        assertThat(reader.skipName(12, 20)).isEqualTo(reader.name(12, 20).end()).isEqualTo(16);
+        assertThat(reader.skipName(16, 20)).isEqualTo(reader.name(16, 20).end()).isEqualTo(18);
+        assertMalformed(() -> reader.skipName(-1, 20));
+        assertMalformed(() -> reader.skipName(19, 19));
+    }
 }

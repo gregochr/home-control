@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.util.ArrayList;
@@ -12,9 +13,10 @@ import java.util.Optional;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.sonos.testing.FakeMdnsChannel;
 import org.gregochr.home.sonos.testing.Ip;
+import org.gregochr.home.sonos.testing.LogCapture;
 import org.junit.jupiter.api.Test;
 
-/** Where a round listens: the interface of the address the link would advertise, chosen again for each round. */
+/** Where a round listens: the interface that has the link's accepted local address, looked for again each round. */
 class MdnsChannelsTest {
 
     private static final InetAddress LOOPBACK = Ip.v4(127, 0, 0, 1);
@@ -32,11 +34,10 @@ class MdnsChannelsTest {
     }
 
     @Test
-    void anAdvertiseIpIsListenedOnWhateverItsRangeWithTheNetworkOfItsInterface() throws IOException {
-        MdnsChannelFactory factory = MdnsChannels.onTheLan(Optional.of(LOOPBACK), target -> Optional.empty(),
-            InterfaceLookup.host(), this::record);
+    void aLocalAddressIsListenedOnTheInterfaceItBelongsToWithThatInterfacesNetwork() throws IOException {
+        MdnsChannelSource source = MdnsChannels.onTheLan(InterfaceLookup.host(), this::record);
 
-        MdnsChannel channel = factory.open();
+        MdnsChannel channel = source.open(LOOPBACK);
 
         assertThat(channel).isNotNull();
         assertThat(opened).hasSize(1);
@@ -47,76 +48,89 @@ class MdnsChannelsTest {
     }
 
     @Test
-    void theRouteToTheSpeakersChoosesTheAddressWhenThereIsNoAdvertiseIp() throws IOException {
-        List<InetAddress> asked = new ArrayList<>();
-        MdnsChannelFactory factory = MdnsChannels.onTheLan(Optional.empty(), target -> {
-            asked.add(target);
-            return Optional.of(Ip.doc(5));
-        }, address -> NetworkInterface.getByInetAddress(LOOPBACK), this::record);
-
-        assertThatThrownBy(factory::open).isInstanceOf(IOException.class)
-            .hasMessage("No interface has the local address");
-        assertThat(asked).hasSize(1);
-        assertThat(asked.get(0).isMulticastAddress()).isTrue();
-        assertThat(opened).isEmpty();
-    }
-
-    @Test
     void anAddressNoInterfaceHasCannotBeListenedOn() {
-        MdnsChannelFactory factory = MdnsChannels.onTheLan(Optional.of(Ip.doc(5)), target -> Optional.empty(),
-            address -> null, this::record);
+        MdnsChannelSource source = MdnsChannels.onTheLan(address -> null, this::record);
 
-        assertThatThrownBy(factory::open).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> source.open(Ip.doc(5))).isInstanceOf(IOException.class)
             .hasMessage("No interface has the local address");
         assertThat(opened).isEmpty();
     }
 
     @Test
-    void anInterfaceWithNoPrefixForTheAddressCannotBeListenedOn() {
-        MdnsChannelFactory factory = MdnsChannels.onTheLan(Optional.of(Ip.doc(5)), target -> Optional.empty(),
-            address -> NetworkInterface.getByInetAddress(LOOPBACK), this::record);
+    void anInterfaceThatLacksTheAddressCannotBeListenedOn() {
+        MdnsChannelSource source = MdnsChannels.onTheLan(address -> NetworkInterface.getByInetAddress(LOOPBACK),
+            this::record);
 
-        assertThatThrownBy(factory::open).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> source.open(Ip.doc(5))).isInstanceOf(IOException.class)
             .hasMessage("No interface has the local address");
         assertThat(opened).isEmpty();
     }
 
     @Test
-    void noRouteAtAllCannotBeListenedOnAndSaysWhy() {
-        MdnsChannelFactory factory = MdnsChannels.onTheLan(Optional.empty(), target -> Optional.empty(),
-            InterfaceLookup.host(), this::record);
+    void anAddressThatIsNotIpv4CannotBeListenedOn() {
+        MdnsChannelSource source = MdnsChannels.onTheLan(InterfaceLookup.host(), this::record);
 
-        assertThatThrownBy(factory::open).isInstanceOf(IOException.class)
-            .hasMessage("There is no local address to listen on: there is no route to a speaker");
+        assertThatThrownBy(() -> source.open(InetAddress.ofLiteral("::1"))).isInstanceOf(IOException.class);
         assertThat(opened).isEmpty();
-    }
-
-    @Test
-    void aRouteThroughAnAddressNoSpeakerCouldReachCannotBeListenedOn() {
-        MdnsChannelFactory factory = MdnsChannels.onTheLan(Optional.empty(), target -> Optional.of(LOOPBACK),
-            InterfaceLookup.host(), this::record);
-
-        assertThatThrownBy(factory::open).isInstanceOf(IOException.class)
-            .hasMessage("There is no local address to listen on: the route's address is loopback");
     }
 
     @Test
     void theInterfaceIsLookedForAgainForEachRoundSoALateNetworkIsFoundOnALaterOne() throws IOException {
         List<Boolean> networkIsUp = new ArrayList<>(List.of(false, true));
-        MdnsChannelFactory factory = MdnsChannels.onTheLan(Optional.of(LOOPBACK), target -> Optional.empty(),
+        MdnsChannelSource source = MdnsChannels.onTheLan(
             address -> networkIsUp.get(0) ? NetworkInterface.getByInetAddress(address) : null, this::record);
 
-        assertThatThrownBy(factory::open).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> source.open(LOOPBACK)).isInstanceOf(IOException.class);
         networkIsUp.remove(0);
 
-        assertThat(factory.open()).isNotNull();
+        assertThat(source.open(LOOPBACK)).isNotNull();
         assertThat(opened).hasSize(1);
     }
 
     @Test
-    void theProductionFactoryCannotOpenWithoutARoute() {
-        MdnsChannelFactory factory = MdnsChannels.onTheLan(Optional.empty(), target -> Optional.empty());
+    void aNetworkShorterThanSixteenBitsWarnsOnceForTheAddressAndStillOpens() throws IOException {
+        try (LogCapture log = new LogCapture()) {
+            MdnsChannelSource source = MdnsChannels.onTheLan(InterfaceLookup.host(), this::record);
 
-        assertThatThrownBy(factory::open).isInstanceOf(IOException.class);
+            source.open(LOOPBACK);
+            source.open(LOOPBACK);
+
+            assertThat(log.messages()).containsExactly(
+                "The network mDNS listens on has a prefix of /8, so its on-link check is almost vacuous");
+            assertThat(opened).hasSize(2);
+        }
+    }
+
+    @Test
+    void theProductionSourceRefusesAnAddressNoInterfaceHas() {
+        assertThatThrownBy(() -> MdnsChannels.onTheLan().open(Ip.doc(5))).isInstanceOf(IOException.class);
+    }
+
+    @Test
+    void aNetworkOfSixteenBitsOrMoreDoesNotWarn() throws IOException {
+        try (LogCapture log = new LogCapture()) {
+            for (int length : new int[] {16, 24}) {
+                MdnsChannels.onTheLan(address -> NetworkInterface.getByInetAddress(LOOPBACK),
+                    (address, lookup) -> Optional.of(new AdvertisedSubnet.Prefix((Inet4Address) LOOPBACK, length)),
+                    this::record).open(LOOPBACK);
+            }
+
+            assertThat(log.messages()).isEmpty();
+            assertThat(opened).hasSize(2);
+        }
+    }
+
+    @Test
+    void aShortNetworkWarnsAgainForADifferentAddress() throws IOException {
+        try (LogCapture log = new LogCapture()) {
+            MdnsChannelSource source = MdnsChannels.onTheLan(address -> NetworkInterface.getByInetAddress(LOOPBACK),
+                (address, lookup) -> Optional.of(new AdvertisedSubnet.Prefix((Inet4Address) LOOPBACK, 15)),
+                this::record);
+
+            source.open(LOOPBACK);
+            source.open(Ip.v4(127, 0, 0, 2));
+
+            assertThat(log.messages()).hasSize(2);
+        }
     }
 }

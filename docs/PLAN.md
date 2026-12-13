@@ -654,7 +654,7 @@ household id, null until chosen), `online` (true while any player is usable: it 
 service; the household's command check refuses only when every player refuses), `playersFound`, `unresolved` (pins,
 the default coordinator, per-room caps or the household that matched nothing), `discovery` (`ssdp`, `mdns`, `seed` or
 `none`), `apiDisabled` (any player refuses; a diagnostic that `online` does not fold in) and
-`eventsSilent` (a subscription got no NOTIFY: check ufw and `advertise-ip`; 5.7). This is where "SSDP found 0
+`eventsSilent` (a subscription got no NOTIFY: check ufw and `advertise-ip`; 5.7). This is where "discovery found 0
 players" and an unresolved name show, not in health (3.6).
 
 **Failures** map to problems as in STEP-4's failure table: UPnP 701 and 711 → `conflict` (`not-available`), 714 →

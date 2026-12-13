@@ -250,6 +250,20 @@ final class MdnsSearch {
     }
 
     /** Turns what a packet announced into a claim, or names the check that failed, in the order SSDP's are made. */
+    /** Maps each location check to the rejection of the same name; a new check will not compile until it is here. */
+    static MdnsRejection rejectionOf(LocationRules.Failure failure) {
+        return switch (failure) {
+            case LOCATION_MISSING -> MdnsRejection.LOCATION_MISSING;
+            case LOCATION_SCHEME -> MdnsRejection.LOCATION_SCHEME;
+            case LOCATION_HOST -> MdnsRejection.LOCATION_HOST;
+            case LOCATION_PORT_FORM -> MdnsRejection.LOCATION_PORT_FORM;
+            case LOCATION_PATH -> MdnsRejection.LOCATION_PATH;
+            case SOURCE -> MdnsRejection.SOURCE;
+            case PORT -> MdnsRejection.PORT;
+            case ENDPOINT -> MdnsRejection.ENDPOINT;
+        };
+    }
+
     private Verdict judge(MdnsMessages.Outcome outcome, InetSocketAddress source) {
         if (!(outcome instanceof MdnsMessages.Outcome.Parsed parsed)) {
             return Verdict.rejected(((MdnsMessages.Outcome.Rejected) outcome).reason());
@@ -257,7 +271,7 @@ final class MdnsSearch {
         MdnsMessages.Service service = parsed.service();
         LocationRules.Located location = LocationRules.locate(service.location(), source.getAddress(), policy);
         if (location.address() == null) {
-            return Verdict.rejected(MdnsRejection.valueOf(location.failed().name()));
+            return Verdict.rejected(rejectionOf(location.failed()));
         }
         if (!LocationRules.validHousehold(service.household())) {
             return Verdict.rejected(MdnsRejection.HOUSEHOLD);

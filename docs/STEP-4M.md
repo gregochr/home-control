@@ -143,7 +143,9 @@ class only).
 `GetHouseholdID` before it counts. A forged mDNS claim can do nothing a forged SSDP claim can't: at worst it makes
 the service send a `GetHouseholdID` to port 1400 on an on-link IPv4 address. The risk that predates this plan stays
 as STEP-4 recorded it: a LAN impostor that answers `GetHouseholdID` with the right household can be chosen as the
-topology source. mDNS makes that no easier, since SSDP claims are confirmed and preferred first (section 5).
+topology source. mDNS claims are also checked against the player id the speaker reports, and a claim at a last
+known or seed address is preferred, but an impostor that answers both questions correctly can still be chosen. This is
+a residual risk; with seeds removed, mDNS and SSDP are the only paths.
 
 ### 5. `HouseholdFinder` runs both searches at once
 

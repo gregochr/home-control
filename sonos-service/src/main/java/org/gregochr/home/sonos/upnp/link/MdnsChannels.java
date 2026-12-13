@@ -4,12 +4,17 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.util.Optional;
+import java.util.function.BiFunction;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
- * Chooses where an mDNS search round listens (ADR-0031): the interface of the address the link would advertise,
- * which is the one {@link LocalAddress} accepts (PLAN 5.2). It is chosen again for each round, so a service that
- * started before its network was up finds the interface on a later round. When the choice fell back to no address
- * there is no interface to join on, and the round cannot open.
+ * Chooses where an mDNS search round listens (ADR-0031): the interface that has the address the link accepted for its
+ * own use (the {@code advertise-ip}, or the route to a speaker; see {@link LocalAddress}), which the link gives each
+ * round, so a service that started before its network was up finds the interface on a later round. With no accepted
+ * address there is no interface to join on, and the round cannot open.
  */
 public final class MdnsChannels {
 
@@ -28,31 +33,38 @@ public final class MdnsChannels {
         MdnsChannel open(NetworkInterface through, AdvertisedSubnet.Prefix network) throws IOException;
     }
 
+    private static final Logger LOG = LoggerFactory.getLogger(MdnsChannels.class);
+    private static final int WARN_BELOW = 16;
+
     private MdnsChannels() {
     }
 
     /**
-     * The production factory.
+     * The production source.
      *
-     * @param advertiseIp the {@code advertise-ip}, if set
-     * @param route finds the local address that reaches the speakers
-     * @return a factory whose channel is bound to the mDNS group and port 5353
+     * @return a source whose channel is bound to the mDNS group and port 5353
      */
-    public static MdnsChannelFactory onTheLan(Optional<InetAddress> advertiseIp, LocalAddress.Route route) {
-        return onTheLan(advertiseIp, route, InterfaceLookup.host(), MulticastMdnsChannel::open);
+    public static MdnsChannelSource onTheLan() {
+        return onTheLan(InterfaceLookup.host(), MulticastMdnsChannel::open);
     }
 
-    static MdnsChannelFactory onTheLan(Optional<InetAddress> advertiseIp, LocalAddress.Route route,
-                                       InterfaceLookup lookup, Opener opener) {
-        return () -> {
-            LocalAddress.Choice choice = LocalAddress.choose(advertiseIp, Optional.empty(), route);
-            if (!choice.accepted()) {
-                throw new IOException("There is no local address to listen on: " + choice.reason());
-            }
-            NetworkInterface through = lookup.of(choice.address());
-            Optional<AdvertisedSubnet.Prefix> network = AdvertisedSubnet.prefixOf(choice.address(), lookup);
-            if (through == null || network.isEmpty()) {
+    static MdnsChannelSource onTheLan(InterfaceLookup lookup, Opener opener) {
+        return onTheLan(lookup, AdvertisedSubnet::prefixOf, opener);
+    }
+
+    static MdnsChannelSource onTheLan(InterfaceLookup lookup,
+                                      BiFunction<InetAddress, InterfaceLookup, Optional<AdvertisedSubnet.Prefix>>
+                                          prefixes, Opener opener) {
+        AtomicReference<InetAddress> warnedFor = new AtomicReference<>();
+        return local -> {
+            NetworkInterface through = lookup.of(local);
+            Optional<AdvertisedSubnet.Prefix> network = prefixes.apply(local, address -> through);
+            if (network.isEmpty()) {
                 throw new IOException("No interface has the local address");
+            }
+            if (network.get().length() < WARN_BELOW && !local.equals(warnedFor.getAndSet(local))) {
+                LOG.warn("The network mDNS listens on has a prefix of /{}, so its on-link check is almost vacuous",
+                    network.get().length());
             }
             return opener.open(through, network.get());
         };

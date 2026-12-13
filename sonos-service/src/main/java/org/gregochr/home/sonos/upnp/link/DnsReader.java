@@ -10,8 +10,9 @@ import java.util.List;
  * that a packet states.
  *
  * <p>The name rules (RFC 1035 section 4.1.4, tightened): a label's two high bits are {@code 00} (a length, so at
- * most 63) or {@code 11} (a pointer), never {@code 01} or {@code 10}; a pointer must point strictly before its own
- * offset and not into the 12-byte header, so a loop is impossible; a name follows at most
+ * most 63) or {@code 11} (a pointer), never {@code 01} or {@code 10}; a pointer must point strictly before the
+ * lowest offset the name has begun reading at so far, and not into the 12-byte header, so every jump goes further
+ * back and a loop is impossible; a name follows at most
  * {@value #MAX_POINTERS} pointers; and a name is at most {@value #MAX_NAME} bytes counted on its decompressed wire
  * form. The own bytes of a name (before its first pointer) must end inside the limit the caller gives, which is the
  * end of a record's data for a name inside it.
@@ -79,29 +80,51 @@ final class DnsReader {
      */
     DnsName name(int start, int limit) {
         List<String> labels = new ArrayList<>();
+        int end = walk(start, limit, labels);
+        return new DnsName(labels, end);
+    }
+
+    /**
+     * Checks a name by the same rules as {@link #name(int, int)} without building it, for the names nobody reads.
+     *
+     * @param start where the name begins
+     * @param limit the end of what the name's own bytes may use
+     * @return the offset its own bytes end at
+     * @throws PacketException if the name breaks a rule or runs past a limit
+     */
+    int skipName(int start, int limit) {
+        return walk(start, limit, null);
+    }
+
+    /** Walks a name, adding its labels to {@code labels} unless that is null, and gives where its own bytes end. */
+    private int walk(int start, int limit, List<String> labels) {
         int position = start;
         int end = -1;
         int bound = limit;
         int wire = 1;
         int pointers = 0;
+        int lowest = start;
         int first = byteBefore(position, bound);
         while (first != 0) {
             if ((first & TYPE_MASK) == POINTER) {
                 pointers++;
                 require(pointers <= MAX_POINTERS);
                 end = end < 0 ? position + 2 : end;
-                position = pointerTarget(position, bound);
+                position = pointerTarget(position, bound, lowest);
+                lowest = position;
                 bound = data.length;
             } else {
                 require((first & TYPE_MASK) == LABEL && position + 1 + first <= bound);
                 wire += 1 + first;
                 require(wire <= MAX_NAME);
-                labels.add(text(position + 1, first));
+                if (labels != null) {
+                    labels.add(text(position + 1, first));
+                }
                 position += 1 + first;
             }
             first = byteBefore(position, bound);
         }
-        return new DnsName(labels, end < 0 ? position + 1 : end);
+        return end < 0 ? position + 1 : end;
     }
 
     private int byteBefore(int position, int bound) {
@@ -109,10 +132,10 @@ final class DnsReader {
         return data[position] & BYTE_MASK;
     }
 
-    private int pointerTarget(int position, int bound) {
+    private int pointerTarget(int position, int bound, int lowest) {
         require(position + 2 <= bound);
         int target = (data[position] & OFFSET_MASK) << BYTE_BITS | u8(position + 1);
-        require(target >= HEADER && target < position);
+        require(target >= HEADER && target < lowest);
         return target;
     }
 

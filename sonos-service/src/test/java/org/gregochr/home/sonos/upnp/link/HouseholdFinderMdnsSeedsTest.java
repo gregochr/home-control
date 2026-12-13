@@ -157,4 +157,67 @@ class HouseholdFinderMdnsSeedsTest {
 
         assertThat(result.method()).isNotEqualTo(Discovery.SEED);
     }
+
+    private static SsdpReplies.Found claimOf(FakeSpeaker fake, int player, String household) {
+        return new SsdpReplies.Found(FakeIds.player(player), household, fake.address());
+    }
+
+    @Test
+    void anMdnsClaimOfAPlayerTheSpeakerAtThatAddressIsNotIsNotConfirmed() {
+        HouseholdFinder.Result result = finder(List::of, () -> List.of(claimOf(neighbour, 1, FakeIds.HOUSEHOLD_2)),
+            List.of()).find(List.of(), HouseholdFinderTest.ANY);
+
+        assertThat(result.method()).isEqualTo(Discovery.NONE);
+        assertThat(result.confirmed()).isEmpty();
+    }
+
+    @Test
+    void anMdnsClaimOfThePlayerTheSpeakerIsIsConfirmed() {
+        HouseholdFinder.Result result = finder(List::of, () -> List.of(claimOf(neighbour, 2, FakeIds.HOUSEHOLD_2)),
+            List.of()).find(List.of(), HouseholdFinderTest.ANY);
+
+        assertThat(result.method()).isEqualTo(Discovery.MDNS);
+        assertThat(result.confirmed()).containsExactly(claimOf(neighbour, 2, FakeIds.HOUSEHOLD_2));
+    }
+
+    @Test
+    void anImpostorThatAnswersAsTheWantedHouseholdAndItsOwnPlayerStillWinsByArrivalAlone() {
+        answerAs(neighbour, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_2);
+
+        HouseholdFinder.Result result = finder(List::of, () -> List.of(claimOf(neighbour, 2, FakeIds.HOUSEHOLD_1),
+            claimOf(home, 1, FakeIds.HOUSEHOLD_1)), List.of()).find(List.of(), WANTED);
+
+        assertThat(result.confirmed()).containsExactly(claimOf(neighbour, 2, FakeIds.HOUSEHOLD_1));
+    }
+
+    @Test
+    void aConfirmedClaimAtALastKnownAddressIsPreferredToAnEarlierOneElsewhere() {
+        answerAs(neighbour, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_2);
+
+        HouseholdFinder.Result result = finder(List::of, () -> List.of(claimOf(neighbour, 2, FakeIds.HOUSEHOLD_1),
+            claimOf(home, 1, FakeIds.HOUSEHOLD_1)), List.of()).find(List.of(home.address()), WANTED);
+
+        assertThat(result.confirmed()).containsExactly(claimOf(home, 1, FakeIds.HOUSEHOLD_1));
+    }
+
+    @Test
+    void aConfirmedClaimAtASeedAddressIsPreferredToAnEarlierOneElsewhere() {
+        answerAs(neighbour, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_2);
+
+        HouseholdFinder.Result result = finder(List::of, () -> List.of(claimOf(neighbour, 2, FakeIds.HOUSEHOLD_1),
+            claimOf(home, 1, FakeIds.HOUSEHOLD_1)), List.of(home.address())).find(List.of(), WANTED);
+
+        assertThat(result.confirmed()).contains(claimOf(home, 1, FakeIds.HOUSEHOLD_1))
+            .doesNotContain(claimOf(neighbour, 2, FakeIds.HOUSEHOLD_1));
+    }
+
+    @Test
+    void whenNoClaimIsAtAKnownAddressTheFirstOfAHouseholdStaysFirstAndLaterOnesAreLeftOut() {
+        answerAs(neighbour, FakeIds.HOUSEHOLD_1, FakeIds.PLAYER_2);
+
+        HouseholdFinder.Result result = finder(List::of, () -> List.of(claimOf(home, 1, FakeIds.HOUSEHOLD_1),
+            claimOf(neighbour, 2, FakeIds.HOUSEHOLD_1)), List.of()).find(List.of(), WANTED);
+
+        assertThat(result.confirmed()).containsExactly(claimOf(home, 1, FakeIds.HOUSEHOLD_1));
+    }
 }
