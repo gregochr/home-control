@@ -145,12 +145,22 @@ class MulticastMdnsChannelTest {
     }
 
     @Test
-    void nothingArrivingBeforeTheMomentGivesEmpty() throws IOException {
-        MulticastMdnsChannel channel = open(new InetSocketAddress(loopback, 9), new ArrayList<>());
-        try {
-            assertThat(channel.receive(Deadline.after(ticker, Duration.ofMillis(100)))).isEmpty();
-        } finally {
-            channel.close();
+    void theQueryTheChannelSendsIsNotReceivedBackByItSoTheFirstDatagramIsTheMarker() throws IOException {
+        try (DatagramSocket responder = new DatagramSocket(0, loopback)) {
+            MulticastMdnsChannel channel = open(new InetSocketAddress(loopback, responder.getLocalPort()),
+                new ArrayList<>());
+            try {
+                channel.sendQuery();
+                // Whatever the send left behind would arrive before this marker, which is sent after it.
+                send(responder, channel.localPort(), new byte[] {42});
+
+                Optional<MdnsChannel.Packet> first = channel.receive(Deadline.after(ticker, TestPatience.SOCKET));
+
+                assertThat(first).isPresent();
+                assertThat(first.get().bytes()).containsExactly(42);
+            } finally {
+                channel.close();
+            }
         }
     }
 
