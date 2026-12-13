@@ -121,7 +121,7 @@ jobs:
       # Read-only: the deps job saved it. A miss, or an empty key because deps failed, means Maven downloads.
       - name: Restore Maven repository
         if: needs.deps.outputs.key != ''
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.m2/repository
@@ -154,7 +154,7 @@ jobs:
       # information" and passes, so docs/DEVELOPMENT.md shows how to check the mapping locally.
       - name: Set up Python (diff-cover)
         if: env.DOCS_ONLY != 'true' && github.event_name == 'pull_request'
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.13'
 
@@ -199,7 +199,7 @@ jobs:
 
       - name: Upload reports
         if: always() && env.DOCS_ONLY != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-reports
           path: |
@@ -292,7 +292,7 @@ jobs:
       # Read-only: the deps job saved it. A miss, or an empty key because deps failed, means Maven downloads.
       - name: Restore Maven repository
         if: env.DOCS_ONLY != 'true' && needs.deps.outputs.key != ''
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.m2/repository
@@ -314,7 +314,7 @@ jobs:
 
       - name: Upload PIT report
         if: always() && env.DOCS_ONLY != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pit-report-${{ matrix.module }}-${{ strategy.job-index }}
           path: '*/target/pit-reports/'

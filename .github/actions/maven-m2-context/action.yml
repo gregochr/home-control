@@ -23,7 +23,7 @@ runs:
   steps:
     - name: Restore Maven repository
       if: inputs.key != ''
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v6
       with:
         path: |
           ~/.m2/repository
@@ -31,7 +31,7 @@ runs:
         key: ${{ inputs.key }}
 
     - name: Restore Maven wrapper distribution
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v6
       with:
         path: ~/.m2/wrapper
         key: maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}

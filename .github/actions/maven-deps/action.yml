@@ -24,7 +24,7 @@ runs:
     # The reactor's own artifacts (org/gregochr) are never cached: every job builds them fresh.
     - name: Cache Maven repository
       id: m2
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: |
           ~/.m2/repository
