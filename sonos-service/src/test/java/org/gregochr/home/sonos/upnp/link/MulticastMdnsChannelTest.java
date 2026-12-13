@@ -293,4 +293,15 @@ class MulticastMdnsChannelTest {
             .isNotEqualTo(new MdnsChannel.Packet(new InetSocketAddress(loopback, 5354), new byte[] {1, 2, 3}))
             .isNotEqualTo("Packet[]");
     }
+
+    @Test
+    void nothingArrivingBeforeAMomentOnTheTickerGivesEmpty() throws IOException {
+        MulticastMdnsChannel channel = open(new InetSocketAddress(loopback, 9), new ArrayList<>());
+        try {
+            // A ticker that stands still: the moment is always a millisecond away, so the socket wait times out.
+            assertThat(channel.receive(Deadline.at(() -> 0L, 1_000_000L))).isEmpty();
+        } finally {
+            channel.close();
+        }
+    }
 }

@@ -114,19 +114,6 @@ public final class MulticastMdnsChannel implements MdnsChannel {
     }
 
     /**
-     * Opens the production channel: bound to the group and port 5353, joined on an interface.
-     *
-     * @param through the interface to join on and to send by
-     * @param network the IPv4 network of that interface
-     * @return the channel
-     * @throws IOException if it cannot be opened, bound or joined
-     */
-    static MulticastMdnsChannel open(NetworkInterface through, AdvertisedSubnet.Prefix network,
-                                     InetSocketAddress group) throws IOException {
-        return open(through, network, group, MulticastChannel::join);
-    }
-
-    /**
      * Opens a channel bound to the mDNS group on a port, joined through a joiner: production's wiring of the group,
      * the port and the join, with the port and the join replaced by a test so that port 5353 is never bound.
      *

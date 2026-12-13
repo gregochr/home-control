@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.upnp.link;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.function.Supplier;
 import org.gregochr.home.sonos.upnp.SonosCalls;
@@ -20,7 +19,8 @@ final class Finders {
      * @param channel the SSDP socket
      * @param calls the speaker calls that confirm a claim
      * @param policy which addresses and ports a speaker may have
-     * @param addresses holds the local address the link accepted, which the mDNS rounds listen on
+     * @param addresses holds the local address the link accepted, which the mDNS rounds listen on; with none, each
+     *     round chooses one afresh from the settings, and never records it
      * @return the finder
      */
     static HouseholdFinder of(LinkSettings settings, LinkClocks clocks, SsdpChannel channel, SonosCalls calls,
@@ -39,9 +39,7 @@ final class Finders {
             return List::of;
         }
         LinkTimings timings = settings.timings();
-        MdnsChannelSource source = settings.mdnsChannels();
-        MdnsChannelFactory channels = () -> source.open(addresses.ownAddress().orElseThrow(
-            () -> new IOException("There is no accepted local address to listen on")));
+        MdnsChannelFactory channels = new MdnsListenAddress(settings.mdnsChannels(), addresses, settings);
         MdnsSearch mdns = new MdnsSearch(channels, clocks.ticker(), policy, timings.mdnsSends(),
             timings.mdnsInterval(), timings.mdnsWindow());
         return () -> mdns.search().found();
