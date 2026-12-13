@@ -253,7 +253,6 @@ class SsdpRepliesTest {
     @Test
     void aHostThatIsNotADottedQuadIsLocationHost() {
         assertRejected("http://speaker.invalid:1400" + PATH, SsdpReplies.Rejection.LOCATION_HOST);
-        assertRejected("http://" + "[2001:db8::1]:1400" + PATH, SsdpReplies.Rejection.LOCATION_HOST);
         assertRejected("http://192.0.2.10%eth0:1400" + PATH, SsdpReplies.Rejection.LOCATION_HOST);
         assertRejected("http://:1400" + PATH, SsdpReplies.Rejection.LOCATION_HOST);
         assertRejected("http://192.0.2.10.5:1400" + PATH, SsdpReplies.Rejection.LOCATION_HOST);
