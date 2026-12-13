@@ -166,31 +166,20 @@ final class MdnsSearch {
      */
     Round search() {
         Tally tally = new Tally();
-        Optional<MdnsChannel> opened = open();
-        if (opened.isEmpty()) {
-            return tally.round();
-        }
-        try (MdnsChannel channel = opened.get()) {
-            collect(channel, tally);
-        }
-        Round round = tally.round();
-        logCounts(round);
-        return round;
-    }
-
-    private Optional<MdnsChannel> open() {
-        try {
-            MdnsChannel channel = channels.open();
+        try (MdnsChannel channel = channels.open()) {
             if (unavailable.getAndSet(false)) {
                 LOG.info("mDNS search available again");
             }
-            return Optional.of(channel);
+            collect(channel, tally);
         } catch (IOException | RuntimeException e) {
             if (!unavailable.getAndSet(true)) {
                 LOG.warn("mDNS search unavailable: {}", e.getClass().getSimpleName());
             }
-            return Optional.empty();
+            return tally.round();
         }
+        Round round = tally.round();
+        logCounts(round);
+        return round;
     }
 
     private void collect(MdnsChannel channel, Tally tally) {

@@ -12,9 +12,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -235,11 +236,11 @@ final class HouseholdFinder {
         AtomicReference<List<SsdpReplies.Found>> fromSsdp = new AtomicReference<>(List.of());
         AtomicReference<List<SsdpReplies.Found>> fromMdns = new AtomicReference<>(List.of());
         Map<String, String> context = MDC.getCopyOfContextMap();
-        Thread ssdpRound = roundThread("sonos-ssdp-round").newThread(() -> run(ssdp, fromSsdp, "SSDP", context));
-        Thread mdnsRound = roundThread("sonos-mdns-round").newThread(() -> run(mdns, fromMdns, "mDNS", context));
-        ssdpRound.start();
-        mdnsRound.start();
-        joinWithoutGivingUp(ssdpRound, mdnsRound);
+        Semaphore ended = new Semaphore(0);
+        roundThread("sonos-ssdp-round").newThread(() -> run(ssdp, fromSsdp, "SSDP", context, ended)).start();
+        roundThread("sonos-mdns-round").newThread(() -> run(mdns, fromMdns, "mDNS", context, ended)).start();
+        // However often this thread is interrupted the wait goes on, and the interrupt is still standing at the end.
+        ended.acquireUninterruptibly(2);
         return new Claims(fromSsdp.get(), fromMdns.get());
     }
 
@@ -249,7 +250,7 @@ final class HouseholdFinder {
     }
 
     private static void run(Supplier<List<SsdpReplies.Found>> round, AtomicReference<List<SsdpReplies.Found>> into,
-                            String source, Map<String, String> context) {
+                            String source, Map<String, String> context, Semaphore ended) {
         Optional.ofNullable(context).ifPresent(MDC::setContextMap);
         try {
             into.set(List.copyOf(round.get()));
@@ -257,26 +258,7 @@ final class HouseholdFinder {
             LOG.warn("The {} search failed and found nothing: {}", source, e.getClass().getSimpleName());
         } finally {
             MDC.clear();
-        }
-    }
-
-    /**
-     * Waits for the threads however often this one is interrupted, and leaves the interrupt standing at the end for
-     * the caller to see. A round is never cut short: it ends at its own window.
-     */
-    private static void joinWithoutGivingUp(Thread... threads) {
-        boolean interrupted = false;
-        for (Thread thread : threads) {
-            while (thread.isAlive()) {
-                try {
-                    thread.join();
-                } catch (InterruptedException e) {
-                    interrupted = true;
-                }
-            }
-        }
-        if (interrupted) {
-            Thread.currentThread().interrupt();
+            ended.release();
         }
     }
 
@@ -332,24 +314,25 @@ final class HouseholdFinder {
         }
         Set<InetSocketAddress> mdnsAddresses = claims.mdns().stream().map(SsdpReplies.Found::address)
             .collect(Collectors.toSet());
-        Map<InetSocketAddress, Answer> answers = new HashMap<>();
-        // invokeAll cancels (interrupts) whatever is still running at the timeout, so close() has nothing to wait for
-        // beyond a task that ignores the interrupt; the household lookups are bounded by the client's own deadline.
+        // Each address records its household the moment it is known, and the player of an mDNS claim after that, so a
+        // player check that fails, mismatches or runs out of the budget can only cost the mDNS claim: the household
+        // an SSDP claim at the same address needs is already kept.
+        Map<InetSocketAddress, String> households = new ConcurrentHashMap<>();
+        Map<InetSocketAddress, PlayerId> players = new ConcurrentHashMap<>();
+        // invokeAll cancels (interrupts) whatever is still running at the timeout, and closing the pool waits for the
+        // tasks to end, so both maps are complete when it is read; the lookups are bounded by the client's deadline.
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            List<Callable<Optional<Answer>>> asks = addresses.stream().<Callable<Optional<Answer>>>map(
-                address -> () -> ask(address, mdnsAddresses.contains(address))).toList();
-            List<Future<Optional<Answer>>> done = pool.invokeAll(asks, confirmTimeout.toMillis(),
-                TimeUnit.MILLISECONDS);
-            for (int i = 0; i < addresses.size(); i++) {
-                InetSocketAddress address = addresses.get(i);
-                if (done.get(i).state() == Future.State.SUCCESS) {
-                    done.get(i).resultNow().ifPresent(answer -> answers.put(address, answer));
-                }
-            }
+            List<Callable<Void>> asks = addresses.stream().<Callable<Void>>map(address -> () -> {
+                ask(address, mdnsAddresses.contains(address), households, players);
+                return null;
+            }).toList();
+            pool.invokeAll(asks, confirmTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Confirmed(List.of(), List.of());
         }
+        Map<InetSocketAddress, Answer> answers = new HashMap<>();
+        households.forEach((address, household) -> answers.put(address, new Answer(household, players.get(address))));
         Set<InetSocketAddress> preferred = new HashSet<>(seeds);
         preferred.addAll(lastKnown);
         Confirmed confirmed = new Confirmed(firstConfirmedPerHousehold(claims.ssdp(), answers, false, preferred),
@@ -359,15 +342,12 @@ final class HouseholdFinder {
     }
 
     /** Asks an address for its household and, when an mDNS claim named it, which player it is. */
-    private Optional<Answer> ask(InetSocketAddress address, boolean claimedByMdns) {
-        return householdOf.apply(address).map(household -> new Answer(household, playerFor(address, claimedByMdns)));
-    }
-
-    private PlayerId playerFor(InetSocketAddress address, boolean claimedByMdns) {
-        if (!claimedByMdns || playerOf == null) {
-            return null;
+    private void ask(InetSocketAddress address, boolean claimedByMdns, Map<InetSocketAddress, String> households,
+                     Map<InetSocketAddress, PlayerId> players) {
+        householdOf.apply(address).ifPresent(household -> households.put(address, household));
+        if (claimedByMdns && playerOf != null && households.containsKey(address)) {
+            playerOf.apply(address).ifPresent(player -> players.put(address, player));
         }
-        return playerOf.apply(address).orElse(null);
     }
 
     /** One line per confirmation, with counts only: INFO if a search named speakers and none was confirmed. */

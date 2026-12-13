@@ -46,7 +46,7 @@ class MulticastMdnsChannelTest {
 
     private final LongSupplier ticker = Ticker.system();
     private final InetAddress loopback = Ip.v4(127, 0, 0, 1);
-    private final InetAddress group = InetAddress.ofLiteral(MulticastMdnsChannel.GROUP);
+    private final InetAddress group = Ip.doc(251);
 
     /** What a join was asked for. */
     private record Join(MulticastChannel channel, InetAddress group, NetworkInterface network) {
@@ -186,11 +186,12 @@ class MulticastMdnsChannelTest {
     }
 
     @Test
-    void aJoinThatFailsClosesTheChannelAndPassesTheFailureOn() {
+    void aJoinThatFailsClosesTheChannelAndPassesTheFailureOn() throws IOException {
         AtomicReference<MulticastChannel> opened = new AtomicReference<>();
+        NetworkInterface through = loopbackInterface();
 
         assertThatThrownBy(() -> new MulticastMdnsChannel(new InetSocketAddress(loopback, 0),
-            new InetSocketAddress(loopback, 9), group, loopbackInterface(), NETWORK, (channel, address, network) -> {
+            new InetSocketAddress(loopback, 9), group, through, NETWORK, (channel, address, network) -> {
                 opened.set(channel);
                 throw new IOException("no such group");
             })).isInstanceOf(IOException.class).hasMessage("no such group");
@@ -198,11 +199,12 @@ class MulticastMdnsChannelTest {
     }
 
     @Test
-    void aJoinThatThrowsAtRuntimeClosesTheChannelToo() {
+    void aJoinThatThrowsAtRuntimeClosesTheChannelToo() throws IOException {
         AtomicReference<MulticastChannel> opened = new AtomicReference<>();
+        NetworkInterface through = loopbackInterface();
 
         assertThatThrownBy(() -> new MulticastMdnsChannel(new InetSocketAddress(loopback, 0),
-            new InetSocketAddress(loopback, 9), group, loopbackInterface(), NETWORK, (channel, address, network) -> {
+            new InetSocketAddress(loopback, 9), group, through, NETWORK, (channel, address, network) -> {
                 opened.set(channel);
                 throw new IllegalStateException("not a group");
             })).isInstanceOf(IllegalStateException.class);
@@ -210,11 +212,12 @@ class MulticastMdnsChannelTest {
     }
 
     @Test
-    void anAddressThatIsNotThisHostsCannotBeBoundAndNothingIsJoined() {
+    void anAddressThatIsNotThisHostsCannotBeBoundAndNothingIsJoined() throws IOException {
         List<Join> joins = new ArrayList<>();
+        NetworkInterface through = loopbackInterface();
 
         assertThatThrownBy(() -> new MulticastMdnsChannel(new InetSocketAddress(Ip.doc(1), 0),
-            new InetSocketAddress(loopback, 9), group, loopbackInterface(), NETWORK, (channel, address, network) -> {
+            new InetSocketAddress(loopback, 9), group, through, NETWORK, (channel, address, network) -> {
                 joins.add(new Join(channel, address, network));
                 return null;
             })).isInstanceOf(IOException.class);
@@ -234,25 +237,20 @@ class MulticastMdnsChannelTest {
     }
 
     @Test
-    void theGroupAndThePortAreTheOnesRfc6762Names() {
-        assertThat(MulticastMdnsChannel.PORT).isEqualTo(5353);
-        assertThat(group.isMulticastAddress()).isTrue();
-        assertThat(group.getAddress()).containsExactly(224, 0, 0, 251);
-    }
-
-    @Test
     void theProductionWiringBindsAndSendsToTheMdnsGroupOnTheGivenPortAndJoinsItOnTheInterface() throws IOException {
         List<Join> joins = new ArrayList<>();
 
-        MulticastMdnsChannel channel = MulticastMdnsChannel.open(loopbackInterface(), NETWORK, 0,
+        // The wiring binds the address it is given, so a test hands it one it can bind: loopback, not the real group.
+        InetSocketAddress given = new InetSocketAddress(loopback, 0);
+        MulticastMdnsChannel channel = MulticastMdnsChannel.open(loopbackInterface(), NETWORK, given,
             (opened, address, network) -> {
                 joins.add(new Join(opened, address, network));
                 return null;
             });
         try {
-            assertThat(channel.target()).isEqualTo(new InetSocketAddress(group, 0));
+            assertThat(channel.target()).isEqualTo(given);
             assertThat(joins).hasSize(1);
-            assertThat(joins.get(0).group()).isEqualTo(group);
+            assertThat(joins.get(0).group()).isEqualTo(loopback);
             assertThat(joins.get(0).network()).isEqualTo(loopbackInterface());
             assertThat(channel.network()).isEqualTo(NETWORK);
         } finally {
@@ -275,7 +273,14 @@ class MulticastMdnsChannelTest {
     }
 
     @Test
-    void theMdnsPortIsTheDefaultOfTheProductionWiring() {
-        assertThat(MulticastMdnsChannel.PORT).isEqualTo(5353);
+    void twoPacketsOfTheSameSourceAndBytesAreEqualWhateverTheArrayInstance() {
+        InetSocketAddress source = new InetSocketAddress(loopback, 5353);
+        MdnsChannel.Packet packet = new MdnsChannel.Packet(source, new byte[] {1, 2, 3});
+
+        assertThat(packet).isEqualTo(new MdnsChannel.Packet(source, new byte[] {1, 2, 3}))
+            .hasSameHashCodeAs(new MdnsChannel.Packet(source, new byte[] {1, 2, 3}))
+            .isNotEqualTo(new MdnsChannel.Packet(source, new byte[] {1, 2, 4}))
+            .isNotEqualTo(new MdnsChannel.Packet(new InetSocketAddress(loopback, 5354), new byte[] {1, 2, 3}))
+            .isNotEqualTo("Packet[]");
     }
 }

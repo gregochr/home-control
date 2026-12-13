@@ -2,7 +2,9 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
+import java.nio.channels.MulticastChannel;
 import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.concurrent.atomic.AtomicReference;
@@ -42,10 +44,16 @@ public final class MdnsChannels {
     /**
      * The production source.
      *
-     * @return a source whose channel is bound to the mDNS group and port 5353
+     * @param group the mDNS group address and port the channel is bound to and sends to
+     * @return a source whose channel is bound to that group
      */
-    public static MdnsChannelSource onTheLan() {
-        return onTheLan(InterfaceLookup.host(), MulticastMdnsChannel::open);
+    public static MdnsChannelSource onTheLan(InetSocketAddress group) {
+        return onTheLan(group, MulticastChannel::join);
+    }
+
+    static MdnsChannelSource onTheLan(InetSocketAddress group, MulticastMdnsChannel.Joiner joiner) {
+        return onTheLan(InterfaceLookup.host(),
+            (through, network) -> MulticastMdnsChannel.open(through, network, group, joiner));
     }
 
     static MdnsChannelSource onTheLan(InterfaceLookup lookup, Opener opener) {

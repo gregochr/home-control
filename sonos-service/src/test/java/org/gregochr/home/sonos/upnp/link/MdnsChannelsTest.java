@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.util.ArrayList;
 import java.util.List;
@@ -103,7 +104,9 @@ class MdnsChannelsTest {
 
     @Test
     void theProductionSourceRefusesAnAddressNoInterfaceHas() {
-        assertThatThrownBy(() -> MdnsChannels.onTheLan().open(Ip.doc(5))).isInstanceOf(IOException.class);
+        MdnsChannelSource source = MdnsChannels.onTheLan(new InetSocketAddress(Ip.v4(127, 0, 0, 2), 0));
+
+        assertThatThrownBy(() -> source.open(Ip.doc(5))).isInstanceOf(IOException.class);
     }
 
     @Test
@@ -132,5 +135,22 @@ class MdnsChannelsTest {
 
             assertThat(log.messages()).hasSize(2);
         }
+    }
+
+    @Test
+    void theProductionSourceOpensItsChannelOnTheGroupItWasGivenAndJoinsItThere() throws IOException {
+        // The group is a loopback address and the join is scripted, so nothing real is joined.
+        List<InetAddress> joined = new ArrayList<>();
+        MdnsChannelSource source = MdnsChannels.onTheLan(new InetSocketAddress(LOOPBACK, 0),
+            (channel, group, through) -> {
+                joined.add(group);
+                return null;
+            });
+
+        try (MdnsChannel channel = source.open(LOOPBACK)) {
+            assertThat(channel).isInstanceOf(MulticastMdnsChannel.class);
+            assertThat(channel.network().contains(LOOPBACK)).isTrue();
+        }
+        assertThat(joined).containsExactly(LOOPBACK);
     }
 }

@@ -31,11 +31,6 @@ import org.gregochr.home.platform.core.time.Deadline;
  */
 public final class MulticastMdnsChannel implements MdnsChannel {
 
-    /** The mDNS port, which is always 5353. */
-    public static final int PORT = 5353;
-    /** The mDNS group address (RFC 6762's IPv4 group). */
-    public static final String GROUP = "224.0.0.251";
-
     /** Joins a multicast group: the seam a test replaces so that no test joins a real group. */
     @FunctionalInterface
     public interface Joiner {
@@ -73,8 +68,8 @@ public final class MulticastMdnsChannel implements MdnsChannel {
     /**
      * Opens, binds and joins the channel.
      *
-     * @param bind where to bind: the group and {@value #PORT} in production
-     * @param target where the query goes: the group and {@value #PORT} in production
+     * @param bind where to bind: the mDNS group and port in production
+     * @param target where the query goes: the mDNS group and port in production
      * @param group the group to join
      * @param through the interface to join on and to send by
      * @param network the IPv4 network of that interface, which sources must be inside
@@ -126,8 +121,9 @@ public final class MulticastMdnsChannel implements MdnsChannel {
      * @return the channel
      * @throws IOException if it cannot be opened, bound or joined
      */
-    static MulticastMdnsChannel open(NetworkInterface through, AdvertisedSubnet.Prefix network) throws IOException {
-        return open(through, network, PORT, MulticastChannel::join);
+    static MulticastMdnsChannel open(NetworkInterface through, AdvertisedSubnet.Prefix network,
+                                     InetSocketAddress group) throws IOException {
+        return open(through, network, group, MulticastChannel::join);
     }
 
     /**
@@ -136,14 +132,13 @@ public final class MulticastMdnsChannel implements MdnsChannel {
      *
      * @param through the interface to join on and to send by
      * @param network the IPv4 network of that interface
-     * @param port the port to bind and send to ({@value #PORT} in production)
+     * @param group the group address and port to bind and send to (the mDNS ones, held by the configuration)
      * @param joiner joins the group
      * @return the channel
      * @throws IOException if it cannot be opened, bound or joined
      */
-    static MulticastMdnsChannel open(NetworkInterface through, AdvertisedSubnet.Prefix network, int port,
-                                     Joiner joiner) throws IOException {
-        InetSocketAddress group = new InetSocketAddress(InetAddress.ofLiteral(GROUP), port);
+    static MulticastMdnsChannel open(NetworkInterface through, AdvertisedSubnet.Prefix network,
+                                     InetSocketAddress group, Joiner joiner) throws IOException {
         return new MulticastMdnsChannel(group, group, group.getAddress(), through, network, joiner);
     }
 

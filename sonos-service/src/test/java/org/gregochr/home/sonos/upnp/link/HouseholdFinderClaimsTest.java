@@ -132,16 +132,17 @@ class HouseholdFinderClaimsTest {
         for (int i = 1; i <= 64; i++) {
             claim(Ip.doc(i), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 10 + i);
         }
-        CountDownLatch never = new CountDownLatch(1);
-        HouseholdFinder.Result result = finder(Duration.ofMillis(300), address -> {
+        CountDownLatch allAsked = new CountDownLatch(64);
+        HouseholdFinder.Result result = finder(TestPatience.SOCKET, address -> {
+            allAsked.countDown();
             try {
-                never.await();
+                // Returns only once every address has been asked at the same time, which a serial ask could not.
+                allAsked.await(TestPatience.NETWORK.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
             return Optional.empty();
         }).find(List.of(), HouseholdFinderTest.ANY);
-        never.countDown();
         assertThat(result.method()).isEqualTo(Discovery.NONE);
         assertThat(result.confirmed()).isEmpty();
     }

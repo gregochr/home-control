@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.upnp.link;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.util.Arrays;
 import java.util.Optional;
 import org.gregochr.home.platform.core.time.Deadline;
 
@@ -32,6 +33,17 @@ public interface MdnsChannel extends AutoCloseable {
         @Override
         public byte[] bytes() {
             return bytes.clone();
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Packet packet && source.equals(packet.source)
+                && Arrays.equals(bytes, packet.bytes);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * source.hashCode() + Arrays.hashCode(bytes);
         }
 
         @Override

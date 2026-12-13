@@ -10,6 +10,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Ticker;
+import org.gregochr.home.sonos.device.Discovery;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Ip;
@@ -145,5 +146,57 @@ class HouseholdFinderChecksTest {
         assertThat(chosen(List.of(), List.of(A, B))).containsExactly(claim(A, 1));
         assertThat(chosen(List.of(A), List.of(B))).containsExactly(claim(A, 1));
         assertThat(chosen(List.of(B), List.of(A))).containsExactly(claim(A, 1));
+    }
+
+    private HouseholdFinder.Result sameAddressFromBoth(Function<InetSocketAddress, Optional<PlayerId>> playerOf) {
+        return finder(List.of(claim(A, 1)), List.of(claim(A, 1)), List.of(), playerOf)
+            .find(List.of(), HouseholdFinderTest.ANY);
+    }
+
+    @Test
+    void aPlayerCheckThatNeverFinishesLeavesTheSsdpClaimAtTheSameAddressConfirmed() {
+        // What the budget does to a check still running: its task ends without a result, as when it is cancelled.
+        HouseholdFinder.Result result = sameAddressFromBoth(address -> {
+            throw new IllegalStateException("cancelled");
+        });
+
+        assertThat(result.method()).isEqualTo(Discovery.SSDP);
+        assertThat(result.confirmed()).containsExactly(claim(A, 1));
+    }
+
+    @Test
+    void aPlayerMismatchAtAnAddressBothSourcesNamedDropsOnlyTheMdnsClaim() {
+        HouseholdFinder.Result result = sameAddressFromBoth(players(Map.of(A, FakeIds.player(2))));
+
+        assertThat(result.method()).isEqualTo(Discovery.SSDP);
+        assertThat(result.confirmed()).containsExactly(claim(A, 1));
+    }
+
+    @Test
+    void aMatchingPlayerAtAnAddressBothSourcesNamedLeavesTheSsdpClaimTheOneReported() {
+        HouseholdFinder.Result result = sameAddressFromBoth(players(Map.of(A, FakeIds.player(1))));
+
+        assertThat(result.method()).isEqualTo(Discovery.SSDP);
+        assertThat(result.confirmed()).containsExactly(claim(A, 1));
+    }
+
+    @Test
+    void anAddressOnlyMdnsNamedWhosePlayerCheckFailsIsNotConfirmedAtAll() {
+        HouseholdFinder.Result result = finder(List.of(), List.of(claim(A, 1)), List.of(), address -> {
+            throw new IllegalStateException("cancelled");
+        }).find(List.of(), HouseholdFinderTest.ANY);
+
+        assertThat(result.method()).isEqualTo(Discovery.NONE);
+        assertThat(result.confirmed()).isEmpty();
+    }
+
+    @Test
+    void anAddressThatDoesNotAnswerWithAHouseholdIsNeverAskedWhichPlayerItIs() {
+        HouseholdFinder finder = new HouseholdFinder(List::of, () -> List.of(claim(A, 1)), calls, List.of(),
+            address -> true, Ticker.system(), TestPatience.SOCKET, address -> Optional.empty(),
+            players(Map.of(A, FakeIds.player(1))));
+
+        assertThat(found(finder, List.of())).isEmpty();
+        assertThat(playerAsked).isEmpty();
     }
 }

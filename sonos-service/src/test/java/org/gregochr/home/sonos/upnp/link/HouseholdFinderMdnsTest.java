@@ -187,17 +187,18 @@ class HouseholdFinderMdnsTest {
             fromSsdp.add(numbered(i));
             fromMdns.add(numbered(64 + i));
         }
-        CountDownLatch never = new CountDownLatch(1);
+        CountDownLatch allAsked = new CountDownLatch(128);
 
-        HouseholdFinder.Result result = finder(() -> fromSsdp, () -> fromMdns, Duration.ofMillis(300), address -> {
+        HouseholdFinder.Result result = finder(() -> fromSsdp, () -> fromMdns, TestPatience.SOCKET, address -> {
+            allAsked.countDown();
             try {
-                never.await();
+                // Returns only once every address has been asked at the same time, which a serial ask could not.
+                allAsked.await(TestPatience.NETWORK.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
             return Optional.empty();
         }).find(List.of(), HouseholdFinderTest.ANY);
-        never.countDown();
 
         assertThat(result.method()).isEqualTo(Discovery.NONE);
         assertThat(result.confirmed()).isEmpty();
