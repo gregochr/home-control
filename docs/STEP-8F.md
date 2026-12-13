@@ -2,7 +2,7 @@
 
 Plan v2, 2026-12-13. The owner asked for it after check 8e.3 showed that no art appears anywhere. v1 was reviewed
 through an SSRF and network-security lens and a correctness, codebase-fit and testability lens; every must-fix and
-should-fix is folded in and listed in the review log at the end. Three questions for the owner are at the end.
+should-fix is folded in and listed in the review log at the end. The owner's decisions are at the end.
 
 ## Why
 
@@ -168,15 +168,14 @@ the interface list are seams, so tests never touch DNS or real interfaces.
 
 A nested `Art` record under `sonos`, bound with `@DefaultValue`:
 
-- `sonos.art.outside: any | listed | off`. Default per question 1. `off` gives no art for outside references, exactly
+- `sonos.art.outside: any | listed | off`, default `any` (owner decisions 1 and 2). `off` gives no art for outside references, exactly
   as today.
 - `sonos.art.outside-hosts: []`: exact host names, used only when `outside` is `listed`.
   - Each entry is validated at start-up, by the host rules in section 1, and start-up fails on a bad one.
   - Matching is exact, never by suffix: a shared-tenant suffix such as a CDN's means nothing.
   - An empty list with `listed` means no outside art, never "any". This mode is explicit, so a mistyped list fails
     closed.
-- Hosts are never logged. To help an owner who picks `listed`, the admin Favourites page can show each favourite's
-  art host as text; question 1 says whether to.
+- Hosts are never logged, and no page shows them.
 
 ### 6. ADR-0032 and amendments
 
@@ -219,7 +218,7 @@ A nested `Art` record under `sonos`, bound with `@DefaultValue`:
 
 None touches the real network or DNS.
 
-**The test PKI (question 3):** hue-service already generates certificates at run time in `TestPki` and `FakeTls`, with
+**The test PKI (owner decision 3):** hue-service already generates certificates at run time in `TestPki` and `FakeTls`, with
 BouncyCastle at test scope, managed in the root pom. They move into platform-core's test-fixtures jar, so sonos-service
 uses them without copying, since a copy would fail Sonar's duplication gate. hue-service's tests switch to the shared
 fixtures, and `LogCapture`/`LogLeaks` move there too, so sonos-service can prove no leaks.
@@ -298,18 +297,13 @@ opens.
 - the Stream Deck is unaffected;
 - `sonos.art.outside: off` and a restart bring back the lettered tiles.
 
-## Open questions for the owner
+## Owner decisions (2026-12-13)
 
-1. **Any public host, or only listed ones?**
-   - **Any** shows art for every favourite, including ones you add later, under all the rules above.
-   - **Listed** is tighter, but a new favourite's art stays hidden until you add its host. Since hosts are never
-     logged, the Favourites page would need to show each favourite's art host for you to find it.
-
-   **Default: any.**
-2. **On by default?** **Default: yes.**
-3. **May sonos-service's tests use BouncyCastle,** by moving hue-service's test certificate generator into
-   platform-core's test fixtures? It's test scope only and already managed in the root pom, and it's the only clean
-   way to test the TLS rules without committing a key or using JDK internals. **Default: yes.**
+1. **Any public host**, under every rule above (`sonos.art.outside: any`). `listed` stays available, so the Favourites
+   page doesn't need to show art hosts.
+2. **On by default.** `sonos.art.outside` defaults to `any`.
+3. **BouncyCastle at test scope is approved** for sonos-service's tests, through hue-service's certificate generator
+   moved into platform-core's test fixtures.
 
 ## Review log
 
@@ -323,7 +317,7 @@ v1 → v2, from an SSRF and network-security lens and a correctness, codebase-fi
   - `ArtPath` can't hold an outside path → separate types, a restructured `Target` (1);
   - the path rules refused the Sonos image service's `%2F` query → separator rules on the path only (1);
   - no port or packages named → `device` port, `upnp` implementation, `ArtBeans` (Delivery);
-  - the test CA and its injection → an injected `SSLContext` and the shared test PKI (2, Tests, question 3).
+  - the test CA and its injection → an injected `SSLContext` and the shared test PKI (2, Tests, owner decision 3).
 - **Should-fix:**
   - IPv6 as an allowlist, with the embedded forms refused, and `192.88.99/24` added (2);
   - certificate-driven fetches off, with a test (2);
