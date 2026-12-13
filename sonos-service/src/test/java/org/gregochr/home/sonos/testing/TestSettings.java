@@ -37,6 +37,6 @@ public final class TestSettings {
     public static SonosSettings.Raw raw(int step, int maxVolume, Map<String, Integer> caps, String defaultCoordinator,
                                         Map<String, String> roomPins, Map<String, String> favouritePins) {
         return new SonosSettings.Raw(8781, 3400, 1905, "", List.of(), "", step, maxVolume, caps, defaultCoordinator,
-            Duration.ofMinutes(10), roomPins, favouritePins);
+            Duration.ofMinutes(10), roomPins, favouritePins, true);
     }
 }

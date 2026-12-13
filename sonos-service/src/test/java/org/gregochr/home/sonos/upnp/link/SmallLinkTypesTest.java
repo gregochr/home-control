@@ -146,7 +146,8 @@ class SmallLinkTypesTest {
         java.util.List<InetSocketAddress> seeds = new java.util.ArrayList<>();
         seeds.add(new InetSocketAddress(Ip.doc(1), 1400));
         LinkSettings settings = new LinkSettings("", java.util.Optional.empty(), target -> java.util.Optional.empty(),
-            new InetSocketAddress(0), seeds, LinkTimings.production(), Duration.ofSeconds(2));
+            new InetSocketAddress(0), seeds, LinkTimings.production(), Duration.ofSeconds(2),
+            null);
         seeds.clear();
         assertThat(settings.seeds()).hasSize(1);
     }

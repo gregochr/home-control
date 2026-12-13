@@ -177,6 +177,10 @@ has a second SSH connection open. Replace `192.0.2.0/24` with the real LAN subne
    1905/udp takes the replies to the SSDP search; they come from random source ports, so the rule is by
    **destination port only**, from the LAN.
 
+   mDNS discovery needs no rule: the speakers answer the service's query by multicast to 5353/udp, and ufw's stock
+   `before.rules` already accepts that. If ufw is ever made stricter than the stock rules, allow `5353/udp` from
+   the LAN only.
+
    ```bash
    sudo ufw allow from 192.0.2.0/24 to any port 8781 proto tcp
    ```
@@ -388,13 +392,13 @@ curl -s http://127.0.0.1:8781/v1/state | jq '.resources["household/home"].report
   (section 5), and `ip route get` above, then set `sonos.advertise-ip`. Commands still work; state comes from polling.
 - `apiDisabled: true`: a speaker refuses the service. In the Sonos app, check the **Connection Security** (authorisation)
   setting, which blocks local control when it is on.
-- `discovery`: how the speakers were found. `ssdp` is the normal path: the service searches the LAN and needs no
-  addresses. `seed` means SSDP found nothing and `sonos.seed-ips` was used instead; `seed-ips` is a fallback for a LAN
+- `discovery`: how the speakers were found. `ssdp` and `mdns` are the normal paths: the service searches the LAN by both at once and needs no
+  addresses (`ssdp` is shown if SSDP confirmed a speaker, otherwise `mdns`). `seed` means neither found anything and `sonos.seed-ips` was used instead; `seed-ips` is a rarely needed fallback for a LAN
   where multicast does not get through, not the way to run. `none` means neither found a speaker. If you expect `ssdp`
   and see `seed`, check that ufw allows 1905/udp from the LAN (section 5) and read the log: each search that dropped
-  replies logs one line of counts per reason (`SSDP round found no speaker read=... reasons={...}`, at INFO when it
-  found nothing and at DEBUG otherwise), and a search whose replies were not confirmed over TCP logs
-  `SSDP claims were not confirmed ...`. Neither line holds an address, an id or a household. The reasons are `STATUS`, `LOCATION_MISSING`, `LOCATION_SCHEME`, `LOCATION_HOST`, `LOCATION_PORT_FORM`, `LOCATION_PATH`, `SOURCE`, `PORT`, `ENDPOINT`, `USN`, `HOUSEHOLD` and `UNREADABLE`; the `LOCATION_*` ones say which part of the reply's `LOCATION` failed (scheme, host, port form or path), checked in that order.
+  replies logs one line of counts per reason (`SSDP round found no speaker read=... reasons={...}`, or `mDNS round found no speaker read=... ignored=...
+  parsed=... dropped=... reasons={...}`, at INFO when it found nothing and at DEBUG otherwise), and a search whose replies were not confirmed over TCP logs
+  `Discovery claims were not confirmed ...`. Neither line holds an address, an id or a household. The reasons are `STATUS`, `LOCATION_MISSING`, `LOCATION_SCHEME`, `LOCATION_HOST`, `LOCATION_PORT_FORM`, `LOCATION_PATH`, `SOURCE`, `PORT`, `ENDPOINT`, `USN`, `HOUSEHOLD` and `UNREADABLE`; the `LOCATION_*` ones say which part of the reply's `LOCATION` failed (scheme, host, port form or path), checked in that order.
 
 ### If the bridge's certificate is rejected
 

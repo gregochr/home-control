@@ -45,8 +45,8 @@ class PublicFilesScanTest {
 
     @Test
     void loopbackAndTheDocumentationRangesAreAllowed() throws IOException {
-        assertThat(plantedProblems("docs/a.md", "127.0.0.1 192.0.2.7 198.51.100.7 203.0.113.7 239.255.255.250"))
-            .isEmpty();
+        assertThat(plantedProblems("docs/a.md",
+            "127.0.0.1 192.0.2.7 198.51.100.7 203.0.113.7 239.255.255.250 224.0.0.251")).isEmpty();
     }
 
     @Test

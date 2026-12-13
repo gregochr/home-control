@@ -27,7 +27,7 @@ import org.gregochr.home.sonos.upnp.ZoneGroupStateParser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-/** How SSDP claims, however many and however forged, are confirmed (the household is asked of each address). */
+/** How Discovery claims, however many and however forged, are confirmed (the household is asked of each address). */
 class HouseholdFinderClaimsTest {
 
     private static final int PORT = 1400;
@@ -67,7 +67,7 @@ class HouseholdFinderClaimsTest {
             HouseholdFinder.Result result = finder(TestPatience.SOCKET, address -> Optional.empty())
                 .find(List.of(), HouseholdFinderTest.ANY);
             assertThat(result.confirmed()).isEmpty();
-            assertThat(log.messages()).containsExactly("SSDP claims were not confirmed asked=2 answered=0 "
+            assertThat(log.messages()).containsExactly("Discovery claims were not confirmed asked=2 answered=0 "
                 + "contradicted=0");
             assertThat(log.events()).extracting(event -> event.getLevel()).containsExactly(Level.INFO);
         }
@@ -80,7 +80,7 @@ class HouseholdFinderClaimsTest {
             HouseholdFinder.Result result = finder(TestPatience.SOCKET, address -> Optional.of(FakeIds.HOUSEHOLD_2))
                 .find(List.of(), HouseholdFinderTest.ANY);
             assertThat(result.confirmed()).isEmpty();
-            assertThat(log.messages()).containsExactly("SSDP claims were not confirmed asked=1 answered=1 "
+            assertThat(log.messages()).containsExactly("Discovery claims were not confirmed asked=1 answered=1 "
                 + "contradicted=1");
             assertThat(log.everything()).noneMatch(line -> line.contains(FakeIds.HOUSEHOLD_1)
                 || line.contains(FakeIds.HOUSEHOLD_2) || line.contains("192.0.2"));
@@ -93,7 +93,8 @@ class HouseholdFinderClaimsTest {
         try (LogCapture log = new LogCapture()) {
             finder(TestPatience.SOCKET, address -> Optional.of(FakeIds.HOUSEHOLD_1))
                 .find(List.of(), HouseholdFinderTest.ANY);
-            assertThat(log.messages()).containsExactly("SSDP claims confirmed=1 asked=1 answered=1 contradicted=0");
+            assertThat(log.messages())
+                .containsExactly("Discovery claims confirmed=1 asked=1 answered=1 contradicted=0");
             assertThat(log.events()).extracting(event -> event.getLevel()).containsExactly(Level.DEBUG);
         }
     }

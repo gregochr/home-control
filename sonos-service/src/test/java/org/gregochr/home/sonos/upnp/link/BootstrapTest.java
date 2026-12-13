@@ -109,6 +109,20 @@ class BootstrapTest {
     }
 
     @Test
+    void aHouseholdOnlyMdnsFoundIsChosenAndReportedAsMdns() {
+        Set<Integer> ports = Set.of(rig.speaker(1).address().getPort(), second.address().getPort());
+        HouseholdFinder finder = new HouseholdFinder(List::of, () -> List.of(new SsdpReplies.Found(
+            FakeIds.player(1), FakeIds.HOUSEHOLD_1, rig.speaker(1).address())), rig.calls, List.of(),
+            address -> ports.contains(address.getPort()), rig.ticker, TestTimings.normal().confirmTimeout());
+        new Bootstrap(finder, state, "", rig.cache, rig.transport::readTopology, scheduler, Runnable::run,
+            rig.ticker, TestTimings.normal(), changes::incrementAndGet).kick();
+
+        assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
+        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.MDNS);
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
     void whenNothingIsFoundTheWaitStartsAtTheMinimumDoublesAndStopsAtTheMaximum() {
         bootstrap("", TestTimings.rediscovery(Duration.ofSeconds(5), Duration.ofSeconds(7)), Runnable::run).kick();
         assertThat(attempts()).isEqualTo(1);

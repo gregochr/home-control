@@ -33,7 +33,12 @@ class NetworkBeansTest {
 
     private static SonosSettings settings(String advertiseIp, int ssdpPort, List<String> seeds, String household) {
         return SonosSettings.parse(new SonosSettings.Raw(8781, 3456, ssdpPort, advertiseIp, seeds, household, 3, 60,
-            Map.of(), "", Duration.ofMinutes(10), Map.of(), Map.of()));
+            Map.of(), "", Duration.ofMinutes(10), Map.of(), Map.of(), true));
+    }
+
+    private static SonosSettings withMdns(boolean mdns) {
+        return SonosSettings.parse(new SonosSettings.Raw(8781, 3456, 1905, "192.0.2.9", List.of(), "", 3, 60,
+            Map.of(), "", Duration.ofMinutes(10), Map.of(), Map.of(), mdns));
     }
 
     private static int freePort() throws IOException {
@@ -132,5 +137,15 @@ class NetworkBeansTest {
 
         assertThatThrownBy(() -> beans.channel(settings, noRoute, new InetSocketAddress(LOOPBACK, 9)))
             .isInstanceOf(UncheckedIOException.class).hasMessageContaining("sonos.ssdp-port 1905");
+    }
+
+    @Test
+    void mdnsOnGivesTheLinkAFactoryForItsChannels() {
+        assertThat(beans.linkSettings(withMdns(true)).mdnsChannels()).isNotNull();
+    }
+
+    @Test
+    void mdnsOffLeavesTheLinkWithNoFactory() {
+        assertThat(beans.linkSettings(withMdns(false)).mdnsChannels()).isNull();
     }
 }

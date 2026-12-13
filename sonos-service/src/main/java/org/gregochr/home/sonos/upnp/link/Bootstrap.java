@@ -20,9 +20,10 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Finds the household and its first topology, and again whenever no player of it is reachable (STEP-4,
- * "Discovery"): SSDP, then seeds, then the last known addresses, with a wait that starts at {@code rediscoveryMin},
- * doubles to {@code rediscoveryMax} and resets on success. Once a household is chosen it is fixed for the life of
- * the process; another that appears later is logged once and ignored. One attempt runs at a time.
+ * "Discovery"): SSDP and mDNS together, then seeds, then the last known addresses, with a wait that starts at
+ * {@code rediscoveryMin}, doubles to {@code rediscoveryMax} and resets on success. Once a household is chosen it is
+ * fixed for the life of the process; another that appears later is logged once and ignored. One attempt runs at a
+ * time.
  */
 final class Bootstrap {
 

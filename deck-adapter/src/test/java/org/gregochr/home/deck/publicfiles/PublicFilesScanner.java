@@ -25,8 +25,11 @@ import java.util.stream.Stream;
  */
 final class PublicFilesScanner {
 
-    /** The only addresses allowed anywhere, besides the RFC 5737 ranges: loopback and the SSDP multicast group. */
-    static final Set<String> ALLOWED_ADDRESSES = Set.of("127.0.0.1", "239.255.255.250");
+    /**
+     * The only addresses allowed anywhere, besides the RFC 5737 ranges: loopback and the SSDP and mDNS multicast
+     * groups.
+     */
+    static final Set<String> ALLOWED_ADDRESSES = Set.of("127.0.0.1", "239.255.255.250", "224.0.0.251");
 
     /** The RFC 5737 documentation ranges. */
     static final List<String> DOCUMENTATION_PREFIXES = List.of("192.0.2.", "198.51.100.", "203.0.113.");

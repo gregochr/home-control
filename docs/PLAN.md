@@ -448,7 +448,8 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
     (tailnet HTTPS, limited by a Tailscale ACL, never Funnel) or an SSH tunnel. It needs no ufw rule, and it has no
     login: the tailnet ACL is its access control (ADR-0022, narrowed 2026-12-11);
   - SSDP: the M-SEARCH socket binds a fixed source port (`sonos.ssdp-port`, default 1905) and only UDP from the LAN
-    to that port is allowed (conntrack doesn't match unicast replies to a multicast query);
+    to that port is allowed (conntrack doesn't match unicast replies to a multicast query). mDNS needs no rule:
+    its answers are multicast to 5353 and ufw's stock `before.rules` accepts them (STEP-4M);
   - Companion's 8000 is **bound to `127.0.0.1`**, so deck-adapter reaches it on `127.0.0.1` (never `localhost`,
     which could resolve to `::1`) and the owner reaches its
     web UI through an SSH tunnel or `tailscale serve` (owner change on the box, below);
@@ -519,7 +520,8 @@ sonos:
   event-port: 3400
   ssdp-port: 1905              # fixed M-SEARCH source port, so the firewall can allow the replies
   advertise-ip: ""             # blank: the source address used to reach a speaker (see 5.2)
-  seed-ips: []                 # optional: speakers (IP literals) to ask for the topology if SSDP finds nothing
+  mdns: true                   # also find speakers over mDNS (STEP-4M); false turns it off
+  seed-ips: []                 # rarely needed: speakers (IP literals) to ask if SSDP and mDNS find nothing
   household: ""                # blank: the only household found; else its hashed id from GET /v1/catalogue (5.3)
   volume-step: 3
   max-volume: 60               # every volume command clamps to this
@@ -650,7 +652,7 @@ and art come from its coordinator.
 Service state (resource `household/home`, the Sonos counterpart of Hue's `bridge/home`): `id` (the hashed
 household id, null until chosen), `online` (true while any player is usable: it answers and does not refuse the
 service; the household's command check refuses only when every player refuses), `playersFound`, `unresolved` (pins,
-the default coordinator, per-room caps or the household that matched nothing), `discovery` (`ssdp`, `seed` or
+the default coordinator, per-room caps or the household that matched nothing), `discovery` (`ssdp`, `mdns`, `seed` or
 `none`), `apiDisabled` (any player refuses; a diagnostic that `online` does not fold in) and
 `eventsSilent` (a subscription got no NOTIFY: check ufw and `advertise-ip`; 5.7). This is where "SSDP found 0
 players" and an unresolved name show, not in health (3.6).
@@ -665,6 +667,12 @@ players" and an unresolved name show, not in health (3.6).
   bound to the chosen interface and to the fixed `ssdp-port`; replies are collected until 3.5 s after the first
   send. A household counts only once a TCP `GetHouseholdID` to the reply's `LOCATION` host confirms it, so a
   spoofed reply can't stop the service choosing (STEP-4).
+- **mDNS runs beside SSDP** (STEP-4M, ADR-0031): a query for `_sonos._tcp.local` from a per-round IPv4 channel
+  bound to the mDNS group on 5353 and joined on the LAN interface, answered by multicast. A hand-written strict
+  parser reads at most 64 candidate packets of at most 1,024 read; one claim per packet, from sources on the
+  interface's own prefix, through the same `LOCATION` and household checks as SSDP, then confirmed over TCP once
+  per address. Dropped packets are counted under their check's name and never logged. `sonos.mdns: false` turns it
+  off.
 - **The local address** is the source address of a UDP `connect()` to a known speaker (or the SSDP group). Loopback,
   Docker bridges (172.16.0.0/12) and Tailscale (100.64.0.0/10) are refused unless `advertise-ip` names one. The
   choice is logged at start-up and unit-tested.
@@ -1301,6 +1309,9 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   the owner wants the key backed up, it is encrypted with `age` to a key that isn't stored on the box.
 
 ## 10. Build order
+
+Step 4m (Sonos discovery over mDNS beside SSDP, `docs/STEP-4M.md`, ADR-0031) was added on 2026-12-13, after the
+house network showed SSDP finding no speaker. It is built before step 9 (owner, 2026-12-13).
 
 1. Parent POM, every gate, CI, Docker and compose skeleton, `platform-common` with `ResourceKey`. *(PR #1)*
 1b. **Fixes from both reviews and SonarCloud, on PR #1 before it merges:**

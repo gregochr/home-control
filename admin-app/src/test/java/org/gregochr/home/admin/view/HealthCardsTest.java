@@ -149,6 +149,17 @@ class HealthCardsTest {
     }
 
     @Test
+    void discoveryByMdnsIsShownAsGiven() {
+        String state = "{\"resources\":{\"household/home\":{\"reported\":{\"online\":true,\"apiDisabled\":false,"
+            + "\"eventsSilent\":false,\"playersFound\":7,\"discovery\":\"mdns\",\"unresolved\":[]}}}}";
+
+        HealthCard sonos = card(cards(reads(sonos(state, new Read.Got<>(new Health("UP"))),
+            Reads.commandsAllWell(CommandsQuery.NONE).hue(), true, new Read.Got<>(new Health("UP")))), "Sonos");
+
+        assertThat(values(sonos)).contains("Discovery=mdns");
+    }
+
+    @Test
     void aTroubleFlagIsQuietWhenNoAndAWarningWhenYes() {
         String state = "{\"resources\":{\"household/home\":{\"reported\":{\"online\":true,\"apiDisabled\":true,"
             + "\"eventsSilent\":false,\"playersFound\":0,\"discovery\":\"none\",\"unresolved\":[]}}}}";

@@ -16,9 +16,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -32,16 +34,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Finds speakers and confirms their households over TCP (PLAN 5.2). SSDP first; if that finds nothing, each seed;
- * if that finds nothing, the last known addresses. A speaker counts only once a {@code GetHouseholdID} to its
- * address answers, and an SSDP reply only if the answer is the household it claimed: the header is a claim anyone
- * on the LAN can send, and a spoofed second household would leave every room unresolved. "Finds nothing" means no
- * wanted household: another household that answers first does not stop the seeds and the last known speakers being
- * tried.
+ * Finds speakers and confirms their households over TCP (PLAN 5.2, ADR-0031). SSDP and mDNS first, searched at once;
+ * if they find nothing, each seed; if that finds nothing, the last known addresses. A speaker counts only once a
+ * {@code GetHouseholdID} to its address answers, and an SSDP or mDNS claim only if the answer is the household it
+ * claimed: the claim is something anyone on the LAN can send, and a spoofed second household would leave every room
+ * unresolved. "Finds nothing" means no wanted household: another household that answers first does not stop the
+ * seeds and the last known speakers being tried.
  *
- * <p>Every distinct SSDP claim is confirmed, all at once, within one total budget of {@code confirmTimeout} (so a
- * flood of claims naming dead hosts costs one timeout, not one each), and only the first confirmed claim of each
- * household is kept.
+ * <p>The SSDP round and the mDNS round each run on their own virtual thread, started together and joined: neither
+ * is ever cancelled or interrupted, and each ends at its own window. Every distinct claim of both is confirmed, all
+ * at once, within one total budget of {@code confirmTimeout} (so a flood of claims naming dead hosts costs one
+ * timeout, not one each); claims naming the same address are confirmed once. The results are kept by source, only
+ * the first confirmed claim of each household is kept for each, and an SSDP claim is preferred to an mDNS one, so the
+ * claim that bootstraps the topology read is an SSDP one whenever SSDP confirmed one.
  */
 final class HouseholdFinder {
 
@@ -66,7 +71,16 @@ final class HouseholdFinder {
     private static final Logger LOG = LoggerFactory.getLogger(HouseholdFinder.class);
     private static final String UDN_PREFIX = "uuid:";
 
-    private final SsdpSearch ssdp;
+    /** The claims each source made, before any is confirmed. */
+    private record Claims(List<SsdpReplies.Found> ssdp, List<SsdpReplies.Found> mdns) {
+    }
+
+    /** The claims each source made that a speaker confirmed. */
+    private record Confirmed(List<SsdpReplies.Found> ssdp, List<SsdpReplies.Found> mdns) {
+    }
+
+    private final Supplier<List<SsdpReplies.Found>> ssdp;
+    private final Supplier<List<SsdpReplies.Found>> mdns;
     private final SonosCalls calls;
     private final List<InetSocketAddress> seeds;
     private final SpeakerEndpointPolicy policy;
@@ -74,35 +88,68 @@ final class HouseholdFinder {
     private final Duration confirmTimeout;
     private final Function<InetSocketAddress, Optional<String>> householdOf;
 
-    HouseholdFinder(SsdpSearch ssdp, SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
+    /**
+     * Creates a finder.
+     *
+     * @param ssdp runs one SSDP round and gives its claims
+     * @param mdns runs one mDNS round and gives its claims (none at all when mDNS is off)
+     * @param calls the speaker calls that confirm a claim
+     * @param seeds the configured seed addresses
+     * @param policy which addresses and ports a speaker may have
+     * @param ticker the monotonic source the confirm deadlines are measured on
+     * @param confirmTimeout the one budget all the confirming of a search shares
+     */
+    HouseholdFinder(Supplier<List<SsdpReplies.Found>> ssdp, Supplier<List<SsdpReplies.Found>> mdns,
+                    SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
                     LongSupplier ticker, Duration confirmTimeout) {
-        this.ssdp = ssdp;
-        this.calls = calls;
-        this.seeds = List.copyOf(seeds);
-        this.policy = policy;
-        this.ticker = ticker;
-        this.confirmTimeout = confirmTimeout;
-        this.householdOf = this::household;
-    }
-
-    /** For tests: asks each SSDP claim's address for its household through {@code householdOf}, not over TCP. */
-    HouseholdFinder(SsdpSearch ssdp, SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
-                    LongSupplier ticker, Duration confirmTimeout,
-                    Function<InetSocketAddress, Optional<String>> householdOf) {
-        this.ssdp = ssdp;
-        this.calls = calls;
-        this.seeds = List.copyOf(seeds);
-        this.policy = policy;
-        this.ticker = ticker;
-        this.confirmTimeout = confirmTimeout;
-        this.householdOf = householdOf;
+        this(ssdp, mdns, calls, seeds, policy, ticker, confirmTimeout, null);
     }
 
     /**
-     * Looks, stopping at the first way of looking that finds a wanted household. A household that SSDP confirms but
-     * that is not wanted (another household on the LAN answering first, or a pinned one not yet in the answers) does
-     * not end the search: the seeds and then the last known addresses are tried too, and everything confirmed on the
-     * way is returned, so the caller can still report the households it is ignoring.
+     * For tests: as above, but asks each claim's address for its household through {@code householdOf}, not over TCP.
+     * A null {@code householdOf} asks over TCP.
+     *
+     * @param ssdp runs one SSDP round and gives its claims
+     * @param mdns runs one mDNS round and gives its claims
+     * @param calls the speaker calls that confirm a claim
+     * @param seeds the configured seed addresses
+     * @param policy which addresses and ports a speaker may have
+     * @param ticker the monotonic source the confirm deadlines are measured on
+     * @param confirmTimeout the one budget all the confirming of a search shares
+     * @param householdOf answers a claim's address with its household, or null to ask over TCP
+     */
+    HouseholdFinder(Supplier<List<SsdpReplies.Found>> ssdp, Supplier<List<SsdpReplies.Found>> mdns,
+                    SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
+                    LongSupplier ticker, Duration confirmTimeout,
+                    Function<InetSocketAddress, Optional<String>> householdOf) {
+        this.ssdp = ssdp;
+        this.mdns = mdns;
+        this.calls = calls;
+        this.seeds = List.copyOf(seeds);
+        this.policy = policy;
+        this.ticker = ticker;
+        this.confirmTimeout = confirmTimeout;
+        this.householdOf = householdOf == null ? this::household : householdOf;
+    }
+
+    /** Looks with SSDP only (mDNS off). */
+    HouseholdFinder(SsdpSearch ssdp, SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
+                    LongSupplier ticker, Duration confirmTimeout) {
+        this(() -> ssdp.search().found(), List::of, calls, seeds, policy, ticker, confirmTimeout);
+    }
+
+    /** For tests: SSDP only, and asks each claim's address for its household through {@code householdOf}. */
+    HouseholdFinder(SsdpSearch ssdp, SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
+                    LongSupplier ticker, Duration confirmTimeout,
+                    Function<InetSocketAddress, Optional<String>> householdOf) {
+        this(() -> ssdp.search().found(), List::of, calls, seeds, policy, ticker, confirmTimeout, householdOf);
+    }
+
+    /**
+     * Looks, stopping at the first way of looking that finds a wanted household. A household that SSDP or mDNS
+     * confirms but that is not wanted (another household on the LAN answering first, or a pinned one not yet in the
+     * answers) does not end the search: the seeds and then the last known addresses are tried too, and everything
+     * confirmed on the way is returned, so the caller can still report the households it is ignoring.
      *
      * @param lastKnown the addresses of the last topology's players
      * @param wanted says whether a confirmed household (a raw id) is one that may be followed
@@ -114,59 +161,116 @@ final class HouseholdFinder {
 
     /**
      * As {@link #find(Collection, Predicate)}, but with {@code seedsToo} the configured seeds are probed even when
-     * SSDP has found a wanted household. That is for a search that has nothing to go by (no pin, no household chosen
-     * yet): the first household to answer SSDP would otherwise be chosen, and a neighbour's could answer before the
+     * SSDP or mDNS has found a wanted household. That is for a search that has nothing to go by (no pin, no household
+     * chosen yet): the first household to answer would otherwise be chosen, and a neighbour's could answer before the
      * seeded one, which the caller can only tell apart if it sees both.
      *
      * @param lastKnown the addresses of the last topology's players
      * @param wanted says whether a confirmed household (a raw id) is one that may be followed
-     * @param seedsToo whether to probe the seeds even when SSDP found a wanted household
+     * @param seedsToo whether to probe the seeds even when SSDP or mDNS found a wanted household
      * @return what was found, and how
      */
     Result find(Collection<InetSocketAddress> lastKnown, Predicate<String> wanted, boolean seedsToo) {
-        List<SsdpReplies.Found> ssdpFound = confirm(ssdp.search().found());
-        boolean ssdpWanted = anyWanted(ssdpFound, wanted);
-        if (ssdpWanted && !(seedsToo && !seeds.isEmpty())) {
-            return new Result(Discovery.SSDP, ssdpFound);
+        Confirmed discovered = confirm(search());
+        boolean discoveredWanted = anyWanted(discovered.ssdp(), wanted) || anyWanted(discovered.mdns(), wanted);
+        List<SsdpReplies.Found> probed = List.of();
+        if (!discoveredWanted || seedsToo && !seeds.isEmpty()) {
+            probed = probe(seeds);
+            if (!discoveredWanted && !anyWanted(probed, wanted)) {
+                probed = Stream.concat(probed.stream(), probe(lastKnown).stream()).toList();
+            }
         }
-        List<SsdpReplies.Found> probed = probe(seeds);
-        if (!ssdpWanted && !anyWanted(probed, wanted)) {
-            probed = Stream.concat(probed.stream(), probe(lastKnown).stream()).toList();
-        }
-        return new Result(methodOf(ssdpFound, probed, wanted), onePerSpeaker(ssdpFound, probed));
+        return new Result(methodOf(discovered, probed, wanted), onePerSpeaker(discovered, probed));
     }
 
     /**
-     * Merges what SSDP confirmed and what was probed, one entry per speaker (its id, from the UDN or USN). A speaker
-     * reached at two addresses keeps the one SSDP heard it on, which is where it announced itself; otherwise the one
-     * probed first (the seeds, in their order, before the last known addresses).
+     * Runs the SSDP round and the mDNS round at once, each on its own virtual thread, and waits for both. Neither
+     * thread is interrupted or cancelled: each ends at its own window. A round that throws is logged by class only and
+     * counts as no claims, so one source failing leaves the other's.
      */
-    private static List<SsdpReplies.Found> onePerSpeaker(List<SsdpReplies.Found> ssdpFound,
-                                                         List<SsdpReplies.Found> probed) {
+    private Claims search() {
+        AtomicReference<List<SsdpReplies.Found>> fromSsdp = new AtomicReference<>(List.of());
+        AtomicReference<List<SsdpReplies.Found>> fromMdns = new AtomicReference<>(List.of());
+        Thread ssdpRound = Thread.ofVirtual().name("sonos-ssdp-round").start(() -> run(ssdp, fromSsdp, "SSDP"));
+        Thread mdnsRound = Thread.ofVirtual().name("sonos-mdns-round").start(() -> run(mdns, fromMdns, "mDNS"));
+        joinWithoutGivingUp(ssdpRound, mdnsRound);
+        return new Claims(fromSsdp.get(), fromMdns.get());
+    }
+
+    private static void run(Supplier<List<SsdpReplies.Found>> round, AtomicReference<List<SsdpReplies.Found>> into,
+                            String source) {
+        try {
+            into.set(List.copyOf(round.get()));
+        } catch (RuntimeException e) {
+            LOG.warn("The {} search failed and found nothing: {}", source, e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Waits for the threads however often this one is interrupted, and leaves the interrupt standing at the end for
+     * the caller to see. A round is never cut short: it ends at its own window.
+     */
+    private static void joinWithoutGivingUp(Thread... threads) {
+        boolean interrupted = false;
+        for (Thread thread : threads) {
+            while (thread.isAlive()) {
+                try {
+                    thread.join();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Merges what each source confirmed and what was probed, one entry per speaker (its id, from the UDN or USN). A
+     * speaker reached at two addresses keeps the one SSDP heard it on, which is where it announced itself; failing
+     * that the one mDNS heard it on; otherwise the one probed first (the seeds, in their order, before the last known
+     * addresses).
+     */
+    private static List<SsdpReplies.Found> onePerSpeaker(Confirmed discovered, List<SsdpReplies.Found> probed) {
         Map<PlayerId, SsdpReplies.Found> byId = new LinkedHashMap<>();
-        Stream.concat(ssdpFound.stream(), probed.stream()).forEach(found -> byId.putIfAbsent(found.id(), found));
+        Stream.of(discovered.ssdp(), discovered.mdns(), probed).flatMap(List::stream)
+            .forEach(found -> byId.putIfAbsent(found.id(), found));
         return List.copyOf(byId.values());
     }
 
-    private static Discovery methodOf(List<SsdpReplies.Found> ssdpFound, List<SsdpReplies.Found> probed,
+    /**
+     * How the speakers were found: SSDP if any SSDP claim confirmed a wanted household, else mDNS if any mDNS claim
+     * did, else SEED if a probe did (or probing found speakers and neither search found any), else whichever search
+     * confirmed a speaker of an unwanted household, else NONE.
+     */
+    private static Discovery methodOf(Confirmed discovered, List<SsdpReplies.Found> probed,
                                       Predicate<String> wanted) {
-        if (anyWanted(ssdpFound, wanted)) {
+        if (anyWanted(discovered.ssdp(), wanted)) {
             return Discovery.SSDP;
         }
-        if (anyWanted(probed, wanted) || ssdpFound.isEmpty() && !probed.isEmpty()) {
+        if (anyWanted(discovered.mdns(), wanted)) {
+            return Discovery.MDNS;
+        }
+        boolean nothingDiscovered = discovered.ssdp().isEmpty() && discovered.mdns().isEmpty();
+        if (anyWanted(probed, wanted) || nothingDiscovered && !probed.isEmpty()) {
             return Discovery.SEED;
         }
-        return ssdpFound.isEmpty() ? Discovery.NONE : Discovery.SSDP;
+        if (!discovered.ssdp().isEmpty()) {
+            return Discovery.SSDP;
+        }
+        return discovered.mdns().isEmpty() ? Discovery.NONE : Discovery.MDNS;
     }
 
     private static boolean anyWanted(List<SsdpReplies.Found> found, Predicate<String> wanted) {
         return found.stream().anyMatch(claim -> wanted.test(claim.household()));
     }
 
-    private List<SsdpReplies.Found> confirm(List<SsdpReplies.Found> claims) {
-        List<InetSocketAddress> addresses = claims.stream().map(SsdpReplies.Found::address).distinct().toList();
+    private Confirmed confirm(Claims claims) {
+        List<SsdpReplies.Found> all = Stream.concat(claims.ssdp().stream(), claims.mdns().stream()).toList();
+        List<InetSocketAddress> addresses = all.stream().map(SsdpReplies.Found::address).distinct().toList();
         if (addresses.isEmpty()) {
-            return List.of();
+            return new Confirmed(List.of(), List.of());
         }
         Map<InetSocketAddress, String> answers = new HashMap<>();
         // invokeAll cancels (interrupts) whatever is still running at the timeout, so close() has nothing to wait for
@@ -184,23 +288,24 @@ final class HouseholdFinder {
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return List.of();
+            return new Confirmed(List.of(), List.of());
         }
-        List<SsdpReplies.Found> confirmed = firstConfirmedPerHousehold(claims, answers);
-        logConfirmation(addresses.size(), answers, claims, confirmed);
+        Confirmed confirmed = new Confirmed(firstConfirmedPerHousehold(claims.ssdp(), answers),
+            firstConfirmedPerHousehold(claims.mdns(), answers));
+        logConfirmation(addresses.size(), answers, all, confirmed.ssdp().size() + confirmed.mdns().size());
         return confirmed;
     }
 
-    /** One line per confirmation, with counts only: INFO if SSDP named speakers and none was confirmed. */
+    /** One line per confirmation, with counts only: INFO if a search named speakers and none was confirmed. */
     private static void logConfirmation(int asked, Map<InetSocketAddress, String> answers,
-                                        List<SsdpReplies.Found> claims, List<SsdpReplies.Found> confirmed) {
+                                        List<SsdpReplies.Found> claims, int confirmed) {
         long contradicted = claims.stream().filter(claim -> answers.containsKey(claim.address())
             && !claim.household().equals(answers.get(claim.address()))).count();
-        if (confirmed.isEmpty()) {
-            LOG.info("SSDP claims were not confirmed asked={} answered={} contradicted={}", asked, answers.size(),
-                contradicted);
+        if (confirmed == 0) {
+            LOG.info("Discovery claims were not confirmed asked={} answered={} contradicted={}", asked,
+                answers.size(), contradicted);
         } else {
-            LOG.debug("SSDP claims confirmed={} asked={} answered={} contradicted={}", confirmed.size(), asked,
+            LOG.debug("Discovery claims confirmed={} asked={} answered={} contradicted={}", confirmed, asked,
                 answers.size(), contradicted);
         }
     }

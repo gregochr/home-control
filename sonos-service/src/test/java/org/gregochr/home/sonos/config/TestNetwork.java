@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.config;
 
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
@@ -13,9 +14,12 @@ import org.gregochr.home.platform.core.liveness.Halter;
 import org.gregochr.home.platform.core.testing.Pause;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.sonos.testing.Ip;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
+import org.gregochr.home.sonos.upnp.link.AdvertisedSubnet;
 import org.gregochr.home.sonos.upnp.link.LinkSettings;
 import org.gregochr.home.sonos.upnp.link.LinkTimings;
+import org.gregochr.home.sonos.upnp.link.MdnsChannel;
 import org.gregochr.home.sonos.upnp.link.SsdpChannel;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -61,6 +65,34 @@ public class TestNetwork {
         }
     }
 
+    /** An mDNS channel that hears nothing, and waits out the time it is given the way a real one does. */
+    public static final class SilentMdnsChannel implements MdnsChannel {
+
+        @Override
+        public void sendQuery() {
+            // Nothing is sent.
+        }
+
+        @Override
+        public Optional<Packet> receive(Deadline until) throws InterruptedException {
+            Pause.until(until);
+            if (Thread.interrupted()) {
+                throw new InterruptedException();
+            }
+            return Optional.empty();
+        }
+
+        @Override
+        public AdvertisedSubnet.Prefix network() {
+            return new AdvertisedSubnet.Prefix((Inet4Address) Ip.v4(127, 0, 0, 1), 8);
+        }
+
+        @Override
+        public void close() {
+            // Nothing is open.
+        }
+    }
+
     /**
      * Link settings for a test: the production timings, except that a search is one quick send, with the given
      * seeds, listening on any free loopback port.
@@ -74,9 +106,9 @@ public class TestNetwork {
             Duration.ofMillis(100), Duration.ofSeconds(1), TestPatience.SOCKET, Duration.ofSeconds(5),
             Duration.ofSeconds(60), Duration.ofMinutes(5), Duration.ofSeconds(10), Duration.ofSeconds(10),
             Duration.ofSeconds(1), Duration.ofMinutes(5), 0.8, Duration.ofSeconds(2), 16, 32, 256 * 1024,
-            Duration.ofMinutes(3));
+            Duration.ofMinutes(3), 1, Duration.ofMillis(10), Duration.ofMillis(50));
         return new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), seeds, timings, TestPatience.SOCKET);
+            new InetSocketAddress(loopback, 0), seeds, timings, TestPatience.SOCKET, SilentMdnsChannel::new);
     }
 
     @Bean
