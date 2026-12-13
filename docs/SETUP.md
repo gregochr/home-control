@@ -364,9 +364,10 @@ art ids.
 Reach it from other machines through Tailscale, never through a public address:
 
 1. In the Tailscale admin console enable HTTPS certificates (DNS page), and add an ACL so that only your own devices
-   can reach this machine's port 8443.
-2. On the box: `tailscale serve --bg --https=8443 http://127.0.0.1:8784`. Never `tailscale funnel`: that publishes
-   the app, which has no login, to the internet.
+   can reach this machine's port 8443 (or the port you pick in step 2).
+2. On the box, run `tailscale serve status` first: a port already served there is replaced, not shared. Then
+   `tailscale serve --bg --https=8443 http://127.0.0.1:8784`, or another free port such as 10000 in place of 8443.
+   Never `tailscale funnel`: that publishes the app, which has no login, to the internet.
 3. Put the machine's MagicDNS name in `home.allowed-hosts` (section 8), or the app answers 403 for that Host name.
 4. Without Tailscale, use a tunnel: `ssh -L 8784:127.0.0.1:8784 <box>` and open `http://127.0.0.1:8784`.
 
