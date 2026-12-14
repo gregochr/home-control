@@ -6,6 +6,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 
 import org.gregochr.home.sonos.room.SonosSettings;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
@@ -47,8 +48,9 @@ public class NetworkBeans {
         List<InetSocketAddress> seeds = settings.seedIps().stream()
             .map(ip -> new InetSocketAddress(ip, SpeakerEndpointPolicy.SPEAKER_PORT)).toList();
         UdpRoute route = new UdpRoute();
-        MdnsChannelSource mdns = settings.mdns()
-            ? MdnsChannels.onTheLan(new InetSocketAddress(settings.mdnsGroup(), MDNS_PORT)) : null;
+        Optional<MdnsChannelSource> mdns = settings.mdns()
+            ? Optional.of(MdnsChannels.onTheLan(new InetSocketAddress(settings.mdnsGroup(), MDNS_PORT)))
+            : Optional.empty();
         return new LinkSettings(settings.household(), settings.advertiseIp(), route,
             new InetSocketAddress(settings.eventPort()), seeds, LinkTimings.production(), CONNECT_TIMEOUT, mdns);
     }
