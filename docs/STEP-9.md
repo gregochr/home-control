@@ -294,7 +294,26 @@ lock (PLAN). The new types are below.
 
   **Every path that reads the running command or the queue skips internal entries**, by name:
   `pendingCommandId()` (a point is never pending), `runningBefore` (a running point is never "the command before"
-  a sweep), `supersedeQueued` (a queued point is never swept), `status`, `sequenceOf`, and the `Settler`. A point's
+  a sweep's report), `supersedeQueued` (a queued point is never swept), `status`, `sequenceOf`, and the `Settler`.
+
+  **A running point is fenced against a later override** (Codex, PR #129: C7). Cancelling a ramp drops its queued
+  points, but a point already taken by its worker can be paused before it sends, for example waiting at the Hue
+  bridge limiter, while `all-off` or another override cancels the ramp and sends its own call. Two rules stop the
+  late point from undoing the override (a wake point's `on: true` relighting a room after `all-off`):
+  1. **A send-time fence.** The point executors (`HueRampPoint`, `SonosRampPoint`) read the ramp's cancel mark
+     again **after** acquiring the limiter or the device lock and immediately before the device call, and send
+     nothing if it is set (the point ends as skipped, and `pointDone` ignores it). This catches the common case
+     without a visible flash.
+  2. **A completion barrier for the override.** The fence alone leaves a window between its read and the send, so
+     every override that cancels a ramp waits for that ramp's running point to finish before it sends its own call:
+     `ledger.cancelRamp` returns the running point's completion future, and `AllOffRunner.sweep`, the overlap
+     cancel in `HueExecutor` and the family cancel at command start await it (bounded by `max-run`, as `awaitOlder`
+     already is) before their device call. So the override's write always lands after any point of the ramp it
+     cancelled. This is a dedicated barrier, separate from `runningBefore`, which keeps skipping points.
+
+  Gated-point tests: a Hue wake point held at the limiter while `all-off` runs (the point sends nothing, and the
+  sweep's off is the last call), the same with the point released after its fence read (the sweep waits for it and
+  its off still lands last), and the same for a zone `off` and a Sonos `set-volume`. A point's
   spec has **no family** (`family()` is empty), so a family match can't select one even where a path is missed; a
   test per path checks it.
 
@@ -1403,3 +1422,4 @@ a doc. The owner's answers and the CineFilm correction of 2026-12-15 follow the 
 | C4 | P1. The same race across resources: a Hue command or `all-off` on an overlapping zone found no installed room ramp to cancel. | The same resolving ramp: the zone's `ledger.cancelRamp` on the room's queue marks it, and it never installs (2.3). Gated-starter tests for a zone `off` and `all-off`. |
 | C5 | P1. `DELETE` while the starter ran answered `no-ramp`, and the ramp installed afterwards, so liminal's snooze or stop left a wake ramp climbing. | `DELETE` finds the resolving ramp, marks it cancelled and answers 200 `cancelled deleted`; `finish()` refuses to install (2.3, 2.9). Gated-starter test. |
 | C6 | P1. A same-family command (a partial `light`) accepted while the ramp command was still queued, before the worker took it, escaped cancellation: C3's resolving marker was created only when the worker took the ramp. | The marker becomes **pending**, from enqueue: queued or resolving ramp commands are cancellable by every override accepted after them; a marked queued ramp is settled `cancelled` without running its starter (2.3). Gated-worker test for this ordering. |
+| C7 | P1. A point already taken by its worker but paused at the Hue limiter could send `on: true` after `all-off` cancelled its ramp and swept, relighting the room; the all-off barrier skipped internal points. | A send-time fence re-reads the cancel mark after the limiter or device lock, and every cancelling override awaits the ramp's running point through a dedicated completion barrier (bounded by `max-run`) before its own call, so the override's write always lands last (2.3). Gated-point tests for `all-off`, a zone `off` and a Sonos `set-volume`. |
