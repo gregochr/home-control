@@ -308,7 +308,9 @@ lock (PLAN). The new types are below.
      every override that cancels a ramp waits for that ramp's running point to finish before it sends its own call:
      `ledger.cancelRamp` returns the running point's completion future, and `AllOffRunner.sweep`, the overlap
      cancel in `HueExecutor` and the family cancel at command start await it (bounded by `max-run`, as `awaitOlder`
-     already is) before their device call. So the override's write always lands after any point of the ramp it
+     already is) before their device call, and **before taking the limiter or any device lock**, so the barrier can't
+     wait on a point that needs what the override holds. On the ramp's own queue the point and the command share one
+     worker, so the future is already complete. So the override's write always lands after any point of the ramp it
      cancelled. This is a dedicated barrier, separate from `runningBefore`, which keeps skipping points.
 
   Gated-point tests: a Hue wake point held at the limiter while `all-off` runs (the point sends nothing, and the
