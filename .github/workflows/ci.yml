@@ -34,7 +34,7 @@ jobs:
     outputs:
       docs_only: ${{ steps.detect.outputs.docs_only }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: detect
@@ -69,7 +69,7 @@ jobs:
     outputs:
       key: ${{ steps.key.outputs.key }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: env.DOCS_ONLY != 'true'
 
       - id: key
@@ -102,7 +102,7 @@ jobs:
       DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
     steps:
       # Checkout, JDK, wrapper and the Maven cache run for a docs-only change too: the scan below needs them.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # diff-cover needs the base branch's history; SonarCloud needs it for blame and new-code detection.
           fetch-depth: 0
@@ -273,7 +273,7 @@ jobs:
       MODULE: ${{ matrix.module }}
       EXTRA: ${{ matrix.extra }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: env.DOCS_ONLY != 'true'
 
       - name: Set up JDK 25
@@ -354,7 +354,7 @@ jobs:
     env:
       DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: env.DOCS_ONLY != 'true'
 
       # Every linter is pinned, so "green locally" says something about CI.
@@ -412,7 +412,7 @@ jobs:
     env:
       DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: env.DOCS_ONLY != 'true'
 
       # The host-side script takes the deploy lock with flock, which macOS does not ship.
