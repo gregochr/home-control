@@ -55,6 +55,8 @@ public final class SonosFixtureScanner {
 
     /** The IANA mDNS group (RFC 6762); it names no one. The owner approved it on 2026-12-14. */
     private static final String MDNS_GROUP = "224.0.0.251";
+    /** The IANA SSDP group (UPnP); it names no one. The owner approved it on 2026-12-14. */
+    private static final String SSDP_GROUP = "239.255.255.250";
     private static final List<String> DOCUMENTATION_PREFIXES = List.of("192.0.2.", "198.51.100.", "203.0.113.");
     private static final List<String> NAMESPACE_URLS = List.of("http://schemas.xmlsoap.org/soap/",
         "http://purl.org/dc/elements/1.1/", "http://www.w3.org/2001/XInclude");
@@ -455,7 +457,7 @@ public final class SonosFixtureScanner {
 
     private static boolean isAllowedIpv4(String address, boolean fixture) {
         return DOCUMENTATION_PREFIXES.stream().anyMatch(address::startsWith) || !fixture && "127.0.0.1".equals(address)
-            || MDNS_GROUP.equals(address);
+            || MDNS_GROUP.equals(address) || SSDP_GROUP.equals(address);
     }
 
     private static boolean isForbiddenIpv6(String address) {

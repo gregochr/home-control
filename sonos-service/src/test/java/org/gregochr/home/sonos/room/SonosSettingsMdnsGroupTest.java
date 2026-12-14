@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * {@code sonos.mdns-group}: read and checked only while mDNS is on, and then it must be link-local multicast. The
- * fixture scan allows only the mDNS group among multicast literals, so the link-local check and a custom group
- * cannot be driven here (see the changelog entry).
+ * fixture scan allows only the mDNS and SSDP groups among multicast literals, so a custom link-local group
+ * (neither of those) cannot be written here and its acceptance goes untested.
  */
 class SonosSettingsMdnsGroupTest {
 
@@ -54,6 +54,13 @@ class SonosSettingsMdnsGroupTest {
     void anAddressThatIsNotMulticastIsRefused(String text) {
         assertThatThrownBy(() -> SonosSettings.parse(raw(true, text))).isInstanceOf(IllegalArgumentException.class)
             .hasMessage("sonos.mdns-group must be a multicast address");
+    }
+
+    @Test
+    void aMulticastAddressThatIsNotLinkLocalIsRefused() {
+        assertThatThrownBy(() -> SonosSettings.parse(raw(true, "239.255.255.250")))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("sonos.mdns-group must be a link-local multicast address, as mDNS is");
     }
 
     @Test
