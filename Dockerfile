@@ -10,7 +10,7 @@
 # retries in .mvn/maven.config. It only feeds the build stage; nothing of it reaches the final image.
 FROM scratch AS m2
 
-FROM eclipse-temurin:25-jdk@sha256:eb239215d8ac266fa3bee3a79b24274dcfb53ce7e762d24d2147685435b1aaec AS build
+FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS build
 COPY --from=m2 / /root/.m2/
 WORKDIR /src
 ARG MODULE
@@ -33,7 +33,7 @@ RUN ./mvnw --batch-mode --no-transfer-progress -pl "${MODULE}" -am package \
     && java -Djarmode=tools -jar "${MODULE}/target/app.jar" extract --layers --destination /extracted \
     && javac -d /healthcheck docker/Healthcheck.java
 
-FROM eclipse-temurin:25-jre@sha256:9d77fb5aea608a432ba5d27f56955e785b8f7f2f646672f702d1c662d4de556c
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
 ARG PORT
 RUN test -n "${PORT}" && useradd --system --uid 10001 --no-create-home app
 ENV HEALTH_PORT=${PORT}
