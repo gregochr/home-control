@@ -60,7 +60,7 @@ class AdminApplicationTest {
         assertThat(settings.deck()).contains(URI.create("http://127.0.0.1:8783"));
         assertThat(settings.refreshSeconds()).isEqualTo(15);
         assertThat(environment.getProperty("spring.application.name")).isEqualTo("admin-app");
-        assertThat(environment.getProperty("server.forward-headers-strategy")).isEqualTo("none");
+        assertThat(environment.getProperty("server.request.header.forwarded.strategy")).isEqualTo("none");
     }
 
     @Test

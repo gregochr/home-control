@@ -162,7 +162,7 @@ class ProblemJsonTest {
         Exception escaped = new IllegalStateException("wrapped", new BodyLimitExceededException(16384));
         mvc.perform(get("/error").requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 500)
             .requestAttr(RequestDispatcher.ERROR_EXCEPTION, escaped))
-            .andExpect(status().isPayloadTooLarge()).andExpect(content().contentTypeCompatibleWith(PROBLEM_JSON))
+            .andExpect(status().isContentTooLarge()).andExpect(content().contentTypeCompatibleWith(PROBLEM_JSON))
             .andExpect(jsonPath("$.type").value(type("payload-too-large")))
             .andExpect(jsonPath("$.status").value(413));
     }

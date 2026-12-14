@@ -126,7 +126,7 @@ confirmed by the owner on 2026-12-11 ("Owner decisions").
      - the image's `HEALTHCHECK`, `deploy.sh` and `release.sh` all probe `127.0.0.1:<port>`;
      - after a reboot, `tailscale0` may have no address yet when the container starts;
      - `tailscale serve` gives the tailnet HTTPS and Tailscale ACLs with no change to the app.
-   - `server.forward-headers-strategy: none`: the app never trusts `X-Forwarded-*`. Behind `tailscale serve` every
+   - `server.request.header.forwarded.strategy: none`: the app never trusts `X-Forwarded-*`. Behind `tailscale serve` every
      request's remote address is `127.0.0.1` (SETUP says so). The app never reads or logs `Tailscale-User-*`
      headers.
    - ADR-0022 gets a dated "narrowed" note. ufw needs no rule.
