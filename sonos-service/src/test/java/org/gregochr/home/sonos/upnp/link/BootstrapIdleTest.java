@@ -47,10 +47,15 @@ class BootstrapIdleTest {
 
     private Bootstrap bootstrap(Supplier<List<SsdpReplies.Found>> ssdp, Supplier<List<SsdpReplies.Found>> mdns,
                                 java.util.concurrent.Executor executor) {
+        return bootstrap(ssdp, mdns, executor, changes::incrementAndGet);
+    }
+
+    private Bootstrap bootstrap(Supplier<List<SsdpReplies.Found>> ssdp, Supplier<List<SsdpReplies.Found>> mdns,
+                                java.util.concurrent.Executor executor, Runnable changed) {
         HouseholdFinder finder = new HouseholdFinder(ssdp, mdns, rig.calls, List.of(), address -> true, rig.ticker,
             TestTimings.normal().confirmTimeout());
         return new Bootstrap(finder, new HouseholdState(), "", rig.cache, rig.transport::readTopology, scheduler,
-            executor, rig.ticker, TestTimings.normal(), changes::incrementAndGet);
+            executor, rig.ticker, TestTimings.normal(), changed);
     }
 
     @Test
@@ -118,6 +123,29 @@ class BootstrapIdleTest {
         assertThatThrownBy(bootstrap::kick).isInstanceOf(RejectedExecutionException.class);
 
         assertThat(bootstrap.idle()).isTrue();
+    }
+
+    @Test
+    void anAttemptThatThrowsInlineIsCountedDownOnceAndTheThrowReachesTheCaller() {
+        AtomicBoolean fail = new AtomicBoolean(true);
+        AtomicBoolean idleInsideLater = new AtomicBoolean(true);
+        Bootstrap[] holder = new Bootstrap[1];
+        holder[0] = bootstrap(() -> {
+            idleInsideLater.set(holder[0].idle());
+            return List.of();
+        }, List::of, Runnable::run, () -> {
+            if (fail.getAndSet(false)) {
+                throw new IllegalStateException("the notice failed");
+            }
+        });
+
+        assertThatThrownBy(holder[0]::kick).isInstanceOf(IllegalStateException.class)
+            .hasMessage("the notice failed");
+
+        assertThat(holder[0].idle()).as("counted down once, not twice").isTrue();
+        scheduler.advance(Duration.ofHours(1));
+        assertThat(idleInsideLater).as("a later attempt shows as running while it runs").isFalse();
+        assertThat(holder[0].idle()).as("and idle once it has ended").isTrue();
     }
 
     @Test

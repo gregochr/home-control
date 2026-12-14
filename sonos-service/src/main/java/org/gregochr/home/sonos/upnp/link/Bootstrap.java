@@ -95,14 +95,31 @@ final class Bootstrap {
         return unfinished.get() == 0;
     }
 
-    /** Hands an attempt to the executor, counted until it ends (also if the executor refuses it). */
+    /**
+     * Hands an attempt to the executor, counted until it ends. Each submission counts down exactly once, whether its
+     * task ends (also by throwing, even inline inside {@code execute}) or the executor refuses it, whichever comes
+     * first: the flag is per submission.
+     */
     private void submit() {
+        AtomicBoolean counted = new AtomicBoolean(true);
         unfinished.incrementAndGet();
         try {
-            executor.execute(this::attempt);
+            executor.execute(() -> {
+                try {
+                    attempt();
+                } finally {
+                    countDown(counted);
+                }
+            });
         } catch (RuntimeException e) {
-            unfinished.decrementAndGet();
+            countDown(counted);
             throw e;
+        }
+    }
+
+    private void countDown(AtomicBoolean counted) {
+        if (counted.compareAndSet(true, false)) {
+            unfinished.decrementAndGet();
         }
     }
 
@@ -114,14 +131,6 @@ final class Bootstrap {
     }
 
     private void attempt() {
-        try {
-            tryOnce();
-        } finally {
-            unfinished.decrementAndGet();
-        }
-    }
-
-    private void tryOnce() {
         if (stopped) {
             active.set(false);
             return;
