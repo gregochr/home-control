@@ -521,6 +521,7 @@ sonos:
   ssdp-port: 1905              # fixed M-SEARCH source port, so the firewall can allow the replies
   advertise-ip: ""             # blank: the source address used to reach a speaker (see 5.2)
   mdns: true                   # also find speakers over mDNS (STEP-4M); false turns it off
+  mdns-group: 224.0.0.251      # the mDNS group (RFC 6762): link-local multicast, read only when mdns is on
   seed-ips: []                 # rarely needed: speakers (IP literals) to ask if SSDP and mDNS find nothing
   household: ""                # blank: the only household found; else its hashed id from GET /v1/catalogue (5.3)
   volume-step: 3

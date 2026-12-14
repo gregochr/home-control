@@ -39,7 +39,9 @@ port 5353 and on the local link, with avahi still healthy.
 - **The same checks as SSDP.** The `LOCATION`, source, port, endpoint and household checks are shared
   (`LocationRules`), and a dropped packet is counted under its check's name, never logged. Nothing a packet said,
   nor its source, is ever logged or printed.
-- **Configuration.** `sonos.mdns` (default true) turns it off, which is the rollback. `seed-ips` stays, empty.
+- **Configuration.** `sonos.mdns` (default true) turns it off, which is the rollback. `sonos.mdns-group` holds the
+  group address (default in `application.yaml`, validated as link-local multicast when mDNS is on), so that no
+  address literal sits in the Java code; the port stays a constant. `seed-ips` stays, empty.
 
 ## Options considered
 

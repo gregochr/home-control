@@ -69,6 +69,23 @@ class StartupTest {
     }
 
     @Test
+    void aGroupThatIsNotLinkLocalMulticastStopsStartupNamingTheSetting() {
+        // Command-line arguments, because application.yaml gives the group a default that plain properties lose to.
+        assertThatThrownBy(() -> builder().run(PORT, "--sonos.mdns-group=192.0.2.5").close())
+            .hasStackTraceContaining("sonos.mdns-group must be a multicast address");
+        assertThatThrownBy(() -> builder().run(PORT, "--sonos.mdns-group=not-an-address").close())
+            .hasStackTraceContaining("sonos.mdns-group must be an IPv4 literal");
+    }
+
+    @Test
+    void aBadGroupIsIgnoredWhenMdnsIsOff() {
+        try (ConfigurableApplicationContext context = builder().run(PORT, "--sonos.mdns-group=not-an-address",
+            "--sonos.mdns=false")) {
+            assertThat(context.isRunning()).isTrue();
+        }
+    }
+
+    @Test
     void aBadHouseholdStopsStartup() {
         failsWith(builder("sonos.household=not-a-hash"), "sonos.household");
     }
@@ -90,6 +107,7 @@ class StartupTest {
             assertThat(environment.getProperty("management.endpoints.web.exposure.include")).isEqualTo("health");
             assertThat(environment.getProperty("springdoc.api-docs.enabled")).isEqualTo("false");
             assertThat(environment.getProperty("spring.application.name")).isEqualTo("sonos-service");
+            assertThat(environment.getProperty("sonos.mdns-group")).isEqualTo("224.0.0.251");
             assertThat(context.getBean(FakeSonos.class)).isNotNull();
         }
     }

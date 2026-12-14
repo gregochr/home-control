@@ -34,7 +34,6 @@ public class NetworkBeans {
     static final int SSDP_PORT = 1900;
     private static final String SSDP_GROUP = "239.255.255.250";
     static final int MDNS_PORT = 5353;
-    private static final String MDNS_GROUP = "224.0.0.251";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
 
     /**
@@ -49,7 +48,7 @@ public class NetworkBeans {
             .map(ip -> new InetSocketAddress(ip, SpeakerEndpointPolicy.SPEAKER_PORT)).toList();
         UdpRoute route = new UdpRoute();
         MdnsChannelSource mdns = settings.mdns()
-            ? MdnsChannels.onTheLan(new InetSocketAddress(InetAddress.ofLiteral(MDNS_GROUP), MDNS_PORT)) : null;
+            ? MdnsChannels.onTheLan(new InetSocketAddress(settings.mdnsGroup(), MDNS_PORT)) : null;
         return new LinkSettings(settings.household(), settings.advertiseIp(), route,
             new InetSocketAddress(settings.eventPort()), seeds, LinkTimings.production(), CONNECT_TIMEOUT, mdns);
     }

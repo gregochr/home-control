@@ -25,6 +25,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param favouritesRefresh how often the favourites list is read when no event says it changed
  * @param pins keys pinned to hashed ids
  * @param mdns whether speakers are also looked for over mDNS (on unless set to false)
+ * @param mdnsGroup the mDNS group the search joins (its default is in {@code application.yaml}); read only when
+ *     {@code mdns} is on
  */
 @ConfigurationProperties("sonos")
 public record SonosProperties(@DefaultValue("8781") int serverPort, @DefaultValue("3400") int eventPort,
@@ -32,7 +34,7 @@ public record SonosProperties(@DefaultValue("8781") int serverPort, @DefaultValu
         String household, @DefaultValue("3") int volumeStep, @DefaultValue("60") int maxVolume,
         @DefaultValue Map<String, Integer> maxVolumePerRoom, String defaultCoordinator,
         @DefaultValue("10m") Duration favouritesRefresh, @DefaultValue Pins pins,
-        @DefaultValue("true") boolean mdns) {
+        @DefaultValue("true") boolean mdns, String mdnsGroup) {
 
     /**
      * Pins: for each kind, a key mapped to the {@code id} a resource shows in {@code GET /v1/catalogue}.
@@ -52,6 +54,6 @@ public record SonosProperties(@DefaultValue("8781") int serverPort, @DefaultValu
     public SonosSettings settings() {
         return SonosSettings.parse(new SonosSettings.Raw(serverPort, eventPort, ssdpPort, advertiseIp, seedIps,
             household, volumeStep, maxVolume, maxVolumePerRoom, defaultCoordinator, favouritesRefresh, pins.rooms(),
-            pins.favourites(), mdns));
+            pins.favourites(), mdns, mdnsGroup));
     }
 }
