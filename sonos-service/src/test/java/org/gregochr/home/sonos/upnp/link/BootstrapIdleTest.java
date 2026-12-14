@@ -83,7 +83,7 @@ class BootstrapIdleTest {
 
         bootstrap.kick();
 
-        assertThat(mdnsInside.await(TestPatience.SOCKET.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS))
+        assertThat(mdnsInside.await(TestPatience.PATIENCE.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS))
             .as("the mDNS round started").isTrue();
         assertThat(bootstrap.idle()).as("the SSDP round has ended and the mDNS one has not").isFalse();
         release.countDown();
