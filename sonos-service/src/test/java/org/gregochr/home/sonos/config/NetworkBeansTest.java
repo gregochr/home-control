@@ -33,12 +33,14 @@ class NetworkBeansTest {
 
     private static SonosSettings settings(String advertiseIp, int ssdpPort, List<String> seeds, String household) {
         return SonosSettings.parse(new SonosSettings.Raw(8781, 3456, ssdpPort, advertiseIp, seeds, household, 3, 60,
-            Map.of(), "", Duration.ofMinutes(10), Map.of(), Map.of(), true, "224.0.0.251"));
+            Map.of(), "", Duration.ofMinutes(10), Map.of(), Map.of(), true, "224.0.0.251",
+            new SonosSettings.Raw.Art("any", List.of())));
     }
 
     private static SonosSettings withMdns(boolean mdns) {
         return SonosSettings.parse(new SonosSettings.Raw(8781, 3456, 1905, "192.0.2.9", List.of(), "", 3, 60,
-            Map.of(), "", Duration.ofMinutes(10), Map.of(), Map.of(), mdns, "224.0.0.251"));
+            Map.of(), "", Duration.ofMinutes(10), Map.of(), Map.of(), mdns, "224.0.0.251",
+            new SonosSettings.Raw.Art("any", List.of())));
     }
 
     private static int freePort() throws IOException {

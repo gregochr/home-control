@@ -20,7 +20,7 @@ class SonosSettingsMdnsGroupTest {
 
     private static SonosSettings.Raw raw(boolean mdns, String group) {
         return new SonosSettings.Raw(8781, 3400, 1905, "", List.of(), "", 3, 60, Map.of(), "",
-            Duration.ofMinutes(10), Map.of(), Map.of(), mdns, group);
+            Duration.ofMinutes(10), Map.of(), Map.of(), mdns, group, new SonosSettings.Raw.Art("any", List.of()));
     }
 
     @Test

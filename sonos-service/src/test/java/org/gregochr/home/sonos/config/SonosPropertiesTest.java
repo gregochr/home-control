@@ -24,7 +24,8 @@ class SonosPropertiesTest {
     void aPerRoomCapWithNoValueIsRefusedNamingTheKey() {
         SonosProperties properties = new SonosProperties(8781, 3400, 1905, null, List.of(), null, 3, 60,
             Collections.singletonMap("kitchen", null), null, Duration.ofMinutes(10),
-            new SonosProperties.Pins(Map.of(), Map.of()), true, "224.0.0.251");
+            new SonosProperties.Pins(Map.of(), Map.of()), true, "224.0.0.251",
+            new SonosProperties.Art("any", List.of()));
 
         assertThatThrownBy(properties::settings).isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("sonos.max-volume-per-room.kitchen");

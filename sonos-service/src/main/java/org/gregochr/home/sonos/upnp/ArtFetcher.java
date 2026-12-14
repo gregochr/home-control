@@ -9,7 +9,6 @@ import java.util.Optional;
 
 import org.gregochr.home.platform.core.http.DeadlineExchange;
 import org.gregochr.home.platform.core.http.Exchange;
-import org.gregochr.home.platform.core.media.ImageType;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.ArtRefusal;
 import org.gregochr.home.sonos.device.ArtResult;
@@ -25,7 +24,7 @@ import org.gregochr.home.sonos.device.ArtResult;
  *   <li>a 3xx is refused and never followed; only 404 and 410 mean the speaker has no such art; every other status
  *       that is not a 200, and a failed connection, are the speaker's error;
  *   <li>a 200 must say {@code image/jpeg} or {@code image/png}, and the bytes must be that same type with a size
- *       within the limits of {@link ImageType}. The image is never decoded.
+ *       within the limits of {@code ImageType}. The image is never decoded.
  * </ul>
  * It logs nothing and never throws for a device failure.
  */
@@ -36,7 +35,6 @@ public final class ArtFetcher implements AutoCloseable {
     private static final int REDIRECT_LAST = 399;
     private static final int NOT_FOUND = 404;
     private static final int GONE = 410;
-    private static final ImageType.Limits UNLIMITED = new ImageType.Limits(Integer.MAX_VALUE, Long.MAX_VALUE);
 
     private final HttpClient http;
     private final DeadlineExchange exchange;
@@ -72,7 +70,7 @@ public final class ArtFetcher implements AutoCloseable {
         }
         return switch (result) {
             case Exchange.Answered answered -> nonImage(answered.status())
-                .orElseGet(() -> image(answered.headers().firstValue("Content-Type").orElse(null),
+                .orElseGet(() -> ImageChecks.image(answered.headers().firstValue("Content-Type").orElse(null),
                     answered.body()));
             case Exchange.TooLarge tooLarge -> nonImage(tooLarge.status())
                 .orElseGet(() -> new ArtResult.Refused(ArtRefusal.TOO_LARGE));
@@ -96,18 +94,5 @@ public final class ArtFetcher implements AutoCloseable {
         }
         return Optional.of(status == NOT_FOUND || status == GONE ? new ArtResult.NotFound()
             : new ArtResult.SpeakerError());
-    }
-
-    private static ArtResult image(String contentType, byte[] body) {
-        Optional<ImageType> claimed = ImageType.fromContentType(contentType);
-        if (claimed.isEmpty()) {
-            return new ArtResult.Refused(ArtRefusal.CONTENT_TYPE);
-        }
-        Optional<ImageType.Image> measured = ImageType.inspect(body, UNLIMITED);
-        if (measured.isEmpty() || measured.get().type() != claimed.get()) {
-            return new ArtResult.Refused(ArtRefusal.CONTENT);
-        }
-        return ImageType.inspect(body).isPresent() ? new ArtResult.Image(claimed.get(), body)
-            : new ArtResult.Refused(ArtRefusal.DIMENSIONS);
     }
 }
