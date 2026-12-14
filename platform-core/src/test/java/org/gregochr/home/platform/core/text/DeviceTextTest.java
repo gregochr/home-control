@@ -113,6 +113,10 @@ class DeviceTextTest {
             || codePoint >= 0x202A && codePoint <= 0x202E || codePoint >= 0x2066 && codePoint <= 0x2069;
     }
 
+    // The two tests below split the proof: the differential test shows the single pass gives the same text as the old
+    // quadratic implementation, and the timeout test shows it runs in linear time.
+    // The next two tests split the proof: the differential test shows the single pass gives the same text as the old
+    // quadratic implementation, and the timeout test shows it runs in linear time.
     @Test
     void theSinglePassEqualsTheQuadraticReferenceOnRandomInput() {
         String[] pieces = {"$", "(", "$(", ")", "a", "b", " ", "\u0000", "\n", "\u202e", "\u2066", "\u200e",
