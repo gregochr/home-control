@@ -23,6 +23,7 @@ import org.gregochr.home.sonos.command.TransportSpec;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.LoopbackBinding;
+import org.gregochr.home.sonos.testing.DiscoveryIdle;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
@@ -33,6 +34,7 @@ import org.gregochr.home.sonos.testing.ZoneXml;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.gregochr.home.sonos.upnp.link.LinkClocks;
 import org.gregochr.home.sonos.upnp.link.LinkSettings;
+import org.gregochr.home.sonos.upnp.link.SonosLink;
 import org.gregochr.home.sonos.upnp.link.SsdpChannel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,6 +62,7 @@ class WholeApplicationTest {
 
     private static FakeSpeaker speaker;
     private ConfigurableApplicationContext context;
+    private SonosLink link;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(TestPatience.SOCKET).build();
 
     /** Wiring for a speaker that is reached through the seed, on the one port the fake listens on. */
@@ -112,6 +115,7 @@ class WholeApplicationTest {
         context = new SpringApplicationBuilder(SonosServiceApplication.class, Seeded.class)
             .profiles("test").web(WebApplicationType.SERVLET)
             .run("--server.port=0");
+        link = context.getBean(SonosLink.class);
     }
 
     @AfterEach
@@ -119,6 +123,7 @@ class WholeApplicationTest {
         if (context != null) {
             context.close();
         }
+        DiscoveryIdle.await(link);
         speaker.close();
     }
 

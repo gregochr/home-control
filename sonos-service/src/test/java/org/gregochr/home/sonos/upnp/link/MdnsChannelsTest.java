@@ -90,7 +90,7 @@ class MdnsChannelsTest {
 
     @Test
     void aNetworkShorterThanSixteenBitsWarnsOnceForTheAddressAndStillOpens() throws IOException {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(MdnsChannels.class)) {
             MdnsChannelSource source = MdnsChannels.onTheLan(InterfaceLookup.host(), this::record);
 
             source.open(LOOPBACK);
@@ -111,7 +111,7 @@ class MdnsChannelsTest {
 
     @Test
     void aNetworkOfSixteenBitsOrMoreDoesNotWarn() throws IOException {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(MdnsChannels.class)) {
             for (int length : new int[] {16, 24}) {
                 MdnsChannels.onTheLan(address -> NetworkInterface.getByInetAddress(LOOPBACK),
                     (address, lookup) -> Optional.of(new AdvertisedSubnet.Prefix((Inet4Address) LOOPBACK, length)),
@@ -125,7 +125,7 @@ class MdnsChannelsTest {
 
     @Test
     void aShortNetworkWarnsAgainForADifferentAddress() throws IOException {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(MdnsChannels.class)) {
             MdnsChannelSource source = MdnsChannels.onTheLan(address -> NetworkInterface.getByInetAddress(LOOPBACK),
                 (address, lookup) -> Optional.of(new AdvertisedSubnet.Prefix((Inet4Address) LOOPBACK, 15)),
                 this::record);

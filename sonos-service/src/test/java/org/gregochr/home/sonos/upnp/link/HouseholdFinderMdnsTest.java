@@ -237,7 +237,7 @@ class HouseholdFinderMdnsTest {
 
     @Test
     void aSearchThatThrowsFindsNothingAndLeavesTheOthersClaimsAndLogsOnlyItsClass() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(HouseholdFinder.class)) {
             HouseholdFinder.Result result = finder(() -> {
                 throw new IllegalStateException("secret-detail 192.0.2.1");
             }, () -> List.of(claim(1, FakeIds.HOUSEHOLD_1))).find(List.of(), HouseholdFinderTest.ANY);
@@ -250,7 +250,7 @@ class HouseholdFinderMdnsTest {
 
     @Test
     void anMdnsSearchThatThrowsLeavesSsdpAlone() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(HouseholdFinder.class)) {
             HouseholdFinder.Result result = finder(() -> List.of(claim(1, FakeIds.HOUSEHOLD_1)), () -> {
                 throw new IllegalStateException("boom");
             }).find(List.of(), HouseholdFinderTest.ANY);
@@ -308,7 +308,7 @@ class HouseholdFinderMdnsTest {
 
     @Test
     void theConfirmationOfBothSourcesIsLoggedAsOneLine() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(HouseholdFinder.class)) {
             finder(() -> List.of(claim(1, FakeIds.HOUSEHOLD_1)), () -> List.of(claim(2, FakeIds.HOUSEHOLD_1)))
                 .find(List.of(), HouseholdFinderTest.ANY);
 

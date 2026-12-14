@@ -106,7 +106,7 @@ class SmallRulesTest {
     @Test
     void anUnknownTransportStateIsStoppedAndLoggedOncePerValue() {
         TransportStates states = new TransportStates();
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(TransportStates.class)) {
             assertThat(states.map("WEIRD")).isEqualTo(TransportState.STOPPED);
             assertThat(states.map("WEIRD")).isEqualTo(TransportState.STOPPED);
             assertThat(states.map("OTHER")).isEqualTo(TransportState.STOPPED);
@@ -122,7 +122,7 @@ class SmallRulesTest {
     @Test
     void atMostSixteenDistinctUnknownStatesAreLogged() {
         TransportStates states = new TransportStates();
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(TransportStates.class)) {
             for (int i = 0; i < 40; i++) {
                 states.map("WEIRD" + i);
             }
@@ -133,7 +133,7 @@ class SmallRulesTest {
 
     @Test
     void anUnknownStateIsCleanedBeforeItIsLogged() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(TransportStates.class)) {
             new TransportStates().map("BAD\nLINE" + "x".repeat(100));
 
             assertThat(log.messages().get(0)).doesNotContain("\n").hasSizeLessThan(100);

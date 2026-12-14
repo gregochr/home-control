@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -56,6 +57,7 @@ final class Bootstrap {
     private final LinkTimings timings;
     private final Runnable changed;
     private final AtomicBoolean active = new AtomicBoolean();
+    private final AtomicInteger unfinished = new AtomicInteger();
     private volatile boolean stopped;
     private boolean nothingLogged;
     private Duration backoff;
@@ -81,10 +83,50 @@ final class Bootstrap {
         stopped = true;
     }
 
+    /**
+     * Whether no attempt is queued or running. An attempt counts from the moment it is handed to the executor, so a
+     * kick that has not started running yet is not idle, and it ends only after both discovery rounds, the confirming
+     * and the notice of the change are done. A retry that is waiting for its time does not count, and once the work
+     * is stopped no attempt is handed to the executor any more, so an idle stopped bootstrap stays idle.
+     *
+     * @return true if no attempt is queued or running
+     */
+    boolean idle() {
+        return unfinished.get() == 0;
+    }
+
+    /**
+     * Hands an attempt to the executor, counted until it ends. Each submission counts down exactly once, whether its
+     * task ends (also by throwing, even inline inside {@code execute}) or the executor refuses it, whichever comes
+     * first: the flag is per submission.
+     */
+    private void submit() {
+        AtomicBoolean counted = new AtomicBoolean(true);
+        unfinished.incrementAndGet();
+        try {
+            executor.execute(() -> {
+                try {
+                    attempt();
+                } finally {
+                    countDown(counted);
+                }
+            });
+        } catch (RuntimeException e) {
+            countDown(counted);
+            throw e;
+        }
+    }
+
+    private void countDown(AtomicBoolean counted) {
+        if (counted.compareAndSet(true, false)) {
+            unfinished.decrementAndGet();
+        }
+    }
+
     /** Starts looking, unless an attempt is already under way or the work has been stopped. */
     void kick() {
         if (!stopped && active.compareAndSet(false, true)) {
-            executor.execute(this::attempt);
+            submit();
         }
     }
 
@@ -118,7 +160,7 @@ final class Bootstrap {
         try {
             scheduler.schedule(() -> {
                 if (!stopped) {
-                    executor.execute(this::attempt);
+                    submit();
                 }
             }, wait);
         } catch (RejectedExecutionException e) {
