@@ -126,3 +126,5 @@ before the PR that raised them merges.
 - [x] `ExecutorPlayTest`: the slow-write test is renamed `aJoinThatTakesSixSecondsOfManualTimeIsFollowedByThePlay`,
   which says what it proves.
 - [x] `FakeSonos.regroup`: already `Topologies.moved`, used by the other tests too. Stale, already fixed.
+- [x] `KeyResolver` and `CatalogueDiff` (sonos `room`) near-duplicate hue's key and diff logic. (4c) Moved to the
+  H5 decision list as D11 (`docs/H5-REVIEW.md`), so it is no longer a nit.
