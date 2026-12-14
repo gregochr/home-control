@@ -345,27 +345,31 @@ but is not in the slot, and no second lock scope to race with.
   under the queue lock, for the resource's active ramp. `CANCEL` settles the ramp `cancelled`, with `byCommandId`
   the new command, and drops its queued point. A point already running finishes first: nothing interrupts the
   running command. `REBASE` means "don't cancel": the nudge rebases the ramp when it succeeds (2.4).
-  - **A resolving ramp is already in the slot** (Codex, PR #129: C3, C4, C5). When the worker takes a ramp command,
-    the queue records a **resolving** ramp (phase `RESOLVING`, no plan yet, no points) in a second field of the slot,
-    `resolving`, beside the active ramp, which keeps running untouched until the new one installs (step 3 above). It
-    is published in `QueueView` in the same critical section that sets `running`, but not in the `ramp` member of the
-    resource's state, which shows only the active ramp. Every cancellation path that targets the resource acts on
-    both fields, so it finds a ramp whose starter is still running exactly as it finds an installed one:
-    - a same-queue command's `onRamp` at enqueue (C3: `off` accepted while a wake ramp resolves);
+  - **A ramp is cancellable from the moment it is accepted** (Codex, PR #129: C3 to C6). A ramp command is
+    **pending** from enqueue until it installs or ends: first queued, then resolving (its starter running). The queue
+    keeps its pending ramp commands in a field of the slot, `pending`, beside the active ramp, which keeps running
+    untouched until a new one installs (step 3 above). It is published in `QueueView` under the queue lock that
+    changes it, but not in the `ramp` member of the resource's state, which shows only the active ramp. Every
+    cancellation path that targets the resource acts on the active ramp **and on every pending ramp command accepted
+    before the cancelling command** (lower acceptance sequence), so it finds a ramp exactly as it finds an installed
+    one, whether that ramp is queued, resolving or running:
+    - a same-queue command's `onRamp` at enqueue (C3: `off` accepted while a wake ramp resolves; C6: a partial
+      `light` accepted while the ramp command is still queued behind another command);
     - a cross-resource override: a Hue command or `all-off` on an overlapping group, which cancels through
       `ledger.cancelRamp` on the room's queue (C4: `off` on a containing zone while the room's ramp resolves);
     - `DELETE …/ramp` (C5: liminal's snooze or stop while the ramp resolves).
 
-    Cancelling a resolving ramp only marks it cancelled, with the reason and `byCommandId`, under the queue lock; it
-    can't settle the command, which is still running. `finish()` then checks the mark in the install's critical
-    section: a cancelled resolving ramp does **not** install, the command ends `cancelled` with that reason, and no
-    point is ever sent. A `REBASE` against a resolving ramp is kept as a pending rebase and applied at install (R4).
-    `DELETE` on a resolving ramp answers 200 with `status: cancelled`, `cancelReason: deleted`, from the mark, so
-    liminal's `no-ramp` case means only "no ramp at all". If the starter throws, the resolving ramp is removed in
-    the same critical section as the `Failed` settle, so nothing stays in the slot. A resolving ramp is never handed
-    to the runner and never paced; the watch is unarmed (R1). Gated-starter tests, each holding the starter and
-    releasing it after the override: same-queue `off`, zone `off`, `all-off`, `DELETE`, a Sonos nudge (rebase
-    applied at install), and a starter that throws.
+    Cancelling a pending ramp only marks it cancelled, with the reason and `byCommandId`, under the queue lock. A
+    marked ramp command that is still queued is settled `cancelled` when the worker reaches it, without running its
+    starter. A marked one that is resolving can't be settled while its starter runs, so `finish()` checks the mark in
+    the install's critical section: it does **not** install, the command ends `cancelled` with that reason, and no
+    point is ever sent. A `REBASE` against a pending ramp is kept as a pending rebase and applied at install (R4).
+    `DELETE` on a pending ramp answers 200 with `status: cancelled`, `cancelReason: deleted`, from the mark, so
+    liminal's `no-ramp` case means only "no ramp at all". If the starter throws, the ramp leaves `pending` in the
+    same critical section as the `Failed` settle. A pending ramp is never handed to the runner and never paced; the
+    watch is unarmed (R1). Gated-worker tests, each holding the worker or the starter and releasing it after the
+    override: same-queue `off` and partial `light` with the ramp queued, the same with it resolving, zone `off`,
+    `all-off`, `DELETE`, a Sonos nudge (rebase applied at install), and a starter that throws.
   - **`RampSpec.onRamp` returns `NONE`** in both services: a queued ramp doesn't cancel the active one at enqueue.
     The old ramp keeps running and is `replaced` only when the new one is installed (step 3 above).
   - Hue's snapshot has no family (PLAN 6.6), so the default gives `NONE`: a snapshot during a ramp captures the
@@ -721,8 +725,8 @@ Default, accepted by the owner 2026-12-15 (was question 11):
 - **`DELETE …/ramp[?rampKey=…]`** is synchronous (was question 10, default, accepted by the owner 2026-12-15).
   It makes no device call on its request thread.
   - It cancels the active, resolving or queued ramp on the resource and answers 200 with the ramp command's outcome
-    (`status: cancelled`, `cancelReason: deleted`). A resolving ramp (its starter still running) is marked cancelled
-    and never installs (2.3, C5).
+    (`status: cancelled`, `cancelReason: deleted`). A pending ramp (queued, or its starter still running) is marked
+    cancelled and never installs (2.3, C5).
   - No ramp, or a `rampKey` that doesn't match, is 404 `not-found` with `reason: no-ramp`. An unknown resource is
     404 `unknown-resource`.
   - **A Sonos ramp past its commit point** (`PAUSING`, 2.5) can no longer be cancelled: `DELETE` answers **409
@@ -1398,3 +1402,4 @@ a doc. The owner's answers and the CineFilm correction of 2026-12-15 follow the 
 | C3 | P1. A same-family command accepted while the ramp's starter was resolving escaped cancellation, because `onRamp` ran only at enqueue; the ramp's first point would then undo it (relight after `off`). | A **resolving** `ActiveRamp` is placed in the slot when the worker takes the ramp command, so enqueue-time `onRamp` finds it; a cancel marks it and `finish()` refuses to install (2.3). Gated-starter test. |
 | C4 | P1. The same race across resources: a Hue command or `all-off` on an overlapping zone found no installed room ramp to cancel. | The same resolving ramp: the zone's `ledger.cancelRamp` on the room's queue marks it, and it never installs (2.3). Gated-starter tests for a zone `off` and `all-off`. |
 | C5 | P1. `DELETE` while the starter ran answered `no-ramp`, and the ramp installed afterwards, so liminal's snooze or stop left a wake ramp climbing. | `DELETE` finds the resolving ramp, marks it cancelled and answers 200 `cancelled deleted`; `finish()` refuses to install (2.3, 2.9). Gated-starter test. |
+| C6 | P1. A same-family command (a partial `light`) accepted while the ramp command was still queued, before the worker took it, escaped cancellation: C3's resolving marker was created only when the worker took the ramp. | The marker becomes **pending**, from enqueue: queued or resolving ramp commands are cancellable by every override accepted after them; a marked queued ramp is settled `cancelled` without running its starter (2.3). Gated-worker test for this ordering. |
