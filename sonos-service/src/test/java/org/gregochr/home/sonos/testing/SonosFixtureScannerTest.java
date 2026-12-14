@@ -113,6 +113,14 @@ class SonosFixtureScannerTest {
     }
 
     @Test
+    void acceptsTheMdnsGroupAndNoOtherMulticastAddress() {
+        assertThat(problems("224.0.0.251")).isEmpty();
+        assertFinds("group " + 239 + ".255.255.250", "IPv4");
+        assertFinds("group " + 224 + ".0.0.252", "IPv4");
+        assertFinds("group " + 224 + ".0.1.1", "IPv4");
+    }
+
+    @Test
     void aLoopbackAddressIsAllowedInTestSourcesAndNeverInFixtures() {
         assertThat(SonosFixtureScanner.problems("http://" + 127 + ".0.0.1:8080/x", false)).isEmpty();
         assertThat(SonosFixtureScanner.problems("http://" + 127 + ".0.0.1:8080/x", true)).isNotEmpty();

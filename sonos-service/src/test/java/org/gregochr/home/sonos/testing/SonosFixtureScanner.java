@@ -53,8 +53,8 @@ public final class SonosFixtureScanner {
     private static final Pattern ATTRIBUTE_NAME = Pattern.compile(
         "(?<![A-Za-z])(ZoneName|roomName|friendlyName|displayName)=\\\\?[\"']([^\"'\\\\]*)");
 
-    /** A multicast group (224.0.0.0/4) names no one: the mDNS and SSDP groups are public protocol constants. */
-    private static final Pattern MULTICAST = Pattern.compile("2(?:2[4-9]|3\\d)(?:\\.\\d{1,3}){3}");
+    /** The IANA mDNS group (RFC 6762); it names no one. The owner approved it on 2026-12-14. */
+    private static final String MDNS_GROUP = "224.0.0.251";
     private static final List<String> DOCUMENTATION_PREFIXES = List.of("192.0.2.", "198.51.100.", "203.0.113.");
     private static final List<String> NAMESPACE_URLS = List.of("http://schemas.xmlsoap.org/soap/",
         "http://purl.org/dc/elements/1.1/", "http://www.w3.org/2001/XInclude");
@@ -455,9 +455,8 @@ public final class SonosFixtureScanner {
 
     private static boolean isAllowedIpv4(String address, boolean fixture) {
         return DOCUMENTATION_PREFIXES.stream().anyMatch(address::startsWith) || !fixture && "127.0.0.1".equals(address)
-            || MULTICAST.matcher(address).matches();
+            || MDNS_GROUP.equals(address);
     }
-
 
     private static boolean isForbiddenIpv6(String address) {
         boolean hasHex = address.chars().anyMatch(c -> Character.digit(c, 16) >= 0);
