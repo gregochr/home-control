@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.gregochr.home.deck.testing.Envelopes;
 import org.gregochr.home.deck.testing.FakeEventServer.Connection;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.ScheduledHandle;
+import org.gregochr.home.platform.core.time.Scheduler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -283,5 +285,38 @@ class StreamSessionDirectTest {
         assertThat(done.await(5, TimeUnit.SECONDS)).as("woken by the end of the closing").isTrue();
         assertThat(quiet).isTrue();
         finishing.join();
+    }
+
+    @Test
+    void aSessionEndedWhileItsIdleCheckIsBeingStartedStopsTheCheckItself() throws Exception {
+        newSession(false);
+        AtomicInteger cancels = new AtomicInteger();
+        Scheduler racing = new Scheduler() {
+            @Override
+            public ScheduledHandle schedule(Runnable task, Duration delay) {
+                return rig.scheduler.schedule(task, delay);
+            }
+
+            @Override
+            public ScheduledHandle scheduleAtFixedRate(Runnable task, Duration initialDelay, Duration period) {
+                // The session ends after the check is created and before the session has recorded it, so finish()
+                // finds no check to stop: only the line under test can.
+                session.finish(StreamSession.End.STOPPED, "stopped");
+                return cancels::incrementAndGet;
+            }
+        };
+        StreamEnvironment base = rig.environment();
+        StreamSession.Parts parts = new StreamSession.Parts(client, rig.server.eventsUri(),
+            StreamSettings.defaults(), new StreamEnvironment(base.ticker(), racing, base.waiter(), base.random(),
+                base.liveness()), applier, new EnvelopeDecoder(ServiceName.HUE), freshness,
+            progressCalls::incrementAndGet, open, ServiceName.HUE, () -> { }, () -> { });
+        session = new StreamSession(parts, applier.begin(false), null);
+
+        StreamSession.Result outcome = session.run();
+
+        assertThat(outcome.end()).isEqualTo(StreamSession.End.STOPPED);
+        assertThat(cancels).as("the idle check was cancelled, once").hasValue(1);
+        assertThat(session.awaitQuiescent(TestPatience.NETWORK)).isTrue();
+        assertThat(open).hasValue(0);
     }
 }
