@@ -6,7 +6,7 @@ package org.gregochr.home.admin.read;
  *
  * @param online whether any player is usable
  * @param playersFound how many visible players the last topology listed
- * @param discovery how the speakers were found: {@code ssdp}, {@code seed} or {@code none}
+ * @param discovery how the speakers were found: {@code ssdp}, {@code mdns}, {@code seed} or {@code none}
  * @param apiDisabled whether any player refuses the service
  * @param eventsSilent whether a speaker subscription delivered no event
  * @param unresolved how many things have no usable key

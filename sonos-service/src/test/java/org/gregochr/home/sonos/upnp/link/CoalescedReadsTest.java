@@ -107,7 +107,7 @@ class CoalescedReadsTest {
                 throw new IllegalStateException("secret detail");
             }
         };
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(CoalescedReads.class)) {
             coalesced.request("a");
             executor.runAll();
             assertThat(log.messages()).containsExactly("A full read failed: IllegalStateException");

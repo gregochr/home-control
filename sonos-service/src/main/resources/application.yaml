@@ -6,6 +6,10 @@ spring:
 server:
   port: ${sonos.server-port:8781}
 
+sonos:
+  # The mDNS group (RFC 6762). It is configurable, but there is no reason to change it; see ADR-0031.
+  mdns-group: 224.0.0.251
+
 logging:
   level:
     # The JDK's HTTP server (the NOTIFY listener) logs each request line at DEBUG and TRACE, and a NOTIFY request

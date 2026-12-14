@@ -124,7 +124,7 @@ class SsdpSearchTest {
             FakeIds.HOUSEHOLD_1));
         channel.reply(Duration.ofMillis(300), Ip.doc(10), reply(Ip.doc(10), 1401, FakeIds.PLAYER_1,
             FakeIds.HOUSEHOLD_1));
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(SsdpSearch.class)) {
             SsdpSearch.Round round = search(3).search();
             assertThat(round.found()).isEmpty();
             assertThat(round.dropped()).isEqualTo(3);
@@ -147,7 +147,7 @@ class SsdpSearchTest {
         channel.reply(Duration.ofMillis(100), Ip.doc(10), "garbage");
         channel.reply(Duration.ofMillis(200), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
             FakeIds.HOUSEHOLD_1));
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(SsdpSearch.class)) {
             assertThat(search(3).search().found()).hasSize(1);
             assertThat(log.messages()).containsExactly(
                 "SSDP round dropped some replies read=2 dropped=1 reasons={STATUS=1}");
@@ -159,11 +159,11 @@ class SsdpSearchTest {
     void aRoundThatDroppedNothingLogsNothing() {
         channel.reply(Duration.ofMillis(100), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
             FakeIds.HOUSEHOLD_1));
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(SsdpSearch.class)) {
             assertThat(search(3).search().found()).hasSize(1);
             assertThat(log.everything()).isEmpty();
         }
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(SsdpSearch.class)) {
             new SsdpSearch(new FakeSsdpChannel(clock), clock.ticker(), ANY_1400, 3, INTERVAL, WINDOW).search();
             assertThat(log.everything()).isEmpty();
         }
@@ -225,7 +225,7 @@ class SsdpSearchTest {
     @Test
     void aSendFailureEndsTheRoundLoggedByClassOnly() {
         channel.failSend(new IOException("secret detail"));
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(SsdpSearch.class)) {
             SsdpSearch.Round round = search(3).search();
             assertThat(round.found()).isEmpty();
             assertThat(log.messages()).containsExactly("An SSDP search failed: IOException");
@@ -276,7 +276,7 @@ class SsdpSearchTest {
             FakeIds.HOUSEHOLD_1));
         channel.reply(Duration.ofMillis(100), Ip.doc(10), reply(Ip.doc(10), 1400, FakeIds.PLAYER_1,
             FakeIds.HOUSEHOLD_1));
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(SsdpSearch.class)) {
             SsdpSearch.Round round = new SsdpSearch(channel, clock.ticker(), refusing, 1, INTERVAL, WINDOW).search();
             assertThat(round.found()).extracting(SsdpReplies.Found::id).containsExactly(FakeIds.player(1));
             assertThat(round.dropped()).isEqualTo(1);

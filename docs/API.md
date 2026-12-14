@@ -396,7 +396,7 @@ settling).
 | `id` | The household's hashed id, or null until one is chosen. |
 | `online` | True while any player is usable (it answers and does not refuse the service). |
 | `playersFound` | How many visible players the last topology listed. `0` means discovery found nothing. |
-| `discovery` | How the speakers were found: `ssdp`, `seed` (configured addresses) or `none`. |
+| `discovery` | How the speakers were found: `ssdp`, `mdns`, `seed` (configured addresses) or `none`. |
 | `apiDisabled` | `true` while any player refuses the service. A diagnostic; `online` does not fold it in. |
 | `eventsSilent` | `true` if a speaker subscription delivered no event: the firewall, or the advertised address, is wrong. |
 | `unresolved` | What matched nothing or collided, as `kind/key` labels, sorted: a pin, the default coordinator, a per-room cap, the household, or two rooms whose names make the same key. They answer 404 until fixed. |
