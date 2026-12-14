@@ -69,6 +69,23 @@ class StartupTest {
     }
 
     @Test
+    void aGroupThatIsNotLinkLocalMulticastStopsStartupNamingTheSetting() {
+        // Command-line arguments, because application.yaml gives the group a default that plain properties lose to.
+        assertThatThrownBy(() -> builder().run(PORT, "--sonos.mdns-group=192.0.2.5").close())
+            .hasStackTraceContaining("sonos.mdns-group must be a multicast address");
+        assertThatThrownBy(() -> builder().run(PORT, "--sonos.mdns-group=not-an-address").close())
+            .hasStackTraceContaining("sonos.mdns-group must be an IPv4 literal");
+    }
+
+    @Test
+    void aBadGroupIsIgnoredWhenMdnsIsOff() {
+        try (ConfigurableApplicationContext context = builder().run(PORT, "--sonos.mdns-group=not-an-address",
+            "--sonos.mdns=false")) {
+            assertThat(context.isRunning()).isTrue();
+        }
+    }
+
+    @Test
     void aBadHouseholdStopsStartup() {
         failsWith(builder("sonos.household=not-a-hash"), "sonos.household");
     }
@@ -90,6 +107,7 @@ class StartupTest {
             assertThat(environment.getProperty("management.endpoints.web.exposure.include")).isEqualTo("health");
             assertThat(environment.getProperty("springdoc.api-docs.enabled")).isEqualTo("false");
             assertThat(environment.getProperty("spring.application.name")).isEqualTo("sonos-service");
+            assertThat(environment.getProperty("sonos.mdns-group")).isEqualTo("224.0.0.251");
             assertThat(context.getBean(FakeSonos.class)).isNotNull();
         }
     }
@@ -131,7 +149,7 @@ class StartupTest {
         int eventPort = freePort();
         int ssdpPort = freePort();
         Path config = Files.writeString(directory.resolve("config.yaml"), "sonos:\n  advertise-ip: 127.0.0.1\n"
-            + "  event-port: " + eventPort + "\n  ssdp-port: " + ssdpPort + "\n");
+            + "  mdns: false\n  event-port: " + eventPort + "\n  ssdp-port: " + ssdpPort + "\n");
 
         try (ConfigurableApplicationContext context = new SpringApplicationBuilder(SonosServiceApplication.class)
             .profiles("production").web(WebApplicationType.SERVLET)
@@ -142,6 +160,7 @@ class StartupTest {
                     .isEqualTo(factory);
             }
             assertThat(context.getBean(LinkSettings.class).eventBind().getPort()).isEqualTo(eventPort);
+            assertThat(context.getBean(LinkSettings.class).mdnsChannels()).as("mdns is off, so no 5353").isNull();
             assertThat(context.getBean(SpeakerEndpointPolicy.class).accepts(new InetSocketAddress("192.0.2.9", 1400)))
                 .isTrue();
             MulticastSsdpChannel channel = (MulticastSsdpChannel) context.getBean(SsdpChannel.class);

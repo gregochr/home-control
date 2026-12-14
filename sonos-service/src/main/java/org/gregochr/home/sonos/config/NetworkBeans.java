@@ -12,6 +12,8 @@ import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.gregochr.home.sonos.upnp.link.LinkSettings;
 import org.gregochr.home.sonos.upnp.link.LinkTimings;
 import org.gregochr.home.sonos.upnp.link.LocalAddress;
+import org.gregochr.home.sonos.upnp.link.MdnsChannelSource;
+import org.gregochr.home.sonos.upnp.link.MdnsChannels;
 import org.gregochr.home.sonos.upnp.link.MulticastSsdpChannel;
 import org.gregochr.home.sonos.upnp.link.SpeakerAddresses;
 import org.gregochr.home.sonos.upnp.link.SsdpChannel;
@@ -31,6 +33,7 @@ public class NetworkBeans {
 
     static final int SSDP_PORT = 1900;
     private static final String SSDP_GROUP = "239.255.255.250";
+    static final int MDNS_PORT = 5353;
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
 
     /**
@@ -43,8 +46,11 @@ public class NetworkBeans {
     LinkSettings linkSettings(SonosSettings settings) {
         List<InetSocketAddress> seeds = settings.seedIps().stream()
             .map(ip -> new InetSocketAddress(ip, SpeakerEndpointPolicy.SPEAKER_PORT)).toList();
-        return new LinkSettings(settings.household(), settings.advertiseIp(), new UdpRoute(),
-            new InetSocketAddress(settings.eventPort()), seeds, LinkTimings.production(), CONNECT_TIMEOUT);
+        UdpRoute route = new UdpRoute();
+        MdnsChannelSource mdns = settings.mdns()
+            ? MdnsChannels.onTheLan(new InetSocketAddress(settings.mdnsGroup(), MDNS_PORT)) : null;
+        return new LinkSettings(settings.household(), settings.advertiseIp(), route,
+            new InetSocketAddress(settings.eventPort()), seeds, LinkTimings.production(), CONNECT_TIMEOUT, mdns);
     }
 
     /**

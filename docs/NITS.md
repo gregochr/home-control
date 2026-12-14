@@ -59,6 +59,13 @@ before the PR that raised them merges.
 - [ ] Older lines in `docs/PLAN.md` and `AGENTS.md` are longer than 120 columns (outside tables and code blocks).
   Reflow them.
 
+### Step 4m (mDNS discovery)
+
+- [ ] `HouseholdFinder` keeps legacy constructors (SSDP-only and the TCP test seams) that only tests use. Fold them
+  into one constructor and a test builder.
+- [ ] `LinkSettings` takes a nullable `MdnsChannelSource`, where `null` means off. An `Optional` or a named off value
+  would say so in the type.
+
 ## Done
 
 (Items move here with the sweep PR that fixed or closed them.)

@@ -92,7 +92,8 @@ class SonosLinkTest {
         }
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET);
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET,
+            null);
         link = SonosLink.create(settings, clocks, timers, executor, channel, new SpeakerAddresses(),
             address -> Arrays.stream(ports).anyMatch(port -> port == address.getPort()));
         link.transport().addListener(heard);
@@ -147,7 +148,8 @@ class SonosLinkTest {
         link.close();
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET);
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET,
+            null);
         FakeSsdpChannel silent = new FakeSsdpChannel(clock);
         link = SonosLink.create(settings, clocks, scheduler, Runnable::run, silent, new SpeakerAddresses(),
             address -> false);
@@ -179,7 +181,8 @@ class SonosLinkTest {
         link.close();
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET);
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET,
+            null);
         link = SonosLink.create(settings, clocks, scheduler, Runnable::run, new FakeSsdpChannel(clock),
             new SpeakerAddresses(), address -> false);
         link.start();

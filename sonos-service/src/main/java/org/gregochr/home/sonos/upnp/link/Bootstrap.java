@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
 
@@ -20,9 +21,10 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Finds the household and its first topology, and again whenever no player of it is reachable (STEP-4,
- * "Discovery"): SSDP, then seeds, then the last known addresses, with a wait that starts at {@code rediscoveryMin},
- * doubles to {@code rediscoveryMax} and resets on success. Once a household is chosen it is fixed for the life of
- * the process; another that appears later is logged once and ignored. One attempt runs at a time.
+ * "Discovery"): SSDP and mDNS together, then seeds, then the last known addresses, with a wait that starts at
+ * {@code rediscoveryMin}, doubles to {@code rediscoveryMax} and resets on success. Once a household is chosen it is
+ * fixed for the life of the process; another that appears later is logged once and ignored. One attempt runs at a
+ * time.
  */
 final class Bootstrap {
 
@@ -102,14 +104,30 @@ final class Bootstrap {
                 Duration wait = backoff;
                 backoff = wait.multipliedBy(2).compareTo(timings.rediscoveryMax()) > 0 ? timings.rediscoveryMax()
                     : wait.multipliedBy(2);
-                scheduler.schedule(() -> {
-                    if (!stopped) {
-                        executor.execute(this::attempt);
-                    }
-                }, wait);
+                scheduleRetry(wait);
             }
         }
         changed.run();
+    }
+
+    /** Schedules the next attempt, unless the work was stopped meanwhile: the scheduler may be shut down by then. */
+    private void scheduleRetry(Duration wait) {
+        if (stopped) {
+            return;
+        }
+        try {
+            scheduler.schedule(() -> {
+                if (!stopped) {
+                    executor.execute(this::attempt);
+                }
+            }, wait);
+        } catch (RejectedExecutionException e) {
+            // The scheduler was shut down between the check and the call: only a stop does that, and a stopped
+            // bootstrap starts nothing, so there is nothing to reset.
+            if (!stopped) {
+                throw e;
+            }
+        }
     }
 
     private boolean search() {
