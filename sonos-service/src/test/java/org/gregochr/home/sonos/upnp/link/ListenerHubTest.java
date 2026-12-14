@@ -95,7 +95,7 @@ class ListenerHubTest {
         Recorder good = new Recorder(false);
         hub.add(bad);
         hub.add(good);
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(ListenerHub.class)) {
             hub.favouritesChanged();
             hub.favouritesChanged();
             assertThat(log.messages()).containsExactly("A device listener threw IllegalStateException",
@@ -137,7 +137,7 @@ class ListenerHubTest {
     void serialExecutorRunsTasksInOrderAndSurvivesAThrowingOne() {
         List<Integer> order = new ArrayList<>();
         SerialExecutor serial = new SerialExecutor(DIRECT, 16, () -> { });
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(SerialExecutor.class)) {
             serial.execute(() -> order.add(1));
             serial.execute(() -> {
                 throw new IllegalArgumentException("secret detail");
@@ -182,7 +182,7 @@ class ListenerHubTest {
         List<Integer> order = new ArrayList<>();
         List<String> overflows = new ArrayList<>();
         SerialExecutor serial = new SerialExecutor(parked, 3, () -> overflows.add("overflow"));
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(SerialExecutor.class)) {
             for (int i = 1; i <= 5; i++) {
                 int n = i;
                 serial.execute(() -> order.add(n));

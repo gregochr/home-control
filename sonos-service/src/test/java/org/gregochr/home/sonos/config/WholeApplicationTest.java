@@ -23,6 +23,7 @@ import org.gregochr.home.sonos.command.TransportSpec;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.LoopbackBinding;
+import org.gregochr.home.sonos.testing.DiscoveryRounds;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
@@ -119,6 +120,7 @@ class WholeApplicationTest {
         if (context != null) {
             context.close();
         }
+        DiscoveryRounds.awaitNone();
         speaker.close();
     }
 

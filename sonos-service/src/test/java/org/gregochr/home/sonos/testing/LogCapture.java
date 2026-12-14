@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.testing;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -19,18 +20,37 @@ public final class LogCapture implements AutoCloseable {
 
     private static final String OWN = "org.gregochr.";
 
+    private final Predicate<String> wanted;
+
     private final Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
     private final Level previous = root.getLevel();
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>() {
         @Override
         protected void append(ILoggingEvent event) {
-            if (event.getLoggerName().startsWith(OWN)) {
+            if (wanted.test(event.getLoggerName())) {
                 super.append(event);
             }
         }
     };
 
+    /** Captures every event of the project's loggers. */
     public LogCapture() {
+        this(name -> name.startsWith(OWN));
+    }
+
+    /**
+     * Captures the events of one class's logger only, for a test of what that class logs: another component that
+     * logs while the test runs (a discovery round on a thread an earlier test left behind, a context another test
+     * class kept) is then not caught, so an exact assertion cannot be broken by something it does not test.
+     *
+     * @param source the class whose logger is captured (a logger named for a class nested in it is captured too)
+     */
+    public LogCapture(Class<?> source) {
+        this(name -> name.equals(source.getName()) || name.startsWith(source.getName() + "$"));
+    }
+
+    private LogCapture(Predicate<String> wanted) {
+        this.wanted = wanted;
         appender.start();
         root.addAppender(appender);
         root.setLevel(Level.TRACE);

@@ -34,7 +34,7 @@ class MdnsSearchLogTest {
 
     @Test
     void aRoundThatFoundNoSpeakerLogsOneInfoLineOfCounts() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(MdnsSearch.class)) {
             rig.channel.packet(Duration.ofMillis(100), MdnsRig.source(10), new byte[3]);
             rig.channel.packet(Duration.ofMillis(200), MdnsRig.source(10),
                 MdnsPacketBuilder.with(MdnsRig.speaker(10), 2, 0x86));
@@ -52,7 +52,7 @@ class MdnsSearchLogTest {
 
     @Test
     void aRoundThatHeardNothingAtAllStillSaysSo() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(MdnsSearch.class)) {
             rig.search(3).search();
 
             assertThat(log.messages()).containsExactly(
@@ -62,7 +62,7 @@ class MdnsSearchLogTest {
 
     @Test
     void aRoundThatFoundASpeakerLogsOnlyAtDebug() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(MdnsSearch.class)) {
             rig.speaks(10, 100).speaks(11, 200);
             rig.channel.packet(Duration.ofMillis(300), MdnsRig.source(12), MdnsRig.speaker(12));
 
@@ -77,7 +77,7 @@ class MdnsSearchLogTest {
 
     @Test
     void aSocketFailureIsLoggedByClassAloneAndThenTheCountsAreToo() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(MdnsSearch.class)) {
             rig.channel.failReceive(new IOException("secret-detail 192.0.2.10"));
 
             rig.search(3).search();
@@ -90,7 +90,7 @@ class MdnsSearchLogTest {
 
     @Test
     void aPacketThatMakesTheCheckThrowIsLoggedByClassAlone() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(MdnsSearch.class)) {
             rig.channel.packet(Duration.ofMillis(100), MdnsRig.source(10), MdnsRig.speaker(10));
             MdnsSearch search = new MdnsSearch(() -> rig.channel, rig.clock.ticker(), address -> {
                 throw new IllegalStateException("secret-detail " + address);
@@ -118,7 +118,7 @@ class MdnsSearchLogTest {
             }
             throw (RuntimeException) next;
         }, rig.clock.ticker(), MdnsRig.ANY_1400, 3, MdnsRig.INTERVAL, MdnsRig.WINDOW);
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(MdnsSearch.class)) {
             MdnsSearch.Round first = search.search();
             MdnsSearch.Round second = search.search();
             MdnsSearch.Round third = search.search();

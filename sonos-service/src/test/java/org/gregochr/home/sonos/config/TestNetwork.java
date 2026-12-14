@@ -101,12 +101,29 @@ public class TestNetwork {
      * @return the settings
      */
     public static LinkSettings settings(List<InetSocketAddress> seeds) {
+        return settings(seeds, Duration.ofMillis(100), Duration.ofSeconds(1), Duration.ofMillis(50));
+    }
+
+    /**
+     * Link settings for a context whose link finds nothing and need not: its first search closes at once (a window
+     * of zero sends the one query and collects nothing) and the next is an hour away, so a context that stays in the
+     * JVM after its test class has ended (Spring keeps one cached) never goes on searching and logging into
+     * whichever test is capturing logs at that moment.
+     *
+     * @return the settings
+     */
+    static LinkSettings quiet() {
+        return settings(List.of(), Duration.ofHours(1), Duration.ofHours(1), Duration.ZERO);
+    }
+
+    private static LinkSettings settings(List<InetSocketAddress> seeds, Duration rediscoveryMin,
+                                         Duration rediscoveryMax, Duration window) {
         InetAddress loopback = InetAddress.getLoopbackAddress();
-        LinkTimings timings = new LinkTimings(1, Duration.ofMillis(10), Duration.ofMillis(50), Duration.ofSeconds(5),
-            Duration.ofMillis(100), Duration.ofSeconds(1), TestPatience.SOCKET, Duration.ofSeconds(5),
+        LinkTimings timings = new LinkTimings(1, Duration.ofMillis(10), window, Duration.ofSeconds(5),
+            rediscoveryMin, rediscoveryMax, TestPatience.SOCKET, Duration.ofSeconds(5),
             Duration.ofSeconds(60), Duration.ofMinutes(5), Duration.ofSeconds(10), Duration.ofSeconds(10),
             Duration.ofSeconds(1), Duration.ofMinutes(5), 0.8, Duration.ofSeconds(2), 16, 32, 256 * 1024,
-            Duration.ofMinutes(3), 1, Duration.ofMillis(10), Duration.ofMillis(50));
+            Duration.ofMinutes(3), 1, Duration.ofMillis(10), window);
         return new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
             new InetSocketAddress(loopback, 0), seeds, timings, TestPatience.SOCKET, local -> new SilentMdnsChannel());
     }
@@ -123,7 +140,7 @@ public class TestNetwork {
 
     @Bean
     LinkSettings noSeeds() {
-        return settings(List.of());
+        return quiet();
     }
 
     @Bean

@@ -63,7 +63,7 @@ class HouseholdFinderClaimsTest {
     void claimsNoAddressAnswersForAreLoggedOnceAsCountsAtInfo() {
         claim(Ip.doc(10), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
         claim(Ip.doc(11), FakeIds.PLAYER_2, FakeIds.HOUSEHOLD_2, 200);
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(HouseholdFinder.class)) {
             HouseholdFinder.Result result = finder(TestPatience.SOCKET, address -> Optional.empty())
                 .find(List.of(), HouseholdFinderTest.ANY);
             assertThat(result.confirmed()).isEmpty();
@@ -76,7 +76,7 @@ class HouseholdFinderClaimsTest {
     @Test
     void anAnswerThatContradictsTheClaimIsCountedAsContradicted() {
         claim(Ip.doc(10), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(HouseholdFinder.class)) {
             HouseholdFinder.Result result = finder(TestPatience.SOCKET, address -> Optional.of(FakeIds.HOUSEHOLD_2))
                 .find(List.of(), HouseholdFinderTest.ANY);
             assertThat(result.confirmed()).isEmpty();
@@ -90,7 +90,7 @@ class HouseholdFinderClaimsTest {
     @Test
     void confirmedClaimsAreLoggedAtDebug() {
         claim(Ip.doc(10), FakeIds.PLAYER_1, FakeIds.HOUSEHOLD_1, 100);
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(HouseholdFinder.class)) {
             finder(TestPatience.SOCKET, address -> Optional.of(FakeIds.HOUSEHOLD_1))
                 .find(List.of(), HouseholdFinderTest.ANY);
             assertThat(log.messages())
@@ -101,7 +101,7 @@ class HouseholdFinderClaimsTest {
 
     @Test
     void noClaimsAtAllLogNothing() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(HouseholdFinder.class)) {
             finder(TestPatience.SOCKET, address -> Optional.empty()).find(List.of(), HouseholdFinderTest.ANY);
             assertThat(log.everything()).isEmpty();
         }

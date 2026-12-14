@@ -1,10 +1,14 @@
 package org.gregochr.home.sonos.api;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.sonos.config.ApiStubs;
 import org.gregochr.home.sonos.config.SonosServiceApplication;
+import org.gregochr.home.sonos.testing.DiscoveryRounds;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,6 +16,7 @@ import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
@@ -51,6 +56,13 @@ abstract class SonosApiTestBase {
         };
     }
 
+    /** The contexts whose first discovery round has been waited for: once each, since the rounds ran at its start. */
+    private static final Set<ApplicationContext> SETTLED = Collections.synchronizedSet(
+        Collections.newSetFromMap(new IdentityHashMap<>()));
+
+    @Autowired
+    private ApplicationContext context;
+
     @Autowired
     protected MockMvc mvc;
 
@@ -62,6 +74,9 @@ abstract class SonosApiTestBase {
 
     @BeforeEach
     void theHouseholdIsUp() {
+        if (SETTLED.add(context)) {
+            DiscoveryRounds.awaitNone();
+        }
         sonos.healAll();
         sonos.clearCalls();
         sonos.statusOf(1, true, false);

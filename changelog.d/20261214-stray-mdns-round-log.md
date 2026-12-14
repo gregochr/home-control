@@ -1,0 +1,3 @@
+### Fixed — a discovery round left running by one sonos-service test no longer logs into another
+
+A test whose Spring context was closed at once (or kept in the JVM, with discovery retrying every second) left an mDNS or SSDP round running on its own thread, and that round's "round found no speaker" line landed in whichever test was capturing logs, so `containsExactly` assertions failed now and then. The test contexts that find nothing now search once and then wait an hour, the tests that start a context wait for the rounds to end (`DiscoveryRounds`, which finds the round threads in a thread dump), and `LogCapture` can capture one class's logger only, which the tests that assert on exactly what one component logged now do. Production shutdown is unchanged.

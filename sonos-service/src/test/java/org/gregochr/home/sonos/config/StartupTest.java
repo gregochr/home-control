@@ -14,11 +14,13 @@ import java.util.List;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
+import org.gregochr.home.sonos.testing.DiscoveryRounds;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.gregochr.home.sonos.upnp.link.LinkSettings;
 import org.gregochr.home.sonos.upnp.link.MulticastSsdpChannel;
 import org.gregochr.home.sonos.upnp.link.SsdpChannel;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,6 +41,11 @@ class StartupTest {
         properties.addAll(List.of(extra));
         return new SpringApplicationBuilder(SonosServiceApplication.class, ApiStubs.class)
             .profiles("test").web(WebApplicationType.SERVLET).properties(properties.toArray(String[]::new));
+    }
+
+    @AfterEach
+    void noRoundOutlivesTheTest() {
+        DiscoveryRounds.awaitNone();
     }
 
     private static Throwable rootCause(Throwable failure) {

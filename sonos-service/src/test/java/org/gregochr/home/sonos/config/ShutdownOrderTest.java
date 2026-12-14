@@ -11,7 +11,9 @@ import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.sonos.command.TransportSpec;
 import org.gregochr.home.sonos.room.SonosKinds;
+import org.gregochr.home.sonos.testing.DiscoveryRounds;
 import org.gregochr.home.sonos.upnp.link.SonosLink;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -75,6 +77,11 @@ class ShutdownOrderTest {
                 return ProblemType.SHUTTING_DOWN == refused.problem().type() ? "refuse" : "accept";
             }
         }
+    }
+
+    @AfterEach
+    void noRoundOutlivesTheTest() {
+        DiscoveryRounds.awaitNone();
     }
 
     @Test
