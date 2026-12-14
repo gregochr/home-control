@@ -85,16 +85,7 @@ public final class SsdpReplies {
         }
     }
 
-    private record Located(InetSocketAddress address, Rejection failed) {
-    }
-
-    private static final String SCHEME = "http://";
-    private static final String PATH = "/xml/device_description.xml";
-    private static final Pattern IPV4 = Pattern.compile("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
-    private static final Pattern PORT_DIGITS = Pattern.compile("\\d{1,5}");
-    private static final Pattern HOUSEHOLD = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
     private static final Pattern USN = Pattern.compile("uuid:(RINCON_[0-9A-Za-z]{1,40})::.*");
-    private static final int MAX_PORT = 65_535;
 
     private SsdpReplies() {
     }
@@ -112,6 +103,20 @@ public final class SsdpReplies {
             : Optional.empty();
     }
 
+    /** Maps each location check to the rejection of the same name; a new check will not compile until it is here. */
+    static Rejection rejectionOf(LocationRules.Failure failure) {
+        return switch (failure) {
+            case LOCATION_MISSING -> Rejection.LOCATION_MISSING;
+            case LOCATION_SCHEME -> Rejection.LOCATION_SCHEME;
+            case LOCATION_HOST -> Rejection.LOCATION_HOST;
+            case LOCATION_PORT_FORM -> Rejection.LOCATION_PORT_FORM;
+            case LOCATION_PATH -> Rejection.LOCATION_PATH;
+            case SOURCE -> Rejection.SOURCE;
+            case PORT -> Rejection.PORT;
+            case ENDPOINT -> Rejection.ENDPOINT;
+        };
+    }
+
     /**
      * Reads a reply and says why it was dropped, if it was. The reason is only a name: nothing of the reply goes
      * into it.
@@ -127,71 +132,19 @@ public final class SsdpReplies {
         if (lines.length == 0 || !lines[0].startsWith("HTTP/1.1 200")) {
             return new Outcome.Rejected(Rejection.STATUS);
         }
-        Located location = location(header(lines, "location"), source, policy);
+        LocationRules.Located location = LocationRules.locate(header(lines, "location"), source, policy);
         if (location.address() == null) {
-            return new Outcome.Rejected(location.failed());
+            return new Outcome.Rejected(rejectionOf(location.failed()));
         }
         Optional<PlayerId> id = playerId(header(lines, "usn"));
         if (id.isEmpty()) {
             return new Outcome.Rejected(Rejection.USN);
         }
         String household = header(lines, "x-rincon-household");
-        if (household == null || !HOUSEHOLD.matcher(household).matches()) {
+        if (!LocationRules.validHousehold(household)) {
             return new Outcome.Rejected(Rejection.HOUSEHOLD);
         }
         return new Outcome.Accepted(new Found(id.get(), household, location.address()));
-    }
-
-    private static Located location(String value, InetAddress source, SpeakerEndpointPolicy policy) {
-        Rejection malformed = malformed(value);
-        if (malformed != null) {
-            return new Located(null, malformed);
-        }
-        String authority = value.substring(SCHEME.length(), authorityEnd(value));
-        int colon = authority.indexOf(':');
-        if (!authority.substring(0, colon).equals(source.getHostAddress())) {
-            return new Located(null, Rejection.SOURCE);
-        }
-        int port = Integer.parseInt(authority.substring(colon + 1));
-        if (port > MAX_PORT) {
-            return new Located(null, Rejection.PORT);
-        }
-        InetSocketAddress address = new InetSocketAddress(source, port);
-        return policy.accepts(address) ? new Located(address, null) : new Located(null, Rejection.ENDPOINT);
-    }
-
-    /**
-     * Names the first part of a {@code LOCATION} that is not {@code http://<dotted quad>:<1-5 digits>/xml/...}, or
-     * null if the whole value is well formed. Only the name of a check leaves here, never any of the value.
-     */
-    private static Rejection malformed(String value) {
-        if (value == null || value.isEmpty()) {
-            return Rejection.LOCATION_MISSING;
-        }
-        if (!value.startsWith(SCHEME)) {
-            return Rejection.LOCATION_SCHEME;
-        }
-        int end = authorityEnd(value);
-        String authority = value.substring(SCHEME.length(), end);
-        int colon = authority.indexOf(':');
-        if (!IPV4.matcher(colon < 0 ? authority : authority.substring(0, colon)).matches()) {
-            return Rejection.LOCATION_HOST;
-        }
-        if (colon < 0 || !PORT_DIGITS.matcher(authority.substring(colon + 1)).matches()) {
-            return Rejection.LOCATION_PORT_FORM;
-        }
-        return value.substring(end).equals(PATH) ? null : Rejection.LOCATION_PATH;
-    }
-
-    /** Where the authority of a {@code http://} value ends: at the first {@code /}, {@code ?} or {@code #}. */
-    private static int authorityEnd(String value) {
-        for (int i = SCHEME.length(); i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c == '/' || c == '?' || c == '#') {
-                return i;
-            }
-        }
-        return value.length();
     }
 
     private static Optional<PlayerId> playerId(String usn) {

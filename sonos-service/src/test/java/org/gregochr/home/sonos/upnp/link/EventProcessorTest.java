@@ -102,7 +102,7 @@ class EventProcessorTest {
 
     @Test
     void aLastChangeThatCannotBeParsedIsLoggedBySizeAndScheduledForAFullRead() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(EventProcessor.class)) {
             processor.handle(AV, event(propertySet("LastChange", "<<not xml")));
             assertThat(log.messages()).hasSize(1);
             assertThat(log.messages().get(0)).startsWith("A LastChange was rejected");
@@ -139,7 +139,7 @@ class EventProcessorTest {
 
     @Test
     void aBodyThatIsRejectedIsLoggedBySizeAndScheduledForAFullReadAndTheNextEventStillWorks() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(EventProcessor.class)) {
             processor.handle(AV, event(Fixtures.text("attacks/doctype-no-entities.xml")));
             assertThat(log.messages()).hasSize(1);
             assertThat(log.messages().get(0)).startsWith("A NOTIFY body was rejected");

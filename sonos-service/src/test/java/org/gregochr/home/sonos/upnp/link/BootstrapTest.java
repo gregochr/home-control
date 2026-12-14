@@ -109,6 +109,21 @@ class BootstrapTest {
     }
 
     @Test
+    void aHouseholdOnlyMdnsFoundIsChosenAndReportedAsMdns() {
+        Set<Integer> ports = Set.of(rig.speaker(1).address().getPort(), second.address().getPort());
+        HouseholdFinder finder = new HouseholdFinder(List::of, () -> List.of(new SsdpReplies.Found(
+            FakeIds.player(1), FakeIds.HOUSEHOLD_1, rig.speaker(1).address())), rig.calls, List.of(),
+            address -> ports.contains(address.getPort()), rig.ticker, TestTimings.normal().confirmTimeout(), null,
+            address -> Optional.of(FakeIds.player(1)));
+        new Bootstrap(finder, state, "", rig.cache, rig.transport::readTopology, scheduler, Runnable::run,
+            rig.ticker, TestTimings.normal(), changes::incrementAndGet).kick();
+
+        assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
+        assertThat(state.status(1, false, false).discovery()).isEqualTo(Discovery.MDNS);
+        assertThat(scheduler.pendingTasks()).isZero();
+    }
+
+    @Test
     void whenNothingIsFoundTheWaitStartsAtTheMinimumDoublesAndStopsAtTheMaximum() {
         bootstrap("", TestTimings.rediscovery(Duration.ofSeconds(5), Duration.ofSeconds(7)), Runnable::run).kick();
         assertThat(attempts()).isEqualTo(1);
@@ -422,5 +437,30 @@ class BootstrapTest {
     private static List<String> nothingFound(LogCapture log) {
         return log.events().stream().filter(event -> event.getFormattedMessage().startsWith("Discovery found no"))
             .map(event -> event.getLevel() + " " + event.getFormattedMessage()).toList();
+    }
+
+    @Test
+    void aSatelliteThatIsTheOnlyClaimBootstrapsTheTopologyReadAndEveryRoomResolves() {
+        FakeSpeaker speaker = rig.speaker(1);
+        String uuid = FakeIds.PLAYER_1;
+        speaker.answer("GetZoneGroupState", SoapAnswers.zoneGroupState("<ZoneGroupState><ZoneGroups>"
+            + "<ZoneGroup Coordinator=\"" + uuid + "\" ID=\"" + uuid + ":1\"><ZoneGroupMember UUID=\"" + uuid
+            + "\" Location=\"http://" + InetAddress.getLoopbackAddress().getHostAddress() + ":"
+            + speaker.address().getPort() + DESCRIPTION + "\" ZoneName=\"Den\" Icon=\"\" Configuration=\"1\""
+            + " SoftwareVersion=\"0.0.0-0\" SWGen=\"2\" BootSeq=\"12\"><Satellite UUID=\""
+            + FakeIds.player(4).uuid() + "\" Location=\"http://192.0.2.14:1400" + DESCRIPTION
+            + "\" ZoneName=\"Den\" Invisible=\"1\"/></ZoneGroupMember></ZoneGroup></ZoneGroups>"
+            + "<VanishedDevices></VanishedDevices></ZoneGroupState>"));
+        claim(speaker, FakeIds.player(4).uuid(), FakeIds.HOUSEHOLD_1, 100);
+
+        bootstrap("", TestTimings.normal(), Runnable::run).kick();
+
+        assertThat(state.chosen()).isEqualTo(FakeIds.HOUSEHOLD_1);
+        assertThat(rig.cache.current()).isPresent();
+        assertThat(rig.cache.current().get().players()).extracting(player -> player.id())
+            .containsExactly(FakeIds.player(1));
+        assertThat(rig.cache.addressOf(FakeIds.player(1))).contains(speaker.address());
+        assertThat(rig.cache.addressOf(FakeIds.player(4))).isEmpty();
+        assertThat(scheduler.pendingTasks()).isZero();
     }
 }

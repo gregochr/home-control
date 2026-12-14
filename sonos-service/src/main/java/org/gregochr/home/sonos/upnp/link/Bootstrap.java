@@ -5,7 +5,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -20,9 +22,10 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Finds the household and its first topology, and again whenever no player of it is reachable (STEP-4,
- * "Discovery"): SSDP, then seeds, then the last known addresses, with a wait that starts at {@code rediscoveryMin},
- * doubles to {@code rediscoveryMax} and resets on success. Once a household is chosen it is fixed for the life of
- * the process; another that appears later is logged once and ignored. One attempt runs at a time.
+ * "Discovery"): SSDP and mDNS together, then seeds, then the last known addresses, with a wait that starts at
+ * {@code rediscoveryMin}, doubles to {@code rediscoveryMax} and resets on success. Once a household is chosen it is
+ * fixed for the life of the process; another that appears later is logged once and ignored. One attempt runs at a
+ * time.
  */
 final class Bootstrap {
 
@@ -54,6 +57,7 @@ final class Bootstrap {
     private final LinkTimings timings;
     private final Runnable changed;
     private final AtomicBoolean active = new AtomicBoolean();
+    private final AtomicInteger unfinished = new AtomicInteger();
     private volatile boolean stopped;
     private boolean nothingLogged;
     private Duration backoff;
@@ -79,10 +83,50 @@ final class Bootstrap {
         stopped = true;
     }
 
+    /**
+     * Whether no attempt is queued or running. An attempt counts from the moment it is handed to the executor, so a
+     * kick that has not started running yet is not idle, and it ends only after both discovery rounds, the confirming
+     * and the notice of the change are done. A retry that is waiting for its time does not count, and once the work
+     * is stopped no attempt is handed to the executor any more, so an idle stopped bootstrap stays idle.
+     *
+     * @return true if no attempt is queued or running
+     */
+    boolean idle() {
+        return unfinished.get() == 0;
+    }
+
+    /**
+     * Hands an attempt to the executor, counted until it ends. Each submission counts down exactly once, whether its
+     * task ends (also by throwing, even inline inside {@code execute}) or the executor refuses it, whichever comes
+     * first: the flag is per submission.
+     */
+    private void submit() {
+        AtomicBoolean counted = new AtomicBoolean(true);
+        unfinished.incrementAndGet();
+        try {
+            executor.execute(() -> {
+                try {
+                    attempt();
+                } finally {
+                    countDown(counted);
+                }
+            });
+        } catch (RuntimeException e) {
+            countDown(counted);
+            throw e;
+        }
+    }
+
+    private void countDown(AtomicBoolean counted) {
+        if (counted.compareAndSet(true, false)) {
+            unfinished.decrementAndGet();
+        }
+    }
+
     /** Starts looking, unless an attempt is already under way or the work has been stopped. */
     void kick() {
         if (!stopped && active.compareAndSet(false, true)) {
-            executor.execute(this::attempt);
+            submit();
         }
     }
 
@@ -102,14 +146,30 @@ final class Bootstrap {
                 Duration wait = backoff;
                 backoff = wait.multipliedBy(2).compareTo(timings.rediscoveryMax()) > 0 ? timings.rediscoveryMax()
                     : wait.multipliedBy(2);
-                scheduler.schedule(() -> {
-                    if (!stopped) {
-                        executor.execute(this::attempt);
-                    }
-                }, wait);
+                scheduleRetry(wait);
             }
         }
         changed.run();
+    }
+
+    /** Schedules the next attempt, unless the work was stopped meanwhile: the scheduler may be shut down by then. */
+    private void scheduleRetry(Duration wait) {
+        if (stopped) {
+            return;
+        }
+        try {
+            scheduler.schedule(() -> {
+                if (!stopped) {
+                    submit();
+                }
+            }, wait);
+        } catch (RejectedExecutionException e) {
+            // The scheduler was shut down between the check and the call: only a stop does that, and a stopped
+            // bootstrap starts nothing, so there is nothing to reset.
+            if (!stopped) {
+                throw e;
+            }
+        }
     }
 
     private boolean search() {

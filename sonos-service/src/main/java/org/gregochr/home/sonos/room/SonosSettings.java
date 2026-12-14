@@ -31,11 +31,14 @@ import org.gregochr.home.platform.core.naming.PinChecks;
  * @param defaultCoordinator the key of the room whose group {@code group} joins by default, or null
  * @param favouritesRefresh how often the favourites list is read when no event says it changed
  * @param pins pinned room and favourite keys
+ * @param mdns whether speakers are also looked for over mDNS
+ * @param mdnsGroup the link-local multicast group the mDNS search joins, or null when mDNS is off
  */
 public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optional<InetAddress> advertiseIp,
                             List<InetAddress> seedIps, String household, int volumeStep, int maxVolume,
                             Map<String, Integer> maxVolumePerRoom, ResourceKey defaultCoordinator,
-                            Duration favouritesRefresh, Pins pins) {
+                            Duration favouritesRefresh, Pins pins, boolean mdns,
+                            InetAddress mdnsGroup) {
 
     /** The most any volume can be. */
     public static final int VOLUME_MAX = 100;
@@ -61,11 +64,13 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
      * @param favouritesRefresh a duration from a minute to a day
      * @param roomPins room key to hashed id
      * @param favouritePins favourite key to hashed id
+     * @param mdns whether to look for speakers over mDNS too
+     * @param mdnsGroup an IPv4 link-local multicast literal; read only when {@code mdns} is on
      */
     public record Raw(int serverPort, int eventPort, int ssdpPort, String advertiseIp, List<String> seedIps,
                       String household, int volumeStep, int maxVolume, Map<String, Integer> maxVolumePerRoom,
                       String defaultCoordinator, Duration favouritesRefresh, Map<String, String> roomPins,
-                      Map<String, String> favouritePins) {
+                      Map<String, String> favouritePins, boolean mdns, String mdnsGroup) {
     }
 
     /**
@@ -82,7 +87,8 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
             range("max-volume", raw.maxVolume(), 0, VOLUME_MAX), caps(raw.maxVolumePerRoom()),
             coordinator(raw.defaultCoordinator()), refresh(raw.favouritesRefresh()),
             new Pins(PinChecks.check("sonos.pins.rooms", entries(raw.roomPins())),
-                PinChecks.check("sonos.pins.favourites", entries(raw.favouritePins()))));
+                PinChecks.check("sonos.pins.favourites", entries(raw.favouritePins()))), raw.mdns(),
+            mdnsGroup(raw.mdns(), raw.mdnsGroup()));
     }
 
     /**
@@ -104,6 +110,23 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
             throw new IllegalArgumentException("sonos." + name + " must be from " + min + " to " + max);
         }
         return value;
+    }
+
+    private static InetAddress mdnsGroup(boolean mdns, String text) {
+        if (!mdns) {
+            return null;
+        }
+        InetAddress group = text != null && IPV4.matcher(text.trim()).matches() ? literal(text.trim()) : null;
+        if (!(group instanceof Inet4Address)) {
+            throw new IllegalArgumentException("sonos.mdns-group must be an IPv4 literal");
+        }
+        if (!group.isMulticastAddress()) {
+            throw new IllegalArgumentException("sonos.mdns-group must be a multicast address");
+        }
+        if (!group.isMCLinkLocal()) {
+            throw new IllegalArgumentException("sonos.mdns-group must be a link-local multicast address, as mDNS is");
+        }
+        return group;
     }
 
     private static Optional<InetAddress> advertise(String text) {

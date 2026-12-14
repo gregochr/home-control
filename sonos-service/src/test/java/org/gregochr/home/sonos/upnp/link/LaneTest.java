@@ -335,7 +335,7 @@ class LaneTest {
         sink.onApply = event -> {
             throw new IllegalArgumentException("body detail");
         };
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(Lane.class)) {
             lane.offer(event(SID, 0));
             assertThat(log.messages()).containsExactly("An event failed to process: IllegalArgumentException");
             assertThat(log.everything()).noneMatch(line -> line.contains("body detail"));
@@ -351,7 +351,7 @@ class LaneTest {
         Lane lane = direct(1, true);
         sink.gapThrows = true;
         lane.offer(event(SID, 0));
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(Lane.class)) {
             lane.offer(event(SID, 1));
             assertThat(log.messages()).containsExactly("A full read could not be requested: IllegalStateException");
         }

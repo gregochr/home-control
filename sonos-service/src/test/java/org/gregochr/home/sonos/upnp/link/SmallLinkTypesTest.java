@@ -18,6 +18,7 @@ import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Ip;
 import org.gregochr.home.sonos.testing.LogCapture;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 class SmallLinkTypesTest {
 
@@ -74,7 +75,7 @@ class SmallLinkTypesTest {
 
     @Test
     void shutdownWaitReturnsWhenEverythingIsDone() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(ShutdownWait.class)) {
             ShutdownWait.await(java.util.List.of(CompletableFuture.completedFuture(null)), 1000);
             assertThat(log.messages()).isEmpty();
         }
@@ -82,7 +83,7 @@ class SmallLinkTypesTest {
 
     @Test
     void shutdownWaitGivesUpAtTheBudgetAndSaysSo() {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(ShutdownWait.class)) {
             ShutdownWait.await(java.util.List.of(new CompletableFuture<>()), 50);
             assertThat(log.messages()).containsExactly(
                 "Unsubscribing did not finish within the shutdown budget; the rest are left to expire");
@@ -93,7 +94,18 @@ class SmallLinkTypesTest {
     void shutdownWaitReportsAFailureByClass() {
         CompletableFuture<Void> failed = new CompletableFuture<>();
         failed.completeExceptionally(new TimeoutException("secret"));
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(ShutdownWait.class)) {
+            ShutdownWait.await(java.util.List.of(failed), 1000);
+            assertThat(log.messages()).containsExactly("Unsubscribing failed: TimeoutException");
+        }
+    }
+
+    @Test
+    void aCaptureOfOneClassHearsOnlyThatClassAndNotAnotherComponentLoggingAtTheSameTime() {
+        CompletableFuture<Void> failed = new CompletableFuture<>();
+        failed.completeExceptionally(new TimeoutException("secret"));
+        try (LogCapture log = new LogCapture(ShutdownWait.class)) {
+            LoggerFactory.getLogger(MdnsSearch.class).info("a round that an earlier test left running");
             ShutdownWait.await(java.util.List.of(failed), 1000);
             assertThat(log.messages()).containsExactly("Unsubscribing failed: TimeoutException");
         }
@@ -146,7 +158,8 @@ class SmallLinkTypesTest {
         java.util.List<InetSocketAddress> seeds = new java.util.ArrayList<>();
         seeds.add(new InetSocketAddress(Ip.doc(1), 1400));
         LinkSettings settings = new LinkSettings("", java.util.Optional.empty(), target -> java.util.Optional.empty(),
-            new InetSocketAddress(0), seeds, LinkTimings.production(), Duration.ofSeconds(2));
+            new InetSocketAddress(0), seeds, LinkTimings.production(), Duration.ofSeconds(2),
+            null);
         seeds.clear();
         assertThat(settings.seeds()).hasSize(1);
     }
