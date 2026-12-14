@@ -345,6 +345,15 @@ but is not in the slot, and no second lock scope to race with.
   under the queue lock, for the resource's active ramp. `CANCEL` settles the ramp `cancelled`, with `byCommandId`
   the new command, and drops its queued point. A point already running finishes first: nothing interrupts the
   running command. `REBASE` means "don't cancel": the nudge rebases the ramp when it succeeds (2.4).
+  - **It is evaluated again at install** (Codex, PR #129). A command accepted while the ramp's starter is still
+    resolving was enqueued when no ramp was installed, so its `onRamp` found nothing to cancel. In the same critical
+    section in which `finish()` installs the ramp, it therefore walks the commands already queued **behind** the ramp
+    command (higher acceptance sequence, same queue, so no other lock) and applies `onRamp` to each. The first
+    `CANCEL` means the ramp does not install: it ends `cancelled` with that reason and `byCommandId` that command, and
+    no point is ever sent. A queued `REBASE` (a Sonos nudge) installs the ramp with that rebase marked pending, as at
+    enqueue (R4). Example: lights off, a wake ramp's starter held, `off` enqueued, starter released: the ramp ends
+    `cancelled overridden` by the `off`, and the room stays dark. Gated-executor tests for both orders (a command
+    queued before install, and after).
   - **`RampSpec.onRamp` returns `NONE`** in both services: a queued ramp doesn't cancel the active one at enqueue.
     The old ramp keeps running and is `replaced` only when the new one is installed (step 3 above).
   - Hue's snapshot has no family (PLAN 6.6), so the default gives `NONE`: a snapshot during a ramp captures the
@@ -1373,3 +1382,4 @@ a doc. The owner's answers and the CineFilm correction of 2026-12-15 follow the 
 |---|---|---|
 | C1 | P1. With only `olderThan`, a delayed older Hue ramp that installs after a newer overlapping one leaves both running. | Arbitration by acceptance sequence in both directions: at install, a ramp that finds a newer overlapping ramp already installed does not install and ends `cancelled replaced`. The orderings that make it hold under any interleaving are stated, with a test for an older ramp finishing after a newer one has installed (2.4). |
 | C2 | P1. `RampWatch` ran only for the resource's own ramp, so a member's pause or outside volume change never reached the covering Sonos ramp. | `onReported` also calls the watch for every ramp covering the resource as a member, found lock-free from the published `RampView`s. The resulting cancel or rebase is deferred until after the member's lock is released (S8). Tested (2.3). |
+| C3 | P1. A same-family command accepted while the ramp's starter was resolving escaped cancellation, because `onRamp` ran only at enqueue; the ramp's first point would then undo it (relight after `off`). | `finish()` applies `onRamp` to the commands queued behind the ramp command, in the install's critical section: a `CANCEL` stops the install with `cancelled` and `byCommandId`, a `REBASE` is marked pending. Gated-executor tests for both orders (2.3). |
