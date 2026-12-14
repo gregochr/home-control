@@ -1,4 +1,4 @@
-package org.gregochr.home.hue.bridge;
+package org.gregochr.home.platform.core.testing;
 
 import java.security.KeyStore;
 import java.security.cert.Certificate;
@@ -6,15 +6,22 @@ import java.security.cert.Certificate;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 
-/** The server-side TLS context of the {@link FakeBridge}: it presents the given leaf certificate. */
-final class FakeTls {
+/** The server-side TLS context of a fake TLS server: it presents the given leaf certificate. */
+public final class FakeTls {
 
     private static final char[] PASSWORD = "fake-bridge".toCharArray();
 
     private FakeTls() {
     }
 
-    static SSLContext serverContext(TestPki.Issued leaf) throws Exception {
+    /**
+     * Builds a server context.
+     *
+     * @param leaf the certificate (and key) to present
+     * @return the context
+     * @throws Exception if the key store cannot be built
+     */
+    public static SSLContext serverContext(TestPki.Issued leaf) throws Exception {
         KeyStore store = KeyStore.getInstance("PKCS12");
         store.load(null, null);
         store.setKeyEntry("bridge", leaf.keys().getPrivate(), PASSWORD, new Certificate[] {leaf.certificate()});

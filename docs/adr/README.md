@@ -90,6 +90,7 @@ RINCON, household or bridge ids, serials, tokens or real names).
 | [0029](0029-admin-app-server-rendered-read-on-request.md) | The admin app's pages: server-rendered, no JavaScript, read on request | Accepted | 2026-12-11 |
 | [0030](0030-artwork-proxy.md) | The artwork proxy | Accepted | 2026-12-11 |
 | [0031](0031-sonos-discovery-over-mdns.md) | Find Sonos speakers over mDNS as well as SSDP | Accepted | 2026-12-13 |
+| [0032](0032-art-from-outside-hosts.md) | Art from outside hosts | Accepted | 2026-12-13 |
 
 ## Adding an ADR
 

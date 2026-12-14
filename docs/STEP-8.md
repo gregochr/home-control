@@ -1298,7 +1298,7 @@ Each was asked in plan v1 and confirmed by the owner on 2026-12-11.
    binding the Tailscale address, and never Funnel.
 3. **Art from other hosts** (many radio logos and Apple Music art live on outside servers) is never fetched, so those
    favourites show a lettered tile. Fetching through the speaker's own `/getaa` might cover some; 8e.3 records it, and
-   any widening is a later PR.
+   any widening is a later PR. *Amended 2026-12-13: outside art is now fetched, under its own rules (ADR-0032, `docs/STEP-8F.md`).*
 4. **One release unit:** a failed admin-app start rolls back all four modules (ADR-0023). **The cost:** a defect in the
    admin app's startup or configuration fails the whole release, so a fix to sonos-service, hue-service or
    deck-adapter waits until the admin app is fixed, or is deployed with `HC_MODULES` leaving the admin app out.

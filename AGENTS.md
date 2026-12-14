@@ -496,3 +496,11 @@ Where a decision has an architecture decision record, the entry links to it (`do
   can still be chosen (a residual risk that predates mDNS; with no seeds, mDNS and SSDP are the only paths). The parser is hand-written and stricter than the RFC, the channel is opened per round, and nothing from a
   packet (ids, names, addresses, the source) is ever logged or printed. Don't add a library, a long-lived socket or a
   logged packet field. [ADR-0031](docs/adr/0031-sonos-discovery-over-mdns.md)
+- Art from outside hosts is a third, separate target kind with its own rules: an `https` URL on a public host only,
+  every resolved address public, off-host and off-link (one bad address refuses the whole name), the connection pinned
+  to the checked address with `Proxy.NO_PROXY` and TLS layered on with the endpoint identification set by hand, no
+  redirects, no revocation checking and no certificate-driven fetches, one deadline over the whole exchange with the
+  socket closed at it, and at most 4 lookups, 60 fetches a minute and 1 fetch per host. Never log a host, path, query,
+  address, header value, certificate or exception message from it. `sonos.art.outside` is `any` by default; `off`
+  brings back the lettered tiles. Don't relax an address range, follow a redirect, add a proxy or a name-based
+  allow-list by suffix. [ADR-0032](docs/adr/0032-art-from-outside-hosts.md)

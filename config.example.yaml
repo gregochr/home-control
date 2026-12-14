@@ -18,6 +18,9 @@ sonos:
   advertise-ip: ""             # blank: the route's source address; else the LAN address, e.g. 192.0.2.20
   mdns: true                   # also find speakers over mDNS (needs nothing in the firewall); false is the rollback
   mdns-group: 224.0.0.251      # the mDNS group (RFC 6762); a link-local multicast address, read only when mdns is on
+  art:
+    outside: any               # art from outside hosts: any (public https hosts), listed, or off (lettered tiles)
+    outside-hosts: []          # exact host names, used only when outside is listed (ADR-0032)
   seed-ips: []                 # rarely needed now: speakers (IP literals) to ask if SSDP and mDNS find nothing
   household: ""                # blank: the only household found; else its hashed id from GET /v1/catalogue
   volume-step: 3

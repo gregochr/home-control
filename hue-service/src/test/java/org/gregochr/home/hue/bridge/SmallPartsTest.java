@@ -10,6 +10,7 @@ import java.util.List;
 import org.gregochr.home.hue.bridge.BridgeResult.BridgeErrors;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.testing.TestPki;
 import org.junit.jupiter.api.Test;
 
 /** The little classes that have little to say each: results, the endpoint and the HTTP clients. */
