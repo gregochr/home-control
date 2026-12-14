@@ -67,7 +67,7 @@ class LogsHoldNoValuesTest {
         // MockMvc's own servlet is test-only), so the framework is listened to at INFO and the app's own loggers at
         // every level.
         root.setLevel(Level.INFO);
-        appLogger.setLevel(Level.ALL);
+        appLogger.setLevel(Level.TRACE);
         appender.start();
         root.addAppender(appender);
     }

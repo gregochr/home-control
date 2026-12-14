@@ -29,7 +29,10 @@ server:
   address: 127.0.0.1
   port: ${admin.server-port:8784}
   # It never trusts X-Forwarded-* headers.
-  forward-headers-strategy: none
+  request:
+    header:
+      forwarded:
+        strategy: none
 
 logging:
   level:

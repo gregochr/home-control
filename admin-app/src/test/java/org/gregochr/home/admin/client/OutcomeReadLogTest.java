@@ -38,7 +38,7 @@ class OutcomeReadLogTest {
     @BeforeEach
     void listen() throws IOException {
         before = logger.getLevel();
-        logger.setLevel(Level.ALL);
+        logger.setLevel(Level.TRACE);
         appender.start();
         logger.addAppender(appender);
         service = new FakeService();

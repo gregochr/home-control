@@ -69,7 +69,7 @@ class BodyLimitTest {
     void aDeclaredLengthOneOverIs413WithoutReadingTheBody() throws Exception {
         String body = json(16385);
         mvc.perform(post("/v1/lamps/desk/brighten").contentType(MediaType.APPLICATION_JSON).content(body))
-            .andExpect(status().isPayloadTooLarge())
+            .andExpect(status().isContentTooLarge())
             .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
             .andExpect(jsonPath("$.type").value(TYPE))
             .andExpect(jsonPath("$.status").value(413));
