@@ -1,0 +1,3 @@
+### CI — checkout no longer leaves the token on disk
+
+Every `actions/checkout` step whose job never uses authenticated git afterwards now sets `persist-credentials: false`, so the job's `GITHUB_TOKEN` is not left in git's credential config for the rest of the job: the `changes`, `deps`, PIT shard and macOS shell jobs in `ci.yml`, all four jobs in `image.yml` (the publish job pushes to GHCR with `docker/login-action`, not git), CodeQL and the security scan. The `build` and `lint` jobs in `ci.yml` keep the default, because they run `git fetch` and `git ls-remote` against `origin` (diff-cover and `scripts/ci-openapi-diff.sh`). `gh` and the GitHub API calls use `GH_TOKEN` or `GITHUB_TOKEN` env vars and are unaffected.

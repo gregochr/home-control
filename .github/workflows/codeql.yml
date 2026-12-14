@@ -26,6 +26,8 @@ jobs:
         language: [java-kotlin, actions]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Initialise CodeQL
         uses: github/codeql-action/init@v4
