@@ -14,10 +14,11 @@ import java.util.List;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
-import org.gregochr.home.sonos.testing.DiscoveryRounds;
+import org.gregochr.home.sonos.testing.DiscoveryIdle;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.gregochr.home.sonos.upnp.link.LinkSettings;
+import org.gregochr.home.sonos.upnp.link.SonosLink;
 import org.gregochr.home.sonos.upnp.link.MulticastSsdpChannel;
 import org.gregochr.home.sonos.upnp.link.SsdpChannel;
 import org.junit.jupiter.api.AfterEach;
@@ -43,9 +44,17 @@ class StartupTest {
             .profiles("test").web(WebApplicationType.SERVLET).properties(properties.toArray(String[]::new));
     }
 
+    private final List<SonosLink> started = new ArrayList<>();
+
+    /** Notes the link of a context that started, so that its discovery is waited for once the context is closed. */
+    private ConfigurableApplicationContext tracked(ConfigurableApplicationContext context) {
+        started.add(context.getBean(SonosLink.class));
+        return context;
+    }
+
     @AfterEach
     void noRoundOutlivesTheTest() {
-        DiscoveryRounds.awaitNone();
+        started.forEach(DiscoveryIdle::await);
     }
 
     private static Throwable rootCause(Throwable failure) {
@@ -86,8 +95,8 @@ class StartupTest {
 
     @Test
     void aBadGroupIsIgnoredWhenMdnsIsOff() {
-        try (ConfigurableApplicationContext context = builder().run(PORT, "--sonos.mdns-group=not-an-address",
-            "--sonos.mdns=false")) {
+        try (ConfigurableApplicationContext context = tracked(builder().run(PORT, "--sonos.mdns-group=not-an-address",
+            "--sonos.mdns=false"))) {
             assertThat(context.isRunning()).isTrue();
         }
     }
@@ -109,7 +118,7 @@ class StartupTest {
 
     @Test
     void theDefaultsAreThoseOfTheDocumentedConfiguration() {
-        try (ConfigurableApplicationContext context = builder().run(PORT)) {
+        try (ConfigurableApplicationContext context = tracked(builder().run(PORT))) {
             Environment environment = context.getEnvironment();
             assertThat(environment.getProperty("management.endpoints.web.exposure.include")).isEqualTo("health");
             assertThat(environment.getProperty("springdoc.api-docs.enabled")).isEqualTo("false");
@@ -123,7 +132,7 @@ class StartupTest {
     void theJdkHttpServerNeverLogsRequestLinesEvenWithTheRootLoggerAtDebug() {
         Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
         Level before = root.getLevel();
-        try (ConfigurableApplicationContext context = builder("logging.level.root=DEBUG").run(PORT)) {
+        try (ConfigurableApplicationContext context = tracked(builder("logging.level.root=DEBUG").run(PORT))) {
             assertThat(context).isNotNull();
             assertThat(root.getLevel()).as("the root really is at debug").isEqualTo(Level.DEBUG);
             for (String name : List.of("com.sun.net.httpserver", "sun.net.httpserver")) {
@@ -158,9 +167,9 @@ class StartupTest {
         Path config = Files.writeString(directory.resolve("config.yaml"), "sonos:\n  advertise-ip: 127.0.0.1\n"
             + "  mdns: false\n  event-port: " + eventPort + "\n  ssdp-port: " + ssdpPort + "\n");
 
-        try (ConfigurableApplicationContext context = new SpringApplicationBuilder(SonosServiceApplication.class)
-            .profiles("production").web(WebApplicationType.SERVLET)
-            .run(PORT, "--sonos.config-file=" + config)) {
+        try (ConfigurableApplicationContext context = tracked(new SpringApplicationBuilder(
+            SonosServiceApplication.class).profiles("production").web(WebApplicationType.SERVLET)
+            .run(PORT, "--sonos.config-file=" + config))) {
             String factory = "networkBeans";
             for (String name : List.of("linkSettings", "speakerEndpointPolicy", "ssdpChannel")) {
                 assertThat(context.getBeanFactory().getBeanDefinition(name).getFactoryBeanName()).as(name)

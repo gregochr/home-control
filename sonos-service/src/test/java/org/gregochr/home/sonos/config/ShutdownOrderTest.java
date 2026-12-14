@@ -11,7 +11,7 @@ import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.sonos.command.TransportSpec;
 import org.gregochr.home.sonos.room.SonosKinds;
-import org.gregochr.home.sonos.testing.DiscoveryRounds;
+import org.gregochr.home.sonos.testing.DiscoveryIdle;
 import org.gregochr.home.sonos.upnp.link.SonosLink;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
@@ -79,9 +79,11 @@ class ShutdownOrderTest {
         }
     }
 
+    private SonosLink link;
+
     @AfterEach
     void noRoundOutlivesTheTest() {
-        DiscoveryRounds.awaitNone();
+        DiscoveryIdle.await(link);
     }
 
     @Test
@@ -90,6 +92,7 @@ class ShutdownOrderTest {
         ConfigurableApplicationContext context = new SpringApplicationBuilder(SonosServiceApplication.class,
             ApiStubs.class, RecordingLink.class).profiles("test").web(WebApplicationType.SERVLET)
             .run("--server.port=0");
+        link = context.getBean(SonosLink.class);
 
         context.close();
 

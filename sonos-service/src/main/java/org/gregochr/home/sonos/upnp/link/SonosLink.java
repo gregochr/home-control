@@ -88,6 +88,17 @@ public final class SonosLink implements AutoCloseable {
         core.hub.householdChanged();
     }
 
+    /**
+     * Whether discovery is between attempts: none is queued or running, so no discovery round is under way and none
+     * can start until a later kick or a retry that has come due. Once the link's scheduling has stopped none starts at
+     * all. A test waits for this where it would otherwise leave a round running into the next test.
+     *
+     * @return true if no discovery attempt is queued or running
+     */
+    public boolean discoveryIdle() {
+        return bootstrap.idle();
+    }
+
     /** Chooses the local address, starts the listener (if eventing can work), schedules the probe, and looks. */
     public void start() {
         LinkTimings timings = settings.timings();

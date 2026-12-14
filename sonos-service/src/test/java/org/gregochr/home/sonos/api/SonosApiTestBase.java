@@ -8,9 +8,10 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.sonos.config.ApiStubs;
 import org.gregochr.home.sonos.config.SonosServiceApplication;
-import org.gregochr.home.sonos.testing.DiscoveryRounds;
+import org.gregochr.home.sonos.testing.DiscoveryIdle;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.Topologies;
+import org.gregochr.home.sonos.upnp.link.SonosLink;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,12 +57,15 @@ abstract class SonosApiTestBase {
         };
     }
 
-    /** The contexts whose first discovery round has been waited for: once each, since the rounds ran at its start. */
+    /** The contexts whose first discovery attempt has been waited for: once each, since it ran at the start. */
     private static final Set<ApplicationContext> SETTLED = Collections.synchronizedSet(
         Collections.newSetFromMap(new IdentityHashMap<>()));
 
     @Autowired
     private ApplicationContext context;
+
+    @Autowired
+    private SonosLink link;
 
     @Autowired
     protected MockMvc mvc;
@@ -75,7 +79,7 @@ abstract class SonosApiTestBase {
     @BeforeEach
     void theHouseholdIsUp() {
         if (SETTLED.add(context)) {
-            DiscoveryRounds.awaitNone();
+            DiscoveryIdle.await(link);
         }
         sonos.healAll();
         sonos.clearCalls();

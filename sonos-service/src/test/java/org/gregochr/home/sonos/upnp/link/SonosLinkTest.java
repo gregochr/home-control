@@ -419,4 +419,19 @@ class SonosLinkTest {
         scheduler.advance(Duration.ofMinutes(15));
         assertThat(speaker.requests()).hasSize(seen);
     }
+
+    @Test
+    void discoveryIsIdleUntilTheFirstAttemptIsHandedOverAndAgainOnceItHasRun() {
+        List<Runnable> queued = new ArrayList<>();
+        linkAccepting(queued::add, speaker.address().getPort());
+        assertThat(link.discoveryIdle()).as("nothing has been started").isTrue();
+
+        link.start();
+
+        assertThat(link.discoveryIdle()).as("the first attempt is queued, and has not run").isFalse();
+        while (!queued.isEmpty()) {
+            queued.remove(0).run();
+        }
+        assertThat(link.discoveryIdle()).as("the attempt has ended and the retry, if any, is a wait").isTrue();
+    }
 }
