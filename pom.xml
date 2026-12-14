@@ -46,7 +46,7 @@
         <!-- Test scope only: generates the stand-in certificates for the Hue bridge fake. Boot doesn't manage it. -->
         <bcpkix.version>1.87</bcpkix.version>
         <!-- Test scope only: admin-app's page tests parse the rendered HTML. Boot doesn't manage it. -->
-        <jsoup.version>1.23.2</jsoup.version>
+        <jsoup.version>1.24.1</jsoup.version>
 
         <!-- Plugin versions (goldenhour's, unless noted) -->
         <checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>

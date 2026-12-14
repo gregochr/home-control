@@ -143,7 +143,9 @@ class only).
 `GetHouseholdID` before it counts. A forged mDNS claim can do nothing a forged SSDP claim can't: at worst it makes
 the service send a `GetHouseholdID` to port 1400 on an on-link IPv4 address. The risk that predates this plan stays
 as STEP-4 recorded it: a LAN impostor that answers `GetHouseholdID` with the right household can be chosen as the
-topology source. mDNS makes that no easier, since SSDP claims are confirmed and preferred first (section 5).
+topology source. mDNS claims are also checked against the player id the speaker reports, and a claim at a last
+known or seed address is preferred, but an impostor that answers both questions correctly can still be chosen. This is
+a residual risk; with seeds removed, mDNS and SSDP are the only paths.
 
 ### 5. `HouseholdFinder` runs both searches at once
 
@@ -279,22 +281,28 @@ packet is committed; `SonosFixtureScanTest` and `PublicFilesScanTest` pass with 
       household on the LAN, and with two and no pin every room is unresolved.
    2. Release with `seed-ips` still set. Check the log has no `mDNS round found no speaker` line and that the DEBUG
       counts show 7 claims. The health card shows `ssdp` only if SSDP confirmed a speaker too; expect `mdns`.
-   3. Remove all but one seed (question 2), restart sonos-service, and check every room resolves with
+   3. Remove `seed-ips` (empty list) (question 2), restart sonos-service, and check every room resolves with
       `discovery: mdns`.
 4. **Rollback** is a config edit and a restart, with no image rollback: `sonos.mdns: false` and `seed-ips` restored.
 
 ## Open questions for the owner
 
-1. **Build order:** build this now, before Monday's step 9 work, or after v1? It's one PR, and it removes the
-   hand-kept list of addresses. **Default: now.**
-2. **Remove `seed-ips` from the box once mDNS is proven?** Without seeds, a restart while mDNS is broken (a router
-   change that stops multicast, say) leaves the service with nothing to find speakers by, since the last known
-   addresses don't survive a restart. **Default: keep one seed, a speaker with a reserved address, as a backstop.**
-3. **May `PublicFilesScanner.ALLOWED_ADDRESSES` gain the mDNS group address?** It is RFC 6762's fixed IPv4 group,
-   the same for every network, so it identifies nothing, and it sits beside the SSDP group that the list already
-   allows. The code and docs must name it, and hiding the literal from the scan would be working around a gate, so
-   this widens the allowlist by one entry and needs the owner's yes. **Default: yes.** (This plan names it in words
-   for that reason.)
+All three are answered (owner, 2026-12-13).
+
+1. **Build order:** build this now, before Monday's step 9 work, or after v1? **Answered: build now.**
+2. **Remove `seed-ips` from the box once mDNS is proven?** **Answered: yes, remove every seed.** The `seed-ips` key
+   stays in the config format, with an empty list. A restart while mDNS is broken then leaves the service with
+   nothing to find speakers by, which the owner accepts; the rollback below restores the seeds.
+3. **May `PublicFilesScanner.ALLOWED_ADDRESSES` gain the mDNS group address?** **Answered: yes.** It is RFC 6762's
+   fixed IPv4 group, and it is the only allowlist change. (This plan names it in words for that reason.)
+
+## Spike result (Delivery step 1, done 2026-12-13)
+
+A single group-bound IPv4 `DatagramChannel` with `SO_REUSEADDR` only, `IP_MULTICAST_IF`, a hop limit of 255 and a
+join on the LAN interface can send the query from the same socket, so the send-only fallback socket the plan allowed
+for is **not needed**. A round got 6 Sonos responses, all from port 5353 and on-link, and avahi stayed healthy.
+Receiving with a non-blocking channel and a selector worked; a blocking receive with a timeout through the channel
+seam is also fine, and is what the build uses.
 
 ## Review log
 

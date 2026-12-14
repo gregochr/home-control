@@ -92,7 +92,8 @@ class SonosLinkTest {
         }
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET);
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET,
+            null);
         link = SonosLink.create(settings, clocks, timers, executor, channel, new SpeakerAddresses(),
             address -> Arrays.stream(ports).anyMatch(port -> port == address.getPort()));
         link.transport().addListener(heard);
@@ -147,7 +148,8 @@ class SonosLinkTest {
         link.close();
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET);
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET,
+            null);
         FakeSsdpChannel silent = new FakeSsdpChannel(clock);
         link = SonosLink.create(settings, clocks, scheduler, Runnable::run, silent, new SpeakerAddresses(),
             address -> false);
@@ -179,7 +181,8 @@ class SonosLinkTest {
         link.close();
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.of(loopback), target -> Optional.empty(),
-            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET);
+            new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET,
+            null);
         link = SonosLink.create(settings, clocks, scheduler, Runnable::run, new FakeSsdpChannel(clock),
             new SpeakerAddresses(), address -> false);
         link.start();
@@ -415,5 +418,20 @@ class SonosLinkTest {
         int seen = speaker.requests().size();
         scheduler.advance(Duration.ofMinutes(15));
         assertThat(speaker.requests()).hasSize(seen);
+    }
+
+    @Test
+    void discoveryIsIdleUntilTheFirstAttemptIsHandedOverAndAgainOnceItHasRun() {
+        List<Runnable> queued = new ArrayList<>();
+        linkAccepting(queued::add, speaker.address().getPort());
+        assertThat(link.discoveryIdle()).as("nothing has been started").isTrue();
+
+        link.start();
+
+        assertThat(link.discoveryIdle()).as("the first attempt is queued, and has not run").isFalse();
+        while (!queued.isEmpty()) {
+            queued.remove(0).run();
+        }
+        assertThat(link.discoveryIdle()).as("the attempt has ended and the retry, if any, is a wait").isTrue();
     }
 }

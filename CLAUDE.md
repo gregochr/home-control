@@ -41,8 +41,8 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
 - **Hue:** the bridge's local CLIP v2 HTTPS API. Bridge IP and bridge ID come from config and the app key from a
   secrets file; no discovery. Verify the bridge certificate against Signify's root CA and the bridge ID. The client
   is written here and lives inside `hue-service`; `~/IdeaProjects/hue-java-client` is a reference only.
-- **Sonos:** the speakers' local UPnP/SOAP API, not the Sonos cloud API. Discover speakers by SSDP, with static IPs
-  in config as a fallback. Subscribe to UPnP events, received on a small JDK HTTP listener (Spring MVC does not
+- **Sonos:** the speakers' local UPnP/SOAP API, not the Sonos cloud API. Discover speakers by SSDP and mDNS together (ADR-0031),
+  with static IPs in config as a rarely needed fallback. Subscribe to UPnP events, received on a small JDK HTTP listener (Spring MVC does not
   route the `NOTIFY` method). The client is written here, Spring-free, inside `sonos-service`.
 - **Every device service has the same shape**, provided by `platform-core` (Spring-free) and
   `platform-spring-boot-starter`: resources at `/v1/{kind}/{key}`, commands that return 202 with a command id and

@@ -105,7 +105,7 @@ class SonosSettingsTest {
 
         private SonosSettings.Raw build() {
             return new SonosSettings.Raw(port, event, ssdp, advertise, seeds, household, step, max, caps, coordinator,
-                refresh, roomPins, favouritePins);
+                refresh, roomPins, favouritePins, true, "224.0.0.251");
         }
     }
 

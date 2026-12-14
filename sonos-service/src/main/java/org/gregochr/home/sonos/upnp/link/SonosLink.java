@@ -49,9 +49,7 @@ public final class SonosLink implements AutoCloseable {
         core.hub.add(new LinkReactions(core.health, core.cache, core.anchors, eventing.subscriptions(), executor,
             core.reads::request, this::probeNew));
         this.liveness = new LinkLiveness(clocks.ticker(), timings.livenessWindow());
-        HouseholdFinder finder = new HouseholdFinder(new SsdpSearch(channel, clocks.ticker(), policy,
-            timings.ssdpSends(), timings.ssdpInterval(), timings.ssdpWindow()), core.calls,
-            settings.seeds(), policy, clocks.ticker(), timings.confirmTimeout());
+        HouseholdFinder finder = Finders.of(settings, clocks, channel, core.calls, policy, addresses);
         this.bootstrap = new Bootstrap(finder, household, settings.householdPin(), core.cache,
             core.transport::readTopology, scheduler, executor, clocks.ticker(), timings, core.hub::householdChanged);
         this.recovery = new Recovery(core.transport, core.cache, core.health, core.anchors, core.told,
@@ -88,6 +86,17 @@ public final class SonosLink implements AutoCloseable {
     /** Tells the listeners the household changed (package-private so a test can overflow the hub's queue). */
     void householdChanged() {
         core.hub.householdChanged();
+    }
+
+    /**
+     * Whether discovery is between attempts: none is queued or running, so no discovery round is under way and none
+     * can start until a later kick or a retry that has come due. Once the link's scheduling has stopped none starts at
+     * all. A test waits for this where it would otherwise leave a round running into the next test.
+     *
+     * @return true if no discovery attempt is queued or running
+     */
+    public boolean discoveryIdle() {
+        return bootstrap.idle();
     }
 
     /** Chooses the local address, starts the listener (if eventing can work), schedules the probe, and looks. */

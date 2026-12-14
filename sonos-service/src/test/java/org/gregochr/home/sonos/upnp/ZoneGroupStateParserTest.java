@@ -118,7 +118,7 @@ class ZoneGroupStateParserTest {
 
     @Test
     void aMemberWithABadLocationIsDroppedAndLoggedOnceByHashedId() throws Exception {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(ZoneGroupStateParser.class)) {
             Topology topology = fixture("bad-location-member");
             fixture("bad-location-member");
 
@@ -186,7 +186,7 @@ class ZoneGroupStateParserTest {
 
     @Test
     void aMemberWithABadIdIsSkippedAndALogLineSaysSo() throws Exception {
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(ZoneGroupStateParser.class)) {
             Topology topology = parser.parse("<ZoneGroups><ZoneGroup Coordinator='" + FakeIds.PLAYER_1 + "'>"
                 + "<ZoneGroupMember UUID='bad' Location='" + good() + "' ZoneName='Lounge'/>"
                 + "<ZoneGroupMember UUID='" + FakeIds.PLAYER_3 + "' Location='" + good() + "' ZoneName='Den'/>"
@@ -206,7 +206,7 @@ class ZoneGroupStateParserTest {
                 .append("' Location='nonsense' ZoneName='Lounge'/>");
         }
         members.append("</ZoneGroup></ZoneGroups>");
-        try (LogCapture log = new LogCapture()) {
+        try (LogCapture log = new LogCapture(ZoneGroupStateParser.class)) {
             parser.parse(members.toString());
             parser.parse(members.toString());
 

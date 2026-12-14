@@ -13,7 +13,7 @@ import org.gregochr.home.platform.core.state.ReportsOnline;
  *     refuse the service), so commands to some room can work. The household's command check refuses only when
  *     every player refuses
  * @param playersFound how many visible players the last topology had
- * @param discovery {@code ssdp}, {@code seed} or {@code none}
+ * @param discovery {@code ssdp}, {@code mdns}, {@code seed} or {@code none}
  * @param apiDisabled true while any player refuses the service (a diagnostic; not folded into {@code online})
  * @param eventsSilent true if a subscription has not delivered its first event (check the firewall and
  *     {@code advertise-ip})

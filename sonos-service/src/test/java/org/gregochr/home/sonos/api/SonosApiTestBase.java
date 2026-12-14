@@ -1,17 +1,23 @@
 package org.gregochr.home.sonos.api;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.sonos.config.ApiStubs;
 import org.gregochr.home.sonos.config.SonosServiceApplication;
+import org.gregochr.home.sonos.testing.DiscoveryIdle;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.Topologies;
+import org.gregochr.home.sonos.upnp.link.SonosLink;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
@@ -51,6 +57,16 @@ abstract class SonosApiTestBase {
         };
     }
 
+    /** The contexts whose first discovery attempt has been waited for: once each, since it ran at the start. */
+    private static final Set<ApplicationContext> SETTLED = Collections.synchronizedSet(
+        Collections.newSetFromMap(new IdentityHashMap<>()));
+
+    @Autowired
+    private ApplicationContext context;
+
+    @Autowired
+    private SonosLink link;
+
     @Autowired
     protected MockMvc mvc;
 
@@ -62,6 +78,9 @@ abstract class SonosApiTestBase {
 
     @BeforeEach
     void theHouseholdIsUp() {
+        if (SETTLED.add(context)) {
+            DiscoveryIdle.await(link);
+        }
         sonos.healAll();
         sonos.clearCalls();
         sonos.statusOf(1, true, false);
