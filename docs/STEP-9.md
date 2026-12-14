@@ -308,7 +308,14 @@ lock (PLAN). The new types are below.
 
   The Sonos pacer takes every due ramp. The Hue pacer is in 2.6.
 - **`RampWatch`** is an SPI the service supplies: `WatchResult onReport(Object previous, Object reported, RampView
-  ramp)`. It is a pure hook, called by `ResourceQueue.onReported` under the queue lock, for the resource's own ramp.
+  ramp)`. It is a pure hook, called by `ResourceQueue.onReported` under the queue lock, for the resource's own ramp
+  **and for every ramp that covers the resource as a member** (Codex, PR #129). A member's queue usually holds no ramp
+  of its own, so `onReported` also looks up the covering ramps lock-free, from the published `RampView`s (the same
+  scan as R23, by member key, through `SonosRamps.covering(player)`), and calls the watch for each with that
+  `RampView`. A member's report never takes the ramp's queue lock: a `CANCEL` or `REBASE` for a covering ramp is
+  returned as a deferred action and applied through `ledger.cancelRamp` or `ledger.rebaseRamp` after the member's
+  lock is released (S8). Test: a member's outside volume change rebases, and its pause cancels, a ramp whose own queue
+  is on another room.
   It answers `NONE`, `CANCEL(reason)` or `REBASE(units)`. It is given the previous report too, so it can act on a
   **change** rather than a state (2.4). It answers `NONE` until `watchArmed` (the first call has landed, R1), and in
   phase `ENDING` it never cancels for the ramp's own end (2.4).
@@ -416,7 +423,7 @@ amendment. No other owner is added.
 | `DELETE …/ramp` | `cancelled deleted` | `RampCommands.cancel` (2.9) |
 | Hue `all-off` | `cancelled all-off` on every group, before its sweep | `AllOffRunner`, `ledger.cancelRamp` per group |
 | A Hue lighting command on an overlapping group | `cancelled overridden` on each overlapping group, when the command starts | `HueExecutor`, from `current.overlap()` |
-| A Hue ramp installed on an overlapping group | `cancelled replaced` on the **older** only, by acceptance sequence: two overlapping ramps installed at once never cancel each other | `HueRampStarter` returns the overlaps in `RampStart`; `finish()` calls `ledger.cancelRamp(…, olderThan)` for each after its own lock is released |
+| A Hue ramp installed on an overlapping group | `cancelled replaced` on the **older** only, by acceptance sequence: two overlapping ramps installed at once never cancel each other | `HueRampStarter` returns the overlaps in `RampStart`; `finish()` calls `ledger.cancelRamp(…, olderThan)` for each after its own lock is released. **Arbitration is by acceptance sequence in both directions** (Codex, PR #129): at install, `finish()` reads the published `RampView`s of the overlapping groups, lock-free; if any overlapping ramp is **newer** (accepted later) and already installed, this ramp does not install and ends `cancelled replaced`, `byCommandId` the newer one. So a delayed older ramp that installs after a newer one never leaves both running. This holds under any interleaving because of two orderings: the newer-ramp check and the install happen in one critical section of the installing ramp's queue, and a ramp's post-lock `cancelRamp(…, olderThan)` on an overlapping group runs only after its own `RampView` is published (a volatile write). So either the older ramp's check sees the newer one and does not install, or the older one installed first and the newer one's later `cancelRamp` finds and cancels it. Test: older accepted, newer installed first, then older's `finish()` |
 | Sonos `volume/up`, `volume/down` on the ramp's room or a member | `REBASE`: the same curve from the nudged level to the same `endAt`; `thenOff` kept (O2). A nudge that reaches or passes `to` leaves no points before the end. A nudge on a member rebases too (was question 6, default (b), accepted by the owner 2026-12-15). | below |
 | Sonos `set-volume` on a member, `group-volume`, a play with `volume` | `cancelled overridden` | the runners, through `SonosRamps.covering(player)` and `ledger.cancelRamp` |
 | Sonos `pause` or `playpause` on the ramp's room or a member | `cancelled paused`; a Hue fade that liminal started separately is untouched (O4) | `TransportSpec.onRamp` (own room) and the covering lookup (member) |
@@ -1359,3 +1366,10 @@ a doc. The owner's answers and the CineFilm correction of 2026-12-15 follow the 
 | R24 | R13 left `DELETE` during `PAUSING` undefined. | 409 `conflict`, `reason: ramp-ending`: a 200 would read as "cancelled", and `conflict` already covers a state that refuses the request, so no new type (D26). liminal treats it as done (2.9, 4, 5). |
 | R25 | R8 didn't name the paths that must skip internal entries. | `pendingCommandId()`, `runningBefore`, `supersedeQueued`, `status`, `sequenceOf` and the `Settler` skip them, each tested; a point's spec has no family (2.3, 5). |
 | R26 | R15's conditional bean contradicted "only `config` may build it". | Restated: the starter's auto-configuration alone constructs `RampRunner`; services construct none, and only `config` declares a pacer or watch bean or depends on the runner (2.3, 5). |
+
+**Codex, on PR #129 (2026-12-15)**
+
+| Id | Finding | Resolution |
+|---|---|---|
+| C1 | P1. With only `olderThan`, a delayed older Hue ramp that installs after a newer overlapping one leaves both running. | Arbitration by acceptance sequence in both directions: at install, a ramp that finds a newer overlapping ramp already installed does not install and ends `cancelled replaced`. The orderings that make it hold under any interleaving are stated, with a test for an older ramp finishing after a newer one has installed (2.4). |
+| C2 | P1. `RampWatch` ran only for the resource's own ramp, so a member's pause or outside volume change never reached the covering Sonos ramp. | `onReported` also calls the watch for every ramp covering the resource as a member, found lock-free from the published `RampView`s. The resulting cancel or rebase is deferred until after the member's lock is released (S8). Tested (2.3). |
