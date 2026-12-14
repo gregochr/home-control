@@ -37,6 +37,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - id: detect
         name: Classify the diff
         env:
@@ -71,6 +72,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         if: env.DOCS_ONLY != 'true'
+        with:
+          persist-credentials: false
 
       - id: key
         name: Work out the cache key
@@ -275,6 +278,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         if: env.DOCS_ONLY != 'true'
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 25
         if: env.DOCS_ONLY != 'true'
@@ -414,6 +419,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         if: env.DOCS_ONLY != 'true'
+        with:
+          persist-credentials: false
 
       # The host-side script takes the deploy lock with flock, which macOS does not ship.
       - name: Install flock

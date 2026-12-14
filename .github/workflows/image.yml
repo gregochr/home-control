@@ -32,6 +32,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - id: detect
         name: Classify the diff
         env:
@@ -61,6 +62,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         if: env.DOCS_ONLY != 'true'
+        with:
+          persist-credentials: false
 
       - id: key
         name: Work out the cache key
@@ -107,6 +110,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         if: env.DOCS_ONLY != 'true'
+        with:
+          persist-credentials: false
 
       - id: m2
         name: Maven cache as a build context
@@ -164,6 +169,8 @@ jobs:
             port: "8784"
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - id: m2
         name: Maven cache as a build context
