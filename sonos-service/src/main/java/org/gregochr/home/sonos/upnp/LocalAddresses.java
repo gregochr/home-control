@@ -3,10 +3,10 @@ package org.gregochr.home.sonos.upnp;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * The host itself and its links (ADR-0032): an outside name must never lead the service to its own addresses or to
@@ -54,7 +54,7 @@ public final class LocalAddresses {
      * @return the check
      */
     public static LocalAddresses ofInterfaces() {
-        return new LocalAddresses(LocalAddresses::readInterfaces);
+        return new LocalAddresses(() -> read(NetworkInterface::networkInterfaces));
     }
 
     /**
@@ -79,18 +79,25 @@ public final class LocalAddresses {
         return false;
     }
 
-    private static List<Link> readInterfaces() {
-        List<Link> found = new ArrayList<>();
+    /** Where the interfaces come from: the system in production, a stand-in that fails in a test. */
+    @FunctionalInterface
+    interface InterfaceSource {
+
+        /**
+         * Lists the interfaces.
+         *
+         * @return the interfaces
+         * @throws SocketException if they cannot be read
+         */
+        Stream<NetworkInterface> list() throws SocketException;
+    }
+
+    static List<Link> read(InterfaceSource source) {
         try {
-            var interfaces = NetworkInterface.getNetworkInterfaces();
-            while (interfaces != null && interfaces.hasMoreElements()) {
-                for (var assigned : interfaces.nextElement().getInterfaceAddresses()) {
-                    found.add(new Link(assigned.getAddress(), assigned.getNetworkPrefixLength()));
-                }
-            }
+            return source.list().flatMap(each -> each.getInterfaceAddresses().stream())
+                .map(assigned -> new Link(assigned.getAddress(), assigned.getNetworkPrefixLength())).toList();
         } catch (SocketException e) {
             throw new IllegalStateException("Cannot read the interfaces", e);
         }
-        return found;
     }
 }
