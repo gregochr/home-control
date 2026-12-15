@@ -83,6 +83,78 @@
           "data": {
             "desired": {
               "lighting": {
+                "mirek": 300,
+                "on": true
+              }
+            },
+            "reported": {
+              "online": true
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 11,
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for a room with a pending colour temperature change",
+      "key": "bc9096df",
+      "matchingRules": {
+        "body": {
+          "$.data.desired.lighting.mirek": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge is off"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.HueEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "desired": {
+              "lighting": {
                 "on": true
               }
             },
@@ -360,6 +432,7 @@
               "rooms/lounge": {
                 "reported": {
                   "brightness": 40.0,
+                  "mirek": null,
                   "on": true,
                   "online": true
                 }
@@ -367,6 +440,7 @@
               "zones/guest_room": {
                 "reported": {
                   "activeScene": "guest_room_relax",
+                  "mirek": 300,
                   "online": true
                 }
               }
@@ -388,6 +462,14 @@
             "matchers": [
               {
                 "match": "number"
+              }
+            ]
+          },
+          "$.data.resources['zones/guest_room'].reported.mirek": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
               }
             ]
           },
