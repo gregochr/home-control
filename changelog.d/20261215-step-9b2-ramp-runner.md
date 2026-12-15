@@ -28,3 +28,4 @@ earlier only gives back its mark.
 
 Every rebase of a ramp (a nudge's, a member's report, the ramp's own report) carries a settle stamp through the
 ledger call, so none can move a ramp back past a later one.
+- The stamped rebase is no longer on the public `CommandLedger`: it is package-private on `RampLink`, so no caller outside the queues can pass a made-up settle stamp.

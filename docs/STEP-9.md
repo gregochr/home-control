@@ -354,7 +354,7 @@ lock (PLAN). The new types are below.
   of its own, so `onReported` also looks up the covering ramps lock-free, from the published `RampView`s (the same
   scan as R23, by member key, through `SonosRamps.covering(player)`), and calls the watch for each with that
   `RampView`. A member's report never takes the ramp's queue lock: a `CANCEL` or `REBASE` for a covering ramp is
-  returned as a deferred action and applied through `ledger.cancelRamp` or `ledger.rebaseRamp` after the member's
+  returned as a deferred action and applied through `ledger.cancelRamp` or `RampLink.rebaseRamp` (package-private, stamped) after the member's
   lock is released (S8). Test: a member's outside volume change rebases, and its pause cancels, a ramp whose own queue
   is on another room.
   It answers `NONE`, `CANCEL(reason)` or `REBASE(units)`. It is given the previous report too, so it can act on a
@@ -426,8 +426,9 @@ but is not in the slot, and no second lock scope to race with.
 - `cancelRamp(ResourceId, CancelReason, CommandId by)`: one queue lock, idempotent. Used for effects across
   resources: all-off, overlapping Hue groups, a Sonos member's volume write, and a member's outside change or pause
   (2.4).
-- `markRebase(ResourceId, ResourceId member, CommandId nudge)`, `rebaseRamp(ResourceId, ResourceId member, int
-  units, CommandId nudge)` and `clearRebase(ResourceId, CommandId nudge)`: for a Sonos nudge on a member (2.4).
+- `markRebase(ResourceId, CommandId rampId, ResourceId member, CommandId nudge)` and `clearRebase(ResourceId,
+  CommandId rampId, CommandId nudge)`: for a Sonos nudge on a member (2.4). The rebase itself is not on the ledger:
+  `RampLink.rebaseRamp` is package-private, because its settle stamp can only come from the queues (2.4).
 - `cancelRamp` takes an optional `olderThan` sequence: an overlap cancel (Hue or Sonos) cancels only a ramp whose
   acceptance sequence is lower than the installing ramp's, so two overlapping ramps installed at once cancel only
   the older, never both (2.4).
@@ -562,7 +563,9 @@ writes a member. A nudge is a newer write, so the ramp must learn of it without 
   back its mark and raises the base (by acceptance sequence). Every rebase carries its stamp in the ledger call itself
   (a nudge's from its settled record, a report's taken when it is judged, under the reporting queue's lock), so a
   record pruned meanwhile cannot make a late rebase unordered, and `ActiveRamp.rebase` is private. Neither side holds two
-  queue locks. A swept ramp command (supersession)
+  queue locks. **For 9b3/9d:** `SonosRampWatch` must not return `Rebase` for a member while that member holds a live
+  mark (`RampView.liveMark`): a late Sonos event that carries a level from before the nudge would otherwise get a
+  newer stamp than the nudge's own follow-up and outrank it. A swept ramp command (supersession)
   also ends with any cancel mark already recorded and leaves no pending entry, so a re-post is a fresh command.
 - **A mark is made when the worker takes the nudge, not at intake.** `ResourceQueue` marks a rebase-kind nudge in
   `runNext`, before it executes, and gives the mark back on **every** outcome in the settle path (merged,
@@ -614,7 +617,7 @@ writes a member. A nudge is a newer write, so the ramp must learn of it without 
 
 **Member effects run outside the member's lock.** A Sonos report arrives on the member's queue, under the member's
 queue lock, and one queue lock is held at a time. So `SonosRampWatch`, for a member, returns a deferred action, and
-`ResourceQueue.onReported` runs it through `ledger.cancelRamp` or `ledger.rebaseRamp` **after** releasing the
+`ResourceQueue.onReported` runs it through `ledger.cancelRamp` or `RampLink.rebaseRamp` **after** releasing the
 member's lock. The same holds for a member's `pause`: `TransportRunner` calls `ledger.cancelRamp` with no queue lock
 held.
 
@@ -1478,7 +1481,7 @@ a doc. The owner's answers and the CineFilm correction of 2026-12-15 follow the 
 | S5 | Counting a point as in flight from enqueue let one blocked queue stall every Hue ramp. | In flight only from `acquire`; a point reaching `acquire` while another holds the budget is skipped; tested with one queue blocked (2.6, 5). |
 | S6 | An install after `RampRunner.stop()` left a ramp no one would end. | `finish()` settles it `abandoned`; `stop()` clears every `ramp` member; tested (2.3, 5). |
 | S7 | The Sonos `END`'s two lock scopes left a nudge or cancel between them undefined. | Defined: a cancel skips the pause; a nudge doesn't rebase in `ENDING` and the pause runs; tested (2.5, 5). |
-| S8 | A member's outside change or pause would take the ramp's queue lock while holding the member's. | Deferred: `ledger.cancelRamp` or `rebaseRamp` after the member's lock is released (2.4, 2.5). |
+| S8 | A member's outside change or pause would take the ramp's queue lock while holding the member's. | Deferred: `ledger.cancelRamp` or `RampLink.rebaseRamp` after the member's lock is released (2.4, 2.5). |
 | N1 | `ramp` should be required and nullable, like `desired`. | Done (2.7, 3). |
 | N2 | `byCommandId` against `intoCommandId`, and the outcome `reason` against the problem `reason`. | The outcome field is `cancelReason`; `byCommandId` is documented beside `intoCommandId` (2.3, 3). |
 | N3 | Slot gaps undocumented. | The next call is aimed from the measured interval, and API.md states the step size (2.6). |

@@ -151,7 +151,7 @@ final class RampReactions {
         if (verdict instanceof WatchResult.Cancel cancel) {
             links.ledger().cancelInstalledRamp(ramp.resource(), ramp.id(), cancel.reason());
         } else if (verdict instanceof WatchResult.Rebase rebase) {
-            links.ledger().rebaseRamp(ramp.resource(), ramp.id(), id, rebase.units(), null, stamp);
+            links.ramps().rebaseRamp(ramp.resource(), ramp.id(), id, rebase.units(), null, stamp);
         }
     }
 }

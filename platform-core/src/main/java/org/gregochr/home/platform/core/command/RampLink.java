@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -185,7 +186,7 @@ final class RampLink {
         SettledNudge settled = settledNudge(nudge).orElse(null);
         try {
             if (settled != null && settled.command().spec().onRamp(ramp.family()) instanceof RampEffect.Rebase rebase) {
-                queues.ledger().rebaseRamp(ramp.resource(), ramp.id(), member,
+                rebaseRamp(ramp.resource(), ramp.id(), member,
                     rebase.unitsOf().applyAsInt(settled.applied()), nudge, settled.stamp());
             } else {
                 queues.ledger().clearRebase(ramp.resource(), ramp.id(), nudge);
@@ -193,6 +194,21 @@ final class RampLink {
         } catch (RuntimeException e) {
             LOG.error("The ramp of {} could not follow nudge {}", ramp.resource().identity(), nudge, e);
         }
+    }
+
+    /**
+     * Moves a ramp to the level a member was left at, if it is still the ramp the caller judged, and drops the mark of
+     * the nudge that left it. Package-private on purpose: the stamp is only meaningful when it comes from
+     * {@link #nextSettleStamp}, taken when the nudge settled or the report was judged, so no caller outside the queues
+     * can pass one. Takes the ramp's queue lock and no other.
+     *
+     * @param nudge the nudge, or null for a report; a nudge whose mark is gone (it expired) rebases nothing
+     */
+    void rebaseRamp(ResourceId rampResource, CommandId rampId, ResourceId member, int units, CommandId nudge,
+            long settleStamp) {
+        OptionalLong sequence = nudge == null ? OptionalLong.empty()
+            : queues.sequenceOf(nudge).map(OptionalLong::of).orElse(OptionalLong.empty());
+        new RampOps(queues.requireQueue(rampResource)).rebase(rampId, member, units, nudge, sequence, settleStamp);
     }
 
     /** Marks a nudge on a ramp, if it is still queued or running on its member when the ramp's lock is held. */

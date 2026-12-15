@@ -106,12 +106,6 @@ class VolumeWriteLedgerTest {
         }
 
         @Override
-        public void rebaseRamp(ResourceId rampResource, CommandId rampId, ResourceId member, int units,
-                CommandId nudge, long settleStamp) {
-            real.rebaseRamp(rampResource, rampId, member, units, nudge, settleStamp);
-        }
-
-        @Override
         public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId,
                 CancelReason reason) {
             return real.cancelInstalledRamp(resource, rampId, reason);

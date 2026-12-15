@@ -70,12 +70,6 @@ enum Unavailable implements CommandLedger {
     }
 
     @Override
-    public void rebaseRamp(ResourceId rampResource, CommandId rampId, ResourceId member, int units,
-            CommandId nudge, long settleStamp) {
-        throw unavailable();
-    }
-
-    @Override
     public void clearRebase(ResourceId rampResource, CommandId rampId, CommandId nudge) {
         throw unavailable();
     }

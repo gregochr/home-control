@@ -212,11 +212,11 @@ class RampRunnerFixesTest {
         CommandId stranger = new CommandId(new UUID(7, 7));
 
         rig.h.queues.ledger().cancelInstalledRamp(lounge, stranger, CancelReason.EXTERNAL_CHANGE);
-        rig.h.queues.ledger().rebaseRamp(lounge, stranger, QueueHarness.room("kitchen"), 150, null,
+        rig.h.queues.rampLink().rebaseRamp(lounge, stranger, QueueHarness.room("kitchen"), 150, null,
             rig.h.queues.rampLink().nextSettleStamp());
         assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).isEqualTo(80 * 2.54);
 
-        rig.h.queues.ledger().rebaseRamp(lounge, judged, QueueHarness.room("kitchen"), 150,
+        rig.h.queues.rampLink().rebaseRamp(lounge, judged, QueueHarness.room("kitchen"), 150,
             new CommandId(new UUID(8, 8)), rig.h.queues.rampLink().nextSettleStamp());
         assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).as("a nudge whose mark is gone")
             .isEqualTo(80 * 2.54);

@@ -247,7 +247,7 @@ class RampLaneBranchesTest {
             queue.lane().active().endTaken();
             return Boolean.TRUE;
         });
-        rig.h.queues.ledger().rebaseRamp(lounge, ramp, kitchen, 99, null,
+        rig.h.queues.rampLink().rebaseRamp(lounge, ramp, kitchen, 99, null,
             rig.h.queues.rampLink().nextSettleStamp());
         assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).as("an ending ramp keeps its plan")
             .isEqualTo(150.0);
@@ -255,7 +255,7 @@ class RampLaneBranchesTest {
 
     @Test
     void aRebaseOfAResourceWithNoRampDoesNothing() {
-        rig.h.queues.ledger().rebaseRamp(lounge, new CommandId(new UUID(8, 7)), kitchen, 5,
+        rig.h.queues.rampLink().rebaseRamp(lounge, new CommandId(new UUID(8, 7)), kitchen, 5,
             new CommandId(new UUID(8, 8)), 1L);
         rig.h.queues.ledger().clearRebase(lounge, ramp, new CommandId(new UUID(8, 8)));
         rig.h.queues.ledger().markRebase(lounge, ramp, kitchen, new CommandId(new UUID(8, 8)));
