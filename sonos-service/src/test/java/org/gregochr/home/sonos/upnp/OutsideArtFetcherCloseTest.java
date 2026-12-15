@@ -18,6 +18,7 @@ import org.gregochr.home.sonos.device.ArtResult;
 import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.device.OutsidePath;
 import org.gregochr.home.sonos.device.OutsideTarget;
+import org.gregochr.home.sonos.testing.ExpiringFetch;
 import org.gregochr.home.sonos.testing.PlainChannel;
 import org.gregochr.home.sonos.testing.ScriptedHost;
 import org.junit.jupiter.api.AfterEach;
@@ -30,7 +31,6 @@ import org.junit.jupiter.api.Test;
 class OutsideArtFetcherCloseTest {
 
     private static final long CAP = 1_024;
-    private static final Duration SHORT = Duration.ofMillis(300);
     private static final InetAddress PINNED = InetAddress.ofLiteral("203.0.113.7");
     private static final OutsideTarget TARGET = new OutsideTarget(OutsideHost.parse("art.example.com").orElseThrow(),
         OutsidePath.parse("/images/cover.png").orElseThrow());
@@ -71,25 +71,32 @@ class OutsideArtFetcherCloseTest {
             sawClose.countDown();
         });
         fetcher = new OutsideArtFetcher(PlainChannel.to(host.port()), Duration.ofSeconds(1), CAP);
+        ExpiringFetch running = new ExpiringFetch(fetcher, TARGET, PINNED);
+        Eventually.await("the request reached the host", () -> !host.requests().isEmpty());
 
-        assertThat(fetch(SHORT)).isEqualTo(new ArtResult.TimedOut());
+        running.expire();
+
+        assertThat(running.result()).isEqualTo(new ArtResult.TimedOut());
         Eventually.await("the host saw the client close", () -> sawClose.getCount() == 0);
     }
 
     @Test
-    void aHandshakeThatIsNeverAnsweredIsCutAtTheDeadlineAndItsSocketIsClosed() throws IOException {
+    void aHandshakeThatIsNeverAnsweredIsCutAtTheDeadlineAndItsSocketIsClosed() throws Exception {
         host = new ScriptedHost(out -> new CountDownLatch(1).await());
         PlainChannel channel = new PlainChannel(host.port(), true);
         fetcher = new OutsideArtFetcher(channel, Duration.ofSeconds(1), CAP);
+        ExpiringFetch running = new ExpiringFetch(fetcher, TARGET, PINNED);
+        Eventually.await("the handshake was reached", () -> channel.askedHost() != null);
 
-        assertThat(fetch(SHORT)).isEqualTo(new ArtResult.TimedOut());
-        assertThat(channel.askedHost()).as("the handshake was reached").isNotNull();
+        running.expire();
+
+        assertThat(running.result()).isEqualTo(new ArtResult.TimedOut());
         // No request was ever sent, so the host's read of the request head ends, empty, only at the client's close.
         Eventually.await("the host saw the client close", () -> host.requests().contains(""));
     }
 
     @Test
-    void theDeadlineClosesTheSocketTheChannelOpened() throws IOException {
+    void theDeadlineClosesTheSocketTheChannelOpened() throws Exception {
         AtomicReference<Socket> opened = new AtomicReference<>();
         CountDownLatch inside = new CountDownLatch(1);
         CountDownLatch sawClose = new CountDownLatch(1);
@@ -112,9 +119,13 @@ class OutsideArtFetcherCloseTest {
             }
         };
         fetcher = new OutsideArtFetcher(slow, Duration.ofSeconds(1), CAP);
+        ExpiringFetch running = new ExpiringFetch(fetcher, TARGET, PINNED);
+        Eventually.await("the exchange reached the channel", () -> inside.getCount() == 0);
+        Eventually.await("the request reached the host", () -> !host.requests().isEmpty());
 
-        assertThat(fetch(SHORT)).isEqualTo(new ArtResult.TimedOut());
-        assertThat(inside.getCount()).isZero();
+        running.expire();
+
+        assertThat(running.result()).isEqualTo(new ArtResult.TimedOut());
         assertThat(opened.get().isClosed()).isTrue();
         Eventually.await("the host saw the client close", () -> sawClose.getCount() == 0);
     }

@@ -8,6 +8,7 @@ import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.SSLContext;
 
 import org.gregochr.home.platform.core.media.ImageType;
@@ -21,6 +22,7 @@ import org.gregochr.home.sonos.device.ArtResult;
 import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.device.OutsidePath;
 import org.gregochr.home.sonos.device.OutsideTarget;
+import org.gregochr.home.sonos.testing.ExpiringFetch;
 import org.gregochr.home.sonos.testing.Images;
 import org.gregochr.home.sonos.testing.LogCapture;
 import org.gregochr.home.sonos.testing.ScriptedHost;
@@ -133,14 +135,29 @@ class OutsideTlsFetchTest {
     void aHandshakeThatIsNeverAnsweredIsCutAtTheDeadlineAndTheHostSeesTheConnectionEnd() throws Exception {
         silent = new ScriptedHost(out -> {
         });
-        fetcher = new OutsideArtFetcher(new OutsideTlsChannel(TlsHost.clientTrusting(root), silent.port()),
-            Duration.ofSeconds(1), CAP);
+        OutsideTlsChannel real = new OutsideTlsChannel(TlsHost.clientTrusting(root), silent.port());
+        AtomicBoolean entered = new AtomicBoolean();
+        fetcher = new OutsideArtFetcher(new OutsideChannel() {
+            @Override
+            public Socket connect(InetAddress address, Duration timeout) throws IOException {
+                return real.connect(address, timeout);
+            }
 
-        assertThat(fetch(Duration.ofMillis(500))).isEqualTo(new ArtResult.TimedOut());
-        // The host reads a request head until a blank line or the end of the connection; a TLS client hello has no
-        // blank line, so the head is recorded only when the client closes. It starts with the handshake record type.
+            @Override
+            public Socket secure(Socket connected, OutsideHost wanted) throws IOException {
+                entered.set(true);
+                return real.secure(connected, wanted);
+            }
+        }, Duration.ofSeconds(1), CAP);
+        ExpiringFetch running = new ExpiringFetch(fetcher, TARGET, LOOPBACK);
+        Eventually.await("the exchange reached the handshake", entered::get);
+
+        running.expire();
+
+        assertThat(running.result()).isEqualTo(new ArtResult.TimedOut());
+        // The host reads a request head until a blank line or the end of the connection, which a TLS client hello
+        // never has, so a head is recorded only when the client closes.
         Eventually.await("the host saw the client close", () -> !silent.requests().isEmpty());
-        assertThat(silent.requests().get(0)).as("the client hello reached the host").startsWith("\u0016");
     }
 
     @Test

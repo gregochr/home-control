@@ -29,8 +29,9 @@ import org.gregochr.home.sonos.device.OutsideTarget;
  * address, and passes the one to use. What it does decide is how the exchange is made:
  *
  * <ul>
- *   <li>one task for the connect, handshake, request and response, waited on with {@code future.get(remaining)},
- *       like {@code DeadlineExchange}. At the deadline every socket is closed, which ends any blocked read or
+ *   <li>one task for the connect, handshake, request and response, waited on
+ *       like {@code DeadlineExchange}, in short slices against the deadline's own ticker. At the deadline every
+ *       socket is closed, which ends any blocked read or
  *       handshake. Each read's timeout is also capped at the time left, never 0, so a host that sends a byte at a
  *       time cannot hold a slot past the deadline;
  *   <li>the request is exactly {@code GET}, {@code Host}, {@code User-Agent}, {@code Accept},
@@ -46,6 +47,7 @@ import org.gregochr.home.sonos.device.OutsideTarget;
 public final class OutsideArtFetcher implements AutoCloseable {
 
     private static final long NANOS_PER_MILLI = 1_000_000L;
+    private static final long WAIT_SLICE_NANOS = 50 * NANOS_PER_MILLI;
 
     private final OutsideChannel channel;
     private final Duration connectTimeout;
@@ -89,7 +91,7 @@ public final class OutsideArtFetcher implements AutoCloseable {
             return new ArtResult.Busy();
         }
         try {
-            return future.get(deadline.remainingNanos(), TimeUnit.NANOSECONDS);
+            return await(future, deadline);
         } catch (TimeoutException e) {
             sockets.close();
             future.cancel(true);
@@ -101,6 +103,24 @@ public final class OutsideArtFetcher implements AutoCloseable {
             return new ArtResult.Interrupted();
         } catch (ExecutionException e) {
             return new ArtResult.SpeakerError();
+        }
+    }
+
+    /**
+     * Waits for the exchange, in slices, so the deadline is read from its own ticker again after each slice: a
+     * deadline that passes on its ticker ends the wait within one slice, whatever the real time that took.
+     */
+    private static ArtResult await(Future<ArtResult> future, Deadline deadline)
+        throws InterruptedException, ExecutionException, TimeoutException {
+        while (true) {
+            long left = deadline.remainingNanos();
+            try {
+                return future.get(Math.max(0, Math.min(left, WAIT_SLICE_NANOS)), TimeUnit.NANOSECONDS);
+            } catch (TimeoutException e) {
+                if (deadline.hasPassed()) {
+                    throw e;
+                }
+            }
         }
     }
 

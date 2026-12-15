@@ -21,6 +21,7 @@ import org.gregochr.home.sonos.device.ArtResult;
 import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.device.OutsidePath;
 import org.gregochr.home.sonos.device.OutsideTarget;
+import org.gregochr.home.sonos.testing.ExpiringFetch;
 import org.gregochr.home.sonos.testing.Images;
 import org.gregochr.home.sonos.testing.LogCapture;
 import org.gregochr.home.sonos.testing.PlainChannel;
@@ -35,7 +36,6 @@ import org.junit.jupiter.api.Test;
 class OutsideArtFetcherTest {
 
     private static final long CAP = 1_024;
-    private static final Duration SHORT = Duration.ofMillis(300);
     private static final InetAddress PINNED = address(203, 0, 113, 7);
     private static final OutsideTarget TARGET = new OutsideTarget(OutsideHost.parse("art.example.com").orElseThrow(),
         OutsidePath.parse("/images/cover.png?src=a%2Fb&w=300").orElseThrow());
@@ -179,36 +179,53 @@ class OutsideArtFetcherTest {
     }
 
     @Test
-    void aHostThatSendsOneByteAtATimeCannotHoldTheFetchPastItsDeadline() throws IOException {
+    void aHostThatSendsOneByteAtATimeCannotHoldTheFetchPastItsDeadline() throws Exception {
         AtomicBoolean endedByClient = new AtomicBoolean();
+        AtomicBoolean sending = new AtomicBoolean();
         serve(out -> {
             out.write(okHead(PNG.length).getBytes(StandardCharsets.US_ASCII));
             try {
                 for (byte next : PNG) {
                     out.write(next);
                     out.flush();
+                    sending.set(true);
                     Pause.until(Deadline.after(Ticker.system(), Duration.ofMillis(40)));
                 }
             } catch (IOException e) {
                 endedByClient.set(true);
             }
         });
+        ExpiringFetch running = new ExpiringFetch(fetcher, TARGET, PINNED);
+        Eventually.await("the body is trickling", sending::get);
 
-        assertThat(fetch(SHORT)).isEqualTo(new ArtResult.TimedOut());
+        running.expire();
+
+        assertThat(running.result()).isEqualTo(new ArtResult.TimedOut());
         Eventually.await("the client closed its end", endedByClient::get);
     }
 
     @Test
-    void aHostThatTricklesTheHeadersIsCutAtTheDeadline() throws IOException {
+    void aHostThatTricklesTheHeadersIsCutAtTheDeadline() throws Exception {
+        AtomicBoolean endedByClient = new AtomicBoolean();
+        AtomicBoolean sending = new AtomicBoolean();
         serve(out -> {
-            for (char next : "HTTP/1.1 200 OK\r\nX-Slow: yes".toCharArray()) {
-                out.write(next);
-                out.flush();
-                Pause.until(Deadline.after(Ticker.system(), Duration.ofMillis(40)));
+            try {
+                for (char next : "HTTP/1.1 200 OK\r\nX-Slow: yes".toCharArray()) {
+                    out.write(next);
+                    out.flush();
+                    sending.set(true);
+                    Pause.until(Deadline.after(Ticker.system(), Duration.ofMillis(40)));
+                }
+            } catch (IOException e) {
+                endedByClient.set(true);
             }
         });
+        ExpiringFetch running = new ExpiringFetch(fetcher, TARGET, PINNED);
+        Eventually.await("the headers are trickling", sending::get);
 
-        assertThat(fetch(SHORT)).isEqualTo(new ArtResult.TimedOut());
+        running.expire();
+
+        assertThat(running.result()).isEqualTo(new ArtResult.TimedOut());
     }
 
     @Test
