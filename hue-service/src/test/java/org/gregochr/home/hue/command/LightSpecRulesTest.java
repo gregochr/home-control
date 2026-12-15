@@ -90,12 +90,12 @@ class LightSpecRulesTest {
 
     @Test
     void aLightDesiresOnWhenItSetsOnBrightnessOrMirekElseWhatWasAndKeepsTheBrightnessItDoesNotSet() {
-        Lighting off = new Lighting(false, 10.0, null);
+        Lighting off = new Lighting(false, 10.0, null, null);
         assertThat(new LightSpec(true, null, null, null).desired(off))
-            .isEqualTo(new Lighting(true, 10.0, null));
+            .isEqualTo(new Lighting(true, 10.0, null, null));
         assertThat(new LightSpec(null, null, 300, null).desired(off))
-            .isEqualTo(new Lighting(true, 10.0, null));
+            .isEqualTo(new Lighting(true, 10.0, 300, null));
         assertThat(new LightSpec(null, 80.0, null, null).desired(off))
-            .isEqualTo(new Lighting(true, 80.0, null));
+            .isEqualTo(new Lighting(true, 80.0, null, null));
     }
 }

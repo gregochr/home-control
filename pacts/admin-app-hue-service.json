@@ -611,6 +611,7 @@
                 "pendingCommandId": "00000000-0000-4000-8000-000000000001",
                 "reported": {
                   "brightness": 40.0,
+                  "mirek": null,
                   "on": true,
                   "online": true
                 }
@@ -624,6 +625,7 @@
               "zones/guest_room": {
                 "reported": {
                   "activeScene": "guest_room_relax",
+                  "mirek": 300,
                   "online": true
                 }
               }
@@ -668,6 +670,14 @@
               "matchers": [
                 {
                   "match": "type"
+                }
+              ]
+            },
+            "$.resources['zones/guest_room'].reported.mirek": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
                 }
               ]
             }

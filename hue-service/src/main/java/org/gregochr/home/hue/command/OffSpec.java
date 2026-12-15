@@ -1,5 +1,6 @@
 package org.gregochr.home.hue.command;
 
+import java.time.Duration;
 import java.util.Optional;
 
 import org.gregochr.home.hue.catalogue.HueFamilyProjection;
@@ -28,6 +29,11 @@ public record OffSpec(Integer transitionMs) implements HueSpec {
     @Override
     public boolean covers(CommandSpec earlier) {
         return true;
+    }
+
+    @Override
+    public Optional<Duration> settleTimeout() {
+        return HueSpec.settleAfter(transitionMs);
     }
 
     @Override

@@ -53,14 +53,14 @@ class PlannerTest {
         CommandId second = rig.enqueue(Fx.ROOM_1, new LightSpec(null, null, 300, null));
         assertThat(rig.status(first)).isEqualTo(new Outcome.Merged(second));
         assertThat(rig.phase(second)).isEqualTo(CommandStatus.Phase.QUEUED);
-        assertThat(desired()).isEqualTo(new Lighting(true, 50.0, null));
+        assertThat(desired()).isEqualTo(new Lighting(true, 50.0, 300, null));
     }
 
     @Test
     void aLaterBrightnessWinsOverAnEarlierOneInTheMerge() {
         rig.enqueue(Fx.ROOM_1, new LightSpec(null, 50.0, 300, null));
         rig.enqueue(Fx.ROOM_1, new LightSpec(null, 20.0, null, null));
-        assertThat(desired()).isEqualTo(new Lighting(true, 20.0, null));
+        assertThat(desired()).isEqualTo(new Lighting(true, 20.0, 300, null));
     }
 
     @Test
@@ -68,7 +68,7 @@ class PlannerTest {
         CommandId light = rig.enqueue(Fx.ROOM_1, new LightSpec(null, 30.0, null, null));
         CommandId on = rig.enqueue(Fx.ROOM_1, new OnSpec(null));
         assertThat(rig.status(light)).isEqualTo(new Outcome.Merged(on));
-        assertThat(desired()).isEqualTo(new Lighting(true, 30.0, null));
+        assertThat(desired()).isEqualTo(new Lighting(true, 30.0, null, null));
     }
 
     @Test
@@ -99,7 +99,7 @@ class PlannerTest {
         CommandId recall = rig.enqueue(Fx.ROOM_1, new RecallSpec(org.gregochr.home.platform.core.ResourceKey.of(
             "room_1_scene_1"), RecallMode.ACTIVE, null, null));
         assertThat(rig.status(on)).isEqualTo(new Outcome.Superseded(recall));
-        assertThat(desired()).isEqualTo(new Lighting(true, null, "room_1_scene_1"));
+        assertThat(desired()).isEqualTo(new Lighting(true, null, null, "room_1_scene_1"));
     }
 
     @Test
@@ -151,7 +151,7 @@ class PlannerTest {
 
         assertThat(sweep.superseded()).as("the merged light was accepted after the all-off").isZero();
         assertThat(rig.phase(later)).isEqualTo(CommandStatus.Phase.QUEUED);
-        assertThat(desired()).isEqualTo(new Lighting(true, 30.0, null));
+        assertThat(desired()).isEqualTo(new Lighting(true, 30.0, 400, null));
     }
 
     @Test

@@ -6,9 +6,12 @@ Accepted, 2026-12-05, by the owner (PLAN §11 question 10, decisions O1 to O6 an
 first; rolled into v1 on 2026-12-07 as PLAN step 9 (`CLAUDE.md`, "Scope for v1"; `AGENTS.md`, "Deliberate
 decisions").
 
-Notes: nothing is built yet; step 9 comes after steps 5, 6 and 8. The design is in PLAN step 9 only, with no STEP-9
-plan yet. Until it lands, clients may step ramps themselves, and a ramp must not be added to a client of ours as a
-"fix".
+Notes: nothing is built yet. The design is in PLAN step 9 and, since 2026-12-15, in `docs/STEP-9.md`, which builds
+it in PRs 9s to 9d. Until it lands, clients may step ramps themselves, and a ramp must not be added to a client of
+ours as a "fix".
+
+Amended 2026-12-15 (step 9.0, `docs/STEP-9.md`): see "Amendment" below. Where the code lives is refined (H5 D13),
+and the Decision's cancellation rule is changed for a Sonos outside volume change (owner OD1).
 
 ## Context
 
@@ -30,8 +33,9 @@ step from a user's press, so a press could not cleanly cancel or rebase a fade.
   uses today, and formula and mirror tests cover the rest. Points are placed where the value crosses each
   quantum, not at equal time steps.
 - **Cancellation** by any other command in the ramp's family on the resource, by all-off, by a command on an
-  overlapping group, or by an outside change; a ramp's own points never cancel it. A volume nudge during a sleep
-  ramp **rebases** (O2); a pause ends the volume ramp (O4).
+  overlapping group, or by an outside **Hue** change; a ramp's own points never cancel it. A volume nudge during a
+  sleep ramp **rebases** (O2), and so does an outside **Sonos** volume change (amended 2026-12-15, OD1: this bullet
+  said an outside change cancels, on either device); a pause ends the volume ramp (O4).
 - **Points are internal**: they never appear in the outcome buffer, the event ring or `GET /v1/commands`; progress
   is a `ramp{…}` object in the resource's state.
 - **A runner beside the queue** with an absolute schedule, chords for gaps longer than the bridge's maximum
@@ -66,4 +70,30 @@ step from a user's press, so a press could not cleanly cancel or rebase a fade.
 
 - `docs/PLAN.md` §10 step 9 and §11 question 10 (O1 to O6, O10); `CLAUDE.md`, "Scope for v1"; `AGENTS.md`
   deliberate decisions on ramps.
-- ADR-0004, ADR-0005, ADR-0007.
+- ADR-0004, ADR-0005, ADR-0007, ADR-0033; `docs/STEP-9.md`; `docs/H5-REVIEW.md` D13.
+
+## Amendment, 2026-12-15: curve maths in the platform, scales in the services; Sonos outside change rebases
+
+Step 9.0, from `docs/STEP-9.md` (plan v4, every question answered by the owner on 2026-12-15).
+- **Curve maths in `platform-core`, scales in the services.** H5 D13 put the runner in the platform and said "the
+  curves … stay in the services". PLAN §2 says the platform holds no device knowledge. The curve code is split along
+  that second line: `platform-core`'s new `ramp` package holds only device-free arithmetic (each curve's shape, its
+  inverse, placing points by units; pure, no clock, no device), and each service defines its own `Scale` (what a
+  unit is, the device's range, `linear`'s and `wake`'s steps): Hue brightness in hue-service, Sonos volume in
+  sonos-service. Both services need the same arithmetic, and two copies would trip Sonar's duplication gate. This
+  is a deliberate refinement of D13, also noted under D13 in `docs/H5-REVIEW.md`, not a reading of it.
+- **The runner is in the platform** (D13): one `RampRunner` per service, which a service turns on by supplying its
+  pacing policy (Hue: the bridge-wide budget; Sonos: the curve's own schedule) and a pure watch for outside changes.
+  The queue installs a ramp itself when its command's executor returns a long-running outcome, and the ramp's
+  points run in an **internal lane** of the resource's queue, on its worker, in order with user commands, and never
+  in the outcome buffer, the event ring or `GET /v1/commands`. ADR-0033 records that mechanism.
+- **A Sonos outside volume change rebases** the ramp, as a nudge does, on the ramp's room or a member (owner OD1,
+  2026-12-15, was STEP-9 question 7, taking the plan's recommendation). A volume set from outside is treated as the
+  same adjustment as a nudge from the deck (O2), so it moves the fade rather than ending it. A Hue outside change
+  (`on: false`, a scene appearing, or brightness outside a band around the last two values sent) still cancels,
+  `external-change`. Values inside the band of the last two values sent are the ramp's own, on both devices.
+- **Cancel reasons** gain `device-offline` (an outage past `endAt + 60 s`) and `resource-gone`, and the outcome
+  field is `cancelReason`, beside `byCommandId`.
+
+The rest of the Decision stands. Cost: a platform package and an SPI where two service-local copies would have been
+simpler to read; the duplication gate and D13's "build it once" outweigh that.

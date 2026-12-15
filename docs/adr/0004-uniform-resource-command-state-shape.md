@@ -12,6 +12,9 @@ success (`settlesOnApply`, recorded in `AGENTS.md`) are step 4d and not in the c
 Amended 2026-12-10 (H5 decisions D1 and D2, built in H6b): see "Amendment" below. The decision above is narrowed,
 not changed.
 
+Amended 2026-12-15 (step 9.0, `docs/STEP-9.md` 2.7): the state gains a fourth member, `ramp`; see "Amendment,
+2026-12-15" below. Not built yet: it lands in step 9b1.
+
 ## Context
 
 Clients are many and varied: the deck through Companion's bodyless HTTP buttons, CineLight from a Plex webhook,
@@ -59,6 +62,24 @@ back to the old value between a press and the device's report.
   named "Home" is `rooms/home` beside the status resource, so a client identifies the status resource by its kind as
   well as its key.
 
+## Amendment, 2026-12-15: the `ramp` member
+
+- State per resource is `{"reported","desired","pendingCommandId","ramp"}`. `ramp` is platform-owned and additive,
+  and in the schema and `openapi.json` it is **required and nullable**, like `desired`: always present, `null` with
+  no ramp. It shows the active ramp (ADR-0021): its command id and key, the curve, the **resolved** `from` and
+  `mirekFrom`, `to`, `mirekTo`, `durationMs`, `startAt`, `endAt`, `thenOff`, its `state` (`scheduled`, `running`,
+  `ending`), and `failures` and `lastProblem` so a client can tell a struggling fade. After a rebase, `from`,
+  `startAt` and `durationMs` describe the rebased curve, so re-posting the member as it stands resumes exactly.
+- It is computed only when the resource's queue publishes its view, and a device report carries it through
+  unchanged, so a report never erases it. It is removed at the ramp command's outcome event.
+- A ramp does not use `desired` or `pendingCommandId`: its points leave both alone, and the ramp command's `desired`
+  is the value before it (as a restore's is). So `reported` glides during a fade, and a 30-minute fade never shows
+  as pending. A user command queued during a ramp shows in `desired` as always.
+- A command may give its own settle timeout (`CommandSpec.settleTimeout()`, H5 D13), so the 3 s above is the
+  default, not a rule: a Hue command with a transition waits `min(transitionMs + 3 s, 60 s)` (step 9s).
+- `cancelled` joins the outcomes, with `cancelReason` and `byCommandId` (ADR-0033). Clients already tolerate unknown
+  statuses and members, so both changes are additive inside `/v1`.
+
 ## Options considered
 
 - **202 with command ids, outcomes and desired state (chosen).** A press never blocks on a device, the deck can show
@@ -85,4 +106,4 @@ back to the old value between a press and the device's report.
 ## Related
 
 - `docs/PLAN.md` §3.1 to §3.4 and §3.7; `docs/STEP-2.md` 2b and 2c; `AGENTS.md` ("Settling", "API contract").
-- ADR-0005 (queues), ADR-0008 (events), ADR-0009 (problems), ADR-0015 (keys).
+- ADR-0005 (queues), ADR-0008 (events), ADR-0009 (problems), ADR-0015 (keys), ADR-0021 and ADR-0033 (ramps).

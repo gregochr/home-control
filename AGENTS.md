@@ -226,10 +226,68 @@ Where a decision has an architecture decision record, the entry links to it (`do
   (nothing supersedes across it); restore covers nothing (it never supersedes a queued command), and a failed light
   call doesn't stop the rest.
 - A ramp's points are internal: they never appear in the outcome buffer, the event ring or `GET /v1/commands`.
-  Progress is a `ramp{…}` object in the resource's state (PLAN step 9).
+  Progress is the `ramp` member of the resource's state, required and nullable (PLAN step 9, 3.4).
+  [ADR-0004](docs/adr/0004-uniform-resource-command-state-shape.md) (amended 2026-12-15)
 - Curved ramps belong in the services (PLAN step 9, part of v1 since 2026-12-07). Until step 9 lands, clients may
-  step ramps themselves; don't add a ramp to a client of ours as a "fix".
+  step ramps themselves; don't add a ramp to a client of ours as a "fix". liminal and CineLight have no users, so
+  each moves onto the services as soon as the endpoints it needs exist, with no cut-over (owner, 2026-12-15).
   [ADR-0021](docs/adr/0021-curved-ramps-in-services.md)
+- Step 9 (`docs/STEP-9.md`, planned 2026-12-15). Each of these is deliberate:
+  - **Curve maths in the platform, scales in the services.** `platform-core`'s `ramp` package holds only
+    device-free arithmetic (curve shapes, inverses, placing points by units); each service defines its own `Scale`
+    (Hue brightness, Sonos volume). A deliberate refinement of H5 D13, which said the curves stay in the services:
+    both services need the arithmetic, and two copies would trip Sonar's duplication gate. Don't move a scale into
+    the platform or the maths into a service. [ADR-0021](docs/adr/0021-curved-ramps-in-services.md) (amended
+    2026-12-15)
+  - **The point lane.** A ramp's points run in an internal lane of the resource's queue, on its worker, in order
+    with user commands. They have no family, set no `pendingCommandId`, `desired` or settling value, don't count to
+    the 16-entry bound, never combine or supersede, emit nothing, and are skipped by name in `pendingCommandId()`,
+    `runningBefore`, `supersedeQueued`, `status`, `sequenceOf` and the `Settler`. A running point is a
+    `RunningCommand`, so the `running` liveness check covers it. [ADR-0033](docs/adr/0033-long-running-commands.md)
+  - **`cancelled`** is a terminal outcome with `cancelReason` (not `reason`: a problem's `reason` means something
+    else in the same JSON) and `byCommandId`, beside `intoCommandId`. `device-offline` and `resource-gone` are
+    reasons too. `Prefer: wait` on `GET /v1/commands/{id}` answers `cancelled` with 200, like `superseded`. A ramp
+    whose defaulted `from` equals `to` at run time succeeds with `noop` at `endAt`; a given `from` equal to `to` is
+    400. [ADR-0033](docs/adr/0033-long-running-commands.md)
+  - **The queue installs a ramp in `finish()`**, in the same critical section that clears `running`, from the
+    executor's `Outcome.Ongoing`; the starter makes no device call, and there is no `startRamp`. The ramp command
+    stays `running` until its final outcome, and `Prefer: wait` on `POST …/ramp` answers 202 `running` with
+    `Preference-Applied: wait` once it is installed, the one 202 that carries it. A ramp is cancellable from
+    acceptance (queued or resolving): a marked pending ramp never installs.
+    [ADR-0033](docs/adr/0033-long-running-commands.md)
+  - **`QueueView` holds an immutable `RampView`**, never the mutable `ActiveRamp`, which is touched only under the
+    queue lock. The runner, the pacers, `sequenceOf`, `status` and the shutdown fallback read only `RampView`s. The
+    `ramp` member is computed only in the queue's `publish()`, and a device report carries it through.
+    [ADR-0033](docs/adr/0033-long-running-commands.md)
+  - **Sonos rebase.** A volume nudge on the ramp's room or a member, and an outside Sonos volume change (owner OD1,
+    2026-12-15; a Hue outside change still cancels, `external-change`), rebase the ramp: the same curve from the new
+    level to the same `endAt`. Each member has its own **base sequence**, raised only for the nudged member, so a
+    `set-volume` on another member is still seen as newer and cancels `overridden`. A member nudge is marked first
+    (`markRebase`, keyed by the nudge's command id), a point skips a marked member instead of cancelling, and the
+    member's settle path rebases or clears the mark on every outcome; a leaked mark expires after `max-run` + 30 s.
+    Member effects run after the member's queue lock is released, so one queue lock is held at a time.
+  - **The Hue band and `ENDING`.** `HueRampWatch` is inactive until the first call lands, cancels on `on: false`
+    only after a report has shown `on: true`, and treats a brightness inside `[min(prevAim, aim) − band, max(prevAim,
+    aim) + band]` (band: 2 % or 3 units, whichever is larger) as the ramp's own; `prevAim` starts as the value before
+    the ramp. Once the `END` point is taken (`ENDING`), the ramp's own off call or `thenOff` pause never cancels it,
+    and a nudge doesn't rebase. A Sonos ramp past its commit point (`PAUSING`) can't be cancelled: `DELETE` answers
+    409 `conflict` with `reason: ramp-ending`.
+  - **Hue resampling.** A Hue ramp call is aimed when its slot comes, at the curve's value at the next call
+    (`now` plus the measured interval since this ramp's last call, at least `N × 1 s`), with that time as its
+    transition (at least 500 ms; the floor is on the transition on Hue and on the gap on Sonos). Points that get no
+    slot are skipped, never queued. `on: true` is sent on every call until one carrying it lands.
+  - **The Hue ramp budget is held from `acquire`**: at most one ramp call in flight bridge-wide, counted from its
+    `BridgeLimiter.acquire` until its call ends, not from enqueue, so a ramp queued behind a slow command holds none.
+    Ramp calls are issued only while `BridgeLimiter.quiet()` (lock-free) says no ticket waits.
+  - **The detached `DELETE` hold.** `DELETE …/ramp` on Hue, with more than 2 s of the last transition left, queues a
+    `HOLD` point whose target is fixed at the `DELETE`, so the lights stop where they are; it is not discarded
+    because its ramp is gone. Every later override (own group, overlapping group, `all-off`, shutdown) supersedes
+    it, and a running hold is fenced like a point. `DELETE` skips the 503 and 429 intake checks.
+  - **Ramps are abandoned on shutdown.** `RampRunner.stop()` runs first: its `stopped` flag before anything else,
+    then each ramp settled `abandoned`, its points (`HOLD` included) dropped and its member cleared before the queues
+    drain; a queue whose lock it can't take is ended by the stuck-lock path, and every abandonment path does the
+    same for the slot. A ramp is not resumed by the service after a restart: the client re-posts it (O10).
+    [ADR-0033](docs/adr/0033-long-running-commands.md)
 - `GET /v1/commands` is a debugging and admin view of the outcome buffer, never a source of state.
 - hue-service (STEP-3): a key is pinned to a resource's **hashed** `id` (from `GET /v1/catalogue`), never a raw Hue
   UUID. A resource that leaves the bridge is **never unregistered** (the platform can't): it reports `gone: true`
@@ -510,3 +568,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   is hand-written and stricter than the RFC, the channel is opened per round, and nothing from a
   packet (ids, names, addresses, the source) is ever logged or printed. Don't add a library, a long-lived socket or a
   logged packet field. [ADR-0031](docs/adr/0031-sonos-discovery-over-mdns.md)
+- `mirek` is reported as an approximate mean and excluded from settle matching (STEP-9 §2.6, D23). A group's `mirek`
+  is the rounded mean over its lit lights whose `mirek_valid` is true; each light clamps a request to its own range,
+  so it may differ from the one asked for. Every Hue command with a transition (`light`, `on`, `off`, `toggle`,
+  `recall`, `all-off`, `restore`) settles after the transition plus 3 s, at most 60 s. `desired.lighting.mirek` shows what was asked, but `HueFamilyProjection`
+  settles `lighting` on `on` and `brightness` only (and on the settle timeout), so a mirek never holds `desired`
+  open and never counts as a mismatch. Do not add it to settle matching.

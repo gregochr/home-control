@@ -50,7 +50,8 @@ final class DesiredTracker {
      *
      * @param projection reads families out of reported state
      * @param scheduler runs the settle timeouts
-     * @param settleTimeout how long a settling value lasts without a matching report
+     * @param settleTimeout how long a settling value lasts without a matching report, unless a
+     *     command's spec names its own {@link CommandSpec#settleTimeout()}
      * @param onExpiry called, from the scheduler's thread and without any lock, when a value's time is up; it must
      *     take the queue lock and call {@link #expire}
      */
@@ -82,7 +83,7 @@ final class DesiredTracker {
             clear(family.get());
             if (!running.command().spec().settlesOnApply() && value != null
                 && !reportedWhileRunning(running, family.get(), value, reported)) {
-                set(family.get(), value);
+                set(family.get(), value, running.command().spec().settleTimeout().orElse(settleTimeout));
             }
         }
     }
@@ -189,10 +190,10 @@ final class DesiredTracker {
         }
     }
 
-    private void set(CommandFamily family, Object value) {
+    private void set(CommandFamily family, Object value, Duration timeout) {
         clear(family);
         Entry entry = new Entry(value);
-        entry.timer = scheduler.schedule(() -> onExpiry.accept(family, entry), settleTimeout);
+        entry.timer = scheduler.schedule(() -> onExpiry.accept(family, entry), timeout);
         settling.put(family, entry);
     }
 }

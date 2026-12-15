@@ -1,5 +1,6 @@
 package org.gregochr.home.hue.command;
 
+import java.time.Duration;
 import java.util.Optional;
 
 import org.gregochr.home.hue.catalogue.HueFamilyProjection;
@@ -30,6 +31,11 @@ public record RestoreSpec(int lengthMs) implements HueSpec {
     @Override
     public boolean covers(CommandSpec earlier) {
         return false;
+    }
+
+    @Override
+    public Optional<Duration> settleTimeout() {
+        return HueSpec.settleAfter(lengthMs);
     }
 
     @Override
