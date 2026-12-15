@@ -648,6 +648,8 @@ admin:                         # step 8 (STEP-8); every key optional, with these
 | `POST /v1/rooms/{room}/favourites/{alias}` `{"members"?,"volume"?}` | Play a favourite (see 5.5); `members` and `volume` as for `stream` |
 | `POST /v1/rooms/{room}/stream` `{"url":"…","title":"…","members"?,"volume"?}` | Play an http(s) stream URL (for liminal; see 5.6); 400 otherwise. `members` and `volume`: see 5.4a |
 | `PUT /v1/rooms/{room}/group-volume` `{"volume":0-100}` | Set **every** room in the room's current group to the value with `SetVolume`, each capped at its own maximum; no proportional scaling. Queued on the room; every member's volume settling is cleared and their state refreshed. Fixed-volume members are skipped; a failed member doesn't stop the rest, and the first failure is the outcome (STEP-4) |
+| `POST /v1/rooms/{room}/ramp` `{"rampKey","curve","from"?,"to","durationMs","startAt"?,"thenOff"?}` | A curved volume ramp on every room of the room's group, each capped at its own maximum, run by the service (step 9, `docs/STEP-9.md` 2.1); `volume` family; `from` defaults to the addressed room's volume; `thenOff` pauses the coordinator at the end; body required |
+| `DELETE /v1/rooms/{room}/ramp` `?rampKey=` | Cancel the room's ramp (`deleted`), synchronously, answering 200 with its outcome; 404 `not-found` with `reason: no-ramp` if there is none; 409 `conflict` with `reason: ramp-ending` once its end pause is committed; skips the 503 and 429 intake checks (step 9) |
 | `GET /v1/rooms/{room}` | One room's state |
 | `GET /v1/catalogue` | Every discovered room (key, name, model, coordinator, effective volume cap) and favourite (key, name, type: `radio`, `playlist`, `album`, `artist`, `track`, `container` or `other`, and whether it is playable: true when 4d's routing has a way to play it, so a shortcut, a favourite whose metadata cannot be read and one with an unknown scheme are not); each room and favourite also says whether its key came from a pin (`pinned`, step 8.1), and each favourite carries its art id (`art`, or null; step 8.0); for liminal's settings, the admin screens and the deck. Rooms come from the topology cache and favourites from a cached list refreshed on discovery and on a favourites change, so a read never causes speaker traffic; changes emit `catalogue-changed` (3.4) |
 | `GET /v1/favourites/{alias}/art` | The favourite's album art, fetched from a speaker by the service and served as an image (step 8.0; below) |
@@ -1623,6 +1625,10 @@ and cover everything:
      - **liminal and CineLight have no users** (owner, 2026-12-15), so each moves onto the services as soon as the
        endpoints it needs exist, with no cut-over and no compatibility period: CineLight needs only what exists
        today (recall, snapshot, restore, catalogue), and liminal moves after the release that carries the ramps.
+     - **The "minimum interval, with 400 outside" bound is replaced** (2026-12-15, STEP-9 2.1, 2.2 and 2.6) by
+       `durationMs` of at least 1,000 ms, the 500 ms floor per device (the gap on Sonos, the transition on Hue) and,
+       on Hue, the interval measured by the bridge-wide budget: between them they bound how often a ramp calls a
+       device, so a separate minimum interval would only duplicate them.
    - **Ramps belong to the services** (owner, 2026-12-05). A fade is one resource's desired state over time, so
      every client gets the same curve, and only the service can settle a ramp against other commands. The service
      keeps no durable ramp state (below).

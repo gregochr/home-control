@@ -460,6 +460,105 @@ The numbers are STEP-5 5d hardware checks.
    greys the keys within about 95 s while the buttons keep working; `start deck-adapter` brings them back within one
    resync period.
 
+## 10. Step 9 probes (owner, before 9c and 9d)
+
+Added 2026-12-15 (`docs/STEP-9.md` section 6, item 6). Step 9's Hue and Sonos ramps depend on three answers only the
+hardware can give. Probe 1 is §7 item 6 above (the largest transition); if it is not recorded yet, run it first.
+These are probes 2 to 4. They can run on any later session; they don't need a new deploy.
+
+**Scope.** Hue: the **Desk zone only** (key `desk`), whatever §7 says for itself. Probes 2 and 3 call the bridge
+directly, because they ask what the bridge itself does; keep to the calls below, at least a second apart, and never
+touch another group. Sonos: the **Lounge** room only. Record every result in public-safe terms: values, states and
+timings only, never an address, bridge or device id, key, URI or name.
+
+**Placeholders.** `<bridge address>` and `<bridge id>` are `hue.bridge-ip` and `hue.bridge-id` from
+`/opt/home-control/config.yaml` (the id in lower case, as the bridge's certificate names it); `<key file>` is the Hue
+app key file (SETUP 9); `<root CA file>` is a copy of `hue-service/src/main/resources/hue/ca/root-bridge.pem` from
+the repository. `<speaker address>` is the Lounge coordinator's address (Sonos app, About My System), and
+`<box address>` the box's LAN address.
+
+**The key never appears in a command line or in output.** The helper below reads the key file under `sudo` into a
+header that curl reads from a file descriptor (`-H @…`), so the key is in no process's arguments, and every probe
+prints only the fields it needs. The TLS check is the service's own: the bundled root, and the bridge id as the name.
+Run `sudo -v` first so the helper doesn't prompt mid-probe.
+
+```bash
+hue() { curl -s --cacert '<root CA file>' --resolve '<bridge id>:443:<bridge address>' -H @<(sudo sh -c 'printf "hue-application-key: %s\n" "$(cat "<key file>")"') "$@"; }
+BRIDGE='https://<bridge id>/clip/v2/resource'
+GL=$(hue "$BRIDGE/zone" | jq -r '.data[] | select(.metadata.name == "Desk") | .services[] | select(.rtype == "grouped_light") | .rid')
+LIGHTS=$(hue "$BRIDGE/zone" | jq -r '.data[] | select(.metadata.name == "Desk") | .children[] | select(.rtype == "light") | .rid')
+[ -n "$GL" ] && echo "Desk grouped_light found" || echo "no Desk zone"
+```
+
+2. **A read during a transition** (STEP-9 2.6: it sets the Hue watch band and the settle timeout). Start low, start
+   a 20-second rise to 90 %, and read the group while it runs:
+
+   ```bash
+   hue -X PUT -H 'Content-Type: application/json' -d '{"on":{"on":true},"dimming":{"brightness":10},"dynamics":{"duration":0}}' "$BRIDGE/grouped_light/$GL" | jq '{errors}'
+   ```
+
+   ```bash
+   sleep 3; hue -X PUT -H 'Content-Type: application/json' -d '{"dimming":{"brightness":90},"dynamics":{"duration":20000}}' "$BRIDGE/grouped_light/$GL" | jq '{errors}'
+   for t in 5 5 5 10; do sleep $t; printf 'bridge %s  service %s\n' "$(hue "$BRIDGE/grouped_light/$GL" | jq -c '.data[0].dimming.brightness')" "$(curl -s http://127.0.0.1:8782/v1/state | jq -c '.resources["zones/desk"].reported.brightness')"; done
+   ```
+
+   Record, for the reads at about 5, 10 and 15 s and the one after the end: whether the bridge answers the
+   **target** (90), the **current** value (rising through the 30s to 70s) or the **old** value (10), and what the
+   service reports at the same moments (from the bridge's events).
+
+3. **Colour temperature on `grouped_light`** (STEP-9 2.6: whether a ramp can set mirek with one group call):
+
+   ```bash
+   hue -X PUT -H 'Content-Type: application/json' -d '{"color_temperature":{"mirek":153},"dynamics":{"duration":0}}' "$BRIDGE/grouped_light/$GL" | jq '{errors}'
+   ```
+
+   ```bash
+   sleep 3; hue -X PUT -H 'Content-Type: application/json' -d '{"color_temperature":{"mirek":454},"dynamics":{"duration":0}}' "$BRIDGE/grouped_light/$GL" | jq '{errors}'
+   sleep 2; for l in $LIGHTS; do sleep 1; hue "$BRIDGE/light/$l" | jq -c '.data[0].color_temperature // "no colour temperature" | if type == "object" then {mirek, mirek_valid} else . end'; done
+   ```
+
+   Record: whether either call returned an error (and its text, with no id), whether the light visibly went cool
+   then warm, and each light's `mirek` after the second call (454, its own clamp, or unchanged), counting lights
+   without colour temperature separately. Then turn the zone off through the service:
+
+   ```bash
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"transitionMs":0}' http://127.0.0.1:8782/v1/zones/desk/off | jq '{status}'
+   ```
+
+4. **Sonos: a drop, a pause and a source switch** (STEP-4 4e check 6; STEP-9 2.4: which states `SonosRampWatch`
+   treats as a drop, which never cancels a ramp, and which as a pause or source switch, which do). Serve a long MP3
+   (ten minutes or more, so the speaker can't buffer all of it) from a scratch folder on the box, so the probe can
+   stop the server. If `ufw` is active, the owner allows the port from the LAN for the probe and removes the rule
+   afterwards.
+
+   ```bash
+   cd "$(mktemp -d)" && cp '<a long mp3>' probe.mp3 && python3 -m http.server 8799 --bind '<box address>'
+   ```
+
+   In a second shell, a helper that reads the service's view and the speaker's own (read-only UPnP calls; only the
+   transport state and the URI's scheme are printed):
+
+   ```bash
+   soap() { curl -s -H 'Content-Type: text/xml; charset="utf-8"' -H "SOAPACTION: \"urn:schemas-upnp-org:service:AVTransport:1#$1\"" -d "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:$1 xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\"><InstanceID>0</InstanceID></u:$1></s:Body></s:Envelope>" 'http://<speaker address>:1400/MediaRenderer/AVTransport/Control'; }
+   look() { date +%T; curl -s http://127.0.0.1:8781/v1/rooms/lounge | jq -c '.reported | {playback, source, streamTitle, track}'; soap GetTransportInfo | grep -o '<CurrentTransportState>[^<]*'; soap GetMediaInfo | grep -o '<CurrentURI>[^:<]*'; }
+   curl -s -X POST -H 'X-Client-Id: claude' -H 'Content-Type: application/json' -H 'Prefer: wait=10' -d '{"url":"http://<box address>:8799/probe.mp3","title":"probe"}' http://127.0.0.1:8781/v1/rooms/lounge/stream | jq '{status}'
+   ```
+
+   Then three cases, each started from the stream playing (`look` shows `PLAYING`; restart the server and post the
+   stream again between cases):
+   1. **Drop:** stop the server (Ctrl-C in the first shell), then run `look` every 5 s for 90 s.
+   2. **User pause:** pause the Lounge room in the Sonos app, then run `look` every 5 s for 30 s.
+   3. **Source switch:** in the Sonos app, start something else on the Lounge room (a radio station), then run
+      `look` every 5 s for 30 s.
+
+   Record, for each case, the sequence of the service's `playback` and `source` (and whether `streamTitle` and
+   `track` stay or clear), the speaker's transport state and URI scheme, and how long each took to change. Then
+   pause the room through the service (`POST /v1/rooms/lounge/pause`), stop the server and delete the scratch folder.
+
+**The results go into PLAN in public-safe terms:** probe 1 in 6.1 (`MAX_TRANSITION_MS`), probes 2 and 3 in 6.1 and
+step 9 (the watch band, the settle timeout, and how a ramp sets mirek), and probe 4 in 5.6 (the drop check). A
+result that contradicts STEP-9 becomes a plan change before 9c or 9d is briefed, never a silent code change.
+
 ## Afterwards
 
 Put the results where they belong, in public-safe terms: the Sonos checks in PLAN section 5, the Companion ones in
