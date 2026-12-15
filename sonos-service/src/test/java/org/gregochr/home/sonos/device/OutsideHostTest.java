@@ -67,4 +67,12 @@ class OutsideHostTest {
     void theHostIsNeverShown() {
         assertThat(new OutsideHost("art.example.com")).hasToString("OutsideHost[redacted]");
     }
+
+    @Test
+    void theFirstAndLastCapitalLettersAreLoweredAndTheCharactersAroundThemAreNot() {
+        assertThat(OutsideHost.parse("A.EXAMPLE.COM").orElseThrow().name()).isEqualTo("a.example.com");
+        assertThat(OutsideHost.parse("Z.Example.com").orElseThrow().name()).isEqualTo("z.example.com");
+        assertThat(OutsideHost.parse("@.example.com")).isEmpty();
+        assertThat(OutsideHost.parse("[.example.com")).isEmpty();
+    }
 }

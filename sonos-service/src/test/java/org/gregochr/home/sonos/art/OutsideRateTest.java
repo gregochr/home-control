@@ -69,4 +69,12 @@ class OutsideRateTest {
         assertThatThrownBy(() -> new OutsideRate(ticker, 0)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new OutsideRate(null, 60)).isInstanceOf(NullPointerException.class);
     }
+
+    @Test
+    void oneAMinuteIsTheSmallestRateAndAllowsOneFetch() {
+        OutsideRate rate = new OutsideRate(ticker, 1);
+
+        assertThat(rate.tryAcquire()).isTrue();
+        assertThat(rate.tryAcquire()).isFalse();
+    }
 }

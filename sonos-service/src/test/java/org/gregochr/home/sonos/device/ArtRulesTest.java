@@ -116,4 +116,12 @@ class ArtRulesTest {
             .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new OutsideTarget(ART, null)).isInstanceOf(NullPointerException.class);
     }
+
+    @Test
+    void theShippedRulesAllowAnyPublicHost() {
+        assertThat(ArtRules.defaults()).isNotNull();
+        assertThat(ArtRules.defaults().mode()).isEqualTo(OutsideMode.ANY);
+        assertThat(ArtRules.defaults().listed()).isEmpty();
+        assertThat(ArtRules.defaults().outside("https://art.example.com/a.png")).isPresent();
+    }
 }
