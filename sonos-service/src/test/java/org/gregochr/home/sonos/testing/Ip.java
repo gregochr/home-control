@@ -60,4 +60,28 @@ public final class Ip {
             throw new IllegalStateException(e);
         }
     }
+
+    /**
+     * An IPv6 address from its eight 16-bit groups, so a test can name an address outside the documentation range
+     * without writing its text. As with {@link InetAddress#getByAddress}, a group list that spells an IPv4-mapped
+     * address gives the IPv4 address.
+     *
+     * @param groups the eight groups, each 0 to 0xFFFF
+     * @return the address
+     */
+    public static InetAddress v6Groups(int... groups) {
+        if (groups.length != 8) {
+            throw new IllegalArgumentException("An IPv6 address has eight groups");
+        }
+        byte[] bytes = new byte[16];
+        for (int at = 0; at < 8; at++) {
+            bytes[at * 2] = (byte) (groups[at] >> 8);
+            bytes[at * 2 + 1] = (byte) groups[at];
+        }
+        try {
+            return InetAddress.getByAddress(bytes);
+        } catch (UnknownHostException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 }

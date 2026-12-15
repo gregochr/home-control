@@ -1,0 +1,3 @@
+### Added — outside art client and rules (not yet wired)
+
+The building blocks for fetching album art from outside hosts (ADR-0032), built and tested but not yet reachable from any endpoint: the host, path and rules types, the public-address, off-host and off-link checks, a bounded pinned HTTPS client with one deadline over the whole exchange, a four-thread lookup pool, per-host slots, a 60-a-minute limit, and the `sonos.art.outside` (`any` by default, `listed`, `off`) and `sonos.art.outside-hosts` settings. Test certificates move to platform-core's test fixtures, with BouncyCastle at test scope.

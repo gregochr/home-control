@@ -385,4 +385,20 @@ class SonosFixtureScannerTest {
             () -> Ipv4Addresses.in(longRuns))).isEmpty();
         assertThat(Ipv4Addresses.in(dotted)).isEqualTo(oracleIpv4(dotted.substring(0, 200)));
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"localhost", "printer.local", "[::1]", "2130706433", "0x7f.0x1"})
+    void theFiveHostsOfTheOutsideArtRefusalTestsAreAcceptedInATestButNotInAFixtureFile(String host) {
+        String url = "https://" + host + "/a";
+
+        assertThat(SonosFixtureScanner.problems(url, false)).isEmpty();
+        assertThat(SonosFixtureScanner.problems(url, true)).isNotEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"printer.lan", "0x7f.0x2", "2130706434", "localhost.net", "xlocalhost",
+        "printer.local.net", "LOCALHOST"})
+    void aNearMissOfTheFiveHostsIsStillFound(String host) {
+        assertFinds("https://" + host + "/a", "URL");
+    }
 }

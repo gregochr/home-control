@@ -50,6 +50,10 @@ in runtime scope in the services, which keeps it in the fat jar and out of the e
   document renders);
 - hue-service and sonos-service, unused declared: `org.springdoc:springdoc-openapi-starter-webmvc-api` (test scope, so
   the test that writes `openapi.json` can render it);
+- hue-service and sonos-service, unused declared: `org.bouncycastle:bcprov-jdk18on` and
+  `org.bouncycastle:bcpkix-jdk18on` (test scope; the shared test certificates in platform-core's test fixtures,
+  `TestPki`, call them at run time and no class in these modules names them; owner approved 2026-12-15, with the
+  outside-art client, ADR-0032);
 - deck-adapter, unused declared: `com.jayway.jsonpath:json-path` (MockMvc's `jsonPath` matcher loads it at run time);
 - deck-adapter, hue-service and sonos-service, non-test-scoped test-only: `org.springframework:spring-core` (it must
   stay compile scope, because javac reads Spring Core types in the signatures of Spring classes the main code calls,

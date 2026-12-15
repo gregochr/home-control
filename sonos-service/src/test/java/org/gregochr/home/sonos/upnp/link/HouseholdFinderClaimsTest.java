@@ -55,8 +55,7 @@ class HouseholdFinderClaimsTest {
             new ZoneGroupStateParser(address -> true), new TransportStates());
         SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> address.getPort() == PORT, 1,
             Duration.ofMillis(500), Duration.ofMillis(3500));
-        return new HouseholdFinder(search, calls, List.of(), address -> true, Ticker.system(), confirmTimeout,
-            answers);
+        return FinderBuilder.over(calls).ssdp(search).confirmTimeout(confirmTimeout).householdOf(answers).build();
     }
 
     @Test

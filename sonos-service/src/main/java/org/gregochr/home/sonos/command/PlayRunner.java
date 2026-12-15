@@ -39,9 +39,17 @@ final class PlayRunner {
         this.refreshFavourites = refreshFavourites;
     }
 
-    /** Every problem of a play names the room, and a favourite's names the favourite as well. */
-    Outcome.Executed run(Run run, PlaySpec spec) throws InterruptedException, HouseholdLocks.LockWaitException {
-        Outcome.Executed outcome = spec.writesFirst() ? afterWrites(run, spec) : readOnly(run, spec);
+    /**
+     * Every problem of a play names the room, and a favourite's names the favourite as well, a lock-wait timeout
+     * included.
+     */
+    Outcome.Executed run(Run run, PlaySpec spec) throws InterruptedException {
+        Outcome.Executed outcome;
+        try {
+            outcome = spec.writesFirst() ? afterWrites(run, spec) : readOnly(run, spec);
+        } catch (HouseholdLocks.LockWaitException e) {
+            outcome = DeviceOutcomes.lockWait();
+        }
         return DeviceOutcomes.withContext(outcome, context(spec, run));
     }
 

@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -94,10 +95,40 @@ final class HouseholdFinder {
     private final LongSupplier ticker;
     private final Duration confirmTimeout;
     private final Function<InetSocketAddress, Optional<String>> householdOf;
-    private final Function<InetSocketAddress, Optional<PlayerId>> playerOf;
+    private final PlayerCheck playerCheck;
 
     /**
      * Creates a finder.
+     *
+     * @param ssdp runs one SSDP round and gives its claims
+     * @param mdns runs one mDNS round and gives its claims (none at all when mDNS is off)
+     * @param calls the speaker calls that probe the seeds and the last known addresses
+     * @param seeds the configured seed addresses
+     * @param policy which addresses and ports a speaker may have
+     * @param ticker the monotonic source the confirm deadlines are measured on
+     * @param confirmTimeout the one budget all the confirming of a search shares
+     * @param householdOf answers a claim's address with its household
+     * @param playerCheck whether, and how, an mDNS claim is checked against the player at its address
+     * @throws NullPointerException if {@code householdOf} or {@code playerCheck} is null
+     */
+    HouseholdFinder(Supplier<List<SsdpReplies.Found>> ssdp, Supplier<List<SsdpReplies.Found>> mdns,
+                    SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
+                    LongSupplier ticker, Duration confirmTimeout,
+                    Function<InetSocketAddress, Optional<String>> householdOf, PlayerCheck playerCheck) {
+        this.ssdp = ssdp;
+        this.mdns = mdns;
+        this.calls = calls;
+        this.seeds = List.copyOf(seeds);
+        this.policy = policy;
+        this.ticker = ticker;
+        this.confirmTimeout = confirmTimeout;
+        this.householdOf = Objects.requireNonNull(householdOf, "householdOf");
+        this.playerCheck = Objects.requireNonNull(playerCheck, "playerCheck");
+    }
+
+    /**
+     * Creates the finder the service runs: each claim's household, and the player of each mDNS claim, are asked of
+     * its address over TCP.
      *
      * @param ssdp runs one SSDP round and gives its claims
      * @param mdns runs one mDNS round and gives its claims (none at all when mDNS is off)
@@ -106,87 +137,14 @@ final class HouseholdFinder {
      * @param policy which addresses and ports a speaker may have
      * @param ticker the monotonic source the confirm deadlines are measured on
      * @param confirmTimeout the one budget all the confirming of a search shares
+     * @return the finder
      */
-    HouseholdFinder(Supplier<List<SsdpReplies.Found>> ssdp, Supplier<List<SsdpReplies.Found>> mdns,
-                    SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
-                    LongSupplier ticker, Duration confirmTimeout) {
-        this(ssdp, mdns, calls, seeds, policy, ticker, confirmTimeout, null, true, null);
-    }
-
-    /**
-     * For tests: as above, but asks each claim's address for its household through {@code householdOf}, not over TCP.
-     * A null {@code householdOf} asks over TCP.
-     *
-     * @param ssdp runs one SSDP round and gives its claims
-     * @param mdns runs one mDNS round and gives its claims
-     * @param calls the speaker calls that confirm a claim
-     * @param seeds the configured seed addresses
-     * @param policy which addresses and ports a speaker may have
-     * @param ticker the monotonic source the confirm deadlines are measured on
-     * @param confirmTimeout the one budget all the confirming of a search shares
-     * @param householdOf answers a claim's address with its household, or null to ask over TCP
-     */
-    HouseholdFinder(Supplier<List<SsdpReplies.Found>> ssdp, Supplier<List<SsdpReplies.Found>> mdns,
-                    SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
-                    LongSupplier ticker, Duration confirmTimeout,
-                    Function<InetSocketAddress, Optional<String>> householdOf) {
-        this(ssdp, mdns, calls, seeds, policy, ticker, confirmTimeout, householdOf, householdOf == null, null);
-    }
-
-    /**
-     * For tests: as above, and also asks each mDNS claim's address which player it is through {@code playerOf}, so
-     * that a claim of another player's id is refused. A null {@code playerOf} makes no such check.
-     *
-     * @param ssdp runs one SSDP round and gives its claims
-     * @param mdns runs one mDNS round and gives its claims
-     * @param calls the speaker calls that confirm a claim
-     * @param seeds the configured seed addresses
-     * @param policy which addresses and ports a speaker may have
-     * @param ticker the monotonic source the confirm deadlines are measured on
-     * @param confirmTimeout the one budget all the confirming of a search shares
-     * @param householdOf answers a claim's address with its household, or null to ask over TCP
-     * @param playerOf answers a claim's address with its player, or null to make no check
-     */
-    HouseholdFinder(Supplier<List<SsdpReplies.Found>> ssdp, Supplier<List<SsdpReplies.Found>> mdns,
-                    SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
-                    LongSupplier ticker, Duration confirmTimeout,
-                    Function<InetSocketAddress, Optional<String>> householdOf,
-                    Function<InetSocketAddress, Optional<PlayerId>> playerOf) {
-        this(ssdp, mdns, calls, seeds, policy, ticker, confirmTimeout, householdOf, false, playerOf);
-    }
-
-    private HouseholdFinder(Supplier<List<SsdpReplies.Found>> ssdp, Supplier<List<SsdpReplies.Found>> mdns,
-                            SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
-                            LongSupplier ticker, Duration confirmTimeout,
-                            Function<InetSocketAddress, Optional<String>> householdOf, boolean checkPlayers,
-                            Function<InetSocketAddress, Optional<PlayerId>> playerOf) {
-        this.ssdp = ssdp;
-        this.mdns = mdns;
-        this.calls = calls;
-        this.seeds = List.copyOf(seeds);
-        this.policy = policy;
-        this.ticker = ticker;
-        this.confirmTimeout = confirmTimeout;
-        this.householdOf = householdOf == null ? this::household : householdOf;
-        if (playerOf == null && checkPlayers) {
-            this.playerOf = this::playerAt;
-        } else {
-            this.playerOf = playerOf;
-        }
-    }
-
-    /** Looks with SSDP only (mDNS off). */
-    HouseholdFinder(SsdpSearch ssdp, SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
-                    LongSupplier ticker, Duration confirmTimeout) {
-        this(() -> ssdp.search().found(), List::of, calls, seeds, policy, ticker, confirmTimeout, null, false, null);
-    }
-
-    /** For tests: SSDP only, and asks each claim's address for its household through {@code householdOf}. */
-    HouseholdFinder(SsdpSearch ssdp, SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
-                    LongSupplier ticker, Duration confirmTimeout,
-                    Function<InetSocketAddress, Optional<String>> householdOf) {
-        this(() -> ssdp.search().found(), List::of, calls, seeds, policy, ticker, confirmTimeout, householdOf, false,
-            null);
+    static HouseholdFinder overTcp(Supplier<List<SsdpReplies.Found>> ssdp, Supplier<List<SsdpReplies.Found>> mdns,
+                                   SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
+                                   LongSupplier ticker, Duration confirmTimeout) {
+        return new HouseholdFinder(ssdp, mdns, calls, seeds, policy, ticker, confirmTimeout,
+            householdOverTcp(calls, ticker, confirmTimeout),
+            PlayerCheck.asking(playerOverTcp(calls, ticker, confirmTimeout)));
     }
 
     /**
@@ -336,7 +294,8 @@ final class HouseholdFinder {
         Set<InetSocketAddress> preferred = new HashSet<>(seeds);
         preferred.addAll(lastKnown);
         Confirmed confirmed = new Confirmed(firstConfirmedPerHousehold(claims.ssdp(), answers, false, preferred),
-            firstConfirmedPerHousehold(claims.mdns(), answers, playerOf != null, preferred));
+            firstConfirmedPerHousehold(claims.mdns(), answers,
+                playerCheck instanceof PlayerCheck.Asks, preferred));
         logConfirmation(addresses.size(), answers, all, confirmed.ssdp().size() + confirmed.mdns().size());
         return confirmed;
     }
@@ -345,8 +304,8 @@ final class HouseholdFinder {
     private void ask(InetSocketAddress address, boolean claimedByMdns, Map<InetSocketAddress, String> households,
                      Map<InetSocketAddress, PlayerId> players) {
         householdOf.apply(address).ifPresent(household -> households.put(address, household));
-        if (claimedByMdns && playerOf != null && households.containsKey(address)) {
-            playerOf.apply(address).ifPresent(player -> players.put(address, player));
+        if (claimedByMdns && playerCheck instanceof PlayerCheck.Asks asks && households.containsKey(address)) {
+            asks.playerOf().apply(address).ifPresent(player -> players.put(address, player));
         }
     }
 
@@ -403,19 +362,43 @@ final class HouseholdFinder {
     }
 
     private Optional<String> household(InetSocketAddress address) {
-        return calls.householdId(address, deadline()) instanceof CallResult.Ok<String> ok
-            ? Optional.of(ok.value()) : Optional.empty();
+        return householdOverTcp(calls, ticker, confirmTimeout).apply(address);
     }
 
     private Optional<PlayerId> playerAt(InetSocketAddress address) {
-        if (calls.deviceDescription(address, deadline()) instanceof CallResult.Ok<DeviceDescription> ok
-            && ok.value().udn().startsWith(UDN_PREFIX)) {
-            return PlayerId.parse(ok.value().udn().substring(UDN_PREFIX.length()));
-        }
-        return Optional.empty();
+        return playerOverTcp(calls, ticker, confirmTimeout).apply(address);
     }
 
-    private Deadline deadline() {
-        return Deadline.after(ticker, confirmTimeout);
+    /**
+     * Asks an address for its household over TCP.
+     *
+     * @param calls the speaker calls
+     * @param ticker the monotonic source the deadline is measured on
+     * @param timeout the deadline of each ask
+     * @return the lookup
+     */
+    static Function<InetSocketAddress, Optional<String>> householdOverTcp(SonosCalls calls, LongSupplier ticker,
+                                                                         Duration timeout) {
+        return address -> calls.householdId(address, Deadline.after(ticker, timeout))
+            instanceof CallResult.Ok<String> ok ? Optional.of(ok.value()) : Optional.empty();
+    }
+
+    /**
+     * Asks an address which player it is over TCP, from its device description.
+     *
+     * @param calls the speaker calls
+     * @param ticker the monotonic source the deadline is measured on
+     * @param timeout the deadline of each ask
+     * @return the lookup
+     */
+    static Function<InetSocketAddress, Optional<PlayerId>> playerOverTcp(SonosCalls calls, LongSupplier ticker,
+                                                                        Duration timeout) {
+        return address -> {
+            if (calls.deviceDescription(address, Deadline.after(ticker, timeout))
+                instanceof CallResult.Ok<DeviceDescription> ok && ok.value().udn().startsWith(UDN_PREFIX)) {
+                return PlayerId.parse(ok.value().udn().substring(UDN_PREFIX.length()));
+            }
+            return Optional.empty();
+        };
     }
 }

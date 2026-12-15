@@ -8,6 +8,7 @@ import java.util.List;
 
 import ch.qos.logback.classic.Level;
 import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.platform.core.testing.TestPki;
 import org.junit.jupiter.api.Test;
 
 class LeafFailureLogTest {

@@ -148,7 +148,7 @@ class OpenApiDocumentTest {
         assertThat(schema.path("properties").path("volume").path("type").asString()).isEqualTo("integer");
         assertThat(schema.path("properties").path("volume").path("minimum").asInt()).isZero();
         assertThat(schema.path("properties").path("volume").path("maximum").asInt()).isEqualTo(100);
-        assertThat(schema.path("example").path("volume").asInt()).isEqualTo(30);
+        assertThat(schema.path("examples").get(0).path("volume").asInt()).isEqualTo(30);
         assertThat(schema.path("properties").has("value")).isFalse();
     }
 

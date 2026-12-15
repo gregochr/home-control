@@ -2,6 +2,8 @@
 
 ## Status
 
+**Amended 2026-12-13 by [ADR-0032](0032-art-from-outside-hosts.md):** outside hosts are now fetched, under separate rules. The sentences "never connects outside the LAN itself" and "art on outside hosts is never shown" below are struck. Risk (b) is decided: `/getaa?u=` naming an `http` URL stays as accepted, and `https` is moot because speakers answer 404 for it.
+
 Accepted, 2026-12-11, by the owner, who made the art endpoints permanent `/v1` API for any client and confirmed that
 art on other hosts is never fetched (`docs/STEP-8.md`, "Owner decisions" 3 and 7). The proxy itself has been part of
 step 8 since the API review of 2026-12-05 (ADR-0022); the rules here are STEP-8 plan v2, after design, security and
@@ -66,7 +68,7 @@ other device call is a command on a queue; this one is a read that a page wants 
 - Good: a LAN page can neither embed an image cross-origin nor tell art from no-art by probing, and a body opened
   directly can run nothing.
 - Bad: a request thread blocks for at most about 3 s; commands still answer 202 while every slot is held (tested).
-- Bad: art on outside hosts is never shown; ids change on a restart.
+- Bad: ~~art on outside hosts is never shown;~~ ids change on a restart.
 - A speaker error (502) is cached for 10 s, like a timeout, so a speaker that is failing is not asked again on every
   request; offline, busy and source-gone answers are never cached. A follower waits 250 ms past the flight's deadline
   for a leader that is finishing, so a flight about to succeed is not answered 504.
@@ -75,7 +77,7 @@ other device call is a command on a queue; this one is a read that a page wants 
   addresses. It is defence in depth beside the other rules, and the service logs one WARN for each advertise
   address (when its prefix is first read, not on every fetch) if the prefix is shorter than /16.
 - Risk accepted (b): `/getaa?u=` can name an `http` URL that the speaker itself fetches, and the service relays any
-  valid JPEG or PNG the speaker returns. The service never connects outside the LAN itself. Revisit refusing an
+  valid JPEG or PNG the speaker returns. ~~The service never connects outside the LAN itself.~~ Revisit refusing an
   `http(s)` `u=` after the 8e.3 hardware check (`docs/STEP-8.md`).
 
 ## Related

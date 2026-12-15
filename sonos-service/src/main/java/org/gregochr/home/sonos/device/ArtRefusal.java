@@ -23,7 +23,9 @@ public enum ArtRefusal {
     /** The body is over the size cap. */
     TOO_LARGE,
     /** The image is zero-sized, or over the dimension limits. */
-    DIMENSIONS;
+    DIMENSIONS,
+    /** An outside host's answer broke a framing or header rule (ADR-0032), or was not a 200 or a refusal. */
+    BAD_RESPONSE;
 
     /**
      * A short name for logs.

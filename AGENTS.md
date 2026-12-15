@@ -326,6 +326,12 @@ Where a decision has an architecture decision record, the entry links to it (`do
   with the latest `v*` release (see the next bullet) and passes when the baseline has no such file. The starter's
   ArchUnit rule lets only its OpenAPI customiser
   depend on springdoc and swagger types.
+- The committed OpenAPI documents type every command's request body and the `reported` and `desired` state of every
+  kind of resource (owner, 2026-12-15). A service describes them in plain records (`BodySpec`, `StateSpec`,
+  `ObjectSpec`, `FieldSpec` in `ApiSummaries`: `SonosApiSchemas`, `HueApiSchemas`) and the starter's customiser turns
+  them into schemas, and makes `StateWire`'s `reported` and `desired` an `anyOf` of them. Nothing checks the
+  descriptions against the hand-read JSON, so change them with `docs/API.md` and the controller's validation. The wire
+  does not change.
 - A snapshot restore sends a light without dimming `{on}` only, even if it was off (it can't fade). An unkeyed
   light shows as `light/<hashed id>` in a restore's `failedStep`. A lit light gets exactly one of colour
   temperature, gradient or xy colour, never two, because CLIP v2 treats them as rival modes.
@@ -354,6 +360,11 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - The Sonos NOTIFY callback carries a random token per SUBSCRIBE, and NOTIFYs are matched by token and SID. A
   NOTIFY to a token whose SUBSCRIBE is still in flight is held, not refused: refusing it would make the speaker drop
   the new subscription. NOTIFY content never marks a player online and never drives a command.
+- A miss on a favourite (an unknown alias, or one found gone when it plays) asks the favourites cache for a re-read at
+  most once per 30 s (`FavouritesCache.requestOnMiss`, on the monotonic ticker); a miss inside the window answers the
+  same 404 without a re-read. Speaker events and the slow poll refresh at once (owner, 2026-12-15).
+- A play's lock-wait timeout (`device-timeout`, `reason: lock-wait`) names the room, and the favourite for a favourite
+  play, like every other problem of a play; a stream's names the room only.
 - A Sonos favourite is played by its id from a fresh browse, not by name and never from the cache. A favourite with
   no `res` is tried through the queue only when its `r:resMD` is a container (provisional until the step 4
   hardware check); otherwise it fails `no-playable-uri`. An empty URI is never sent.
@@ -574,6 +585,14 @@ Where a decision has an architecture decision record, the entry links to it (`do
   is hand-written and stricter than the RFC, the channel is opened per round, and nothing from a
   packet (ids, names, addresses, the source) is ever logged or printed. Don't add a library, a long-lived socket or a
   logged packet field. [ADR-0031](docs/adr/0031-sonos-discovery-over-mdns.md)
+- Art from outside hosts is a third, separate target kind with its own rules: an `https` URL on a public host only,
+  every resolved address public, off-host and off-link (one bad address refuses the whole name), the connection pinned
+  to the checked address with `Proxy.NO_PROXY` and TLS layered on with the endpoint identification set by hand, no
+  redirects, no revocation checking and no certificate-driven fetches, one deadline over the whole exchange with the
+  socket closed at it, and at most 4 lookups, 60 fetches a minute and 1 fetch per host. Never log a host, path, query,
+  address, header value, certificate or exception message from it. `sonos.art.outside` is `any` by default; `off`
+  brings back the lettered tiles. Don't relax an address range, follow a redirect, add a proxy or a name-based
+  allow-list by suffix. [ADR-0032](docs/adr/0032-art-from-outside-hosts.md)
 - `mirek` is reported as an approximate mean and excluded from settle matching (STEP-9 §2.6, D23). A group's `mirek`
   is the rounded mean over its lit lights whose `mirek_valid` is true; each light clamps a request to its own range,
   so it may differ from the one asked for. Every Hue command with a transition (`light`, `on`, `off`, `toggle`,

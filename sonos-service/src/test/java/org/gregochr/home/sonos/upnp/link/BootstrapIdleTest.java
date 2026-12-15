@@ -52,7 +52,7 @@ class BootstrapIdleTest {
 
     private Bootstrap bootstrap(Supplier<List<SsdpReplies.Found>> ssdp, Supplier<List<SsdpReplies.Found>> mdns,
                                 java.util.concurrent.Executor executor, Runnable changed) {
-        HouseholdFinder finder = new HouseholdFinder(ssdp, mdns, rig.calls, List.of(), address -> true, rig.ticker,
+        HouseholdFinder finder = HouseholdFinder.overTcp(ssdp, mdns, rig.calls, List.of(), address -> true, rig.ticker,
             TestTimings.normal().confirmTimeout());
         return new Bootstrap(finder, new HouseholdState(), "", rig.cache, rig.transport::readTopology, scheduler,
             executor, rig.ticker, TestTimings.normal(), changed);

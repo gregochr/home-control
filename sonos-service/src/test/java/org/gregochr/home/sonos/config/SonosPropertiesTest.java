@@ -24,7 +24,8 @@ class SonosPropertiesTest {
     void aPerRoomCapWithNoValueIsRefusedNamingTheKey() {
         SonosProperties properties = new SonosProperties(8781, 3400, 1905, null, List.of(), null, 3, 60,
             Collections.singletonMap("kitchen", null), null, Duration.ofMinutes(10),
-            new SonosProperties.Pins(Map.of(), Map.of()), true, "224.0.0.251");
+            new SonosProperties.Pins(Map.of(), Map.of()), true, "224.0.0.251",
+            new SonosProperties.Art("any", List.of()));
 
         assertThatThrownBy(properties::settings).isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("sonos.max-volume-per-room.kitchen");
@@ -35,6 +36,33 @@ class SonosPropertiesTest {
         withGroup.put("sonos.mdns-group", "224.0.0.251");
         return new Binder(new MapConfigurationPropertySource(withGroup)).bind("sonos", SonosProperties.class)
             .get().settings().mdns();
+    }
+
+    private static org.gregochr.home.sonos.device.ArtRules artRulesBoundFrom(Map<String, String> source) {
+        Map<String, String> withGroup = new HashMap<>(source);
+        withGroup.put("sonos.mdns-group", "224.0.0.251");
+        return new Binder(new MapConfigurationPropertySource(withGroup)).bind("sonos", SonosProperties.class)
+            .get().settings().artRules();
+    }
+
+    @Test
+    void outsideArtIsOnForAnyHostWhenTheKeysAreAbsent() {
+        org.gregochr.home.sonos.device.ArtRules rules = artRulesBoundFrom(Map.of("sonos.max-volume", "60"));
+
+        assertThat(rules.mode()).isEqualTo(org.gregochr.home.sonos.device.OutsideMode.ANY);
+        assertThat(rules.listed()).isEmpty();
+    }
+
+    @Test
+    void outsideArtFollowsTheKeysWhenTheyAreSet() {
+        org.gregochr.home.sonos.device.ArtRules rules = artRulesBoundFrom(Map.of("sonos.art.outside", "listed",
+            "sonos.art.outside-hosts[0]", "art.example.com", "sonos.art.outside-hosts[1]", "img.example.net"));
+
+        assertThat(rules.mode()).isEqualTo(org.gregochr.home.sonos.device.OutsideMode.LISTED);
+        assertThat(rules.listed()).extracting(org.gregochr.home.sonos.device.OutsideHost::name)
+            .containsExactlyInAnyOrder("art.example.com", "img.example.net");
+        assertThat(artRulesBoundFrom(Map.of("sonos.art.outside", "off")).mode())
+            .isEqualTo(org.gregochr.home.sonos.device.OutsideMode.OFF);
     }
 
     @Test

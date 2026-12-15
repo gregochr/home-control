@@ -97,8 +97,8 @@ The art id stays the keyed HMAC of the whole reference (ADR-0030), so no host or
     protocols to TLSv1.3 and TLSv1.2, then `startHandshake()` is called before anything is written;
   - a certificate that doesn't match the host is no art.
 - **No revocation checking, and no certificate-driven fetches.** The JDK would fetch `http` URLs named in an
-  attacker's certificate, unpinned. So `com.sun.security.enableAIAcaIssuers`, `ocsp.enable` and
-  `com.sun.security.enableCRLDP` stay off, and a test asserts it. The ADR says revocation isn't checked, and that the
+  attacker's certificate, unpinned. So `com.sun.security.enableAIAcaIssuers`, `ocsp.enable`,
+  `com.sun.security.enableCRLDP` and `com.sun.net.ssl.checkRevocation` stay off, and a test asserts it. The ADR says revocation isn't checked, and that the
   trust store is as fresh as the base image.
 
 `PublicAddresses` (the ranges) and the own-and-on-link check are pure, separately tested classes. The resolver and
@@ -287,6 +287,8 @@ opens.
    - the types, `ArtRules` and the three call sites;
    - the port in `device`, the source key, the policy, the slots and the rate;
    - the outcomes; config; `ArtBeans`;
+   - **at start-up, outside art is turned off** (logged once, naming no host) when
+     `OutsideTlsChannel.certificateFetchesAreOff()` is false, with a test;
    - ADR-0032, and every doc in section 6 plus `docs/API.md`'s art sections, `docs/PLAN.md` §5.1 and
      `config.example.yaml`.
 

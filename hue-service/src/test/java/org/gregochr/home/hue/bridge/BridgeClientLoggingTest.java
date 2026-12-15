@@ -8,6 +8,7 @@ import java.util.concurrent.CountDownLatch;
 
 import ch.qos.logback.classic.Level;
 import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.testing.TestPki;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
