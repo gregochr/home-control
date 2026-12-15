@@ -8,6 +8,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.EventService;
@@ -179,7 +180,7 @@ class FullReadsTest {
         assertThat(rig.heard.reports).hasSize(1);
         release.countDown();
         running.get(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
-        event.join();
+        Bounded.join(event, TestPatience.NETWORK);
         assertThat(rig.heard.reports).hasSize(2);
         assertThat(rig.heard.reports.get(0).avTransportUri()).startsWith("x-rincon-queue");
         assertThat(rig.applied.get(av)).isEqualTo(1);
@@ -187,7 +188,7 @@ class FullReadsTest {
 
     private static void awaitQuietly(CountDownLatch latch) {
         try {
-            latch.await();
+            latch.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

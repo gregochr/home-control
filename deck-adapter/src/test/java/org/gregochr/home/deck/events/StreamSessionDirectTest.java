@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.deck.testing.Envelopes;
 import org.gregochr.home.deck.testing.FakeEventServer.Connection;
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
@@ -284,7 +285,7 @@ class StreamSessionDirectTest {
         // 5 s, not patience: well under the SOCKET timeout the waiter was given (see above).
         assertThat(done.await(5, TimeUnit.SECONDS)).as("woken by the end of the closing").isTrue();
         assertThat(quiet).isTrue();
-        finishing.join();
+        Bounded.join(finishing, TestPatience.NETWORK);
     }
 
     @Test

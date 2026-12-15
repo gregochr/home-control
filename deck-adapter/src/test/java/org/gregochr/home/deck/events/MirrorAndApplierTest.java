@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import ch.qos.logback.classic.Level;
 import org.gregochr.home.deck.events.StreamApplier.Result;
 import org.gregochr.home.deck.testing.LogCapture;
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.junit.jupiter.api.Test;
 
 /** The mirror's bound and copy-on-write, and the applier's epoch, generation and sequence rules, without a socket. */
@@ -328,7 +329,7 @@ class MirrorAndApplierTest {
                 reads++;
             }
         }
-        writer.join();
+        Bounded.join(writer);
 
         assertThat(reads).isPositive();
     }

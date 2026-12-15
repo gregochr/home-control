@@ -12,6 +12,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -234,7 +235,7 @@ class HouseholdLocksTest {
             locks.stateLock().run(() -> state.set(true));
         });
         link.start();
-        link.join();
+        Bounded.join(link);
 
         assertThat(t.get()).hasMessageContaining("link thread");
         assertThat(c.get()).hasMessageContaining("link thread");
