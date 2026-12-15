@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.testing.Bounded;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -129,7 +130,8 @@ class QueueWakeAndLockTest {
 
             h.enqueue("lounge", TestSpecs.toggle());
 
-            assertThat(idle).succeedsWithin(PATIENCE.plusSeconds(1)).isEqualTo(true);
+            // READS, not PATIENCE: a wake is a signal, not I/O, and a missed one must fail inside PIT's own timeout.
+            assertThat(idle).succeedsWithin(TestPatience.READS).isEqualTo(true);
         } finally {
             waiter.interrupt();
             Bounded.join(waiter);
