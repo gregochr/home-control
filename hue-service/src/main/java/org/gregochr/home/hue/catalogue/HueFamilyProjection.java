@@ -24,7 +24,7 @@ public final class HueFamilyProjection implements FamilyProjection {
     @Override
     public Object reported(Object reportedState, CommandFamily family) {
         if (LIGHTING.equals(family) && reportedState instanceof GroupState group) {
-            return new Lighting(group.on(), group.brightness(), group.activeScene());
+            return new Lighting(group.on(), group.brightness(), group.mirek(), group.activeScene());
         }
         if (ALL_OFF.equals(family) && reportedState instanceof HomeState home && home.on() != null) {
             return Lighting.ofOn(home.on());
@@ -36,9 +36,10 @@ public final class HueFamilyProjection implements FamilyProjection {
      * {@inheritDoc}
      *
      * <p>{@code on} must match exactly; {@code brightness}, when the command set it, must be within half a percent;
-     * {@code activeScene} is ignored, because the bridge may report a scene as {@code static} or as no scene after
-     * an adjustment. A value that sets neither {@code on} nor {@code brightness} never settles by report: the
-     * platform's 3 s cap ends it.
+     * {@code mirek} is ignored, because a light clamps a requested mirek to its own range and the reported one is a
+     * mean (STEP-9 2.6, D23); {@code activeScene} is ignored, because the bridge may report a scene as
+     * {@code static} or as no scene after an adjustment. A value that sets neither {@code on} nor
+     * {@code brightness} never settles by report: its settle timeout ends it.
      */
     @Override
     public boolean settledBy(CommandFamily family, Object settling, Object reported) {

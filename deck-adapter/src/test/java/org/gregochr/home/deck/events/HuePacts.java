@@ -5,7 +5,7 @@ import au.com.dius.pact.core.model.PactSpecVersion;
 import au.com.dius.pact.core.model.V4Pact;
 
 /**
- * What the adapter reads from {@code hue-service}'s event stream, as one pact (STEP-5, 5c): seven messages, one for
+ * What the adapter reads from {@code hue-service}'s event stream, as one pact (STEP-5, 5c): eight messages, one for
  * each shape of event the decoder reads (a snapshot, each kind of state change, a failed and a succeeded command, the
  * bridge going offline and an occurrence) and the one HTTP answer the adapter acts on, a refused open. The provider
  * states are read by {@code HuePactVerificationTest} in hue-service, which makes each message from the service's own
@@ -19,6 +19,7 @@ final class HuePacts {
     static final String PENDING = "a state event for a room with a pending lighting change";
     static final String RECALL_PENDING = "a state event for a zone with a pending scene recall";
     static final String BRIGHTNESS_PENDING = "a state event for a room with a pending brightness change";
+    static final String MIREK_PENDING = "a state event for a room with a pending colour temperature change";
     static final String STALE = "a dropped-stale command event from the deck";
     static final String ZONE_GONE = "a state event for a zone that has gone";
     static final String FAILED = "a failed command event from the deck";
@@ -55,10 +56,13 @@ final class HuePacts {
                 reported.booleanValue("online", true);
                 reported.booleanValue("on", true);
                 reported.numberType("brightness", 40.0);
+                // No lit light of the room shows a colour temperature, so the service reports a null mirek.
+                reported.nullValue("mirek");
             }));
             resources.object("zones/guest_room", zone -> zone.object("reported", reported -> {
                 reported.booleanValue("online", true);
                 reported.stringValue("activeScene", "guest_room_relax");
+                reported.integerType("mirek", 300);
             }));
             resources.object("bridge/home", home -> home.object("reported",
                 reported -> reported.booleanValue("online", true)));
@@ -80,6 +84,15 @@ final class HuePacts {
             data.object("reported", reported -> reported.booleanValue("online", true));
             data.object("desired", desired -> desired.object("lighting",
                 lighting -> lighting.numberType("brightness", 60.0)));
+        }));
+        // The deck does not use mirek; the message is here so hue-service's provider verification proves the service
+        // emits desired.lighting.mirek as an integer (STEP-9 2.6, D23).
+        PactBodies.message(builder, MIREK_PENDING, ROOM_OFF, PactBodies.state(11, "rooms/lounge", data -> {
+            data.object("reported", reported -> reported.booleanValue("online", true));
+            data.object("desired", desired -> desired.object("lighting", lighting -> {
+                lighting.booleanValue("on", true);
+                lighting.integerType("mirek", 300);
+            }));
         }));
         PactBodies.message(builder, STALE, STALE_NEXT,
             PactBodies.command(10, "rooms/lounge", "toggle", "dropped_stale", null));

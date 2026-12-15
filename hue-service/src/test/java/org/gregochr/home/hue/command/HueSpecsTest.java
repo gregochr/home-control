@@ -3,8 +3,11 @@ package org.gregochr.home.hue.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.IntFunction;
 
 import org.gregochr.home.hue.catalogue.HueFamilyProjection;
 import org.gregochr.home.hue.catalogue.Lighting;
@@ -67,6 +70,54 @@ class HueSpecsTest {
         assertThat(new LightSpec(null, 1.0, null, 7).transitionMs()).isEqualTo(7);
         assertThat(new RecallSpec(SCENE, RecallMode.STATIC, null, 9).transitionMs()).isEqualTo(9);
         assertThat(ALL_OFF.transitionMs()).isNull();
+    }
+
+    // ---- settle timeout ----
+
+    private static List<IntFunction<HueSpec>> transitionSpecs() {
+        return List.of(ms -> new LightSpec(null, 50.0, null, ms), ms -> new OnSpec(ms), ms -> new OffSpec(ms),
+            ms -> new RecallSpec(SCENE, RecallMode.ACTIVE, null, ms), ms -> new AllOffSpec(ms),
+            ms -> new ToggleSpec(ms), ms -> new RestoreSpec(ms));
+    }
+
+    @Test
+    void aSpecWithNoTransitionHasNoSettleTimeoutOfItsOwn() {
+        for (HueSpec spec : new HueSpec[] {ON, OFF, BRIGHT, RECALL, ALL_OFF, TOGGLE}) {
+            assertThat(spec.settleTimeout()).isEmpty();
+        }
+    }
+
+    @Test
+    void aZeroMillisecondTransitionStillSettlesAfterThreeSeconds() {
+        for (IntFunction<HueSpec> make : transitionSpecs()) {
+            assertThat(make.apply(0).settleTimeout()).contains(Duration.ofSeconds(3));
+        }
+    }
+
+    @Test
+    void aSpecWithATransitionSettlesAfterTheTransitionPlusThreeSeconds() {
+        for (IntFunction<HueSpec> make : transitionSpecs()) {
+            assertThat(make.apply(10_000).settleTimeout()).contains(Duration.ofSeconds(13));
+            assertThat(make.apply(1).settleTimeout()).contains(Duration.ofMillis(3001));
+        }
+    }
+
+    @Test
+    void theSettleTimeoutIsCappedAtSixtySecondsExactlyAtTheBoundary() {
+        for (IntFunction<HueSpec> make : transitionSpecs()) {
+            assertThat(make.apply(56_999).settleTimeout()).contains(Duration.ofMillis(59_999));
+            assertThat(make.apply(57_000).settleTimeout()).contains(Duration.ofSeconds(60));
+            assertThat(make.apply(57_001).settleTimeout()).contains(Duration.ofSeconds(60));
+            assertThat(make.apply(Integer.MAX_VALUE).settleTimeout()).contains(Duration.ofSeconds(60));
+        }
+    }
+
+    @Test
+    void aLightDesiredCarriesTheRequestedMirekAndKeepsTheEarlierOne() {
+        assertThat(WARM.desired(null)).isEqualTo(new Lighting(true, null, 300, null));
+        assertThat(BRIGHT.desired(new Lighting(true, 10.0, 250, null)))
+            .isEqualTo(new Lighting(true, 50.0, 250, null));
+        assertThat(WARM.desired(new Lighting(true, 10.0, 250, "x"))).isEqualTo(new Lighting(true, 10.0, 300, null));
     }
 
     // ---- covers ----
@@ -191,22 +242,23 @@ class HueSpecsTest {
 
     @Test
     void aLightAimsAtOnIfItSetsBrightnessOrMirekAndKeepsTheRest() {
-        assertThat(BRIGHT.desired(new Lighting(false, 10.0, "x"))).isEqualTo(new Lighting(true, 50.0, null));
-        assertThat(WARM.desired(new Lighting(false, 10.0, "x"))).isEqualTo(new Lighting(true, 10.0, null));
-        assertThat(new LightSpec(true, null, null, null).desired(new Lighting(false, 10.0, null)))
-            .isEqualTo(new Lighting(true, 10.0, null));
-        assertThat(BRIGHT.desired(null)).isEqualTo(new Lighting(true, 50.0, null));
+        assertThat(BRIGHT.desired(new Lighting(false, 10.0, null, "x")))
+            .isEqualTo(new Lighting(true, 50.0, null, null));
+        assertThat(WARM.desired(new Lighting(false, 10.0, null, "x"))).isEqualTo(new Lighting(true, 10.0, 300, null));
+        assertThat(new LightSpec(true, null, null, null).desired(new Lighting(false, 10.0, null, null)))
+            .isEqualTo(new Lighting(true, 10.0, null, null));
+        assertThat(BRIGHT.desired(null)).isEqualTo(new Lighting(true, 50.0, null, null));
     }
 
     @Test
     void aLightWithNothingElseKeepsWhetherItWasOn() {
-        assertThat(new LightSpec(null, null, null, 5).desired(new Lighting(false, 10.0, null)))
-            .isEqualTo(new Lighting(false, 10.0, null));
+        assertThat(new LightSpec(null, null, null, 5).desired(new Lighting(false, 10.0, null, null)))
+            .isEqualTo(new Lighting(false, 10.0, null, null));
     }
 
     @Test
     void aRecallAimsAtOnWithTheSceneAsTheActiveScene() {
-        assertThat(RECALL.desired(Lighting.ofOn(false))).isEqualTo(new Lighting(true, null, "room_1_scene_1"));
+        assertThat(RECALL.desired(Lighting.ofOn(false))).isEqualTo(new Lighting(true, null, null, "room_1_scene_1"));
     }
 
     @Test

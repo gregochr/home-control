@@ -86,6 +86,16 @@ public interface CommandSpec {
     }
 
     /**
+     * Returns how long this command's result may stay in {@code desired} without a matching report. A command
+     * whose effect takes longer than the queue's default to show in a report (a Hue fade) names its own limit.
+     *
+     * @return the limit, or empty for the queue's {@link QueueConfig#settleTimeout()}
+     */
+    default Optional<Duration> settleTimeout() {
+        return Optional.empty();
+    }
+
+    /**
      * Returns this command's target for its family.
      *
      * @param before the family's state just before the command, or null if unknown

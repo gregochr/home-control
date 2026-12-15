@@ -33,7 +33,7 @@ class HueEventsPactTest {
     void thePactHasTheTenMessagesAndTheRefusal() {
         assertThat(PACT.getInteractions()).extracting(interaction -> interaction.getDescription())
             .containsExactlyInAnyOrder(HuePacts.SNAPSHOT, HuePacts.PENDING, HuePacts.RECALL_PENDING,
-                HuePacts.BRIGHTNESS_PENDING,
+                HuePacts.BRIGHTNESS_PENDING, HuePacts.MIREK_PENDING,
                 HuePacts.STALE, HuePacts.ZONE_GONE, HuePacts.FAILED,
                 HuePacts.SUCCEEDED, HuePacts.BRIDGE_OFFLINE, HuePacts.OCCURRENCE, HuePacts.REFUSED);
     }
@@ -83,6 +83,17 @@ class HueEventsPactTest {
         assertThat(feed.apply(HuePacts.BRIGHTNESS_PENDING)).isEqualTo(StreamApplier.Result.STATE);
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new HueGroupView(true, false, null, null, null, null, 60.0,
+            null, true));
+    }
+
+    @Test
+    void aPendingColourTemperatureChangeShowsAsDesiredOnAndTheDeckIgnoresItsMirek() {
+        PactFeed feed = new PactFeed(ServiceName.HUE, PACT);
+        feed.apply(HuePacts.SNAPSHOT);
+
+        assertThat(feed.apply(HuePacts.MIREK_PENDING)).isEqualTo(StreamApplier.Result.STATE);
+
+        assertThat(feed.mirror().view(LOUNGE)).hasValue(new HueGroupView(true, false, null, null, null, true, null,
             null, true));
     }
 

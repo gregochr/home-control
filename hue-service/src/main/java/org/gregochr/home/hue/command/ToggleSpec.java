@@ -1,5 +1,6 @@
 package org.gregochr.home.hue.command;
 
+import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
 
@@ -46,6 +47,11 @@ public record ToggleSpec(Integer transitionMs) implements HueSpec {
     @Override
     public Optional<Combination> combineWith(CommandSpec earlierAdjacent) {
         return earlierAdjacent instanceof ToggleSpec ? Optional.of(new Combination.CancelOut()) : Optional.empty();
+    }
+
+    @Override
+    public Optional<Duration> settleTimeout() {
+        return HueSpec.settleAfter(transitionMs);
     }
 
     @Override
