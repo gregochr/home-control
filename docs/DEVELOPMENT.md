@@ -43,6 +43,11 @@ Pact version bump changes the files' metadata, so it needs a regenerate and a co
 sonos-service in the declared `<modules>` order, so that one build writes the pacts and then verifies them; keep that
 order. Maven sets `pact.rootDir` for the tests, so an IDE run of a Pact test needs `-Dpact.rootDir=<repo>/pacts`.
 
+External clients' pacts (CineLight; liminal later) live in `pacts/external/`, are written by those repositories and
+copied here by hand, and are verified by `HueExternalPactTest` (and `SonosExternalPactTest`). The "delete
+`pacts/*.json`" step and the "Pacts are current" check look only at the top level of `pacts/`, so they never touch the
+folder (docs/API.md, "External consumers' pacts").
+
 **Never lower a threshold, or add an exclusion or suppression, to make a build pass without the owner's say-so.**
 
 ### PIT shards
