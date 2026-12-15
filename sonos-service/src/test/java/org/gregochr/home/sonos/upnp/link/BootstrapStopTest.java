@@ -57,7 +57,7 @@ class BootstrapStopTest {
     }
 
     private Bootstrap findingNothing(Supplier<List<SsdpReplies.Found>> ssdp, Scheduler waits) {
-        HouseholdFinder finder = new HouseholdFinder(ssdp, List::of, rig.calls, List.of(), address -> true,
+        HouseholdFinder finder = HouseholdFinder.overTcp(ssdp, List::of, rig.calls, List.of(), address -> true,
             rig.ticker, TestTimings.normal().confirmTimeout());
         return new Bootstrap(finder, state, "", rig.cache, rig.transport::readTopology, waits, Runnable::run,
             rig.ticker, TestTimings.normal(), changes::incrementAndGet);

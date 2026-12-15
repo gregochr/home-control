@@ -68,8 +68,8 @@ class HouseholdFinderMdnsSeedsTest {
         Set<Integer> ports = Set.of(home.address().getPort(), neighbour.address().getPort());
         SonosCalls calls = new SonosCalls(client, player -> Optional.empty(),
             new ZoneGroupStateParser(address -> true), new TransportStates());
-        return new HouseholdFinder(ssdp, mdns, calls, seeds, address -> ports.contains(address.getPort()),
-            Ticker.system(), TestPatience.SOCKET, null);
+        return FinderBuilder.over(calls).ssdp(ssdp).mdns(mdns).seeds(seeds)
+            .policy(address -> ports.contains(address.getPort())).playersOverTcp().build();
     }
 
     private List<SsdpReplies.Found> homeByMdns() {
@@ -78,6 +78,16 @@ class HouseholdFinderMdnsSeedsTest {
 
     private List<SsdpReplies.Found> neighbourByMdns() {
         return List.of(claim(neighbour, 2, FakeIds.HOUSEHOLD_2));
+    }
+
+    @Test
+    void anMdnsClaimOfAnotherPlayerThanTheOneAtItsAddressIsNotConfirmedByTheFinderTheServiceBuilds() {
+        SsdpReplies.Found impostor = claim(home, 3, FakeIds.HOUSEHOLD_1);
+
+        HouseholdFinder.Result result = finder(List::of, () -> List.of(impostor), List.of()).find(List.of(), WANTED);
+
+        assertThat(result.confirmed()).isEmpty();
+        assertThat(result.method()).isEqualTo(Discovery.NONE);
     }
 
     @Test

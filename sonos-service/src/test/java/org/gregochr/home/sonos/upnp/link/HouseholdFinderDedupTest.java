@@ -67,8 +67,8 @@ class HouseholdFinderDedupTest {
             new ZoneGroupStateParser(address -> true), new TransportStates());
         SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> ports.contains(address.getPort()), 3,
             Duration.ofMillis(500), Duration.ofMillis(3500));
-        return new HouseholdFinder(search, calls, seeds, address -> ports.contains(address.getPort()),
-            Ticker.system(), TestPatience.SOCKET);
+        return FinderBuilder.over(calls).ssdp(search).seeds(seeds)
+            .policy(address -> ports.contains(address.getPort())).build();
     }
 
     private static void answerAs(FakeSpeaker fake, String household, String player) {

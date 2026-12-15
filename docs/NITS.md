@@ -18,29 +18,26 @@ before the PR that raised them merges.
 
 ## Open
 
-### Step 4m (mDNS discovery)
-
-- [ ] `HouseholdFinder` keeps legacy constructors (SSDP-only and the TCP test seams) that only tests use. Fold them
-  into one constructor and a test builder. Left open in 7a: a null `playerOf` means "make no player check" and is read
-  as a flag when claims are weighed, so folding needs an explicit "no check" value in the type, a small design change
-  across 13 test call sites and the finder's logic. **Owner, 2026-12-15: fix (explicit "no check" value and a test
-  builder).**
-
-### Step 4 (4d)
-
-- [ ] A malformed or unknown favourite alias asks the favourites cache for a re-read: coalesced, but not
-  rate-limited. Left open in 7a: rate-limiting is a behaviour change.
-  **Owner, 2026-12-15: fix (at most one re-read per 30 s on a miss).**
-- [ ] The OpenAPI request bodies of the new endpoints are `JsonNode` with no field schemas (as the existing ones).
-  Left open in 7a: the committed OpenAPI documents pin them, so it is a wire-document change.
-  **Owner, 2026-12-15: fix (typed request schemas before v1).**
-- [ ] A lock-wait timeout of a play does not name the room or the favourite (it is raised before the runner can add
-  context). Left open in 7a: the problem detail is a behaviour change.
-  **Owner, 2026-12-15: fix (name the room and favourite in the problem).**
+Nothing is open. Everything the 7a sweep and the owner's decisions of 2026-12-15 left is under "Done".
 
 ## Done
 
 (Items move here with the sweep PR that fixed or closed them.)
+
+### Fixed after the 7a sweep (2026-12-15)
+
+- [x] 4m: `HouseholdFinder` has one constructor, and an explicit `PlayerCheck` (`NONE`, or `asking(function)`) in place
+  of a null `playerOf` read as a flag. The service builds it through `HouseholdFinder.overTcp`; the tests build it
+  through `FinderBuilder` (`PlayerCheckTest`, `HouseholdFinderChecksTest` for the no-check and the check paths).
+- [x] 4d: a miss asks the favourites cache for a re-read at most once per 30 s (`FavouritesCache.requestOnMiss`,
+  `MISS_INTERVAL`, on the monotonic ticker); events and the poll still refresh at once
+  (`FavouritesCacheMissLimitTest`, on a manual clock: the first miss reads, 29.999 s later it does not, 30 s later it
+  does, an event is unaffected). `docs/API.md` says so.
+- [x] 4d: the committed `openapi.json` of both services types every command's request body and the `reported` and
+  `desired` state of every kind of resource (`ApiSummaries` now carries `BodySpec`s and `StateSpec`s; `StateWire`'s
+  two members are `anyOf` their schemas). The wire is unchanged.
+- [x] 4d: a play's lock-wait timeout names the room and, for a favourite, the favourite (`PlayRunner.run`;
+  `ExecutorDeadlineTest`).
 
 ### Owner decisions on the 7a leftovers (2026-12-15)
 
@@ -92,20 +89,21 @@ before the PR that raised them merges.
 
 ### Step 4 (4d)
 
-- [ ] `PlayWrites` and `GroupRunner` each build the same "unknown member or target" outcome with their own wording;
-  one helper in `DeviceOutcomes` would keep them in step.
-- [ ] `SonosCommands.members` looks each member up twice (once to find the unknown ones, once for the offline
-  check); one pass would do.
-- [ ] A malformed or unknown favourite alias asks the favourites cache for a re-read: coalesced, but not
-  rate-limited.
-- [ ] The AirPlay test covers only favourites; group, stream, ungroup and the volume step are untested against an
-  AirPlay source.
-- [ ] The OpenAPI request bodies of the new endpoints are `JsonNode` with no field schemas (as the existing ones).
-- [ ] `ExecutorPlayTest.aWriteSlowerThanFiveSecondsStillTakesTheCoordinatorAndPlays` cannot fail on the thing it
-  names: C under T write ignores the deadline.
-- [ ] A lock-wait timeout of a play does not name the room or the favourite (it is raised before the runner can add
-  context).
-- [ ] `FakeSonos.regroup` rebuilds a topology by hand; `Topologies` could own that so other tests reuse it.
+Ticked after checking each against the code on 2026-12-15 (the 7a block below closed most of them; this block was
+left unticked).
+
+- [x] `PlayWrites` and `GroupRunner` each build the "unknown member or target" outcome with
+  `DeviceOutcomes.unknown`, with the wording that fits each. Already fixed (7a).
+- [x] `SonosCommands.members` looks each member up once (`rooms.findOptional`) and checks the found rooms for
+  offline. Already fixed (7a).
+- [x] A malformed or unknown favourite alias asks for a re-read at most once per 30 s. Fixed in the PR above.
+- [x] The AirPlay source is tested for stream, group, ungroup and the volume step (`ExecutorAirPlayTest`) and for
+  favourites (`ExecutorPlayTest`). Already fixed (7a).
+- [x] The OpenAPI request bodies are typed. Fixed in the PR above.
+- [x] `ExecutorPlayTest`: the slow-write test is `aJoinThatTakesSixSecondsOfManualTimeIsFollowedByThePlay`, named for
+  what it proves. Already fixed (7a).
+- [x] A lock-wait timeout of a play names the room and the favourite. Fixed in the PR above.
+- [x] `FakeSonos.regroup` is `Topologies.moved`, which other tests use too. Already fixed (7a).
 
 ### 7a (nit sweep)
 

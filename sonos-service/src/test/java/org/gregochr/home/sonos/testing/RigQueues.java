@@ -41,9 +41,15 @@ final class RigQueues {
     /** Runs a command accepted at {@code enqueuedAt} on the calling thread, with the given run time. */
     static Outcome.Executed run(SonosRig rig, ResourceId resource, CommandSpec spec, Instant enqueuedAt,
             Duration runTime) throws InterruptedException {
+        return run(rig, rig.executor, resource, spec, enqueuedAt, runTime);
+    }
+
+    /** As above, through the given executor instead of the rig's own. */
+    static Outcome.Executed run(SonosRig rig, CommandExecutor executor, ResourceId resource, CommandSpec spec,
+            Instant enqueuedAt, Duration runTime) throws InterruptedException {
         QueuedCommand command = new QueuedCommand(spec, new CommandId(UUID.randomUUID()), resource, enqueuedAt,
             SonosRig.CLIENT);
-        return rig.executor.execute(command, ExecutionContext.of(null, null, resource, rig.clock, rig.time.ticker(),
+        return executor.execute(command, ExecutionContext.of(null, null, resource, rig.clock, rig.time.ticker(),
             runTime, rig.queues.ledger()));
     }
 

@@ -119,7 +119,7 @@ public class SonosBeans {
     @Bean
     CommandExecutor commandExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
             FavouritesCache favourites) {
-        return new SonosExecutor(transport, states, locks, favourites::request);
+        return new SonosExecutor(transport, states, locks, favourites::requestOnMiss);
     }
 
     /**
@@ -135,7 +135,7 @@ public class SonosBeans {
     @Bean
     SonosCommands sonosCommands(RoomLookup lookup, SonosTransport transport, CommandQueues queues,
             SonosSettings settings, FavouritesCache favourites) {
-        return new SonosCommands(lookup, transport, queues, settings, favourites::request);
+        return new SonosCommands(lookup, transport, queues, settings, favourites::requestOnMiss);
     }
 
     /**

@@ -5,8 +5,8 @@ app, a future Apple Home bridge, or a `curl` in a terminal. It is written for ca
 particular. It covers two services, `sonos-service` and `hue-service`, which share one shape.
 
 The committed `sonos-service/openapi.json` and `hue-service/openapi.json` list every endpoint and are checked
-against this file by a test (`ApiDocumentationTest` in each service). Many request bodies are untyped there, so this
-file is the reference for body fields. The design behind it is in [PLAN.md](PLAN.md); where the two ever differ,
+against this file by a test (`ApiDocumentationTest` in each service). Every request body and every resource kind's
+`reported` and `desired` state is typed there; this file adds the rules a schema cannot say. The design behind it is in [PLAN.md](PLAN.md); where the two ever differ,
 the running code is right and this file follows it.
 
 All examples use made-up names (`lounge`, `bed1`, `guest_room`, the favourite `radio_one`, the scene
@@ -741,8 +741,9 @@ Plays a Sonos favourite on the room. `{alias}` is the favourite's key from the c
 | `members` | array of room keys, at most 32 | Rooms to play on together with this one. See "Playing on a set of rooms". |
 | `volume` | integer, 0 to 100 | A volume to set on every room of the resulting group **before** the audio starts. Each room is clamped to its own cap. |
 
-The favourite is checked against the service's cached list: an unknown key is 404 `unknown-resource` (and the
-service re-reads the favourites). The favourite is looked up again by id when it plays, so a rename in the Sonos app
+The favourite is checked against the service's cached list: an unknown key is 404 `unknown-resource`, and the
+service re-reads the favourites, at most once every 30 seconds however many unknown keys arrive (a miss inside that
+window gets the same 404 without a re-read; a change the speakers report refreshes the list at once). The favourite is looked up again by id when it plays, so a rename in the Sonos app
 does not break a pinned key; one removed since then fails with `unknown-resource`. Favourites whose music service is
 signed out fail every time, with `conflict` (`reason: unplayable`). One with nothing the service knows how to play
 fails with `conflict` (`reason: no-playable-uri`).
@@ -813,7 +814,7 @@ A failed Sonos command's problem is one of these: `conflict` (the speaker cannot
 waited, or `regroup-mismatch` with `failedStep: regroup` when the speakers did not end up grouped as asked in time), `unknown-resource` (the room or favourite is gone), `device-offline` (the speaker cannot be reached, or the
 group has no coordinator that can be: `reason` `connect-refused`, `no-route`, `reset` or `no-coordinator`),
 `api-disabled`, `device-timeout` (including a relative command that waited over 5 seconds for the household's locks:
-`failedStep: lock`, `reason: lock-wait`) or `device-error` (`reason: connection-reset` if the speaker's answer was lost).
+`failedStep: lock`, `reason: lock-wait`; a play's problem also has `room`, and `favourite` for a favourite) or `device-error` (`reason: connection-reset` if the speaker's answer was lost).
 
 ## hue-service
 
@@ -1139,7 +1140,9 @@ Other things worth knowing:
   a caller can give up and not queue behind it. The outcome is authoritative.
 - Keys follow device names, so renaming a room or scene in the Sonos or Hue app changes its key unless the owner
   pinned it. Watch for `catalogue-changed`.
-- `reported` is untyped in `openapi.json`; the field lists in this file are the contract. Within `/v1`, fields,
+- `reported` and `desired` are typed in `openapi.json` as an `anyOf` of the per-kind schemas, and null until the
+  device has reported (choose the schema by the resource's path; a state that has gone is `id`, `online` and `gone`
+  only). The field lists in this file are the contract for what the schemas leave open. Within `/v1`, fields,
   event types, statuses, resource kinds and problem types may be **added**: ignore what you do not know.
 
 ## Versioning
