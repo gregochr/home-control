@@ -961,6 +961,12 @@ owner can carry into `docs/engineering/foundation-plan.md` phase 6 as written:
 3. The skip flag is named and placed: **proposed** a top-level boolean `"skipLights": true` in the `payload` JSON,
    beside `event`, on every event of a playback started with "Dim the lights" off, and absent otherwise.
 4. Optional: a remaining-runtime field, which CineLight would send as `transitionMs`. Not needed (below).
+5. Webhooks for one playback are sent **one at a time, in event order**, each awaiting the answer (or its timeout) before
+   the next is sent. CineLight answers at once and applies events in arrival order on one worker, so order on the wire
+   is the order applied; two in flight at once could apply a pause and a resume the wrong way round (CineLight review,
+   2026-12-15).
+6. Missed events are not replayed later out of order. A lost `media.stop` is tolerated: CineLight starts a new session
+   when the same film is played again after its credits fade has ended.
 
 **Until CineFilm commits to these**, 9h's tests cover only the fields Plex itself sends (`event`, `ratingKey`,
 `viewOffset`, `duration`), and the skip-flag test is **deferred**: it is written, against the committed name, in the
