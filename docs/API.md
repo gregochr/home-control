@@ -837,14 +837,15 @@ reach the bridge in the order they get through the limiter.
 | `online` | The same fold as `bridge/home`: `false` until the event stream has caught up and a catalogue exists, and while the bridge is offline, `tlsFailed` or `keyRejected`. |
 | `on` | `true` if any light of the group is on. |
 | `brightness` | The group's brightness as a percentage with two decimals; null if it has no dimmable lights. |
+| `mirek` | The group's colour temperature in mirek: the mean of `color_temperature.mirek` over the group's lit lights whose `mirek_valid` is true, rounded half up (333.5 gives 334); null if no lit light shows one. **Approximate.** Lights in xy mode (a colour, not a white) drop out of the mean, and each light clamps a requested mirek to its own range, so it may differ from the one you asked for. |
 | `activeScene` | The key of the scene active in this group, or null. |
 | `snapshotAt` | When the group's snapshot was taken, or null if it has none. See "Snapshot and restore". |
 | `gone` | Only when `true`; see the shared shape. |
 
-Colour temperature is not reported for groups, because the bridge returns none.
-
-`desired` for a group has one family, **`lighting`**: `{"on": true, "brightness": 40.0, "activeScene": null}`, where
-fields nobody set are left out. On `bridge/home` the family is **`all-off`**: `{"on": false}`.
+`desired` for a group has one family, **`lighting`**: `{"on": true, "brightness": 40.0, "mirek": 300,
+"activeScene": null}`, where fields nobody set are left out. `mirek` is the one a `light` command asked for. It is
+never compared with the reported `mirek` when `desired` settles (see "What clients must know"), so a requested mirek
+never keeps `desired` showing, and never ends it early. On `bridge/home` the family is **`all-off`**: `{"on": false}`.
 
 A room and a zone can share lights, so a command on one changes what the other shows; the service accounts for that
 in state, but commands on different groups have no order between them other than the limiter's.
@@ -1126,7 +1127,8 @@ rejected what was sent) or `conflict` (`no-snapshot`).
    Sonos or Hue app) is hidden from `desired` for up to 3 seconds (a Sonos `grouping` value is cleared as soon as the
    command succeeds): a device reports a change a moment after the
    command succeeds, so the service keeps the commanded value in `desired` until the report matches it, 3 seconds
-   pass, or a later dependent command succeeds. `reported` is always the truth; if you need to see an outside change
+   pass, or a later dependent command succeeds. A Hue command that carries a `transitionMs` (`light`, `on`, `off`, `toggle`, `recall`, `all-off`) or a restore fade keeps its value in
+   `desired` for the transition plus 3 seconds instead, at most 60 seconds. `reported` is always the truth; if you need to see an outside change
    within that window, read `reported`.
 
 Other things worth knowing:

@@ -26,6 +26,7 @@ public final class FakeCommandSpec implements CommandSpec {
     private final boolean readsAtRunTime;
     private final Duration staleAfter;
     private final boolean settlesOnApply;
+    private final Duration settleTimeout;
     private final Predicate<CommandSpec> covers;
     private final Function<CommandSpec, Optional<Combination>> combine;
     private final UnaryOperator<Object> desired;
@@ -38,6 +39,7 @@ public final class FakeCommandSpec implements CommandSpec {
         this.readsAtRunTime = builder.readsAtRunTime;
         this.staleAfter = builder.staleAfter;
         this.settlesOnApply = builder.settlesOnApply;
+        this.settleTimeout = builder.settleTimeout;
         this.covers = builder.covers;
         this.combine = builder.combine;
         this.desired = builder.desired;
@@ -94,6 +96,11 @@ public final class FakeCommandSpec implements CommandSpec {
     }
 
     @Override
+    public Optional<Duration> settleTimeout() {
+        return Optional.ofNullable(settleTimeout);
+    }
+
+    @Override
     public boolean covers(CommandSpec earlier) {
         return covers.test(earlier);
     }
@@ -121,6 +128,7 @@ public final class FakeCommandSpec implements CommandSpec {
         private boolean readsAtRunTime;
         private Duration staleAfter;
         private boolean settlesOnApply;
+        private Duration settleTimeout;
         private Predicate<CommandSpec> covers = earlier -> false;
         private Function<CommandSpec, Optional<Combination>> combine = earlier -> Optional.empty();
         private UnaryOperator<Object> desired = before -> before;
@@ -180,6 +188,17 @@ public final class FakeCommandSpec implements CommandSpec {
          */
         public Builder settlesOnApply() {
             this.settlesOnApply = true;
+            return this;
+        }
+
+        /**
+         * Sets how long the command's result may settle, in place of the queue's default.
+         *
+         * @param limit the settle timeout
+         * @return this
+         */
+        public Builder settleTimeout(Duration limit) {
+            this.settleTimeout = limit;
             return this;
         }
 

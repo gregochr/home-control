@@ -139,6 +139,34 @@ class SettlingTest {
     }
 
     @Test
+    void aSpecWithItsOwnSettleTimeoutKeepsDesiredUntilThatBoundary() {
+        h.enqueue("lounge", FakeCommandSpec.named("fade").family("lighting").desired(before -> "on")
+            .settleTimeout(Duration.ofSeconds(8)).build());
+        h.runNext("lounge");
+        long seqBefore = h.store.seq();
+
+        h.scheduler.advance(Duration.ofMillis(7999));
+        assertThat(h.desired("lounge", "lighting")).isEqualTo("on");
+        assertThat(h.store.seq()).isEqualTo(seqBefore);
+
+        h.scheduler.advance(Duration.ofMillis(1));
+        assertThat(h.state("lounge").desired()).isNull();
+        assertThat(h.store.seq()).isEqualTo(seqBefore + 1);
+    }
+
+    @Test
+    void aSpecWithoutASettleTimeoutUsesTheQueuesThreeSeconds() {
+        h.enqueue("lounge", FakeCommandSpec.named("plain").family("lighting").desired(before -> "on").build());
+        h.runNext("lounge");
+
+        h.scheduler.advance(Duration.ofMillis(2999));
+        assertThat(h.desired("lounge", "lighting")).isEqualTo("on");
+
+        h.scheduler.advance(Duration.ofMillis(1));
+        assertThat(h.state("lounge").desired()).isNull();
+    }
+
+    @Test
     void aLaterSuccessReplacesTheSettlingValueAndItsTimer() {
         h.enqueue("lounge", TestSpecs.on());
         h.runNext("lounge");
@@ -445,5 +473,10 @@ class SettlingTest {
     @Test
     void aSpecThatDoesNotSayOtherwiseSettlesAfterTheLocksAreReleased() {
         assertThat(new ExplodingSpec(new AtomicBoolean()).settlesOnApply()).isFalse();
+    }
+
+    @Test
+    void aSpecThatDoesNotSayOtherwiseLeavesTheSettleTimeoutToTheQueue() {
+        assertThat(new ExplodingSpec(new AtomicBoolean()).settleTimeout()).isEmpty();
     }
 }

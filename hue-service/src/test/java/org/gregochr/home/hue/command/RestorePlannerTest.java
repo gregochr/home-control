@@ -145,7 +145,8 @@ class RestorePlannerTest {
 
             rig.enqueue(Fx.ROOM_1, new RestoreSpec(5_000));
 
-            assertThat(rig.store.get(Fx.ROOM_1).desired()).containsEntry("lighting", new Lighting(true, 60.0, null));
+            assertThat(rig.store.get(Fx.ROOM_1).desired())
+                .containsEntry("lighting", new Lighting(true, 60.0, null, null));
         }
     }
 }

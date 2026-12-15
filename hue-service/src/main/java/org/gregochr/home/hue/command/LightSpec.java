@@ -1,5 +1,6 @@
 package org.gregochr.home.hue.command;
 
+import java.time.Duration;
 import java.util.Optional;
 
 import org.gregochr.home.hue.catalogue.HueFamilyProjection;
@@ -70,12 +71,19 @@ public record LightSpec(Boolean on, Double brightness, Integer mirek, Integer tr
      * {@inheritDoc}
      *
      * <p>The fields this command sets are merged into {@code before}, and {@code on} becomes true if brightness or
-     * mirek is set. {@code activeScene} is dropped: after a manual change no scene is active.
+     * mirek is set. {@code activeScene} is dropped: after a manual change no scene is active. The mirek is what
+     * was asked for; the reported one is an approximate mean, so it is never matched when {@code desired} settles.
      */
+    @Override
+    public Optional<Duration> settleTimeout() {
+        return HueSpec.settleAfter(transitionMs);
+    }
+
     @Override
     public Object desired(Object before) {
         Lighting was = Lighting.from(before);
         Boolean nowOn = on != null ? on : brightness != null || mirek != null ? Boolean.TRUE : was.on();
-        return new Lighting(nowOn, brightness != null ? brightness : was.brightness(), null);
+        return new Lighting(nowOn, brightness != null ? brightness : was.brightness(),
+            mirek != null ? mirek : was.mirek(), null);
     }
 }

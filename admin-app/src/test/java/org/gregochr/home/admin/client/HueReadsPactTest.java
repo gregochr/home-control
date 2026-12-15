@@ -59,6 +59,7 @@ class HueReadsPactTest {
                         reported.booleanValue("online", true);
                         reported.booleanValue("on", true);
                         reported.decimalType("brightness", 40.0);
+                        reported.nullValue("mirek");
                     });
                     room.object("desired", desired -> desired.object("lighting",
                         lighting -> lighting.decimalType("brightness", 60.0)));
@@ -67,6 +68,7 @@ class HueReadsPactTest {
                 resources.object("zones/guest_room", zone -> zone.object("reported", reported -> {
                     reported.booleanValue("online", true);
                     reported.stringType("activeScene", "guest_room_relax");
+                    reported.integerType("mirek", 300);
                 }));
                 resources.object("zones/bed_zone", zone -> zone.object("reported", reported -> {
                     reported.booleanValue("online", false);

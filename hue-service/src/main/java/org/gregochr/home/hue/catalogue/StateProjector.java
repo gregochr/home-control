@@ -7,9 +7,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import org.gregochr.home.hue.bridge.CacheView;
+import org.gregochr.home.hue.bridge.ColorTemperature;
 import org.gregochr.home.hue.bridge.GroupedLight;
+import org.gregochr.home.hue.bridge.Light;
 
 /**
  * Works out the reported state of rooms, zones and {@code bridge/home} from the bridge's cache and the catalogue.
@@ -29,7 +32,30 @@ final class StateProjector {
         Boolean on = grouped == null || grouped.on() == null ? null : grouped.on().on();
         Double brightness = grouped == null || grouped.dimming() == null ? null
             : round(grouped.dimming().brightness());
-        return new GroupState(group.id(), online, on, brightness, activeScene(group, catalogue, view), snapshotAt);
+        return new GroupState(group.id(), online, on, brightness, mirek(group, view),
+            activeScene(group, catalogue, view), snapshotAt);
+    }
+
+    /**
+     * The mean {@code color_temperature.mirek} of the group's lights that are on and whose mirek is valid, rounded
+     * half up ({@link Math#round(double)}: 153.5 gives 154); null if no light qualifies. A light that is off, one
+     * that shows an xy colour ({@code mirek_valid} false), and one with no colour temperature do not count. The
+     * value is approximate: each light clamps a request to its own range, so it may differ from the one asked for.
+     */
+    private static Integer mirek(Catalogue.Group group, CacheView view) {
+        Set<String> ids = view.lightsOf(group.hueId());
+        List<Integer> mireks = view.lights().stream()
+            .filter(light -> ids.contains(light.id()))
+            .filter(light -> light.on() != null && Boolean.TRUE.equals(light.on().on()))
+            .map(Light::colorTemperature)
+            .filter(temperature -> temperature != null && temperature.mirekValid() && temperature.mirek() != null)
+            .map(ColorTemperature::mirek)
+            .toList();
+        if (mireks.isEmpty()) {
+            return null;
+        }
+        long sum = mireks.stream().mapToLong(Integer::longValue).sum();
+        return (int) Math.round((double) sum / mireks.size());
     }
 
     static HomeState home(Catalogue catalogue, CacheView view, boolean online, boolean tlsFailed,

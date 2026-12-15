@@ -55,7 +55,7 @@ class SnapshotSpecsTest {
 
     @Test
     void aRestoreAndASnapshotAimAtTheValueBeforeThemUnchanged() {
-        Object before = new Lighting(true, 40.0, "room_1_scene_1");
+        Object before = new Lighting(true, 40.0, null, "room_1_scene_1");
         assertThat(new RestoreSpec(1).desired(before)).isSameAs(before);
         assertThat(new SnapshotSpec().desired(before)).isSameAs(before);
         assertThat(new RestoreSpec(1).desired(null)).isNull();

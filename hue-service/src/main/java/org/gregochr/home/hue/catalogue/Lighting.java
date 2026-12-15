@@ -5,19 +5,21 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 /**
  * A room's or zone's lighting as one value: the {@code lighting} family's value in {@code desired}, and what the
  * projection reads out of {@link GroupState}. It uses the reported field names (PLAN 3.4); a field nobody set is
- * left out of the JSON. Mirek is not in it, because a group reports none.
+ * left out of the JSON. Mirek is the approximate mean the group reports, or the one a command asked for; it is never
+ * part of settle matching (STEP-9 2.6, D23).
  *
  * <p>The {@code all-off} family's value on {@code bridge/home} is a {@code Lighting} with only {@code on} set.
  *
  * @param on whether the lights are on, or null if unknown
  * @param brightness the brightness in percent with two decimals, or null if unknown
+ * @param mirek the colour temperature in mirek, or null if unknown
  * @param activeScene the key of the scene that is active, or null for none
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record Lighting(Boolean on, Double brightness, String activeScene) {
+public record Lighting(Boolean on, Double brightness, Integer mirek, String activeScene) {
 
     /** Nothing known: what a missing {@code before} counts as. */
-    public static final Lighting EMPTY = new Lighting(null, null, null);
+    public static final Lighting EMPTY = new Lighting(null, null, null, null);
 
     /**
      * Returns a value with only {@code on} set.
@@ -26,7 +28,7 @@ public record Lighting(Boolean on, Double brightness, String activeScene) {
      * @return the value
      */
     public static Lighting ofOn(boolean on) {
-        return new Lighting(on, null, null);
+        return new Lighting(on, null, null, null);
     }
 
     /**

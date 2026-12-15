@@ -48,11 +48,11 @@ class SmallRulesTest {
 
     @Test
     void lightingKeepsWhatItIsGivenAndIsEmptyOtherwise() {
-        Lighting lighting = new Lighting(true, 50.0, "x");
+        Lighting lighting = new Lighting(true, 50.0, null, "x");
         assertThat(Lighting.from(lighting)).isSameAs(lighting);
         assertThat(Lighting.from("nope")).isSameAs(Lighting.EMPTY);
         assertThat(Lighting.from(null)).isSameAs(Lighting.EMPTY);
-        assertThat(Lighting.ofOn(false)).isEqualTo(new Lighting(false, null, null));
+        assertThat(Lighting.ofOn(false)).isEqualTo(new Lighting(false, null, null, null));
     }
 
     @Test

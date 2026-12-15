@@ -168,6 +168,8 @@ transition for each service.
 absolute schedule, cancellation by family with a `reason`, progress in state, liveness, and stopping before the
 queues drain. Add `CommandSpec.settleTimeout()`, which defaults to the queue's. The curves and the Hue bridge-wide
 budget stay in the services, as a pluggable pacing policy.
+- Update 2026-12-15 (step 9s): `CommandSpec.settleTimeout()` landed. Hue's `light`, `on`, `off`, `recall` and
+  `all-off` return `min(transitionMs + 3 s, 60 s)` when they carry a transition; empty (the queue's 3 s) otherwise.
 - Evidence: `QueueConfig.java:15` sets a global 3 s, used at `DesiredTracker.java:180`. PLAN §10 step 9 plans "its
   own runner beside the queue" for both Hue and Sonos, which is two users already.
 - Raised by: extensibility #5, spike F3 and F4.
@@ -266,6 +268,8 @@ PIT (which PLAN §8 already promises) and reruns the threaded classes for stabil
 - Evidence: `GroupState.java:17` has no mirek, and the step-9 default `mirekFrom` ("the current value") needs it.
 - Raised by: clients #6.
 - Kind: api (additive). Size: S. With step 9.
+- Update 2026-12-15 (step 9s): landed. `GroupState` and `Lighting` carry `mirek`, an approximate mean over lit
+  lights with a valid mirek, and it is excluded from settle matching (STEP-9 2.6).
 
 **D24. Document the whole lock order.** The `CommandQueues`, book, lane, `PlayerHealth` and `HouseholdState`
 monitors go in as leaves below `StateLock`. Add one-line proofs for the volatile pairs (`Subscriber`, `TrackedLock`).

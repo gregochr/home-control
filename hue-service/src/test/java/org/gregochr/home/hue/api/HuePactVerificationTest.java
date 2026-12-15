@@ -176,6 +176,12 @@ class HuePactVerificationTest extends HueApiTestBase {
         return json;
     }
 
+    @PactVerifyProvider("a state event for a room with a pending colour temperature change")
+    String pendingMirek() throws InterruptedException {
+        return pending(put("/v1/rooms/lounge/light").contentType("application/json").content("{\"mirek\":300}"),
+            LOUNGE);
+    }
+
     @PactVerifyProvider("a state event for a zone that has gone")
     String zoneGone() throws InterruptedException {
         return codec.encode(EventProbe.firstMatching(store,
