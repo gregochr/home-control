@@ -44,6 +44,8 @@ import org.springframework.web.context.request.async.DeferredResult;
  *   <tr><td>abandoned<td>503 {@code shutting-down}
  *   <tr><td>superseded<td>200 with the original status, {@code intoCommandId} and the survivor's
  *       {@code finalStatus}
+ *   <tr><td>cancelled<td>200 with the status {@code cancelled}, its {@code cancelReason} and, where one did, the
+ *       {@code byCommandId} that cancelled it
  *   <tr><td>the wait ran out<td>202 with {@code Location}, without {@code Preference-Applied}
  * </table>
  *

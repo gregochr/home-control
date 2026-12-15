@@ -5,7 +5,7 @@ import au.com.dius.pact.core.model.PactSpecVersion;
 import au.com.dius.pact.core.model.V4Pact;
 
 /**
- * What the adapter reads from {@code sonos-service}'s event stream, as one pact (STEP-5, 5c): eleven messages (a
+ * What the adapter reads from {@code sonos-service}'s event stream, as one pact (STEP-5, 5c): thirteen messages (a
  * snapshot, state changes with pending commands, with a stream title, a favourite and a pending unmute, a room that
  * has gone, a dropped-stale, a failed and a succeeded command, the household going offline and an occurrence) and the
  * one HTTP answer the adapter acts on, a refused open. The provider
@@ -21,6 +21,8 @@ final class SonosPacts {
     static final String STREAM_TITLE = "a state event for a room that plays a stream and has no track";
     static final String FAVOURITE = "a state event for a room that is loaded with a favourite";
     static final String MUTED_PENDING = "a state event for a muted room with a pending unmute";
+    static final String RAMPING = "a state event for a room with a ramp";
+    static final String NO_RAMP = "a state event for a room with no ramp";
     static final String STALE = "a dropped-stale command event from the deck";
     static final String ROOM_GONE = "a state event for a room that has gone";
     static final String FAILED = "a failed command event from the deck";
@@ -31,6 +33,8 @@ final class SonosPacts {
 
     private static final String PLAYING = "room lounge plays a track in a group with bed1 and the household is "
         + "online";
+    private static final String ROOM_RAMPING = "room lounge plays and a ramp runs on it";
+    private static final String ROOM_NOT_RAMPING = "room lounge plays and no ramp runs on it";
     private static final String STREAMING = "room lounge plays a stream started through the service";
     private static final String LOADED = "room lounge is loaded with a favourite that its speaker reports "
         + "with other flags";
@@ -97,6 +101,7 @@ final class SonosPacts {
             });
             data.object("desired", desired -> desired.object("mute", mute -> mute.booleanValue("muted", false)));
         }));
+        rampMessages(builder);
         PactBodies.message(builder, STALE, STALE_NEXT,
             PactBodies.command(9, "rooms/lounge", "set-volume", "dropped_stale", null));
         PactBodies.message(builder, ROOM_GONE, HAS_BED1, PactBodies.stateReporting(3, "rooms/bed1", "gone", true));
@@ -109,6 +114,29 @@ final class SonosPacts {
         PactBodies.message(builder, OCCURRENCE, CATALOGUE_KNOWN, PactBodies.occurrence(7));
         PactBodies.refusal(builder, REFUSED, FULL_ADDRESS);
         return builder.toPact();
+    }
+
+    /** The two states that carry the {@code ramp} member of step 9b1: one with a ramp and one with {@code null}. */
+    private static void rampMessages(PactBuilder builder) {
+        // STEP-9 2.7: every state carries a ramp member, null when none runs. The deck reads neither; the messages are
+        // here so sonos-service verifies its real RampState against them and the consumer test proves the mirror
+        // ignores the member. A Sonos ramp has no mirek.
+        PactBodies.message(builder, RAMPING, ROOM_RAMPING, PactBodies.state(12, "rooms/lounge", data -> {
+            data.object("reported", reported -> {
+                reported.booleanValue("online", true);
+                reported.stringValue("playback", "PLAYING");
+                reported.integerType("volume", 20);
+            });
+            PactBodies.ramp(data, false, true);
+        }));
+        PactBodies.message(builder, NO_RAMP, ROOM_NOT_RAMPING, PactBodies.state(13, "rooms/lounge", data -> {
+            data.object("reported", reported -> {
+                reported.booleanValue("online", true);
+                reported.stringValue("playback", "PLAYING");
+                reported.integerType("volume", 20);
+            });
+            PactBodies.noRamp(data);
+        }));
     }
 
     /**

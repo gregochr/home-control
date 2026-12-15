@@ -13,7 +13,9 @@ public enum CommandEventStatus {
     /** A later command of the same family replaced it before it ran. */
     SUPERSEDED("superseded"),
     /** It was folded into another command. */
-    MERGED("merged");
+    MERGED("merged"),
+    /** A long-running command (a ramp) was stopped before its end; the event carries {@code cancelReason}. */
+    CANCELLED("cancelled");
 
     private final String wire;
 

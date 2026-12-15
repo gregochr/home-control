@@ -5,7 +5,7 @@ import au.com.dius.pact.core.model.PactSpecVersion;
 import au.com.dius.pact.core.model.V4Pact;
 
 /**
- * What the adapter reads from {@code hue-service}'s event stream, as one pact (STEP-5, 5c): eight messages, one for
+ * What the adapter reads from {@code hue-service}'s event stream, as one pact (STEP-5, 5c): twelve messages, one for
  * each shape of event the decoder reads (a snapshot, each kind of state change, a failed and a succeeded command, the
  * bridge going offline and an occurrence) and the one HTTP answer the adapter acts on, a refused open. The provider
  * states are read by {@code HuePactVerificationTest} in hue-service, which makes each message from the service's own
@@ -19,6 +19,8 @@ final class HuePacts {
     static final String PENDING = "a state event for a room with a pending lighting change";
     static final String RECALL_PENDING = "a state event for a zone with a pending scene recall";
     static final String BRIGHTNESS_PENDING = "a state event for a room with a pending brightness change";
+    static final String RAMPING = "a state event for a room with a ramp";
+    static final String NO_RAMP = "a state event for a room with no ramp";
     static final String MIREK_PENDING = "a state event for a room with a pending colour temperature change";
     static final String STALE = "a dropped-stale command event from the deck";
     static final String ZONE_GONE = "a state event for a zone that has gone";
@@ -30,6 +32,8 @@ final class HuePacts {
 
     private static final String LIT = "room lounge is on, zone guest_room shows scene guest_room_relax and the "
         + "bridge is online";
+    private static final String ROOM_RAMPING = "room lounge is on and a ramp runs on it";
+    private static final String ROOM_NOT_RAMPING = "room lounge is on and no ramp runs on it";
     private static final String ZONE_RECALL = "zone guest_room has a scene guest_room_relax";
     private static final String STALE_NEXT = "room lounge is on the bridge and its next command is dropped as stale";
     private static final String ROOM_OFF = "room lounge is off";
@@ -94,6 +98,7 @@ final class HuePacts {
                 lighting.integerType("mirek", 300);
             }));
         }));
+        rampMessages(builder);
         PactBodies.message(builder, STALE, STALE_NEXT,
             PactBodies.command(10, "rooms/lounge", "toggle", "dropped_stale", null));
         PactBodies.message(builder, ZONE_GONE, ZONE_THERE,
@@ -107,6 +112,29 @@ final class HuePacts {
         PactBodies.message(builder, OCCURRENCE, CATALOGUE_KNOWN, PactBodies.occurrence(7));
         PactBodies.refusal(builder, REFUSED, FULL_ADDRESS);
         return builder.toPact();
+    }
+
+    /** The two states that carry the {@code ramp} member of step 9b1: one with a ramp and one with {@code null}. */
+    private static void rampMessages(PactBuilder builder) {
+        // STEP-9 2.7: every state carries a ramp member, null when none runs. The deck reads neither; the messages are
+        // here so hue-service verifies its real RampState against them and the consumer test proves the mirror
+        // ignores the member.
+        PactBodies.message(builder, RAMPING, ROOM_RAMPING, PactBodies.state(12, "rooms/lounge", data -> {
+            data.object("reported", reported -> {
+                reported.booleanValue("online", true);
+                reported.booleanValue("on", true);
+                reported.numberType("brightness", 40.0);
+            });
+            PactBodies.ramp(data, true, false);
+        }));
+        PactBodies.message(builder, NO_RAMP, ROOM_NOT_RAMPING, PactBodies.state(13, "rooms/lounge", data -> {
+            data.object("reported", reported -> {
+                reported.booleanValue("online", true);
+                reported.booleanValue("on", true);
+                reported.numberType("brightness", 40.0);
+            });
+            PactBodies.noRamp(data);
+        }));
     }
 
     /**

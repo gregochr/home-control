@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -16,11 +17,13 @@ import com.networknt.schema.SpecificationVersion;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.state.CommandEventData;
 import org.gregochr.home.platform.core.state.CommandEventStatus;
 import org.gregochr.home.platform.core.state.Event;
 import org.gregochr.home.platform.core.state.EventType;
 import org.gregochr.home.platform.core.state.GoneState;
+import org.gregochr.home.platform.core.state.RampState;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.state.SnapshotData;
 import org.junit.jupiter.api.BeforeAll;
@@ -35,7 +38,7 @@ class EventSchemaTest {
     private static final String EPOCH = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
     private static final String STATE_JSON = "{\"type\":\"state\",\"service\":\"hue\",\"resource\":\"rooms/lounge\","
         + "\"seq\":8,\"epoch\":\"" + EPOCH + "\",\"ts\":\"2026-12-05T10:00:00.123Z\","
-        + "\"data\":{\"reported\":{\"on\":true},\"desired\":null,\"pendingCommandId\":null}}";
+        + "\"data\":{\"reported\":{\"on\":true},\"desired\":null,\"pendingCommandId\":null,\"ramp\":null}}";
 
     private static Schema schema;
     private final EventCodec codec = EventCodec.withDefaultMapper();
@@ -66,7 +69,7 @@ class EventSchemaTest {
     @Test
     void aSnapshotFromTheCodecIsValid() {
         SnapshotData data = new SnapshotData(Map.of(
-            "rooms/lounge", new ResourceState(Map.of("on", true), Map.of("power", true), "c1"),
+            "rooms/lounge", new ResourceState(Map.of("on", true), Map.of("power", true), "c1", null),
             "rooms/kitchen", ResourceState.EMPTY));
         assertThat(validate(codec.encode(event(EventType.SNAPSHOT, null, data)))).isEmpty();
     }
@@ -79,7 +82,7 @@ class EventSchemaTest {
     @Test
     void aStateEventFromTheCodecIsValid() {
         assertThat(validate(codec.encode(event(EventType.STATE, "zones/cinema",
-            new ResourceState("on", Map.of("power", false), "c1"))))).isEmpty();
+            new ResourceState("on", Map.of("power", false), "c1", null))))).isEmpty();
     }
 
     @Test
@@ -87,7 +90,9 @@ class EventSchemaTest {
         Problem problem = new Problem(ProblemType.RATE_LIMITED, "Rate limited", "Bridge said 429",
             Map.of("retryAfter", "2"));
         for (CommandEventStatus status : CommandEventStatus.values()) {
-            CommandEventData data = new CommandEventData("c1", "on", status, "c2", true, problem);
+            CommandEventData data = status == CommandEventStatus.CANCELLED
+                ? CommandEventData.cancelled("c1", "ramp", CancelReason.OVERRIDDEN, "c2")
+                : new CommandEventData("c1", "on", status, "c2", true, problem);
             assertThat(validate(codec.encode(event(EventType.COMMAND, "rooms/lounge", data))))
                 .as(status.name()).isEmpty();
         }
@@ -114,7 +119,7 @@ class EventSchemaTest {
         assertThat(validate(STATE_JSON.replace("{\"on\":true}", "{\"online\":true}"))).isEmpty();
         assertThat(validate(STATE_JSON.replace("{\"on\":true}", "{\"online\":false,\"gone\":true}"))).isEmpty();
         assertThat(validate(codec.encode(event(EventType.STATE, "rooms/lounge",
-            new ResourceState(GoneState.of("abc"), null, null))))).isEmpty();
+            new ResourceState(GoneState.of("abc"), null, null, null))))).isEmpty();
     }
 
     @ParameterizedTest
@@ -145,6 +150,7 @@ class EventSchemaTest {
     @Test
     void aStateWithAMissingPartFails() {
         assertThat(validate(STATE_JSON.replace(",\"pendingCommandId\":null", ""))).isNotEmpty();
+        assertThat(validate(STATE_JSON.replace(",\"ramp\":null", ""))).isNotEmpty();
         assertThat(validate(STATE_JSON.replace("\"reported\":{\"on\":true},", ""))).isNotEmpty();
     }
 
@@ -164,7 +170,7 @@ class EventSchemaTest {
     void aSnapshotKeyedByAnInvalidPathFails() {
         String snapshot = "{\"type\":\"snapshot\",\"service\":\"hue\",\"seq\":1,\"epoch\":\"" + EPOCH
             + "\",\"ts\":\"2026-12-05T10:00:00.123Z\",\"data\":{\"resources\":{\"Lounge\":"
-            + "{\"reported\":null,\"desired\":null,\"pendingCommandId\":null}}}}";
+            + "{\"reported\":null,\"desired\":null,\"pendingCommandId\":null,\"ramp\":null}}}}";
         assertThat(validate(snapshot)).isNotEmpty();
     }
 
@@ -247,5 +253,120 @@ class EventSchemaTest {
         Problem problem = new Problem(ProblemType.DEVICE_ERROR, "Device error", null, Map.of("failedStep", "group"));
         CommandEventData data = new CommandEventData("c1", "play", CommandEventStatus.FAILED, null, null, problem);
         assertThat(validate(codec.encode(event(EventType.COMMAND, "rooms/lounge", data)))).isEmpty();
+    }
+
+    private static final String RAMP_JSON = "{\"commandId\":\"c1\",\"rampKey\":\"dusk-1\",\"curve\":\"cubic\","
+        + "\"from\":60.0,\"to\":0,\"mirekFrom\":222,\"mirekTo\":500,\"durationMs\":2100000,"
+        + "\"startAt\":\"2026-12-14T22:00:00.000Z\",\"endAt\":\"2026-12-14T22:35:00.000Z\",\"thenOff\":true,"
+        + "\"state\":\"running\",\"failures\":1,\"lastProblem\":{\"type\":\"urn:home-control:problem:device-timeout\","
+        + "\"failedStep\":\"ramp/end\"}}";
+
+    private static RampState ramp() {
+        return new RampState("c1", "dusk-1", "cubic", new BigDecimal("60.0"), BigDecimal.ZERO, 222, 500, 2_100_000L,
+            Instant.parse("2026-12-14T22:00:00Z"), Instant.parse("2026-12-14T22:35:00Z"), true,
+            RampState.Phase.RUNNING, 1, new RampState.LastProblem("urn:home-control:problem:device-timeout",
+                "ramp/end"));
+    }
+
+    @Test
+    void aStateWithARampFromTheCodecIsValidInAnEventAndInASnapshot() {
+        ResourceState withRamp = new ResourceState(Map.of("online", true), null, null, ramp());
+        assertThat(validate(codec.encode(event(EventType.STATE, "rooms/lounge", withRamp)))).isEmpty();
+        assertThat(validate(codec.encode(event(EventType.SNAPSHOT, null,
+            new SnapshotData(Map.of("rooms/lounge", withRamp, "rooms/den", ResourceState.EMPTY)))))).isEmpty();
+    }
+
+    @Test
+    void aRampWithNoMirekAndNoProblemFromTheCodecIsValid() {
+        RampState bare = new RampState("c1", "k", "wake", BigDecimal.TEN, new BigDecimal(60), null, null, 1000L,
+            T0, T0.plusSeconds(1), false, RampState.Phase.SCHEDULED, 0, null);
+        assertThat(validate(codec.encode(event(EventType.STATE, "rooms/lounge",
+            new ResourceState(null, null, null, bare))))).isEmpty();
+    }
+
+    @Test
+    void theGoldenRampIsValidAndEveryMemberOfItIsRequired() {
+        assertThat(validate(STATE_JSON.replace("\"ramp\":null", "\"ramp\":" + RAMP_JSON))).isEmpty();
+        for (String member : List.of("commandId", "rampKey", "curve", "from", "to", "mirekFrom", "mirekTo",
+                "durationMs", "startAt", "endAt", "thenOff", "state", "failures", "lastProblem")) {
+            var node = (tools.jackson.databind.node.ObjectNode) mapper.readTree(RAMP_JSON);
+            node.remove(member);
+            assertThat(validate(STATE_JSON.replace("\"ramp\":null", "\"ramp\":" + node))).as(member).isNotEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"curve\":\"cubic\"|\"curve\":\"sine\"", "\"rampKey\":\"dusk-1\"|\"rampKey\":\"a b\"",
+        "\"from\":60.0|\"from\":101", "\"to\":0|\"to\":-1", "\"mirekFrom\":222|\"mirekFrom\":152",
+        "\"mirekTo\":500|\"mirekTo\":501", "\"durationMs\":2100000|\"durationMs\":-1",
+        "\"startAt\":\"2026-12-14T22:00:00.000Z\"|\"startAt\":\"2026-12-14T22:00:00Z\"",
+        "\"thenOff\":true|\"thenOff\":\"yes\"", "\"failures\":1|\"failures\":-1",
+        "\"type\":\"urn:home-control:problem:device-timeout\"|\"type\":\"https://example.com/x\"",
+        "\"failedStep\":\"ramp/end\"|\"failedStep\":3", "\"failures\":1|\"failures\":1,\"extra\":true",
+        "\"failedStep\":\"ramp/end\"|\"failedStep\":\"ramp/end\",\"detail\":\"x\""})
+    void aRampMemberOutOfItsRangeOrAnExtraOneFails(String change) {
+        String[] parts = change.split("\\|");
+        assertThat(RAMP_JSON).contains(parts[0]);
+        assertThat(validate(STATE_JSON.replace("\"ramp\":null", "\"ramp\":" + RAMP_JSON.replace(parts[0], parts[1]))))
+            .isNotEmpty();
+    }
+
+    @Test
+    void aRampNullsAndAStateTheClientDoesNotKnowAreValid() {
+        String nulls = RAMP_JSON.replace("\"mirekFrom\":222", "\"mirekFrom\":null")
+            .replace("\"mirekTo\":500", "\"mirekTo\":null")
+            .replace("\"failedStep\":\"ramp/end\"", "\"failedStep\":null");
+        assertThat(validate(STATE_JSON.replace("\"ramp\":null", "\"ramp\":" + nulls))).isEmpty();
+        assertThat(validate(STATE_JSON.replace("\"ramp\":null", "\"ramp\":"
+            + RAMP_JSON.replace("\"running\"", "\"paused\"")))).isEmpty();
+        assertThat(validate(STATE_JSON.replace("\"ramp\":null", "\"ramp\":" + RAMP_JSON.replace(
+            "\"lastProblem\":{\"type\":\"urn:home-control:problem:device-timeout\",\"failedStep\":\"ramp/end\"}",
+            "\"lastProblem\":null")))).isEmpty();
+        assertThat(validate(STATE_JSON.replace("\"ramp\":null", "\"ramp\":[]"))).isNotEmpty();
+    }
+
+    @Test
+    void aCancelledCommandCarriesAKnownReasonAndAnOptionalByCommandId() {
+        String byCommand = codec.encode(event(EventType.COMMAND, "rooms/lounge",
+            CommandEventData.cancelled("c1", "ramp", CancelReason.EXTERNAL_CHANGE, "c2")));
+        assertThat(validate(byCommand)).isEmpty();
+        assertThat(byCommand).contains("\"cancelReason\":\"external-change\"", "\"byCommandId\":\"c2\"");
+        assertThat(validate(codec.encode(event(EventType.COMMAND, "rooms/lounge",
+            CommandEventData.cancelled("c1", "ramp", CancelReason.DELETED, null))))).isEmpty();
+        assertThat(validate(byCommand.replace("external-change", "teleported"))).isNotEmpty();
+        assertThat(validate(byCommand.replace("\"byCommandId\":\"c2\"", "\"byCommandId\":2"))).isNotEmpty();
+    }
+
+    @Test
+    void aCancelledStatusNeedsItsReasonAndNoOtherStatusMayHaveOne() {
+        String cancelled = codec.encode(event(EventType.COMMAND, "rooms/lounge",
+            CommandEventData.cancelled("c1", "ramp", CancelReason.EXTERNAL_CHANGE, "c2")));
+        assertThat(validate(cancelled)).isEmpty();
+        assertThat(validate(cancelled.replace("\"cancelReason\":\"external-change\",", ""))).isNotEmpty();
+        String succeeded = codec.encode(event(EventType.COMMAND, "rooms/lounge",
+            new CommandEventData("c1", "on", CommandEventStatus.SUCCEEDED, null, null, null)));
+        assertThat(validate(succeeded)).isEmpty();
+        assertThat(validate(succeeded.replace("\"status\":\"succeeded\"",
+            "\"status\":\"succeeded\",\"cancelReason\":\"replaced\""))).isNotEmpty();
+        assertThat(validate(succeeded.replace("\"status\":\"succeeded\"",
+            "\"status\":\"succeeded\",\"byCommandId\":\"c2\""))).isNotEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"intoCommandId\":\"c3\"", "\"noop\":true",
+        "\"problem\":{\"type\":\"urn:home-control:problem:stale\",\"title\":\"t\",\"status\":409}"})
+    void aCancelledCommandHasNoSurvivorNoNoopAndNoProblem(String extra) {
+        String cancelled = codec.encode(event(EventType.COMMAND, "rooms/lounge",
+            CommandEventData.cancelled("c1", "ramp", CancelReason.EXTERNAL_CHANGE, "c2")));
+        assertThat(validate(cancelled.replace("\"status\":\"cancelled\"", "\"status\":\"cancelled\"," + extra)))
+            .isNotEmpty();
+    }
+
+    @Test
+    void everyCancelReasonTheCodecWritesIsOneTheSchemaKnows() {
+        for (CancelReason reason : CancelReason.values()) {
+            assertThat(validate(codec.encode(event(EventType.COMMAND, "rooms/lounge",
+                CommandEventData.cancelled("c1", "ramp", reason, null))))).as(reason.name()).isEmpty();
+        }
     }
 }

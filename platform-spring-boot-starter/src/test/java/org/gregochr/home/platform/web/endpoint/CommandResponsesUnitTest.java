@@ -16,9 +16,11 @@ import org.gregochr.home.platform.core.codec.EventCodec;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.CommandStatus;
+import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.OutcomeStore;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
@@ -35,6 +37,7 @@ import org.springframework.web.context.request.async.WebAsyncUtils;
 class CommandResponsesUnitTest {
 
     private static final CommandId ID = CommandId.parse("00000000-0000-0000-0000-000000000001").orElseThrow();
+    private static final CommandId OTHER = CommandId.parse("00000000-0000-0000-0000-000000000002").orElseThrow();
 
     private final CommandQueues queues = mock(CommandQueues.class);
     private final OutcomeStore outcomes = mock(OutcomeStore.class);
@@ -63,6 +66,26 @@ class CommandResponsesUnitTest {
         when(queues.status(ID)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> responses.accepted(ID)).isInstanceOfSatisfying(CommandRejectedException.class,
             rejected -> assertThat(rejected.problem().type()).isEqualTo(ProblemType.NOT_FOUND));
+    }
+
+    @Test
+    void aWaitOnACancelledCommandIsAnsweredWith200AndItsOwnOutcomeBecauseBeingCancelledIsNotAFailure() {
+        CommandStatus cancelled = new CommandStatus(ID, "ramp", CommandStatus.Phase.FINAL,
+            new Outcome.Cancelled(CancelReason.OVERRIDDEN, OTHER));
+        when(queues.outcomes()).thenReturn(outcomes);
+        when(outcomes.await(ID, Duration.ofSeconds(5))).thenReturn(CompletableFuture.completedFuture(cancelled));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Prefer", "wait=5");
+
+        ResponseEntity<?> answer = (ResponseEntity<?>) responses.respond(request, ID);
+
+        assertThat(answer.getStatusCode().value()).isEqualTo(200);
+        assertThat(answer.getHeaders().getFirst(CommandResponses.PREFERENCE_APPLIED)).isEqualTo("wait");
+        EventCodec.CommandWire body = (EventCodec.CommandWire) answer.getBody();
+        assertThat(body.commandId()).isEqualTo(ID.toString());
+        assertThat(body.status()).isEqualTo("cancelled");
+        assertThat(body.cancelReason()).isEqualTo("overridden");
+        assertThat(body.byCommandId()).isEqualTo(OTHER.toString());
     }
 
     @Test

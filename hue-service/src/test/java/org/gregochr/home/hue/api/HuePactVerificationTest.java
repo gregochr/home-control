@@ -19,11 +19,15 @@ import au.com.dius.pact.provider.junitsupport.StateChangeAction;
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder;
 import au.com.dius.pact.provider.spring.spring7.Spring7MockMvcTestTarget;
 import org.gregochr.home.hue.catalogue.Fx;
+import org.gregochr.home.hue.catalogue.HueKinds;
 import org.gregochr.home.hue.config.StubBeans;
+import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.codec.EventCodec;
 import org.gregochr.home.platform.core.state.CommandEventStatus;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.EventProbe;
+import org.gregochr.home.platform.core.testing.Ramps;
 import org.gregochr.home.platform.web.sse.SubscriberSlots;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,6 +59,8 @@ class HuePactVerificationTest extends HueApiTestBase {
     private static final String LOUNGE = "rooms/lounge";
     private static final String ZONE = "zones/guest_room";
     private static final String DECK = "deck";
+    private static final ResourceId LOUNGE_ID = new ResourceId(HueKinds.SERVICE, HueKinds.ROOMS,
+        ResourceKey.of("lounge"));
 
     @Autowired
     private StateStore store;
@@ -93,6 +99,16 @@ class HuePactVerificationTest extends HueApiTestBase {
     @State("room lounge is on, zone guest_room shows scene guest_room_relax and the bridge is online")
     void lit() {
         service.cacheChanged(Fx.changed(named().andThen(sceneActive(308)).andThen(lounge(true, 40.0))));
+    }
+
+    @State("room lounge is on and a ramp runs on it")
+    void loungeRamping() {
+        service.cacheChanged(Fx.changed(named().andThen(lounge(true, 40.0))));
+    }
+
+    @State("room lounge is on and no ramp runs on it")
+    void loungeNotRamping() {
+        service.cacheChanged(Fx.changed(named().andThen(lounge(true, 40.0))));
     }
 
     @State("room lounge is off")
@@ -180,6 +196,28 @@ class HuePactVerificationTest extends HueApiTestBase {
     String pendingMirek() throws InterruptedException {
         return pending(put("/v1/rooms/lounge/light").contentType("application/json").content("{\"mirek\":300}"),
             LOUNGE);
+    }
+
+    /**
+     * No ramp can be created yet (step 9b1), so the state carries a real {@code RampState} that the test puts in the
+     * store, and the service's own codec writes it. The ramp is taken out again before the interaction ends.
+     */
+    @PactVerifyProvider("a state event for a room with a ramp")
+    String ramping() throws InterruptedException {
+        try {
+            return codec.encode(EventProbe.firstMatching(store,
+                () -> store.update(LOUNGE_ID, state -> state.withRamp(Ramps.hue())),
+                EventProbe.state(LOUNGE, state -> state.ramp() != null)));
+        } finally {
+            store.update(LOUNGE_ID, state -> state.withRamp(null));
+        }
+    }
+
+    @PactVerifyProvider("a state event for a room with no ramp")
+    String notRamping() throws InterruptedException {
+        return codec.encode(EventProbe.firstMatching(store,
+            () -> service.cacheChanged(Fx.changed(named().andThen(lounge(true, 55.0)))),
+            EventProbe.state(LOUNGE, state -> state.ramp() == null && state.pendingCommandId() == null)));
     }
 
     @PactVerifyProvider("a state event for a zone that has gone")

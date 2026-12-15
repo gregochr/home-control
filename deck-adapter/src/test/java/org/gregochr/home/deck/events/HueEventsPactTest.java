@@ -30,10 +30,10 @@ class HueEventsPactTest {
     private static final String LOUNGE = "rooms/lounge";
 
     @Test
-    void thePactHasTheTenMessagesAndTheRefusal() {
+    void thePactHasItsMessagesAndTheRefusal() {
         assertThat(PACT.getInteractions()).extracting(interaction -> interaction.getDescription())
             .containsExactlyInAnyOrder(HuePacts.SNAPSHOT, HuePacts.PENDING, HuePacts.RECALL_PENDING,
-                HuePacts.BRIGHTNESS_PENDING, HuePacts.MIREK_PENDING,
+                HuePacts.BRIGHTNESS_PENDING, HuePacts.MIREK_PENDING, HuePacts.RAMPING, HuePacts.NO_RAMP,
                 HuePacts.STALE, HuePacts.ZONE_GONE, HuePacts.FAILED,
                 HuePacts.SUCCEEDED, HuePacts.BRIDGE_OFFLINE, HuePacts.OCCURRENCE, HuePacts.REFUSED);
     }
@@ -95,6 +95,23 @@ class HueEventsPactTest {
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new HueGroupView(true, false, null, null, null, true, null,
             null, true));
+    }
+
+    @Test
+    void aRoomWithARampShowsExactlyAsOneWithNoRampBecauseTheDeckIgnoresTheMember() {
+        PactFeed ramping = new PactFeed(ServiceName.HUE, PACT);
+        PactFeed idle = new PactFeed(ServiceName.HUE, PACT);
+        ramping.apply(HuePacts.SNAPSHOT);
+        idle.apply(HuePacts.SNAPSHOT);
+
+        assertThat(ramping.apply(HuePacts.RAMPING)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(idle.apply(HuePacts.NO_RAMP)).isEqualTo(StreamApplier.Result.STATE);
+
+        HueGroupView lit = new HueGroupView(true, false, true, 40.0, null, null, null, null, false);
+        assertThat(ramping.mirror().view(LOUNGE)).hasValue(lit);
+        assertThat(idle.mirror().view(LOUNGE)).hasValue(lit);
+        assertThat(PactFeed.content(PACT, HuePacts.RAMPING)).contains("\"ramp\":{");
+        assertThat(PactFeed.content(PACT, HuePacts.NO_RAMP)).contains("\"ramp\":null");
     }
 
     @Test

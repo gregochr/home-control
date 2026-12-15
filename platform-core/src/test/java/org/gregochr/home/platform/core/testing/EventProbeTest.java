@@ -36,7 +36,7 @@ class EventProbeTest {
     }
 
     private static CommandEventData command(String name, CommandEventStatus status, String clientId) {
-        return new CommandEventData("c1", name, status, null, null, null, clientId, null, null, null);
+        return new CommandEventData("c1", name, status, null, null, null).withCaller(clientId, null, null, null);
     }
 
     @Test
@@ -86,8 +86,8 @@ class EventProbeTest {
 
     @Test
     void nothingIsInFlightOnceTheLastPendingCommandHasFinished() {
-        store.update(lounge, state -> new ResourceState(null, null, "c1"));
-        Thread.ofVirtual().start(() -> store.update(lounge, state -> new ResourceState(null, null, null)));
+        store.update(lounge, state -> new ResourceState(null, null, "c1", null));
+        Thread.ofVirtual().start(() -> store.update(lounge, state -> new ResourceState(null, null, null, null)));
 
         EventProbe.awaitNoneInFlight(store);
 

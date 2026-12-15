@@ -20,6 +20,12 @@ before the PR that raised them merges.
 
 Nothing is open. Everything the 7a sweep and the owner's decisions of 2026-12-15 left is under "Done".
 
+### Step 9 (9b1)
+
+- [ ] The platform's event envelope schema (`event-envelope.schema.json`) and the OpenAPI ramp schema hard-code a
+  value range of 0 to 100 and Hue's colour temperature range (153 to 500) for every service. A future heating ramp
+  (degrees) would need per-service ranges, declared by the service. Not needed until a third service has ramps.
+
 ## Done
 
 (Items move here with the sweep PR that fixed or closed them.)

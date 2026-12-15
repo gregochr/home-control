@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.UUID;
 
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.state.CommandEventData;
 import org.gregochr.home.platform.core.state.CommandEventStatus;
 import org.junit.jupiter.api.Test;
@@ -64,6 +65,20 @@ class ValueTypesTest {
             new CommandEventData(ID.toString(), "on", CommandEventStatus.SUPERSEDED, OTHER.toString(), null, null));
         assertThat(new Outcome.Merged(OTHER).event(ID, "on")).isEqualTo(
             new CommandEventData(ID.toString(), "on", CommandEventStatus.MERGED, OTHER.toString(), null, null));
+        assertThat(new Outcome.Cancelled(CancelReason.OVERRIDDEN, OTHER).event(ID, "ramp")).isEqualTo(
+            CommandEventData.cancelled(ID.toString(), "ramp", CancelReason.OVERRIDDEN, OTHER.toString()));
+        assertThat(new Outcome.Cancelled(CancelReason.DELETED, null).event(ID, "ramp")).isEqualTo(
+            CommandEventData.cancelled(ID.toString(), "ramp", CancelReason.DELETED, null));
+    }
+
+    @Test
+    void aCancelledOutcomeIsTerminalPointsAtNoSurvivorAndNeedsAReason() {
+        Outcome.Cancelled cancelled = new Outcome.Cancelled(CancelReason.ALL_OFF, null);
+        assertThat(cancelled.survivor()).isEmpty();
+        assertThat(cancelled.terminal()).isTrue();
+        assertThat(cancelled.redirected(OTHER)).isSameAs(cancelled);
+        assertThat(cancelled.event(ID, "ramp").status()).isEqualTo(CommandEventStatus.CANCELLED);
+        assertThatNullPointerException().isThrownBy(() -> new Outcome.Cancelled(null, OTHER));
     }
 
     @Test

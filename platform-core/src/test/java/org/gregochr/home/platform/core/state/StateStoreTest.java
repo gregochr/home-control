@@ -37,7 +37,7 @@ class StateStoreTest {
         RecordingSubscriber sink = new RecordingSubscriber();
         store.subscribe(null, sink);
         ResourceState after = store.update(lounge, state -> state.withReported("on"));
-        assertThat(after).isEqualTo(new ResourceState("on", null, null));
+        assertThat(after).isEqualTo(new ResourceState("on", null, null, null));
         assertThat(store.get(lounge)).isEqualTo(after);
         assertThat(store.seq()).isEqualTo(1);
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.events()).hasSize(2));
@@ -72,7 +72,7 @@ class StateStoreTest {
         assertThat(store.seq()).isEqualTo(6);
         store.update(lounge, state -> state.withPendingCommandId(null).withDesired(null));
         assertThat(store.seq()).isEqualTo(7);
-        assertThat(store.get(lounge)).isEqualTo(new ResourceState("off", null, null));
+        assertThat(store.get(lounge)).isEqualTo(new ResourceState("off", null, null, null));
     }
 
     @Test
@@ -122,7 +122,7 @@ class StateStoreTest {
             seen.add(state);
             return state.withReported(2);
         });
-        assertThat(seen).containsExactly(new ResourceState(1, null, null));
+        assertThat(seen).containsExactly(new ResourceState(1, null, null, null));
     }
 
     @Test
@@ -130,7 +130,7 @@ class StateStoreTest {
         store.update(lounge, state -> state.withReported("on"));
         assertThatNullPointerException().isThrownBy(() -> store.update(lounge, state -> null))
             .withMessage("new state");
-        assertThat(store.get(lounge)).isEqualTo(new ResourceState("on", null, null));
+        assertThat(store.get(lounge)).isEqualTo(new ResourceState("on", null, null, null));
         assertThat(store.seq()).isEqualTo(1);
     }
 
@@ -183,8 +183,8 @@ class StateStoreTest {
         assertThat(snapshot.type()).isEqualTo(EventType.SNAPSHOT);
         assertThat(snapshot.seq()).isEqualTo(2);
         assertThat(((SnapshotData) snapshot.data()).resources()).containsExactly(
-            Map.entry("rooms/kitchen", new ResourceState("off", null, null)),
-            Map.entry("rooms/lounge", new ResourceState("on", null, null)));
+            Map.entry("rooms/kitchen", new ResourceState("off", null, null, null)),
+            Map.entry("rooms/lounge", new ResourceState("on", null, null, null)));
     }
 
     @Test
@@ -196,8 +196,8 @@ class StateStoreTest {
         Map<String, ResourceState> copy = store.snapshot();
 
         assertThat(copy).containsExactly(
-            Map.entry("rooms/kitchen", new ResourceState("off", null, null)),
-            Map.entry("rooms/lounge", new ResourceState("on", null, null)));
+            Map.entry("rooms/kitchen", new ResourceState("off", null, null, null)),
+            Map.entry("rooms/lounge", new ResourceState("on", null, null, null)));
         store.update(lounge, state -> state.withReported("changed"));
         assertThat(copy.get("rooms/lounge").reported()).isEqualTo("on");
     }

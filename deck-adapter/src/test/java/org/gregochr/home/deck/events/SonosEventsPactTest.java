@@ -32,10 +32,11 @@ class SonosEventsPactTest {
     private static final List<String> BOTH = List.of("bed1", "lounge");
 
     @Test
-    void thePactHasTheElevenMessagesAndTheRefusal() {
+    void thePactHasItsMessagesAndTheRefusal() {
         assertThat(PACT.getInteractions()).extracting(interaction -> interaction.getDescription())
             .containsExactlyInAnyOrder(SonosPacts.SNAPSHOT, SonosPacts.PENDING, SonosPacts.STREAM_TITLE,
-                SonosPacts.FAVOURITE, SonosPacts.MUTED_PENDING, SonosPacts.STALE,
+                SonosPacts.FAVOURITE, SonosPacts.MUTED_PENDING, SonosPacts.RAMPING, SonosPacts.NO_RAMP,
+                SonosPacts.STALE,
                 SonosPacts.ROOM_GONE,
                 SonosPacts.FAILED, SonosPacts.SUCCEEDED, SonosPacts.HOUSEHOLD_OFFLINE, SonosPacts.OCCURRENCE,
                 SonosPacts.REFUSED);
@@ -96,6 +97,24 @@ class SonosEventsPactTest {
 
         assertThat(feed.mirror().view(LOUNGE)).hasValue(new SonosRoomView(true, false, null, null, null, null, null,
             null, null, null, null, null, true, false));
+    }
+
+    @Test
+    void aRoomWithARampShowsExactlyAsOneWithNoRampBecauseTheDeckIgnoresTheMember() {
+        PactFeed ramping = new PactFeed(ServiceName.SONOS, PACT);
+        PactFeed idle = new PactFeed(ServiceName.SONOS, PACT);
+        ramping.apply(SonosPacts.SNAPSHOT);
+        idle.apply(SonosPacts.SNAPSHOT);
+
+        assertThat(ramping.apply(SonosPacts.RAMPING)).isEqualTo(StreamApplier.Result.STATE);
+        assertThat(idle.apply(SonosPacts.NO_RAMP)).isEqualTo(StreamApplier.Result.STATE);
+
+        SonosRoomView playing = new SonosRoomView(true, false, "PLAYING", 20, null, null, null, null, null, null,
+            null, null, null, null);
+        assertThat(ramping.mirror().view(LOUNGE)).hasValue(playing);
+        assertThat(idle.mirror().view(LOUNGE)).hasValue(playing);
+        assertThat(PactFeed.content(PACT, SonosPacts.RAMPING)).contains("\"ramp\":{");
+        assertThat(PactFeed.content(PACT, SonosPacts.NO_RAMP)).contains("\"ramp\":null");
     }
 
     @Test

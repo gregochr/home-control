@@ -79,7 +79,7 @@
     "state": {
       "description": "The full state of one resource, never a delta.",
       "type": "object",
-      "required": ["reported", "desired", "pendingCommandId"],
+      "required": ["reported", "desired", "pendingCommandId", "ramp"],
       "properties": {
         "reported": {
           "description": "From the device. Two members are reserved and mean the same in every service. online: commands to this resource can work (each service folds its own vetoes into it and keeps the specific flags as diagnostics). gone: true means the resource has left and commands get 404; absent means not gone.",
@@ -93,6 +93,45 @@
         },
         "pendingCommandId": {
           "type": ["string", "null"]
+        },
+        "ramp": {
+          "description": "The ramp running or waiting on the resource: always present, null when there is none. Ramps never show in pendingCommandId or desired.",
+          "oneOf": [
+            {"type": "null"},
+            {"$ref": "#/$defs/ramp"}
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ramp": {
+      "type": "object",
+      "required": ["commandId", "rampKey", "curve", "from", "to", "mirekFrom", "mirekTo", "durationMs", "startAt", "endAt", "thenOff", "state", "failures", "lastProblem"],
+      "properties": {
+        "commandId": {"type": "string"},
+        "rampKey": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+        "curve": {"enum": ["cubic", "linear", "logarithmic", "wake"]},
+        "from": {"type": "number", "minimum": 0, "maximum": 100},
+        "to": {"type": "number", "minimum": 0, "maximum": 100},
+        "mirekFrom": {"type": ["integer", "null"], "minimum": 153, "maximum": 500},
+        "mirekTo": {"type": ["integer", "null"], "minimum": 153, "maximum": 500},
+        "durationMs": {"type": "integer", "minimum": 0},
+        "startAt": {"$ref": "#/$defs/timestamp"},
+        "endAt": {"$ref": "#/$defs/timestamp"},
+        "thenOff": {"type": "boolean"},
+        "state": {
+          "description": "scheduled (before startAt), running, or ending (the end point has been taken). Clients must tolerate values they do not know.",
+          "type": "string"
+        },
+        "failures": {"type": "integer", "minimum": 0},
+        "lastProblem": {
+          "type": ["object", "null"],
+          "required": ["type", "failedStep"],
+          "properties": {
+            "type": {"type": "string", "pattern": "^urn:home-control:problem:[a-z-]+$"},
+            "failedStep": {"type": ["string", "null"]}
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -118,16 +157,35 @@
         "commandId": {"type": "string"},
         "command": {"type": "string"},
         "status": {
-          "description": "One of succeeded, failed, dropped_stale, abandoned, superseded or merged. Clients must tolerate values they do not know.",
+          "description": "One of succeeded, failed, dropped_stale, abandoned, superseded, merged or cancelled. Clients must tolerate values they do not know.",
           "type": "string"
         },
         "intoCommandId": {"type": "string"},
+        "cancelReason": {
+          "description": "Why a cancelled command was cancelled. Present exactly when status is cancelled. Clients must tolerate values they do not know.",
+          "enum": ["replaced", "deleted", "overridden", "all-off", "external-change", "paused", "device-offline", "resource-gone"]
+        },
+        "byCommandId": {
+          "description": "The command that cancelled it, where one did. Only with status cancelled.",
+          "type": "string"
+        },
         "noop": {"type": "boolean"},
         "problem": {"$ref": "#/$defs/problem"},
         "clientId": {"type": "string"},
         "enqueuedAt": {"$ref": "#/$defs/timestamp"},
         "startedAt": {"$ref": "#/$defs/timestamp"},
         "finishedAt": {"$ref": "#/$defs/timestamp"}
+      },
+      "if": {
+        "required": ["status"],
+        "properties": {"status": {"const": "cancelled"}}
+      },
+      "then": {
+        "required": ["cancelReason"],
+        "not": {"anyOf": [{"required": ["intoCommandId"]}, {"required": ["noop"]}, {"required": ["problem"]}]}
+      },
+      "else": {
+        "not": {"anyOf": [{"required": ["cancelReason"]}, {"required": ["byCommandId"]}]}
       },
       "additionalProperties": false
     },

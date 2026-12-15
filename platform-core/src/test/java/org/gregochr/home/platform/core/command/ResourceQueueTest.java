@@ -340,9 +340,9 @@ class ResourceQueueTest {
             .filter(event -> event.type() == EventType.COMMAND).map(event -> (CommandEventData) event.data()))
             .containsExactly(
                 new CommandEventData(first.toString(), "volume-up", CommandEventStatus.MERGED, second.toString(),
-                    null, null, "test-client", at, null, at),
+                    null, null).withCaller("test-client", at, null, at),
                 new CommandEventData(second.toString(), "volume-up", CommandEventStatus.SUCCEEDED, null, null,
-                    null, "test-client", at, at, at)));
+                    null).withCaller("test-client", at, at, at)));
     }
 
     @Test
