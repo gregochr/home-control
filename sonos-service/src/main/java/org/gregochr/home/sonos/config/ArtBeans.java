@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.config;
 
+import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.function.LongSupplier;
 
@@ -8,9 +9,12 @@ import org.gregochr.home.sonos.api.ArtHeadersFilter;
 import org.gregochr.home.sonos.art.ArtLimits;
 import org.gregochr.home.sonos.art.ArtService;
 import org.gregochr.home.sonos.device.ArtSource;
+import org.gregochr.home.sonos.device.OutsideArtSource;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.room.RoomStates;
+import org.gregochr.home.sonos.room.SonosSettings;
 import org.gregochr.home.sonos.upnp.ArtFetcher;
+import org.gregochr.home.sonos.upnp.HttpsOutsideSource;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.gregochr.home.sonos.upnp.link.AdvertisedSubnet;
 import org.gregochr.home.sonos.upnp.link.InterfaceLookup;
@@ -59,19 +63,35 @@ public class ArtBeans {
     }
 
     /**
-     * Answers the art endpoints: the cache, the single flight and the slots, over the art source.
+     * The outside art source (ADR-0032): the only code that fetches art from an outside host, with every rule about
+     * where it may connect and how the exchange is made in it. Public, off-host and off-link addresses only, pinned,
+     * over TLS with the JDK's default trust store.
+     *
+     * @return the source, which closes its lookups and fetcher at shutdown
+     * @throws GeneralSecurityException if the default trust store cannot be loaded
+     */
+    @Bean
+    HttpsOutsideSource outsideArtSource() throws GeneralSecurityException {
+        return HttpsOutsideSource.production();
+    }
+
+    /**
+     * Answers the art endpoints: the cache, the single flight and the slots, over the art sources.
      *
      * @param states the assembler
      * @param transport the speakers
      * @param source fetches art from a speaker
+     * @param outside fetches art from an outside host
+     * @param settings the owner's configuration, which says whether outside art is allowed
      * @param limits every bound
      * @param ticker the monotonic clock
      * @return the service
      */
     @Bean
-    ArtService artService(RoomStates states, SonosTransport transport, ArtSource source, ArtLimits limits,
+    ArtService artService(RoomStates states, SonosTransport transport, ArtSource source, OutsideArtSource outside,
+            SonosSettings settings, ArtLimits limits,
             @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker) {
-        return new ArtService(states, transport, source, limits, ticker);
+        return new ArtService(states, transport, source, outside, settings.artRules(), limits, ticker);
     }
 
     /**

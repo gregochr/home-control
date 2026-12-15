@@ -33,7 +33,7 @@ final class ArtViews {
             return new RoomArtView(null, null, room.player(), topology);
         }
         PlayerId coordinator = StateProjector.coordinatorOf(room, topology);
-        ArtRef reference = StateProjector.artRef(parts.getOrDefault(coordinator, PlayerParts.EMPTY));
+        ArtRef reference = StateProjector.artRef(parts.getOrDefault(coordinator, PlayerParts.EMPTY), ids.rules());
         return new RoomArtView(StateProjector.idOf(reference, ids), reference, coordinator, topology);
     }
 }

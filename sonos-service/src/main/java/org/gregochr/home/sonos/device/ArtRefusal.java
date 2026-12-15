@@ -25,7 +25,9 @@ public enum ArtRefusal {
     /** The image is zero-sized, or over the dimension limits. */
     DIMENSIONS,
     /** An outside host's answer broke a framing or header rule (ADR-0032), or was not a 200 or a refusal. */
-    BAD_RESPONSE;
+    BAD_RESPONSE,
+    /** An outside host's name has no answer, too many answers, or an address that may not be connected to. */
+    ADDRESS;
 
     /**
      * A short name for logs.

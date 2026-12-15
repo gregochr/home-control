@@ -185,6 +185,24 @@ public final class OutsideLookups implements AutoCloseable {
     }
 
     /**
+     * The resolver. A test hook, for the production wiring test.
+     *
+     * @return the resolver
+     */
+    NameResolver resolver() {
+        return resolver;
+    }
+
+    /**
+     * The host's own addresses and links. A test hook, for the production wiring test.
+     *
+     * @return the check
+     */
+    LocalAddresses local() {
+        return local;
+    }
+
+    /**
      * The permits free now.
      *
      * @return the number of lookups that could start

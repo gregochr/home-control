@@ -7,8 +7,10 @@ import java.util.function.Supplier;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.media.ImageType;
 import org.gregochr.home.platform.core.problem.Problem;
+import org.gregochr.home.sonos.device.ArtRules;
 import org.gregochr.home.sonos.device.ArtShape;
 import org.gregochr.home.sonos.device.ArtSource;
+import org.gregochr.home.sonos.device.OutsideArtSource;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.room.RoomArtView;
 import org.gregochr.home.sonos.room.RoomStates;
@@ -19,8 +21,9 @@ import org.gregochr.home.sonos.room.RoomStates;
  *
  * <p>The order of checks is fixed: an unknown room or favourite is 404; an {@code Accept} that admits neither JPEG
  * nor PNG is 406; the art id and its reference are read together under the assembler's lock; a client copy equal to
- * that id is 304, before any offline check; no art is 404 {@code no-art}; a source known offline is 503; then the
- * cache, the single flight and the fetch, which needs a slot (four at once, one per speaker) and says {@code busy}
+ * that id is 304, before any offline check; no art is 404 {@code no-art}; a speaker known offline is 503; then the
+ * cache, the single flight and the fetch, which needs a slot (four at once, one per speaker or outside host) and
+ * says {@code busy}
  * if none is free within the wait. One deadline, made when a flight starts, covers the leader's slot waits and fetch
  * and every follower, so a request blocks for about the fetch timeout at most. A source that has left the household
  * is looked for again from a fresh view, once. A sniffed type the {@code Accept} refuses is 406 and the image stays
@@ -29,9 +32,8 @@ import org.gregochr.home.sonos.room.RoomStates;
 public final class ArtService {
 
     private final RoomStates states;
-    private final ArtPolicy policy;
-    private final ArtCache cache;
-    private final ArtFetches fetches;
+    private final ArtRules rules;
+    private final ArtLoads loads;
 
     /**
      * Creates the service.
@@ -39,16 +41,16 @@ public final class ArtService {
      * @param states the assembler, where art ids and references are read
      * @param transport the speakers, for whether one is online
      * @param source fetches from a speaker
+     * @param outside fetches from an outside host
+     * @param rules which references are art, and whether outside art is allowed (ADR-0032)
      * @param limits every bound
      * @param ticker the monotonic clock, in nanoseconds
      */
-    public ArtService(RoomStates states, SonosTransport transport, ArtSource source, ArtLimits limits,
-                      LongSupplier ticker) {
+    public ArtService(RoomStates states, SonosTransport transport, ArtSource source, OutsideArtSource outside,
+                      ArtRules rules, ArtLimits limits, LongSupplier ticker) {
         this.states = states;
-        this.policy = new ArtPolicy(transport, source);
-        WaiterBudget waiters = new WaiterBudget(limits.waiters());
-        this.cache = new ArtCache(ticker, limits, ArtCache.POST_FETCH_GRACE, waiters);
-        this.fetches = new ArtFetches(source, limits, ticker, waiters);
+        this.rules = rules;
+        this.loads = new ArtLoads(transport, source, outside, limits, ticker);
     }
 
     /**
@@ -87,7 +89,7 @@ public final class ArtService {
      * @return the number waiting
      */
     public int slotWaiters() {
-        return fetches.slotWaiters();
+        return loads.slotWaiters();
     }
 
     /**
@@ -96,7 +98,7 @@ public final class ArtService {
      * @return the number of followers
      */
     public int followers() {
-        return cache.followers();
+        return loads.followers();
     }
 
     private ArtOutcome serve(Supplier<Optional<RoomArtView>> read, Supplier<Problem> unknown, ArtRequest request) {
@@ -126,21 +128,12 @@ public final class ArtService {
             return Optional.of(new ArtOutcome.NotModified(wanted.id()));
         }
         Optional<ArtShape.Target> target = wanted.id() == null ? Optional.empty()
-            : ArtShape.parse(wanted.reference().uri());
+            : rules.parse(wanted.reference().uri());
         if (target.isEmpty()) {
             return Optional.of(ArtOutcomes.failed(ArtProblems.noArt()));
         }
-        ArtAnswer answer = fetch(target.get(), wanted);
+        ArtAnswer answer = loads.load(target.get(), wanted);
         return answer instanceof ArtAnswer.SourceGone ? Optional.empty()
             : Optional.of(ArtOutcomes.of(answer, wanted.id(), request));
-    }
-
-    private ArtAnswer fetch(ArtShape.Target target, RoomArtView wanted) {
-        return switch (policy.choose(target, wanted.coordinator(), wanted.topology())) {
-            case ArtPolicy.NoSource _ -> ArtAnswer.NO_ART;
-            case ArtPolicy.Offline offline -> new ArtAnswer.Offline(offline.detail());
-            case ArtPolicy.Chosen chosen -> cache.get(new ArtCache.Key(chosen.player(), wanted.id()),
-                deadline -> fetches.load(chosen.player(), target.path(), deadline));
-        };
     }
 }

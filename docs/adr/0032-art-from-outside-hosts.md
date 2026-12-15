@@ -5,8 +5,9 @@
 Accepted, 2026-12-13, by the owner, who decided that any public host is allowed, that the feature is on by default, and
 that BouncyCastle may be used at test scope through the shared test PKI (`docs/STEP-8F.md`, "Owner decisions"); the
 dependency-analysis ignore entries that last one needs were approved on 2026-12-15 (ADR-0026). It amends
-[ADR-0030](0030-artwork-proxy.md). Built in two steps: 8f.1 is the client, with its rules, address checks, limits and
-setting, **not yet wired into any request path**; 8f.2 wires it into state, the catalogue and the art endpoints.
+[ADR-0030](0030-artwork-proxy.md). Built in two steps: 8f.1 (merged) is the client, with its rules, address checks,
+limits and setting; 8f.2 wires it into room state, the catalogue and the art endpoints, with the port, the source key,
+the slots, the rate, the outcomes and a start-up check.
 
 ## Context
 
@@ -31,8 +32,12 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
 - **Separate types.** `OutsideHost`, `OutsidePath` and `OutsideTarget` are validated in their constructors, and
   `ArtPath` keeps the `/getaa?` rule for speaker paths. `ArtRules`, built from settings, decides whether a reference is
   outside art, so with the feature off, or a host not allowed, the reference gets a null id, never an id that then
-  answers 404. (8f.1 builds the types and the rules object; 8f.2 puts `ArtShape.Target.Outside` and the three call
-  sites on them.)
+  answers 404. `ArtShape.Target` is `Relative`, `Absolute` or `Outside(OutsideTarget)`, and callers switch on the
+  variant. `ArtRules.parse` (the speaker rules first, then the outside rules under the setting) replaces
+  `ArtShape.parse` in the three places that decide whether a reference has art: `StateProjector.artRef` (rooms), the
+  catalogue's favourites (`CatalogueBuilder`) and `ArtService`, so state, the catalogue and the endpoints agree. The
+  rules ride on `ArtIds`, which state and the catalogue already receive. An id issued before a setting changed answers
+  404 `no-art` (the endpoint applies the rules again), never a fetch.
 - **What is outside art.** An `https` URL (case-insensitive) with a strict authority (a host, no user-info, no port or
   exactly `:443`), no fragment; a host of ASCII LDH labels (1 to 63 bytes each, at least two labels, at most 253 bytes,
   lower-cased, no trailing dot, the last label alphabetic or `xn--`), which refuses every numeric form and `localhost`,
@@ -67,6 +72,10 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
   `com.sun.security.enableAIAcaIssuers`, `ocsp.enable`, `com.sun.security.enableCRLDP` and
   `com.sun.net.ssl.checkRevocation` stay off, because the JDK
   would otherwise fetch `http` URLs named in an attacker's certificate, unpinned. A test asserts it.
+- **The port.** `device.OutsideArtSource` (implemented by `upnp.HttpsOutsideSource`, the only code the `art` layer
+  reaches outside hosts through) has two steps, `resolve` and `fetch`, so the layer can look the name up before it takes
+  a fetch slot. A lookup that fails is an `ArtResult` (refused address, busy, timed out, interrupted), mapped like any
+  other result.
 - **A bounded HTTP/1.1 client** (`OutsideArtFetcher`, `OutsideResponses`). One task for connect, handshake, request and
   response, waited on with `future.get(remaining)`; at the deadline every socket is closed, and each read's timeout is
   capped at the time left, never 0, so a host that sends a byte at a time cannot hold a slot. The request is `GET`,
@@ -95,7 +104,11 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
   exactly as before. `sonos.art.outside-hosts` lists exact host names, used only when `outside` is `listed`: each is
   validated by the host rules at start-up and a bad one stops start-up (without naming it), matching is exact and never
   by suffix, and an empty list with `listed` means no outside art, never any.
-- **Outcomes** (8f.2): host not allowed or switched off, no DNS answer, too many answers, a refused address, a 3xx, a 4xx,
+- **Start-up check.** If a JDK setting would let a certificate make the service fetch a URL
+  (`OutsideTlsChannel.certificateFetchesAreOff()` is false), outside art is turned off for that run, with one WARN that
+  names no host. The configured setting is not changed; the check is `OutsideArtGuard`, applied where the settings
+  bean is made, so every consumer sees the same rules.
+- **Outcomes**: host not allowed or switched off, no DNS answer, too many answers, a refused address, a 3xx, a 4xx,
   a bad header, too large, a non-image: 404 `no-art`, cached 60 s. Connect failure, TLS failure, wrong certificate, a
   5xx, a truncated body: 502 `device-error`, 10 s. Deadline: 504 `device-timeout`, 10 s. Lookup pool full or rate
   reached: 503 `busy`, never cached.

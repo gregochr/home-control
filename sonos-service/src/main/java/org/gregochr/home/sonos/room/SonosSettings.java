@@ -108,6 +108,17 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
     }
 
     /**
+     * The same settings with other outside art rules.
+     *
+     * @param rules the rules
+     * @return the copy
+     */
+    public SonosSettings withArtRules(ArtRules rules) {
+        return new SonosSettings(serverPort, eventPort, ssdpPort, advertiseIp, seedIps, household, volumeStep,
+            maxVolume, maxVolumePerRoom, defaultCoordinator, favouritesRefresh, pins, mdns, mdnsGroup, rules);
+    }
+
+    /**
      * The cap of a room: its own, or the global one.
      *
      * @param key the room's key

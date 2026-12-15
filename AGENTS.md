@@ -580,8 +580,12 @@ Where a decision has an architecture decision record, the entry links to it (`do
   redirects, no revocation checking and no certificate-driven fetches, one deadline over the whole exchange with the
   socket closed at it, and at most 4 lookups, 60 fetches a minute and 1 fetch per host. Never log a host, path, query,
   address, header value, certificate or exception message from it. `sonos.art.outside` is `any` by default; `off`
-  brings back the lettered tiles. Don't relax an address range, follow a redirect, add a proxy or a name-based
-  allow-list by suffix. [ADR-0032](docs/adr/0032-art-from-outside-hosts.md)
+  brings back the lettered tiles. `ArtRules` is the one place that says whether a reference has art, used by room
+  state, the catalogue and the art service, so a refused reference has a null id and never an id that answers 404; the
+  cache and slots are keyed by a sealed `Player | Host`, outside art never checks a speaker, and it is looked up before
+  a slot is taken. Start-up turns it off, logging once, if a JDK certificate-fetch switch (AIA, OCSP, CRL, revocation)
+  is on. Don't relax an address range, follow a redirect, add a proxy or a name-based allow-list by suffix.
+  [ADR-0032](docs/adr/0032-art-from-outside-hosts.md)
 - `mirek` is reported as an approximate mean and excluded from settle matching (STEP-9 §2.6, D23). A group's `mirek`
   is the rounded mean over its lit lights whose `mirek_valid` is true; each light clamps a request to its own range,
   so it may differ from the one asked for. Every Hue command with a transition (`light`, `on`, `off`, `toggle`,

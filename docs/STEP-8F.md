@@ -292,6 +292,12 @@ opens.
    - ADR-0032, and every doc in section 6 plus `docs/API.md`'s art sections, `docs/PLAN.md` §5.1 and
      `config.example.yaml`.
 
+*Built as planned, with these choices (8f.2):* the rules ride on `ArtIds`; `ArtPolicy.Chosen` carries its `ArtPath`
+and a `Hosted` choice carries the `OutsideTarget`; `FetchSlots` (the global and per-source slots) and `ArtLoads` (the
+policy, cache and fetches) are split out of `ArtFetches` and `ArtService` for the fan-out limit; per-source slots wait
+up to the slot budget, like the speaker slots did; the rate token is taken after both slots, so a refused fetch holds
+none; `Target.Outside` holds the `OutsideTarget` that 8f.1 built.
+
 **Then, with the owner, after the release:**
 
 - the Favourites page shows art for the 6 favourites that have it;

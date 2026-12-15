@@ -22,7 +22,8 @@ import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.ArtResult;
-import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.ArtSourceKey;
+import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Images;
 import org.junit.jupiter.api.AfterEach;
@@ -32,7 +33,7 @@ import org.junit.jupiter.api.Test;
 /** The cache and its single flight: kept answers, their times, their bounds, and followers that never pile up. */
 class ArtCacheTest {
 
-    private static final PlayerId PLAYER = FakeIds.player(1);
+    private static final ArtSourceKey PLAYER = new ArtSourceKey.Player(FakeIds.player(1));
     private static final ArtCache.Key KEY = new ArtCache.Key(PLAYER, "id1");
 
     private ManualTicker ticker;
@@ -87,7 +88,22 @@ class ArtCacheTest {
         AtomicInteger loads = new AtomicInteger();
 
         get(cache, KEY, loads, image(0));
-        get(cache, new ArtCache.Key(FakeIds.player(2), "id1"), loads, image(0));
+        get(cache, new ArtCache.Key(new ArtSourceKey.Player(FakeIds.player(2)), "id1"), loads, image(0));
+
+        assertThat(loads).hasValue(2);
+        assertThat(cache.size()).isEqualTo(2);
+    }
+
+    @Test
+    void theSameArtIdFromAnOutsideHostIsAnotherEntryThanFromASpeaker() {
+        ArtCache cache = cache();
+        AtomicInteger loads = new AtomicInteger();
+        ArtCache.Key outside = new ArtCache.Key(new ArtSourceKey.Host(OutsideHost.parse("art.example.com")
+            .orElseThrow()), "id1");
+
+        get(cache, KEY, loads, image(0));
+        get(cache, outside, loads, image(0));
+        get(cache, outside, loads, image(0));
 
         assertThat(loads).hasValue(2);
         assertThat(cache.size()).isEqualTo(2);

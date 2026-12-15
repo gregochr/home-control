@@ -73,7 +73,7 @@ public final class RoomStates implements DeviceListener {
      * @param lock the lock every change is made under
      */
     public RoomStates(SonosTransport transport, DeviceReports reports, SonosSettings settings, StateLock lock) {
-        this(transport, reports, settings, lock, ArtIds.random());
+        this(transport, reports, settings, lock, ArtIds.random(settings.artRules()));
     }
 
     /**

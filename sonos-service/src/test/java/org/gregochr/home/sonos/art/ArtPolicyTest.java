@@ -12,6 +12,9 @@ import org.gregochr.home.sonos.device.ArtPath;
 import org.gregochr.home.sonos.device.ArtResult;
 import org.gregochr.home.sonos.device.ArtShape;
 import org.gregochr.home.sonos.device.ArtSource;
+import org.gregochr.home.sonos.device.OutsideHost;
+import org.gregochr.home.sonos.device.OutsidePath;
+import org.gregochr.home.sonos.device.OutsideTarget;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.testing.FakeIds;
@@ -24,6 +27,7 @@ import org.junit.jupiter.api.Test;
 class ArtPolicyTest {
 
     private static final ArtShape.Target RELATIVE = ArtShape.parse("/getaa?s=1").orElseThrow();
+    private static final ArtPath PATH = ArtShape.path("/getaa?s=1").orElseThrow();
 
     private final FakeSonos sonos = new FakeSonos();
     private ArtPolicy policy;
@@ -54,7 +58,7 @@ class ArtPolicyTest {
     @Test
     void anAuthorityEqualToAPlayersHostAndPortPicksThatPlayer() {
         assertThat(policy.choose(absolute("127.0.0.1:1402"), null, topology))
-            .isEqualTo(new ArtPolicy.Chosen(FakeIds.player(2)));
+            .isEqualTo(new ArtPolicy.Chosen(FakeIds.player(2), PATH));
     }
 
     @Test
@@ -107,7 +111,7 @@ class ArtPolicyTest {
     @Test
     void aRelativePathForARoomIsAskedOfItsCoordinator() {
         assertThat(policy.choose(RELATIVE, FakeIds.player(3), topology))
-            .isEqualTo(new ArtPolicy.Chosen(FakeIds.player(3)));
+            .isEqualTo(new ArtPolicy.Chosen(FakeIds.player(3), PATH));
     }
 
     @Test
@@ -119,7 +123,8 @@ class ArtPolicyTest {
 
     @Test
     void aRelativePathForAFavouriteIsAskedOfTheLowestHashedOnlinePlayer() {
-        assertThat(policy.choose(RELATIVE, null, topology)).isEqualTo(new ArtPolicy.Chosen(lowestHashed(1, 2, 3)));
+        assertThat(policy.choose(RELATIVE, null, topology))
+            .isEqualTo(new ArtPolicy.Chosen(lowestHashed(1, 2, 3), PATH));
     }
 
     @Test
@@ -129,7 +134,7 @@ class ArtPolicyTest {
         int[] rest = IntStream.rangeClosed(1, 3).filter(n -> n != FakeSonos.number(lowest))
             .toArray();
 
-        assertThat(policy.choose(RELATIVE, null, topology)).isEqualTo(new ArtPolicy.Chosen(lowestHashed(rest)));
+        assertThat(policy.choose(RELATIVE, null, topology)).isEqualTo(new ArtPolicy.Chosen(lowestHashed(rest), PATH));
     }
 
     @Test
@@ -144,5 +149,26 @@ class ArtPolicyTest {
     @Test
     void withNoTopologyYetThereIsNobodyToAskForAFavourite() {
         assertThat(policy.choose(RELATIVE, null, null)).isInstanceOf(ArtPolicy.Offline.class);
+    }
+
+    @Test
+    void anOutsideTargetIsFetchedFromItsHostWhateverTheCoordinatorOrTheTopology() {
+        OutsideTarget named = new OutsideTarget(new OutsideHost("art.example.com"), new OutsidePath("/a.png"));
+        ArtShape.Target outside = new ArtShape.Outside(named);
+
+        assertThat(policy.choose(outside, null, topology)).isEqualTo(new ArtPolicy.Hosted(named));
+        assertThat(policy.choose(outside, FakeIds.player(3), topology)).isEqualTo(new ArtPolicy.Hosted(named));
+        assertThat(policy.choose(outside, null, null)).isEqualTo(new ArtPolicy.Hosted(named));
+    }
+
+    @Test
+    void anOutsideTargetNeverChecksASpeakerSoItIsHostedWhenEverySpeakerIsOffline() {
+        for (int number = 1; number <= 3; number++) {
+            sonos.statusOf(number, false, false);
+        }
+        OutsideTarget named = new OutsideTarget(new OutsideHost("art.example.com"), new OutsidePath("/a.png"));
+
+        assertThat(policy.choose(new ArtShape.Outside(named), FakeIds.player(1), topology))
+            .isEqualTo(new ArtPolicy.Hosted(named));
     }
 }

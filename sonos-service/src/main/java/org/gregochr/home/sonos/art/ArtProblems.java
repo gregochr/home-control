@@ -38,11 +38,11 @@ final class ArtProblems {
     }
 
     static Problem deviceError() {
-        return new Problem(ProblemType.DEVICE_ERROR, "Device error", "The speaker could not give its art", Map.of());
+        return new Problem(ProblemType.DEVICE_ERROR, "Device error", "The art source could not give its art", Map.of());
     }
 
     static Problem deviceTimeout() {
-        return new Problem(ProblemType.DEVICE_TIMEOUT, "Device timeout", "The speaker did not give its art in time",
+        return new Problem(ProblemType.DEVICE_TIMEOUT, "Device timeout", "The art source did not give its art in time",
             Map.of());
     }
 }

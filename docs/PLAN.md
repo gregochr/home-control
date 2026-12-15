@@ -652,7 +652,7 @@ admin:                         # step 8 (STEP-8); every key optional, with these
 | `DELETE /v1/rooms/{room}/ramp` `?rampKey=` | Cancel the room's ramp (`deleted`), synchronously, answering 200 with its outcome; 404 `not-found` with `reason: no-ramp` if there is none; 409 `conflict` with `reason: ramp-ending` once its end pause is committed; skips the 503 and 429 intake checks (step 9) |
 | `GET /v1/rooms/{room}` | One room's state |
 | `GET /v1/catalogue` | Every discovered room (key, name, model, coordinator, effective volume cap) and favourite (key, name, type: `radio`, `playlist`, `album`, `artist`, `track`, `container` or `other`, and whether it is playable: true when 4d's routing has a way to play it, so a shortcut, a favourite whose metadata cannot be read and one with an unknown scheme are not); each room and favourite also says whether its key came from a pin (`pinned`, step 8.1), and each favourite carries its art id (`art`, or null; step 8.0); for liminal's settings, the admin screens and the deck. Rooms come from the topology cache and favourites from a cached list refreshed on discovery and on a favourites change, so a read never causes speaker traffic; changes emit `catalogue-changed` (3.4) |
-| `GET /v1/favourites/{alias}/art` | The favourite's album art, fetched from a speaker by the service and served as an image (step 8.0; below) |
+| `GET /v1/favourites/{alias}/art` | The favourite's album art, fetched from a speaker or an outside host by the service and served as an image (step 8.0, 8f; below) |
 | `GET /v1/rooms/{room}/art` | The art of what the room's group is playing, from its coordinator; a member answers with its coordinator's (step 8.0; below) |
 
 Not in v1, noted for later: seek (and a group mute, `group-mute` beside `group-volume`). Mute, unmute and mute toggle
@@ -679,7 +679,8 @@ and art come from its coordinator.
 - **Art ids.** `art` (in room state and on catalogue favourites) is 16 hex characters: an HMAC-SHA-256 of the art
   reference, truncated to 64 bits, keyed by a random key made at each start (never configured or logged). It changes
   when the art changes, so a client can version an image URL, and it changes on a restart. It is null when there is
-  no art or the reference can never be fetched (a foreign host, a path outside the allow-list). Equal ids raise no
+  no art or the reference can never be fetched (a path outside the allow-list, or an outside host that
+  `sonos.art.outside` does not allow, step 8f). Equal ids raise no
   `state` event. The art URI itself never leaves the service (3.5).
 - **Answers.** 200 with the type sniffed from the bytes and `ETag: "<art id>"`; 304 when `If-None-Match` equals the
   current id, with no device fetch, even while the speaker is offline; 404 `unknown-resource` for an unknown room or
@@ -696,6 +697,17 @@ and art come from its coordinator.
   deadline. A bounded cache (64 entries, 16 MiB) with single flight, at most 4 fetches at once and 1 per speaker. The
   fetch takes no lock and no queue, so commands still answer 202 while every slot is held. The rules and their tests
   are in STEP-8 8.0.
+- **Outside art** (step 8f, ADR-0032, `docs/STEP-8F.md`). Real speakers' art is an `https` URL on a public host, which a
+  speaker will not fetch for the service, so the service fetches it itself as a third, separate target kind under its
+  own rules: `https` on a named public host only (no IP literal, no port but 443), every resolved address public, off
+  the host and off its links (one bad address refuses the name), the connection pinned to the checked address with no
+  proxy, TLS with the host name checked, no redirect, no revocation check, one deadline over the whole exchange, a 1 MiB
+  body. At most 4 lookups and 4 fetches at once, 1 per host and 60 a minute, so a LAN device cannot make it hammer a
+  host. The source key is a sealed `Player | Host`, so the cache and the slots never mix the two; outside art asks no
+  speaker, so it needs none online. `sonos.art.outside: any | listed | off` (default `any`) and
+  `sonos.art.outside-hosts` (`listed` only, exact names) decide whether a reference has an id at all, in room state,
+  the catalogue and the endpoints alike (`ArtRules`). Start-up turns outside art off, with one log line naming no host,
+  if a JDK setting would let a certificate make it fetch a URL.
 
 Service state (resource `household/home`, the Sonos counterpart of Hue's `bridge/home`): `id` (the hashed
 household id, null until chosen), `online` (true while any player is usable: it answers and does not refuse the

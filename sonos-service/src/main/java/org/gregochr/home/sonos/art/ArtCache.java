@@ -13,14 +13,15 @@ import java.util.function.LongSupplier;
 import java.util.function.Function;
 
 import org.gregochr.home.platform.core.time.Deadline;
-import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.ArtSourceKey;
 
 /**
  * The art cache and its single flight (STEP-8, "Cache and concurrency").
  *
- * <p>An answer is kept by (source player, art id), so the same reference fetched from another speaker is another
- * entry. At most {@link ArtLimits#entries()} answers and {@link ArtLimits#bytes()} bytes of image are kept, least
- * recently used first out. An image, a no-art, a timeout and a device error expire after their own times (a timeout
+ * <p>An answer is kept by (source, art id), where the source is a speaker or an outside host (an
+ * {@link ArtSourceKey}), so the same reference fetched from another speaker is another entry. At most
+ * {@link ArtLimits#entries()} answers and {@link ArtLimits#bytes()} bytes of image are kept, least recently used
+ * first out. An image, a no-art, a timeout and a device error expire after their own times (a timeout
  * and an error share the short failure time), all measured on the monotonic ticker, so a step of the wall clock
  * changes nothing; the other answers (offline, busy, a source that has gone) are never kept. One lock guards the
  * maps and no I/O runs under it.
@@ -38,10 +39,10 @@ final class ArtCache {
     /**
      * What an answer is kept under.
      *
-     * @param source the speaker the image was asked of
+     * @param source the speaker or outside host the image was asked of
      * @param artId the art's keyed id
      */
-    record Key(PlayerId source, String artId) {
+    record Key(ArtSourceKey source, String artId) {
 
         @Override
         public String toString() {

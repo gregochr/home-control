@@ -77,8 +77,8 @@ other device call is a command on a queue; this one is a read that a page wants 
   addresses. It is defence in depth beside the other rules, and the service logs one WARN for each advertise
   address (when its prefix is first read, not on every fetch) if the prefix is shorter than /16.
 - Risk accepted (b): `/getaa?u=` can name an `http` URL that the speaker itself fetches, and the service relays any
-  valid JPEG or PNG the speaker returns. ~~The service never connects outside the LAN itself.~~ Revisit refusing an
-  `http(s)` `u=` after the 8e.3 hardware check (`docs/STEP-8.md`).
+  valid JPEG or PNG the speaker returns. ~~The service never connects outside the LAN itself.~~ **Decided
+  (ADR-0032, 8f.2):** an `http` `u=` stays as accepted, and `https` is moot because speakers answer 404 for it (8e.3).
 
 ## Related
 

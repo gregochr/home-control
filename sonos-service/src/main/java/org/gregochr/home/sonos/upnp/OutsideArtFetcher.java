@@ -124,6 +124,15 @@ public final class OutsideArtFetcher implements AutoCloseable {
         }
     }
 
+    /**
+     * How the fetcher reaches a host. A test hook, for the production wiring test.
+     *
+     * @return the channel
+     */
+    OutsideChannel channel() {
+        return channel;
+    }
+
     @Override
     public void close() {
         tasks.shutdownNow();

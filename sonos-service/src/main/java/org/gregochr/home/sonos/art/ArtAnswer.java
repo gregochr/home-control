@@ -51,7 +51,7 @@ sealed interface ArtAnswer {
     record Busy() implements ArtAnswer {
     }
 
-    /** The speaker answered with an error, or did not answer. */
+    /** The speaker or outside host answered with an error, or could not be reached. */
     record DeviceError() implements ArtAnswer {
     }
 

@@ -24,7 +24,7 @@ class ArtShapeTest {
     void aSpeakerRelativePathUnderGetaaIsFetchable(String path) {
         assertThat(ArtShape.parse(path)).hasValueSatisfying(target -> {
             assertThat(target).isInstanceOf(ArtShape.Relative.class);
-            assertThat(target.path().value()).isEqualTo(path);
+            assertThat(((ArtShape.Relative) target).path().value()).isEqualTo(path);
         });
     }
 
@@ -85,7 +85,7 @@ class ArtShapeTest {
         assertThat(target).hasValueSatisfying(found -> {
             assertThat(found).isInstanceOf(ArtShape.Absolute.class);
             assertThat(((ArtShape.Absolute) found).authority()).isEqualTo("192.0.2.7:1400");
-            assertThat(found.path().value()).isEqualTo("/getaa?s=1");
+            assertThat(((ArtShape.Absolute) found).path().value()).isEqualTo("/getaa?s=1");
         });
     }
 
@@ -183,7 +183,7 @@ class ArtShapeTest {
 
     @Test
     void theRedactedFormsOfTheShapeTypesNameThemButNothingElse() {
-        assertThat(new ArtShape.Absolute("192.0.2.7:1400", ArtShape.parse("/getaa?x").orElseThrow().path()))
+        assertThat(new ArtShape.Absolute("192.0.2.7:1400", ArtShape.path("/getaa?x").orElseThrow()))
             .hasToString("Absolute[redacted]");
         assertThat(new ArtRef("/getaa?x")).hasToString("ArtRef[redacted]");
         assertThat(ArtShape.path("/getaa?x").orElseThrow()).hasToString("ArtPath[redacted]");
