@@ -576,7 +576,6 @@ Where a decision has an architecture decision record, the entry links to it (`do
   address, header value, certificate or exception message from it. `sonos.art.outside` is `any` by default; `off`
   brings back the lettered tiles. Don't relax an address range, follow a redirect, add a proxy or a name-based
   allow-list by suffix. [ADR-0032](docs/adr/0032-art-from-outside-hosts.md)
-
 - `mirek` is reported as an approximate mean and excluded from settle matching (STEP-9 §2.6, D23). A group's `mirek`
   is the rounded mean over its lit lights whose `mirek_valid` is true; each light clamps a request to its own range,
   so it may differ from the one asked for. Every Hue command with a transition (`light`, `on`, `off`, `toggle`,
