@@ -40,6 +40,7 @@ class ExecutorDeadlineTest {
 
             release.countDown();
             holder.join(Duration.ofSeconds(TestPatience.SECONDS));
+            assertThat(holder.isAlive()).as("the thread holding the lock has ended").isFalse();
             assertThat(rig.sonos.calls()).isEmpty();
             return problem;
         }
@@ -67,16 +68,18 @@ class ExecutorDeadlineTest {
     void aFavouritePlayThatWritesFirstAndTimesOutWaitingForALockNamesTheRoomAndTheFavourite() throws Exception {
         Problem problem = lockWaitProblem(new FavouriteSpec("fav_a", "FV:1", List.of(), null));
 
-        assertThat(problem.extensions()).containsEntry("reason", "lock-wait").containsEntry("room", "room_1")
-            .containsEntry("favourite", "fav_a");
+        assertThat(problem.type()).isEqualTo(ProblemType.DEVICE_TIMEOUT);
+        assertThat(problem.extensions()).containsEntry("reason", "lock-wait").containsEntry("failedStep", "lock")
+            .containsEntry("room", "room_1").containsEntry("favourite", "fav_a");
     }
 
     @Test
     void aStreamPlayThatTimesOutWaitingForALockNamesTheRoomOnly() throws Exception {
         Problem problem = lockWaitProblem(new StreamSpec(StreamUrls.target("https://h.example.com/a", "T"), null, null));
 
-        assertThat(problem.extensions()).containsEntry("reason", "lock-wait").containsEntry("room", "room_1")
-            .doesNotContainKey("favourite");
+        assertThat(problem.type()).isEqualTo(ProblemType.DEVICE_TIMEOUT);
+        assertThat(problem.extensions()).containsEntry("reason", "lock-wait").containsEntry("failedStep", "lock")
+            .containsEntry("room", "room_1").doesNotContainKey("favourite");
     }
 
     @Test

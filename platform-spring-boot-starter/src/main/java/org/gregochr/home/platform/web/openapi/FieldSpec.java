@@ -56,12 +56,13 @@ public record FieldSpec(String name, Kind kind, Presence presence, Limits limits
      * @param exclusiveMinimum true if the value must be above {@code minimum}, not merely at it
      * @param maxItems the most items of a string array, or null
      * @param maxLength the most characters of a string, or null
+     * @param minLength the fewest characters of a string, or null
      */
     public record Limits(BigDecimal minimum, BigDecimal maximum, boolean exclusiveMinimum, Integer maxItems,
-                         Integer maxLength) {
+                         Integer maxLength, Integer minLength) {
 
         /** No bounds. */
-        public static final Limits NONE = new Limits(null, null, false, null, null);
+        public static final Limits NONE = new Limits(null, null, false, null, null, null);
 
         /**
          * Checks that the range is not empty.
@@ -72,7 +73,8 @@ public record FieldSpec(String name, Kind kind, Presence presence, Limits limits
             if (minimum != null && maximum != null && minimum.compareTo(maximum) > 0) {
                 throw new IllegalArgumentException("The minimum must not be above the maximum");
             }
-            if (maxItems != null && maxItems < 0 || maxLength != null && maxLength < 0) {
+            if (maxItems != null && maxItems < 0 || maxLength != null && maxLength < 0
+                || minLength != null && minLength < 0) {
                 throw new IllegalArgumentException("A count limit must not be negative");
             }
         }
@@ -203,7 +205,7 @@ public record FieldSpec(String name, Kind kind, Presence presence, Limits limits
      */
     public FieldSpec range(long minimum, long maximum) {
         return withLimits(new Limits(BigDecimal.valueOf(minimum), BigDecimal.valueOf(maximum), false,
-            limits.maxItems(), limits.maxLength()));
+            limits.maxItems(), limits.maxLength(), limits.minLength()));
     }
 
     /**
@@ -215,7 +217,7 @@ public record FieldSpec(String name, Kind kind, Presence presence, Limits limits
      */
     public FieldSpec above(long exclusiveMinimum, long maximum) {
         return withLimits(new Limits(BigDecimal.valueOf(exclusiveMinimum), BigDecimal.valueOf(maximum), true,
-            limits.maxItems(), limits.maxLength()));
+            limits.maxItems(), limits.maxLength(), limits.minLength()));
     }
 
     /**
@@ -226,7 +228,7 @@ public record FieldSpec(String name, Kind kind, Presence presence, Limits limits
      */
     public FieldSpec maxItems(int count) {
         return withLimits(new Limits(limits.minimum(), limits.maximum(), limits.exclusiveMinimum(), count,
-            limits.maxLength()));
+            limits.maxLength(), limits.minLength()));
     }
 
     /**
@@ -237,7 +239,18 @@ public record FieldSpec(String name, Kind kind, Presence presence, Limits limits
      */
     public FieldSpec maxLength(int count) {
         return withLimits(new Limits(limits.minimum(), limits.maximum(), limits.exclusiveMinimum(),
-            limits.maxItems(), count));
+            limits.maxItems(), count, limits.minLength()));
+    }
+
+    /**
+     * Requires at least this many characters in a string.
+     *
+     * @param count the fewest characters
+     * @return the changed copy
+     */
+    public FieldSpec minLength(int count) {
+        return withLimits(new Limits(limits.minimum(), limits.maximum(), limits.exclusiveMinimum(),
+            limits.maxItems(), limits.maxLength(), count));
     }
 
     /**

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.gregochr.home.platform.web.openapi.ObjectSpec.Alternative;
 import org.junit.jupiter.api.Test;
 
 /** The plain descriptions a service gives of its API: what they refuse, and what their refinements change. */
@@ -39,7 +40,13 @@ class SpecRecordsTest {
 
     @Test
     void theCountLimitsAreKeptBesideTheRangeAndTheRangeBesideTheCounts() {
-        FieldSpec field = FieldSpec.strings("rooms").maxItems(32).maxLength(10).range(1, 2);
+        FieldSpec field = FieldSpec.strings("rooms").maxItems(32).maxLength(10).minLength(3).range(1, 2);
+        assertThat(field.limits().minLength()).isEqualTo(3);
+        assertThat(field.above(0, 9).limits().minLength()).isEqualTo(3);
+        assertThat(field.maxItems(33).limits().minLength()).isEqualTo(3);
+        assertThat(field.maxLength(11).limits().minLength()).isEqualTo(3);
+        assertThat(field.minLength(4).limits().maxLength()).isEqualTo(10);
+        assertThat(field.minLength(4).limits().maxItems()).isEqualTo(32);
         assertThat(field.limits().maxItems()).isEqualTo(32);
         assertThat(field.limits().maxLength()).isEqualTo(10);
         assertThat(field.limits().maximum()).isEqualByComparingTo(BigDecimal.valueOf(2));
@@ -69,6 +76,7 @@ class SpecRecordsTest {
         assertThatIllegalArgumentException().isThrownBy(() -> field.above(5, 4));
         assertThatIllegalArgumentException().isThrownBy(() -> field.maxItems(-1));
         assertThatIllegalArgumentException().isThrownBy(() -> field.maxLength(-1));
+        assertThatIllegalArgumentException().isThrownBy(() -> field.minLength(-1));
         assertThatIllegalArgumentException().isThrownBy(() -> FieldSpec.string(" "));
         assertThatIllegalArgumentException().isThrownBy(() -> new FieldSpec("a", FieldSpec.Kind.STRING,
             FieldSpec.Presence.OPTIONAL, NO_LIMITS, List.of(), ObjectSpec.of("X"), ""));
@@ -96,7 +104,7 @@ class SpecRecordsTest {
     @Test
     void anObjectKeepsItsFieldsInOrderAndCopiesThem() {
         List<FieldSpec> fields = new ArrayList<>(List.of(FieldSpec.bool("b"), FieldSpec.bool("a")));
-        ObjectSpec spec = new ObjectSpec("S", "", fields, Map.of(), ObjectSpec.Alternatives.NONE);
+        ObjectSpec spec = new ObjectSpec("S", "", fields, Map.of(), ObjectSpec.Alternatives.NONE, List.of());
         fields.clear();
         assertThat(spec.fields()).extracting(FieldSpec::name).containsExactly("b", "a");
     }
@@ -107,12 +115,16 @@ class SpecRecordsTest {
         assertThatIllegalArgumentException().isThrownBy(() -> ObjectSpec.of("S", FieldSpec.bool("a"),
             FieldSpec.string("a")));
         ObjectSpec spec = ObjectSpec.of("S", FieldSpec.bool("a"));
-        assertThatIllegalArgumentException().isThrownBy(() -> spec.atLeastOneOf(List.of(List.of("a", "z"))));
-        assertThatIllegalArgumentException().isThrownBy(() -> spec.exactlyOneOf(List.of(List.of("z"))));
+        assertThatIllegalArgumentException().isThrownBy(() -> spec.atLeastOneOf(List.of(Alternative.having("a", "z"))));
+        assertThatIllegalArgumentException().isThrownBy(() -> spec.exactlyOneOf(
+            List.of(Alternative.having("a").without("z"))));
         assertThatNullPointerException().isThrownBy(() -> ObjectSpec.of(null));
         assertThatNullPointerException().isThrownBy(() -> new ObjectSpec("S", null, List.of(), Map.of(),
-            ObjectSpec.Alternatives.NONE));
-        assertThatNullPointerException().isThrownBy(() -> new ObjectSpec("S", "", List.of(), Map.of(), null));
+            ObjectSpec.Alternatives.NONE, List.of()));
+        assertThatNullPointerException().isThrownBy(() -> new ObjectSpec("S", "", List.of(), Map.of(), null,
+            List.of()));
+        assertThatIllegalArgumentException().isThrownBy(() -> spec.refusing(List.of(
+            Alternative.having("a").where("z", 1))));
     }
 
     @Test
@@ -121,17 +133,23 @@ class SpecRecordsTest {
             .example(Map.of("a", true));
         assertThat(spec.description()).isEqualTo("Words");
         assertThat(spec.example()).isEqualTo(Map.of("a", true));
-        ObjectSpec any = spec.atLeastOneOf(List.of(List.of("a"), List.of("b")));
+        ObjectSpec any = spec.atLeastOneOf(List.of(Alternative.having("a"), Alternative.having("b")));
         assertThat(any.alternatives().exactlyOne()).isFalse();
         assertThat(any.alternatives().isNone()).isFalse();
         assertThat(any.description()).isEqualTo("Words");
         assertThat(any.example()).isEqualTo(Map.of("a", true));
-        ObjectSpec one = any.exactlyOneOf(List.of(List.of("a", "b")));
+        ObjectSpec one = any.exactlyOneOf(List.of(Alternative.having("a", "b")));
         assertThat(one.alternatives().exactlyOne()).isTrue();
-        assertThat(one.alternatives().sets()).containsExactly(List.of("a", "b"));
+        assertThat(one.alternatives().sets()).containsExactly(Alternative.having("a", "b"));
         assertThat(one.describe("More").alternatives()).isEqualTo(one.alternatives());
         assertThat(one.example(Map.of()).alternatives()).isEqualTo(one.alternatives());
         assertThat(ObjectSpec.Alternatives.NONE.isNone()).isTrue();
+        Alternative both = Alternative.having("a").without("b").where("b", 1);
+        assertThat(both.required()).containsExactly("a");
+        assertThat(both.absent()).containsExactly("b");
+        assertThat(both.equal()).containsEntry("b", 1);
+        assertThat(one.refusing(List.of(both)).refused()).containsExactly(both);
+        assertThat(one.refusing(List.of(both)).describe("x").refused()).containsExactly(both);
     }
 
     @Test

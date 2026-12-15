@@ -1,10 +1,13 @@
 package org.gregochr.home.platform.web.openapi;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * A JSON object, described for the OpenAPI document as a named schema. It holds text, numbers and plain records
@@ -15,35 +18,102 @@ import java.util.Set;
  * @param fields its fields, in the order they are listed
  * @param example an example of the object, or empty for none
  * @param alternatives which sets of fields a body must carry, beyond the required ones
+ * @param refused the combinations of fields a body must not be
  */
 public record ObjectSpec(String schema, String description, List<FieldSpec> fields, Map<String, Object> example,
-                         Alternatives alternatives) {
+                         Alternatives alternatives, List<Alternative> refused) {
 
     /**
-     * A rule that a body must carry one of several sets of fields, such as "at least one of on, brightness and
-     * mirek".
+     * A combination of fields: those that must be present, those that must be absent and those that must hold a
+     * given value (which also makes them present).
      *
-     * @param exactlyOne true if exactly one set must be complete, false if at least one must
-     * @param sets the sets of field names; each is complete when every field in it is present
+     * @param required the fields that must be present
+     * @param absent the fields that must not be present
+     * @param equal the fields that must hold exactly this value, by name
      */
-    public record Alternatives(boolean exactlyOne, List<List<String>> sets) {
+    public record Alternative(List<String> required, List<String> absent, Map<String, Object> equal) {
+
+        /**
+         * Copies the parts.
+         *
+         * @throws NullPointerException if a part is null
+         */
+        public Alternative {
+            required = List.copyOf(required);
+            absent = List.copyOf(absent);
+            equal = Collections.unmodifiableMap(new TreeMap<>(equal));
+        }
+
+        /**
+         * An alternative in which these fields are present.
+         *
+         * @param names the fields
+         * @return the alternative
+         */
+        public static Alternative having(String... names) {
+            return new Alternative(List.of(names), List.of(), Map.of());
+        }
+
+        /**
+         * The same alternative, in which these fields are also absent.
+         *
+         * @param names the fields
+         * @return the changed copy
+         */
+        public Alternative without(String... names) {
+            return new Alternative(required, List.of(names), equal);
+        }
+
+        /**
+         * The same alternative, in which this field also holds exactly this value.
+         *
+         * @param field the field
+         * @param value the value it holds
+         * @return the changed copy
+         */
+        public Alternative where(String field, Object value) {
+            Map<String, Object> changed = new TreeMap<>(equal);
+            changed.put(field, Objects.requireNonNull(value, "value"));
+            return new Alternative(required, absent, changed);
+        }
+
+        /**
+         * Every field the alternative names.
+         *
+         * @return the names
+         */
+        Set<String> names() {
+            Set<String> names = new HashSet<>(required);
+            names.addAll(absent);
+            names.addAll(equal.keySet());
+            return names;
+        }
+    }
+
+    /**
+     * A rule that a body must be one of several alternatives, such as "at least one of on, brightness and mirek".
+     *
+     * @param exactlyOne true if exactly one alternative must hold, false if at least one must
+     * @param sets the alternatives
+     */
+    public record Alternatives(boolean exactlyOne, List<Alternative> sets) {
 
         /** No rule. */
         public static final Alternatives NONE = new Alternatives(false, List.of());
 
         /**
-         * Copies the sets.
+         * Copies the alternatives.
          *
-         * @throws NullPointerException if the sets are null
+         * @throws NullPointerException if the alternatives are null
          */
         public Alternatives {
-            sets = sets.stream().map(List::copyOf).toList();
+            sets = List.copyOf(sets);
         }
 
         /**
          * Says whether there is no rule.
          *
-         * @return true if there are no sets
+         * @return true if there are no alternatives
          */
         public boolean isNone() {
             return sets.isEmpty();
@@ -65,16 +135,18 @@ public record ObjectSpec(String schema, String description, List<FieldSpec> fiel
         }
         fields = List.copyOf(fields);
         example = Map.copyOf(example);
+        refused = List.copyOf(refused);
         Set<String> names = new HashSet<>();
         for (FieldSpec field : fields) {
             if (!names.add(field.name())) {
                 throw new IllegalArgumentException("Two fields are called " + field.name());
             }
         }
-        for (List<String> set : alternatives.sets()) {
-            if (!names.containsAll(set)) {
-                throw new IllegalArgumentException("An alternative names a field that is not there: " + set);
-            }
+        Set<String> used = new HashSet<>();
+        alternatives.sets().forEach(set -> used.addAll(set.names()));
+        refused.forEach(set -> used.addAll(set.names()));
+        if (!names.containsAll(used)) {
+            throw new IllegalArgumentException("An alternative names a field that is not there: " + used);
         }
     }
 
@@ -86,7 +158,7 @@ public record ObjectSpec(String schema, String description, List<FieldSpec> fiel
      * @return the object
      */
     public static ObjectSpec of(String schema, FieldSpec... fields) {
-        return new ObjectSpec(schema, "", List.of(fields), Map.of(), Alternatives.NONE);
+        return new ObjectSpec(schema, "", Arrays.asList(fields), Map.of(), Alternatives.NONE, List.of());
     }
 
     /**
@@ -96,7 +168,7 @@ public record ObjectSpec(String schema, String description, List<FieldSpec> fiel
      * @return the changed copy
      */
     public ObjectSpec describe(String text) {
-        return new ObjectSpec(schema, text, fields, example, alternatives);
+        return new ObjectSpec(schema, text, fields, example, alternatives, refused);
     }
 
     /**
@@ -106,26 +178,36 @@ public record ObjectSpec(String schema, String description, List<FieldSpec> fiel
      * @return the changed copy
      */
     public ObjectSpec example(Map<String, Object> sample) {
-        return new ObjectSpec(schema, description, fields, sample, alternatives);
+        return new ObjectSpec(schema, description, fields, sample, alternatives, refused);
     }
 
     /**
-     * Requires at least one of the sets of fields to be complete.
+     * Requires at least one of the alternatives to hold.
      *
-     * @param sets the sets of field names
+     * @param sets the alternatives
      * @return the changed copy
      */
-    public ObjectSpec atLeastOneOf(List<List<String>> sets) {
-        return new ObjectSpec(schema, description, fields, example, new Alternatives(false, sets));
+    public ObjectSpec atLeastOneOf(List<Alternative> sets) {
+        return new ObjectSpec(schema, description, fields, example, new Alternatives(false, sets), refused);
     }
 
     /**
-     * Requires exactly one of the sets of fields to be complete.
+     * Requires exactly one of the alternatives to hold.
      *
-     * @param sets the sets of field names
+     * @param sets the alternatives
      * @return the changed copy
      */
-    public ObjectSpec exactlyOneOf(List<List<String>> sets) {
-        return new ObjectSpec(schema, description, fields, example, new Alternatives(true, sets));
+    public ObjectSpec exactlyOneOf(List<Alternative> sets) {
+        return new ObjectSpec(schema, description, fields, example, new Alternatives(true, sets), refused);
+    }
+
+    /**
+     * Refuses a body in which any of these alternatives holds.
+     *
+     * @param combinations the alternatives that must not hold
+     * @return the changed copy
+     */
+    public ObjectSpec refusing(List<Alternative> combinations) {
+        return new ObjectSpec(schema, description, fields, example, alternatives, combinations);
     }
 }

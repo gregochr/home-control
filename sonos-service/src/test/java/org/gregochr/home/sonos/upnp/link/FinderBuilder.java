@@ -98,18 +98,30 @@ final class FinderBuilder {
 
     /** Checks the player of each mDNS claim with {@code playerOf}. */
     FinderBuilder players(Function<InetSocketAddress, Optional<PlayerId>> playerOf) {
+        if (playersOverTcp) {
+            throw new IllegalStateException("The players are already checked over TCP");
+        }
         this.playerCheck = PlayerCheck.asking(playerOf);
         return this;
     }
 
     /** Checks the player of each mDNS claim over TCP, through the calls. */
     FinderBuilder playersOverTcp() {
+        if (playerCheck != PlayerCheck.NONE) {
+            throw new IllegalStateException("The players are already checked another way");
+        }
         this.playersOverTcp = true;
         return this;
     }
 
-    /** Builds the finder. */
+    /**
+     * Builds the finder. With the players and the households both asked over TCP it is built by
+     * {@link HouseholdFinder#overTcp}, the way the service builds it.
+     */
     HouseholdFinder build() {
+        if (playersOverTcp && householdOf == null) {
+            return HouseholdFinder.overTcp(ssdp, mdns, calls, seeds, policy, ticker, confirmTimeout);
+        }
         Function<InetSocketAddress, Optional<String>> household = householdOf != null ? householdOf
             : HouseholdFinder.householdOverTcp(calls, ticker, confirmTimeout);
         PlayerCheck check = playersOverTcp

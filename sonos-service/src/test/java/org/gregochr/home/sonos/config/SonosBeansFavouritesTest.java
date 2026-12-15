@@ -1,0 +1,73 @@
+package org.gregochr.home.sonos.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.gregochr.home.platform.core.problem.CommandRejectedException;
+import org.gregochr.home.platform.core.testing.ManualClock;
+import org.gregochr.home.sonos.command.FavouriteSpec;
+import org.gregochr.home.sonos.command.SonosCommands;
+import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.FavouritePlay;
+import org.gregochr.home.sonos.room.FavouritesCache;
+import org.gregochr.home.sonos.room.RoomLookup;
+import org.gregochr.home.sonos.testing.ExecutorRuns;
+import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.testing.SonosRig;
+import org.junit.jupiter.api.Test;
+
+/** The beans hand the favourites cache's rate-limited re-read to both places that ask for one. */
+class SonosBeansFavouritesTest {
+
+    private final SonosBeans beans = new SonosBeans();
+    private final ManualClock clock = new ManualClock();
+    private final List<Runnable> tasks = new ArrayList<>();
+    private final AtomicInteger reads = new AtomicInteger();
+    private final FavouritesCache cache = new FavouritesCache(tasks::add, deadline -> {
+        reads.incrementAndGet();
+        return new CallResult.Ok<>(List.of());
+    }, clock.ticker(), Duration.ofSeconds(15), list -> { });
+
+    private void settle() {
+        while (!tasks.isEmpty()) {
+            tasks.remove(0).run();
+        }
+    }
+
+    @Test
+    void twoUnknownAliasesInARowMakeOneRead() throws Exception {
+        try (SonosRig rig = SonosRig.of(1)) {
+            SonosCommands commands = beans.sonosCommands(new RoomLookup(rig.states), rig.sonos, rig.queues,
+                rig.settings, cache);
+            String room = rig.states.catalogue().roomOf(FakeIds.player(1)).orElseThrow().key().value();
+
+            assertThatThrownBy(() -> commands.favourite(room, "nope", null, SonosRig.CLIENT))
+                .isInstanceOf(CommandRejectedException.class);
+            assertThatThrownBy(() -> commands.favourite(room, "nope", null, SonosRig.CLIENT))
+                .isInstanceOf(CommandRejectedException.class);
+            settle();
+
+            assertThat(reads).hasValue(1);
+        }
+    }
+
+    @Test
+    void twoFavouritesFoundGoneInARowMakeOneRead() throws Exception {
+        try (SonosRig rig = SonosRig.of(1)) {
+            rig.sonos.favouritePlayIs(new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.GONE, null)));
+            var executor = beans.commandExecutor(rig.sonos, rig.states, rig.locks, cache);
+            FavouriteSpec spec = new FavouriteSpec("fav_a", "FV:2/1", null, null);
+
+            ExecutorRuns.run(rig, executor, 1, spec);
+            ExecutorRuns.run(rig, executor, 1, spec);
+            settle();
+
+            assertThat(reads).hasValue(1);
+        }
+    }
+}

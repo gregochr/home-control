@@ -5,10 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Reason;
+import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
 
@@ -102,5 +105,46 @@ class FavouritesCacheMissLimitTest {
         settle();
 
         assertThat(reads).hasValue(2);
+    }
+
+    @Test
+    void aMissThatArrivesWhileAReadIsInFlightAfterTheWindowMakesExactlyOneMoreRead() {
+        cache.requestOnMiss();
+        clock.advance(Duration.ofSeconds(30));
+        cache.requestOnMiss();
+        cache.requestOnMiss();
+        settle();
+
+        assertThat(reads).hasValue(2);
+    }
+
+    @Test
+    void aReadTheExecutorRefusedDoesNotHoldTheWindow() {
+        AtomicInteger asked = new AtomicInteger();
+        FavouritesCache refusing = new FavouritesCache(task -> {
+            asked.incrementAndGet();
+            throw new RejectedExecutionException("full");
+        }, deadline -> new CallResult.Ok<>(List.of()), clock.ticker(), TIMEOUT, list -> { });
+
+        refusing.requestOnMiss();
+        refusing.requestOnMiss();
+
+        assertThat(asked).hasValue(2);
+    }
+
+    @Test
+    void aReadThatStartedAndFailedStillHoldsTheWindow() {
+        AtomicInteger asked = new AtomicInteger();
+        FavouritesCache failing = new FavouritesCache(tasks::add, deadline -> {
+            asked.incrementAndGet();
+            return new CallResult.Unreachable<>(Reason.NO_ROUTE, Step.BROWSE);
+        }, clock.ticker(), TIMEOUT, list -> { });
+
+        failing.requestOnMiss();
+        settle();
+        failing.requestOnMiss();
+        settle();
+
+        assertThat(asked).hasValue(1);
     }
 }

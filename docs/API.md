@@ -5,8 +5,8 @@ app, a future Apple Home bridge, or a `curl` in a terminal. It is written for ca
 particular. It covers two services, `sonos-service` and `hue-service`, which share one shape.
 
 The committed `sonos-service/openapi.json` and `hue-service/openapi.json` list every endpoint and are checked
-against this file by a test (`ApiDocumentationTest` in each service). Many request bodies are untyped there, so this
-file is the reference for body fields. The design behind it is in [PLAN.md](PLAN.md); where the two ever differ,
+against this file by a test (`ApiDocumentationTest` in each service). Every request body and every resource kind's
+`reported` and `desired` state is typed there; this file adds the rules a schema cannot say. The design behind it is in [PLAN.md](PLAN.md); where the two ever differ,
 the running code is right and this file follows it.
 
 All examples use made-up names (`lounge`, `bed1`, `guest_room`, the favourite `radio_one`, the scene
@@ -1140,7 +1140,9 @@ Other things worth knowing:
   a caller can give up and not queue behind it. The outcome is authoritative.
 - Keys follow device names, so renaming a room or scene in the Sonos or Hue app changes its key unless the owner
   pinned it. Watch for `catalogue-changed`.
-- `reported` is untyped in `openapi.json`; the field lists in this file are the contract. Within `/v1`, fields,
+- `reported` and `desired` are typed in `openapi.json` as an `anyOf` of the per-kind schemas, and null until the
+  device has reported (choose the schema by the resource's path; a state that has gone is `id`, `online` and `gone`
+  only). The field lists in this file are the contract for what the schemas leave open. Within `/v1`, fields,
   event types, statuses, resource kinds and problem types may be **added**: ignore what you do not know.
 
 ## Versioning

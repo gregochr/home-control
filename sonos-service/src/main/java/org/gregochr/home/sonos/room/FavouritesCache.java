@@ -86,28 +86,41 @@ public final class FavouritesCache implements DeviceListener {
 
     /** Asks for a read: it starts at once, or follows the one in flight. */
     public void request() {
+        start();
+    }
+
+    /**
+     * Starts a read, or marks the one in flight as wanting another.
+     *
+     * @return false if the executor refused the read
+     */
+    private boolean start() {
         synchronized (this) {
             if (running) {
                 pending = true;
-                return;
+                return true;
             }
             running = true;
         }
         try {
             executor.execute(this::drain);
+            return true;
         } catch (RejectedExecutionException e) {
             synchronized (this) {
                 running = false;
                 pending = false;
             }
             LOG.warn("The favourites read was not started: the executor refused it");
+            return false;
         }
     }
 
     /**
      * Asks for a read because an alias was not found. It is as {@link #request()}, except that it does nothing if a
      * read asked for by a miss was started less than {@link #MISS_INTERVAL} ago; the caller gets the same answer
-     * (the alias is unknown) either way.
+     * (the alias is unknown) either way. A read that was started and then failed still holds the window: that is
+     * deliberate, so callers that keep asking for a missing alias do not hammer a speaker that is not answering. A
+     * read the executor refused never started, so it does not.
      */
     public void requestOnMiss() {
         synchronized (this) {
@@ -116,7 +129,11 @@ public final class FavouritesCache implements DeviceListener {
             }
             missesHeldUntil = Deadline.after(ticker, MISS_INTERVAL);
         }
-        request();
+        if (!start()) {
+            synchronized (this) {
+                missesHeldUntil = null;
+            }
+        }
     }
 
     private void drain() {

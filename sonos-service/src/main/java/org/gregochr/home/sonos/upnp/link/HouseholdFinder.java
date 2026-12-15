@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -108,6 +109,7 @@ final class HouseholdFinder {
      * @param confirmTimeout the one budget all the confirming of a search shares
      * @param householdOf answers a claim's address with its household
      * @param playerCheck whether, and how, an mDNS claim is checked against the player at its address
+     * @throws NullPointerException if {@code householdOf} or {@code playerCheck} is null
      */
     HouseholdFinder(Supplier<List<SsdpReplies.Found>> ssdp, Supplier<List<SsdpReplies.Found>> mdns,
                     SonosCalls calls, List<InetSocketAddress> seeds, SpeakerEndpointPolicy policy,
@@ -120,8 +122,8 @@ final class HouseholdFinder {
         this.policy = policy;
         this.ticker = ticker;
         this.confirmTimeout = confirmTimeout;
-        this.householdOf = householdOf;
-        this.playerCheck = playerCheck;
+        this.householdOf = Objects.requireNonNull(householdOf, "householdOf");
+        this.playerCheck = Objects.requireNonNull(playerCheck, "playerCheck");
     }
 
     /**

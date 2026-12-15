@@ -15,6 +15,7 @@ import org.gregochr.home.hue.command.Validation;
 import org.gregochr.home.platform.web.openapi.BodySpec;
 import org.gregochr.home.platform.web.openapi.FieldSpec;
 import org.gregochr.home.platform.web.openapi.ObjectSpec;
+import org.gregochr.home.platform.web.openapi.ObjectSpec.Alternative;
 import org.gregochr.home.platform.web.openapi.StateSpec;
 
 /**
@@ -31,21 +32,25 @@ final class HueApiSchemas {
 
     private static final ObjectSpec TRANSITION_REQUEST = ObjectSpec.of("TransitionRequest", transition());
     private static final ObjectSpec LIGHT_REQUEST = ObjectSpec.of("LightRequest",
-        bool("on").describe("true to turn on, false to turn off; false cannot be combined with brightness or mirek"),
+        bool("on").nullable().describe("true to turn on, false to turn off"),
         brightness(), mirek().describe("The colour temperature"), transition())
-        .describe("At least one of on, brightness and mirek")
-        .atLeastOneOf(List.of(List.of("on"), List.of(BRIGHTNESS), List.of(MIREK)));
+        .describe("At least one of on, brightness and mirek; on false cannot be combined with brightness or mirek")
+        .atLeastOneOf(List.of(Alternative.having("on"), Alternative.having(BRIGHTNESS), Alternative.having(MIREK)))
+        .refusing(List.of(Alternative.having(BRIGHTNESS).where("on", false),
+            Alternative.having(MIREK).where("on", false)));
     private static final ObjectSpec RECALL_REQUEST = ObjectSpec.of("SceneRecallRequest", transition(),
-        brightness().describe("Overrides the scene's brightness"),
-        string("mode").oneOf("active", "static", "dynamic").describe("active, the default, lets the bridge decide; "
-            + "static stops a dynamic scene animating; dynamic starts its dynamics"));
+        brightness().describe("Overrides the scene's brightness: above 0 up to 100, with at most two decimals"),
+        string("mode").nullable().oneOf("active", "static", "dynamic").describe("active, the default, lets the "
+            + "bridge decide; static stops a dynamic scene animating; dynamic starts its dynamics"));
     private static final ObjectSpec RESTORE_REQUEST = ObjectSpec.of("SnapshotRestoreRequest",
-        integer(TRANSITION).range(0, Integer.MAX_VALUE).describe("The fade lasts this long"),
-        integer("positionMs").range(0, Integer.MAX_VALUE).describe("A playback position, up to durationMs"),
-        integer("durationMs").range(0, Integer.MAX_VALUE).describe("The length of what is playing; the fade runs "
-            + "to its end"))
-        .describe("Exactly one of transitionMs, and positionMs with durationMs")
-        .exactlyOneOf(List.of(List.of(TRANSITION), List.of("positionMs", "durationMs")));
+        integer(TRANSITION).nullable().range(0, Integer.MAX_VALUE).describe("The fade lasts this long"),
+        integer("positionMs").nullable().range(0, Integer.MAX_VALUE).describe("A playback position, up to "
+            + "durationMs"),
+        integer("durationMs").nullable().range(0, Integer.MAX_VALUE).describe("The length of what is playing; the "
+            + "fade runs to its end"))
+        .describe("Exactly one of transitionMs alone, and positionMs with durationMs")
+        .exactlyOneOf(List.of(Alternative.having(TRANSITION).without("positionMs", "durationMs"),
+            Alternative.having("positionMs", "durationMs").without(TRANSITION)));
 
     private HueApiSchemas() {
     }
@@ -69,24 +74,26 @@ final class HueApiSchemas {
     /**
      * The state of each kind of resource.
      *
-     * @return a group's (a room's or a zone's), and the bridge's
+     * @return the bridge's status first, then a group's (a room's or a zone's): a state that has gone matches 
+     *     the group's schema
      */
     static List<StateSpec> states() {
-        return List.of(StateSpec.of(groupReported(), groupDesired()), StateSpec.of(bridgeReported(),
-            bridgeDesired()));
+        return List.of(StateSpec.of(bridgeReported(), bridgeDesired()), StateSpec.of(groupReported(),
+            groupDesired()));
     }
 
     private static FieldSpec transition() {
-        return integer(TRANSITION).range(0, Validation.MAX_TRANSITION_MS).describe("The fade, in milliseconds");
+        return integer(TRANSITION).nullable().range(0, Validation.MAX_TRANSITION_MS)
+            .describe("The fade, in milliseconds");
     }
 
     private static FieldSpec brightness() {
-        return number(BRIGHTNESS).above(0, 100).describe("Brightness in percent, above 0 up to 100, with at most "
-            + "two decimals");
+        return number(BRIGHTNESS).nullable().above(0, 100).describe("Brightness in percent, above 0 up to 100, "
+            + "with at most two decimals");
     }
 
     private static FieldSpec mirek() {
-        return integer(MIREK).range(Validation.MIN_MIREK, Validation.MAX_MIREK);
+        return integer(MIREK).nullable().range(Validation.MIN_MIREK, Validation.MAX_MIREK);
     }
 
     private static ObjectSpec groupReported() {

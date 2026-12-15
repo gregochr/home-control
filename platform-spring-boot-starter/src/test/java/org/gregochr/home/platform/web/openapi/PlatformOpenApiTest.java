@@ -15,6 +15,7 @@ import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.responses.ApiResponses;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.web.spi.ServiceDescriptor;
+import org.gregochr.home.platform.web.openapi.ObjectSpec.Alternative;
 import org.junit.jupiter.api.Test;
 
 /** What the platform adds to every service's OpenAPI document. */
@@ -44,7 +45,7 @@ class PlatformOpenApiTest {
         new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
         assertThat(openApi.getInfo().getTitle()).isEqualTo("demo service API");
         assertThat(openApi.getInfo().getVersion()).isEqualTo("v1");
-        assertThat(openApi.getComponents().getSchemas()).containsKeys("Problem", "Accepted", "JsonNode");
+        assertThat(openApi.getComponents().getSchemas()).containsKeys("Problem", "Accepted");
     }
 
     @Test
@@ -86,7 +87,7 @@ class PlatformOpenApiTest {
             .isEqualTo("#/components/schemas/LightLevel");
         var schema = openApi.getComponents().getSchemas().get("LightLevel");
         assertThat(schema.getRequired()).containsExactly("level");
-        assertThat(schema.getExample()).isEqualTo(Map.of("level", 30));
+        assertThat(schema.getExamples()).containsExactly(Map.of("level", 30));
         var level = (Schema<?>) schema.getProperties().get("level");
         assertThat(level.getTypes()).containsExactly("integer");
         assertThat(level.getFormat()).isEqualTo("int32");
@@ -124,6 +125,7 @@ class PlatformOpenApiTest {
             FieldSpec.string("mode").nullable().oneOf("a", "b"),
             FieldSpec.string("plain").oneOf("c")));
         assertThat(property(openApi, "Nul", "n").getTypes()).containsExactly("integer", "null");
+        assertThat(property(openApi, "Nul", "n").getDescription()).isEqualTo("A JSON integer: 30.0 is refused.");
         assertThat(property(openApi, "Nul", "mode").getTypes()).containsExactly("string", "null");
         assertThat(new ArrayList<Object>(property(openApi, "Nul", "mode").getEnum())).containsExactly("a", "b", null);
         assertThat(new ArrayList<Object>(property(openApi, "Nul", "plain").getEnum())).containsExactly("c");
@@ -137,10 +139,10 @@ class PlatformOpenApiTest {
         OpenAPI openApi = withBody(ObjectSpec.of("Kinds",
             FieldSpec.number("level").above(0, 100).describe("Percent"),
             FieldSpec.strings("rooms").maxItems(32),
-            FieldSpec.string("url").maxLength(2048),
+            FieldSpec.string("url").maxLength(2048).minLength(1),
             FieldSpec.dateTime("at").nullable(),
             FieldSpec.bool("on"),
-            FieldSpec.object("inner", inner),
+            FieldSpec.object("inner", inner).describe("The inner"),
             FieldSpec.object("maybe", inner).nullable()).describe("All the kinds"));
         var schemas = openApi.getComponents().getSchemas();
         assertThat(schemas.get("Kinds").getDescription()).isEqualTo("All the kinds");
@@ -154,10 +156,12 @@ class PlatformOpenApiTest {
         assertThat(property(openApi, "Kinds", "rooms").getMaxItems()).isEqualTo(32);
         assertThat(property(openApi, "Kinds", "rooms").getItems().getType()).isEqualTo("string");
         assertThat(property(openApi, "Kinds", "url").getMaxLength()).isEqualTo(2048);
+        assertThat(property(openApi, "Kinds", "url").getMinLength()).isEqualTo(1);
         assertThat(property(openApi, "Kinds", "at").getFormat()).isEqualTo("date-time");
         assertThat(property(openApi, "Kinds", "at").getTypes()).containsExactly("string", "null");
         assertThat(property(openApi, "Kinds", "on").getTypes()).containsExactly("boolean");
         assertThat(property(openApi, "Kinds", "inner").get$ref()).isEqualTo("#/components/schemas/Inner");
+        assertThat(property(openApi, "Kinds", "inner").getDescription()).isEqualTo("The inner");
         assertThat(property(openApi, "Kinds", "maybe").getAnyOf()).hasSize(2);
         assertThat(property(openApi, "Kinds", "maybe").getAnyOf().get(0).get$ref())
             .isEqualTo("#/components/schemas/Inner");
@@ -168,9 +172,10 @@ class PlatformOpenApiTest {
     @Test
     void aRuleThatOneOfSeveralSetsOfFieldsIsGivenIsAnAnyOfOrAOneOfOfRequiredLists() {
         ObjectSpec any = ObjectSpec.of("Any", FieldSpec.bool("a"), FieldSpec.bool("b"))
-            .atLeastOneOf(List.of(List.of("a"), List.of("b")));
+            .atLeastOneOf(List.of(Alternative.having("a"), Alternative.having("b")));
         ObjectSpec one = ObjectSpec.of("One", FieldSpec.bool("a"), FieldSpec.bool("b"))
-            .exactlyOneOf(List.of(List.of("a"), List.of("a", "b")));
+            .exactlyOneOf(List.of(Alternative.having("a").without("b"), Alternative.having("a", "b")))
+            .refusing(List.of(Alternative.having("b").where("a", false)));
         OpenAPI openApi = document(paths());
         new PlatformOpenApi(SERVICE, new ApiSummaries(Map.of(), Map.of("POST /v1/rooms/{key}/on",
             BodySpec.optional(any), "PUT /v1/rooms/{key}/light", BodySpec.required(one)))).customise(openApi);
@@ -181,6 +186,11 @@ class PlatformOpenApiTest {
         assertThat(schemas.get("One").getOneOf()).extracting(set -> ((Schema<?>) set).getRequired())
             .containsExactly(List.of("a"), List.of("a", "b"));
         assertThat(schemas.get("One").getAnyOf()).isNull();
+        assertThat(((Schema<?>) schemas.get("One").getOneOf().get(0)).getNot().getAnyOf())
+            .extracting(set -> ((Schema<?>) set).getRequired()).containsExactly(List.of("b"));
+        Schema<?> refused = (Schema<?>) schemas.get("One").getNot().getAnyOf().get(0);
+        assertThat(refused.getRequired()).containsExactlyInAnyOrder("b", "a");
+        assertThat(((Schema<?>) refused.getProperties().get("a")).getConst()).isEqualTo(false);
         assertThat(ObjectSpec.of("Plain").alternatives().isNone()).isTrue();
     }
 
@@ -203,7 +213,9 @@ class PlatformOpenApiTest {
         var wire = schemas.get("StateWire");
         assertThat(property(openApi, "StateWire", "reported").getAnyOf())
             .extracting(alternative -> ((Schema<?>) alternative).get$ref())
-            .containsExactly("#/components/schemas/RoomReported", "#/components/schemas/StatusReported");
+            .containsExactly("#/components/schemas/RoomReported", "#/components/schemas/StatusReported", null);
+        assertThat(property(openApi, "StateWire", "reported").getAnyOf().get(2).getTypes()).containsExactly("null");
+        assertThat(property(openApi, "StateWire", "pendingCommandId").getTypes()).containsExactly("string", "null");
         var desiredAnyOf = property(openApi, "StateWire", "desired").getAnyOf();
         assertThat(desiredAnyOf).hasSize(2);
         assertThat(desiredAnyOf.get(0).get$ref()).isEqualTo("#/components/schemas/RoomDesired");
@@ -219,7 +231,7 @@ class PlatformOpenApiTest {
         new PlatformOpenApi(SERVICE, new ApiSummaries(Map.of(), Map.of(), List.of(StateSpec.reportedOnly(
             ObjectSpec.of("OnlyReported", FieldSpec.bool("online")))))).customise(openApi);
         assertThat(property(openApi, "StateWire", "desired").getDescription()).isEqualTo("untouched");
-        assertThat(property(openApi, "StateWire", "reported").getAnyOf()).hasSize(1);
+        assertThat(property(openApi, "StateWire", "reported").getAnyOf()).hasSize(2);
     }
 
     @Test
@@ -234,6 +246,21 @@ class PlatformOpenApiTest {
             .description("untouched")));
         new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(plain);
         assertThat(property(plain, "StateWire", "reported").getDescription()).isEqualTo("untouched");
+    }
+
+    @Test
+    void theEmptyJsonNodeSchemaSpringdocAddsIsDroppedOnlyWhileNothingRefersToIt() {
+        OpenAPI orphan = document(paths());
+        orphan.getComponents().addSchemas("JsonNode", new Schema<>());
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(orphan);
+        assertThat(orphan.getComponents().getSchemas()).doesNotContainKey("JsonNode");
+
+        OpenAPI used = document(paths());
+        used.getComponents().addSchemas("JsonNode", new Schema<>());
+        used.getComponents().addSchemas("Holder", new Schema<>().addProperty("x",
+            new Schema<>().$ref("#/components/schemas/JsonNode")));
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(used);
+        assertThat(used.getComponents().getSchemas()).containsKey("JsonNode");
     }
 
     @Test

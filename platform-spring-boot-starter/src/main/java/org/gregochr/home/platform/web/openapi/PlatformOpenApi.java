@@ -37,13 +37,17 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
     static final String PROBLEM = "Problem";
     static final String ACCEPTED = "Accepted";
     static final String PROBLEM_JSON = "application/problem+json";
-    static final String JSON_NODE = "JsonNode";
     static final String COMMAND = "CommandWire";
     static final String STATE_WIRE = "StateWire";
 
     private static final String SCHEMAS = "#/components/schemas/";
     private static final String OBJECT = "object";
+    private static final String JACKSON_TREE = "JsonNode";
     private static final String NULL = "null";
+    private static final String WHICH_STATE = "Which schema applies depends on the resource: choose it by the "
+        + "resource's path (the status resource <kind>/home has its own; a state that has gone is id, online and "
+        + "gone only).";
+    private static final String INTEGER_NOTE = "A JSON integer: 30.0 is refused.";
 
     private static final Map<String, String> SUMMARIES = Map.of(
         "/v1/state", "The state of every resource",
@@ -72,11 +76,19 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
                 + "RFC 9457 problem JSON."));
         openApi.getComponents().addSchemas(PROBLEM, problem());
         openApi.getComponents().addSchemas(ACCEPTED, accepted());
-        openApi.getComponents().addSchemas(JSON_NODE, new ObjectSchema().additionalProperties(true)
-            .description("A JSON object"));
         typeStates(openApi.getComponents());
         if (openApi.getPaths() != null) {
             openApi.getPaths().forEach((path, item) -> describe(openApi, path, item));
+        }
+        dropOrphanedJsonNode(openApi);
+    }
+
+    /** springdoc adds an empty schema for every Jackson tree parameter; once the bodies are typed nothing uses it. */
+    private static void dropOrphanedJsonNode(OpenAPI openApi) {
+        Map<String, Schema> schemas = openApi.getComponents().getSchemas();
+        if (schemas != null && schemas.containsKey(JACKSON_TREE)
+            && !String.valueOf(openApi).contains("#/components/schemas/" + JACKSON_TREE)) {
+            schemas.remove(JACKSON_TREE);
         }
     }
 
@@ -122,13 +134,20 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
             });
         }
         Schema<?> wire = components.getSchemas() == null ? null : components.getSchemas().get(STATE_WIRE);
-        if (wire == null || reported.isEmpty()) {
+        if (wire == null) {
             return;
         }
-        wire.addProperty("reported", anyOf(reported));
+        wire.addProperty("pendingCommandId", nullable("string").description(
+            "The newest queued or running command on the resource, or null"));
+        if (reported.isEmpty()) {
+            return;
+        }
+        reported.add(typed(NULL));
+        wire.addProperty("reported", anyOf(reported).description(WHICH_STATE + " Null until the device has "
+            + "reported."));
         if (!desired.isEmpty()) {
             desired.add(typed(NULL));
-            wire.addProperty("desired", anyOf(desired));
+            wire.addProperty("desired", anyOf(desired).description(WHICH_STATE));
         }
     }
 
@@ -153,9 +172,10 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
             schema.setDescription(spec.description());
         }
         if (!spec.example().isEmpty()) {
-            schema.setExample(spec.example());
+            schema.setExamples(List.of(spec.example()));
         }
         alternatives(schema, spec.alternatives());
+        refused(schema, spec.refused());
         return schema;
     }
 
@@ -163,12 +183,7 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
         if (alternatives.isNone()) {
             return;
         }
-        List<Schema<Object>> sets = new ArrayList<>();
-        for (List<String> names : alternatives.sets()) {
-            Schema<Object> set = new Schema<>();
-            set.setRequired(names);
-            sets.add(set);
-        }
+        List<Schema<Object>> sets = alternatives.sets().stream().map(PlatformOpenApi::combination).toList();
         if (alternatives.exactlyOne()) {
             schema.setOneOf(List.copyOf(sets));
         } else {
@@ -176,11 +191,46 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
         }
     }
 
+    private static void refused(Schema<Object> schema, List<ObjectSpec.Alternative> refused) {
+        if (!refused.isEmpty()) {
+            schema.setNot(anyOf(refused.stream().map(PlatformOpenApi::combination).toList()));
+        }
+    }
+
+    /** Fields present, fields absent (as a {@code not}) and fields holding one value (as a {@code const}). */
+    private static Schema<Object> combination(ObjectSpec.Alternative alternative) {
+        Schema<Object> set = new Schema<>();
+        List<String> required = new ArrayList<>(alternative.required());
+        alternative.equal().forEach((field, value) -> {
+            if (!required.contains(field)) {
+                required.add(field);
+            }
+            Schema<Object> only = new Schema<>();
+            only.setConst(value);
+            set.addProperty(field, only);
+        });
+        required.forEach(set::addRequiredItem);
+        if (!alternative.absent().isEmpty()) {
+            set.setNot(anyOf(alternative.absent().stream().map(PlatformOpenApi::present).toList()));
+        }
+        return set;
+    }
+
+    private static Schema<Object> present(String field) {
+        Schema<Object> schema = new Schema<>();
+        schema.setRequired(List.of(field));
+        return schema;
+    }
+
     private static Schema<Object> property(FieldSpec field) {
         boolean nullable = field.presence() == FieldSpec.Presence.NULLABLE;
         if (field.kind() == FieldSpec.Kind.OBJECT) {
             Schema<Object> ref = ref(field.object().schema());
-            return nullable ? anyOf(List.of(ref, typed(NULL))) : ref;
+            Schema<Object> object = nullable ? anyOf(List.of(ref, typed(NULL))) : ref;
+            if (!field.description().isBlank()) {
+                object.setDescription(field.description());
+            }
+            return object;
         }
         Schema<Object> schema = new Schema<>();
         Set<String> types = new LinkedHashSet<>();
@@ -191,6 +241,15 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
         schema.types(types);
         formatAndItems(schema, field.kind());
         limits(schema, field.limits());
+        allowed(schema, field, nullable);
+        String text = description(field);
+        if (!text.isBlank()) {
+            schema.setDescription(text);
+        }
+        return schema;
+    }
+
+    private static void allowed(Schema<Object> schema, FieldSpec field, boolean nullable) {
         if (!field.values().isEmpty()) {
             List<Object> allowed = new ArrayList<>(field.values());
             if (nullable) {
@@ -198,10 +257,13 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
             }
             schema.setEnum(allowed);
         }
-        if (!field.description().isBlank()) {
-            schema.setDescription(field.description());
+    }
+
+    private static String description(FieldSpec field) {
+        if (field.kind() != FieldSpec.Kind.INTEGER) {
+            return field.description();
         }
-        return schema;
+        return (field.description().isBlank() ? "" : field.description() + ". ") + INTEGER_NOTE;
     }
 
     private static String jsonType(FieldSpec.Kind kind) {
@@ -242,6 +304,15 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
         if (limits.maxLength() != null) {
             schema.setMaxLength(limits.maxLength());
         }
+        if (limits.minLength() != null) {
+            schema.setMinLength(limits.minLength());
+        }
+    }
+
+    private static Schema<Object> nullable(String type) {
+        Schema<Object> schema = new Schema<>();
+        schema.types(new LinkedHashSet<>(List.of(type, NULL)));
+        return schema;
     }
 
     private static Schema<Object> typed(String type) {

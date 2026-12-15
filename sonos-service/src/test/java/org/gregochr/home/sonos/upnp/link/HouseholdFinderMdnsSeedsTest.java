@@ -81,6 +81,16 @@ class HouseholdFinderMdnsSeedsTest {
     }
 
     @Test
+    void anMdnsClaimOfAnotherPlayerThanTheOneAtItsAddressIsNotConfirmedByTheFinderTheServiceBuilds() {
+        SsdpReplies.Found impostor = claim(home, 3, FakeIds.HOUSEHOLD_1);
+
+        HouseholdFinder.Result result = finder(List::of, () -> List.of(impostor), List.of()).find(List.of(), WANTED);
+
+        assertThat(result.confirmed()).isEmpty();
+        assertThat(result.method()).isEqualTo(Discovery.NONE);
+    }
+
+    @Test
     void aWantedHouseholdFoundByMdnsLeavesTheSeedsUntried() {
         HouseholdFinder.Result result = finder(List::of, this::homeByMdns, List.of(neighbour.address()))
             .find(List.of(), WANTED);

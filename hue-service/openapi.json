@@ -194,7 +194,7 @@
             "type" : "string"
           },
           "mirek" : {
-            "description" : "Approximate colour temperature in mirek: the rounded mean of the lit lights that show one; null if none does",
+            "description" : "Approximate colour temperature in mirek: the rounded mean of the lit lights that show one; null if none does. A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "type" : [ "integer", "null" ]
           },
@@ -213,11 +213,6 @@
           }
         },
         "required" : [ "id", "online" ],
-        "type" : "object"
-      },
-      "JsonNode" : {
-        "additionalProperties" : true,
-        "description" : "A JSON object",
         "type" : "object"
       },
       "LightBody" : {
@@ -263,31 +258,48 @@
         }, {
           "required" : [ "mirek" ]
         } ],
-        "description" : "At least one of on, brightness and mirek",
+        "description" : "At least one of on, brightness and mirek; on false cannot be combined with brightness or mirek",
+        "not" : {
+          "anyOf" : [ {
+            "properties" : {
+              "on" : {
+                "const" : false
+              }
+            },
+            "required" : [ "brightness", "on" ]
+          }, {
+            "properties" : {
+              "on" : {
+                "const" : false
+              }
+            },
+            "required" : [ "mirek", "on" ]
+          } ]
+        },
         "properties" : {
           "brightness" : {
             "description" : "Brightness in percent, above 0 up to 100, with at most two decimals",
             "exclusiveMinimum" : 0,
             "maximum" : 100,
-            "type" : "number"
+            "type" : [ "number", "null" ]
           },
           "mirek" : {
-            "description" : "The colour temperature",
+            "description" : "The colour temperature. A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 500,
             "minimum" : 153,
-            "type" : "integer"
+            "type" : [ "integer", "null" ]
           },
           "on" : {
-            "description" : "true to turn on, false to turn off; false cannot be combined with brightness or mirek",
-            "type" : "boolean"
+            "description" : "true to turn on, false to turn off",
+            "type" : [ "boolean", "null" ]
           },
           "transitionMs" : {
-            "description" : "The fade, in milliseconds",
+            "description" : "The fade, in milliseconds. A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 6553500,
             "minimum" : 0,
-            "type" : "integer"
+            "type" : [ "integer", "null" ]
           }
         },
         "type" : "object"
@@ -301,7 +313,7 @@
             "type" : "number"
           },
           "mirek" : {
-            "description" : "The mirek a light command asked for; never compared with the reported one",
+            "description" : "The mirek a light command asked for; never compared with the reported one. A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "type" : "integer"
           },
@@ -393,54 +405,66 @@
       "SceneRecallRequest" : {
         "properties" : {
           "brightness" : {
-            "description" : "Overrides the scene's brightness",
+            "description" : "Overrides the scene's brightness: above 0 up to 100, with at most two decimals",
             "exclusiveMinimum" : 0,
             "maximum" : 100,
-            "type" : "number"
+            "type" : [ "number", "null" ]
           },
           "mode" : {
             "description" : "active, the default, lets the bridge decide; static stops a dynamic scene animating; dynamic starts its dynamics",
-            "enum" : [ "active", "static", "dynamic" ],
-            "type" : "string"
+            "enum" : [ "active", "static", "dynamic", null ],
+            "type" : [ "string", "null" ]
           },
           "transitionMs" : {
-            "description" : "The fade, in milliseconds",
+            "description" : "The fade, in milliseconds. A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 6553500,
             "minimum" : 0,
-            "type" : "integer"
+            "type" : [ "integer", "null" ]
           }
         },
         "type" : "object"
       },
       "SnapshotRestoreRequest" : {
-        "description" : "Exactly one of transitionMs, and positionMs with durationMs",
+        "description" : "Exactly one of transitionMs alone, and positionMs with durationMs",
         "oneOf" : [ {
+          "not" : {
+            "anyOf" : [ {
+              "required" : [ "positionMs" ]
+            }, {
+              "required" : [ "durationMs" ]
+            } ]
+          },
           "required" : [ "transitionMs" ]
         }, {
+          "not" : {
+            "anyOf" : [ {
+              "required" : [ "transitionMs" ]
+            } ]
+          },
           "required" : [ "durationMs", "positionMs" ]
         } ],
         "properties" : {
           "durationMs" : {
-            "description" : "The length of what is playing; the fade runs to its end",
+            "description" : "The length of what is playing; the fade runs to its end. A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 2147483647,
             "minimum" : 0,
-            "type" : "integer"
+            "type" : [ "integer", "null" ]
           },
           "positionMs" : {
-            "description" : "A playback position, up to durationMs",
+            "description" : "A playback position, up to durationMs. A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 2147483647,
             "minimum" : 0,
-            "type" : "integer"
+            "type" : [ "integer", "null" ]
           },
           "transitionMs" : {
-            "description" : "The fade lasts this long",
+            "description" : "The fade lasts this long. A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 2147483647,
             "minimum" : 0,
-            "type" : "integer"
+            "type" : [ "integer", "null" ]
           }
         },
         "type" : "object"
@@ -472,22 +496,27 @@
         "properties" : {
           "desired" : {
             "anyOf" : [ {
-              "$ref" : "#/components/schemas/GroupDesired"
-            }, {
               "$ref" : "#/components/schemas/BridgeDesired"
             }, {
+              "$ref" : "#/components/schemas/GroupDesired"
+            }, {
               "type" : "null"
-            } ]
+            } ],
+            "description" : "Which schema applies depends on the resource: choose it by the resource's path (the status resource <kind>/home has its own; a state that has gone is id, online and gone only)."
           },
           "pendingCommandId" : {
-            "type" : "string"
+            "description" : "The newest queued or running command on the resource, or null",
+            "type" : [ "string", "null" ]
           },
           "reported" : {
             "anyOf" : [ {
+              "$ref" : "#/components/schemas/BridgeReported"
+            }, {
               "$ref" : "#/components/schemas/GroupReported"
             }, {
-              "$ref" : "#/components/schemas/BridgeReported"
-            } ]
+              "type" : "null"
+            } ],
+            "description" : "Which schema applies depends on the resource: choose it by the resource's path (the status resource <kind>/home has its own; a state that has gone is id, online and gone only). Null until the device has reported."
           }
         },
         "type" : "object"
@@ -495,11 +524,11 @@
       "TransitionRequest" : {
         "properties" : {
           "transitionMs" : {
-            "description" : "The fade, in milliseconds",
+            "description" : "The fade, in milliseconds. A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 6553500,
             "minimum" : 0,
-            "type" : "integer"
+            "type" : [ "integer", "null" ]
           }
         },
         "type" : "object"

@@ -122,7 +122,7 @@
             "type" : [ "array", "null" ]
           },
           "volume" : {
-            "description" : "A volume to set on every room of the group before the audio starts",
+            "description" : "A volume to set on every room of the group before the audio starts. A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 100,
             "minimum" : 0,
@@ -194,7 +194,7 @@
             "type" : "boolean"
           },
           "playersFound" : {
-            "description" : "How many visible players the last topology listed",
+            "description" : "How many visible players the last topology listed. A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 2147483647,
             "minimum" : 0,
@@ -209,11 +209,6 @@
           }
         },
         "required" : [ "apiDisabled", "discovery", "eventsSilent", "online", "playersFound", "unresolved" ],
-        "type" : "object"
-      },
-      "JsonNode" : {
-        "additionalProperties" : true,
-        "description" : "A JSON object",
         "type" : "object"
       },
       "ListBody" : {
@@ -385,10 +380,11 @@
               "$ref" : "#/components/schemas/Track"
             }, {
               "type" : "null"
-            } ]
+            } ],
+            "description" : "What the coordinator is playing"
           },
           "volume" : {
-            "description" : "This room's own volume",
+            "description" : "This room's own volume. A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 100,
             "minimum" : 0,
@@ -428,17 +424,22 @@
               "$ref" : "#/components/schemas/RoomDesired"
             }, {
               "type" : "null"
-            } ]
+            } ],
+            "description" : "Which schema applies depends on the resource: choose it by the resource's path (the status resource <kind>/home has its own; a state that has gone is id, online and gone only)."
           },
           "pendingCommandId" : {
-            "type" : "string"
+            "description" : "The newest queued or running command on the resource, or null",
+            "type" : [ "string", "null" ]
           },
           "reported" : {
             "anyOf" : [ {
+              "$ref" : "#/components/schemas/HouseholdReported"
+            }, {
               "$ref" : "#/components/schemas/RoomReported"
             }, {
-              "$ref" : "#/components/schemas/HouseholdReported"
-            } ]
+              "type" : "null"
+            } ],
+            "description" : "Which schema applies depends on the resource: choose it by the resource's path (the status resource <kind>/home has its own; a state that has gone is id, online and gone only). Null until the device has reported."
           }
         },
         "type" : "object"
@@ -454,8 +455,8 @@
             "type" : [ "array", "null" ]
           },
           "title" : {
-            "description" : "What the speaker shows",
-            "maxLength" : 200,
+            "description" : "What the speaker shows. Control characters are removed and it is cut to 200 characters; it must not be blank after that",
+            "minLength" : 1,
             "type" : "string"
           },
           "url" : {
@@ -464,7 +465,7 @@
             "type" : "string"
           },
           "volume" : {
-            "description" : "A volume to set on every room of the group before the audio starts",
+            "description" : "A volume to set on every room of the group before the audio starts. A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 100,
             "minimum" : 0,
@@ -508,6 +509,7 @@
       "VolumeDesired" : {
         "properties" : {
           "volume" : {
+            "description" : "A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 100,
             "minimum" : 0,
@@ -517,11 +519,12 @@
         "type" : "object"
       },
       "VolumeRequest" : {
-        "example" : {
+        "examples" : [ {
           "volume" : 30
-        },
+        } ],
         "properties" : {
           "volume" : {
+            "description" : "A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 100,
             "minimum" : 0,

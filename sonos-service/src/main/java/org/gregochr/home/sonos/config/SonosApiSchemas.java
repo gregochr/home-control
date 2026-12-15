@@ -33,7 +33,8 @@ final class SonosApiSchemas {
         .nullable().describe("A volume to set on every room of the group before the audio starts"));
     private static final ObjectSpec STREAM_REQUEST = ObjectSpec.of("StreamRequest",
         string("url").required().maxLength(MAX_URL).describe("An http or https URL"),
-        string("title").required().maxLength(200).describe("What the speaker shows"), members(),
+        string("title").required().minLength(1).describe("What the speaker shows. Control characters are "
+            + "removed and it is cut to 200 characters; it must not be blank after that"), members(),
         volume().nullable().describe("A volume to set on every room of the group before the audio starts"));
 
     private static final ObjectSpec TRACK = ObjectSpec.of("Track", string("title").nullable(),
@@ -59,10 +60,10 @@ final class SonosApiSchemas {
     /**
      * The state of each kind of resource.
      *
-     * @return a room's, and the household's
+     * @return the household's status first, then a room's: a state that has gone matches the room's schema
      */
     static List<StateSpec> states() {
-        return List.of(StateSpec.of(roomReported(), roomDesired()), StateSpec.reportedOnly(householdReported()));
+        return List.of(StateSpec.reportedOnly(householdReported()), StateSpec.of(roomReported(), roomDesired()));
     }
 
     private static FieldSpec volume() {
