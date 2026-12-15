@@ -256,7 +256,7 @@ class RampLaneBranchesTest {
     void aRebaseOfAResourceWithNoRampDoesNothing() {
         rig.h.queues.ledger().rebaseRamp(lounge, new CommandId(new UUID(8, 7)), kitchen, 5,
             new CommandId(new UUID(8, 8)));
-        rig.h.queues.ledger().clearRebase(lounge, new CommandId(new UUID(8, 8)));
+        rig.h.queues.ledger().clearRebase(lounge, ramp, new CommandId(new UUID(8, 8)));
         rig.h.queues.ledger().markRebase(lounge, ramp, kitchen, new CommandId(new UUID(8, 8)));
 
         assertThat(rig.ramp("lounge")).isEmpty();

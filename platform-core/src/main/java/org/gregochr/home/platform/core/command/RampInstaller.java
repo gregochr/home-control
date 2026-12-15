@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.state.CancelReason;
@@ -93,24 +94,38 @@ final class RampInstaller {
                     marked.put(nudge.id(), member);
                 });
         }
-        if (!marked.isEmpty()) {
-            lane.defer(() -> giveBackSettledMarks(marked));
-        }
+        RampView view = next.view();
+        lane.defer(() -> reconcileMarks(view, family, start.members(), marked));
     }
 
     /**
-     * Runs once the ramp is published and the lock is gone. A nudge that settled after its member was read, but before
-     * the ramp was visible, found no ramp to follow up, so its mark would be nobody's to clear: a nudge no longer
-     * queued or running on its member gives its mark back here. One still there settles after the ramp is visible,
-     * and follows up then (its follow-up reads the holders after its own queue has published, so one of the two
-     * always sees the other).
+     * Runs once the ramp is published and the lock is gone, so everything is read after the ramp is visible. A nudge
+     * that started on a member after the install read it is found and marked (a worker that took it earlier saw no
+     * ramp to mark). A marked nudge that is no longer queued or running on its member settled before the ramp was
+     * visible, or is settling now: it gets the same follow-up its own settle does, which rebases the ramp to what
+     * it applied or gives the mark back. Both are gated by the mark, so whichever comes first acts and the other does
+     * nothing. A nudge still there settles after the ramp is visible, and its own follow-up finds the mark.
      */
-    private void giveBackSettledMarks(Map<CommandId, ResourceId> marked) {
-        marked.forEach((nudge, member) -> {
-            if (links.ramps().pendingOn(member).stream().noneMatch(pending -> pending.id().equals(nudge))) {
-                links.ledger().clearRebase(id, nudge);
+    private void reconcileMarks(RampView view, CommandFamily family, Set<ResourceId> members,
+            Map<CommandId, ResourceId> marked) {
+        try {
+            for (ResourceId member : members) {
+                links.ramps().pendingOn(member).stream()
+                    .filter(nudge -> !marked.containsKey(nudge.id())
+                        && nudge.spec().onRamp(family) instanceof RampEffect.Rebase)
+                    .forEach(nudge -> {
+                        links.ramps().markIfPending(view, member, nudge.id());
+                        marked.put(nudge.id(), member);
+                    });
             }
-        });
+            marked.forEach((nudge, member) -> {
+                if (links.ramps().pendingOn(member).stream().noneMatch(pending -> pending.id().equals(nudge))) {
+                    links.ramps().followUp(view, member, nudge);
+                }
+            });
+        } catch (RuntimeException e) {
+            LOG.error("The marks of ramp {} could not be reconciled", view.id(), e);
+        }
     }
 
     private Optional<Outcome> refusal(RampStart start, QueuedCommand command, ActiveRamp current) {

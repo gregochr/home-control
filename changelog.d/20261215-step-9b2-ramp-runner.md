@@ -16,3 +16,8 @@ PR review fixes: a queued ramp command swept by supersession leaves no pending e
 a cancel mark already recorded still decides its outcome; a nudge that settles between the install's member read and
 the ramp becoming visible gives its mark back (the install re-checks after publishing, and a nudge's follow-up now
 reads the holders after its own queue has published).
+
+Second review of the mark fixes: the install's follow-up for a nudge that settled before the ramp showed is the nudge's
+own follow-up (rebase to what it applied, gated by the mark), so it can no longer erase a rebase; marks are given back
+only by the ramp that holds them; a dropped nudge releases its mark after its queue has published; a nudge that
+started on a member after the install read it is marked after the ramp is published.

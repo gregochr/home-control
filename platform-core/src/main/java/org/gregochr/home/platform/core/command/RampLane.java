@@ -339,10 +339,19 @@ final class RampLane {
 
     /** Lets the ramp know a command is being dropped, so a mark held for it is given back once the lock is gone. */
     void releaseMark(CommandId nudge) {
-        if (links.ramps().anyRamp()) {
-            after.add(() -> links.ramps().holding(nudge)
-                .forEach(ramp -> links.ledger().clearRebase(ramp.resource(), nudge)));
-        }
+        // Always deferred, and looked at only then: a ramp that installs while this queue settles the nudge, before it
+        // publishes, is raised before it is visible, so it is seen here (RampInstaller does the same for its marks).
+        after.add(() -> {
+            if (links.ramps().anyRamp()) {
+                links.ramps().holding(nudge)
+                    .forEach(ramp -> links.ledger().clearRebase(ramp.resource(), ramp.id(), nudge));
+            }
+        });
+    }
+
+    /** How long a mark, and the result of a nudge that may still be owed to one, is kept. */
+    long markLimit() {
+        return markLimit;
     }
 
     // Shutdown

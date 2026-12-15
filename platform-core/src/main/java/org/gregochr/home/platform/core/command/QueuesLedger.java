@@ -85,8 +85,8 @@ final class QueuesLedger implements CommandLedger {
     }
 
     @Override
-    public void clearRebase(ResourceId rampResource, CommandId nudge) {
-        new RampOps(queues.requireQueue(rampResource)).clearRebase(nudge);
+    public void clearRebase(ResourceId rampResource, CommandId rampId, CommandId nudge) {
+        new RampOps(queues.requireQueue(rampResource)).clearRebase(rampId, nudge);
     }
 
     @Override

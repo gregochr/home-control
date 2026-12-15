@@ -42,14 +42,21 @@ final class RampReactions {
      */
     void afterSettled(QueuedCommand command, Outcome.Executed result) {
         try {
+            if (result instanceof Outcome.Succeeded succeeded && succeeded.applied() != null
+                    && !(command.spec() instanceof RampPoint)) {
+                // Kept whether or not a ramp is installed now: a ramp that installs next may find the nudge gone.
+                links.ramps().settled(command, succeeded.applied(), deps.ticker().getAsLong(), lane.markLimit());
+            }
             if (links.ramps().anyRamp() && result instanceof Outcome.Succeeded succeeded
                     && succeeded.applied() != null) {
                 nudged(command, succeeded.applied());
             }
         } finally {
             // Read once this queue has published, so a ramp that installs meanwhile either sees the nudge gone or is
-            // seen here: its install gives back the mark of a nudge that is gone (RampInstaller).
-            lane.defer(() -> links.ramps().holding(command.id()).forEach(ramp -> followUp(ramp, command, result)));
+            // seen here; the install does the same follow-up for a nudge that is gone, and whichever comes first
+            // acts, because the follow-up is gated by the mark (RampInstaller).
+            lane.defer(() -> links.ramps().holding(command.id())
+                .forEach(ramp -> links.ramps().followUp(ramp, id, command.id())));
         }
     }
 
@@ -64,21 +71,6 @@ final class RampReactions {
                 active.rebase(rebase.unitsOf().applyAsInt(applied), deps.ticker().getAsLong());
             }
             active.raiseBase(id, command.sequence());
-        }
-    }
-
-    private void followUp(RampView ramp, QueuedCommand command, Outcome.Executed result) {
-        CommandLedger ledger = links.ledger();
-        try {
-            if (result instanceof Outcome.Succeeded succeeded && succeeded.applied() != null
-                    && command.spec().onRamp(ramp.family()) instanceof RampEffect.Rebase rebase) {
-                ledger.rebaseRamp(ramp.resource(), ramp.id(), id,
-                    rebase.unitsOf().applyAsInt(succeeded.applied()), command.id());
-            } else {
-                ledger.clearRebase(ramp.resource(), command.id());
-            }
-        } catch (RuntimeException e) {
-            LOG.error("The ramp of {} could not follow nudge {}", ramp.resource().identity(), command.id(), e);
         }
     }
 
@@ -107,9 +99,19 @@ final class RampReactions {
         nudgeSequence.ifPresent(sequence -> active.raiseBase(member, sequence));
     }
 
-    void clearRebase(CommandId nudge) {
+    /**
+     * Marks a nudge the install found after the ramp was visible, unless it has finished since: the read is made
+     * here, under the lock, so a nudge that is gone is never marked after its own follow-up has passed.
+     */
+    void markIfPending(CommandId rampId, ResourceId member, CommandId nudge) {
+        if (links.ramps().pendingOn(member).stream().anyMatch(pending -> pending.id().equals(nudge))) {
+            markRebase(rampId, member, nudge);
+        }
+    }
+
+    void clearRebase(CommandId rampId, CommandId nudge) {
         ActiveRamp active = lane.active();
-        if (active != null) {
+        if (active != null && active.id().equals(rampId)) {
             active.unmark(nudge);
         }
     }

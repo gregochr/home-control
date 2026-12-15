@@ -547,11 +547,16 @@ writes a member. A nudge is a newer write, so the ramp must learn of it without 
     `overridden` by that long, never forever.
 
 **Decisions from the review of 9b2 (2026-12-15).**
-- **No mark outlives a nudge that settled before its ramp was visible (PR review).** A nudge's follow-up reads the
-  holders after its own queue has published (deferred), and the install re-checks, after the ramp is published, every
-  nudge it marked: one no longer queued or running on its member gives its mark back. One of the two always sees the
-  other, and neither holds two queue locks. A swept ramp command (supersession) also ends with any cancel mark
-  already recorded and leaves no pending entry, so a re-post is a fresh command.
+- **No mark outlives a nudge, and nothing it should apply is lost (PR review).** A nudge's follow-up and the install's
+  are one follow-up, `RampLink.followUp`, gated by the mark on the ramp's queue (`rebaseRamp` and `clearRebase` both
+  take the ramp's id, so a replaced ramp keeps its marks): rebase to what the nudge applied, or give the mark back.
+  Whichever comes first acts and the other finds no mark. A nudge that succeeded with a value leaves its result in
+  `RampLink` (written under its queue's lock, before that queue publishes, kept for the liveness limit). After the
+  ramp is published the install, off the lock, (1) reads each member's nudges again and marks one that started late
+  (`markIfPending` re-reads under the ramp's lock), and (2) gives each marked nudge that is no longer queued or running
+  the follow-up. A nudge that never ran (superseded, merged, dropped) releases its mark in a step that is always
+  deferred and looks at the ramps only then. Neither side holds two queue locks. A swept ramp command (supersession)
+  also ends with any cancel mark already recorded and leaves no pending entry, so a re-post is a fresh command.
 - **A mark is made when the worker takes the nudge, not at intake.** `ResourceQueue` marks a rebase-kind nudge in
   `runNext`, before it executes, and gives the mark back on **every** outcome in the settle path (merged,
   superseded, dropped stale, failed, thrown, dropped at shutdown), so a nudge that waits in a queue keeps no mark

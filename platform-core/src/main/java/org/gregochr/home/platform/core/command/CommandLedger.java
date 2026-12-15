@@ -205,9 +205,10 @@ public interface CommandLedger {
      * Drops the mark of a nudge that left nothing to rebase to (it failed, or was refused).
      *
      * @param rampResource the resource the ramp is on
+     * @param rampId the ramp the caller judged: a ramp that replaced it keeps its marks
      * @param nudge the nudge
      */
-    void clearRebase(ResourceId rampResource, CommandId nudge);
+    void clearRebase(ResourceId rampResource, CommandId rampId, CommandId nudge);
 
     /**
      * The ramp installed on a resource, as last published; it takes no lock.

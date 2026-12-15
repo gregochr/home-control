@@ -200,7 +200,7 @@ class RampPartsTest {
         assertThatThrownBy(() -> none.markRebase(LOUNGE, id, LOUNGE, id)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> none.appliedSequence(LOUNGE)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> none.rebaseRamp(LOUNGE, id, LOUNGE, 1, id)).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> none.clearRebase(LOUNGE, id)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> none.clearRebase(LOUNGE, id, id)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> none.ramp(LOUNGE)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> none.commitPausing(LOUNGE, id)).isInstanceOf(IllegalStateException.class);
     }

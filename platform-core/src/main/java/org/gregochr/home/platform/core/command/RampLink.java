@@ -143,6 +143,46 @@ final class RampLink {
         }
     }
 
+    /** A nudge that succeeded with a value, kept until a ramp that marked it may no longer ask. */
+    record SettledNudge(QueuedCommand command, Object applied, long tick) {
+    }
+
+    private final java.util.concurrent.ConcurrentHashMap<CommandId, SettledNudge> settledNudges =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Notes that a nudge succeeded with a value. It is written under its queue's lock, before that queue publishes, so
+     * a reader that no longer finds the nudge queued or running finds this; entries older than the limit are dropped.
+     */
+    void settled(QueuedCommand command, Object applied, long nowTick, long limitNanos) {
+        settledNudges.values().removeIf(old -> nowTick - old.tick() > limitNanos);
+        settledNudges.put(command.id(), new SettledNudge(command, applied, nowTick));
+    }
+
+    /**
+     * What a ramp does when a nudge it marked is gone: it moves to the level the nudge applied, if it applied one, or
+     * gives the mark back. The ramp's queue gates both by the mark, so of the nudge's own follow-up and the install's
+     * (both call this) the first acts and the second finds nothing to do. Scoped to the ramp's id.
+     */
+    void followUp(RampView ramp, ResourceId member, CommandId nudge) {
+        SettledNudge settled = settledNudges.get(nudge);
+        try {
+            if (settled != null && settled.command().spec().onRamp(ramp.family()) instanceof RampEffect.Rebase rebase) {
+                queues.ledger().rebaseRamp(ramp.resource(), ramp.id(), member,
+                    rebase.unitsOf().applyAsInt(settled.applied()), nudge);
+            } else {
+                queues.ledger().clearRebase(ramp.resource(), ramp.id(), nudge);
+            }
+        } catch (RuntimeException e) {
+            LOG.error("The ramp of {} could not follow nudge {}", ramp.resource().identity(), nudge, e);
+        }
+    }
+
+    /** Marks a nudge on a ramp, if it is still queued or running on its member when the ramp's lock is held. */
+    void markIfPending(RampView ramp, ResourceId member, CommandId nudge) {
+        new RampOps(queues.requireQueue(ramp.resource())).markIfPending(ramp.id(), member, nudge);
+    }
+
     /** The published ramps that hold a mark for a nudge: a member may be in more than one. */
     List<RampView> holding(CommandId nudge) {
         return views().stream().filter(ramp -> ramp.marks().containsKey(nudge)).toList();

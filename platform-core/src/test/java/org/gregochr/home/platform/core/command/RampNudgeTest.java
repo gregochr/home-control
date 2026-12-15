@@ -204,7 +204,7 @@ class RampNudgeTest {
 
         ledger.markRebase(lounge, nudge, kitchen, nudge);
         ledger.rebaseRamp(lounge, nudge, kitchen, 100, nudge);
-        ledger.clearRebase(lounge, nudge);
+        ledger.clearRebase(lounge, nudge, nudge);
         ledger.rebaseRamp(lounge, nudge, kitchen, 100, null);
 
         assertThat(rig.ramp("lounge")).isEmpty();

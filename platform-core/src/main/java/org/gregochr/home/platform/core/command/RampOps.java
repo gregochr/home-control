@@ -59,9 +59,17 @@ final class RampOps {
         });
     }
 
-    void clearRebase(CommandId nudge) {
+    /** Marks the nudge only if it is still queued or running on its member, read under the ramp's lock. */
+    void markIfPending(CommandId rampId, ResourceId member, CommandId nudge) {
         queue.underLock(() -> {
-            lane.reactions().clearRebase(nudge);
+            lane.reactions().markIfPending(rampId, member, nudge);
+            return Boolean.TRUE;
+        });
+    }
+
+    void clearRebase(CommandId rampId, CommandId nudge) {
+        queue.underLock(() -> {
+            lane.reactions().clearRebase(rampId, nudge);
             return Boolean.TRUE;
         });
     }

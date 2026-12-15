@@ -118,8 +118,8 @@ class VolumeWriteLedgerTest {
         }
 
         @Override
-        public void clearRebase(ResourceId rampResource, CommandId nudge) {
-            real.clearRebase(rampResource, nudge);
+        public void clearRebase(ResourceId rampResource, CommandId rampId, CommandId nudge) {
+            real.clearRebase(rampResource, rampId, nudge);
         }
 
         @Override
