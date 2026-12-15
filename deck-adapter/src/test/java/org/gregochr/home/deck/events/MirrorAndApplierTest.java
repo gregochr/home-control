@@ -13,6 +13,7 @@ import ch.qos.logback.classic.Level;
 import org.gregochr.home.deck.events.StreamApplier.Result;
 import org.gregochr.home.deck.testing.LogCapture;
 import org.gregochr.home.platform.core.testing.Bounded;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 
 /** The mirror's bound and copy-on-write, and the applier's epoch, generation and sequence rules, without a socket. */
@@ -312,15 +313,21 @@ class MirrorAndApplierTest {
         AtomicBoolean writing = new AtomicBoolean(true);
         AtomicBoolean abandoned = new AtomicBoolean();
         AtomicInteger reads = new AtomicInteger();
-        // The writer keeps publishing until the reader has read while it wrote, so the two always overlap.
+        // The writer keeps publishing until the reader has read while it wrote, so the two always overlap. It also
+        // stops at the patience deadline, so a mirror that never publishes fails the assertion below, not hangs.
+        long giveUp = System.nanoTime() + TestPatience.PATIENCE.toNanos();
         Thread writer = new Thread(() -> {
-            for (int round = 0; (round < 50_000 || reads.get() < 100) && !abandoned.get(); round++) {
-                boolean even = round % 2 == 0;
-                MirrorKit.snapshot(mirror, even ? "even" : "odd",
-                    Map.of("rooms/lounge", new HueGroupView(even, false, null, null, null, null, null, null,
-                        false)));
+            try {
+                for (int round = 0; (round < 50_000 || reads.get() < 100) && !abandoned.get()
+                    && System.nanoTime() - giveUp < 0; round++) {
+                    boolean even = round % 2 == 0;
+                    MirrorKit.snapshot(mirror, even ? "even" : "odd",
+                        Map.of("rooms/lounge", new HueGroupView(even, false, null, null, null, null, null, null,
+                            false)));
+                }
+            } finally {
+                writing.set(false);
             }
-            writing.set(false);
         }, "mirror-writer");
         writer.start();
 
