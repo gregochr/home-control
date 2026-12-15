@@ -68,7 +68,8 @@ final class RampReactions {
         ActiveRamp active = lane.active();
         if (active != null && command.spec().onRamp(active.view().family()) instanceof RampEffect.Rebase rebase) {
             if (!active.ending()) {
-                active.rebase(rebase.unitsOf().applyAsInt(applied), deps.ticker().getAsLong());
+                active.rebaseFrom(rebase.unitsOf().applyAsInt(applied), deps.ticker().getAsLong(),
+                    command.sequence());
             }
             active.raiseBase(id, command.sequence());
         }
@@ -94,7 +95,12 @@ final class RampReactions {
             return;
         }
         if (!active.ending()) {
-            active.rebase(units, deps.ticker().getAsLong());
+            long now = deps.ticker().getAsLong();
+            if (nudgeSequence.isPresent()) {
+                active.rebaseFrom(units, now, nudgeSequence.getAsLong());
+            } else {
+                active.rebase(units, now);
+            }
         }
         nudgeSequence.ifPresent(sequence -> active.raiseBase(member, sequence));
     }

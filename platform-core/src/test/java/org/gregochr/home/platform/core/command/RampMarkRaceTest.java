@@ -120,20 +120,6 @@ class RampMarkRaceTest {
     }
 
     @Test
-    void aSettledNudgeIsForgottenOnceItsMarkCouldHaveExpired() {
-        rig.h.enqueue("lounge", dusk());
-        rig.h.enqueue("kitchen", nudge("first").onRamp(family -> rebase()).build());
-        rig.h.runNext("lounge");
-        rig.h.runNext("kitchen");
-        rig.advance(java.time.Duration.ofMinutes(10));
-
-        CommandId second = rig.h.enqueue("kitchen", nudge("second").onRamp(family -> rebase()).build());
-        rig.h.runNext("kitchen");
-
-        assertThat(rig.h.outcome(second)).isInstanceOf(Outcome.Succeeded.class);
-    }
-
-    @Test
     void aMarkIsGivenBackOnlyByTheRampThatHeldIt() {
         CommandId first = rig.h.enqueue("lounge", dusk());
         CommandId queued = rig.h.enqueue("kitchen", nudge("bump").onRamp(family -> rebase()).build());

@@ -555,7 +555,10 @@ writes a member. A nudge is a newer write, so the ramp must learn of it without 
   ramp is published the install, off the lock, (1) reads each member's nudges again and marks one that started late
   (`markIfPending` re-reads under the ramp's lock), and (2) gives each marked nudge that is no longer queued or running
   the follow-up. A nudge that never ran (superseded, merged, dropped) releases its mark in a step that is always
-  deferred and looks at the ramps only then. Neither side holds two queue locks. A swept ramp command (supersession)
+  deferred and looks at the ramps only then. A follow-up that reaches the ramp late never rolls it back: the ramp keeps
+  the sequence of the newest nudge it rebased to (`ActiveRamp.rebaseFrom`; sequences are global, so one number covers
+  every member), and an older nudge's follow-up only gives back its mark and raises the base. Neither side holds two
+  queue locks. A swept ramp command (supersession)
   also ends with any cancel mark already recorded and leaves no pending entry, so a re-post is a fresh command.
 - **A mark is made when the worker takes the nudge, not at intake.** `ResourceQueue` marks a rebase-kind nudge in
   `runNext`, before it executes, and gives the mark back on **every** outcome in the settle path (merged,

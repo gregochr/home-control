@@ -159,13 +159,18 @@ final class RampLink {
         settledNudges.put(command.id(), new SettledNudge(command, applied, nowTick));
     }
 
+    /** The result a nudge left, if it succeeded with a value and the entry has not been dropped. */
+    Optional<SettledNudge> settledNudge(CommandId nudge) {
+        return Optional.ofNullable(settledNudges.get(nudge));
+    }
+
     /**
      * What a ramp does when a nudge it marked is gone: it moves to the level the nudge applied, if it applied one, or
      * gives the mark back. The ramp's queue gates both by the mark, so of the nudge's own follow-up and the install's
      * (both call this) the first acts and the second finds nothing to do. Scoped to the ramp's id.
      */
     void followUp(RampView ramp, ResourceId member, CommandId nudge) {
-        SettledNudge settled = settledNudges.get(nudge);
+        SettledNudge settled = settledNudge(nudge).orElse(null);
         try {
             if (settled != null && settled.command().spec().onRamp(ramp.family()) instanceof RampEffect.Rebase rebase) {
                 queues.ledger().rebaseRamp(ramp.resource(), ramp.id(), member,

@@ -21,3 +21,6 @@ Second review of the mark fixes: the install's follow-up for a nudge that settle
 own follow-up (rebase to what it applied, gated by the mark), so it can no longer erase a rebase; marks are given back
 only by the ramp that holds them; a dropped nudge releases its mark after its queue has published; a nudge that
 started on a member after the install read it is marked after the ramp is published.
+
+A nudge followed up late never rolls a ramp back to an older level: the ramp keeps the sequence of the newest nudge it
+rebased to, and an older nudge's follow-up only gives back its mark.

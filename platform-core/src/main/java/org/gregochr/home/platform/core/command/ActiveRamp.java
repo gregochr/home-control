@@ -39,6 +39,7 @@ final class ActiveRamp {
         FAILED
     }
 
+    private long lastRebaseSequence = Long.MIN_VALUE;
     private final QueuedCommand command;
     private final ResourceId resource;
     private final RampStart start;
@@ -230,6 +231,20 @@ final class ActiveRamp {
         startAt = startAt.plusMillis(offsetMs);
         cached = null;
         return true;
+    }
+
+    /**
+     * Carries on from the level a nudge left, unless a newer nudge (by sequence, which is global) has already moved
+     * the ramp: a nudge that is followed up late must not roll the ramp back to an older level.
+     *
+     * @return true if the plan was replaced
+     */
+    boolean rebaseFrom(int units, long nowTick, long sequence) {
+        if (sequence < lastRebaseSequence) {
+            return false;
+        }
+        lastRebaseSequence = sequence;
+        return rebase(units, nowTick);
     }
 
     /** Raises one resource's base to a nudge's own sequence, so the nudge is not read as an override. */
