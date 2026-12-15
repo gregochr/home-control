@@ -43,6 +43,11 @@ Pact version bump changes the files' metadata, so it needs a regenerate and a co
 sonos-service in the declared `<modules>` order, so that one build writes the pacts and then verifies them; keep that
 order. Maven sets `pact.rootDir` for the tests, so an IDE run of a Pact test needs `-Dpact.rootDir=<repo>/pacts`.
 
+External clients' pacts (CineLight; liminal later) live in `pacts/external/`, are written by those repositories and
+copied here by hand, and are verified by `HueExternalPactTest` (and `SonosExternalPactTest`). The "delete
+`pacts/*.json`" step and the "Pacts are current" check look only at the top level of `pacts/`, so they never touch the
+folder (docs/API.md, "External consumers' pacts").
+
 **Never lower a threshold, or add an exclusion or suppression, to make a build pass without the owner's say-so.**
 
 ### PIT shards
@@ -55,6 +60,9 @@ Today there is one shard per module, except `hue-service` and `sonos-service`, w
 `sonos-service-link` and `sonos-service-rest`. Each runs
 `./mvnw -B -ntp install -DskipTests -pl <module> -am` (upstream modules built, no PIT), then
 `./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage -pl <module>`.
+
+PIT's `timeoutConstant` is 12000 ms (the default is 4000), set once in the parent POM (owner, 2026-12-15): a loaded
+machine made many mutants "die" only by timing out, and the longer constant leaves those to the tests to kill honestly.
 
 ### Maven downloads in CI
 

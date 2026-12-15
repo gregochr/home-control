@@ -1,0 +1,800 @@
+{
+  "consumer": {
+    "name": "cinelight"
+  },
+  "interactions": [
+    {
+      "comments": {
+        "testname": "gregochr.homecontrol.HueServicePactTest.cineLightMakesEveryCallItNeeds(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a restore over what is left of the film",
+      "key": "82608a6e",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge has a snapshot"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "durationMs": 7200000,
+            "positionMs": 6624000
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "cinelight"
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/rooms/lounge/snapshot/restore"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "status": "succeeded"
+          },
+          "contentType": "application/json; charset=UTF-8",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json; charset=UTF-8"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "gregochr.homecontrol.HueServicePactTest.cineLightMakesEveryCallItNeeds(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a restore when there is no snapshot",
+      "key": "6b2c509e",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge has no snapshot"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "durationMs": 7200000,
+            "positionMs": 7000000
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "cinelight"
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/rooms/lounge/snapshot/restore"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "reason": "no-snapshot",
+            "type": "urn:home-control:problem:conflict"
+          },
+          "contentType": "application/problem+json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/problem+json"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/problem\\+json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 409
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "gregochr.homecontrol.HueServicePactTest.cineLightMakesEveryCallItNeeds(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a recall of a scene that does not exist",
+      "key": "29bdfe8a",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge is on the bridge and the bridge answers commands"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "transitionMs": 10000
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "cinelight"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.transitionMs": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/scenes/no_such_scene/recall"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "type": "urn:home-control:problem:unknown-resource"
+          },
+          "contentType": "application/problem+json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/problem+json"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/problem\\+json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 404
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "gregochr.homecontrol.HueServicePactTest.cineLightMakesEveryCallItNeeds(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a recall of the start scene",
+      "key": "3288047c",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge is on the bridge and the bridge answers commands"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "transitionMs": 10000
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "cinelight"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.transitionMs": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/scenes/lounge_scene_1/recall"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "status": "succeeded"
+          },
+          "contentType": "application/json; charset=UTF-8",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json; charset=UTF-8"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "gregochr.homecontrol.HueServicePactTest.cineLightMakesEveryCallItNeeds(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a recall of the stop scene",
+      "key": "3be1ba0c",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge is on the bridge and the bridge answers commands"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "transitionMs": 10000
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "cinelight"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.transitionMs": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/scenes/lounge_scene_2/recall"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "status": "succeeded"
+          },
+          "contentType": "application/json; charset=UTF-8",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json; charset=UTF-8"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "gregochr.homecontrol.HueServicePactTest.cineLightMakesEveryCallItNeeds(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a snapshot of the room",
+      "key": "e06a5c2c",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge is on the bridge and the bridge answers commands"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "cinelight"
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/rooms/lounge/snapshot"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "status": "succeeded"
+          },
+          "contentType": "application/json; charset=UTF-8",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json; charset=UTF-8"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "gregochr.homecontrol.HueServicePactTest.cineLightMakesEveryCallItNeeds(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of the state of the room and the bridge",
+      "key": "9d133f8c",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge shows scene lounge_scene_1 and the bridge is online"
+        }
+      ],
+      "request": {
+        "headers": {
+          "X-Client-Id": [
+            "cinelight"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/state"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "resources": {
+              "bridge/home": {
+                "reported": {
+                  "id": "0123456789abcdef",
+                  "keyRejected": false,
+                  "online": true
+                }
+              },
+              "rooms/lounge": {
+                "reported": {
+                  "activeScene": "lounge_scene_1",
+                  "online": true
+                }
+              }
+            }
+          },
+          "contentType": "application/json; charset=UTF-8",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json; charset=UTF-8"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.resources['bridge/home'].reported.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "gregochr.homecontrol.HueServicePactTest.cineLightMakesEveryCallItNeeds(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a recall while the bridge is offline",
+      "key": "cfb597ed",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the bridge is offline"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "transitionMs": 10000
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "cinelight"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.transitionMs": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/scenes/lounge_scene_3/recall"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "type": "urn:home-control:problem:device-offline"
+          },
+          "contentType": "application/problem+json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/problem+json"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/problem\\+json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 503
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "gregochr.homecontrol.HueServicePactTest.cineLightMakesEveryCallItNeeds(MockServer)",
+        "text": [
+
+        ]
+      },
+      "description": "a read of the catalogue",
+      "key": "29971124",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the bridge's catalogue is known"
+        }
+      ],
+      "request": {
+        "headers": {
+          "X-Client-Id": [
+            "cinelight"
+          ]
+        },
+        "method": "GET",
+        "path": "/v1/catalogue"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "rooms": [
+              {
+                "id": "0123456789abcdef",
+                "key": "lounge",
+                "name": "Lounge"
+              }
+            ],
+            "scenes": [
+              {
+                "group": "rooms/lounge",
+                "key": "lounge_scene_1",
+                "level": 35.5,
+                "name": "Scene 1"
+              }
+            ],
+            "zones": [
+              {
+                "id": "0123456789abcdef",
+                "key": "guest_room",
+                "name": "Guest room"
+              }
+            ]
+          },
+          "contentType": "application/json; charset=UTF-8",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json; charset=UTF-8"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.rooms": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.rooms[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.rooms[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scenes": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scenes[*].group": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "(rooms|zones)/[a-z][a-z0-9_]*"
+                }
+              ]
+            },
+            "$.scenes[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scenes[*].level": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.scenes[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones[*].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{16}"
+                }
+              ]
+            },
+            "$.zones[*].key": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.zones[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "hue-service"
+  }
+}

@@ -85,7 +85,10 @@ final class FakeStream {
         }
     }
 
-    /** Blocks until a write to the client failed, which is when the client has closed its end. */
+    /**
+     * Blocks until a write to the client failed, which is when the client has closed its end: the test server has no
+     * response timer (see {@code test.httpserver.maxRspTime} in this module's pom), so nothing else ends the stream.
+     */
     void awaitClientGone() throws InterruptedException {
         watching.set(true);
         if (!clientGone.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)) {
