@@ -10,6 +10,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.testing.Bounded;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,7 +19,7 @@ import org.junit.jupiter.api.Test;
 /** The queue's lock helpers, its closing and the ramp link, as the ramp runner and the ledger use them. */
 class RampQueueLockTest {
 
-    private static final long PATIENCE_SECONDS = 10;
+    private static final long PATIENCE_SECONDS = TestPatience.SECONDS;
 
     private RampRig rig;
     private ResourceQueue queue;
@@ -70,7 +72,7 @@ class RampQueueLockTest {
         assertThat(Thread.interrupted()).as("the interrupt is kept").isTrue();
 
         release.countDown();
-        holder.join();
+        Bounded.join(holder);
         assertThat(queue.tryUnderLock(1_000, () -> Boolean.TRUE)).contains(Boolean.TRUE);
     }
 

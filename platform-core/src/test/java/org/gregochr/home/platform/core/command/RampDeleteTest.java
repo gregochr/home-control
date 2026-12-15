@@ -7,6 +7,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
@@ -111,15 +114,17 @@ class RampDeleteTest {
         landsFarAhead();
         rig.tick("lounge");
         RampCommands.cancel(rig.h.queues, lounge, null);
+        AtomicBoolean fencedWhileRunning = new AtomicBoolean();
         rig.pointBehaviour = point -> {
             rig.h.enqueue("lounge", FakeCommandSpec.named("nudge").family(RampRig.LIGHTING).build());
-            assertThat(point.fenced()).as("fenced while it runs").isTrue();
+            fencedWhileRunning.set(point.fenced());
             return new Outcome.Succeeded(false, null);
         };
 
         rig.h.runNext("lounge");
 
         assertThat(rig.points.getLast().kind()).isEqualTo(RampPoint.Kind.HOLD);
+        assertThat(fencedWhileRunning).as("fenced while it runs").isTrue();
     }
 
     @Test
@@ -154,17 +159,25 @@ class RampDeleteTest {
     void aRampPastItsCommitPointCanNoLongerBeDeletedAndEndsSucceeded() {
         CommandId id = installGliding();
         rig.pacer.next = view -> Optional.empty();
+        AtomicBoolean first = new AtomicBoolean();
+        AtomicBoolean second = new AtomicBoolean(true);
+        AtomicReference<RampCommands.Cancellation> answer = new AtomicReference<>();
+        AtomicBoolean cancellable = new AtomicBoolean(true);
         rig.pointBehaviour = point -> {
-            assertThat(rig.h.queues.ledger().commitPausing(lounge, point.rampId())).isTrue();
-            assertThat(rig.h.queues.ledger().commitPausing(lounge, point.rampId())).as("only once").isFalse();
-            assertThat(RampCommands.cancel(rig.h.queues, lounge, null))
-                .isEqualTo(new RampCommands.Cancellation.Ending(id));
-            assertThat(rig.ramp("lounge").orElseThrow().cancellable()).isFalse();
+            first.set(rig.h.queues.ledger().commitPausing(lounge, point.rampId()));
+            second.set(rig.h.queues.ledger().commitPausing(lounge, point.rampId()));
+            answer.set(RampCommands.cancel(rig.h.queues, lounge, null));
+            cancellable.set(rig.ramp("lounge").orElseThrow().cancellable());
             return rig.landed(point);
         };
 
         rig.advance(Duration.ofSeconds(61));
         rig.h.runNext("lounge");
+
+        assertThat(first).isTrue();
+        assertThat(second).as("only once").isFalse();
+        assertThat(answer.get()).isEqualTo(new RampCommands.Cancellation.Ending(id));
+        assertThat(cancellable).isFalse();
 
         assertThat(rig.h.outcome(id)).isEqualTo(new Outcome.Succeeded(false, null));
     }
@@ -173,15 +186,18 @@ class RampDeleteTest {
     void aCommandOfTheFamilyDoesNotCancelARampThatIsPastItsCommitPoint() {
         CommandId id = installGliding();
         rig.pacer.next = view -> Optional.empty();
+        AtomicBoolean installedDuring = new AtomicBoolean();
         rig.pointBehaviour = point -> {
             rig.h.queues.ledger().commitPausing(lounge, point.rampId());
             rig.h.enqueue("lounge", FakeCommandSpec.named("nudge").family(RampRig.LIGHTING).build());
-            assertThat(rig.ramp("lounge")).as("still installed").isPresent();
+            installedDuring.set(rig.ramp("lounge").isPresent());
             return rig.landed(point);
         };
 
         rig.advance(Duration.ofSeconds(61));
         rig.h.runNext("lounge");
+
+        assertThat(installedDuring).as("still installed").isTrue();
 
         assertThat(rig.h.outcome(id)).isEqualTo(new Outcome.Succeeded(false, null));
     }
@@ -202,17 +218,19 @@ class RampDeleteTest {
     @Test
     void aPointThatIsRunningWhenTheRampIsCancelledIsFencedAndTheCancelWaitsForIt() {
         installGliding();
+        AtomicBoolean fencedWhileRunning = new AtomicBoolean();
+        AtomicBoolean cancelDoneWhileRunning = new AtomicBoolean(true);
         rig.pointBehaviour = point -> {
-            CommandLedger ledger = rig.h.queues.ledger();
-            java.util.concurrent.CompletableFuture<Void> done =
-                ledger.cancelRamp(lounge, CancelReason.PAUSED, null);
-            assertThat(point.fenced()).isTrue();
-            assertThat(done).as("the point has not finished").isNotDone();
+            CompletableFuture<Void> done = rig.h.queues.ledger().cancelRamp(lounge, CancelReason.PAUSED, null);
+            fencedWhileRunning.set(point.fenced());
+            cancelDoneWhileRunning.set(done.isDone());
             return new Outcome.Succeeded(false, null);
         };
 
         rig.tick("lounge");
 
+        assertThat(fencedWhileRunning).isTrue();
+        assertThat(cancelDoneWhileRunning).as("the cancel waits for the point").isFalse();
         assertThat(rig.ramp("lounge")).isEmpty();
         assertThat(rig.h.queues.ledger().cancelRamp(lounge, CancelReason.PAUSED, null)).isDone();
     }

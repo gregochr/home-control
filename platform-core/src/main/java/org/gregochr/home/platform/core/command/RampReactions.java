@@ -4,6 +4,8 @@ import java.util.OptionalLong;
 import java.util.function.Function;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * What the ramp lane does when something happens around the ramp (STEP-9 2.4, 2.5, 2.9): a nudge to the ramp's room
@@ -12,11 +14,12 @@ import org.gregochr.home.platform.core.ResourceId;
  */
 final class RampReactions {
 
+    private static final Logger LOG = LoggerFactory.getLogger(RampReactions.class);
+
     private final RampLane lane;
     private final QueueDependencies deps;
     private final ResourceId id;
     private final QueueLinks links;
-    private final RampPending pending;
     private final RampDeletes deletes;
 
     RampReactions(RampLane lane, QueueDependencies deps, ResourceId id, QueueLinks links, RampPending pending,
@@ -25,7 +28,6 @@ final class RampReactions {
         this.deps = deps;
         this.id = id;
         this.links = links;
-        this.pending = pending;
         this.deletes = new RampDeletes(lane, deps, pending, points, pointMaker);
     }
 
@@ -34,9 +36,12 @@ final class RampReactions {
         return deletes.delete(rampKey);
     }
 
-    /** A command has succeeded or failed: a nudge moves the ramp it left (own room), or follows up a mark (member). */
+    /**
+     * A command has succeeded or failed: a nudge moves the ramp it left (own room), and a nudge that holds a mark on
+     * a ramp is followed up whatever came of it, so a mark never outlives its nudge.
+     */
     void afterSettled(QueuedCommand command, Outcome.Executed result) {
-        if (lane.active() == null && pending.all().isEmpty() && !links.ramps().anyRamp()) {
+        if (!links.ramps().anyRamp()) {
             return;
         }
         if (result instanceof Outcome.Succeeded succeeded && succeeded.applied() != null) {
@@ -45,6 +50,10 @@ final class RampReactions {
         links.ramps().holding(command.id()).ifPresent(ramp -> lane.defer(() -> followUp(ramp, command, result)));
     }
 
+    /**
+     * A command the ramp's own room has applied. A nudge accepted before a ramp that is still pending never moves it
+     * (that ramp read the level afterwards); one that finishes while the ramp is installed does.
+     */
     private void nudged(QueuedCommand command, Object applied) {
         ActiveRamp active = lane.active();
         if (active != null && command.spec().onRamp(active.view().family()) instanceof RampEffect.Rebase rebase) {
@@ -53,21 +62,20 @@ final class RampReactions {
             }
             active.raiseBase(id, command.sequence());
         }
-        for (RampPending.Entry entry : pending.all()) {
-            CommandFamily family = entry.command().spec().family().orElseThrow();
-            if (command.spec().onRamp(family) instanceof RampEffect.Rebase rebase) {
-                pending.rebase(rebase.unitsOf().applyAsInt(applied));
-            }
-        }
     }
 
     private void followUp(RampView ramp, QueuedCommand command, Outcome.Executed result) {
         CommandLedger ledger = links.ledger();
-        if (result instanceof Outcome.Succeeded succeeded && succeeded.applied() != null
-                && command.spec().onRamp(ramp.family()) instanceof RampEffect.Rebase rebase) {
-            ledger.rebaseRamp(ramp.resource(), id, rebase.unitsOf().applyAsInt(succeeded.applied()), command.id());
-        } else {
-            ledger.clearRebase(ramp.resource(), command.id());
+        try {
+            if (result instanceof Outcome.Succeeded succeeded && succeeded.applied() != null
+                    && command.spec().onRamp(ramp.family()) instanceof RampEffect.Rebase rebase) {
+                ledger.rebaseRamp(ramp.resource(), ramp.id(), id,
+                    rebase.unitsOf().applyAsInt(succeeded.applied()), command.id());
+            } else {
+                ledger.clearRebase(ramp.resource(), command.id());
+            }
+        } catch (RuntimeException e) {
+            LOG.error("The ramp of {} could not follow nudge {}", ramp.resource().identity(), command.id(), e);
         }
     }
 
@@ -78,13 +86,17 @@ final class RampReactions {
         }
     }
 
-    void rebase(ResourceId member, int units, CommandId nudge, OptionalLong nudgeSequence) {
+    /**
+     * Moves the ramp to the level a member's nudge left, if the ramp is still the one judged and the nudge's mark is
+     * still held (a mark that expired means the nudge is no longer one the ramp was told of).
+     */
+    void rebase(CommandId rampId, ResourceId member, int units, CommandId nudge, OptionalLong nudgeSequence) {
         ActiveRamp active = lane.active();
-        if (active == null) {
+        if (active == null || !active.id().equals(rampId)) {
             return;
         }
-        if (nudge != null) {
-            active.unmark(nudge);
+        if (nudge != null && !active.unmark(nudge)) {
+            return;
         }
         if (!active.ending()) {
             active.rebase(units, deps.ticker().getAsLong());
@@ -126,9 +138,9 @@ final class RampReactions {
 
     private void applyCovering(RampView ramp, WatchResult verdict) {
         if (verdict instanceof WatchResult.Cancel cancel) {
-            links.ledger().cancelRamp(ramp.resource(), cancel.reason(), null);
+            links.ledger().cancelInstalledRamp(ramp.resource(), ramp.id(), cancel.reason());
         } else if (verdict instanceof WatchResult.Rebase rebase) {
-            links.ledger().rebaseRamp(ramp.resource(), id, rebase.units(), null);
+            links.ledger().rebaseRamp(ramp.resource(), ramp.id(), id, rebase.units(), null);
         }
     }
 }

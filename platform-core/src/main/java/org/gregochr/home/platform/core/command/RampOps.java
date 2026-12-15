@@ -25,6 +25,21 @@ final class RampOps {
         return queue.underLock(() -> lane.cancel(reason, by, before, olderThan));
     }
 
+    /** Cancels the installed ramp if it is the one named; the lock is waited for, so never from the scheduler. */
+    CompletableFuture<Void> cancelInstalled(CommandId rampId, CancelReason reason) {
+        return queue.underLock(() -> lane.cancelInstalled(rampId, reason));
+    }
+
+    /**
+     * Ends the ramp the runner judged, if it is still installed, because its device is gone or offline for good. It
+     * never waits for the lock, so the scheduler's thread is never blocked: a miss is tried again at the next wake.
+     *
+     * @return false only if the lock was busy
+     */
+    boolean tryEndJudged(CommandId rampId, CancelReason reason) {
+        return queue.tryUnderLock(0, () -> lane.endJudged(rampId, reason)).isPresent();
+    }
+
     /** {@code DELETE}: cancels what the key names, and holds a gliding device where it is. */
     RampCommands.Cancellation delete(String rampKey) {
         return queue.underLock(() -> lane.reactions().delete(rampKey));
@@ -37,9 +52,9 @@ final class RampOps {
         });
     }
 
-    void rebase(ResourceId member, int units, CommandId nudge, OptionalLong nudgeSequence) {
+    void rebase(CommandId rampId, ResourceId member, int units, CommandId nudge, OptionalLong nudgeSequence) {
         queue.underLock(() -> {
-            lane.reactions().rebase(member, units, nudge, nudgeSequence);
+            lane.reactions().rebase(rampId, member, units, nudge, nudgeSequence);
             return Boolean.TRUE;
         });
     }

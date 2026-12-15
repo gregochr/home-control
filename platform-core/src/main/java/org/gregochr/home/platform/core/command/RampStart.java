@@ -49,6 +49,7 @@ public record RampStart(String rampKey, String fingerprint, RampPlan plan, Insta
      * @return true if there is nothing to change
      */
     public boolean noop() {
-        return plan.fromUnits() == plan.toUnits() && Objects.equals(plan.mirekFrom(), plan.mirekTo());
+        return Double.compare(plan.fromUnits(), plan.toUnits()) == 0
+            && Objects.equals(plan.mirekFrom(), plan.mirekTo());
     }
 }

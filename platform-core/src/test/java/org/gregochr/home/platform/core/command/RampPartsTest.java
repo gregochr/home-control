@@ -86,19 +86,6 @@ class RampPartsTest {
     }
 
     @Test
-    void aRebaseIsKeptOnlyForTheRampsThatAreStillPending() {
-        RampPending pending = new RampPending();
-        pending.add(ramp("one", "a", 1));
-        pending.add(ramp("two", "a", 2));
-        pending.cancelKey("one", CancelReason.DELETED);
-
-        pending.rebase(42);
-
-        assertThat(pending.all().get(0).rebase()).isEmpty();
-        assertThat(pending.all().get(1).rebase()).contains(42);
-    }
-
-    @Test
     void aCommandThatOverridesCancelsThePendingRampsOfItsFamily() {
         RampPending pending = new RampPending();
         pending.add(ramp("one", "a", 1));
@@ -208,8 +195,10 @@ class RampPartsTest {
 
         assertThatThrownBy(() -> none.cancelRamp(LOUNGE, CancelReason.DELETED, id, OptionalLong.empty()))
             .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> none.cancelInstalledRamp(LOUNGE, id, CancelReason.DELETED))
+            .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> none.markRebase(LOUNGE, LOUNGE, id)).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> none.rebaseRamp(LOUNGE, LOUNGE, 1, id)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> none.rebaseRamp(LOUNGE, id, LOUNGE, 1, id)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> none.clearRebase(LOUNGE, id)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> none.ramp(LOUNGE)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> none.commitPausing(LOUNGE, id)).isInstanceOf(IllegalStateException.class);

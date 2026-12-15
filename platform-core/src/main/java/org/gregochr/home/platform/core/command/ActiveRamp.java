@@ -12,7 +12,6 @@ import org.gregochr.home.platform.core.ramp.RampPlan;
 import org.gregochr.home.platform.core.ramp.Schedule;
 import org.gregochr.home.platform.core.ramp.Stepping;
 import org.gregochr.home.platform.core.state.CancelReason;
-import org.gregochr.home.platform.core.state.RampState;
 import org.gregochr.home.platform.core.time.Ticker;
 
 /**
@@ -24,6 +23,9 @@ final class ActiveRamp {
 
     /** How long past its end the ramp keeps trying to land (STEP-9 2.8). */
     static final Duration END_GRACE = Duration.ofSeconds(60);
+
+    /** The least gap between two tries of an end that did not land (STEP-9 2.8). */
+    static final Duration END_RETRY = Duration.ofMillis(250);
 
     private static final long NANOS_PER_MILLI = 1_000_000L;
 
@@ -58,6 +60,7 @@ final class ActiveRamp {
     private Problem lastProblem;
     private boolean pointInFlight;
     private long landsAtTick;
+    private Long retryAfterTick;
     private RampView cached;
 
     ActiveRamp(QueuedCommand command, ResourceId resource, Instant startedAt, long startedTick,
@@ -137,6 +140,12 @@ final class ActiveRamp {
         cached = null;
     }
 
+    /** A point that was issued could not start, so another may be issued. */
+    void pointDropped() {
+        pointInFlight = false;
+        cached = null;
+    }
+
     /** The end point has been taken. */
     void endTaken() {
         phase = RampView.Phase.ENDING;
@@ -176,6 +185,7 @@ final class ActiveRamp {
         if (landed) {
             return Verdict.SUCCEEDED;
         }
+        retryAfterTick = nowTick + Ticker.nanos(END_RETRY);
         return nowTick - (endTick + Ticker.nanos(END_GRACE)) > 0 ? Verdict.FAILED : Verdict.CONTINUE;
     }
 
@@ -241,12 +251,12 @@ final class ActiveRamp {
 
     RampView view() {
         if (cached == null) {
-            cached = new RampView(command, resource, startedAt, start.rampKey(), start.fingerprint(), plan, schedule,
-                startAt, startTick, endTick, start.thenOff(), phase, armed, observed, onPending,
-                start.beforeUnits(), aimPrev, aimLast, failures,
-                lastProblem == null ? null : new RampState.LastProblem(lastProblem.typeUri(),
-                    lastProblem.extensions().get("failedStep")),
-                bases, marks, pointInFlight, landsAtTick, start.noop());
+            cached = new RampView(new RampView.Slot(command, resource, startedAt, start.rampKey(), start.fingerprint()),
+                new RampView.Course(plan, schedule, startAt, startTick, endTick, start.thenOff(), start.noop()),
+                new RampView.Watching(phase, armed, observed, onPending, start.beforeUnits(), aimPrev, aimLast),
+                new RampView.Calls(failures, Problems.lastProblemOf(lastProblem), pointInFlight, landsAtTick,
+                    retryAfterTick),
+                new RampView.Nudges(bases, marks));
         }
         return cached;
     }

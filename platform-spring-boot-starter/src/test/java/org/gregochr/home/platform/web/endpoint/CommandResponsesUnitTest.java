@@ -18,7 +18,6 @@ import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.OutcomeStore;
-import org.gregochr.home.platform.core.command.WaitMode;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.state.CancelReason;
@@ -50,7 +49,7 @@ class CommandResponsesUnitTest {
 
     private DeferredResult<?> startWait(CompletableFuture<CommandStatus> future, MockHttpServletRequest request) {
         when(queues.outcomes()).thenReturn(outcomes);
-        when(outcomes.await(ID, Duration.ofSeconds(5), WaitMode.UNTIL_FINAL)).thenReturn(future);
+        when(outcomes.await(ID, Duration.ofSeconds(5))).thenReturn(future);
         request.addHeader("Prefer", "wait=5");
         return (DeferredResult<?>) responses.respond(request, ID);
     }
@@ -74,7 +73,7 @@ class CommandResponsesUnitTest {
         CommandStatus cancelled = new CommandStatus(ID, "ramp", CommandStatus.Phase.FINAL,
             new Outcome.Cancelled(CancelReason.OVERRIDDEN, OTHER));
         when(queues.outcomes()).thenReturn(outcomes);
-        when(outcomes.await(ID, Duration.ofSeconds(5), WaitMode.UNTIL_FINAL))
+        when(outcomes.await(ID, Duration.ofSeconds(5)))
             .thenReturn(CompletableFuture.completedFuture(cancelled));
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Prefer", "wait=5");
@@ -152,9 +151,8 @@ class CommandResponsesUnitTest {
 
     private ResponseEntity<?> rampAnswer(CommandStatus status, boolean installed) {
         when(queues.outcomes()).thenReturn(outcomes);
-        when(outcomes.await(ID, Duration.ofSeconds(5), WaitMode.UNTIL_STARTED))
-            .thenReturn(CompletableFuture.completedFuture(status));
-        when(queues.rampInstalled(ID)).thenReturn(installed);
+        when(outcomes.awaitStarted(ID, Duration.ofSeconds(5)))
+            .thenReturn(CompletableFuture.completedFuture(new OutcomeStore.Started(status, installed)));
         when(queues.status(ID)).thenReturn(Optional.of(status));
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Prefer", "wait=5");

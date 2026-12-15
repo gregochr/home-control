@@ -1,8 +1,8 @@
 package org.gregochr.home.platform.core.command;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.slf4j.Logger;
@@ -10,13 +10,16 @@ import org.slf4j.LoggerFactory;
 
 /**
  * What the queues of one service know of the ramp runner, which is attached after them and only when the service has
- * a pacer (STEP-9 2.3). Everything it reads of other queues is read from their published views, without a lock.
+ * a pacer (STEP-9 2.3). Everything it reads of other queues is read from their published views, without a queue lock;
+ * looking a queue up takes the {@link CommandQueues} monitor, so the edge queue lock, then that monitor, exists and
+ * the monitor is never held while a queue lock is taken.
  */
 final class RampLink {
 
     private static final Logger LOG = LoggerFactory.getLogger(RampLink.class);
 
     private final CommandQueues queues;
+    private final AtomicInteger installed = new AtomicInteger();
     private volatile RampRunner runner;
 
     RampLink(CommandQueues queues) {
@@ -41,10 +44,19 @@ final class RampLink {
         return current != null && current.stopped();
     }
 
-    /** True while the runner has any ramp, so a queue skips the scans below when it has none. */
+    /** A queue has installed a ramp (called under that queue's lock, so it is never late). */
+    void installed() {
+        installed.incrementAndGet();
+    }
+
+    /** A queue has cleared its ramp slot (called under that queue's lock). */
+    void cleared() {
+        installed.decrementAndGet();
+    }
+
+    /** True while any queue holds a ramp, so a queue skips the scans below when none does. */
     boolean anyRamp() {
-        RampRunner current = runner;
-        return current != null && current.tracking() > 0;
+        return installed.get() > 0;
     }
 
     void track(ResourceId resource, CommandId rampId) {
@@ -94,29 +106,30 @@ final class RampLink {
             .filter(ramp -> !ramp.resource().equals(member) && ramp.bases().containsKey(member)).toList();
     }
 
+    /** The sequence of the newest command a resource has applied, or 0 if it has applied none. */
+    long appliedSequence(ResourceId member) {
+        return queues.queueFor(member).map(ResourceQueue::appliedSequence).orElse(0L);
+    }
+
+    /** The nudges that are queued or running on a resource right now, as its last published view shows them. */
+    List<QueuedCommand> pendingOn(ResourceId member) {
+        return queues.queueFor(member).map(ResourceQueue::pendingCommands).orElse(List.of());
+    }
+
     /**
-     * Notes, on each ramp the resource is a member of, a nudge that will rebase it, before the nudge is accepted so the
-     * mark is there however soon it runs.
-     *
-     * @return the resources of the ramps marked
+     * Notes, on each ramp the resource is a member of, a nudge that is about to run and will rebase it. The worker
+     * calls it when it takes the nudge, so the mark is there before the device is written and cannot expire behind
+     * a long queue.
      */
-    List<ResourceId> mark(ResourceId member, CommandSpec spec, CommandId nudge) {
+    void mark(ResourceId member, CommandSpec spec, CommandId nudge) {
         if (!anyRamp()) {
-            return List.of();
+            return;
         }
-        List<ResourceId> marked = new ArrayList<>();
         for (RampView ramp : covering(member)) {
             if (spec.onRamp(ramp.family()) instanceof RampEffect.Rebase) {
                 queues.ledger().markRebase(ramp.resource(), member, nudge);
-                marked.add(ramp.resource());
             }
         }
-        return marked;
-    }
-
-    /** Takes back the marks of a nudge that was refused. */
-    void unmark(List<ResourceId> marked, CommandId nudge) {
-        marked.forEach(resource -> queues.ledger().clearRebase(resource, nudge));
     }
 
     /** The published ramp that holds a mark for a nudge. */

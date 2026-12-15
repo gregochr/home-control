@@ -43,6 +43,7 @@ final class RampDeletes {
         long nowTick = deps.ticker().getAsLong();
         boolean installed = active != null && (rampKey == null || active.hasKey(rampKey));
         if (installed && active.committed()) {
+            pending.cancelKey(rampKey, CancelReason.DELETED);
             return new RampCommands.Cancellation.Ending(active.id());
         }
         List<QueuedCommand> cancelled = new ArrayList<>();

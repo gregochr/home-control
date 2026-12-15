@@ -87,9 +87,20 @@ public final class OutcomeStore {
         }
     }
 
+    /**
+     * What a wait for a ramp ended with.
+     *
+     * @param status the command's status when the wait ended
+     * @param installed true if the wait ended because the ramp was installed (the command is not final), false if it
+     *     ended because the command reached its final outcome or the wait ran out
+     */
+    public record Started(CommandStatus status, boolean installed) {
+    }
+
     private final class Waiter {
         private final CommandId original;
         private final WaitMode mode;
+        private volatile boolean started;
         private final CompletableFuture<CommandStatus> future = new CompletableFuture<>();
         private volatile ScheduledHandle deadline;
 
@@ -106,8 +117,10 @@ public final class OutcomeStore {
             Optional<Followed> followed = follow(original);
             if (followed.isEmpty()) {
                 finish(() -> future.completeExceptionally(Problems.unknownCommand()));
-            } else if (followed.get().last().terminal()
-                    || mode == WaitMode.UNTIL_STARTED && installed.test(followed.get().last().commandId())) {
+            } else if (followed.get().last().terminal()) {
+                finish(() -> future.complete(followed.get().asSeenBy(original)));
+            } else if (mode == WaitMode.UNTIL_STARTED && installed.test(followed.get().last().commandId())) {
+                started = true;
                 finish(() -> future.complete(followed.get().asSeenBy(original)));
             }
         }
@@ -262,15 +275,23 @@ public final class OutcomeStore {
     }
 
     /**
-     * As {@link #await(CommandId, Duration)}, but {@link WaitMode#UNTIL_STARTED} also completes, with the running
-     * status, once the command is a ramp that has been installed (STEP-9 2.8, R21).
+     * As {@link #await(CommandId, Duration)}, but it also completes, with the running status, once the command is a
+     * ramp that has been installed (STEP-9 2.8, R21), and says which of the two happened.
      *
      * @param id the command
      * @param wait how long to wait at most
-     * @param mode what to wait for
-     * @return a future that completes with the status
+     * @return a future that completes with the status and whether the ramp was installed
      */
-    public CompletableFuture<CommandStatus> await(CommandId id, Duration wait, WaitMode mode) {
+    public CompletableFuture<Started> awaitStarted(CommandId id, Duration wait) {
+        Waiter waiter = register(id, wait, WaitMode.UNTIL_STARTED);
+        return waiter.future.thenApply(status -> new Started(status, waiter.started));
+    }
+
+    CompletableFuture<CommandStatus> await(CommandId id, Duration wait, WaitMode mode) {
+        return register(id, wait, mode).future;
+    }
+
+    private Waiter register(CommandId id, Duration wait, WaitMode mode) {
         Waiter waiter = new Waiter(id, mode);
         // The deadline is set before the waiter is visible to a wake, so a wake that finishes it always finds the
         // timer to cancel. A deadline that fires before the waiter is added leaves a finished waiter, which the
@@ -278,7 +299,7 @@ public final class OutcomeStore {
         waiter.deadline = scheduler.schedule(waiter::expire, wait);
         waiters.add(waiter);
         waiter.evaluate();
-        return waiter.future;
+        return waiter;
     }
 
     private Optional<Followed> follow(CommandId original) {

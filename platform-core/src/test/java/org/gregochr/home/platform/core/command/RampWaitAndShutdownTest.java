@@ -48,7 +48,7 @@ class RampWaitAndShutdownTest {
     @Test
     void untilStartedAnswersAtTheInstallWhileUntilFinalKeepsWaiting() {
         CommandId id = rig.h.enqueue("lounge", dusk());
-        CompletableFuture<CommandStatus> started = rig.h.queues.outcomes().await(id, WAIT, WaitMode.UNTIL_STARTED);
+        CompletableFuture<OutcomeStore.Started> started = rig.h.queues.outcomes().awaitStarted(id, WAIT);
         CompletableFuture<CommandStatus> finalOne = rig.h.queues.outcomes().await(id, WAIT, WaitMode.UNTIL_FINAL);
         CompletableFuture<CommandStatus> plain = rig.h.queues.outcomes().await(id, WAIT);
         assertThat(started).isNotDone();
@@ -56,8 +56,8 @@ class RampWaitAndShutdownTest {
         rig.h.runNext("lounge");
 
         assertThat(started).isDone();
-        assertThat(started.join().phase()).isEqualTo(CommandStatus.Phase.RUNNING);
-        assertThat(started.join().commandId()).isEqualTo(id);
+        assertThat(started.join().status().phase()).isEqualTo(CommandStatus.Phase.RUNNING);
+        assertThat(started.join().status().commandId()).isEqualTo(id);
         assertThat(finalOne).as("an installed ramp is not final").isNotDone();
         assertThat(plain).isNotDone();
 
@@ -87,18 +87,20 @@ class RampWaitAndShutdownTest {
         CompletableFuture<Boolean> ran = CompletableFuture.supplyAsync(() -> rig.h.runNext("lounge"), threads);
         assertThat(entered.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
-        CompletableFuture<CommandStatus> started = rig.h.queues.outcomes().await(id, WAIT, WaitMode.UNTIL_STARTED);
+        CompletableFuture<OutcomeStore.Started> started = rig.h.queues.outcomes().awaitStarted(id, WAIT);
 
         assertThat(rig.h.queues.status(id).orElseThrow().phase()).as("running, but resolving").isEqualTo(
             CommandStatus.Phase.RUNNING);
-        assertThat(rig.h.queues.rampInstalled(id)).isFalse();
+        assertThat(rig.ramp("lounge")).isEmpty();
         assertThat(started).as("no RampView yet").isNotDone();
 
         release.countDown();
         ran.get(PATIENCE.toSeconds(), TimeUnit.SECONDS);
 
-        assertThat(started.get(PATIENCE.toSeconds(), TimeUnit.SECONDS).phase()).isEqualTo(CommandStatus.Phase.RUNNING);
-        assertThat(rig.h.queues.rampInstalled(id)).isTrue();
+        OutcomeStore.Started answer = started.get(PATIENCE.toSeconds(), TimeUnit.SECONDS);
+        assertThat(answer.status().phase()).isEqualTo(CommandStatus.Phase.RUNNING);
+        assertThat(answer.installed()).isTrue();
+        assertThat(rig.ramp("lounge")).isPresent();
     }
 
     @Test

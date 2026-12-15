@@ -19,7 +19,6 @@ final class RampPending {
         private final QueuedCommand command;
         private CancelReason reason;
         private CommandId by;
-        private Integer rebase;
 
         private Entry(QueuedCommand command) {
             this.command = command;
@@ -44,10 +43,6 @@ final class RampPending {
                 by = byCommand;
             }
         }
-
-        Optional<Integer> rebase() {
-            return Optional.ofNullable(rebase);
-        }
     }
 
     private final List<Entry> entries = new ArrayList<>();
@@ -61,6 +56,18 @@ final class RampPending {
         Optional<Entry> found = find(command);
         found.ifPresent(entries::remove);
         return found;
+    }
+
+    /** What a command that was cancelled while it waited must end as, if it was. */
+    Optional<Outcome.Cancelled> cancelledOutcome(QueuedCommand command) {
+        return find(command).filter(Entry::cancelled).map(Entry::outcome);
+    }
+
+    /** Every command that was cancelled while it waited, with the outcome it must end as. */
+    java.util.Map<CommandId, Outcome.Cancelled> cancelledOutcomes() {
+        java.util.Map<CommandId, Outcome.Cancelled> marked = new java.util.LinkedHashMap<>();
+        entries.stream().filter(Entry::cancelled).forEach(entry -> marked.put(entry.command.id(), entry.outcome()));
+        return marked;
     }
 
     Optional<Entry> find(QueuedCommand command) {
@@ -117,11 +124,6 @@ final class RampPending {
             }
         }
         return marked;
-    }
-
-    /** Keeps a nudge for the ramp that has not installed yet, to be applied when it does. */
-    void rebase(int units) {
-        entries.stream().filter(entry -> !entry.cancelled()).forEach(entry -> entry.rebase = units);
     }
 
     private static boolean accepted(Entry entry, OptionalLong limit) {

@@ -17,7 +17,9 @@ import org.slf4j.LoggerFactory;
  * (docs/STEP-2.md "Concurrency rules"): this lock, then the state store's lock, never the reverse. Under this lock
  * the queue calls only the state store and the outcome store (which take their own short locks and call nothing out)
  * and the service's pure hooks. It never calls an executor or blocks, except in condition waits. What must happen
- * once the lock is gone (waking waiters, telling the ramp runner) is done after it is released.
+ * once the lock is gone (waking waiters, telling the ramp runner) is done after it is released. The one edge that
+ * leaves the lock is to the {@link CommandQueues} monitor, taken to look another queue up for a lock-free read of its
+ * published view (the ramp link); the monitor is never held while a queue lock is taken, so no cycle forms.
  *
  * <p>Readers take no lock: every critical section ends by publishing an immutable {@link QueueView}, and the
  * {@link TrackedLock} notes when it was taken. A hook that holds the lock for ever stalls only this queue. The lock,
@@ -37,6 +39,7 @@ final class ResourceQueue extends LockedQueue {
     private final RampLane lane;
     private List<QueuedCommand> queued = new ArrayList<>();
     private RunningCommand running;
+    private volatile long appliedSequence;
 
     ResourceQueue(ResourceId id, QueueDependencies deps, OutcomeStore outcomes, QueueConfig config,
             QueueLinks links) {
@@ -49,6 +52,16 @@ final class ResourceQueue extends LockedQueue {
         this.lane = new RampLane(deps, config, settler, id, links, this::newPoint);
         this.tracker = new DesiredTracker(deps.projection(), deps.scheduler(), config.settleTimeout(),
             new SettleExpiry(id, lock, this::expire)::expired);
+    }
+
+    /** The sequence of the newest command this resource has applied, or 0. Lock-free. */
+    long appliedSequence() {
+        return appliedSequence;
+    }
+
+    /** The ramp command a re-post is the same as, if one is installed or waiting here. */
+    Optional<CommandId> existingRamp(QueuedCommand command) {
+        return underLock(() -> lane.existing(command));
     }
 
     /** The ramp lane, which only a holder of the lock may touch. */
@@ -85,7 +98,8 @@ final class ResourceQueue extends LockedQueue {
      */
     @Override
     boolean refreshView() {
-        boolean gone = view.publish(running, queued, lane.points(), lane.view().orElse(null));
+        boolean gone = view.publish(running, queued, lane.points(), lane.view().orElse(null),
+            lane.cancelledPending());
         if (gone) {
             settleWhatIsHeld();
         }
@@ -100,11 +114,15 @@ final class ResourceQueue extends LockedQueue {
 
     /** Drops what is queued, abandons what is running and the ramp; the first settle of each command wins. */
     private void dropLeftovers() {
-        queued.forEach(command -> settle(command, Outcomes.droppedStale()));
+        queued.forEach(command -> settle(command, lane.cancelMark(command).<Outcome>map(mark -> mark)
+            .orElseGet(Outcomes::droppedStale)));
         queued = new ArrayList<>();
         if (running != null) {
             if (!running.internal()) {
-                settler.settle(running.command(), Outcomes.abandoned(), running.startedAt());
+                QueuedCommand command = running.command();
+                settler.settle(command, lane.cancelMark(command).<Outcome>map(mark -> mark)
+                    .orElseGet(Outcomes::abandoned), running.startedAt());
+                lane.releaseMark(command.id());
             }
             running = null;
         }
@@ -172,6 +190,7 @@ final class ResourceQueue extends LockedQueue {
         if (view.abandoned()) {
             return true;
         }
+        markNudge(started);
         Outcome.Executed result = started.execute(deps, config, links.ledger());
         if (!closed) {
             // An executor that left its interrupt flag set must not fail the next command; only shutdown interrupts.
@@ -179,6 +198,18 @@ final class ResourceQueue extends LockedQueue {
         }
         finish(started, result);
         return true;
+    }
+
+    /** The nudge about to run tells the ramps it is a member of; a failing ledger must not stop the worker. */
+    private void markNudge(RunningCommand started) {
+        if (started.internal() || !links.ramps().anyRamp()) {
+            return;
+        }
+        try {
+            links.ramps().mark(id, started.command().spec(), started.command().id());
+        } catch (RuntimeException e) {
+            LOG.error("Command {} could not mark the ramps it nudges", started.command().id(), e);
+        }
     }
 
     /** Takes a report from the device, settles what it matches, lets a ramp's watch judge it, and stores it. */
@@ -284,7 +315,11 @@ final class ResourceQueue extends LockedQueue {
         } catch (RuntimeException e) {
             LOG.error("Command {} could not be started", head.id(), e);
             running = null;
-            settle(head, Outcomes.failedInternally());
+            if (head.spec() instanceof RampPoint point) {
+                lane.startFailed(point);
+            } else {
+                settle(head, Outcomes.failedInternally());
+            }
             return Taken.DROPPED;
         }
     }
@@ -316,13 +351,20 @@ final class ResourceQueue extends LockedQueue {
 
     /** The outcome is already recorded: a failure to settle (a hook, the scheduler) is logged and settling skipped. */
     private void settleResult(RunningCommand finished, Outcome.Executed result) {
+        if (result instanceof Outcome.Succeeded) {
+            appliedSequence = Math.max(appliedSequence, finished.command().sequence());
+        }
         try {
             if (result instanceof Outcome.Succeeded succeeded) {
                 tracker.succeeded(finished, succeeded, reported());
             }
-            lane.reactions().afterSettled(finished.command(), result);
         } catch (RuntimeException e) {
             LOG.error("Settling failed for command {}; its outcome is recorded", finished.command().id(), e);
+        }
+        try {
+            lane.reactions().afterSettled(finished.command(), result);
+        } catch (RuntimeException e) {
+            LOG.error("The ramp could not follow command {}", finished.command().id(), e);
         }
     }
 
@@ -336,6 +378,7 @@ final class ResourceQueue extends LockedQueue {
     /** Records an outcome for a command that never started; the first settle of a command wins. */
     private void settle(QueuedCommand command, Outcome outcome) {
         settler.settle(command, outcome, null);
+        lane.releaseMark(command.id());
     }
 
     /** Removes the family's queued commands accepted before {@code into}; the running command is never touched. */

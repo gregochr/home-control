@@ -230,11 +230,10 @@ class AutoConfigurationTest {
             }
         }).run(context -> {
             assertThat(context).hasNotFailed().hasSingleBean(RampRunner.class);
-            RampRunner runner = context.getBean(RampRunner.class);
-            assertThat(runner.stopped()).isFalse();
             context.getBean(ServiceLifecycle.class).start();
+            assertThat(context.getBean(ServiceLifecycle.class).isRunning()).isTrue();
             context.getBean(ServiceLifecycle.class).stop();
-            assertThat(runner.stopped()).isTrue();
+            assertThat(context.getBean(ServiceLifecycle.class).isRunning()).isFalse();
         });
     }
 }

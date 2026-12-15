@@ -159,8 +159,20 @@ public interface CommandLedger {
     }
 
     /**
-     * Notes that a nudge to a member of a ramp has been accepted, so that when it finishes the ramp can move to the
-     * level it left (R3, R4, R23). Call it before the nudge is accepted; a mark expires on its own.
+     * Cancels one ramp, the installed one, if it is still the ramp the caller judged; a ramp that replaced it in the
+     * meantime is left alone (STEP-9 2.4). It takes that one queue's lock and no other.
+     *
+     * @param resource the resource the ramp is on
+     * @param rampId the ramp the caller judged
+     * @param reason why
+     * @return completes when the point that was running, if any, has finished
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason);
+
+    /**
+     * Notes that a nudge to a member of a ramp is about to run, so that when it finishes the ramp can move to the
+     * level it left (R3, R4, R23). The worker calls it when it takes the nudge; a mark expires on its own.
      *
      * @param rampResource the resource the ramp is on
      * @param member the member the nudge is for
@@ -172,11 +184,12 @@ public interface CommandLedger {
      * Moves the ramp on a resource to a level a member was left at, and drops the mark of the nudge that left it.
      *
      * @param rampResource the resource the ramp is on
+     * @param rampId the ramp the caller judged: a ramp that replaced it is left alone
      * @param member the member
      * @param units the level, in the ramp's scale units
-     * @param nudge the nudge, or null if none held a mark
+     * @param nudge the nudge, or null if none held a mark; a nudge whose mark is gone (it expired) rebases nothing
      */
-    void rebaseRamp(ResourceId rampResource, ResourceId member, int units, CommandId nudge);
+    void rebaseRamp(ResourceId rampResource, CommandId rampId, ResourceId member, int units, CommandId nudge);
 
     /**
      * Drops the mark of a nudge that left nothing to rebase to (it failed, or was refused).

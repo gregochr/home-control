@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
@@ -22,7 +23,6 @@ final class RampLane {
 
     private final QueueDependencies deps;
     private final Settler settler;
-    private final ResourceId id;
     private final QueueLinks links;
     private final Function<CommandSpec, QueuedCommand> pointMaker;
     private final long markLimit;
@@ -37,7 +37,6 @@ final class RampLane {
             Function<CommandSpec, QueuedCommand> pointMaker) {
         this.deps = deps;
         this.settler = settler;
-        this.id = id;
         this.links = links;
         this.pointMaker = pointMaker;
         this.markLimit = Ticker.nanos(config.livenessLimit());
@@ -60,6 +59,16 @@ final class RampLane {
         after.add(action);
     }
 
+    /** Fills or empties the slot, and tells the link, so it always knows whether any queue holds a ramp. */
+    private void put(ActiveRamp next) {
+        if (active == null && next != null) {
+            links.ramps().installed();
+        } else if (active != null && next == null) {
+            links.ramps().cleared();
+        }
+        active = next;
+    }
+
     // What lock-free readers see
 
     Optional<RampView> view() {
@@ -72,6 +81,16 @@ final class RampLane {
 
     boolean noPoints() {
         return points.isEmpty();
+    }
+
+    /** The ramp commands that were cancelled while they waited, with the outcome each must end as. */
+    Map<CommandId, Outcome.Cancelled> cancelledPending() {
+        return pending.cancelledOutcomes();
+    }
+
+    /** What a command cancelled while it waited must end as, if it was. */
+    Optional<Outcome.Cancelled> cancelMark(QueuedCommand command) {
+        return pending.cancelledOutcome(command);
     }
 
     /** What is left to do once the lock is released; call it under the lock, then run the actions after unlocking. */
@@ -129,15 +148,15 @@ final class RampLane {
      */
     boolean dropsBeforeStart(QueuedCommand head) {
         if (head.spec() instanceof RampPoint point) {
-            return point.fenced() || point.kind() != RampPoint.Kind.HOLD
-                && (active == null || !active.id().equals(point.rampId()));
+            return point.fenced()
+                || point.kind() != RampPoint.Kind.HOLD && (active == null || !active.id().equals(point.rampId()));
         }
-        Optional<RampPending.Entry> entry = pending.find(head).filter(RampPending.Entry::cancelled);
-        entry.ifPresent(cancelled -> {
+        Optional<Outcome.Cancelled> cancelled = pending.cancelledOutcome(head);
+        cancelled.ifPresent(outcome -> {
             pending.remove(head);
-            settler.settle(head, cancelled.outcome(), null);
+            settler.settle(head, outcome, null);
         });
-        return entry.isPresent();
+        return cancelled.isPresent();
     }
 
     /** A point is about to run: it is the running point, and taking the end puts the ramp in its ending. */
@@ -151,12 +170,22 @@ final class RampLane {
     }
 
     /**
-     * Queues a point for the ramp, unless it is not wanted: the ramp is not the installed one, a point of it is
-     * already waiting or running, or the ramp is at its end and this is not the end.
+     * A point could not be started (its inputs could not be read): it is no run, and the ramp may be issued another.
+     * Nothing is settled, because a point has no outcome of its own.
+     */
+    void startFailed(RampPoint point) {
+        if (active != null && active.id().equals(point.rampId())) {
+            active.pointDropped();
+        }
+    }
+
+    /**
+     * Queues a point for the ramp, unless it is not wanted: the runner has stopped, the ramp is not the installed
+     * one, a point of it is already waiting or running, or the ramp is at its end and this is not the end.
      */
     void acceptPoint(RampPoint spec) {
-        if (active == null || !active.id().equals(spec.rampId()) || active.pointInFlight()
-                || active.ending() && spec.kind() == RampPoint.Kind.STEP) {
+        if (links.ramps().stopped() || active == null || !active.id().equals(spec.rampId())
+                || active.pointInFlight() || active.ending() && spec.kind() == RampPoint.Kind.STEP) {
             return;
         }
         long now = deps.ticker().getAsLong();
@@ -169,20 +198,28 @@ final class RampLane {
 
     /**
      * A command has finished running. A point's result is the ramp's business, and an ongoing ramp command is
-     * installed; neither is settled as an outcome.
+     * installed; neither is settled as an outcome. A ramp command that was cancelled while it waited ends as the
+     * cancel says, whatever its starter returned.
      *
      * @return true if the command is dealt with here, so the queue settles nothing
      */
     boolean finished(RunningCommand finished, Outcome.Executed result) {
-        if (finished.command().spec() instanceof RampPoint point) {
+        QueuedCommand command = finished.command();
+        if (command.spec() instanceof RampPoint point) {
             finishedPoint(point, result);
             return true;
         }
-        if (RampInstaller.starts(result)) {
-            active = installer.install(finished, result, active);
+        Optional<Outcome.Cancelled> cancelled = pending.cancelledOutcome(command);
+        if (cancelled.isPresent()) {
+            pending.remove(command);
+            settler.settle(command, cancelled.get(), finished.startedAt());
             return true;
         }
-        pending.remove(finished.command());
+        if (RampInstaller.starts(result)) {
+            put(installer.install(finished, result, active));
+            return true;
+        }
+        pending.remove(command);
         return false;
     }
 
@@ -198,12 +235,13 @@ final class RampLane {
         if (verdict == ActiveRamp.Verdict.SUCCEEDED) {
             complete(ramp, new Outcome.Succeeded(ramp.noop(), null));
         } else if (verdict == ActiveRamp.Verdict.FAILED) {
-            complete(ramp, new Outcome.Failed(Problems.endFailed(ramp.lastProblem())));
+            complete(ramp, new Outcome.Failed(ramp.committed() ? Problems.pauseFailed(ramp.lastProblem())
+                : Problems.endFailed(ramp.lastProblem())));
         }
     }
 
     private void complete(ActiveRamp ramp, Outcome outcome) {
-        active = null;
+        put(null);
         points.dropRamp(ramp.id());
         settler.settle(ramp.command(), outcome, ramp.startedAt());
         after.add(() -> links.ramps().forget(ramp.id()));
@@ -220,10 +258,36 @@ final class RampLane {
 
     /** Ends the ramp as cancelled: the slot is cleared, its points dropped, and the runner forgets it. */
     void end(CancelReason reason, CommandId by, ActiveRamp ramp) {
-        active = null;
+        put(null);
         points.dropRamp(ramp.id());
         settler.settle(ramp.command(), new Outcome.Cancelled(reason, by), ramp.startedAt());
         after.add(() -> links.ramps().forget(ramp.id()));
+    }
+
+    /**
+     * Ends the installed ramp, if it is the one the runner judged, because its device is gone or has been offline for
+     * good. A ramp past its commit point cannot be cancelled, so it fails as its pause that never landed.
+     *
+     * @return true if the ramp was ended
+     */
+    boolean endJudged(CommandId rampId, CancelReason reason) {
+        if (active == null || !active.id().equals(rampId)) {
+            return false;
+        }
+        if (active.committed()) {
+            complete(active, new Outcome.Failed(Problems.pauseFailed(active.lastProblem())));
+        } else {
+            end(reason, null, active);
+        }
+        return true;
+    }
+
+    /** Ends the installed ramp as cancelled, if it is the one named, unless it is past its commit point. */
+    CompletableFuture<Void> cancelInstalled(CommandId rampId, CancelReason reason) {
+        if (active != null && active.id().equals(rampId)) {
+            end(reason, null);
+        }
+        return points.done();
     }
 
     /**
@@ -247,15 +311,28 @@ final class RampLane {
         return active != null && active.id().equals(rampId) && active.commitPausing();
     }
 
+    /** Lets the ramp know a command is being dropped, so a mark held for it is given back once the lock is gone. */
+    void releaseMark(CommandId nudge) {
+        if (links.ramps().anyRamp()) {
+            after.add(() -> links.ramps().holding(nudge)
+                .ifPresent(ramp -> links.ledger().clearRebase(ramp.resource(), nudge)));
+        }
+    }
+
     // Shutdown
 
-    /** Ends everything: every point is dropped, the ramp is abandoned. The pending commands are the queue's own. */
+    /**
+     * Ends everything: every point is dropped, the ramp is abandoned. The pending commands are the queue's own, and a
+     * ramp command that was cancelled while it waited keeps its mark, which still decides how it ends.
+     */
     void abandon() {
-        points.clear();
-        pending.all().forEach(entry -> pending.remove(entry.command()));
+        CompletableFuture<Void> done = points.clear();
+        after.add(() -> done.complete(null));
+        pending.all().stream().filter(entry -> !entry.cancelled())
+            .forEach(entry -> pending.remove(entry.command()));
         if (active != null) {
             ActiveRamp ramp = active;
-            active = null;
+            put(null);
             settler.settle(ramp.command(), Outcomes.abandoned(), ramp.startedAt());
             after.add(() -> links.ramps().forget(ramp.id()));
         }

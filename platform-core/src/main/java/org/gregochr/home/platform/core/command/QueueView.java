@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.core.command;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.stream.Stream;
@@ -13,8 +14,10 @@ import java.util.stream.Stream;
  * @param queued the queued commands, oldest first
  * @param points the ramp's queued points, oldest first; they are internal and never found by a caller
  * @param ramp the installed ramp, or null
+ * @param cancelled the queued ramp commands that were cancelled while they waited, with the outcome each must end as
  */
-record QueueView(RunningCommand running, List<QueuedCommand> queued, List<QueuedCommand> points, RampView ramp) {
+record QueueView(RunningCommand running, List<QueuedCommand> queued, List<QueuedCommand> points, RampView ramp,
+        Map<CommandId, Outcome.Cancelled> cancelled) {
 
     /** A queue with nothing in it. */
     static final QueueView EMPTY = new QueueView(null, List.of(), List.of(), null);
@@ -24,6 +27,11 @@ record QueueView(RunningCommand running, List<QueuedCommand> queued, List<Queued
      * over it (compared by identity, so it is never equal to a view that merely is empty).
      */
     static final QueueView ABANDONED = new QueueView(null, List.of(), List.of(), null);
+
+    /** A view with no cancelled ramp command. */
+    QueueView(RunningCommand running, List<QueuedCommand> queued, List<QueuedCommand> points, RampView ramp) {
+        this(running, queued, points, ramp, Map.of());
+    }
 
     /** When the running command started, on the ticker, if one is running. */
     OptionalLong runningSince() {
@@ -36,7 +44,7 @@ record QueueView(RunningCommand running, List<QueuedCommand> queued, List<Queued
             return OptionalLong.empty();
         }
         return Stream.concat(queued.stream().limit(1), points.stream().limit(1))
-            .mapToLong(QueuedCommand::enqueuedTick).min();
+            .mapToLong(QueuedCommand::enqueuedTick).reduce((first, second) -> first - second <= 0 ? first : second);
     }
 
     /**

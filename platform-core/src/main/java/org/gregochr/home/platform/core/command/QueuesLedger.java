@@ -56,7 +56,14 @@ final class QueuesLedger implements CommandLedger {
     @Override
     public CompletableFuture<Void> cancelRamp(ResourceId resource, CancelReason reason, CommandId by,
             OptionalLong olderThan) {
-        return new RampOps(queues.requireQueue(resource)).cancel(reason, by, olderThan, olderThan);
+        OptionalLong limit = olderThan.isPresent() || by == null ? olderThan
+            : queues.sequenceOf(by).map(OptionalLong::of).orElse(OptionalLong.empty());
+        return new RampOps(queues.requireQueue(resource)).cancel(reason, by, limit, limit);
+    }
+
+    @Override
+    public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason) {
+        return new RampOps(queues.requireQueue(resource)).cancelInstalled(rampId, reason);
     }
 
     @Override
@@ -65,10 +72,11 @@ final class QueuesLedger implements CommandLedger {
     }
 
     @Override
-    public void rebaseRamp(ResourceId rampResource, ResourceId member, int units, CommandId nudge) {
+    public void rebaseRamp(ResourceId rampResource, CommandId rampId, ResourceId member, int units,
+            CommandId nudge) {
         OptionalLong sequence = nudge == null ? OptionalLong.empty()
             : queues.sequenceOf(nudge).map(OptionalLong::of).orElse(OptionalLong.empty());
-        new RampOps(queues.requireQueue(rampResource)).rebase(member, units, nudge, sequence);
+        new RampOps(queues.requireQueue(rampResource)).rebase(rampId, member, units, nudge, sequence);
     }
 
     @Override

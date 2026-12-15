@@ -47,7 +47,6 @@ class RampInstallTest {
         assertThat(view.rampKey()).isEqualTo("dusk");
         assertThat(rig.h.state("lounge").ramp().state()).isEqualTo(RampState.Phase.SCHEDULED);
         assertThat(rig.h.queues.status(id).orElseThrow().terminal()).isFalse();
-        assertThat(rig.h.queues.rampInstalled(id)).isTrue();
     }
 
     @Test

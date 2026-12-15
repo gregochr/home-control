@@ -143,18 +143,20 @@ public final class CommandQueues {
         }
         ResourceQueue queue = queueFor(resource).orElseThrow(() -> Problems.unknownResource(resource));
         CommandInvariants.check(spec);
+        CommandId id = new CommandId(deps.ids().get());
+        QueuedCommand command = new QueuedCommand(spec, id, resource, deps.clock().instant(),
+            clientId == null ? UNKNOWN_CLIENT : clientId);
+        if (spec instanceof RampCommand) {
+            // A re-post of a ramp that is already there is answered with it, even if the device is offline now.
+            Optional<CommandId> existing = queue.existingRamp(command);
+            if (existing.isPresent()) {
+                return existing.get();
+            }
+        }
         if (deps.availability().offline(resource, deps.store().get(resource))) {
             throw Problems.deviceOffline(resource);
         }
-        CommandId id = new CommandId(deps.ids().get());
-        List<ResourceId> marked = ramps.mark(resource, spec, id);
-        try {
-            return queue.enqueue(new QueuedCommand(spec, id, resource, deps.clock().instant(),
-                clientId == null ? UNKNOWN_CLIENT : clientId));
-        } catch (RuntimeException e) {
-            ramps.unmark(marked, id);
-            throw e;
-        }
+        return queue.enqueue(command);
     }
 
     /**
@@ -233,6 +235,11 @@ public final class CommandQueues {
         Objects.requireNonNull(command, "command");
         requireQueue(resource);
         return sequenceOf(command).map(sequence -> applied.newerApplied(resource, family, sequence)).orElse(false);
+    }
+
+    /** The shared budget for taking queue locks at shutdown, starting now, on the shutdown clock. */
+    Deadline abortDeadline() {
+        return Deadline.after(nanoTime, ABORT_BUDGET);
     }
 
     /** The link the ramp runner attaches itself to. */
@@ -461,17 +468,6 @@ public final class CommandQueues {
     ResourceQueue requireQueue(ResourceId resource) {
         return queueFor(resource).orElseThrow(() -> new IllegalArgumentException(
             "Resource is not registered: " + resource.identity()));
-    }
-
-    /**
-     * Tells whether a command is a ramp that has been installed: begun and running on its schedule, as opposed to a
-     * ramp command whose executor is still resolving.
-     *
-     * @param id the command
-     * @return true if a ramp with this ID is installed on any resource
-     */
-    public boolean rampInstalled(CommandId id) {
-        return installed(id);
     }
 
     private boolean installed(CommandId id) {

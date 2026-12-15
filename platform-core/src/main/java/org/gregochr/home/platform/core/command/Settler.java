@@ -52,10 +52,10 @@ final class Settler {
      * pending id and desired from the resource's state, none of which needs the queue lock.
      */
     void settleAll(QueueView stuck) {
-        stuck.queued().forEach(command -> settle(command, Outcomes.droppedStale(), null));
+        stuck.queued().forEach(command -> settle(command, markOr(stuck, command, Outcomes.droppedStale()), null));
         RunningCommand current = stuck.running();
         if (current != null && !current.internal()) {
-            settle(current.command(), Outcomes.abandoned(), current.startedAt());
+            settle(current.command(), markOr(stuck, current.command(), Outcomes.abandoned()), current.startedAt());
         }
         RampView ramp = stuck.ramp();
         if (ramp != null) {
@@ -63,5 +63,11 @@ final class Settler {
         }
         deps.store().update(resource,
             state -> state.withPendingCommandId(null).withDesired(null).withRamp(null));
+    }
+
+    /** A ramp command that was cancelled while it waited ends as the cancel says, whatever shutdown would have said. */
+    private static Outcome markOr(QueueView stuck, QueuedCommand command, Outcome otherwise) {
+        Outcome.Cancelled mark = stuck.cancelled().get(command.id());
+        return mark != null ? mark : otherwise;
     }
 }

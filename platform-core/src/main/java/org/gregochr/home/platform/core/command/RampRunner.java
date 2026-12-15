@@ -13,6 +13,7 @@ import org.gregochr.home.platform.core.liveness.Liveness;
 import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.platform.core.state.ResourceState;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Ticker;
 import org.slf4j.Logger;
@@ -39,7 +40,6 @@ public final class RampRunner {
     /** How late a wake may be before the liveness check fails (STEP-9 2.3). */
     private static final long LATE_NANOS = Ticker.nanos(Duration.ofSeconds(30));
 
-    private static final long LOCK_WAIT_NANOS = Ticker.nanos(Duration.ofMillis(50));
     private static final long OFFLINE_LIMIT_NANOS = Ticker.nanos(ActiveRamp.END_GRACE);
 
     private final CommandQueues queues;
@@ -50,6 +50,7 @@ public final class RampRunner {
     private final Map<CommandId, ResourceId> tracked = new ConcurrentHashMap<>();
     private final Object arming = new Object();
     private ScheduledHandle armed;
+    private long armedFor;
     private volatile long expectedBy;
     private volatile boolean stopped;
 
@@ -77,13 +78,8 @@ public final class RampRunner {
         return tracked.size();
     }
 
-    /**
-     * Tells whether {@link #stop} has been called: a stopped runner issues nothing, and a ramp that starts is
-     * abandoned.
-     *
-     * @return true once stopped
-     */
-    public boolean stopped() {
+    /** Whether {@link #stop} has been called: a stopped runner issues nothing, and a ramp that starts is abandoned. */
+    boolean stopped() {
         return stopped;
     }
 
@@ -114,8 +110,9 @@ public final class RampRunner {
 
     /**
      * Stops issuing points and ends every ramp as abandoned, before the queues drain (R20). The flag is set first, so
-     * a point cannot be enqueued after it. A queue whose lock is not had within a short while is left to the queues'
-     * abort, which settles its ramp.
+     * a point cannot be enqueued after it. The queues' locks are waited for within one abort budget between them (the
+     * drain's own per-queue patience); a queue whose lock is not had in that time is left to the queues' abort, which
+     * settles its ramp.
      */
     public void stop() {
         stopped = true;
@@ -125,9 +122,10 @@ public final class RampRunner {
                 armed = null;
             }
         }
+        Deadline budget = queues.abortDeadline();
         for (ResourceQueue queue : queues.allQueues()) {
             try {
-                if (!new RampOps(queue).stop(LOCK_WAIT_NANOS)) {
+                if (!new RampOps(queue).stop(Math.max(0, budget.remainingNanos()))) {
                     LOG.warn("The ramp of {} was left to the shutdown: its queue lock was busy", queue.id().identity());
                 }
             } catch (RuntimeException e) {
@@ -137,16 +135,32 @@ public final class RampRunner {
         tracked.clear();
     }
 
+    /**
+     * Schedules a wake, but only ever earlier: a wake already pending for the same time or sooner is kept, so a poke
+     * during a pass is never replaced by the later wake that pass asks for.
+     */
     private void arm(Duration delay) {
         synchronized (arming) {
             if (stopped) {
                 return;
             }
+            long dueAt = deps.ticker().getAsLong() + Ticker.nanos(delay);
+            if (armed != null && armedFor - dueAt <= 0) {
+                return;
+            }
             if (armed != null) {
                 armed.cancel();
             }
-            expectedBy = deps.ticker().getAsLong() + Ticker.nanos(delay);
+            expectedBy = dueAt;
+            armedFor = dueAt;
             armed = deps.scheduler().schedule(this::wake, delay);
+        }
+    }
+
+    /** The pending wake has fired (or a caller is waking by hand): nothing is pending until something arms. */
+    private void fired() {
+        synchronized (arming) {
+            armed = null;
         }
     }
 
@@ -163,6 +177,7 @@ public final class RampRunner {
         if (stopped) {
             return;
         }
+        fired();
         Duration next = LONGEST_SLEEP;
         try {
             next = pass();
@@ -178,45 +193,70 @@ public final class RampRunner {
         long now = deps.ticker().getAsLong();
         List<RampView> due = new ArrayList<>();
         long soonest = Long.MAX_VALUE;
+        boolean retry = false;
         for (Map.Entry<CommandId, ResourceId> entry : List.copyOf(tracked.entrySet())) {
             Optional<RampView> ramp = link.view(entry.getValue()).filter(view -> view.id().equals(entry.getKey()));
             if (ramp.isEmpty()) {
                 tracked.remove(entry.getKey());
-            } else if (!ramp.get().pointInFlight() && !ended(ramp.get(), now)) {
-                long dueAt = pacer.nextCall(ramp.get(), now).orElse(ramp.get().endTick());
-                if (dueAt <= now) {
+                continue;
+            }
+            Judgement judged = ended(ramp.get(), now);
+            retry |= judged == Judgement.RETRY;
+            if (judged == Judgement.LIVE && !ramp.get().pointInFlight()) {
+                long untilDue = dueAt(ramp.get(), now) - now;
+                if (untilDue <= 0) {
                     due.add(ramp.get());
                 } else {
-                    soonest = Math.min(soonest, dueAt);
+                    soonest = Math.min(soonest, untilDue);
                 }
             }
         }
-        boolean retry = !issue(due, now);
-        long wait = soonest == Long.MAX_VALUE ? LONGEST_SLEEP.toNanos() : Math.max(0, soonest - now);
-        return retry ? RETRY : Duration.ofNanos(Math.min(wait, LONGEST_SLEEP.toNanos()));
+        retry |= !issue(due, now);
+        long wait = Math.min(soonest, LONGEST_SLEEP.toNanos());
+        return retry ? RETRY : Duration.ofNanos(wait);
     }
 
     /**
-     * Cancels a ramp whose device is gone, or has been offline past the end and its grace, and says whether the
-     * ramp is not to issue a point now because its device is offline.
+     * When a ramp's next point is due: the pacer's say, or the end for a ramp that goes nowhere (a noop ramp only
+     * ever has its end), and never before the spacing an end that did not land must keep.
      */
-    private boolean ended(RampView ramp, long now) {
-        ResourceState state = deps.store().get(ramp.resource());
-        if (state.reported() instanceof GoneState) {
-            cancel(ramp, CancelReason.RESOURCE_GONE);
-            return true;
-        }
-        if (!deps.availability().offline(ramp.resource(), state)) {
-            return false;
-        }
-        if (now - ramp.endTick() > OFFLINE_LIMIT_NANOS) {
-            cancel(ramp, CancelReason.DEVICE_OFFLINE);
-        }
-        return true;
+    private long dueAt(RampView ramp, long now) {
+        long due = ramp.noop() ? ramp.endTick() : pacer.nextCall(ramp, now).orElse(ramp.endTick());
+        Long notBefore = ramp.retryAfterTick();
+        return notBefore != null && notBefore - due > 0 ? notBefore : due;
     }
 
-    private void cancel(RampView ramp, CancelReason reason) {
-        queues.ledger().cancelRamp(ramp.resource(), reason, null);
+    /** What the runner made of a ramp's device. */
+    private enum Judgement {
+        /** The device is there: the ramp may issue. */
+        LIVE,
+        /** The device is offline or gone: the ramp issues nothing this wake. */
+        SKIP,
+        /** As {@link #SKIP}, and the ramp could not be ended because its queue's lock was busy: look again soon. */
+        RETRY
+    }
+
+    /**
+     * Ends a ramp whose device is gone, or has been offline past the end and its grace, and says whether the ramp may
+     * issue a point now. It never waits for a queue lock.
+     */
+    private Judgement ended(RampView ramp, long now) {
+        ResourceState state = deps.store().get(ramp.resource());
+        if (state.reported() instanceof GoneState) {
+            return end(ramp, CancelReason.RESOURCE_GONE);
+        }
+        if (!deps.availability().offline(ramp.resource(), state)) {
+            return Judgement.LIVE;
+        }
+        if (now - ramp.endTick() > OFFLINE_LIMIT_NANOS) {
+            return end(ramp, CancelReason.DEVICE_OFFLINE);
+        }
+        return Judgement.SKIP;
+    }
+
+    private Judgement end(RampView ramp, CancelReason reason) {
+        boolean done = new RampOps(queues.requireQueue(ramp.resource())).tryEndJudged(ramp.id(), reason);
+        return done ? Judgement.SKIP : Judgement.RETRY;
     }
 
     /**
@@ -231,7 +271,7 @@ public final class RampRunner {
         List<RampView> chosen = pacer.choose(due, now);
         boolean all = chosen.size() == due.size();
         for (RampView ramp : chosen) {
-            RampPoint.Kind kind = now >= ramp.endTick() ? RampPoint.Kind.END : RampPoint.Kind.STEP;
+            RampPoint.Kind kind = now - ramp.endTick() >= 0 ? RampPoint.Kind.END : RampPoint.Kind.STEP;
             RampPoint point = RampPoint.of(ramp.id(), now, kind);
             all &= new RampOps(queues.requireQueue(ramp.resource())).tryEnqueuePoint(point);
         }

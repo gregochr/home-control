@@ -1,5 +1,6 @@
 package org.gregochr.home.platform.core.command;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -194,6 +195,17 @@ abstract class LockedQueue {
     /** Finds the acceptance sequence of a command that is queued or running here, without the lock. */
     final Optional<Long> sequenceOf(CommandId commandId) {
         return view.read().sequenceOf(commandId);
+    }
+
+    /** The commands queued or running here (never a ramp's points), as last published. Lock-free. */
+    final List<QueuedCommand> pendingCommands() {
+        QueueView seen = view.read();
+        List<QueuedCommand> all = new ArrayList<>();
+        if (seen.running() != null && !seen.running().internal()) {
+            all.add(seen.running().command());
+        }
+        all.addAll(seen.queued());
+        return all;
     }
 
     /** The ramp installed here, as last published. Lock-free. */

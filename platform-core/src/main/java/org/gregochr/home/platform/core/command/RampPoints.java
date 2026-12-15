@@ -80,12 +80,18 @@ final class RampPoints {
         supersedeHolds(hold -> RampEffect.overriding(hold.family(), command).isPresent());
     }
 
-    /** Fences and drops every point, and fences the running one. */
-    void clear() {
+    /**
+     * Fences and drops every point, and fences the running one, which will never report: its wait is over.
+     *
+     * @return the future to complete once the lock is released, which the overrides wait on
+     */
+    CompletableFuture<Void> clear() {
         drop(point -> true);
         if (running != null) {
             running.fence();
+            running = null;
         }
+        return done;
     }
 
     private void drop(Predicate<RampPoint> which) {

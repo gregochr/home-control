@@ -33,6 +33,7 @@ final class RampRig {
     volatile boolean onPending;
     final List<Object> reportsWatched = new CopyOnWriteArrayList<>();
     volatile Function<RampPoint, Outcome.Executed> pointBehaviour;
+    volatile CommandExecutor rampExecutor;
     volatile CommandExecutor other = (command, context) -> new Outcome.Succeeded(false, null);
 
     RampRig(String... rooms) {
@@ -54,7 +55,9 @@ final class RampRig {
 
     private Outcome.Executed execute(QueuedCommand command, ExecutionContext context) throws InterruptedException {
         if (command.spec() instanceof RampSpec spec) {
-            return new Outcome.Ongoing(spec.startedBy(context, onPending));
+            CommandExecutor custom = rampExecutor;
+            return custom != null ? custom.execute(command, context)
+                : new Outcome.Ongoing(spec.startedBy(context, onPending));
         }
         if (command.spec() instanceof RampPoint point) {
             points.add(point);

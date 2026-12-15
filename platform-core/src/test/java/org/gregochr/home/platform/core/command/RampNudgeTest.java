@@ -1,7 +1,6 @@
 package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.List;
@@ -9,9 +8,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.ResourceId;
-import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,7 +52,7 @@ class RampNudgeTest {
         RampView view = rig.ramp("lounge").orElseThrow();
         assertThat(view.plan().fromUnits()).isEqualTo(150.0);
         assertThat(view.endAt()).isAfterOrEqualTo(view.startAt());
-        assertThat(view.base(lounge)).isEqualTo(rig.h.queues.sequenceOf(bump).orElse(view.base(lounge)));
+        assertThat(view.base(lounge)).isEqualTo(rig.h.queues.sequenceOf(bump).orElseThrow());
         assertThat(view.base(lounge)).isGreaterThan(view.sequence());
     }
 
@@ -69,7 +68,7 @@ class RampNudgeTest {
     }
 
     @Test
-    void aNudgeThatFinishesWhileARampWaitsToStartMovesTheRampThatThenInstalls() {
+    void aNudgeAcceptedBeforeARampThatIsStillPendingDoesNotMoveIt() {
         rig.other = (command, context) -> new Outcome.Succeeded(false, 150);
         rig.h.enqueue("lounge", bump());
         rig.h.enqueue("lounge", rig.spec("dusk", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
@@ -77,24 +76,28 @@ class RampNudgeTest {
         rig.h.runNext("lounge");
         rig.h.runNext("lounge");
 
-        assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).isEqualTo(150.0);
+        assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).as("the ramp keeps its explicit from")
+            .isEqualTo(80 * 2.54);
     }
 
     @Test
-    void aNudgeToAMemberIsMarkedOnTheRampBeforeItIsAcceptedAndMovesTheRampWhenItLands() {
+    void aNudgeToAMemberIsMarkedWhenTheWorkerTakesItAndMovesTheRampWhenItLands() {
         rig.install("lounge", wide("wide"));
-        rig.other = (command, context) -> new Outcome.Succeeded(false, 140);
+        AtomicReference<Set<CommandId>> marksWhileRunning = new AtomicReference<>();
+        rig.other = (command, context) -> {
+            marksWhileRunning.set(rig.ramp("lounge").orElseThrow().marks().keySet());
+            return new Outcome.Succeeded(false, 140);
+        };
 
         CommandId nudge = rig.h.enqueue("kitchen", bump());
-
-        assertThat(rig.ramp("lounge").orElseThrow().marks()).containsKey(nudge);
-        assertThat(rig.ramp("lounge").orElseThrow().liveMark(kitchen, rig.h.deps.ticker().getAsLong(),
-            Duration.ofSeconds(60).toNanos())).isTrue();
+        assertThat(rig.ramp("lounge").orElseThrow().marks()).as("not marked at intake").isEmpty();
         rig.h.runNext("kitchen");
 
+        assertThat(marksWhileRunning.get()).containsExactly(nudge);
         RampView view = rig.ramp("lounge").orElseThrow();
         assertThat(view.marks()).isEmpty();
         assertThat(view.plan().fromUnits()).isEqualTo(140.0);
+        assertThat(view.base(kitchen)).isEqualTo(rig.h.queues.sequenceOf(nudge).orElseThrow());
         assertThat(view.base(kitchen)).isGreaterThan(view.sequence());
     }
 
@@ -112,22 +115,12 @@ class RampNudgeTest {
     }
 
     @Test
-    void aMemberNudgeThatIsRefusedAtIntakeTakesItsMarkBack() {
-        rig.install("lounge", wide("wide"));
-        for (int i = 0; i < QueuePlanner.MAX_QUEUED; i++) {
-            rig.h.enqueue("kitchen", FakeCommandSpec.named("fill" + i).family("volume").build());
-        }
-
-        assertThatThrownBy(() -> rig.h.enqueue("kitchen", bump())).isInstanceOf(CommandRejectedException.class);
-
-        assertThat(rig.ramp("lounge").orElseThrow().marks()).isEmpty();
-    }
-
-    @Test
     void aMarkThatNeverFinishesExpiresWhenTheNextPointIsAccepted() {
         rig.install("lounge", wide("wide"));
         rig.pacer.next = view -> Optional.of(view.startTick());
-        rig.h.enqueue("kitchen", bump());
+        CommandId nudge = new CommandId(new java.util.UUID(6, 6));
+        rig.h.queues.ledger().markRebase(lounge, kitchen, nudge);
+        assertThat(rig.ramp("lounge").orElseThrow().marks()).containsKey(nudge);
         rig.advance(Duration.ofMinutes(2));
         rig.h.runNext("lounge");
 
@@ -139,10 +132,16 @@ class RampNudgeTest {
     @Test
     void aMemberNudgeOfAnotherFamilyIsNotMarked() {
         rig.install("lounge", wide("wide"));
+        AtomicReference<Set<CommandId>> marksWhileRunning = new AtomicReference<>();
+        rig.other = (command, context) -> {
+            marksWhileRunning.set(rig.ramp("lounge").orElseThrow().marks().keySet());
+            return new Outcome.Succeeded(false, null);
+        };
 
         rig.h.enqueue("kitchen", FakeCommandSpec.named("volume").family("volume").build());
+        rig.h.runNext("kitchen");
 
-        assertThat(rig.ramp("lounge").orElseThrow().marks()).isEmpty();
+        assertThat(marksWhileRunning.get()).isEmpty();
     }
 
     @Test
@@ -204,9 +203,9 @@ class RampNudgeTest {
         CommandId nudge = new CommandId(new java.util.UUID(5, 5));
 
         ledger.markRebase(lounge, kitchen, nudge);
-        ledger.rebaseRamp(lounge, kitchen, 100, nudge);
+        ledger.rebaseRamp(lounge, nudge, kitchen, 100, nudge);
         ledger.clearRebase(lounge, nudge);
-        ledger.rebaseRamp(lounge, kitchen, 100, null);
+        ledger.rebaseRamp(lounge, nudge, kitchen, 100, null);
 
         assertThat(rig.ramp("lounge")).isEmpty();
         assertThat(ledger.commitPausing(lounge, nudge)).isFalse();

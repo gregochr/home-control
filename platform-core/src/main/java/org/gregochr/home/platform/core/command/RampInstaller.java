@@ -40,7 +40,8 @@ final class RampInstaller {
 
     /**
      * Installs the ramp the finished command began, replacing the ramp that is installed, or settles the command
-     * without installing it.
+     * without installing it. A ramp that is past its commit point is not replaced: the newcomer fails. A ramp command
+     * that was cancelled while it waited never gets here ({@link RampLane#finished} settles it with its mark).
      *
      * @param finished the ramp command, whose starter returned {@link Outcome.Ongoing}
      * @param result the starter's result
@@ -50,8 +51,8 @@ final class RampInstaller {
     ActiveRamp install(RunningCommand finished, Outcome.Executed result, ActiveRamp current) {
         RampStart start = ((Outcome.Ongoing) result).start();
         QueuedCommand command = finished.command();
-        Optional<RampPending.Entry> entry = pending.remove(command);
-        Optional<Outcome> refusal = refusal(entry, start, command);
+        pending.remove(command);
+        Optional<Outcome> refusal = refusal(start, command, current);
         if (refusal.isPresent()) {
             settler.settle(command, refusal.get(), finished.startedAt());
             return current;
@@ -60,7 +61,7 @@ final class RampInstaller {
             lane.end(CancelReason.REPLACED, command.id(), current);
         }
         ActiveRamp next = new ActiveRamp(command, id, finished.startedAt(), finished.startedTick(), start);
-        entry.flatMap(RampPending.Entry::rebase).ifPresent(units -> next.rebase(units, deps.ticker().getAsLong()));
+        joinMembers(next, start, command);
         lane.defer(() -> links.ramps().track(id, command.id()));
         start.overlaps().forEach(overlap -> lane.defer(() ->
             links.ledger().cancelRamp(overlap, CancelReason.REPLACED, command.id(),
@@ -68,7 +69,22 @@ final class RampInstaller {
         return next;
     }
 
-    private Optional<Outcome> refusal(Optional<RampPending.Entry> entry, RampStart start, QueuedCommand command) {
+    /**
+     * Brings the members' bases up to what they had applied when the starter read their levels, and marks the nudges
+     * still queued or running on them, whose rebase is on its way (STEP-9 2.4, R4).
+     */
+    private void joinMembers(ActiveRamp next, RampStart start, QueuedCommand command) {
+        long now = deps.ticker().getAsLong();
+        CommandFamily family = command.spec().family().orElseThrow();
+        for (ResourceId member : start.members()) {
+            next.raiseBase(member, links.ramps().appliedSequence(member));
+            links.ramps().pendingOn(member).stream()
+                .filter(nudge -> nudge.spec().onRamp(family) instanceof RampEffect.Rebase)
+                .forEach(nudge -> next.mark(nudge.id(), member, now));
+        }
+    }
+
+    private Optional<Outcome> refusal(RampStart start, QueuedCommand command, ActiveRamp current) {
         if (!links.ramps().attached()) {
             LOG.error("Command {} started a ramp, but this service has no ramp runner", command.id());
             return Optional.of(Outcomes.failedInternally());
@@ -76,8 +92,8 @@ final class RampInstaller {
         if (links.ramps().stopped()) {
             return Optional.of(Outcomes.abandoned());
         }
-        if (entry.filter(RampPending.Entry::cancelled).isPresent()) {
-            return Optional.of(entry.get().outcome());
+        if (current != null && current.committed()) {
+            return Optional.of(new Outcome.Failed(Problems.rampEnding()));
         }
         return start.overlaps().stream().flatMap(overlap -> links.ramps().view(overlap).stream())
             .filter(other -> other.sequence() > command.sequence()).findFirst()

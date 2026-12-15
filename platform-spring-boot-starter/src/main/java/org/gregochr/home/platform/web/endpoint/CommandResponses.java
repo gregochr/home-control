@@ -18,8 +18,8 @@ import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.command.OutcomeStore;
 import org.gregochr.home.platform.core.command.PreferWait;
-import org.gregochr.home.platform.core.command.WaitMode;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
@@ -68,7 +68,7 @@ public final class CommandResponses {
     private final CommandQueues queues;
     private final Set<PendingWait> pending = ConcurrentHashMap.newKeySet();
 
-    private record PendingWait(CommandId id, CompletableFuture<CommandStatus> future) {
+    private record PendingWait(CommandId id, CompletableFuture<OutcomeStore.Started> future) {
     }
 
     /**
@@ -89,7 +89,7 @@ public final class CommandResponses {
      * @return a {@code ResponseEntity}, or a {@code DeferredResult} of one when the request waits
      */
     public Object respond(HttpServletRequest request, CommandId id) {
-        return PreferWait.parse(preferHeaders(request)).<Object>map(wait -> waitFor(id, wait, WaitMode.UNTIL_FINAL))
+        return PreferWait.parse(preferHeaders(request)).<Object>map(wait -> waitFor(id, wait, false))
             .orElseGet(() -> accepted(id));
     }
 
@@ -104,7 +104,7 @@ public final class CommandResponses {
      */
     public Object respondRamp(HttpServletRequest request, CommandId id) {
         return PreferWait.parse(preferHeaders(request))
-            .<Object>map(wait -> waitFor(id, wait, WaitMode.UNTIL_STARTED)).orElseGet(() -> accepted(id));
+            .<Object>map(wait -> waitFor(id, wait, true)).orElseGet(() -> accepted(id));
     }
 
     /**
@@ -117,7 +117,7 @@ public final class CommandResponses {
      */
     public Object lookup(HttpServletRequest request, CommandStatus status) {
         return PreferWait.parse(preferHeaders(request))
-            .<Object>map(wait -> waitFor(status.commandId(), wait, WaitMode.UNTIL_FINAL))
+            .<Object>map(wait -> waitFor(status.commandId(), wait, false))
             .orElseGet(() -> ResponseEntity.ok(EventCodec.CommandWire.of(status)));
     }
 
@@ -149,7 +149,8 @@ public final class CommandResponses {
      */
     public void completeAll() {
         for (PendingWait wait : pending) {
-            queues.status(wait.id()).ifPresentOrElse(wait.future()::complete,
+            queues.status(wait.id()).ifPresentOrElse(
+                status -> wait.future().complete(new OutcomeStore.Started(status, false)),
                 () -> wait.future().completeExceptionally(unknownCommand()));
         }
     }
@@ -163,10 +164,12 @@ public final class CommandResponses {
         return pending.size();
     }
 
-    private Object waitFor(CommandId id, Duration wait, WaitMode mode) {
-        CompletableFuture<CommandStatus> future = queues.outcomes().await(id, wait, mode);
+    private Object waitFor(CommandId id, Duration wait, boolean untilStarted) {
+        OutcomeStore outcomes = queues.outcomes();
+        CompletableFuture<OutcomeStore.Started> future = untilStarted ? outcomes.awaitStarted(id, wait)
+            : outcomes.await(id, wait).thenApply(status -> new OutcomeStore.Started(status, false));
         if (future.isDone()) {
-            return answer(id, future, mode);
+            return answer(id, future);
         }
         PendingWait waiting = new PendingWait(id, future);
         pending.add(waiting);
@@ -174,7 +177,7 @@ public final class CommandResponses {
             () -> timedOut(id, waiting));
         future.whenComplete((status, failure) -> {
             pending.remove(waiting);
-            deferred.setResult(answer(id, future, mode));
+            deferred.setResult(answer(id, future));
         });
         return deferred;
     }
@@ -187,9 +190,9 @@ public final class CommandResponses {
     }
 
     /** Turns a finished wait into the response the table above gives; an unknown command is a thrown 404. */
-    private Object answer(CommandId original, CompletableFuture<CommandStatus> future, WaitMode mode) {
+    private Object answer(CommandId original, CompletableFuture<OutcomeStore.Started> future) {
         try {
-            return respondTo(original, future.join(), mode);
+            return respondTo(original, future.join());
         } catch (CompletionException failure) {
             return failure.getCause() instanceof CommandRejectedException rejected
                 ? ProblemResponses.entity(rejected.problem())
@@ -197,10 +200,10 @@ public final class CommandResponses {
         }
     }
 
-    private ResponseEntity<?> respondTo(CommandId original, CommandStatus awaited, WaitMode mode) {
+    private ResponseEntity<?> respondTo(CommandId original, OutcomeStore.Started ended) {
+        CommandStatus awaited = ended.status();
         if (!awaited.terminal()) {
-            return mode == WaitMode.UNTIL_STARTED && queues.rampInstalled(original)
-                ? started(accepted(awaited)) : accepted(awaited);
+            return ended.installed() ? started(accepted(awaited)) : accepted(awaited);
         }
         EventCodec.CommandWire survivor = EventCodec.CommandWire.of(awaited);
         Optional<CommandStatus> superseded = queues.outcomes().find(original)

@@ -13,6 +13,10 @@ public interface RampPacer {
     /**
      * Says when a ramp next wants a point.
      *
+     * <p>The runner does not ask about a ramp that {@linkplain RampView#noop() goes nowhere}: it issues only that
+     * ramp's end, at the end, and the end's executor makes no device call unless {@code thenOff}. After an end that
+     * did not land, the runner keeps at least a quarter of a second before it issues the next, whatever this says.
+     *
      * @param ramp the ramp as published
      * @param nowTick the ticker's reading
      * @return the tick the next point is due at, or empty to wait for the ramp's end
