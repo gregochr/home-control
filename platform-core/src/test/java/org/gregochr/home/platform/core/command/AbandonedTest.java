@@ -9,6 +9,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.junit.jupiter.api.Test;
 
 /** A command running at the shutdown deadline may have been applied, so it is abandoned, not dropped. */
@@ -37,9 +38,9 @@ class AbandonedTest {
         h.queues.shutdown(Duration.ofMillis(100));
 
         assertThat(future).isCompleted();
-        assertThat(future.join()).isEqualTo(new CommandStatus(running, "on", CommandStatus.Phase.FINAL,
+        assertThat(Bounded.result(future)).isEqualTo(new CommandStatus(running, "on", CommandStatus.Phase.FINAL,
             new Outcome.Abandoned(), "test-client", startedAt, startedAt, startedAt.plusSeconds(3)));
-        assertThat(waitingForQueued.join().outcome()).isEqualTo(new Outcome.DroppedStale());
+        assertThat(Bounded.result(waitingForQueued).outcome()).isEqualTo(new Outcome.DroppedStale());
     }
 
     @Test

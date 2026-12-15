@@ -278,7 +278,7 @@ class ExecutorPlayTest {
     }
 
     @Test
-    void aWriteSlowerThanFiveSecondsStillTakesTheCoordinatorAndPlays() throws Exception {
+    void aJoinThatTakesSixSecondsOfManualTimeIsFollowedByThePlay() throws Exception {
         try (SonosRig rig = SonosRig.of(1, 2)) {
             rig.sonos.onCall(call -> {
                 if (call.equals("join(2,1)")) {

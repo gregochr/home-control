@@ -37,7 +37,7 @@ class MdnsListenAddressTest {
         return new LinkSettings("", advertiseIp, target -> {
             routed.add(target);
             return routeGives;
-        }, new InetSocketAddress(LAN, 0), seeds, TestTimings.normal(), TestPatience.SOCKET, source);
+        }, new InetSocketAddress(LAN, 0), seeds, TestTimings.normal(), TestPatience.SOCKET, Optional.of(source));
     }
 
     private MdnsListenAddress factory(Optional<InetAddress> advertiseIp, List<InetSocketAddress> seeds) {

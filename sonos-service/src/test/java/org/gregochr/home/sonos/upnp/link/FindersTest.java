@@ -55,7 +55,7 @@ class FindersTest {
 
     private static LinkSettings settings(MdnsChannelSource mdns) {
         return new LinkSettings("", Optional.empty(), target -> Optional.empty(), new InetSocketAddress(LOOPBACK, 0),
-            List.of(), TestTimings.normal(), TestPatience.SOCKET, mdns);
+            List.of(), TestTimings.normal(), TestPatience.SOCKET, Optional.ofNullable(mdns));
     }
 
     private HouseholdFinder.Result find(LinkSettings settings) {

@@ -17,12 +17,11 @@ import java.util.Optional;
  * @param timings every duration and bound
  * @param connectTimeout how long a connect to a speaker may take (2 s in production)
  * @param mdnsChannels opens the channel of each mDNS search round on the interface of the link's local address,
- *     or null when mDNS is off ({@code sonos.mdns}, on
- *     by default)
+ *     or empty when mDNS is off ({@code sonos.mdns}, on by default)
  */
 public record LinkSettings(String householdPin, Optional<InetAddress> advertiseIp, LocalAddress.Route route,
                            InetSocketAddress eventBind, List<InetSocketAddress> seeds, LinkTimings timings,
-                           Duration connectTimeout, MdnsChannelSource mdnsChannels) {
+                           Duration connectTimeout, Optional<MdnsChannelSource> mdnsChannels) {
 
     /**
      * Copies the seeds.

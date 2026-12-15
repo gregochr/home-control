@@ -143,11 +143,11 @@ class NetworkBeansTest {
 
     @Test
     void mdnsOnGivesTheLinkAFactoryForItsChannels() {
-        assertThat(beans.linkSettings(withMdns(true)).mdnsChannels()).isNotNull();
+        assertThat(beans.linkSettings(withMdns(true)).mdnsChannels()).isPresent();
     }
 
     @Test
     void mdnsOffLeavesTheLinkWithNoFactory() {
-        assertThat(beans.linkSettings(withMdns(false)).mdnsChannels()).isNull();
+        assertThat(beans.linkSettings(withMdns(false)).mdnsChannels()).isEmpty();
     }
 }

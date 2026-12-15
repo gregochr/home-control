@@ -17,7 +17,7 @@ class TickerTest {
     private static final long FIVE_SECONDS = Duration.ofSeconds(5).toNanos();
 
     @Test
-    void theSystemTickerNeverRunsBackwardsAndIsNanoTime() {
+    void theSystemTickerNeverRunsBackwardsAndReadsBetweenTwoNanoTimeReadings() {
         LongSupplier system = Ticker.system();
 
         long before = System.nanoTime();

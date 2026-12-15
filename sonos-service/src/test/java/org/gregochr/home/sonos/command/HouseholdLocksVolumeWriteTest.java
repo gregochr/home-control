@@ -10,6 +10,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -157,7 +158,7 @@ class HouseholdLocksVolumeWriteTest {
             }
         });
         link.start();
-        link.join();
+        Bounded.join(link);
 
         assertThat(thrown.get()).hasMessageContaining("link thread");
     }
@@ -177,7 +178,7 @@ class HouseholdLocksVolumeWriteTest {
 
         assertThat(locks.holdsNothing()).isTrue();
         release.countDown();
-        holder.join();
+        Bounded.join(holder);
     }
 
     @Test
@@ -200,8 +201,8 @@ class HouseholdLocksVolumeWriteTest {
         assertThat(locks.probe().volumeWriteQueueLength(P2)).isZero();
         assertThat(got.get()).isFalse();
         release.countDown();
-        waiter.join();
-        holder.join();
+        Bounded.join(waiter);
+        Bounded.join(holder);
 
         assertThat(got.get()).isTrue();
         assertThat(locks.probe().volumeWriteQueueLength(P1)).isZero();

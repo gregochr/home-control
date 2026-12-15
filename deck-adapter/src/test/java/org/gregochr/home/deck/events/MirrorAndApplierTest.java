@@ -7,10 +7,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import ch.qos.logback.classic.Level;
 import org.gregochr.home.deck.events.StreamApplier.Result;
 import org.gregochr.home.deck.testing.LogCapture;
+import org.gregochr.home.platform.core.testing.Bounded;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 
 /** The mirror's bound and copy-on-write, and the applier's epoch, generation and sequence rules, without a socket. */
@@ -308,29 +311,42 @@ class MirrorAndApplierTest {
     void aReaderNeverSeesTheEpochOfOneSnapshotWithTheViewsOfAnother() throws Exception {
         Mirror mirror = new Mirror(ServiceName.HUE, 10, changed -> { });
         AtomicBoolean writing = new AtomicBoolean(true);
+        AtomicBoolean abandoned = new AtomicBoolean();
+        AtomicInteger reads = new AtomicInteger();
+        // The writer keeps publishing until the reader has read while it wrote, so the two always overlap. It also
+        // stops at the patience deadline, so a mirror that never publishes fails the assertion below, not hangs.
+        long giveUp = System.nanoTime() + TestPatience.PATIENCE.toNanos();
         Thread writer = new Thread(() -> {
-            for (int round = 0; round < 50_000; round++) {
-                boolean even = round % 2 == 0;
-                MirrorKit.snapshot(mirror, even ? "even" : "odd",
-                    Map.of("rooms/lounge", new HueGroupView(even, false, null, null, null, null, null, null,
-                        false)));
+            try {
+                for (int round = 0; (round < 50_000 || reads.get() < 100) && !abandoned.get()
+                    && System.nanoTime() - giveUp < 0; round++) {
+                    boolean even = round % 2 == 0;
+                    MirrorKit.snapshot(mirror, even ? "even" : "odd",
+                        Map.of("rooms/lounge", new HueGroupView(even, false, null, null, null, null, null, null,
+                            false)));
+                }
+            } finally {
+                writing.set(false);
             }
-            writing.set(false);
         }, "mirror-writer");
         writer.start();
 
-        int reads = 0;
-        while (writing.get()) {
-            Mirror.Contents contents = mirror.current();
-            if (contents.epoch() != null) {
-                HueGroupView view = (HueGroupView) contents.views().get("rooms/lounge");
-                assertThat(view.online()).as("epoch " + contents.epoch()).isEqualTo("even".equals(contents.epoch()));
-                reads++;
+        try {
+            while (writing.get()) {
+                Mirror.Contents contents = mirror.current();
+                if (contents.epoch() != null) {
+                    HueGroupView view = (HueGroupView) contents.views().get("rooms/lounge");
+                    assertThat(view.online()).as("epoch " + contents.epoch())
+                        .isEqualTo("even".equals(contents.epoch()));
+                    reads.incrementAndGet();
+                }
             }
+        } finally {
+            abandoned.set(true);
+            Bounded.join(writer);
         }
-        writer.join();
 
-        assertThat(reads).isPositive();
+        assertThat(reads).hasValueGreaterThanOrEqualTo(100);
     }
 
     @Test

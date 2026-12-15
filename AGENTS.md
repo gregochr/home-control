@@ -66,7 +66,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   folds in each service's own vetoes (Sonos `apiDisabled`; Hue `tlsFailed`, `keyRejected`), with the specific flags
   kept as diagnostics; `gone: true` means commands get 404 (`GoneState`, in `platform-core`). The service-status
   resource is `<statusKind>/home`, and `home` is deliberately not a reserved key (a room named "Home" is
-  `rooms/home`). The deck reads only `online` and `gone`. Do not add a per-service availability rule to a client. [ADR-0004](docs/adr/0004-uniform-resource-command-state-shape.md) (amended 2026-12-10)
+  `rooms/home`). The deck reads only `online` and `gone`. Do not add a per-service availability rule to a client.
+  [ADR-0004](docs/adr/0004-uniform-resource-command-state-shape.md) (amended 2026-12-10)
 - A PR merges only with zero open SonarCloud issues, code smells included, not just a passing quality gate
   (owner, 2026-12-08). A Sonar issue is never a nit and never suppressed.
   [ADR-0020](docs/adr/0020-nits-ledger-and-get-it-right.md)
@@ -133,7 +134,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   from a library (no maintained Java library exists). [ADR-0010](docs/adr/0010-local-sonos-upnp-in-house-client.md)
 - Hue and Sonos are separate services even though both are small: each owns its devices' connections.
   [ADR-0001](docs/adr/0001-one-service-per-device-kind.md)
-- Companion is reached through `POST /api/custom-variable/<name>/value` on its HTTP API, with no auth, and with the value sent as `application/json` (a JSON string), because Companion 5.1.3 trims `text/plain` values and answers 400 to an empty one: the 5.1
+- Companion is reached through `POST /api/custom-variable/<name>/value` on its HTTP API, with no auth, and with the
+  value sent as `application/json` (a JSON string), because Companion 5.1.3 trims `text/plain` values and answers 400 to
+  an empty one: the 5.1
   REST API (`/api/v2`, bearer tokens) has no custom-variable route yet. The route is in the main HTTP API, not the
   "Deprecated HTTP API", which stays off. Port 8000 is protected by Companion binding to 127.0.0.1
   (PLAN §3.5, O11), with ufw as a second layer, not by Companion's admin lock.
@@ -223,10 +226,68 @@ Where a decision has an architecture decision record, the entry links to it (`do
   (nothing supersedes across it); restore covers nothing (it never supersedes a queued command), and a failed light
   call doesn't stop the rest.
 - A ramp's points are internal: they never appear in the outcome buffer, the event ring or `GET /v1/commands`.
-  Progress is a `ramp{…}` object in the resource's state (PLAN step 9).
+  Progress is the `ramp` member of the resource's state, required and nullable (PLAN step 9, 3.4).
+  [ADR-0004](docs/adr/0004-uniform-resource-command-state-shape.md) (amended 2026-12-15)
 - Curved ramps belong in the services (PLAN step 9, part of v1 since 2026-12-07). Until step 9 lands, clients may
-  step ramps themselves; don't add a ramp to a client of ours as a "fix".
+  step ramps themselves; don't add a ramp to a client of ours as a "fix". liminal and CineLight have no users, so
+  each moves onto the services as soon as the endpoints it needs exist, with no cut-over (owner, 2026-12-15).
   [ADR-0021](docs/adr/0021-curved-ramps-in-services.md)
+- Step 9 (`docs/STEP-9.md`, planned 2026-12-15). Each of these is deliberate:
+  - **Curve maths in the platform, scales in the services.** `platform-core`'s `ramp` package holds only
+    device-free arithmetic (curve shapes, inverses, placing points by units); each service defines its own `Scale`
+    (Hue brightness, Sonos volume). A deliberate refinement of H5 D13, which said the curves stay in the services:
+    both services need the arithmetic, and two copies would trip Sonar's duplication gate. Don't move a scale into
+    the platform or the maths into a service. [ADR-0021](docs/adr/0021-curved-ramps-in-services.md) (amended
+    2026-12-15)
+  - **The point lane.** A ramp's points run in an internal lane of the resource's queue, on its worker, in order
+    with user commands. They have no family, set no `pendingCommandId`, `desired` or settling value, don't count to
+    the 16-entry bound, never combine or supersede, emit nothing, and are skipped by name in `pendingCommandId()`,
+    `runningBefore`, `supersedeQueued`, `status`, `sequenceOf` and the `Settler`. A running point is a
+    `RunningCommand`, so the `running` liveness check covers it. [ADR-0033](docs/adr/0033-long-running-commands.md)
+  - **`cancelled`** is a terminal outcome with `cancelReason` (not `reason`: a problem's `reason` means something
+    else in the same JSON) and `byCommandId`, beside `intoCommandId`. `device-offline` and `resource-gone` are
+    reasons too. `Prefer: wait` on `GET /v1/commands/{id}` answers `cancelled` with 200, like `superseded`. A ramp
+    whose defaulted `from` equals `to` at run time succeeds with `noop` at `endAt`; a given `from` equal to `to` is
+    400. [ADR-0033](docs/adr/0033-long-running-commands.md)
+  - **The queue installs a ramp in `finish()`**, in the same critical section that clears `running`, from the
+    executor's `Outcome.Ongoing`; the starter makes no device call, and there is no `startRamp`. The ramp command
+    stays `running` until its final outcome, and `Prefer: wait` on `POST …/ramp` answers 202 `running` with
+    `Preference-Applied: wait` once it is installed, the one 202 that carries it. A ramp is cancellable from
+    acceptance (queued or resolving): a marked pending ramp never installs.
+    [ADR-0033](docs/adr/0033-long-running-commands.md)
+  - **`QueueView` holds an immutable `RampView`**, never the mutable `ActiveRamp`, which is touched only under the
+    queue lock. The runner, the pacers, `sequenceOf`, `status` and the shutdown fallback read only `RampView`s. The
+    `ramp` member is computed only in the queue's `publish()`, and a device report carries it through.
+    [ADR-0033](docs/adr/0033-long-running-commands.md)
+  - **Sonos rebase.** A volume nudge on the ramp's room or a member, and an outside Sonos volume change (owner OD1,
+    2026-12-15; a Hue outside change still cancels, `external-change`), rebase the ramp: the same curve from the new
+    level to the same `endAt`. Each member has its own **base sequence**, raised only for the nudged member, so a
+    `set-volume` on another member is still seen as newer and cancels `overridden`. A member nudge is marked first
+    (`markRebase`, keyed by the nudge's command id), a point skips a marked member instead of cancelling, and the
+    member's settle path rebases or clears the mark on every outcome; a leaked mark expires after `max-run` + 30 s.
+    Member effects run after the member's queue lock is released, so one queue lock is held at a time.
+  - **The Hue band and `ENDING`.** `HueRampWatch` is inactive until the first call lands, cancels on `on: false`
+    only after a report has shown `on: true`, and treats a brightness inside `[min(prevAim, aim) − band, max(prevAim,
+    aim) + band]` (band: 2 % or 3 units, whichever is larger) as the ramp's own; `prevAim` starts as the value before
+    the ramp. Once the `END` point is taken (`ENDING`), the ramp's own off call or `thenOff` pause never cancels it,
+    and a nudge doesn't rebase. A Sonos ramp past its commit point (`PAUSING`) can't be cancelled: `DELETE` answers
+    409 `conflict` with `reason: ramp-ending`.
+  - **Hue resampling.** A Hue ramp call is aimed when its slot comes, at the curve's value at the next call
+    (`now` plus the measured interval since this ramp's last call, at least `N × 1 s`), with that time as its
+    transition (at least 500 ms; the floor is on the transition on Hue and on the gap on Sonos). Points that get no
+    slot are skipped, never queued. `on: true` is sent on every call until one carrying it lands.
+  - **The Hue ramp budget is held from `acquire`**: at most one ramp call in flight bridge-wide, counted from its
+    `BridgeLimiter.acquire` until its call ends, not from enqueue, so a ramp queued behind a slow command holds none.
+    Ramp calls are issued only while `BridgeLimiter.quiet()` (lock-free) says no ticket waits.
+  - **The detached `DELETE` hold.** `DELETE …/ramp` on Hue, with more than 2 s of the last transition left, queues a
+    `HOLD` point whose target is fixed at the `DELETE`, so the lights stop where they are; it is not discarded
+    because its ramp is gone. Every later override (own group, overlapping group, `all-off`, shutdown) supersedes
+    it, and a running hold is fenced like a point. `DELETE` skips the 503 and 429 intake checks.
+  - **Ramps are abandoned on shutdown.** `RampRunner.stop()` runs first: its `stopped` flag before anything else,
+    then each ramp settled `abandoned`, its points (`HOLD` included) dropped and its member cleared before the queues
+    drain; a queue whose lock it can't take is ended by the stuck-lock path, and every abandonment path does the
+    same for the slot. A ramp is not resumed by the service after a restart: the client re-posts it (O10).
+    [ADR-0033](docs/adr/0033-long-running-commands.md)
 - `GET /v1/commands` is a debugging and admin view of the outcome buffer, never a source of state.
 - hue-service (STEP-3): a key is pinned to a resource's **hashed** `id` (from `GET /v1/catalogue`), never a raw Hue
   UUID. A resource that leaves the bridge is **never unregistered** (the platform can't): it reports `gone: true`
@@ -245,7 +306,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `restart: unless-stopped`; there is no autoheal container.
 - hue-service (STEP-3, 3b): a catalogue entry's `lights` are light keys, and a light's `rooms` and `zones` are paths.
   A pin that matches nothing is listed as unresolved (`pin-unmatched`) and in `bridge/home.unresolved`; it is never
-  silently dropped. The first catalogue emits `catalogue-changed` too, so a client after a restart learns it is available; later
+  silently dropped. The first catalogue emits `catalogue-changed` too, so a client after a restart learns it is
+  available; later
   changes emit one each.
 - Breaking OpenAPI changes are judged against the latest `v*` release, not the PR's base branch (owner, 2026-12-08;
   nobody consumes the API yet). Enforcement starts at `v1.0.0` (owner, 2026-12-10,
@@ -261,7 +323,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   reports off. A command that finds its resource gone (404 from the bridge) asks the monitor for one reconcile.
 - The OpenAPI document is generated only in tests (springdoc is a test dependency) and committed as
   `hue-service/openapi.json`; the running service serves none. The `openapi-diff` step compares each service's file
-  with the latest `v*` release (see the next bullet) and passes when the baseline has no such file. The starter's ArchUnit rule lets only its OpenAPI customiser
+  with the latest `v*` release (see the next bullet) and passes when the baseline has no such file. The starter's
+  ArchUnit rule lets only its OpenAPI customiser
   depend on springdoc and swagger types.
 - A snapshot restore sends a light without dimming `{on}` only, even if it was off (it can't fade). An unkeyed
   light shows as `light/<hashed id>` in a restore's `failedStep`. A lit light gets exactly one of colour
@@ -300,7 +363,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   Every other address compares exactly, and a blank address matches nothing. A queued favourite is matched by the
   queue's `EnqueuedTransportURI`, not by the queue's own address; an event that carries it empty clears it, and an
   event without the variable keeps it. The catalogue holds each favourite's effective address (the route's, so a
-  favourite with no `res` is the `x-rincon-cpcontainer:` address it is queued under). When two favourites share an address only the service's own play names one, and a mark never
+  favourite with no `res` is the `x-rincon-cpcontainer:` address it is queued under). When two favourites share an
+  address only the service's own play names one, and a mark never
   names a key the catalogue no longer holds. A favourite without a key is never reported. `MediaUris` is the one place
   that rule lives; only `StateProjector` and `Catalogue` use it.
 - deck-adapter's `sonos_room_<room>_favourite` is one variable per room holding the favourite's key (or empty), not a
@@ -372,9 +436,11 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - The Companion push uses a `RestClient` on a request factory backed by `DeadlineExchange`: the factory gives one
   overall deadline per push, and the `RestClient` lets `MockRestServiceServer` check the request. Both of the
   adapter's JDK HTTP clients are pinned to HTTP/1.1 (no `Upgrade: h2c` on plain http).
-- No Pact consumer stands in for Companion's buttons: the consumers are `deck-adapter` and, from step 8a, `admin-app` (deck-adapter: event messages, and one
+- No Pact consumer stands in for Companion's buttons: the consumers are `deck-adapter` and, from step 8a, `admin-app`
+  (deck-adapter: event messages, and one
   HTTP interaction per provider, the 503 refused open of `GET /v1/events`, which reverses the earlier "no HTTP
-  pact"; one test per pact file writes it, the message tests only read it). The buttons are covered by the services' bodyless-request tests and hardware checks.
+  pact"; one test per pact file writes it, the message tests only read it). The buttons are covered by the services'
+  bodyless-request tests and hardware checks.
   deck-adapter sits before the services in `<modules>`, and CI deletes `pacts/*.json` before the build so an orphaned
   file fails the stale check. A Pact version bump changes the pact files' metadata, so a Dependabot Pact PR fails the
   stale check until someone commits the regenerated files; that is intended.
@@ -397,7 +463,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `CommandQueues` monitor, then a queue lock, then the store lock, and the platform never holds the monitor while it
   takes a queue lock. `clearSettling` and a worker's `finish` republish `reported()` without the service's lock, which
   is a known and accepted exemption (they carry nothing newer than the store). The starter's bean has no
-  `@ConditionalOnMissingBean`, so a service cannot replace the path to the queues and the store. A report or an occurrence for a
+  `@ConditionalOnMissingBean`, so a service cannot replace the path to the queues and the store. A report or an
+  occurrence for a
   resource that is not registered throws `IllegalArgumentException`. ArchUnit pins, by fully qualified name, that only
   `RoomStates` and `CatalogueService` (plus `config`) depend on `DeviceReports`, that nothing outside `config`, `api`
   and the one class that enqueues (`SonosCommands`, `HueCommands`) depends on `CommandQueues`, so a runner cannot regain
@@ -410,7 +477,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   out of the context's `equals`, like the ticker, and a context made without queues carries one that throws.
   `CommandQueues` does not implement it (a package-private adapter does). `recordApplied` and `newerApplied` are each
   atomic, but check, write and record are correct only under the device lock that serialises every writer of the
-  family on that resource. On Sonos that is W(p), the per-player volume-write lock, level 3, taken after V or C: the check,
+  family on that resource. On Sonos that is W(p), the per-player volume-write lock, level 3, taken after V or C: the
+  check,
   the device write and the record are atomic under it, and T write also suffices because W is only taken under T. V
   alone is not enough, because it is keyed by a coordinator an outside regroup can change without T (B8). Every
   volume writer (set-volume, step, each member of a group volume, each room of a play) takes the W of the room it
@@ -450,7 +518,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   [ADR-0022](docs/adr/0022-admin-app-read-only-client.md) (amended 2026-12-11)
 - A Sonos art read **blocks its request thread**, deliberately, the one exception to "endpoints must enqueue and
   return 202" (review focus 1, which is about commands): at most 4 fetches at once and 1 per speaker, a 500 ms
-  `tryAcquire` for a slot, at most 16 waiters in total across followers and slot waiters (one budget), one 3 s deadline per flight that the slot waits and the fetch
+  `tryAcquire` for a slot, at most 16 waiters in total across followers and slot waiters (one budget), one 3 s deadline
+  per flight that the slot waits and the fetch
   share, and no lock, queue or `DeviceReports` taken.
   Commands still answer 202 while every slot is held. [ADR-0030](docs/adr/0030-artwork-proxy.md)
 - "No art" is 404 `not-found` with `reason: no-art`, covering a missing reference, one refused by the shape or fetch
@@ -479,7 +548,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - The starter's filters start at `HIGHEST_PRECEDENCE + 2` (Origin, client id, body limit, empty body, in that order).
   `HIGHEST_PRECEDENCE` is left to Boot's encoding filter and a client app's own header filter, so admin-app's security
   headers are on the Origin filter's 403 too; `HIGHEST_PRECEDENCE + 1` is Boot's `ServerHttpObservationFilter`, which
-  stays ahead of all four. Nothing in the services registers a filter at `HIGHEST_PRECEDENCE` or `+ 1` except sonos-service's
+  stays ahead of all four. Nothing in the services registers a filter at `HIGHEST_PRECEDENCE` or `+ 1` except
+  sonos-service's
   `ArtHeadersFilter`, at `HIGHEST_PRECEDENCE`, which must run before the starter's filters so their 403, 404 and 405
   on an art path carry the protective headers; it and Boot's encoding filter do not depend on each other.
 - The starter logs a successful (2xx or 304) `GET` or `HEAD` at DEBUG, so an open admin page refreshing does not
@@ -491,9 +561,11 @@ Where a decision has an architecture decision record, the entry links to it (`do
   rule: they take query parameters as `String`, the view model validates them, and bad input returns the 400 page
   through a `ModelAndView`, never a thrown exception (which the starter would turn into problem JSON).
 - Sonos speakers are found over mDNS as well as SSDP, both rounds run on their own virtual threads and joined, never
-  cancelled or interrupted. A packet's claim is confirmed over TCP like an SSDP reply, once per address, and must be confirmed as the
+  cancelled or interrupted. A packet's claim is confirmed over TCP like an SSDP reply, once per address, and must be
+  confirmed as the
   player it names. Confirmation bounds a forged claim, but an on-link impostor that answers both questions correctly
-  can still be chosen (a residual risk that predates mDNS; with no seeds, mDNS and SSDP are the only paths). The parser is hand-written and stricter than the RFC, the channel is opened per round, and nothing from a
+  can still be chosen (a residual risk that predates mDNS; with no seeds, mDNS and SSDP are the only paths). The parser
+  is hand-written and stricter than the RFC, the channel is opened per round, and nothing from a
   packet (ids, names, addresses, the source) is ever logged or printed. Don't add a library, a long-lived socket or a
   logged packet field. [ADR-0031](docs/adr/0031-sonos-discovery-over-mdns.md)
 - Art from outside hosts is a third, separate target kind with its own rules: an `https` URL on a public host only,

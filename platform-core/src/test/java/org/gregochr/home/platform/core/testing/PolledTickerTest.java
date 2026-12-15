@@ -92,7 +92,7 @@ class PolledTickerTest {
 
         assertThat(ticker.reads()).as("the parked read is not counted").isZero();
         release.countDown();
-        reader.join();
+        Bounded.join(reader);
 
         assertThat(ticker.reads()).isEqualTo(1);
     }

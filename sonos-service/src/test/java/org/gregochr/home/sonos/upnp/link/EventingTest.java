@@ -57,7 +57,7 @@ class EventingTest {
 
     private void eventing(Optional<InetAddress> advertise, InetSocketAddress bind, LocalAddress.Route route) {
         LinkSettings settings = new LinkSettings("", advertise, route, bind, List.of(), TestTimings.normal(),
-            TestPatience.SOCKET, null);
+            TestPatience.SOCKET, Optional.empty());
         eventing = new Eventing(settings, rig.clocks, scheduler, Runnable::run, addresses, rig.health, rig.cache,
             rig.hub, reads::add, rig.applied, rig.told);
     }
@@ -240,7 +240,7 @@ class EventingTest {
         InetAddress loopback = InetAddress.getLoopbackAddress();
         LinkSettings settings = new LinkSettings("", Optional.empty(), target -> Optional.of(Ip.doc(1)),
             new InetSocketAddress(loopback, 0), List.of(new InetSocketAddress(Ip.doc(5), 1400)),
-            TestTimings.normal(), TestPatience.SOCKET, null);
+            TestTimings.normal(), TestPatience.SOCKET, Optional.empty());
         eventing = new Eventing(settings, rig.clocks, scheduler, Runnable::run, addresses, rig.health, rig.cache,
             rig.hub, reads::add, rig.applied, rig.told);
         eventing.start();
@@ -270,7 +270,7 @@ class EventingTest {
         LinkSettings settings = new LinkSettings("", Optional.empty(),
             target -> Optional.of(target.isMulticastAddress() ? Ip.doc(1) : Ip.doc(2)),
             new InetSocketAddress(loopback, 0), List.of(), TestTimings.normal(), TestPatience.SOCKET,
-            null);
+            Optional.empty());
         eventing = new Eventing(settings, rig.clocks, scheduler, Runnable::run, addresses, rig.health,
             new TopologyCache(topology -> { }), rig.hub, reads::add, rig.applied, rig.told);
         eventing.start();

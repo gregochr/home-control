@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.ResourceKind;
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
@@ -98,9 +99,9 @@ class OutcomeStoreAwaitOrderTest {
         CompletableFuture<CommandStatus> future = raced.await(id(1), WAIT);
 
         assertThat(future).isCompleted();
-        assertThat(future.join()).isEqualTo(finalStatus(1, new Outcome.Succeeded(false, null), recordedAt));
+        assertThat(Bounded.result(future)).isEqualTo(finalStatus(1, new Outcome.Succeeded(false, null), recordedAt));
         assertThat(scheduler.pendingTasks()).isZero();
         scheduler.advance(WAIT.plusSeconds(1));
-        assertThat(future.join()).isEqualTo(finalStatus(1, new Outcome.Succeeded(false, null), recordedAt));
+        assertThat(Bounded.result(future)).isEqualTo(finalStatus(1, new Outcome.Succeeded(false, null), recordedAt));
     }
 }

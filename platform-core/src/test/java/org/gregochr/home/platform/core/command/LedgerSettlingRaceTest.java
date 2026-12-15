@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.testing.WatchingReports;
@@ -101,8 +102,8 @@ class LedgerSettlingRaceTest {
             () -> aboutToClear.get() && worker.getState() == Thread.State.WAITING);
         assertThat(h.desired("lounge", "lighting")).as("the clear has not run yet").isEqualTo("on");
         releaseReport.countDown();
-        worker.join();
-        link.join();
+        Bounded.join(worker);
+        Bounded.join(link);
 
         assertThat(failure.get()).isNull();
         assertThat(h.state("lounge").desired()).isNull();

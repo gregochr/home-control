@@ -11,6 +11,7 @@ import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.command.VolumeStepSpec.Direction;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -147,7 +148,7 @@ class VolumeRegroupRaceTest {
             });
 
             Outcome stepOutcome = run(rig, stepId, new VolumeStepSpec(Direction.UP, 1, 5, 60));
-            newerThread.get().join();
+            Bounded.join(newerThread.get());
 
             assertThat(stepOutcome).isEqualTo(new Outcome.Succeeded(false, new VolumeValue(before + 5)));
             assertThat(newerOutcome.get()).isEqualTo(new Outcome.Succeeded(false, new VolumeValue(10)));

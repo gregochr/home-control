@@ -11,6 +11,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.testing.Bounded;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -60,7 +62,7 @@ class QueueWakeAndLockTest {
 
         h.runNext("lounge");
 
-        assertThat(future.join().outcome()).isEqualTo(new Outcome.Succeeded(false, null));
+        assertThat(Bounded.result(future).outcome()).isEqualTo(new Outcome.Succeeded(false, null));
         assertLockFree();
     }
 
@@ -73,7 +75,7 @@ class QueueWakeAndLockTest {
 
         h.runNext("lounge");
 
-        assertThat(future.join().outcome()).isEqualTo(new Outcome.DroppedStale());
+        assertThat(Bounded.result(future).outcome()).isEqualTo(new Outcome.DroppedStale());
         assertLockFree();
     }
 
@@ -84,7 +86,7 @@ class QueueWakeAndLockTest {
 
         QueueAborts.abort(h, "lounge");
 
-        assertThat(future.join().outcome()).isEqualTo(new Outcome.DroppedStale());
+        assertThat(Bounded.result(future).outcome()).isEqualTo(new Outcome.DroppedStale());
         assertLockFree();
     }
 
@@ -109,6 +111,31 @@ class QueueWakeAndLockTest {
         h.runNext("lounge");
         assertThat(queue().awaitIdle(1_000_000)).isTrue();
         assertLockFree();
+    }
+
+    @Test
+    void anEnqueueThatCancelsTheLastQueuedCommandWakesAnIdleWaiterAtOnce() {
+        h.enqueue("lounge", TestSpecs.toggle());
+        CompletableFuture<Boolean> idle = new CompletableFuture<>();
+        Thread waiter = Thread.ofPlatform().name("idle-waiter").start(() -> {
+            try {
+                idle.complete(queue().awaitIdle(TestPatience.SOCKET.toNanos()));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                idle.completeExceptionally(e);
+            }
+        });
+        try {
+            await().atMost(PATIENCE).until(() -> waiter.getState() == Thread.State.TIMED_WAITING);
+
+            h.enqueue("lounge", TestSpecs.toggle());
+
+            // READS, not PATIENCE: a wake is a signal, not I/O, and a missed one must fail inside PIT's own timeout.
+            assertThat(idle).succeedsWithin(TestPatience.READS).isEqualTo(true);
+        } finally {
+            waiter.interrupt();
+            Bounded.join(waiter);
+        }
     }
 
     @Test

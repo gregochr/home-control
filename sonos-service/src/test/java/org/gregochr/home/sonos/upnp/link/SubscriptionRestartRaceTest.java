@@ -12,6 +12,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
@@ -69,7 +70,7 @@ class SubscriptionRestartRaceTest {
 
     private void finish(Thread restart) throws InterruptedException {
         release.countDown();
-        restart.join();
+        Bounded.join(restart, TestPatience.NETWORK);
     }
 
     @Test
@@ -180,7 +181,7 @@ class SubscriptionRestartRaceTest {
         h.manager.retry(KEY, FIRST);
         assertThat(h.seen("SUBSCRIBE")).hasSize(1);
         gate.countDown();
-        first.join();
+        Bounded.join(first, TestPatience.NETWORK);
         assertThat(h.manager.activeCount()).isEqualTo(1);
     }
 

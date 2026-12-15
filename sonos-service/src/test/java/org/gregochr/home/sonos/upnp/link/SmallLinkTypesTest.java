@@ -7,6 +7,7 @@ import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
@@ -159,7 +160,7 @@ class SmallLinkTypesTest {
         seeds.add(new InetSocketAddress(Ip.doc(1), 1400));
         LinkSettings settings = new LinkSettings("", java.util.Optional.empty(), target -> java.util.Optional.empty(),
             new InetSocketAddress(0), seeds, LinkTimings.production(), Duration.ofSeconds(2),
-            null);
+            Optional.empty());
         seeds.clear();
         assertThat(settings.seeds()).hasSize(1);
     }
