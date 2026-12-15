@@ -154,7 +154,10 @@ The same body on both services. The JSON shows the field shapes only:
 | `to` | required | required | As `from`. Hue `to = 0` ends with an off call. Sonos `to` above a room's cap is clamped per room and still succeeds, as `set-volume` does (O8). |
 | `mirekFrom`, `mirekTo` | optional | ignored, as unknown fields are | 153–500. `mirekFrom` without `mirekTo` is 400. `mirekFrom` absent means the group's reported `mirek` (D23); if that is null, the ramp fails at start (`failed`, `conflict`, `reason: no-mirek`). Default, accepted by the owner 2026-12-15 (was question 17). |
 | `durationMs` | required | required | 1,000 ms up to `home.ramps.max-duration` (default 4 h). Default, accepted by the owner 2026-12-15 (was question 2). |
-| `startAt` | optional | optional | An RFC 3339 instant with an offset. Absent means when accepted. At most `home.ramps.max-lead` ahead (default 1 h) and at most `max-duration` behind. A `startAt` in the past must carry `from`, and `mirekFrom` when `mirekTo` is given (O10). The window is a default, accepted by the owner 2026-12-15 (was question 4). |
+| `startAt` | optional | optional | An RFC 3339 instant with an offset. Absent means when accepted. At most `home.ramps.max-lead` ahead (default 1 h) and at most `max-duration` behind. A `startAt` in the past must carry `from`, and `mirekFrom` when `mirekTo` is given (O10).
+The window is checked at intake against the platform's `Clock` bean, the same clock `RampClock` converts with; a
+provider test never pins that clock, so a pact with a past `startAt` takes it from the provider state (now minus a
+fixed offset) rather than a fixed instant (2026-12-15). The window is a default, accepted by the owner 2026-12-15 (was question 4). |
 | `thenOff` | optional | optional | Default false. Hue: the lights go off at the end. Sonos: the coordinator is paused at the end. |
 
 A body that fails a rule is 400 `invalid-request`, with a detail naming the field. When `from` is given,
@@ -919,8 +922,9 @@ Both repositories are mothballed: no compatibility, no migration of saved data b
      `brightness% = volume%` mapping kept as liminal's choice, OD7). It glides (O3), lands on the same whole
      percents as the volume (2.2), and its first call turns the lights on.
   4. **Snooze and stop** `DELETE …/ramp?rampKey=wake-<alarmId>-<firing>` on each Hue room, and pause the Sonos room
-     (which ends its ramp `paused`). A 404 `no-ramp` is fine: the ramp had ended. A 409 `ramp-ending` can't occur on
-     Hue; liminal treats it as done on Sonos.
+     (which ends its ramp `paused`). A 404 `no-ramp` is fine: the ramp had ended. liminal never `DELETE`s a Sonos ramp
+     (it pauses the room, here and on sleep's Stop), and a wake ramp has no `thenOff`, so a 409 `ramp-ending` can't
+     reach liminal; if one ever did, it treats it as done (clarified 2026-12-15 in the review of liminal's pacts).
 - **Progress:**
   - the UI's `sleep:progress` and `wake:progress` come from `state` events: the room's reported `volume` and the
     `ramp` member;
@@ -937,6 +941,12 @@ Both repositories are mothballed: no compatibility, no migration of saved data b
   - the golden-fixture generator (section 5) runs against liminal's source at the pinned commit, and nothing is
     committed in liminal.
 - Spotify sleep and wake: dropped (OD5).
+- **Pact scope (2026-12-15, from the review of liminal's pacts).** Before 9c and 9d, liminal's pacts pin what the
+  ramp work verifies: the ramp `POST`s (each service's, a restart re-post on each with a provider-supplied past
+  `startAt`), Hue's `DELETE …/ramp`, the calls that end a ramp (Sonos `pause`, Hue `off`), the state message with
+  and without `ramp`, and the `command` messages. They don't pin the `failedStep` of a failed mid-ramp point, which
+  9c and 9d define per service. liminal's other calls (`stream`, `play`, `GET /v1/state`, `GET /v1/catalogue`, the
+  event stream) get their consumer pacts in 9g.
 
 ### CineLight (`plex-webhooks`)
 
@@ -1280,7 +1290,10 @@ PRs, so each gets two independent review lenses before it opens.
    - `Validation.ramp`;
    - the controller, `openapi.json`, API.md;
    - `HueRampPacer` as a bean, which turns ramps on in hue-service;
-   - liminal's Hue pact file committed and verified;
+   - liminal's Hue pact file committed and verified: `HueExternalPactTest` gains a message target and
+     `@PactVerifyProvider` producers built from real `RampState` and `Outcome` types; the stub executor answers
+     `Outcome.Ongoing` for `ramp` (or the real runner runs), so `Prefer: wait` gives 202 `running`; ramps one
+     interaction installs are cancelled after it, so the shared context stays quiet;
    - admin-app's `cancelled` outcome pact against hue-service.
 10. **9d, Sonos** (after 9b2 and the probes, in parallel with 9c):
     - `RampSpec`, `SonosRampStarter`, `VolumeRampRunner`, `SonosRamps` (covering lookup), `SonosRampWatch`;
@@ -1290,7 +1303,8 @@ PRs, so each gets two independent review lenses before it opens.
     - `Validation.ramp`;
     - the controller, `openapi.json`, API.md;
     - the Sonos pacer as a bean, which turns ramps on in sonos-service;
-    - liminal's Sonos pact file and `SonosExternalPactTest`;
+    - liminal's Sonos pact file and `SonosExternalPactTest`, with the same message target, `Ongoing` stub and
+      clean-up as 9c's;
     - admin-app's `cancelled` outcome pact against sonos-service.
 11. **Release, then 9f, hardware checks with the owner:**
     1. the curves against liminal on the real devices;
