@@ -203,9 +203,9 @@ class RampNudgeTest {
         CommandId nudge = new CommandId(new java.util.UUID(5, 5));
 
         ledger.markRebase(lounge, nudge, kitchen, nudge);
-        ledger.rebaseRamp(lounge, nudge, kitchen, 100, nudge);
+        ledger.rebaseRamp(lounge, nudge, kitchen, 100, nudge, 1L);
         ledger.clearRebase(lounge, nudge, nudge);
-        ledger.rebaseRamp(lounge, nudge, kitchen, 100, null);
+        ledger.rebaseRamp(lounge, nudge, kitchen, 100, null, 2L);
 
         assertThat(rig.ramp("lounge")).isEmpty();
         assertThat(ledger.commitPausing(lounge, nudge)).isFalse();

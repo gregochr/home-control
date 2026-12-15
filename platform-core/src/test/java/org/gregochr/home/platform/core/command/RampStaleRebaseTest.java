@@ -232,6 +232,96 @@ class RampStaleRebaseTest {
         assertThat(view.marks()).isEmpty();
     }
 
+    /** A nudge on the kitchen whose follow-up, once the nudge has settled, parks on one thread until released. */
+    private final class ParkedFollowUp {
+        private final AtomicBoolean armed = new AtomicBoolean();
+        private final AtomicReference<Thread> thread = new AtomicReference<>();
+        private final CompletableFuture<Void> parked = new CompletableFuture<>();
+        private final CompletableFuture<Void> release = new CompletableFuture<>();
+        private CompletableFuture<Void> landing;
+
+        FakeCommandSpec spec(String name) {
+            return nudge(name).onRamp(family -> {
+                if (armed.get() && Thread.currentThread() == thread.get()) {
+                    parked.complete(null);
+                    Bounded.result(release);
+                }
+                return rebase();
+            }).build();
+        }
+
+        void settled() {
+            armed.set(true);
+        }
+
+        /** Runs the kitchen's next command on another thread and returns once its follow-up is parked. */
+        void land() {
+            landing = CompletableFuture.runAsync(() -> {
+                thread.set(Thread.currentThread());
+                rig.h.runNext("kitchen");
+            });
+            Bounded.result(parked);
+        }
+
+        void finish() {
+            release.complete(null);
+            Bounded.result(landing);
+        }
+    }
+
+    @Test
+    void aSettledEntryPrunedBetweenTheDecisionAndTheRebaseDoesNotLetAnOlderNudgeRollTheRampBack() {
+        ManualTicker ticks = new ManualTicker();
+        rig.h.clock.tickWith(ticks);
+        ParkedFollowUp older = new ParkedFollowUp();
+        rig.other = (command, context) -> {
+            if (command.spec().name().equals("older")) {
+                older.settled();
+                return new Outcome.Succeeded(false, 100);
+            }
+            return new Outcome.Succeeded(false, 120);
+        };
+        rig.install("lounge", new RampSpec("dusk", "dusk-body",
+            RampRig.plan(RampRig.GLIDING, 80, 20, 3_600_000), false, Set.of(kitchen), List.of()));
+        CommandId olderId = rig.h.enqueue("kitchen", older.spec("older"));
+        rig.h.enqueue("kitchen", nudge("newer").onRamp(family -> rebase()).build());
+        older.land();
+
+        ticks.advance(Duration.ofMinutes(20));
+        rig.h.runNext("kitchen");
+
+        assertThat(rig.h.queues.rampLink().settledNudge(olderId)).as("pruned while its follow-up waits").isEmpty();
+        assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).isEqualTo(120.0);
+        older.finish();
+
+        assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).as("the stamp travelled with the call")
+            .isEqualTo(120.0);
+        assertThat(rig.ramp("lounge").orElseThrow().marks()).isEmpty();
+    }
+
+    @Test
+    void aReportRebaseIsOrderedWithNudgesSoALateFollowUpCannotMoveTheRampBackPastIt() {
+        ParkedFollowUp nudged = new ParkedFollowUp();
+        rig.other = (command, context) -> {
+            nudged.settled();
+            return new Outcome.Succeeded(false, 100);
+        };
+        rig.install("lounge", dusk(Set.of(kitchen, bedroom)));
+        rig.pacer.next = view -> java.util.Optional.of(view.startTick());
+        rig.tick("lounge");
+        rig.h.enqueue("kitchen", nudged.spec("bump"));
+        nudged.land();
+
+        rig.watched = new WatchResult.Rebase(150);
+        rig.h.report("bedroom", java.util.Map.of("online", true));
+        assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).isEqualTo(150.0);
+        nudged.finish();
+
+        assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).as("the report's level stands")
+            .isEqualTo(150.0);
+        assertThat(rig.ramp("lounge").orElseThrow().marks()).isEmpty();
+    }
+
     private static boolean inMarkRebase() {
         return Arrays.stream(Thread.currentThread().getStackTrace())
             .anyMatch(frame -> frame.getMethodName().equals("markRebase")

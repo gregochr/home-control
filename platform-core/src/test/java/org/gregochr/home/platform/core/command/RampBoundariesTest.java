@@ -81,7 +81,8 @@ class RampBoundariesTest {
         double from = before.plan().fromUnits();
         long base = before.base(kitchen);
 
-        rig.h.queues.ledger().rebaseRamp(lounge, before.id(), kitchen, 150, null);
+        rig.h.queues.ledger().rebaseRamp(lounge, before.id(), kitchen, 150, null,
+            rig.h.queues.rampLink().nextSettleStamp());
         rig.h.queues.ledger().markRebase(lounge, before.id(), kitchen, new CommandId(new java.util.UUID(1, 1)));
 
         assertThat(before.plan().fromUnits()).isEqualTo(from);

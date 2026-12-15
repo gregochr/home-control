@@ -164,7 +164,7 @@ class RampReviewTest {
 
         ledger.markRebase(lounge, first, kitchen, nudge);
         ledger.markRebase(lounge, second, kitchen, nudge);
-        ledger.rebaseRamp(lounge, second, kitchen, 150, null);
+        ledger.rebaseRamp(lounge, second, kitchen, 150, null, rig.h.queues.rampLink().nextSettleStamp());
 
         RampView view = rig.ramp("lounge").orElseThrow();
         assertThat(view.id()).isEqualTo(second);

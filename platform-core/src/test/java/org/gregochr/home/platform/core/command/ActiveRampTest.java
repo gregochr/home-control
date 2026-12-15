@@ -49,16 +49,16 @@ class ActiveRampTest {
     void aRampThatHasNotStartedOrHasEndedIsNotRebased() {
         ActiveRamp ramp = ramp(10 * SECOND);
 
-        assertThat(ramp.rebase(50, 5 * SECOND)).as("before the start").isFalse();
-        assertThat(ramp.rebase(50, 70 * SECOND)).as("at or after the end").isFalse();
-        assertThat(ramp.rebase(50, 40 * SECOND)).as("part way").isTrue();
+        assertThat(ramp.rebaseFrom(50, 5 * SECOND, 1)).as("before the start").isFalse();
+        assertThat(ramp.rebaseFrom(50, 70 * SECOND, 2)).as("at or after the end").isFalse();
+        assertThat(ramp.rebaseFrom(50, 40 * SECOND, 3)).as("part way").isTrue();
     }
 
     @Test
     void aRebaseKeepsTheLevelInsideTheScale() {
         ActiveRamp ramp = ramp(0);
 
-        assertThat(ramp.rebase(10_000, 30 * SECOND)).isTrue();
+        assertThat(ramp.rebaseFrom(10_000, 30 * SECOND, 1)).isTrue();
 
         assertThat(ramp.view().plan().fromUnits()).isEqualTo(RampRig.GLIDING.highestUnit());
     }

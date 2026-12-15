@@ -198,8 +198,12 @@ public interface CommandLedger {
      * @param member the member
      * @param units the level, in the ramp's scale units
      * @param nudge the nudge, or null if none held a mark; a nudge whose mark is gone (it expired) rebases nothing
+     * @param settleStamp where this rebase falls in the order the ramp's levels reached the devices, taken from
+     *     {@code RampLink.nextSettleStamp} when the nudge settled or the report was judged; a ramp that has already
+     *     been moved by a later one is not moved back
      */
-    void rebaseRamp(ResourceId rampResource, CommandId rampId, ResourceId member, int units, CommandId nudge);
+    void rebaseRamp(ResourceId rampResource, CommandId rampId, ResourceId member, int units, CommandId nudge,
+            long settleStamp);
 
     /**
      * Drops the mark of a nudge that left nothing to rebase to (it failed, or was refused).

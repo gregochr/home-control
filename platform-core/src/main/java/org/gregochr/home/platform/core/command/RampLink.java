@@ -186,7 +186,7 @@ final class RampLink {
         try {
             if (settled != null && settled.command().spec().onRamp(ramp.family()) instanceof RampEffect.Rebase rebase) {
                 queues.ledger().rebaseRamp(ramp.resource(), ramp.id(), member,
-                    rebase.unitsOf().applyAsInt(settled.applied()), nudge);
+                    rebase.unitsOf().applyAsInt(settled.applied()), nudge, settled.stamp());
             } else {
                 queues.ledger().clearRebase(ramp.resource(), ramp.id(), nudge);
             }

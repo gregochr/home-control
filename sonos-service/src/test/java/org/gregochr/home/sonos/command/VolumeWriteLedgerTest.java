@@ -107,8 +107,8 @@ class VolumeWriteLedgerTest {
 
         @Override
         public void rebaseRamp(ResourceId rampResource, CommandId rampId, ResourceId member, int units,
-                CommandId nudge) {
-            real.rebaseRamp(rampResource, rampId, member, units, nudge);
+                CommandId nudge, long settleStamp) {
+            real.rebaseRamp(rampResource, rampId, member, units, nudge, settleStamp);
         }
 
         @Override

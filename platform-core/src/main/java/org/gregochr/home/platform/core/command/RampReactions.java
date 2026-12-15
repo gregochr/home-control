@@ -88,7 +88,7 @@ final class RampReactions {
      * still held (a mark that expired means the nudge is no longer one the ramp was told of).
      */
     void rebase(CommandId rampId, ResourceId member, int units, CommandId nudge, OptionalLong nudgeSequence,
-            OptionalLong settleStamp) {
+            long settleStamp) {
         ActiveRamp active = lane.active();
         if (active == null || !active.id().equals(rampId) || !active.hasMember(member)) {
             return;
@@ -97,12 +97,7 @@ final class RampReactions {
             return;
         }
         if (!active.ending()) {
-            long now = deps.ticker().getAsLong();
-            if (settleStamp.isPresent()) {
-                active.rebaseFrom(units, now, settleStamp.getAsLong());
-            } else {
-                active.rebase(units, now);
-            }
+            active.rebaseFrom(units, deps.ticker().getAsLong(), settleStamp);
         }
         nudgeSequence.ifPresent(sequence -> active.raiseBase(member, sequence));
     }
@@ -134,7 +129,10 @@ final class RampReactions {
         }
         for (RampView covering : links.ramps().covering(id)) {
             WatchResult verdict = links.ramps().judge(previous, reported, covering);
-            lane.defer(() -> applyCovering(covering, verdict));
+            // Stamped here, under this queue's lock, in the order nudges settle: a nudge's late follow-up cannot move
+            // the ramp back past a level this report moved it to.
+            long stamp = verdict instanceof WatchResult.Rebase ? links.ramps().nextSettleStamp() : 0L;
+            lane.defer(() -> applyCovering(covering, verdict, stamp));
         }
     }
 
@@ -143,17 +141,17 @@ final class RampReactions {
         if (verdict instanceof WatchResult.Cancel cancel) {
             lane.end(cancel.reason(), null);
         } else if (verdict instanceof WatchResult.Rebase rebase) {
-            active.rebase(rebase.units(), deps.ticker().getAsLong());
+            active.rebaseFrom(rebase.units(), deps.ticker().getAsLong(), links.ramps().nextSettleStamp());
         } else if (verdict instanceof WatchResult.Observed) {
             active.observed();
         }
     }
 
-    private void applyCovering(RampView ramp, WatchResult verdict) {
+    private void applyCovering(RampView ramp, WatchResult verdict, long stamp) {
         if (verdict instanceof WatchResult.Cancel cancel) {
             links.ledger().cancelInstalledRamp(ramp.resource(), ramp.id(), cancel.reason());
         } else if (verdict instanceof WatchResult.Rebase rebase) {
-            links.ledger().rebaseRamp(ramp.resource(), ramp.id(), id, rebase.units(), null);
+            links.ledger().rebaseRamp(ramp.resource(), ramp.id(), id, rebase.units(), null, stamp);
         }
     }
 }

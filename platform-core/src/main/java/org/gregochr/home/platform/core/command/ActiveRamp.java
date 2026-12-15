@@ -219,7 +219,7 @@ final class ActiveRamp {
      *
      * @return true if the plan was replaced
      */
-    boolean rebase(int units, long nowTick) {
+    private boolean rebase(int units, long nowTick) {
         long offsetMs = Math.floorDiv(nowTick - startTick, NANOS_PER_MILLI);
         if (offsetMs < 0 || offsetMs >= plan.durationMs()) {
             return false;

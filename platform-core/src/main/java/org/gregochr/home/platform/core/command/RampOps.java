@@ -53,7 +53,7 @@ final class RampOps {
     }
 
     void rebase(CommandId rampId, ResourceId member, int units, CommandId nudge, OptionalLong nudgeSequence,
-            OptionalLong settleStamp) {
+            long settleStamp) {
         queue.underLock(() -> {
             lane.reactions().rebase(rampId, member, units, nudge, nudgeSequence, settleStamp);
             return Boolean.TRUE;

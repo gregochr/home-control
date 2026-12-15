@@ -25,3 +25,6 @@ started on a member after the install read it is marked after the ramp is publis
 A nudge followed up late never rolls a ramp back to an older level: the ramp keeps the settle stamp of the newest nudge it
 rebased to (the order the writes reached the devices, not the order they were accepted), and a nudge that settled
 earlier only gives back its mark.
+
+Every rebase of a ramp (a nudge's, a member's report, the ramp's own report) carries a settle stamp through the
+ledger call, so none can move a ramp back past a later one.
