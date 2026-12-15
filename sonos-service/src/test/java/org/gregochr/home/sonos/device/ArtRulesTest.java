@@ -42,6 +42,7 @@ class ArtRulesTest {
         "//art.example.com/a", "/getaa?s=1", "https:art.example.com", "https://user@art.example.com/a",
         "https://user:pw@art.example.com/a", "https://art.example.com:8443/a", "https://art.example.com:80/a",
         "https://art.example.com:0443/a", "https://art.example.com:/a",
+        "https://art.example.com:443x/a", "https://192.0.2.1./a",
         "https://127.0.0.1/a", "https://[::1]/a", "https://2130706433/a", "https://0x7f.0x1/a",
         "https://localhost/a", "https://art.example.com/a#frag",
         "https://art.example.com/a/../b", "https://art.example.com/%2e%2e/b", "https://art.example.com/a b",
