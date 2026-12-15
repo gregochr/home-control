@@ -260,6 +260,7 @@ class BridgeHealthTest {
         health.record(timeout(Stage.REQUEST, true));
 
         assertThat(listener.log()).containsExactly("online:true");
+        assertThat(reconnects).as("no reconnect is forced").hasValue(0);
     }
 
     @Test
@@ -282,6 +283,7 @@ class BridgeHealthTest {
         health.record(timeout(Stage.REQUEST, false));
 
         assertThat(listener.log()).containsExactly("online:true");
+        assertThat(reconnects).as("no reconnect is forced").hasValue(0);
     }
 
     @Test
@@ -293,6 +295,7 @@ class BridgeHealthTest {
         health.record(timeout(Stage.LIMITER, true));
 
         assertThat(listener.log()).containsExactly("online:true");
+        assertThat(reconnects).as("no reconnect is forced").hasValue(0);
     }
 
     @Test

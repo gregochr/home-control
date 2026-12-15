@@ -56,6 +56,9 @@ Today there is one shard per module, except `hue-service` and `sonos-service`, w
 `./mvnw -B -ntp install -DskipTests -pl <module> -am` (upstream modules built, no PIT), then
 `./mvnw -B -ntp -Ppit test-compile pitest:mutationCoverage -pl <module>`.
 
+PIT's `timeoutConstant` is 12000 ms (the default is 4000), set once in the parent POM (owner, 2026-12-15): a loaded
+machine made many mutants "die" only by timing out, and the longer constant leaves those to the tests to kill honestly.
+
 ### Maven downloads in CI
 
 Maven Central rate-limits bursts (HTTP 429), so no job downloads on its own. The `deps` job (`Maven dependencies (warm

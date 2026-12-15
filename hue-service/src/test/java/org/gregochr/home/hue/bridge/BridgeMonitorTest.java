@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.testing.FixedRandom;
 import org.gregochr.home.platform.core.testing.ParkingWaiter;
@@ -206,6 +207,39 @@ class BridgeMonitorTest {
             }
             finish.countDown();
             assertThat(monitor.awaitBackground(TestPatience.NETWORK)).isTrue();
+        }
+    }
+
+    @Test
+    void aTickThatFindsAWorkerOfTheSameNameStillGoingStartsNoSecondOne() throws Exception {
+        CapturingScheduler capturing = new CapturingScheduler();
+        CountDownLatch inTask = new CountDownLatch(1);
+        CountDownLatch finish = new CountDownLatch(1);
+        AtomicInteger runs = new AtomicInteger();
+        Runnable held = () -> {
+            runs.incrementAndGet();
+            inTask.countDown();
+            awaitQuietly(finish);
+        };
+        ClientRig rig = ClientRig.start();
+        try (rig) {
+            BridgeClient client = rig.client(ClientRig.timings(TestPatience.SOCKET));
+            BridgeMonitor monitor = new BridgeMonitor(client, new BridgeCache(ClientRig.BRIDGE_ID),
+                new BridgeHealth(new RecordingListener()), MonitorRig.settings(1_000), new MonitorEnvironment(
+                    rig.clock.ticker(), new ParkingWaiter(rig.clock), new FixedRandom(0.5), capturing,
+                    new org.gregochr.home.platform.core.liveness.LivenessRegistry()), held, held);
+            rig.fake.enqueueAt(FakeStream.PATH, new FakeStream().reply());
+            monitor.start();
+            Runnable probeTick = capturing.tasks.get(0);
+            probeTick.run();
+            assertThat(inTask.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+            probeTick.run();
+            finish.countDown();
+
+            assertThat(monitor.awaitBackground(TestPatience.NETWORK)).isTrue();
+            assertThat(runs).as("the second tick found the first worker and started nothing").hasValue(1);
+            monitor.close();
         }
     }
 
