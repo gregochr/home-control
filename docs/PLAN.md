@@ -1526,6 +1526,10 @@ and cover everything:
      speaker addresses (a speaker-relative path, or a URL whose host is a known speaker), never a URL a client or a
      favourite names elsewhere; anything else gets no art. No art is 404 `not-found` with `reason: no-art`.
 9. **Curved ramps, then liminal and CineLight move onto the services.** See 11, questions 9 and 10.
+   - **Planned in `docs/STEP-9.md`** (plan v4; reviewed through two lenses and three refuter passes; every open
+     question answered by the owner on 2026-12-15). Its first PR, 9.0, carries the dated amendments to this file and
+     to ADR-0021 that the plan records, among them OD1: an outside Sonos volume change rebases a ramp instead of
+     cancelling it. CineLight's webhooks will come from CineFilm (phase 6) in Plex's format, since Plex is retired.
    - **Ramps belong to the services** (owner, 2026-12-05). A fade is one resource's desired state over time, so
      every client gets the same curve, and only the service can settle a ramp against other commands. The service
      keeps no durable ramp state (below).
