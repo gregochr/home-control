@@ -261,10 +261,13 @@ final class RampLane {
     }
 
     private void complete(ActiveRamp ramp, Outcome outcome) {
+        CommandId rampId = ramp.id();
+        QueuedCommand command = ramp.command();
+        var startedAt = ramp.startedAt();
         put(null);
-        points.dropRamp(ramp.id());
-        settler.settle(ramp.command(), outcome, ramp.startedAt());
-        after.add(() -> links.ramps().forget(ramp.id()));
+        points.dropRamp(rampId);
+        settler.settle(command, outcome, startedAt);
+        after.add(() -> links.ramps().forget(rampId));
     }
 
     // Cancelling
@@ -278,10 +281,13 @@ final class RampLane {
 
     /** Ends the ramp as cancelled: the slot is cleared, its points dropped, and the runner forgets it. */
     void end(CancelReason reason, CommandId by, ActiveRamp ramp) {
+        CommandId rampId = ramp.id();
+        QueuedCommand command = ramp.command();
+        var startedAt = ramp.startedAt();
         put(null);
-        points.dropRamp(ramp.id());
-        settler.settle(ramp.command(), new Outcome.Cancelled(reason, by), ramp.startedAt());
-        after.add(() -> links.ramps().forget(ramp.id()));
+        points.dropRamp(rampId);
+        settler.settle(command, new Outcome.Cancelled(reason, by), startedAt);
+        after.add(() -> links.ramps().forget(rampId));
     }
 
     /**

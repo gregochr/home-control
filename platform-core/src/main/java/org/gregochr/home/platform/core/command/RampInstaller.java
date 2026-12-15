@@ -1,6 +1,8 @@
 package org.gregochr.home.platform.core.command;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 
@@ -77,6 +79,7 @@ final class RampInstaller {
     private void joinMembers(ActiveRamp next, RampStart start, QueuedCommand command) {
         long now = deps.ticker().getAsLong();
         CommandFamily family = command.spec().family().orElseThrow();
+        Map<CommandId, ResourceId> marked = new LinkedHashMap<>();
         for (ResourceId member : start.members()) {
             // The nudges still to land are read first, so one that lands after is never missed: it is in this list.
             List<QueuedCommand> pending = links.ramps().pendingOn(member);
@@ -85,8 +88,29 @@ final class RampInstaller {
                 next.raiseBase(member, seen);
             }
             pending.stream().filter(nudge -> nudge.spec().onRamp(family) instanceof RampEffect.Rebase)
-                .forEach(nudge -> next.mark(nudge.id(), member, now));
+                .forEach(nudge -> {
+                    next.mark(nudge.id(), member, now);
+                    marked.put(nudge.id(), member);
+                });
         }
+        if (!marked.isEmpty()) {
+            lane.defer(() -> giveBackSettledMarks(marked));
+        }
+    }
+
+    /**
+     * Runs once the ramp is published and the lock is gone. A nudge that settled after its member was read, but before
+     * the ramp was visible, found no ramp to follow up, so its mark would be nobody's to clear: a nudge no longer
+     * queued or running on its member gives its mark back here. One still there settles after the ramp is visible,
+     * and follows up then (its follow-up reads the holders after its own queue has published, so one of the two
+     * always sees the other).
+     */
+    private void giveBackSettledMarks(Map<CommandId, ResourceId> marked) {
+        marked.forEach((nudge, member) -> {
+            if (links.ramps().pendingOn(member).stream().noneMatch(pending -> pending.id().equals(nudge))) {
+                links.ledger().clearRebase(id, nudge);
+            }
+        });
     }
 
     private Optional<Outcome> refusal(RampStart start, QueuedCommand command, ActiveRamp current) {

@@ -547,6 +547,11 @@ writes a member. A nudge is a newer write, so the ramp must learn of it without 
     `overridden` by that long, never forever.
 
 **Decisions from the review of 9b2 (2026-12-15).**
+- **No mark outlives a nudge that settled before its ramp was visible (PR review).** A nudge's follow-up reads the
+  holders after its own queue has published (deferred), and the install re-checks, after the ramp is published, every
+  nudge it marked: one no longer queued or running on its member gives its mark back. One of the two always sees the
+  other, and neither holds two queue locks. A swept ramp command (supersession) also ends with any cancel mark
+  already recorded and leaves no pending entry, so a re-post is a fresh command.
 - **A mark is made when the worker takes the nudge, not at intake.** `ResourceQueue` marks a rebase-kind nudge in
   `runNext`, before it executes, and gives the mark back on **every** outcome in the settle path (merged,
   superseded, dropped stale, failed, thrown, dropped at shutdown), so a nudge that waits in a queue keeps no mark

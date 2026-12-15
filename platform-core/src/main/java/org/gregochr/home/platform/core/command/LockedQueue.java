@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Condition;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -30,6 +31,7 @@ abstract class LockedQueue {
     final PublishedView view = new PublishedView();
     volatile boolean closed;
     private final OutcomeStore outcomes;
+    private final AtomicLong appliedSequence = new AtomicLong();
     private volatile Thread worker;
 
     LockedQueue(ResourceId id, LongSupplier ticker, OutcomeStore outcomes) {
@@ -140,6 +142,16 @@ abstract class LockedQueue {
         } finally {
             lock.unlock();
         }
+    }
+
+    /** The sequence of the newest command this resource has applied, or 0. Lock-free. */
+    final long appliedSequence() {
+        return appliedSequence.get();
+    }
+
+    /** Notes that the command of this sequence has been applied; the number only ever rises. */
+    final void raiseAppliedSequence(long sequence) {
+        appliedSequence.accumulateAndGet(sequence, Math::max);
     }
 
     final boolean isClosed() {

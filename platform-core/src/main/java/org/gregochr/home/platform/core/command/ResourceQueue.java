@@ -39,7 +39,6 @@ final class ResourceQueue extends LockedQueue {
     private final RampLane lane;
     private List<QueuedCommand> queued = new ArrayList<>();
     private RunningCommand running;
-    private volatile long appliedSequence;
 
     ResourceQueue(ResourceId id, QueueDependencies deps, OutcomeStore outcomes, QueueConfig config,
             QueueLinks links) {
@@ -52,11 +51,6 @@ final class ResourceQueue extends LockedQueue {
         this.lane = new RampLane(deps, config, settler, id, links, this::newPoint);
         this.tracker = new DesiredTracker(deps.projection(), deps.scheduler(), config.settleTimeout(),
             new SettleExpiry(id, lock, this::expire)::expired);
-    }
-
-    /** The sequence of the newest command this resource has applied, or 0. Lock-free. */
-    long appliedSequence() {
-        return appliedSequence;
     }
 
     /** The ramp command a re-post is the same as, if one is installed or waiting here. */
@@ -151,7 +145,8 @@ final class ResourceQueue extends LockedQueue {
                 throw Problems.shuttingDown();
             }
             queued = new ArrayList<>(plan.queue());
-            plan.settled().forEach(settled -> settle(settled.command(), settled.outcome()));
+            plan.settled().forEach(settled ->
+                settle(settled.command(), lane.unstarted(settled.command(), settled.outcome())));
             lane.accepted(numbered, plan.settled());
             publish(reported());
             work.signal();
@@ -353,7 +348,7 @@ final class ResourceQueue extends LockedQueue {
     /** The outcome is already recorded: a failure to settle (a hook, the scheduler) is logged and settling skipped. */
     private void settleResult(RunningCommand finished, Outcome.Executed result) {
         if (result instanceof Outcome.Succeeded) {
-            appliedSequence = Math.max(appliedSequence, finished.command().sequence());
+            raiseAppliedSequence(finished.command().sequence());
         }
         try {
             if (result instanceof Outcome.Succeeded succeeded) {
@@ -393,7 +388,7 @@ final class ResourceQueue extends LockedQueue {
             }
             Optional<CommandId> before = runningBeforeLocked(family, intoSequence);
             if (!removed.isEmpty()) {
-                removed.forEach(command -> settle(command, Outcomes.superseded(into)));
+                removed.forEach(command -> settle(command, lane.unstarted(command, Outcomes.superseded(into))));
                 queued = kept;
                 publish(reported());
                 signalIdle();

@@ -41,15 +41,15 @@ final class RampReactions {
      * a ramp is followed up whatever came of it, so a mark never outlives its nudge.
      */
     void afterSettled(QueuedCommand command, Outcome.Executed result) {
-        if (!links.ramps().anyRamp()) {
-            return;
-        }
         try {
-            if (result instanceof Outcome.Succeeded succeeded && succeeded.applied() != null) {
+            if (links.ramps().anyRamp() && result instanceof Outcome.Succeeded succeeded
+                    && succeeded.applied() != null) {
                 nudged(command, succeeded.applied());
             }
         } finally {
-            links.ramps().holding(command.id()).forEach(ramp -> lane.defer(() -> followUp(ramp, command, result)));
+            // Read once this queue has published, so a ramp that installs meanwhile either sees the nudge gone or is
+            // seen here: its install gives back the mark of a nudge that is gone (RampInstaller).
+            lane.defer(() -> links.ramps().holding(command.id()).forEach(ramp -> followUp(ramp, command, result)));
         }
     }
 

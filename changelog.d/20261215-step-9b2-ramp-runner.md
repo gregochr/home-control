@@ -11,3 +11,8 @@ Review fixes: the runner never waits for a queue lock and never loses a wake; a 
 is never replaced (`conflict`, `ramp-ending`); a sweep by a command spares ramps accepted after it; nudge marks are
 made when the nudge runs and always given back; a nudge never moves a ramp that is still pending; an idempotent
 re-post is answered while the device is offline; `Prefer: wait` reports whether the ramp installed.
+
+PR review fixes: a queued ramp command swept by supersession leaves no pending entry (a re-post is a fresh command) and
+a cancel mark already recorded still decides its outcome; a nudge that settles between the install's member read and
+the ramp becoming visible gives its mark back (the install re-checks after publishing, and a nudge's follow-up now
+reads the holders after its own queue has published).
