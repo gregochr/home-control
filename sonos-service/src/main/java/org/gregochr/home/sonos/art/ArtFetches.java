@@ -109,7 +109,7 @@ final class ArtFetches {
             case ArtResult.SpeakerError _ -> ArtAnswer.DEVICE_ERROR;
             case ArtResult.TimedOut _ -> ArtAnswer.TIMED_OUT;
             case ArtResult.SourceGone _ -> ArtAnswer.SOURCE_GONE;
-            case ArtResult.Interrupted _ -> ArtAnswer.BUSY;
+            case ArtResult.Interrupted _, ArtResult.Busy _ -> ArtAnswer.BUSY;
         };
         log(result, ticker.getAsLong() - started);
         return answer;

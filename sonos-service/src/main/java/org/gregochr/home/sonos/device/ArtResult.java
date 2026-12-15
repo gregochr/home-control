@@ -103,6 +103,10 @@ public sealed interface ArtResult {
     record Interrupted() implements ArtResult {
     }
 
+    /** An outside fetch was not started: the lookups or the fetcher are closed or full. Nothing is kept. */
+    record Busy() implements ArtResult {
+    }
+
     /** The chosen player is no longer in the household. */
     record SourceGone() implements ArtResult {
     }

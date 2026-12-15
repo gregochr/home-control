@@ -227,6 +227,11 @@
                                 <!-- springdoc's web module is on the test classpath only, so the test that writes the
                                      committed openapi.json can render the document; no class names it. -->
                                 <ignoredUnusedDeclaredDependency>org.springdoc:springdoc-openapi-starter-webmvc-api</ignoredUnusedDeclaredDependency>
+                                <!-- BouncyCastle is on the test classpath only: the shared test certificates in platform-core's
+                                     test fixtures (TestPki) call it at run time, and no class here names it
+                                     (owner approved 2026-12-15, ADR-0026). -->
+                                <ignoredUnusedDeclaredDependency>org.bouncycastle:bcprov-jdk18on</ignoredUnusedDeclaredDependency>
+                                <ignoredUnusedDeclaredDependency>org.bouncycastle:bcpkix-jdk18on</ignoredUnusedDeclaredDependency>
                             </ignoredUnusedDeclaredDependencies>
                             <ignoredNonTestScopedDependencies combine.children="append">
                                 <!-- Compile scope is needed: javac reads Spring Core types in the signatures of Spring

@@ -25,6 +25,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param favouritesRefresh how often the favourites list is read when no event says it changed
  * @param pins keys pinned to hashed ids
  * @param mdns whether speakers are also looked for over mDNS (on unless set to false)
+ * @param art what art may be fetched from outside hosts (ADR-0032)
  * @param mdnsGroup the mDNS group the search joins (its default is in {@code application.yaml}); read only when
  *     {@code mdns} is on
  */
@@ -34,7 +35,7 @@ public record SonosProperties(@DefaultValue("8781") int serverPort, @DefaultValu
         String household, @DefaultValue("3") int volumeStep, @DefaultValue("60") int maxVolume,
         @DefaultValue Map<String, Integer> maxVolumePerRoom, String defaultCoordinator,
         @DefaultValue("10m") Duration favouritesRefresh, @DefaultValue Pins pins,
-        @DefaultValue("true") boolean mdns, String mdnsGroup) {
+        @DefaultValue("true") boolean mdns, String mdnsGroup, @DefaultValue Art art) {
 
     /**
      * Pins: for each kind, a key mapped to the {@code id} a resource shows in {@code GET /v1/catalogue}.
@@ -46,6 +47,15 @@ public record SonosProperties(@DefaultValue("8781") int serverPort, @DefaultValu
     }
 
     /**
+     * Outside art: {@code sonos.art.outside} and {@code sonos.art.outside-hosts} (ADR-0032).
+     *
+     * @param outside {@code any} (the default), {@code listed} or {@code off}
+     * @param outsideHosts the exact hosts allowed when {@code outside} is {@code listed}
+     */
+    public record Art(@DefaultValue("any") String outside, @DefaultValue List<String> outsideHosts) {
+    }
+
+    /**
      * Checks every rule and builds the settings.
      *
      * @return the settings
@@ -54,6 +64,7 @@ public record SonosProperties(@DefaultValue("8781") int serverPort, @DefaultValu
     public SonosSettings settings() {
         return SonosSettings.parse(new SonosSettings.Raw(serverPort, eventPort, ssdpPort, advertiseIp, seedIps,
             household, volumeStep, maxVolume, maxVolumePerRoom, defaultCoordinator, favouritesRefresh, pins.rooms(),
-            pins.favourites(), mdns, mdnsGroup));
+            pins.favourites(), mdns, mdnsGroup,
+            new SonosSettings.Raw.Art(art.outside(), art.outsideHosts())));
     }
 }

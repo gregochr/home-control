@@ -8,12 +8,17 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.naming.DeviceIds;
 import org.gregochr.home.platform.core.naming.PinChecks;
+import org.gregochr.home.sonos.device.ArtRules;
+import org.gregochr.home.sonos.device.OutsideHost;
+import org.gregochr.home.sonos.device.OutsideMode;
 
 /**
  * The validated {@code sonos.*} configuration (docs/PLAN.md section 4). Every rule that stops start-up is here, so
@@ -33,12 +38,13 @@ import org.gregochr.home.platform.core.naming.PinChecks;
  * @param pins pinned room and favourite keys
  * @param mdns whether speakers are also looked for over mDNS
  * @param mdnsGroup the link-local multicast group the mDNS search joins, or null when mDNS is off
+ * @param artRules whether and from which hosts outside art may be fetched (ADR-0032)
  */
 public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optional<InetAddress> advertiseIp,
                             List<InetAddress> seedIps, String household, int volumeStep, int maxVolume,
                             Map<String, Integer> maxVolumePerRoom, ResourceKey defaultCoordinator,
                             Duration favouritesRefresh, Pins pins, boolean mdns,
-                            InetAddress mdnsGroup) {
+                            InetAddress mdnsGroup, ArtRules artRules) {
 
     /** The most any volume can be. */
     public static final int VOLUME_MAX = 100;
@@ -66,11 +72,21 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
      * @param favouritePins favourite key to hashed id
      * @param mdns whether to look for speakers over mDNS too
      * @param mdnsGroup an IPv4 link-local multicast literal; read only when {@code mdns} is on
+     * @param art the outside art setting
      */
     public record Raw(int serverPort, int eventPort, int ssdpPort, String advertiseIp, List<String> seedIps,
                       String household, int volumeStep, int maxVolume, Map<String, Integer> maxVolumePerRoom,
                       String defaultCoordinator, Duration favouritesRefresh, Map<String, String> roomPins,
-                      Map<String, String> favouritePins, boolean mdns, String mdnsGroup) {
+                      Map<String, String> favouritePins, boolean mdns, String mdnsGroup, Art art) {
+
+        /**
+         * The outside art values as bound.
+         *
+         * @param outside {@code any}, {@code listed} or {@code off}; blank means {@code any}
+         * @param outsideHosts host names, each checked by the host rules; used only for {@code listed}
+         */
+        public record Art(String outside, List<String> outsideHosts) {
+        }
     }
 
     /**
@@ -88,7 +104,7 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
             coordinator(raw.defaultCoordinator()), refresh(raw.favouritesRefresh()),
             new Pins(PinChecks.check("sonos.pins.rooms", entries(raw.roomPins())),
                 PinChecks.check("sonos.pins.favourites", entries(raw.favouritePins()))), raw.mdns(),
-            mdnsGroup(raw.mdns(), raw.mdnsGroup()));
+            mdnsGroup(raw.mdns(), raw.mdnsGroup()), artRules(raw.art()));
     }
 
     /**
@@ -110,6 +126,17 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
             throw new IllegalArgumentException("sonos." + name + " must be from " + min + " to " + max);
         }
         return value;
+    }
+
+    private static ArtRules artRules(Raw.Art art) {
+        OutsideMode mode = OutsideMode.parse(art == null ? null : art.outside());
+        Set<OutsideHost> hosts = new LinkedHashSet<>();
+        for (String text : art == null || art.outsideHosts() == null ? List.<String>of() : art.outsideHosts()) {
+            hosts.add(OutsideHost.parse(text == null ? null : text.strip()).orElseThrow(() ->
+                new IllegalArgumentException("sonos.art.outside-hosts holds an entry that is not an allowed host "
+                    + "name")));
+        }
+        return new ArtRules(mode, hosts);
     }
 
     private static InetAddress mdnsGroup(boolean mdns, String text) {

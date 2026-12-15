@@ -111,7 +111,7 @@ public final class ArtShape {
             && !hasDotSegment(value) && !ENCODED_SEPARATOR.matcher(value).find();
     }
 
-    private static boolean onlyUriCharacters(String value) {
+    static boolean onlyUriCharacters(String value) {
         for (int at = 0; at < value.length(); at++) {
             char character = value.charAt(at);
             if (character == '%') {
@@ -145,7 +145,7 @@ public final class ArtShape {
         return true;
     }
 
-    private static boolean hasDotSegment(String value) {
+    static boolean hasDotSegment(String value) {
         for (String segment : value.split("/", -1)) {
             if (".".equals(segment) || "..".equals(segment)) {
                 return true;

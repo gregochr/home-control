@@ -479,7 +479,8 @@ public final class SonosFixtureScanner {
 
     private static boolean isAllowedHost(String host, boolean fixture) {
         return DOCUMENTATION_PREFIXES.stream().anyMatch(prefix -> host.startsWith(prefix))
-            || !fixture && "127.0.0.1".equals(host) || isDocumentationName(host.toLowerCase(Locale.ROOT));
+            || !fixture && ("127.0.0.1".equals(host) || RefusalTestHosts.allows(host))
+            || isDocumentationName(host.toLowerCase(Locale.ROOT));
     }
 
     private static boolean isDocumentationName(String host) {
