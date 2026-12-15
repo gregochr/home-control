@@ -83,7 +83,7 @@ class EventStreamLoopEdgesTest {
 
         first.pushEvent("[{\"type\":\"update\",\"data\":[" + resource + "," + resource + "," + resource + ","
             + resource + "]}]");
-        first.awaitClientGone(FakeStream.CLIENT_CLOSES_WITHIN);
+        first.awaitClientGone();
         m.loopWaiter.awaitUntilRecorded(start.plus(SECOND));
         m.rig.clock.advance(SECOND);
         second.awaitConnected();
@@ -141,7 +141,7 @@ class EventStreamLoopEdgesTest {
 
         m.health.record(new Unreachable<>(Reason.CONNECT_REFUSED));
 
-        first.awaitClientGone(FakeStream.CLIENT_CLOSES_WITHIN);
+        first.awaitClientGone();
         second.awaitConnected();
         assertThat(m.rig.fake.requestsTo(FakeStream.PATH)).as("reconnected at once, on no clock").hasSize(2);
     }
@@ -163,7 +163,7 @@ class EventStreamLoopEdgesTest {
         release.countDown();
         m.listener.awaitCount("key:true", 1);
 
-        second.awaitClientGone(FakeStream.CLIENT_CLOSES_WITHIN);
+        second.awaitClientGone();
         assertThat(m.brightness(FakeIds.LIGHT_1)).as("the buffered event was dropped with the connection")
             .isEqualTo(before);
         assertThat(m.listener.log()).containsExactly("cache", "online:true", "online:false", "key:true");
@@ -185,7 +185,7 @@ class EventStreamLoopEdgesTest {
         m.listener.awaitCount("tls:true", 1);
         second.push(lightEvent(before + 1.0));
 
-        second.awaitClientGone(FakeStream.CLIENT_CLOSES_WITHIN);
+        second.awaitClientGone();
         assertThat(m.brightness(FakeIds.LIGHT_1)).as("the buffered event was not applied: the connection ended")
             .isEqualTo(before);
         assertThat(m.listener.log()).containsExactly("cache", "online:true", "online:false", "tls:true");

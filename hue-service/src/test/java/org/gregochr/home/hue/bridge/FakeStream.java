@@ -3,7 +3,6 @@ package org.gregochr.home.hue.bridge;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -27,17 +26,24 @@ final class FakeStream {
     private static final String DROP = "\0drop";
     private static final long KEEP_ALIVE_MILLIS = 20;
 
-    /** Well inside the server's own 5 s response limit, and far beyond what a client closing a stream takes. */
-    static final Duration CLIENT_CLOSES_WITHIN = Duration.ofSeconds(4);
+    /**
+     * The JDK test server closes a response that is still going after {@code sun.net.httpserver.maxRspTime} (5 s in
+     * the build), and a write then fails just as it does when the client has left. The server cannot do it sooner, so
+     * a write that fails before that limit is the client's doing and one after it is not counted as the client's.
+     */
+    private static final long SERVER_LIMIT_NANOS =
+        TimeUnit.SECONDS.toNanos(Long.getLong("sun.net.httpserver.maxRspTime", 86_400));
 
     private final BlockingQueue<String> chunks = new LinkedBlockingQueue<>();
     private final CountDownLatch connected = new CountDownLatch(1);
     private final CountDownLatch clientGone = new CountDownLatch(1);
+    private final CountDownLatch serverClosed = new CountDownLatch(1);
     private final AtomicBoolean watching = new AtomicBoolean();
 
     /** The reply that opens the stream: the headers, then a {@code : hi} comment as the bridge sends. */
     FakeBridge.Reply reply() {
         return exchange -> {
+            long started = System.nanoTime();
             exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
             exchange.sendResponseHeaders(200, 0);
             OutputStream out = exchange.getResponseBody();
@@ -58,7 +64,11 @@ final class FakeStream {
                     }
                 }
             } catch (IOException e) {
-                clientGone.countDown();
+                if (System.nanoTime() - started < SERVER_LIMIT_NANOS) {
+                    clientGone.countDown();
+                } else {
+                    serverClosed.countDown();
+                }
             }
         };
     }
@@ -89,20 +99,16 @@ final class FakeStream {
         }
     }
 
-    /** Blocks until a write to the client failed, which is when the client has closed its end. */
-    void awaitClientGone() throws InterruptedException {
-        awaitClientGone(TestPatience.NETWORK);
-    }
-
     /**
-     * As {@link #awaitClientGone()}, within a bound. The JDK HTTP server closes a response that is still going after
-     * {@code sun.net.httpserver.maxRspTime} (5 s in the build), which looks like a client that left: a test that
-     * means the client closed the stream itself bounds its wait below that, as {@link #CLIENT_CLOSES_WITHIN} does.
+     * Blocks until a write to the client failed because the client closed its end. A stream the server's own response
+     * timer closed is a failure, not a client that left.
      */
-    void awaitClientGone(Duration within) throws InterruptedException {
+    void awaitClientGone() throws InterruptedException {
         watching.set(true);
-        if (!clientGone.await(within.toNanos(), TimeUnit.NANOSECONDS)) {
-            throw new AssertionError("The client never closed the stream");
+        if (!clientGone.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)) {
+            throw new AssertionError(serverClosed.getCount() == 0
+                ? "The server's own response timer closed the stream; the client never did"
+                : "The client never closed the stream");
         }
     }
 }

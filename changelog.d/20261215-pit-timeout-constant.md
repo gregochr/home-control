@@ -7,5 +7,5 @@ The longer limit exposed seven hue-service bridge mutants that had only "died" b
 `BridgeHealth` timeouts that must not force a reconnect, `EventBuffer.end` waking a blocked waiter (on a
 `BlockingWaiter`), `BridgeMonitor` ticks skipping a same-named worker still running, and `StreamSession` ending a
 connection after a refused or foreign-bridge full read, on a forced reconnect, and closing its stream. `FakeStream`
-gains `awaitClientGone(Duration)`, because the JDK test server itself closes a response after 5 s, which had looked
-like the client closing it.
+now tells a client close from the test server's own 5 s response timer (a write failing before that limit is the
+client's), because the timer's close had looked like the client closing the stream.
