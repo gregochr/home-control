@@ -282,4 +282,29 @@ class OutsideLookupsTest {
         assertThatThrownBy(() -> new OutsideLookups(name -> new InetAddress[0], null))
             .isInstanceOf(NullPointerException.class);
     }
+
+    @Test
+    void anAddressOfTheSameFamilyNeverReplacesTheFirstOne() {
+        answer(PUBLIC_V4, OTHER_V4);
+        assertThat(lookup()).isEqualTo(new Lookup.Pinned(PUBLIC_V4));
+
+        answer(PUBLIC_V4, PUBLIC_V6);
+        assertThat(lookup()).isEqualTo(new Lookup.Pinned(PUBLIC_V4));
+
+        answer(PUBLIC_V6, v6(0x26, 0x07));
+        assertThat(lookup()).isEqualTo(new Lookup.Pinned(PUBLIC_V6));
+    }
+
+    @Test
+    void aResolverRunsOnADaemonThreadSoItNeverHoldsTheProcessOpen() {
+        AtomicReference<Boolean> daemon = new AtomicReference<>();
+        behaviour.set(name -> {
+            daemon.set(Thread.currentThread().isDaemon());
+            return new InetAddress[] {PUBLIC_V4};
+        });
+
+        lookup();
+
+        assertThat(daemon).hasValue(true);
+    }
 }

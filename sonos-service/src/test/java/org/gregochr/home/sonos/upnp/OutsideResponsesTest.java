@@ -228,7 +228,7 @@ class OutsideResponsesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {301, 302, 303, 307, 308, 399})
+    @ValueSource(ints = {300, 301, 302, 303, 307, 308, 399})
     void aRedirectIsRefusedAndNeverFollowed(int status) throws IOException {
         assertThat(read(head("HTTP/1.1 " + status + " Moved", "Location: https://other.example.org/")))
             .isEqualTo(new ArtResult.Refused(ArtRefusal.REDIRECT));
@@ -395,5 +395,75 @@ class OutsideResponsesTest {
             .isEqualTo(new ArtResult.Refused(ArtRefusal.CONTENT));
         assertThat(read(okHead("Content-Type: image/png", "Content-Length: " + huge.length), huge))
             .isEqualTo(new ArtResult.Refused(ArtRefusal.DIMENSIONS));
+    }
+
+    private static String chunkedHead(String... extra) {
+        String[] headers = new String[extra.length + 1];
+        headers[0] = "Content-Type: image/png";
+        System.arraycopy(extra, 0, headers, 1, extra.length);
+        return okHead(headers);
+    }
+
+    private static String wholeChunkedBody() {
+        return chunk(PNG.length, PNG, 0) + "0" + CRLF + CRLF;
+    }
+
+    static Stream<Arguments> badFramingWithAValidChunkedBody() {
+        return Stream.of(
+            Arguments.of("a gzip transfer coding", new String[] {"Transfer-Encoding: gzip"}),
+            Arguments.of("a stacked transfer coding", new String[] {"Transfer-Encoding: gzip, chunked"}),
+            Arguments.of("a length with a chunked encoding",
+                new String[] {"Content-Length: " + PNG.length, "Transfer-Encoding: chunked"}),
+            Arguments.of("a duplicate transfer coding",
+                new String[] {"Transfer-Encoding: chunked", "Transfer-Encoding: chunked"}),
+            Arguments.of("a gzip content coding", new String[] {"Transfer-Encoding: chunked",
+                "Content-Encoding: gzip"}));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("badFramingWithAValidChunkedBody")
+    void framingThatBreaksARuleIsRefusedEvenWhenTheBodyIsWellFormed(String name, String[] headers)
+            throws IOException {
+        assertThat(read(chunkedHead(headers) + wholeChunkedBody())).as(name).isEqualTo(bad());
+    }
+
+    @Test
+    void aTabInsideAValueIsAcceptedButAControlOrDeleteCharacterIsNot() throws IOException {
+        assertThat(read(png("X-Ok: a\tb"), PNG)).isEqualTo(new ArtResult.Image(ImageType.PNG, PNG));
+        assertThat(read(png("X-Bad: a\u0000b"), PNG)).isEqualTo(bad());
+        assertThat(read(png("X-Bad: a\u007fb"), PNG)).isEqualTo(bad());
+    }
+
+    @Test
+    void chunksTotallingExactlyTheCapAreAcceptedAndOneByteMoreIsNot() throws IOException {
+        byte[] atCap = Images.png(300, 300, (int) CAP - PNG.length);
+        int half = atCap.length / 2;
+        String head = okHead("Content-Type: image/png", "Transfer-Encoding: chunked");
+        String split = chunk(half, atCap, 0) + chunk(atCap.length - half, atCap, half);
+
+        assertThat(read(head + split + "0" + CRLF + CRLF)).isEqualTo(new ArtResult.Image(ImageType.PNG, atCap));
+        assertThat(read(head + split + "1" + CRLF + "x" + CRLF + "0" + CRLF + CRLF))
+            .isEqualTo(new ArtResult.Refused(ArtRefusal.TOO_LARGE));
+    }
+
+    @Test
+    void textBetweenAChunkAndTheNextChunkIsRefused() throws IOException {
+        String text = okHead("Content-Type: image/png", "Transfer-Encoding: chunked") + chunk(PNG.length, PNG, 0)
+            + "junk" + CRLF + "0" + CRLF + CRLF;
+
+        assertThat(read(text)).isEqualTo(bad());
+    }
+
+    @Test
+    void aTabFoldedTrailerIsRefused() throws IOException {
+        String text = okHead("Content-Type: image/png", "Transfer-Encoding: chunked") + chunk(PNG.length, PNG, 0)
+            + "0" + CRLF + "\tfolded" + CRLF + CRLF;
+
+        assertThat(read(text)).isEqualTo(bad());
+    }
+
+    @Test
+    void aCarriageReturnInsideALineEndsNothing() throws IOException {
+        assertThat(read(png("X-A: b\r?"), PNG)).isEqualTo(bad());
     }
 }
