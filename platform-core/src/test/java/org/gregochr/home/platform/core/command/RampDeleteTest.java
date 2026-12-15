@@ -1,0 +1,235 @@
+package org.gregochr.home.platform.core.command;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.problem.CommandRejectedException;
+import org.gregochr.home.platform.core.state.CancelReason;
+import org.gregochr.home.platform.core.testing.FakeCommandSpec;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** {@code DELETE}: it cancels at once, holds a device that glides, and refuses past the commit point (STEP-9 2.9). */
+class RampDeleteTest {
+
+    private RampRig rig;
+    private ResourceId lounge;
+
+    @BeforeEach
+    void setUp() {
+        rig = new RampRig("lounge");
+        lounge = QueueHarness.room("lounge");
+        rig.pacer.next = view -> Optional.of(view.startTick());
+    }
+
+    private CommandId installGliding() {
+        return rig.install("lounge", rig.spec("dusk", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
+    }
+
+    /** A point whose device-side transition has far to go, as a long Hue transition does. */
+    private void landsFarAhead() {
+        rig.pointBehaviour = point -> {
+            if (point.kind() == RampPoint.Kind.HOLD) {
+                return new Outcome.Succeeded(false, null);
+            }
+            long now = rig.h.deps.ticker().getAsLong();
+            return new Outcome.Succeeded(false, new PointApplied(rig.h.queues.ledger().ramp(lounge).orElseThrow()
+                .unitsAt(now), null, false, now + Duration.ofSeconds(10).toNanos()));
+        };
+    }
+
+    @Test
+    void deletingAGlidingRampHoldsTheDeviceWhereItIsAndTheHoldRunsWithTheRampsFamily() {
+        CommandId id = installGliding();
+        landsFarAhead();
+        rig.tick("lounge");
+        rig.advance(Duration.ofSeconds(6));
+
+        RampCommands.Cancellation result = RampCommands.cancel(rig.h.queues, lounge, "dusk");
+
+        assertThat(result).isInstanceOfSatisfying(RampCommands.Cancellation.Cancelled.class, cancelled ->
+            assertThat(cancelled.status().outcome()).isEqualTo(new Outcome.Cancelled(CancelReason.DELETED, null)));
+        assertThat(rig.h.outcome(id)).isEqualTo(new Outcome.Cancelled(CancelReason.DELETED, null));
+        assertThat(rig.ramp("lounge")).isEmpty();
+        assertThat(rig.h.state("lounge").ramp()).isNull();
+        rig.h.runNext("lounge");
+        RampPoint hold = rig.points.getLast();
+        assertThat(hold.kind()).isEqualTo(RampPoint.Kind.HOLD);
+        assertThat(hold.name()).isEqualTo("ramp-hold");
+        assertThat(hold.target()).isPresent();
+        assertThat(hold.target().orElseThrow().family()).isEqualTo(CommandFamily.of(RampRig.LIGHTING));
+        assertThat(hold.family()).isEmpty();
+        assertThat(hold.onRamp(CommandFamily.of(RampRig.LIGHTING))).isSameAs(RampEffect.NONE);
+    }
+
+    @Test
+    void deletingARampWhoseDeviceIsNotGlidingFarAheadMakesNoHold() {
+        installGliding();
+        rig.tick("lounge");
+
+        RampCommands.cancel(rig.h.queues, lounge, null);
+
+        assertThat(rig.h.runNext("lounge")).as("nothing is queued").isFalse();
+        assertThat(rig.points.stream().map(RampPoint::kind)).doesNotContain(RampPoint.Kind.HOLD);
+    }
+
+    @Test
+    void aSteppedDeviceIsNeverHeld() {
+        rig.install("lounge", rig.spec("sleep", RampRig.plan(RampRig.STEPPED, 40, 0, 60_000)));
+        landsFarAhead();
+        rig.tick("lounge");
+
+        RampCommands.cancel(rig.h.queues, lounge, null);
+
+        assertThat(rig.h.runNext("lounge")).isFalse();
+    }
+
+    @Test
+    void aCommandOfTheFamilyAcceptedAfterTheHoldSupersedesItAndTheHoldNeverRuns() {
+        installGliding();
+        landsFarAhead();
+        rig.tick("lounge");
+        RampCommands.cancel(rig.h.queues, lounge, null);
+        int before = rig.points.size();
+
+        rig.h.enqueue("lounge", FakeCommandSpec.named("nudge").family(RampRig.LIGHTING).build());
+        rig.h.runNext("lounge");
+        rig.h.runNext("lounge");
+
+        assertThat(rig.points).as("the hold was dropped without running").hasSize(before);
+    }
+
+    @Test
+    void aHoldRunningWhenSupersededIsFencedForItsExecutor() {
+        installGliding();
+        landsFarAhead();
+        rig.tick("lounge");
+        RampCommands.cancel(rig.h.queues, lounge, null);
+        rig.pointBehaviour = point -> {
+            rig.h.enqueue("lounge", FakeCommandSpec.named("nudge").family(RampRig.LIGHTING).build());
+            assertThat(point.fenced()).as("fenced while it runs").isTrue();
+            return new Outcome.Succeeded(false, null);
+        };
+
+        rig.h.runNext("lounge");
+
+        assertThat(rig.points.getLast().kind()).isEqualTo(RampPoint.Kind.HOLD);
+    }
+
+    @Test
+    void aKeyThatDoesNotMatchOrNoRampIsNoRampAndAnUnknownResourceIsRejected() {
+        assertThat(RampCommands.cancel(rig.h.queues, lounge, null))
+            .isInstanceOf(RampCommands.Cancellation.NoRamp.class);
+        installGliding();
+
+        assertThat(RampCommands.cancel(rig.h.queues, lounge, "other")).isInstanceOf(RampCommands.Cancellation.NoRamp
+            .class);
+        assertThat(rig.ramp("lounge")).isPresent();
+        assertThatThrownBy(() -> RampCommands.cancel(rig.h.queues, QueueHarness.room("attic"), null))
+            .isInstanceOf(CommandRejectedException.class);
+        assertThatThrownBy(() -> RampCommands.ramp(rig.h.queues, QueueHarness.room("attic")))
+            .isInstanceOf(CommandRejectedException.class);
+        assertThat(RampCommands.ramp(rig.h.queues, lounge)).isPresent();
+    }
+
+    @Test
+    void deletingWorksWhileTheDeviceIsOfflineAndTheQueueIsFull() {
+        installGliding();
+        for (int i = 0; i < QueuePlanner.MAX_QUEUED; i++) {
+            rig.h.enqueue("lounge", FakeCommandSpec.named("fill" + i).family("volume").build());
+        }
+        rig.h.offline.add(lounge);
+
+        assertThat(RampCommands.cancel(rig.h.queues, lounge, "dusk"))
+            .isInstanceOf(RampCommands.Cancellation.Cancelled.class);
+    }
+
+    @Test
+    void aRampPastItsCommitPointCanNoLongerBeDeletedAndEndsSucceeded() {
+        CommandId id = installGliding();
+        rig.pacer.next = view -> Optional.empty();
+        rig.pointBehaviour = point -> {
+            assertThat(rig.h.queues.ledger().commitPausing(lounge, point.rampId())).isTrue();
+            assertThat(rig.h.queues.ledger().commitPausing(lounge, point.rampId())).as("only once").isFalse();
+            assertThat(RampCommands.cancel(rig.h.queues, lounge, null))
+                .isEqualTo(new RampCommands.Cancellation.Ending(id));
+            assertThat(rig.ramp("lounge").orElseThrow().cancellable()).isFalse();
+            return rig.landed(point);
+        };
+
+        rig.advance(Duration.ofSeconds(61));
+        rig.h.runNext("lounge");
+
+        assertThat(rig.h.outcome(id)).isEqualTo(new Outcome.Succeeded(false, null));
+    }
+
+    @Test
+    void aCommandOfTheFamilyDoesNotCancelARampThatIsPastItsCommitPoint() {
+        CommandId id = installGliding();
+        rig.pacer.next = view -> Optional.empty();
+        rig.pointBehaviour = point -> {
+            rig.h.queues.ledger().commitPausing(lounge, point.rampId());
+            rig.h.enqueue("lounge", FakeCommandSpec.named("nudge").family(RampRig.LIGHTING).build());
+            assertThat(rig.ramp("lounge")).as("still installed").isPresent();
+            return rig.landed(point);
+        };
+
+        rig.advance(Duration.ofSeconds(61));
+        rig.h.runNext("lounge");
+
+        assertThat(rig.h.outcome(id)).isEqualTo(new Outcome.Succeeded(false, null));
+    }
+
+    @Test
+    void aPointOfAnEndedRampIsDroppedWithoutRunning() {
+        installGliding();
+        rig.runner.wake();
+        int before = rig.points.size();
+        RampCommands.cancel(rig.h.queues, lounge, null);
+
+        rig.h.runNext("lounge");
+
+        assertThat(rig.points).hasSize(before);
+        assertThat(rig.h.queues.queueFor(lounge).orElseThrow().headWaitingSince()).isEmpty();
+    }
+
+    @Test
+    void aPointThatIsRunningWhenTheRampIsCancelledIsFencedAndTheCancelWaitsForIt() {
+        installGliding();
+        rig.pointBehaviour = point -> {
+            CommandLedger ledger = rig.h.queues.ledger();
+            java.util.concurrent.CompletableFuture<Void> done =
+                ledger.cancelRamp(lounge, CancelReason.PAUSED, null);
+            assertThat(point.fenced()).isTrue();
+            assertThat(done).as("the point has not finished").isNotDone();
+            return new Outcome.Succeeded(false, null);
+        };
+
+        rig.tick("lounge");
+
+        assertThat(rig.ramp("lounge")).isEmpty();
+        assertThat(rig.h.queues.ledger().cancelRamp(lounge, CancelReason.PAUSED, null)).isDone();
+    }
+
+    @Test
+    void rampsOfSeveralKeysCancelTogetherWithoutAKey() {
+        CommandId first = rig.h.enqueue("lounge", rig.spec("a", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
+        CommandId second = rig.h.enqueue("lounge", new RampSpec("b", "b-body",
+            RampRig.plan(RampRig.GLIDING, 80, 20, 60_000), false, Set.of(), List.of()));
+
+        RampCommands.Cancellation result = RampCommands.cancel(rig.h.queues, lounge, null);
+
+        assertThat(result).isInstanceOfSatisfying(RampCommands.Cancellation.Cancelled.class, cancelled ->
+            assertThat(cancelled.status().commandId()).isEqualTo(second));
+        rig.h.runNext("lounge");
+        rig.h.runNext("lounge");
+        assertThat(rig.h.outcome(first)).isEqualTo(new Outcome.Cancelled(CancelReason.DELETED, null));
+        assertThat(rig.h.outcome(second)).isEqualTo(new Outcome.Cancelled(CancelReason.DELETED, null));
+    }
+}

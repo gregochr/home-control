@@ -255,6 +255,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
     `Preference-Applied: wait` once it is installed, the one 202 that carries it. A ramp is cancellable from
     acceptance (queued or resolving): a marked pending ramp never installs.
     [ADR-0033](docs/adr/0033-long-running-commands.md)
+  - **The ramp runner is optional and tries locks only.** The starter builds `RampRunner` only when the service has a
+    `RampPacer` bean; with none, an `Outcome.Ongoing` is settled `failed` (`internal`) and nothing else changes. The
+    runner never waits for a queue lock (`tryLock`, retry within 250 ms), and a point's `PointApplied` result is what
+    tells landed from skipped from failed. [ADR-0033](docs/adr/0033-long-running-commands.md)
   - **`QueueView` holds an immutable `RampView`**, never the mutable `ActiveRamp`, which is touched only under the
     queue lock. The runner, the pacers, `sequenceOf`, `status` and the shutdown fallback read only `RampView`s. The
     `ramp` member is computed only in the queue's `publish()`, and a device report carries it through.

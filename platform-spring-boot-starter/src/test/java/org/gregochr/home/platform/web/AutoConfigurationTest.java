@@ -16,6 +16,9 @@ import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.command.QueueDependencies;
+import org.gregochr.home.platform.core.command.RampPacer;
+import org.gregochr.home.platform.core.command.RampRunner;
+import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.command.FamilyProjection;
 import org.gregochr.home.platform.core.liveness.Halter;
 import org.gregochr.home.platform.core.liveness.LivenessRegistry;
@@ -199,6 +202,39 @@ class AutoConfigurationTest {
 
             assertThat(store.seq()).isEqualTo(before + 1);
             assertThat(store.snapshot()).containsKey(LampController.lamp("porch").path());
+        });
+    }
+
+    @Test
+    void aServiceWithoutARampPacerHasNoRampRunnerAndStopsAsBefore() {
+        service().run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).doesNotHaveBean(RampRunner.class);
+            context.getBean(ServiceLifecycle.class).start();
+            context.getBean(ServiceLifecycle.class).stop();
+            assertThat(context.getBean(ServiceLifecycle.class).isRunning()).isFalse();
+        });
+    }
+
+    @Test
+    void aRampPacerSwitchesOnTheRunnerAndShuttingDownStopsIt() {
+        service().withBean(RampPacer.class, () -> new RampPacer() {
+            @Override
+            public java.util.Optional<Long> nextCall(RampView ramp, long nowTick) {
+                return java.util.Optional.empty();
+            }
+
+            @Override
+            public java.util.List<RampView> choose(java.util.Collection<RampView> due, long nowTick) {
+                return java.util.List.of();
+            }
+        }).run(context -> {
+            assertThat(context).hasNotFailed().hasSingleBean(RampRunner.class);
+            RampRunner runner = context.getBean(RampRunner.class);
+            assertThat(runner.stopped()).isFalse();
+            context.getBean(ServiceLifecycle.class).start();
+            context.getBean(ServiceLifecycle.class).stop();
+            assertThat(runner.stopped()).isTrue();
         });
     }
 }

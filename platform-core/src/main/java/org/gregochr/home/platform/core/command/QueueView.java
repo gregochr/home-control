@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.command;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.stream.Stream;
 
 /**
  * What a lock-free reader may see of a queue: the running command and the queued ones, as one consistent pair that
@@ -10,17 +11,19 @@ import java.util.OptionalLong;
  *
  * @param running the running command, or null
  * @param queued the queued commands, oldest first
+ * @param points the ramp's queued points, oldest first; they are internal and never found by a caller
+ * @param ramp the installed ramp, or null
  */
-record QueueView(RunningCommand running, List<QueuedCommand> queued) {
+record QueueView(RunningCommand running, List<QueuedCommand> queued, List<QueuedCommand> points, RampView ramp) {
 
     /** A queue with nothing in it. */
-    static final QueueView EMPTY = new QueueView(null, List.of());
+    static final QueueView EMPTY = new QueueView(null, List.of(), List.of(), null);
 
     /**
      * The terminal value of a queue whose lock shutdown gave up on: it reads as empty, and no holder can publish
      * over it (compared by identity, so it is never equal to a view that merely is empty).
      */
-    static final QueueView ABANDONED = new QueueView(null, List.of());
+    static final QueueView ABANDONED = new QueueView(null, List.of(), List.of(), null);
 
     /** When the running command started, on the ticker, if one is running. */
     OptionalLong runningSince() {
@@ -29,10 +32,11 @@ record QueueView(RunningCommand running, List<QueuedCommand> queued) {
 
     /** When the head was enqueued, on the ticker, if it is waiting with nothing running. */
     OptionalLong headWaitingSince() {
-        if (running != null || queued.isEmpty()) {
+        if (running != null) {
             return OptionalLong.empty();
         }
-        return OptionalLong.of(queued.getFirst().enqueuedTick());
+        return Stream.concat(queued.stream().limit(1), points.stream().limit(1))
+            .mapToLong(QueuedCommand::enqueuedTick).min();
     }
 
     /**
@@ -41,16 +45,22 @@ record QueueView(RunningCommand running, List<QueuedCommand> queued) {
      * store next), and one that is found may have just finished.
      */
     Optional<CommandStatus> status(CommandId commandId) {
-        if (running != null && running.command().id().equals(commandId)) {
+        if (running != null && !running.internal() && running.command().id().equals(commandId)) {
             return Optional.of(running.status());
+        }
+        if (ramp != null && ramp.id().equals(commandId)) {
+            return Optional.of(ramp.status());
         }
         return find(commandId).map(QueuedCommand::queuedStatus);
     }
 
     /** Finds the acceptance sequence of a command that is queued or running in this view. */
     Optional<Long> sequenceOf(CommandId commandId) {
-        if (running != null && running.command().id().equals(commandId)) {
+        if (running != null && !running.internal() && running.command().id().equals(commandId)) {
             return Optional.of(running.command().sequence());
+        }
+        if (ramp != null && ramp.id().equals(commandId)) {
+            return Optional.of(ramp.sequence());
         }
         return find(commandId).map(QueuedCommand::sequence);
     }

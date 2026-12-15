@@ -18,6 +18,7 @@ import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.OutcomeStore;
+import org.gregochr.home.platform.core.command.WaitMode;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.state.CancelReason;
@@ -49,7 +50,7 @@ class CommandResponsesUnitTest {
 
     private DeferredResult<?> startWait(CompletableFuture<CommandStatus> future, MockHttpServletRequest request) {
         when(queues.outcomes()).thenReturn(outcomes);
-        when(outcomes.await(ID, Duration.ofSeconds(5))).thenReturn(future);
+        when(outcomes.await(ID, Duration.ofSeconds(5), WaitMode.UNTIL_FINAL)).thenReturn(future);
         request.addHeader("Prefer", "wait=5");
         return (DeferredResult<?>) responses.respond(request, ID);
     }
@@ -73,7 +74,8 @@ class CommandResponsesUnitTest {
         CommandStatus cancelled = new CommandStatus(ID, "ramp", CommandStatus.Phase.FINAL,
             new Outcome.Cancelled(CancelReason.OVERRIDDEN, OTHER));
         when(queues.outcomes()).thenReturn(outcomes);
-        when(outcomes.await(ID, Duration.ofSeconds(5))).thenReturn(CompletableFuture.completedFuture(cancelled));
+        when(outcomes.await(ID, Duration.ofSeconds(5), WaitMode.UNTIL_FINAL))
+            .thenReturn(CompletableFuture.completedFuture(cancelled));
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Prefer", "wait=5");
 
@@ -146,5 +148,57 @@ class CommandResponsesUnitTest {
 
         assertThat(((ResponseEntity<?>) deferred.getResult()).getStatusCode().value()).isEqualTo(404);
         assertThat(responses.pendingWaits()).isZero();
+    }
+
+    private ResponseEntity<?> rampAnswer(CommandStatus status, boolean installed) {
+        when(queues.outcomes()).thenReturn(outcomes);
+        when(outcomes.await(ID, Duration.ofSeconds(5), WaitMode.UNTIL_STARTED))
+            .thenReturn(CompletableFuture.completedFuture(status));
+        when(queues.rampInstalled(ID)).thenReturn(installed);
+        when(queues.status(ID)).thenReturn(Optional.of(status));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Prefer", "wait=5");
+        return (ResponseEntity<?>) responses.respondRamp(request, ID);
+    }
+
+    @Test
+    void aRampThatStartedIsAnswered202WithRunningAndThePreferenceApplied() {
+        ResponseEntity<?> answer = rampAnswer(new CommandStatus(ID, "ramp", CommandStatus.Phase.RUNNING, null), true);
+
+        assertThat(answer.getStatusCode().value()).isEqualTo(202);
+        assertThat(answer.getHeaders().getFirst(CommandResponses.PREFERENCE_APPLIED)).isEqualTo("wait");
+        assertThat(answer.getHeaders().getLocation()).hasToString("/v1/commands/" + ID);
+    }
+
+    @Test
+    void aRampThatIsNotInstalledYetIsAnswered202WithoutThePreferenceApplied() {
+        ResponseEntity<?> answer = rampAnswer(new CommandStatus(ID, "ramp", CommandStatus.Phase.QUEUED, null), false);
+
+        assertThat(answer.getStatusCode().value()).isEqualTo(202);
+        assertThat(answer.getHeaders().containsHeader(CommandResponses.PREFERENCE_APPLIED)).isFalse();
+    }
+
+    @Test
+    void aRampThatEndedBeforeItStartedIsAnsweredLikeAnyCommandThatEnded() {
+        CommandStatus cancelled = new CommandStatus(ID, "ramp", CommandStatus.Phase.FINAL,
+            new Outcome.Cancelled(CancelReason.DELETED, null));
+        when(queues.outcomes()).thenReturn(outcomes);
+        when(outcomes.find(ID)).thenReturn(Optional.empty());
+
+        ResponseEntity<?> answer = rampAnswer(cancelled, false);
+
+        assertThat(answer.getStatusCode().value()).isEqualTo(200);
+        assertThat(((EventCodec.CommandWire) answer.getBody()).status()).isEqualTo("cancelled");
+    }
+
+    @Test
+    void aRampPostedWithoutAWaitIsAnswered202() {
+        when(queues.status(ID)).thenReturn(Optional.of(new CommandStatus(ID, "ramp", CommandStatus.Phase.QUEUED,
+            null)));
+
+        ResponseEntity<?> answer = (ResponseEntity<?>) responses.respondRamp(new MockHttpServletRequest(), ID);
+
+        assertThat(answer.getStatusCode().value()).isEqualTo(202);
+        assertThat(answer.getHeaders().containsHeader(CommandResponses.PREFERENCE_APPLIED)).isFalse();
     }
 }

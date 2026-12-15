@@ -3,10 +3,12 @@ package org.gregochr.home.platform.core.command;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.state.CancelReason;
 
 /**
  * The {@link CommandLedger} over one service's {@link CommandQueues}. It is an adapter and not an implementation on
@@ -49,6 +51,39 @@ final class QueuesLedger implements CommandLedger {
     @Override
     public Optional<CommandId> runningBefore(ResourceId resource, CommandFamily family, CommandId into) {
         return queues.runningBefore(resource, family, into);
+    }
+
+    @Override
+    public CompletableFuture<Void> cancelRamp(ResourceId resource, CancelReason reason, CommandId by,
+            OptionalLong olderThan) {
+        return new RampOps(queues.requireQueue(resource)).cancel(reason, by, olderThan, olderThan);
+    }
+
+    @Override
+    public void markRebase(ResourceId rampResource, ResourceId member, CommandId nudge) {
+        new RampOps(queues.requireQueue(rampResource)).markRebase(member, nudge);
+    }
+
+    @Override
+    public void rebaseRamp(ResourceId rampResource, ResourceId member, int units, CommandId nudge) {
+        OptionalLong sequence = nudge == null ? OptionalLong.empty()
+            : queues.sequenceOf(nudge).map(OptionalLong::of).orElse(OptionalLong.empty());
+        new RampOps(queues.requireQueue(rampResource)).rebase(member, units, nudge, sequence);
+    }
+
+    @Override
+    public void clearRebase(ResourceId rampResource, CommandId nudge) {
+        new RampOps(queues.requireQueue(rampResource)).clearRebase(nudge);
+    }
+
+    @Override
+    public Optional<RampView> ramp(ResourceId resource) {
+        return queues.requireQueue(resource).ramp();
+    }
+
+    @Override
+    public boolean commitPausing(ResourceId resource, CommandId rampId) {
+        return new RampOps(queues.requireQueue(resource)).commitPausing(rampId);
     }
 
     @Override

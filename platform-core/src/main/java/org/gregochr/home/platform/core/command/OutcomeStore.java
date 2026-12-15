@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
@@ -88,11 +89,13 @@ public final class OutcomeStore {
 
     private final class Waiter {
         private final CommandId original;
+        private final WaitMode mode;
         private final CompletableFuture<CommandStatus> future = new CompletableFuture<>();
         private volatile ScheduledHandle deadline;
 
-        Waiter(CommandId original) {
+        Waiter(CommandId original, WaitMode mode) {
             this.original = original;
+            this.mode = mode;
         }
 
         void evaluate() {
@@ -103,7 +106,8 @@ public final class OutcomeStore {
             Optional<Followed> followed = follow(original);
             if (followed.isEmpty()) {
                 finish(() -> future.completeExceptionally(Problems.unknownCommand()));
-            } else if (followed.get().last().terminal()) {
+            } else if (followed.get().last().terminal()
+                    || mode == WaitMode.UNTIL_STARTED && installed.test(followed.get().last().commandId())) {
                 finish(() -> future.complete(followed.get().asSeenBy(original)));
             }
         }
@@ -130,6 +134,7 @@ public final class OutcomeStore {
     private final LongSupplier ticker;
     private final Scheduler scheduler;
     private final Function<CommandId, Optional<CommandStatus>> live;
+    private final Predicate<CommandId> installed;
     private final SequencedMap<CommandId, Entry> entries = new LinkedHashMap<>();
     private final Map<CommandId, Set<CommandId>> pointers = new HashMap<>();
     private final Set<Waiter> waiters = ConcurrentHashMap.newKeySet();
@@ -144,9 +149,23 @@ public final class OutcomeStore {
      */
     public OutcomeStore(LongSupplier ticker, Scheduler scheduler,
             Function<CommandId, Optional<CommandStatus>> live) {
+        this(ticker, scheduler, live, id -> false);
+    }
+
+    /**
+     * As {@link #OutcomeStore(LongSupplier, Scheduler, Function)}, for queues that can install a ramp.
+     *
+     * @param ticker the monotonic source (nanoseconds) that ages and expires entries
+     * @param scheduler fires {@code await} deadlines
+     * @param live finds a command that is queued or running; it must not call back into this store's lock
+     * @param installed tells whether a command is a ramp that is installed (begun and running on its schedule)
+     */
+    public OutcomeStore(LongSupplier ticker, Scheduler scheduler,
+            Function<CommandId, Optional<CommandStatus>> live, Predicate<CommandId> installed) {
         this.ticker = Objects.requireNonNull(ticker, "ticker");
         this.scheduler = scheduler;
         this.live = live;
+        this.installed = installed;
     }
 
     /**
@@ -239,7 +258,20 @@ public final class OutcomeStore {
      * @return a future that completes with the status
      */
     public CompletableFuture<CommandStatus> await(CommandId id, Duration wait) {
-        Waiter waiter = new Waiter(id);
+        return await(id, wait, WaitMode.UNTIL_FINAL);
+    }
+
+    /**
+     * As {@link #await(CommandId, Duration)}, but {@link WaitMode#UNTIL_STARTED} also completes, with the running
+     * status, once the command is a ramp that has been installed (STEP-9 2.8, R21).
+     *
+     * @param id the command
+     * @param wait how long to wait at most
+     * @param mode what to wait for
+     * @return a future that completes with the status
+     */
+    public CompletableFuture<CommandStatus> await(CommandId id, Duration wait, WaitMode mode) {
+        Waiter waiter = new Waiter(id, mode);
         // The deadline is set before the waiter is visible to a wake, so a wake that finishes it always finds the
         // timer to cancel. A deadline that fires before the waiter is added leaves a finished waiter, which the
         // evaluation below removes.

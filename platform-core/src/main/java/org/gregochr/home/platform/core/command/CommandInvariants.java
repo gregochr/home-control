@@ -12,6 +12,10 @@ final class CommandInvariants {
 
     static void check(CommandSpec spec) {
         Optional<CommandFamily> family = spec.family();
+        if (spec instanceof RampCommand && family.isEmpty()) {
+            throw new IllegalStateException("Ramp command '" + spec.name() + "' has no family, so it cannot be "
+                + "cancelled by a command of its own family");
+        }
         if (family.isPresent()) {
             if (spec.readsAtRunTime() && !spec.dependsOn().contains(family.get())) {
                 throw new IllegalStateException("Command '" + spec.name() + "' reads state at run time, so it must "

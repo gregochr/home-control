@@ -54,9 +54,14 @@ final class Settler {
     void settleAll(QueueView stuck) {
         stuck.queued().forEach(command -> settle(command, Outcomes.droppedStale(), null));
         RunningCommand current = stuck.running();
-        if (current != null) {
+        if (current != null && !current.internal()) {
             settle(current.command(), Outcomes.abandoned(), current.startedAt());
         }
-        deps.store().update(resource, state -> state.withPendingCommandId(null).withDesired(null));
+        RampView ramp = stuck.ramp();
+        if (ramp != null) {
+            settle(ramp.command(), Outcomes.abandoned(), ramp.startedAt());
+        }
+        deps.store().update(resource,
+            state -> state.withPendingCommandId(null).withDesired(null).withRamp(null));
     }
 }

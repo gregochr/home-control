@@ -84,6 +84,9 @@ class SonosArchitectureTest {
         ServiceRules.commandQueuesOnlyIn(BASE, SonosCommands.class);
 
     @ArchTest
+    static final ArchRule ONLY_CONFIG_USES_THE_RAMP_RUNNER = ServiceRules.rampRunnerOnlyIn(BASE);
+
+    @ArchTest
     static final ArchRule ONLY_API_AND_CONFIG_USE_THE_STATE_STORE = ServiceRules.stateStoreOnlyIn(BASE);
 
     @ArchTest

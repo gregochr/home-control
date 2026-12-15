@@ -53,6 +53,7 @@ public final class CommandQueues {
     private final AppliedLog applied = new AppliedLog();
     private final LongSupplier nanoTime;
     private final AtomicLong sequence = new AtomicLong();
+    private final RampLink ramps = new RampLink(this);
     private volatile boolean accepting = true;
     private volatile boolean started;
     private final List<ResourceId> abandoned = new ArrayList<>();
@@ -86,7 +87,7 @@ public final class CommandQueues {
         this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
         this.deps = Objects.requireNonNull(deps, "deps");
         this.config = Objects.requireNonNull(config, "config");
-        this.outcomes = new OutcomeStore(deps.ticker(), deps.scheduler(), this::live);
+        this.outcomes = new OutcomeStore(deps.ticker(), deps.scheduler(), this::live, this::installed);
     }
 
     /**
@@ -105,7 +106,7 @@ public final class CommandQueues {
             throw new IllegalStateException("Resource already registered: " + resource);
         }
         ResourceQueue queue = new ResourceQueue(resource, deps, outcomes, config,
-            new QueueLinks(sequence::incrementAndGet, ledger()));
+            new QueueLinks(sequence::incrementAndGet, ledger(), ramps));
         Thread worker = started ? deps.threads().newThread(new QueueWorker(queue)) : null;
         deps.store().update(resource, state -> state);
         QueueLiveness.register(deps.liveness(), queue, deps.ticker(), config);
@@ -146,9 +147,14 @@ public final class CommandQueues {
             throw Problems.deviceOffline(resource);
         }
         CommandId id = new CommandId(deps.ids().get());
-        queue.enqueue(new QueuedCommand(spec, id, resource, deps.clock().instant(),
-            clientId == null ? UNKNOWN_CLIENT : clientId));
-        return id;
+        List<ResourceId> marked = ramps.mark(resource, spec, id);
+        try {
+            return queue.enqueue(new QueuedCommand(spec, id, resource, deps.clock().instant(),
+                clientId == null ? UNKNOWN_CLIENT : clientId));
+        } catch (RuntimeException e) {
+            ramps.unmark(marked, id);
+            throw e;
+        }
     }
 
     /**
@@ -229,8 +235,18 @@ public final class CommandQueues {
         return sequenceOf(command).map(sequence -> applied.newerApplied(resource, family, sequence)).orElse(false);
     }
 
+    /** The link the ramp runner attaches itself to. */
+    RampLink rampLink() {
+        return ramps;
+    }
+
+    /** Whether new commands are still accepted (false once shutdown has begun). */
+    boolean accepting() {
+        return accepting;
+    }
+
     /** Finds a command's acceptance sequence: in its queue if it is queued or running, else in the outcome store. */
-    private Optional<Long> sequenceOf(CommandId id) {
+    Optional<Long> sequenceOf(CommandId id) {
         for (ResourceQueue queue : allQueues()) {
             Optional<Long> found = queue.sequenceOf(id);
             if (found.isPresent()) {
@@ -442,9 +458,24 @@ public final class CommandQueues {
         return Optional.ofNullable(queues.get(resource));
     }
 
-    private ResourceQueue requireQueue(ResourceId resource) {
+    ResourceQueue requireQueue(ResourceId resource) {
         return queueFor(resource).orElseThrow(() -> new IllegalArgumentException(
             "Resource is not registered: " + resource.identity()));
+    }
+
+    /**
+     * Tells whether a command is a ramp that has been installed: begun and running on its schedule, as opposed to a
+     * ramp command whose executor is still resolving.
+     *
+     * @param id the command
+     * @return true if a ramp with this ID is installed on any resource
+     */
+    public boolean rampInstalled(CommandId id) {
+        return installed(id);
+    }
+
+    private boolean installed(CommandId id) {
+        return allQueues().stream().anyMatch(queue -> queue.ramp().filter(ramp -> ramp.id().equals(id)).isPresent());
     }
 
     private Optional<CommandStatus> live(CommandId id) {

@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.platform.core.state.RampState;
-import org.gregochr.home.platform.core.testing.Ramps;
+import org.gregochr.home.platform.core.testing.FakeCommandSpec;
 import org.junit.jupiter.api.Test;
 
 class DeviceReportsTest {
@@ -58,34 +58,42 @@ class DeviceReportsTest {
     }
 
     @Test
-    void aReportKeepsTheRampThatIsInTheStore() {
-        RampState ramp = Ramps.hue();
-        reports.report(lounge, new Lamp("off"));
-        h.store.update(lounge, state -> state.withRamp(ramp));
+    void aReportKeepsTheRampThatIsInstalledOnTheResource() {
+        RampRig rig = new RampRig("lounge");
+        DeviceReports onRamps = DeviceReports.of(() -> rig.h.queues);
+        rig.install("lounge", rig.spec("dusk", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
+        RampState ramp = rig.h.state("lounge").ramp();
+        assertThat(ramp).isNotNull();
 
-        reports.report(lounge, new Lamp("on"));
-        assertThat(h.state("lounge").ramp()).isSameAs(ramp);
-        assertThat(h.state("lounge").reported()).isEqualTo(new Lamp("on"));
+        onRamps.report(lounge, new Lamp("on"));
+        assertThat(rig.h.state("lounge").ramp()).isEqualTo(ramp);
+        assertThat(rig.h.state("lounge").reported()).isEqualTo(new Lamp("on"));
 
-        reports.report(lounge, new Lamp("on"));
-        assertThat(h.state("lounge").ramp()).isSameAs(ramp);
+        onRamps.report(lounge, new Lamp("on"));
+        assertThat(rig.h.state("lounge").ramp()).isEqualTo(ramp);
     }
 
     @Test
     void aReportThatSettlesDesiredAndAGoneReportBothKeepTheRamp() {
-        RampState ramp = Ramps.hue();
-        reports.report(lounge, new Lamp("off"));
-        h.enqueue("lounge", TestSpecs.on());
-        h.runNext("lounge");
-        h.store.update(lounge, state -> state.withRamp(ramp));
+        RampRig rig = new RampRig("lounge");
+        DeviceReports onRamps = DeviceReports.of(() -> rig.h.queues);
+        onRamps.report(lounge, new Lamp("off"));
+        rig.install("lounge", rig.spec("dusk", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
+        rig.other = (command, context) -> new Outcome.Succeeded(false, null);
+        rig.h.enqueue("lounge", FakeCommandSpec.named("on").family("lighting").desired(before -> "on")
+            .onRamp(family -> RampEffect.NONE).build());
+        rig.h.runNext("lounge");
+        RampState ramp = rig.h.state("lounge").ramp();
+        assertThat(ramp).isNotNull();
+        assertThat(rig.h.desired("lounge", "lighting")).isEqualTo("on");
 
-        reports.report(lounge, new Lamp("on"));
-        assertThat(h.state("lounge").desired()).isNull();
-        assertThat(h.state("lounge").ramp()).isSameAs(ramp);
+        onRamps.report(lounge, new Lamp("on"));
+        assertThat(rig.h.state("lounge").desired()).isNull();
+        assertThat(rig.h.state("lounge").ramp()).isEqualTo(ramp);
 
-        reports.report(lounge, GoneState.of("lounge"));
-        assertThat(h.state("lounge").reported()).isEqualTo(GoneState.of("lounge"));
-        assertThat(h.state("lounge").ramp()).isSameAs(ramp);
+        onRamps.report(lounge, GoneState.of("lounge"));
+        assertThat(rig.h.state("lounge").reported()).isEqualTo(GoneState.of("lounge"));
+        assertThat(rig.h.state("lounge").ramp()).isEqualTo(ramp);
     }
 
     @Test

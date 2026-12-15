@@ -2,10 +2,12 @@ package org.gregochr.home.platform.core.command;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.state.CancelReason;
 
 /** The {@link CommandLedger} of a context made without queues: every call is a bug in the caller. */
 enum Unavailable implements CommandLedger {
@@ -43,6 +45,37 @@ enum Unavailable implements CommandLedger {
 
     @Override
     public Optional<CommandId> runningBefore(ResourceId resource, CommandFamily family, CommandId into) {
+        throw unavailable();
+    }
+
+    @Override
+    public CompletableFuture<Void> cancelRamp(ResourceId resource, CancelReason reason, CommandId by,
+            OptionalLong olderThan) {
+        throw unavailable();
+    }
+
+    @Override
+    public void markRebase(ResourceId rampResource, ResourceId member, CommandId nudge) {
+        throw unavailable();
+    }
+
+    @Override
+    public void rebaseRamp(ResourceId rampResource, ResourceId member, int units, CommandId nudge) {
+        throw unavailable();
+    }
+
+    @Override
+    public void clearRebase(ResourceId rampResource, CommandId nudge) {
+        throw unavailable();
+    }
+
+    @Override
+    public Optional<RampView> ramp(ResourceId resource) {
+        throw unavailable();
+    }
+
+    @Override
+    public boolean commitPausing(ResourceId resource, CommandId rampId) {
         throw unavailable();
     }
 

@@ -18,10 +18,12 @@ final class PublishedView {
      *
      * @param running the running command, or null
      * @param queued the queued commands, oldest first
+     * @param points the ramp's queued points, oldest first
+     * @param ramp the installed ramp, or null
      * @return true if the queue was abandoned, so nothing was published
      */
-    boolean publish(RunningCommand running, List<QueuedCommand> queued) {
-        QueueView next = new QueueView(running, List.copyOf(queued));
+    boolean publish(RunningCommand running, List<QueuedCommand> queued, List<QueuedCommand> points, RampView ramp) {
+        QueueView next = new QueueView(running, List.copyOf(queued), List.copyOf(points), ramp);
         return view.updateAndGet(seen -> seen == QueueView.ABANDONED ? seen : next) == QueueView.ABANDONED;
     }
 

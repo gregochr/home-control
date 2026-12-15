@@ -19,6 +19,7 @@ import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.CompositeArchRule;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.DeviceReports;
+import org.gregochr.home.platform.core.command.RampRunner;
 import org.gregochr.home.platform.core.state.StateStore;
 
 /**
@@ -138,6 +139,18 @@ public final class ServiceRules {
     public static ArchRule commandQueuesOnlyIn(String base, Class<?> commands) {
         return onlyTheseDependOn(CommandQueues.class, base, Set.of(commands), Set.of(CONFIG, "api"),
             "device state reaches the queues only through DeviceReports, under the service's publication lock");
+    }
+
+    /**
+     * Only the service's {@code config} package may use {@link RampRunner}: the starter builds the runner when the
+     * service supplies a pacer, and no service class constructs it or reaches for it (STEP-9 2.3).
+     *
+     * @param base the service's root package
+     * @return the rule
+     */
+    public static ArchRule rampRunnerOnlyIn(String base) {
+        return onlyTheseDependOn(RampRunner.class, base, Set.of(), Set.of(CONFIG),
+            "the starter builds the ramp runner from the service's pacer; a service never constructs one");
     }
 
     /**
