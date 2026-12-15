@@ -969,6 +969,13 @@ PR that adds the flag to CineLight's DTO.
     `transitionMs: 10000` and `Prefer: wait=10`.
   - **`media.resume`:** recall the start scene only.
   - **`media.pause`:** recall the stop scene, as today (OD6).
+  - **After the credits restore** (the session has restored this `ratingKey`), `media.pause` and `media.resume` do
+    **nothing** (Codex, PR #129: C8). Otherwise a pause and resume during the credits would recall the stop scene and
+    then the start scene, replacing the fade-back with film lighting, and the later `media.stop` (which does nothing
+    once restored) would leave the room dim. The credits are the end of the film, so the room keeps coming back
+    whatever the player does; a rewind past the marker that keeps playing is still the same session and stays lit.
+    This narrows OD6 to the film itself, before the credits. Tests: scrobble, pause, resume, stop leaves the restore
+    running and recalls nothing; a pause before the scrobble still recalls the stop scene.
   - **`media.scrobble`** is the credits moment: CineFilm sends it at the credits marker (or at 92 % when a film has
     no marker). CineLight restores with `{positionMs: viewOffset, durationMs: duration}` from the payload, so the
     room fades back over what is left of the film, the credits (PLAN 6.6). On `no-snapshot` it recalls the stop
@@ -1425,3 +1432,4 @@ a doc. The owner's answers and the CineFilm correction of 2026-12-15 follow the 
 | C5 | P1. `DELETE` while the starter ran answered `no-ramp`, and the ramp installed afterwards, so liminal's snooze or stop left a wake ramp climbing. | `DELETE` finds the resolving ramp, marks it cancelled and answers 200 `cancelled deleted`; `finish()` refuses to install (2.3, 2.9). Gated-starter test. |
 | C6 | P1. A same-family command (a partial `light`) accepted while the ramp command was still queued, before the worker took it, escaped cancellation: C3's resolving marker was created only when the worker took the ramp. | The marker becomes **pending**, from enqueue: queued or resolving ramp commands are cancellable by every override accepted after them; a marked queued ramp is settled `cancelled` without running its starter (2.3). Gated-worker test for this ordering. |
 | C7 | P1. A point already taken by its worker but paused at the Hue limiter could send `on: true` after `all-off` cancelled its ramp and swept, relighting the room; the all-off barrier skipped internal points. | A send-time fence re-reads the cancel mark after the limiter or device lock, and every cancelling override awaits the ramp's running point through a dedicated completion barrier (bounded by `max-run`) before its own call, so the override's write always lands last (2.3). Gated-point tests for `all-off`, a zone `off` and a Sonos `set-volume`. |
+| C8 | P1. A pause and resume after the credits restore recalled the stop and then the start scene, cancelling the fade-back, and `media.stop` then did nothing, leaving the room dim. | Once the session has restored the item, `media.pause` and `media.resume` do nothing, so the fade-back runs to its end; OD6 is narrowed to the film before the credits (4). Tests for the sequence and for a pause before the scrobble. |
