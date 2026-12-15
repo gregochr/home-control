@@ -161,8 +161,11 @@ not new conventions.
   family for the same resource replaced it before it ran; see 3.3), `merged` (folded into another, e.g. volume steps)
   and `abandoned` (it was running when the
   service shut down and may have been applied, so it is not `dropped_stale`; 3.3). `superseded` and `merged`
-  carry `intoCommandId`. Step 9 adds `cancelled` with a `reason` for ramps. A toggle pair that cancels out records both
-  as `succeeded` with `"noop":true`. Outcomes
+  carry `intoCommandId`. Step 9 adds `cancelled` for ramps, with `cancelReason` (`replaced`, `deleted`,
+  `overridden`, `all-off`, `external-change`, `paused`, `device-offline` or `resource-gone`) and, where a command
+  caused it, `byCommandId`, read beside `intoCommandId`. The field is `cancelReason`, not `reason`, because a failed
+  outcome's problem already carries a `reason` in the same JSON (STEP-9 2.3). A toggle pair that cancels out records
+  both as `succeeded` with `"noop":true`. Outcomes
   are kept in a TTL ring buffer (10 minutes, 1,000 entries), served at `GET /v1/commands/{id}`, and emitted as
   `command` events. Clients must tolerate outcome values they don't know.
 - Every outcome records the caller's `X-Client-Id` (3.5) and its enqueue, start and finish times, and `command`
@@ -177,6 +180,12 @@ not new conventions.
   another command** returns 200 with its own `status` (`superseded`), `intoCommandId` and the survivor's
   `finalStatus`, because "your change was replaced" isn't a success of that command. If N passes first, it returns
   the normal 202 without `Preference-Applied`. CineLight and liminal use it; Companion buttons don't.
+- **Long-running commands (step 9).** A ramp's command stays `running` for the life of the ramp, which outlives the
+  10-minute outcome TTL; the TTL starts at its final outcome. `Prefer: wait` on `POST …/ramp` waits only until the
+  ramp has **started** (installed): 202 with `status: "running"`, `Location` and `Preference-Applied: wait`, the one
+  202 that carries `Preference-Applied`; a ramp that fails to start returns its problem. `Prefer: wait` on
+  `GET /v1/commands/{id}` waits for the final outcome as for any command, and `cancelled` answers 200 with the
+  outcome, like `superseded`: being cancelled is not a failure of the request (STEP-9 2.9, ADR-0033).
 - 503 at enqueue is a **best-effort fast fail** when the device is already known offline. The authoritative
   failure is the outcome.
 
@@ -356,12 +365,22 @@ not new conventions.
 
 ### 3.4 State and events
 
-- State is per resource: `{"reported":{…},"desired":{"<family>":…}|null,"pendingCommandId":"…"|null}`.
+- State is per resource: `{"reported":{…},"desired":{"<family>":…}|null,"pendingCommandId":"…"|null,
+  "ramp":{…}|null}` (`ramp` from step 9, below).
   `reported` comes from the device. `desired` is the optimistic intent per family, from queued and running
   commands **and from settling**. A family's value uses the reported field names (`{"volume":30}`), and
   `docs/API.md` lists each family. Run-time-read commands use `desired` if present, else `reported` (3.3), so two
   quick presses don't both read a stale "off". A running command reads the value frozen when it started, never one
   that changes under it.
+- **The `ramp` member (step 9).** `ResourceState` gains a fourth member, `ramp`: platform-owned, additive, and in the
+  schema **required and nullable**, like `desired` (always present, `null` with no ramp). It holds the active ramp's
+  `commandId`, `rampKey`, `curve`, the **resolved** `from` and `mirekFrom`, `to`, `mirekTo`, `durationMs`, `startAt`,
+  `endAt`, `thenOff`, `state` (`scheduled`, `running` or `ending`), `failures` (consecutive failed points) and
+  `lastProblem` (the last failed point's problem type and `failedStep`, or null). It is computed only when the
+  resource's queue publishes its view, and a device report carries it through unchanged. Ramp points leave `desired`
+  and `pendingCommandId` alone, and the ramp command's `desired` is the value before it, so `reported` glides and a
+  30-minute fade never shows as pending. The member is removed at the ramp command's outcome event (STEP-9 2.7;
+  ADR-0004, amended 2026-12-15).
 - **Reserved members of `reported` (H5 D1, D2).** Two members mean the same in every service, so a client reads them
   with no per-service rule. **`online`** means "commands to this resource's own device can work". Each service folds
   every veto it knows into it (Sonos: the speaker answers and does not refuse the service, so `apiDisabled` is folded
@@ -381,7 +400,10 @@ not new conventions.
   succeeded command's result stays in `desired` until the service says the report matches it (allowing for
   rounding), or 3 s pass, or a later dependent command succeeds. `desired` can therefore be non-null while
   `pendingCommandId` is null. The cost, accepted: an outside change (from the Hue app) is hidden for up to 3 s
-  after one of ours. A failed command never settles.
+  after one of ours. A failed command never settles. **Per-spec settle (H5 D13, step 9):** a command may give its
+  own settle timeout (`CommandSpec.settleTimeout()`, empty meaning the queue's 3 s); a Hue command that carries a
+  transition waits `min(transitionMs + 3 s, 60 s)`, so a long transition doesn't drop `desired` after 3 s (the value
+  is final only after the step 9 mid-transition read probe).
 - **Publish order.** Every service that keeps a catalogue publishes a change, through the platform's `DeviceReports`,
   under the service's one publication lock (Sonos `StateLock`, Hue's `CatalogueService` monitor), in this order, so
   no reader sees a resource named before its state exists: new resources are registered, then the live resources'
@@ -913,7 +935,9 @@ replaces it without touching `room`, `command` or `api`.
 | `POST /v1/scenes/{scene}/recall` `{"transitionMs","brightness","mode":"active|static|dynamic"}` | Recall, queued on the scene's group; body optional; `static` stops a dynamic scene animating, `dynamic` starts its dynamics (`dynamic_palette`) |
 | `POST /v1/rooms/{room}/snapshot`, `/v1/zones/{zone}/snapshot` | Remember every light of the group as it is now (6.6); queued on the group, after the commands before it; replaces the group's previous snapshot |
 | `POST /v1/rooms/{room}/snapshot/restore`, `/v1/zones/{zone}/snapshot/restore` `{"transitionMs"}` or `{"positionMs","durationMs"}` | Fade every light of the group back to its snapshot over `transitionMs`, each light to its own level, colour and on/off (6.6); `lighting` family; fails 409 `conflict` (`reason: no-snapshot`) if there is none |
-| `POST /v1/bridge/home/all-off` `{"transitionMs"}` | Everything off via the `bridge_home` group, queued on `bridge/home`; supersedes queued lighting commands on every group (3.3) |
+| `POST /v1/bridge/home/all-off` `{"transitionMs"}` | Everything off via the `bridge_home` group, queued on `bridge/home`; supersedes queued lighting commands on every group (3.3), and cancels every group's ramp (`all-off`) before its sweep (step 9) |
+| `POST /v1/rooms/{room}/ramp`, `/v1/zones/{zone}/ramp` `{"rampKey","curve","from"?,"to","mirekFrom"?,"mirekTo"?,"durationMs","startAt"?,"thenOff"?}` | A curved brightness and colour-temperature ramp, run by the service (step 9, `docs/STEP-9.md` 2.1); `lighting` family; body required |
+| `DELETE /v1/rooms/{room}/ramp`, `/v1/zones/{zone}/ramp` `?rampKey=` | Cancel the group's ramp (`deleted`), synchronously, answering 200 with its outcome; 404 `not-found` with `reason: no-ramp` if there is none; skips the 503 and 429 intake checks (step 9) |
 | `GET /v1/catalogue` | Every discovered room and zone (key, name), scene (key, name, its room or zone, and its intended level: the mean of its actions' brightness, an "off" action counting as 0) and light (key, name, `rooms[]` and `zones[]`, capabilities), each saying whether its key came from a pin (`pinned`, decided in `KeyResolver`; step 8.1); for CineLight's Lighting screen, liminal's settings and the admin screens. Served from the service's cache, so a client's read never causes bridge traffic; changes emit `catalogue-changed` (3.4) |
 
 - `brightness` is a **decimal percentage with two decimal places**, 0 < b ≤ 100 (the bridge treats 0 as minimum,
@@ -926,13 +950,18 @@ replaces it without touching `room`, `command` or `api`.
   confirms it on hardware and records it here); there is no cap of ours below the bridge's maximum. liminal's sleep fade
   gives a step a transition
   of up to about 10 minutes (owner decision 2026-12-05: the curve's shape must survive exactly; see step 9), and
-  step 9 splits any longer gap into chords.
+  step 9 splits any longer gap into chords. A step 9 ramp call's transition is at least 500 ms (the floor applies to
+  the transition on Hue, and never moves a point's offset; on Sonos it applies to the gap between points).
 
 Group `reported` state: `id`, `online` (false while the bridge is unusable: offline, `tlsFailed` or
 `keyRejected`), `on` (true if any light is on), `brightness`, `activeScene` (the scene in that group whose
 `status.active` isn't `inactive`, else null), `snapshotAt` (ISO-8601 time of its snapshot, or null, 6.6), and
 `gone: true` once the group has left the bridge (the platform never unregisters a resource, so it stays until
-restart and its commands get 404). Colour temperature isn't reported, because the bridge returns none for groups.
+restart and its commands get 404). Colour temperature: the bridge returns none for groups, so from step 9 (H5 D23)
+the group reports `mirek` (also in `desired.lighting`), the rounded mean of `color_temperature.mirek` over the
+group's lit lights whose `mirek_valid` is true, else null. It is **approximate** (lights in xy mode drop out, and each
+light clamps a request to its own range), so it is **excluded from settle matching**: `lighting` settles on its other
+fields and on the settle timeout. A ramp's `mirekFrom` defaults to it (STEP-9 2.6).
 Bridge state (resource `bridge/home`): `id`, `online` (the same fold; it is false until the first catalogue exists,
 as commands get 503 until then), `on` (the `bridge_home` group), `unresolved` (pins and resources with no usable
 key), `tlsFailed` (the bridge's certificate didn't verify, 6.5), `keyRejected` (the bridge refused the app key with
@@ -1575,20 +1604,47 @@ and cover everything:
      favourite names elsewhere; anything else gets no art. No art is 404 `not-found` with `reason: no-art`.
 9. **Curved ramps, then liminal and CineLight move onto the services.** See 11, questions 9 and 10.
    - **Planned in `docs/STEP-9.md`** (plan v4; reviewed through two lenses and three refuter passes; every open
-     question answered by the owner on 2026-12-15). Its first PR, 9.0, carries the dated amendments to this file and
-     to ADR-0021 that the plan records, among them OD1: an outside Sonos volume change rebases a ramp instead of
-     cancelling it. CineLight's webhooks will come from CineFilm (phase 6) in Plex's format, since Plex is retired.
+     question answered by the owner on 2026-12-15). Its first PR, 9.0, aligned this step, 3.2, 3.4 and 6.1 with it,
+     and amended ADR-0004, ADR-0021 and ADR-0027 and added ADR-0033 ("Long-running commands"). The classes, PRs and
+     tests are in STEP-9. CineLight's webhooks will come from CineFilm (phase 6) in Plex's format, since Plex is
+     retired.
+   - **Deliberate changes of 2026-12-15** (step 9.0, each with its reason):
+     - **"A ramp that changes nothing is 400" is kept** for what intake can see (`from` given and equal to `to`, with
+       no mirek change), and **gains a run-time case**: a defaulted `from` that turns out equal to `to` is known only
+       after the 202, so that ramp sends no point, waits until `endAt`, applies `thenOff` if asked, and succeeds with
+       `noop`. liminal's dusk fade on lights already off relies on it (STEP-9 2.1, OD3).
+     - **A Sonos outside volume change rebases** the ramp, as a nudge does, instead of cancelling it (owner, OD1,
+       taking the plan's recommendation): a volume set from outside is treated as the same adjustment as a nudge
+       (O2), so it moves the fade rather than ending it. A Hue outside change still cancels
+       (`external-change`). The cancellation rule below and ADR-0021's Decision say so.
+     - **CineLight's credits timing** (11, question 9) is replaced: CineFilm sends Plex-format webhooks, and the
+       restore runs on `media.scrobble` at the credits marker, so CineLight no longer times anything itself (OD9).
+     - **The curve maths is in `platform-core`, the scales in the services** (a refinement of H5 D13, below).
+     - **liminal and CineLight have no users** (owner, 2026-12-15), so each moves onto the services as soon as the
+       endpoints it needs exist, with no cut-over and no compatibility period: CineLight needs only what exists
+       today (recall, snapshot, restore, catalogue), and liminal moves after the release that carries the ramps.
    - **Ramps belong to the services** (owner, 2026-12-05). A fade is one resource's desired state over time, so
      every client gets the same curve, and only the service can settle a ramp against other commands. The service
      keeps no durable ramp state (below).
    - **API.** `POST …/ramp` on a Hue room or zone and on a Sonos room (a Sonos ramp sets every room of the room's
      group, each at its own cap): `{"rampKey","curve","from"?,"to","mirekFrom"?,"mirekTo"?,"durationMs","startAt"?,
-     "thenOff"?}`. `from` and `mirekFrom` default to the current value. `DELETE …/ramp` cancels. There is **no
-     client-supplied point list**: only the named curves below, so each is specified exactly.
+     "thenOff"?}`. `from` and `mirekFrom` default to the current value, read when the ramp starts (on Sonos the
+     addressed room's volume; a Hue `mirekFrom` from the group's reported `mirek`, and a ramp with none fails at
+     start, `conflict` with `reason: no-mirek`). `DELETE …/ramp` cancels. There is **no client-supplied point list**:
+     only the named curves below, so each is specified exactly. The field rules, the bounds and the problems are in
+     STEP-9 2.1 and section 3.
    - **The curves** are liminal's, reproduced exactly, with golden tests against
-     `DuskLightFadeStepCalculator`, `SleepService.buildRampSchedule` and `AlarmJob.volumeAtStep`. A runner sends
-     points as ordinary short commands through the normal queue. Points are chosen **where the value crosses each
-     quantum**, by inverting the curve, not at equal time steps.
+     `DuskLightFadeStepCalculator`, `SleepService.buildRampSchedule` and `AlarmJob.volumeAtStep` (as JSON fixtures
+     generated from liminal's own code, not a port: STEP-9 section 5). A runner sends points through the resource's
+     queue, in an **internal lane** (below), not as ordinary commands. Points are chosen **where the value crosses
+     each quantum**, by inverting the curve, not at equal time steps.
+     - **The 500 ms floor is per device** (2026-12-15, STEP-9 2.2). On Sonos it applies to the **gap** between
+       points: a short gap pushes later points, as liminal's `max(500, …)` does. On Hue it applies to the
+       **transition** of each call and never moves a point's offset. Where the rules below say "each point's
+       transition is the gap to the next point, at least 500 ms", a Hue call is resampled instead (Runner, below):
+       it aims at the curve's value at its next call, with `transitionMs = max(500, next − now)`.
+     - **A fractional `from`**: the levels are the whole quanta strictly between `from` and `to`, then `to`. For an
+       integer `from` this is liminal's `start − 1 … 1`, then off.
      - `cubic` (Hue brightness falling, liminal's "advanced" dusk curve): `b(p) = from × (1 − p)³` for progress
        `p` in [0, 1], so the point for each lower level `b` is at `p = 1 − (b / from)^(1/3)`. `linear` falling:
        `p = 1 − b / from`. The quantum is one step of the bridge's 1–254 scale (100/254 %, about 0.39 %): one point
@@ -1605,11 +1661,16 @@ and cover everything:
        compares those cases with liminal's calculator (a difference goes to the owner). `linear` falling volume: 2-point
        levels (`from − 2`, `from − 4`, … above 0, then 0), at
        equal gaps of `durationMs / number of levels`.
-     - `wake` (Sonos volume rising, liminal's alarm): `range = |to − from|`, `steps = min(range, minutes)`, the gap is
+     - `wake` (Sonos volume rising, liminal's alarm): `range = |to − from|`, `minutes = floor(durationMs / 60000)`,
+       `steps = max(1, min(range, minutes))` (so a ramp under a minute is one step at `durationMs`, not a division
+       by zero; 2026-12-15, STEP-9 2.2), the gap is
        `durationMs / steps`, and the value at step `i` (1 to `steps`) is `from + (range × i + steps / 2) / steps`
        with integer division, so the last step lands exactly on `to`. **The lights glide** (owner O3): a Hue point
        at each of those levels carries a transition equal to the gap, so brightness moves smoothly between the
-       same levels instead of stepping. The first point sends `on: true`; it is the only point that ever does.
+       same levels instead of stepping. A Hue `wake` counts its range in **whole percent**, so it lands on the same
+       levels as the volume ramp it mirrors. The first call sends `on: true`, and every call carries it until one
+       carrying it lands; after that no call sends `on` (2026-12-15, STEP-9 2.6: a first call that failed or was
+       skipped must not leave the ramp dimming lights that are off).
      - `linear` **goes either way** (owner O21, 2026-12-08: a straight ramp up as well as down belongs in a minimal
        yet complete API; CineLight or the deck can bring a room up over minutes without a scene). `v(p) = from +
        p × (to − from)`, so the point for each level strictly between `from` and `to`, and `to` itself, is at
@@ -1617,7 +1678,7 @@ and cover everything:
        and for Sonos. Rising mirrors them:
        - **Hue brightness** steps by one quantum of the 1–254 scale, with each point's transition the gap to the
          next (at least 500 ms) and the bridge-wide ramp budget resampling as for every Hue ramp. When the group
-         is off, `from` defaults to 0 and the first point sends `on: true`, the only point that does. Colour
+         is off, `from` defaults to 0 and the first call sends `on: true` (until it lands, as for `wake`). Colour
          temperature follows the mirek rule above. A linear ramp with `from` equal to `to` and a mirek change is a
          colour-only ramp, with a point at each whole mirek.
        - **Sonos volume** steps by 2 levels (`from + 2`, `from + 4`, …, then exactly `to`) at equal gaps of
@@ -1645,9 +1706,10 @@ and cover everything:
          bridge's 1–254 scale for Hue and one volume level for Sonos, except `linear` on Sonos, which keeps liminal's
          2-level steps. The defaults are unchanged: liminal's dusk fade is `cubic` on Hue and its sleep fade is
          `logarithmic` on Sonos.
-       - **Lights on and off.** A Hue ramp that starts with the group off starts at 0, and its first point sends
-         `on: true`, the only point that does. A Hue ramp falling to 0 ends with the off point as above. `thenOff`
-         still turns off, or pauses, at any `to`.
+       - **Lights on and off.** A Hue ramp that starts with the group off starts at 0, and its first call sends
+         `on: true`, repeated until a call carrying it lands. A ramp with an explicit `from` that starts while the
+         group is off sends `on: true` at `from` on its first call, with a 0 ms transition, then follows the curve. A
+         Hue ramp falling to 0 ends with the off point as above. `thenOff` still turns off, or pauses, at any `to`.
        - **Tests.**
          - Golden tests against liminal's calculators for the cases liminal uses today.
          - For every curve, in both directions and on both devices: offsets are monotonic, there is the 500 ms floor,
@@ -1658,11 +1720,26 @@ and cover everything:
          - `wake` and `linear` on Sonos step at equal time gaps with integer rounding, so their rising and falling
            levels differ: from 0 to 5 over two minutes, `wake` sends 3 at 60 s going up but 2 at 60 s going down.
            They are tested against their own formulas, in each direction, and not mirrored.
-       - A ramp that changes nothing is 400 `invalid-request`.
+       - A ramp that changes nothing is 400 `invalid-request`, when intake can see it (`from` given). A defaulted
+         `from` that turns out equal to `to` at run time succeeds with `noop` at `endAt`, after `thenOff` if asked
+         (deliberate addition, 2026-12-15, above).
    - **Cancellation.** Any other command in the ramp's family on the same resource **cancels** the ramp, recorded as
-     `cancelled` with a `reason` (`replaced` by another ramp, `deleted`, `overridden` by a command, `all-off`,
-     `external-change`, `paused`). A ramp's **own** points never cancel it. An all-off, a command on an overlapping
-     group, an outside change that moves the value away from the last point, and a play with `volume` all cancel.
+     `cancelled` with a `cancelReason` (`replaced` by another ramp, `deleted`, `overridden` by a command, `all-off`,
+     `external-change`, `paused`, `device-offline`, `resource-gone`) and, where a command caused it, `byCommandId`
+     (3.2). A ramp's **own** points never cancel it. An all-off, a command on an overlapping group, a play with
+     `volume`, and a **Hue** outside change (`on: false`, a scene appearing, or brightness outside a band around the
+     last two values sent) all cancel. **A Sonos outside volume change rebases** the ramp, as a nudge does, on the
+     ramp's room or a member (owner OD1, 2026-12-15: changed from "an outside change cancels", which this list said
+     for both devices). A volume inside the band of the last two values sent is the ramp's own.
+     - **`device-offline` and `resource-gone`** (added 2026-12-15, STEP-9 2.8). While a device reports
+       `online: false` no point is sent and the absolute schedule keeps running; when it returns, the next point
+       is resampled onto the curve. An outage that outlasts `endAt + 60 s` ends the ramp `cancelled device-offline`,
+       and a resource that becomes `gone` ends it `cancelled resource-gone`. A failed point is not retried (the next
+       resamples); a failed end is retried until `endAt + 60 s`, then the ramp is `failed` (`failedStep: ramp/end`,
+       or `ramp/pause` for a Sonos `thenOff`).
+     - **A ramp is cancellable from the moment it is accepted**, while its command is queued or resolving as well as
+       once it runs, and an override's own call always lands after any point of the ramp it cancelled (STEP-9 2.3).
+       The full table, with where each rule lives, is STEP-9 2.4.
      - **Sleep ramp and a volume nudge: rebase** (owner O2). A volume up or down during a falling volume ramp
        doesn't cancel it: the ramp continues the same curve from the nudged level to its end, and still pauses at
        the end.
@@ -1671,13 +1748,18 @@ and cover everything:
        longer restarts the stream on that pause. (Which Sonos states count as a drop is the step 4 hardware
        finding, 5.6.) liminal's dusk fade must also end with the lights off (owner O6), which its code doesn't do
        today.
-     - A new ramp on the same resource replaces the old one (`replaced`).
-   - **Outcomes and state.** A ramp command returns 202; `Prefer: wait` returns 202 for a ramp, not the end of the
-     fade, and the status comes from the ramp runner. The ramp's points are **internal**: they enter neither the
-     outcome buffer nor the event ring, so a 30-minute fade doesn't flood them. Progress shows as a `ramp{…}` object
-     in the resource's state (`rampKey`, `curve`, `from`, `to`, `mirekFrom`, `mirekTo`, `startAt`, `endAt`, `state`),
-     an additive field (3.1), so liminal's progress display follows `state` events. `from` and `mirekFrom` there are
-     always the **resolved** starting values, also when the request left them to default.
+     - A new ramp on the same resource replaces the old one (`replaced`) when the new one is installed; until then
+       the old one keeps running. Of two ramps on overlapping groups, the older by acceptance sequence is replaced.
+   - **Outcomes and state.** A ramp command returns 202; `Prefer: wait` waits only until the ramp has started, and
+     answers 202 `running` with `Preference-Applied: wait` (3.2), never the end of the fade. The command stays
+     `running` until its final outcome: `succeeded`, `cancelled`, `failed`, `superseded` (still queued when a
+     covering command came) or `abandoned` (shutdown), one `command` event at the end. The ramp's points are
+     **internal**: they enter neither the outcome buffer nor the event ring, so a 30-minute fade doesn't flood them.
+     Progress shows as the `ramp` member of the resource's state (3.4: `commandId`, `rampKey`, `curve`, `from`, `to`,
+     `mirekFrom`, `mirekTo`, `durationMs`, `startAt`, `endAt`, `thenOff`, `state`, `failures`, `lastProblem`),
+     required and nullable, so liminal's progress display follows `state` events. `from` and `mirekFrom` there are
+     always the **resolved** starting values, also when the request left them to default; after a rebase, `from`,
+     `startAt` and `durationMs` describe the rebased curve.
    - **Resume after a restart** (owner O10). The schedule is a pure function of the curve, the resolved starting
      values and `startAt`, and the service keeps no durable ramp state. A client that sees the service's `epoch`
      change posts the same ramp again with the same `rampKey`, the **original `startAt`** and the **resolved `from`
@@ -1685,18 +1767,43 @@ and cover everything:
      and restart the curve from there. So a ramp whose `startAt` is already in the past must carry `from` (and
      `mirekFrom` when it has `mirekTo`), else 400 `invalid-request`. The service jumps to the right point on the
      curve, or applies the end state at once if the ramp should already be over (including `thenOff`). The same key
-     twice without a restart is a no-op. Tests: a cubic fade from 100 % resumed halfway continues at 12.5 %, not
-     from the current value; a past `startAt` without `from` is 400.
-   - **Runner.** A ramp outlives the 30 s `max-run` (3.3), so it has its own runner beside the queue, with:
-     - an absolute schedule from `startAt` (not sleeps), and the transition computed at run time from the point's
-       real due time, so a late point doesn't drift;
+     twice without a restart, with an identical body, is a no-op that answers 202 with the existing `commandId`; the
+     same key with a different body is a new ramp, which replaces the old one when installed. Tests: a cubic fade
+     from 100 % resumed halfway continues at 12.5 %, not from the current value; a past `startAt` without `from` is
+     400.
+   - **Where the code lives** (H5 D13, refined 2026-12-15; STEP-9 2.2 and 2.3; ADR-0021 and ADR-0033).
+     - **The curve maths is device-free and in `platform-core`** (a new `ramp` package: each curve's shape, its
+       inverse, and placing points by units; pure, Spring-free, no clock, no device). **Each service defines its own
+       `Scale`**: what a unit is, the device's range, and `linear`'s and `wake`'s steps (Hue brightness in
+       hue-service, Sonos volume in sonos-service). D13 said "the curves stay in the services"; this splits the curve
+       code along §2's line instead (the platform holds no device knowledge), because both services need the same
+       arithmetic and two copies would trip Sonar's duplication gate. It is a deliberate refinement, recorded in
+       `docs/H5-REVIEW.md` under D13, not a reading of D13.
+     - **The runner is in the platform** (D13): one `RampRunner` per service on the `Scheduler` seam, built by the
+       starter only when the service supplies a pacing policy (`RampPacer`), with a pure watch hook per service for
+       outside changes (`RampWatch`). Hue's pacing is the bridge-wide budget below; Sonos's is the curve's own
+       schedule.
+     - **The queue installs the ramp.** The ramp command's executor resolves and validates and makes no device call;
+       it returns a long-running outcome (`Ongoing`), and the queue installs the ramp in the same critical section
+       that ends the command's run. The first device call is the ramp's first point.
+     - **Points run in an internal lane of the resource's queue**: on the resource's worker, in queue order with user
+       commands, never in the outcome store, the event ring or `GET /v1/commands`, never pending, never counted
+       towards the 16-entry bound, and never combined or superseded.
+   - **Runner.** A ramp outlives the 30 s `max-run` (3.3), so its schedule is the runner's, not a command's, with:
+     - an absolute schedule from `startAt` on the monotonic ticker (not sleeps; `startAt`, a wall instant, is turned
+       into a ticker reading once, by `RampClock`, a named wall-clock owner, ADR-0027), and each call's value and
+       transition computed when it is sent, so a late point doesn't drift;
      - **one bridge-wide budget for all Hue ramps.** The bridge takes one group call a second (6.2) and each room is
        its own call, so rooms can't step at the same instant and a point per room per second would overrun the
        limiter. So the Hue ramp scheduler owns the ramp share of the limiter: at most one ramp call per limiter slot (a
        slot is one group-class call, 1 s of spacing),
        taken only when no command is waiting in the FIFO, so a user command waits at most one slot behind a ramp.
+       A ramp call holds the budget only from its limiter `acquire` until its call ends, so a ramp whose queue is
+       blocked behind a slow command holds none.
        It serves the active ramps round-robin, and a ramp's call is **resampled** when its slot comes: the target is
-       the curve's value at the ramp's next expected slot, and the transition runs until then. Points that never get a
+       the curve's value at the ramp's next expected slot, and the transition runs until then (at least 500 ms; the
+       next slot is measured from this ramp's previous call, so busy user commands lengthen each glide). Points that
+       never get a
        slot are skipped, not queued, so with three bedrooms each glides in roughly 3 s steps and still ends exactly
        on the curve's end. A ramp whose remaining time is shorter than its next slot sends the end value with the
        remaining time as its transition. Sonos ramps have no shared limiter and keep their own schedule.
@@ -1704,17 +1811,30 @@ and cover everything:
        `endAt`; a user command during the ramps waits at most one slot;
      - **chords** when a gap exceeds the bridge's maximum `dynamics.duration`: a long gap is split into consecutive
        transitions, each within the maximum, with intermediate values taken from the curve;
-     - ramp state held under the resource queue's lock, so cancelling and the next point can't race;
-     - a **liveness check** in the `LivenessRegistry` (the runner has ticked within its due time plus slack), and a
-       shutdown order that stops ramps before the queues drain;
-     - **bounds**: a configurable maximum `durationMs`, a maximum number of concurrent ramps, and a minimum interval,
-       with 400 outside them. `transitionMs` itself stays capped at the bridge's maximum.
+     - ramp state held under the resource queue's lock, so cancelling and the next point can't race, and published
+       with the queue's view as an immutable snapshot, so a lock-free reader never sees it half-changed;
+     - a **liveness check** in the `LivenessRegistry` (the runner has woken within its due time plus 30 s), and a
+       shutdown order that stops ramps before the queues drain: the runner stops first, and every ramp ends
+       `abandoned`, as a running command does at shutdown;
+     - **bounds**: `durationMs` from 1,000 ms up to `home.ramps.max-duration` (default 4 h) and a `startAt` at most
+       `home.ramps.max-lead` ahead (default 1 h), with 400 outside them; a maximum number of active ramps
+       (`hue.ramps.max-active` 8, `sonos.ramps.max-active` 16), checked when the ramp starts, so a ramp over it fails
+       `conflict` with `reason: ramp-limit` (2026-12-15, STEP-9 2.9: it depends on state, so it is an outcome, not a
+       400). `transitionMs` itself stays capped at the bridge's maximum.
    - `thenOff` (Hue: lights off at the end; Sonos: **pause** at the end).
-   - **Hardware checks (step 9):** the curves against liminal's calculators on the real devices; the wake glide;
-     the shared Hue ramp budget with several bedrooms ramping together (smooth enough at ~3 s steps).
+   - **Hardware probes (before 9c and 9d, owner):** `MAX_TRANSITION_MS` (6.1); whether a group read mid-transition
+     returns the target or the current value; whether `grouped_light` takes `color_temperature.mirek`; and step 4's
+     drop versus pause versus source switch, which fixes which Sonos states count as a drop. A result that
+     contradicts the plan becomes a plan change before the PR is briefed (STEP-9 section 6).
+   - **Hardware checks (step 9, after the release):** the curves against liminal's calculators on the real devices;
+     the wake glide; the shared Hue ramp budget with several bedrooms ramping together (smooth enough at ~3 s steps);
+     the Hue and Sonos watch bands; the `thenOff` pause; a restart mid-ramp and a re-post.
    - liminal fixes to make as it moves: its sleep fade cancels the final "off" step, so the lights stay at about
      1% (owner: a bug, they should turn off); one speaker plays into its existing group (fixed by `members`, 5.4a);
      pausing in the Sonos app during a sleep ramp is undone as if it were a drop (fixed by O4 above).
+   - **CineLight** sends no ramp in v1. It moves onto hue-service's recall, snapshot, restore and catalogue, driven
+     by CineFilm's Plex-format webhooks, and restores on `media.scrobble` (11, question 9; STEP-9 section 4). Its
+     recall or restore cancels a liminal ramp in the same room (`overridden`), which is the intent.
 
 
 **After v1.** Ideas kept for later, lowest priority last, are in `docs/BACKLOG.md` (adaptive lighting, 2026-12-09).
@@ -1766,15 +1886,26 @@ admin app's Commands page can show how long a command took without a wall clock 
      the snapshot and restore of 6.6. When it moves (step 9) it snapshots on a film's first `media.play` (never on
      resume, or it would capture "movie night"), and only if the group's `activeScene` isn't its start scene and its
      own previous restore isn't still fading, so an autoplayed episode, a film restarted another day or a second
-     film doesn't replace a good snapshot with movie night. Plex sends no webhook when the credits start, so
-     CineLight times the restore itself from the credits marker and the playback position, re-armed on pause,
-     resume and seek. It sends either the credits' length as `transitionMs`, or the current playback position and
-     the film's length, and the service does the arithmetic (6.6). On `no-snapshot` it recalls its stop scene. It also
-     reads scenes
-     (with their room or zone and intended level), rooms, zones and the bridge's status. Covered by scene recall
-     with `transitionMs`, `Prefer: wait` for its success or failure, `GET /v1/catalogue` for the rest, and the
-     `bridge/home` state for the bridge's status. Its current client
-     has no timeout, so a hung bridge blocks the Plex webhook; the services fix that.
+     film doesn't replace a good snapshot with movie night. On `no-snapshot` it recalls its stop scene. It also
+     reads scenes (with their room or zone and intended level), rooms, zones and the bridge's status. Covered by scene
+     recall with `transitionMs`, `Prefer: wait` for its success or failure, `GET /v1/catalogue` for the rest, and the
+     `bridge/home` state for the bridge's status. Its current client has no timeout, so a hung bridge blocks the Plex
+     webhook; the services fix that.
+     **Changed 2026-12-15 (owner, STEP-9 OD9 and OD6b):** the text that stood here had CineLight time the
+     restore itself from Plex's credits marker and the playback position, re-armed on pause, resume and seek, because
+     Plex sends no webhook when the credits start. Plex is being turned off, so that design is replaced:
+     - CineLight's webhooks come from **CineFilm** (its phase 6), which sends Plex-compatible webhooks in Plex's
+       multipart `payload` format to CineLight's existing `POST /plex` intake: `media.play`, `media.pause`,
+       `media.resume`, `media.stop`, and `media.scrobble` **at the credits marker** (or at 92 % without one).
+     - **The restore runs on `media.scrobble`**, with `{positionMs: viewOffset, durationMs: duration}` from the
+       payload, so the room fades back over what is left of the film and the service does the arithmetic (6.6).
+       CineLight reads no media server, holds no secret and times nothing itself.
+     - **A pause during the credits follows OD6b:** a `media.pause` after the restore still recalls the stop scene
+       (OD6), which cancels the fade-back; a `media.resume` after the restore does nothing, so the room is never
+       dimmed again; a `media.stop` after the restore does nothing.
+     - A per-playback skip flag from CineFilm ("Dim the lights" off) suppresses every call for that playback. What
+       CineFilm's phase 6 must send is listed in STEP-9 section 4.
+     - One snapshot per group (OD2, H5 D29): a second client's snapshot replaces CineLight's, documented.
    - **liminal** uses the Sonos cloud API today: it plays a stream on several speakers as one group, sets and
      reads group volume, pauses, reads "is it playing?" in three states (playing, not playing, couldn't ask) and
      restarts on a drop. On Hue it sets rooms' brightness and colour temperature with transitions. It ramps both

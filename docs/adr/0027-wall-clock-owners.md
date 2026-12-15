@@ -5,6 +5,9 @@
 Accepted, 2026-12-09, by planning (`AGENTS.md`, "Deliberate decisions"; built in the last monotonic-time follow-up,
 H3 D2). Notes: the rule runs in platform-core, every service and the starter.
 
+Amended 2026-12-15 (step 9.0, `docs/STEP-9.md` 2.3): `RampClock` joins the owners; see "Amendment" below. Not built
+yet: it lands with the ramp runner (step 9b2).
+
 ## Context
 
 The wall clock jumps: an NTP step, a manual change, a VM resume. Anything that measures how long something took, or
@@ -66,3 +69,16 @@ and not a habit.
 ## Related
 
 ADR-0017, ADR-0025, ADR-0026; `docs/STEP-2.md` (`Ticker`, `Deadline`); `docs/STEP-4.md` ("Monotonic deadlines").
+
+## Amendment, 2026-12-15: `RampClock`
+
+Step 9's ramps take a `startAt`, a wall instant that clients send and read back (with `endAt`) in the `ramp` state
+member, so a client can re-post a ramp after a restart (ADR-0021). The schedule itself must be on the ticker.
+- **`RampClock`**, in platform-core's `command` package, is added to the owners: it converts a ramp's `startAt` into
+  a ticker reading **once**, when the ramp command's executor resolves it (`startTick = nowTick + (startAt −
+  clock.instant())`), and gives the wall instants the state shows. Every later wait, point and end is on the ticker,
+  so a wall step after acceptance changes nothing.
+- It is listed in platform-core's `WallClockArchitectureTest` with that reason. **No other owner is added** for
+  step 9: the runner, the pacers and the services' ramp code use the ticker only.
+- The risk accepted: a client whose clock is skewed by more than `home.ramps.max-lead` gets 400 for a `startAt` it
+  believes is near.
