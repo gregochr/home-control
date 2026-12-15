@@ -466,4 +466,19 @@ class OutsideResponsesTest {
     void aCarriageReturnInsideALineEndsNothing() throws IOException {
         assertThat(read(png("X-A: b\r?"), PNG)).isEqualTo(bad());
     }
+
+    @Test
+    void aHundredContinueIsInterimAndAStatusBelowItIsRefused() throws IOException {
+        assertThat(read(head("HTTP/1.1 100 Continue") + png(), PNG))
+            .isEqualTo(new ArtResult.Image(ImageType.PNG, PNG));
+        assertThat(read(head("HTTP/1.1 199 Early") + png(), PNG)).isEqualTo(new ArtResult.Image(ImageType.PNG, PNG));
+        assertThat(read(head("HTTP/1.1 099 Low") + png(), PNG)).isEqualTo(bad());
+    }
+
+    @Test
+    void aLengthThatWouldWrapAnIntIsTooLargeAndNeverReadAsASmallOne() throws IOException {
+        String head = okHead("Content-Type: image/png", "Content-Length: " + (1L << 32));
+
+        assertThat(read(head, PNG)).isEqualTo(new ArtResult.Refused(ArtRefusal.TOO_LARGE));
+    }
 }
