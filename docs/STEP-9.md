@@ -94,7 +94,8 @@ Read from the code (liminal `origin/main` 61805b5, CineLight `master` 5de9456):
     webhooks will come from CineFilm, which doesn't send any yet (its phase 6). CineFilm sends `media.scrobble` at
     the credits marker (or 92 %), and adds a skip flag to a playback's payloads when "Dim the lights" is off.
 
-So the services must give liminal the same curves, without its bugs and without a client-side scheduler. CineLight
+So the services give liminal its curves (liminal is the reference for them, not the specification: where the plan's
+formulas and liminal differ, the service keeps the formulas and the difference is recorded), without its bugs and without a client-side scheduler. CineLight
 needs only what exists today (recall, snapshot, restore and the catalogue), plus a decision on snapshot ownership
 (D29).
 
@@ -106,7 +107,7 @@ needs only what exists today (recall, snapshot, restore and the catalogue), plus
    - on Hue rooms and zones: brightness, colour temperature, or both;
    - on Sonos rooms: the volume of every room of the room's group, each room capped at its own maximum (O8).
 2. Offer the four named curves, `cubic`, `linear`, `logarithmic` and `wake`, in either direction and on either
-   device (O5, O21, O22). Golden tests match liminal's calculators for the cases liminal uses.
+   device (O5, O21, O22). Golden comparison tests against liminal's calculators cover the cases liminal uses, asserting each documented difference exactly.
 3. Build the ramp runner once, in `platform-core` (D13): an absolute schedule, cancellation with a reason, progress
    as a `ramp` member of the resource's state, liveness, and stopping before the queues drain. Each service supplies
    its scale, its device steps and its pacing. Hue's pacing is the bridge-wide budget; Sonos's is the curve's own
@@ -229,10 +230,13 @@ The types:
 - A `Schedule` also carries `originMs` (0, or the offset it was resumed at by `from(offsetMs)`, which keeps the
   original offsets of the points still to come), and `transitionAfterMs(i)` gives a Hue call's transition (the gap to
   the next point, at least 500 ms).
-- On a stepping device a point that the floor's push would leave less than 500 ms before `durationMs` is dropped with
-  every later one, so the target still lands exactly on `durationMs`; a first point at offset 0 is not pushed.
+- **Deliberate floor rule (accepted by planning 2026-12-15):** on a stepping device a point that the floor's push would
+  leave less than 500 ms before `durationMs` is dropped with every later one, because nothing is scheduled after the
+  end and the target must land exactly on `durationMs`. A first point at offset 0 is not pushed, since the floor is a
+  gap between calls and nothing precedes it. Both halves are pinned by tests.
 - A rising `logarithmic` ramp's jump at 0 goes to the highest whole unit its mirror drops (the first level the curve
-  reaches); a falling one jumps to `to` at `durationMs`.
+  reaches); a falling one jumps to `to` at `durationMs`. Accepted by planning 2026-12-15: it is what the mirror rule
+  (a rising offset is `durationMs` minus the falling offset) implies.
 - `rebase` with a level that reaches or passes `to` leaves `from == to`, so its schedule has no points.
 
 There is one deliberate difference from liminal. A liminal Hue step sends level `b_i` at `t_i` with a transition
@@ -1031,6 +1035,11 @@ Every new class follows PLAN §8 and AGENTS rule 7:
   values and stay literal. No test uses a real scheduler.
 
 - **Curves** (`platform-core` `ramp`, and each service's `Scale`):
+  - **liminal is a reference, not the specification** (owner, 2026-12-15: "no one has ever used it"). The
+    specification is this plan's formulas, checked by the formula and mirror tests and finally by the owner's eyes and
+    ears in the hardware checks (9f). The golden fixtures are a regression reference: they show where and why the
+    service differs from liminal. A difference is recorded with its cause, and the service keeps the correct
+    behaviour; no liminal quirk is reproduced just to match.
   - **Golden fixtures, not a port.** A throwaway test in liminal, at the pinned commit 61805b5, calls its own
     `DuskLightFadeStepCalculator`, `DuskLightFadeCalculator`, `FadeCurve`, `SleepService.buildRampSchedule` and
     `AlarmJob.volumeAtStep`, and writes their output as JSON. Only the JSON is committed here, under each service's
@@ -1063,14 +1072,13 @@ Every new class follows PLAN §8 and AGENTS rule 7:
 
       The test asserts these bounds per case and no looser ones. A bound that a real run exceeds is a defect, not a
       reason to widen it.
-    - Everything else is exact. **Open finding from the 9a golden diff (owner decision needed before 9c and 9d):**
-      `linear` from 41 over 25 min is not exact. liminal divides the time into 21 gaps by integer division
-      (71,428 ms, so its last step is 12 ms before the deadline), where the service rounds each offset and lands
-      on `durationMs`; the levels are identical, and the difference grows to 12 ms at the last step (11 ms is the
-      `ceil(n/2)` bound). The 9a test pins the difference to its cause rather than allowing it. Either accept it
-      (the service is the one that lands on the deadline) or have the service floor its gap as liminal does and let
-      only the last point differ. No other difference was found: Hue matches the table exactly, `logarithmic` from 40
-      is within 3 ms, from 60 and 100 differ only by the documented tail, and both `wake` cases are exact.
+    - Everything else is exact. **The 9a comparison found one more expected difference: `linear` from 41 over 25 min.**
+      liminal divides the time into 21 gaps by integer division (71,428 ms, so its last step is 12 ms before the
+      deadline), where the service rounds each offset and lands on `durationMs`. The levels are identical, and the
+      difference grows to 12 ms at the last step (11 ms is the `ceil(n/2)` bound). The service is right (it lands on
+      the deadline), so this is an expected, documented difference, with no owner confirmation needed, and the test
+      pins it to its cause. No other difference was found: Hue matches the table exactly, `logarithmic` from 40 is
+      within 3 ms, from 60 and 100 differ only by the documented tail, and both `wake` cases are exact.
   - **The 500 ms floor** is tested per device (2.2): on Sonos, no gap under 500 ms and later points pushed; on Hue,
     no transition under 500 ms and offsets unmoved.
   - **No golden reference** for falling `wake` (O22 added it; liminal only rises) or rising `linear` (O21). Both are
@@ -1315,7 +1323,8 @@ PRs, so each gets two independent review lenses before it opens.
 - **Wall clock.** `startAt` brings a client's clock into the schedule. A client whose clock is skewed by more than
   `max-lead` gets 400. A wall step after acceptance changes nothing, because the ticker owns the schedule from then
   on.
-- **Golden fidelity.** The fixtures come from liminal's own code at a pinned commit, so they can't drift from it.
+- **Golden fidelity.** The fixtures come from liminal's own code at a pinned commit, so they can't drift from it. They
+  are a regression reference, not the specification (owner, 2026-12-15).
   The risk moves to the generator, which is short, kept beside the fixtures as text, and reviewed in 9a.
 - **External consumers.** Without a broker, the `pacts/external/` files can go stale against liminal and CineLight.
   Both are mothballed, so the risk is small, and it is named. A missing file fails its provider test (no

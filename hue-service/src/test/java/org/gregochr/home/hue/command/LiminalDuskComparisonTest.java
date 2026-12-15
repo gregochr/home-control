@@ -16,7 +16,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The cubic and linear brightness ramps against liminal's own dusk-fade calculator (docs/STEP-9.md section 5). The
+ * Compares the cubic and linear brightness ramps with liminal's own dusk-fade calculator (docs/STEP-9.md section 5).
+ * liminal is a reference, not the specification: the plan's formulas are, and this test shows where and why the
+ * service differs, asserting each difference exactly so that a change that moves the curves shows up. The
  * fixture, {@code golden/liminal/dusk-fade.json}, is what {@code DuskLightFadeStepCalculator} returned at the commit
  * named in its header; nothing of liminal's code is here.
  *
@@ -25,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  * levels shift by the bounds below, worked out from the formulas in STEP-9 section 5. The levels themselves, and so
  * the count, are the same in every case. A bound that a run exceeds is a defect, not a reason to widen it.
  */
-class LiminalDuskGoldenTest {
+class LiminalDuskComparisonTest {
 
     private static final long DURATION_MS = 35L * 60_000;
 
@@ -40,7 +42,7 @@ class LiminalDuskGoldenTest {
     private static final Map<Integer, Integer> MIREK_BOUNDS = Map.of(254, 0, 152, 1, 100, 1, 1, 0);
 
     private static JsonNode fixture() throws IOException {
-        try (InputStream in = LiminalDuskGoldenTest.class.getResourceAsStream("/golden/liminal/dusk-fade.json")) {
+        try (InputStream in = LiminalDuskComparisonTest.class.getResourceAsStream("/golden/liminal/dusk-fade.json")) {
             return JsonMapper.builder().build().readTree(in);
         }
     }

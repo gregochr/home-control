@@ -15,23 +15,25 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The volume ramps against liminal's own calculators (docs/STEP-9.md section 5). The fixtures,
+ * Compares the volume ramps with liminal's own calculators (docs/STEP-9.md section 5). liminal is a reference, not
+ * the specification: the plan's formulas are, and this test shows where and why the service differs, asserting each
+ * difference exactly so that a change that moves the curves shows up. The fixtures,
  * {@code golden/liminal/sleep-ramp.json} and {@code wake-ramp.json}, are what {@code SleepService.buildRampSchedule}
  * and {@code AlarmJob}'s wake formula returned at the commit named in their headers; nothing of liminal's code is
  * here.
  *
  * <p>Stated tolerances: liminal rounds each gap and sums them, while the service rounds each offset, so the n-th
  * offset of a logarithmic ramp may differ by up to {@code ceil(n / 2)} ms, and no more. Everything else is exact, but
- * for two differences that the plan names or that this diff found: the logarithmic tail (below), and the odd
- * linear start, which the last test pins and which is open for the owner.
+ * for two expected, documented differences: the logarithmic tail (below), and the odd linear start, whose cause the
+ * last test pins. In both the service is the one that lands on the deadline.
  */
-class LiminalSleepWakeGoldenTest {
+class LiminalSleepWakeComparisonTest {
 
     private static final long MINUTE = 60_000L;
     private static final long DURATION_MS = 25 * MINUTE;
 
     private static JsonNode fixture(String name) throws IOException {
-        try (InputStream in = LiminalSleepWakeGoldenTest.class.getResourceAsStream("/golden/liminal/" + name)) {
+        try (InputStream in = LiminalSleepWakeComparisonTest.class.getResourceAsStream("/golden/liminal/" + name)) {
             return JsonMapper.builder().build().readTree(in);
         }
     }
@@ -132,11 +134,12 @@ class LiminalSleepWakeGoldenTest {
     }
 
     /**
-     * OPEN FINDING for the owner (9a golden diff). The plan states "everything else is exact", but liminal's linear
-     * ramp from 41 divides 25 min into 21 gaps with integer division (71,428 ms, losing 12 ms in all), where the
-     * service rounds each offset and lands exactly on the duration, as the formula tests require. The levels are
-     * the same. This test pins the difference to its cause, so it cannot grow unseen: at step n the service's offset
-     * minus liminal's is exactly {@code round(n * T / 21) - n * floor(T / 21)}, which is 12 ms at the last step.
+     * Expected, documented difference (found by the 9a comparison). The plan states "everything else is exact", but
+     * liminal's linear ramp from 41 divides 25 min into 21 gaps with integer division (71,428 ms, losing 12 ms in
+     * all), where the service rounds each offset and lands exactly on the duration, as the formula tests require. The
+     * levels are the same. This test pins the difference to its cause, so it cannot grow unseen: at step n the
+     * service's offset minus liminal's is exactly {@code round(n * T / 21) - n * floor(T / 21)}, which is 12 ms at the
+     * last step.
      */
     @Test
     void linearFromFortyOneHasLiminalsLevelsAndDiffersInOffsetOnlyByLiminalsFlooredGap() throws IOException {

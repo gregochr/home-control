@@ -5,7 +5,7 @@
 - `wake-ramp.json`: liminal's alarm ramp (`AlarmJob.rampVolume`'s step count and interval, and `volumeAtStep`) for 10 to
   60 over 30 minutes and 0 to 5 over 2 minutes. Each step has the volume and its offset.
 
-`LiminalSleepWakeGoldenTest` compares the service's `Schedule` with them (docs/STEP-9.md section 5).
+`LiminalSleepWakeComparisonTest` compares the service's `Schedule` with them (docs/STEP-9.md section 5).
 
 - liminal commit: `61805b5f9f16995b9295fbc83cf3daef4dfa9660` (also in each fixture's `source.liminalCommit`).
 - Generator: `LiminalSleepWakeGenerator.java.txt` beside this file. It is a plain text copy and is not built by this

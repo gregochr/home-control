@@ -3,7 +3,7 @@
 `dusk-fade.json` is what liminal's own `DuskLightFadeStepCalculator.calculateSteps` returned, as JSON, for a 35 minute
 fade from brightness 254, 152, 100 and 1 on both curves (`ADVANCED` is the cubic, `SIMPLE` the linear). Each step has
 the brightness level, the colour temperature (mirek), the offset from the fade's start and the transition to the next
-step. `LiminalDuskGoldenTest` compares the service's `Schedule` with it (docs/STEP-9.md section 5).
+step. `LiminalDuskComparisonTest` compares the service's `Schedule` with it (docs/STEP-9.md section 5).
 
 - liminal commit: `61805b5f9f16995b9295fbc83cf3daef4dfa9660` (also in the fixture's `source.liminalCommit`).
 - Generator: `LiminalDuskGenerator.java.txt` beside this file. It is a plain text copy and is not built by this

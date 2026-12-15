@@ -62,11 +62,20 @@ class PlatformLayersArchitectureTest {
         .because("a new package must be added to the layers above, with the direction its dependencies may take");
 
     @ArchTest
-    static final ArchRule RAMP_MATHS_USES_ONLY_THE_JDK = classes()
-        .that().resideInAPackage(BASE + ".ramp..")
-        .should().onlyDependOnClassesThat().resideInAnyPackage(BASE + ".ramp..", "java..")
-        .because("the curve maths is pure and device-free: no Spring, no clock, no other platform package "
-            + "(docs/STEP-9.md 2.3)");
+    static final ArchRule RAMP_MATHS_USES_ONLY_THE_JDK = rampMathsUseOnlyTheJdk(BASE + ".ramp..");
+
+    /**
+     * The rule for the curve maths, for any package: it depends on itself and the JDK and nothing else.
+     *
+     * @param rampPackage the package pattern holding the maths
+     * @return the rule
+     */
+    static ArchRule rampMathsUseOnlyTheJdk(String rampPackage) {
+        return classes().that().resideInAPackage(rampPackage)
+            .should().onlyDependOnClassesThat().resideInAnyPackage(rampPackage, "java..")
+            .because("the curve maths is pure and device-free: no Spring, no clock, no other platform package "
+                + "(docs/STEP-9.md 2.3)");
+    }
 
     @ArchTest
     static final ArchRule THE_PACKAGES_HAVE_NO_CYCLES = slices().assignedFrom(PackageSlices.of(BASE))
