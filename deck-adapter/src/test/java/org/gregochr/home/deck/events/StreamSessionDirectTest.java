@@ -84,7 +84,8 @@ class StreamSessionDirectTest {
         newSession(false);
         Thread runner = running();
         Connection connection = rig.server.awaitConnection(1);
-        StreamRig.until("the connection to count", () -> open.get() == 1);
+        StreamRig.until("the connection to count and be reported open",
+            () -> open.get() == 1 && freshness.connected() && progressCalls.get() == 1);
         assertThat(freshness.connected()).isTrue();
         assertThat(progressCalls).as("opening is progress").hasValue(1);
 
