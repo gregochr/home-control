@@ -10,6 +10,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.platform.core.testing.AdvancingWaiter;
+import org.gregochr.home.platform.core.testing.BlockingWaiter;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ParkingWaiter;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -210,6 +211,24 @@ class EventBufferTest {
         assertThat(waiting.state()).isEqualTo(Future.State.SUCCESS);
         assertThat(until.hasPassed()).as("it was woken, not timed out").isFalse();
         assertThat(buffer.drain().events()).as("nothing was buffered").isEmpty();
+    }
+
+    @Test
+    void aWaiterIsWokenByTheStreamEndingOnAnotherThread() throws Exception {
+        BlockingWaiter blocking = new BlockingWaiter();
+        EventBuffer buffer = new EventBuffer(3, blocking);
+        Deadline until = Deadline.after(clock.ticker(), Duration.ofSeconds(10));
+        Future<?> waiting = executor.submit(() -> {
+            buffer.awaitChange(until);
+            return null;
+        });
+        blocking.awaitWaits(1);
+
+        buffer.end(null);
+
+        waiting.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+        assertThat(waiting.state()).isEqualTo(Future.State.SUCCESS);
+        assertThat(buffer.drain().ended()).isTrue();
     }
 
     @Test

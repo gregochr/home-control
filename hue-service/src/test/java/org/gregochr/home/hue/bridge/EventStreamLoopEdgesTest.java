@@ -134,6 +134,69 @@ class EventStreamLoopEdgesTest {
     }
 
     @Test
+    void aForcedReconnectWakesALoopThatIsFollowingALiveStreamAndClosesIt() throws Exception {
+        m = MonitorRig.create(1_000);
+        FakeStream second = new FakeStream();
+        FakeStream first = m.startOnline(MonitorRig.snapshot(), second);
+
+        m.health.record(new Unreachable<>(Reason.CONNECT_REFUSED));
+
+        first.awaitClientGone();
+        second.awaitConnected();
+        assertThat(m.rig.fake.requestsTo(FakeStream.PATH)).as("reconnected at once, on no clock").hasSize(2);
+    }
+
+    @Test
+    void aFullReadThatIsRefusedEndsTheConnectionAndAppliesNothingBufferedMeanwhile() throws Exception {
+        m = MonitorRig.create(1_000);
+        FakeStream second = new FakeStream();
+        m.startOnline(MonitorRig.snapshot(), second);
+        double before = m.brightness(FakeIds.LIGHT_1);
+        m.rig.fake.enqueueAt(MonitorRig.RESOURCE, FakeBridge.holdUntil(release, FakeBridge.json(403,
+            "{\"errors\":[{\"description\":\"unauthorized user\"}],\"data\":[]}")));
+        m.health.record(new Unreachable<>(Reason.CONNECT_REFUSED));
+        second.awaitConnected();
+        m.rig.fake.awaitRequestsTo(MonitorRig.RESOURCE, 2);
+        second.push(lightEvent(before + 1.0));
+        assertThat(m.monitor.loop().awaitBuffered(1, TestPatience.NETWORK)).isTrue();
+
+        release.countDown();
+        m.listener.awaitCount("key:true", 1);
+
+        second.awaitClientGone();
+        assertThat(m.brightness(FakeIds.LIGHT_1)).as("the buffered event was dropped with the connection")
+            .isEqualTo(before);
+        assertThat(m.listener.log()).containsExactly("cache", "online:true", "online:false", "key:true");
+    }
+
+    @Test
+    void aFullReadFromAnotherBridgeEndsTheConnectionAndAppliesNothingMoreFromTheStream() throws Exception {
+        m = MonitorRig.create(1_000);
+        FakeStream second = new FakeStream();
+        m.startOnline(MonitorRig.snapshot(), second);
+        double before = m.brightness(FakeIds.LIGHT_1);
+        m.rig.fake.enqueueAt(MonitorRig.RESOURCE, FakeBridge.holdUntil(release,
+            FakeBridge.json(200, MonitorRig.snapshotOfBridge("1111111111111111"))));
+        m.health.record(new Unreachable<>(Reason.CONNECT_REFUSED));
+        second.awaitConnected();
+        m.rig.fake.awaitRequestsTo(MonitorRig.RESOURCE, 2);
+
+        release.countDown();
+        m.listener.awaitCount("tls:true", 1);
+        second.push(lightEvent(before + 1.0));
+
+        second.awaitClientGone();
+        assertThat(m.brightness(FakeIds.LIGHT_1)).as("the buffered event was not applied: the connection ended")
+            .isEqualTo(before);
+        assertThat(m.listener.log()).containsExactly("cache", "online:true", "online:false", "tls:true");
+    }
+
+    private static String lightEvent(double brightness) {
+        return "id: 9:0\ndata: [{\"type\":\"update\",\"data\":[{\"id\":\"" + FakeIds.LIGHT_1
+            + "\",\"type\":\"light\",\"dimming\":{\"brightness\":" + brightness + "}}]}]\n\n";
+    }
+
+    @Test
     void theTestHooksAnswerFalseBeforeAnyConnectionExists() throws Exception {
         m = MonitorRig.create(1_000);
 
