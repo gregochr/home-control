@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.gregochr.home.sonos.device.ArtRef;
-import org.gregochr.home.sonos.device.ArtShape;
+import org.gregochr.home.sonos.device.ArtRules;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -50,7 +50,7 @@ final class StateProjector {
             own.muted(), own.fixedVolume(), TrackLeaks.clean(shared.track(), mark, shared.avTransportUri()),
             source(shared.source()),
             favourite(catalogue, mediaUri, playedNow ? mark : null),
-            playedNow ? mark.streamTitle() : null, idOf(artRef(shared), artIds));
+            playedNow ? mark.streamTitle() : null, idOf(artRef(shared, artIds.rules()), artIds));
     }
 
     /**
@@ -67,15 +67,17 @@ final class StateProjector {
 
     /**
      * The art of what a coordinator plays: its current track's, else the art of what it is loaded with (a radio
-     * station's logo). A reference that breaks the shape rules is none, so no client is told to ask for art that can
-     * never be fetched. Fetch-time checks (the topology, the subnet) are not applied here.
+     * station's logo). A reference that breaks the shape rules, or is outside art that the setting does not allow, is
+     * none, so no client is told to ask for art that can never be fetched. Fetch-time checks (the topology, the
+     * subnet, the address rules) are not applied here.
      *
      * @param shared the coordinator's reported parts
+     * @param rules which references are art
      * @return the reference, or null
      */
-    static ArtRef artRef(PlayerParts shared) {
+    static ArtRef artRef(PlayerParts shared, ArtRules rules) {
         ArtRef reference = shared.trackArt() != null ? shared.trackArt() : shared.avTransportArt();
-        return reference != null && ArtShape.parse(reference.uri()).isPresent() ? reference : null;
+        return reference != null && rules.parse(reference.uri()).isPresent() ? reference : null;
     }
 
     /**

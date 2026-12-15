@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.device;
 
 import java.net.URI;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -19,8 +20,10 @@ import java.util.regex.Pattern;
  *       {@code \}, at most 2,048 characters;
  *   <li>an {@code http} URL whose host is a strict dotted-quad IPv4 literal (four decimal octets with no leading
  *       zeros, never a name, so no DNS), with no user-info and no fragment, and whose path and query pass the rules
- *       above. Anything else, {@code https} and {@code file:} included, is no art.
+ *       above. Anything else, {@code https} and {@code file:} included, is no speaker art.
  * </ul>
+ * An {@code https} reference to a public host is outside art, which {@link ArtRules} decides under its own rules
+ * (ADR-0032); it is never a speaker target.
  */
 public final class ArtShape {
 
@@ -38,15 +41,11 @@ public final class ArtShape {
     private static final int PORT_MAX = 65_535;
     private static final int HEX_DIGITS_AFTER_PERCENT = 2;
 
-    /** What a reference names: a path on whichever speaker is asked, or a path on one named speaker. */
-    public sealed interface Target permits Relative, Absolute {
-
-        /**
-         * The path and query to fetch.
-         *
-         * @return the path
-         */
-        ArtPath path();
+    /**
+     * What a reference names: a path on whichever speaker is asked, a path on one named speaker, or a path on an
+     * outside host. Callers switch on the variant: the speaker paths are {@link ArtPath}s, the outside one is not.
+     */
+    public sealed interface Target permits Relative, Absolute, Outside {
     }
 
     /**
@@ -71,14 +70,38 @@ public final class ArtShape {
         }
     }
 
+    /**
+     * A path on a public host, over {@code https}: kept apart from the speaker targets, and decided by
+     * {@link ArtRules} under the {@code sonos.art.outside} setting, never by {@link #parse} (ADR-0032).
+     *
+     * @param target the host and path
+     */
+    public record Outside(OutsideTarget target) implements Target {
+
+        /**
+         * Checks the target.
+         *
+         * @throws NullPointerException if it is null
+         */
+        public Outside {
+            Objects.requireNonNull(target, "target");
+        }
+
+        @Override
+        public String toString() {
+            return "Outside[redacted]";
+        }
+    }
+
     private ArtShape() {
     }
 
     /**
-     * Applies the shape rules to a reference.
+     * Applies the speaker shape rules to a reference. An outside reference is never found here: that is
+     * {@link ArtRules#parse}'s decision, under the setting.
      *
      * @param uri the {@code upnp:albumArtURI}, or null
-     * @return what it names, or empty if it can never be fetched
+     * @return what it names on a speaker, or empty if it can never be fetched from one
      */
     public static Optional<Target> parse(String uri) {
         if (uri == null) {

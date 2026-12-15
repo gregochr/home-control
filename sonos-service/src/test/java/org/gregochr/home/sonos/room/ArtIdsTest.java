@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 
+import org.gregochr.home.sonos.device.ArtRules;
 import org.gregochr.home.sonos.device.ArtRef;
 import org.junit.jupiter.api.Test;
 
@@ -54,7 +55,7 @@ class ArtIdsTest {
 
     @Test
     void twoRandomKeysGiveDifferentIds() {
-        assertThat(ArtIds.random().of(REF)).isNotEqualTo(ArtIds.random().of(REF));
+        assertThat(ArtIds.random(ArtRules.defaults()).of(REF)).isNotEqualTo(ArtIds.random(ArtRules.defaults()).of(REF));
     }
 
     @Test

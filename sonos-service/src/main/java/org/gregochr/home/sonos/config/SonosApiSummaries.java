@@ -40,9 +40,9 @@ final class SonosApiSummaries {
                 + "set before audio starts"),
             Map.entry("GET " + ROOM, "One room's reported and desired state"),
             Map.entry("GET " + ROOM + "/art", "The artwork of what the room's group is playing, fetched from the "
-                + "speaker; revalidate with If-None-Match"),
-            Map.entry("GET /v1/favourites/{alias}/art", "The artwork of a favourite, fetched from a speaker; "
-                + "revalidate with If-None-Match"),
+                + "speaker or an outside host; revalidate with If-None-Match"),
+            Map.entry("GET /v1/favourites/{alias}/art", "The artwork of a favourite, fetched from a speaker or an "
+                + "outside host; revalidate with If-None-Match"),
             Map.entry("GET /v1/catalogue", "The rooms, favourites and households, with their keys, ids and "
                 + "names")),
             SonosApiSchemas.bodies(ROOM), SonosApiSchemas.states());

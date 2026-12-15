@@ -19,6 +19,7 @@ import org.gregochr.home.sonos.device.ArtResult;
 import org.gregochr.home.sonos.device.ArtShape;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.testing.FakeOutsideArt;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.Gate;
 import org.gregochr.home.sonos.testing.LogCapture;
@@ -47,7 +48,7 @@ class ArtFetchesTest {
     private ArtFetches fetches(int waiters, int slots) {
         ArtLimits limits = new ArtLimits(TestPatience.SOCKET, TestPatience.SOCKET, slots, 1, waiters, 64,
             1024L * 1024, Duration.ofMinutes(10), Duration.ofSeconds(60), Duration.ofSeconds(10));
-        return new ArtFetches(sonos.art(), limits, ticker);
+        return new ArtFetches(sonos.art(), new FakeOutsideArt(), limits, ticker);
     }
 
     private Deadline deadline() {

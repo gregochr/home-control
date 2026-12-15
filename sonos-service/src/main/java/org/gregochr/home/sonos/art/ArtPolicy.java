@@ -5,8 +5,10 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
+import org.gregochr.home.sonos.device.ArtPath;
 import org.gregochr.home.sonos.device.ArtShape;
 import org.gregochr.home.sonos.device.ArtSource;
+import org.gregochr.home.sonos.device.OutsideTarget;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -21,6 +23,8 @@ import org.gregochr.home.sonos.device.Topology;
  *   <li>An absolute URL names its speaker: the player whose current address, as {@code host:port}, is the URL's
  *       authority. A URL with no explicit port, or with an address no player has, matches nothing and is no art; it is
  *       never redirected to another speaker.
+ *   <li>Outside art names its host and asks no speaker (ADR-0032): it is {@link Hosted}, whether or not any speaker,
+ *       or the room's coordinator, is online.
  * </ul>
  * A chosen speaker that is known to be offline is not asked.
  */
@@ -31,11 +35,20 @@ final class ArtPolicy {
     }
 
     /**
-     * Ask this player.
+     * Ask this player for this path.
      *
      * @param player the player
+     * @param path the path to ask for
      */
-    record Chosen(PlayerId player) implements Choice {
+    record Chosen(PlayerId player, ArtPath path) implements Choice {
+    }
+
+    /**
+     * Fetch it from the outside host it names. No speaker is asked or checked.
+     *
+     * @param target the host and path
+     */
+    record Hosted(OutsideTarget target) implements Choice {
     }
 
     /** No speaker holds this art, so there is nothing to fetch. It is an in-memory answer and is not cached. */
@@ -68,15 +81,17 @@ final class ArtPolicy {
      */
     Choice choose(ArtShape.Target target, PlayerId roomCoordinator, Topology topology) {
         return switch (target) {
-            case ArtShape.Absolute absolute -> named(absolute.authority(), topology);
-            case ArtShape.Relative _ -> roomCoordinator != null ? asked(roomCoordinator) : lowestOnline(topology);
+            case ArtShape.Absolute absolute -> named(absolute, topology);
+            case ArtShape.Relative relative -> roomCoordinator != null ? asked(roomCoordinator, relative.path())
+                : lowestOnline(relative.path(), topology);
+            case ArtShape.Outside outside -> new Hosted(outside.target());
         };
     }
 
-    private Choice named(String authority, Topology topology) {
+    private Choice named(ArtShape.Absolute absolute, Topology topology) {
         List<Player> players = topology == null ? List.of() : topology.players();
-        return players.stream().map(Player::id).filter(player -> hasAuthority(player, authority)).findFirst()
-            .<Choice>map(this::asked).orElseGet(NoSource::new);
+        return players.stream().map(Player::id).filter(player -> hasAuthority(player, absolute.authority()))
+            .findFirst().<Choice>map(player -> asked(player, absolute.path())).orElseGet(NoSource::new);
     }
 
     private boolean hasAuthority(PlayerId player, String authority) {
@@ -87,15 +102,16 @@ final class ArtPolicy {
         return address.getAddress() == null ? "" : address.getAddress().getHostAddress() + ":" + address.getPort();
     }
 
-    private Choice asked(PlayerId player) {
-        return transport.status(player).online() ? new Chosen(player)
+    private Choice asked(PlayerId player, ArtPath path) {
+        return transport.status(player).online() ? new Chosen(player, path)
             : new Offline("The speaker the art is on is offline");
     }
 
-    private Choice lowestOnline(Topology topology) {
+    private Choice lowestOnline(ArtPath path, Topology topology) {
         Optional<PlayerId> lowest = (topology == null ? List.<Player>of() : topology.players()).stream()
             .map(Player::id).filter(player -> transport.status(player).online())
             .min(Comparator.comparing(PlayerId::hashed));
-        return lowest.<Choice>map(Chosen::new).orElseGet(() -> new Offline("No speaker is online"));
+        return lowest.<Choice>map(player -> new Chosen(player, path))
+            .orElseGet(() -> new Offline("No speaker is online"));
     }
 }

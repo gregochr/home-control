@@ -74,6 +74,16 @@ public final class OutsideLookups implements AutoCloseable {
             public Pinned {
                 Objects.requireNonNull(address, "address");
             }
+
+            /**
+             * Hides the address, which is an art host's.
+             *
+             * @return the type's name only
+             */
+            @Override
+            public String toString() {
+                return "Pinned[redacted]";
+            }
         }
 
         /** No answer, too many, or an address that is not allowed. */
@@ -182,6 +192,24 @@ public final class OutsideLookups implements AutoCloseable {
         protected void done() {
             permits.release();
         }
+    }
+
+    /**
+     * The resolver. A test hook, for the production wiring test.
+     *
+     * @return the resolver
+     */
+    NameResolver resolver() {
+        return resolver;
+    }
+
+    /**
+     * The host's own addresses and links. A test hook, for the production wiring test.
+     *
+     * @return the check
+     */
+    LocalAddresses local() {
+        return local;
     }
 
     /**

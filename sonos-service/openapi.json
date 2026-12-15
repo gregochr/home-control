@@ -902,7 +902,7 @@
                 }
               }
             },
-            "description" : "The speaker answered badly"
+            "description" : "The art source answered badly"
           },
           "503" : {
             "content" : {
@@ -912,7 +912,7 @@
                 }
               }
             },
-            "description" : "The speaker is offline or art fetching is busy"
+            "description" : "The speaker is offline, or art fetching is busy"
           },
           "504" : {
             "content" : {
@@ -922,7 +922,7 @@
                 }
               }
             },
-            "description" : "The speaker timed out"
+            "description" : "The art source timed out"
           },
           "default" : {
             "content" : {
@@ -935,7 +935,7 @@
             "description" : "A problem (RFC 9457)"
           }
         },
-        "summary" : "The artwork of a favourite, fetched from a speaker; revalidate with If-None-Match",
+        "summary" : "The artwork of a favourite, fetched from a speaker or an outside host; revalidate with If-None-Match",
         "tags" : [ "art-controller" ]
       }
     },
@@ -1036,7 +1036,7 @@
                 }
               }
             },
-            "description" : "The speaker answered badly"
+            "description" : "The art source answered badly"
           },
           "503" : {
             "content" : {
@@ -1046,7 +1046,7 @@
                 }
               }
             },
-            "description" : "The speaker is offline or art fetching is busy"
+            "description" : "The speaker is offline, or art fetching is busy"
           },
           "504" : {
             "content" : {
@@ -1056,7 +1056,7 @@
                 }
               }
             },
-            "description" : "The speaker timed out"
+            "description" : "The art source timed out"
           },
           "default" : {
             "content" : {
@@ -1069,7 +1069,7 @@
             "description" : "A problem (RFC 9457)"
           }
         },
-        "summary" : "The artwork of what the room's group is playing, fetched from the speaker; revalidate with If-None-Match",
+        "summary" : "The artwork of what the room's group is playing, fetched from the speaker or an outside host; revalidate with If-None-Match",
         "tags" : [ "art-controller" ]
       }
     },

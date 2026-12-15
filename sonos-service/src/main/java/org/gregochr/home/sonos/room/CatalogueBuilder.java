@@ -14,7 +14,7 @@ import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.naming.KeyDerivation;
 import org.gregochr.home.platform.core.text.DeviceText;
 import org.gregochr.home.sonos.device.ArtRef;
-import org.gregochr.home.sonos.device.ArtShape;
+import org.gregochr.home.sonos.device.ArtRules;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouriteRouting;
@@ -145,7 +145,7 @@ public final class CatalogueBuilder {
         for (Favourite favourite : found) {
             String key = result.keys().get(favouriteId(favourite));
             if (key != null) {
-                ArtRef art = fetchableArt(favourite);
+                ArtRef art = fetchableArt(favourite, artIds.rules());
                 favourites.add(new Catalogue.FavouriteEntry(ResourceKey.of(key), favouriteId(favourite),
                     DeviceText.sanitize(favourite.title(), NAME_LENGTH),
                     FavouriteTypes.of(favourite.metadataClass()), favourite.playable(), mediaUri(favourite),
@@ -156,9 +156,9 @@ public final class CatalogueBuilder {
         return List.copyOf(favourites);
     }
 
-    /** The favourite's art reference, or null when it has none or breaks the shape rules. */
-    private static ArtRef fetchableArt(Favourite favourite) {
-        return ArtShape.parse(favourite.artUri()).isPresent() ? new ArtRef(favourite.artUri()) : null;
+    /** The favourite's art reference, or null when it has none, breaks the shape rules or the setting refuses it. */
+    private static ArtRef fetchableArt(Favourite favourite, ArtRules rules) {
+        return rules.parse(favourite.artUri()).isPresent() ? new ArtRef(favourite.artUri()) : null;
     }
 
     /**

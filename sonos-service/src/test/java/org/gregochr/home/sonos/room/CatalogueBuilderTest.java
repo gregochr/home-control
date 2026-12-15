@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.gregochr.home.sonos.device.ArtRules;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.naming.DeviceIds;
 import org.gregochr.home.sonos.device.Discovery;
@@ -33,7 +34,8 @@ class CatalogueBuilderTest {
     private static CatalogueBuilder.Inputs inputs(Topology topology, List<Favourite> favourites,
                                                   Map<PlayerId, String> models, HouseholdStatus household,
                                                   Catalogue previous) {
-        return new CatalogueBuilder.Inputs(topology, favourites, models, household, previous, ArtIds.random());
+        return new CatalogueBuilder.Inputs(topology, favourites, models, household, previous,
+            ArtIds.random(ArtRules.defaults()));
     }
 
     private static Topology rooms(String... names) {

@@ -42,13 +42,22 @@ final class OutsideRate {
      * @return true if the fetch may go ahead
      */
     synchronized boolean tryAcquire() {
-        long now = ticker.getAsLong();
-        balance = Math.min(capacity, balance + (now - last));
-        last = now;
-        if (balance < interval) {
+        if (!hasToken()) {
             return false;
         }
         balance -= interval;
         return true;
+    }
+
+    /**
+     * Says whether a fetch's worth is there, without taking it, so a request can be refused before it costs a lookup.
+     *
+     * @return true if {@link #tryAcquire()} would succeed now
+     */
+    synchronized boolean hasToken() {
+        long now = ticker.getAsLong();
+        balance = Math.min(capacity, balance + (now - last));
+        last = now;
+        return balance >= interval;
     }
 }

@@ -42,7 +42,20 @@ public record ArtRules(OutsideMode mode, Set<OutsideHost> listed) {
     }
 
     /**
-     * Applies the rules to a reference.
+     * Applies every rule to a reference: the speaker shape rules, then, if it is not a speaker's, the outside
+     * rules under this setting. This is the one place that says whether a reference has art, so state, the catalogue
+     * and the art endpoints agree.
+     *
+     * @param uri the {@code upnp:albumArtURI}, or null
+     * @return what it names, or empty if it is no art under this setting
+     */
+    public Optional<ArtShape.Target> parse(String uri) {
+        Optional<ArtShape.Target> speaker = ArtShape.parse(uri);
+        return speaker.isPresent() ? speaker : outside(uri).map(ArtShape.Outside::new);
+    }
+
+    /**
+     * Applies the outside rules to a reference.
      *
      * @param uri the {@code upnp:albumArtURI}, or null
      * @return what it names, or empty if it is no outside art under this setting

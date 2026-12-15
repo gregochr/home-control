@@ -80,9 +80,9 @@ class OpenApiDocumentTest {
                     Content problems = new Content().addMediaType("application/problem+json",
                         new MediaType().schema(new Schema<>().$ref("#/components/schemas/Problem")));
                     for (String[] problem : new String[][] {{"404", "Unknown resource, or the art is gone or none"},
-                        {"406", "Accept admits neither image type"}, {"502", "The speaker answered badly"},
-                        {"503", "The speaker is offline or art fetching is busy"},
-                        {"504", "The speaker timed out"}}) {
+                        {"406", "Accept admits neither image type"}, {"502", "The art source answered badly"},
+                        {"503", "The speaker is offline, or art fetching is busy"},
+                        {"504", "The art source timed out"}}) {
                         responses.addApiResponse(problem[0], new ApiResponse().description(problem[1])
                             .content(problems));
                     }

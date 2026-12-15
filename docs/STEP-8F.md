@@ -142,11 +142,14 @@ the interface list are seams, so tests never touch DNS or real interfaces.
   - The fetch waits at most until its deadline; an abandoned lookup keeps its thread until the resolver gives up.
   - Every throwable is caught inside the lookup task (nothing reaches stderr), and its permit is released in the
     task's own `finally`.
-- **Slots:** after resolution, an outside fetch takes one of the 4 global fetch slots and the waiter budget it
-  shares with speaker fetches, plus 1 slot per host. The per-host map drops an entry when its last permit returns,
-  so attacker-chosen names can't grow it. **Accepted:** 4 slow outside fetches can hold speaker art off for about 3 s.
+- **Slots:** after resolution, an outside fetch takes 1 slot per host, then one of **2 outside slots**, then one of
+  the 4 global fetch slots, with the waiter budget it shares with speaker fetches. The per-host map drops an entry
+  when its last permit returns, so attacker-chosen names can't grow it. Outside fetches therefore hold at most 2 of
+  the 4 global slots and speaker art always has at least 2 (the earlier "accepted: 4 slow outside fetches hold speaker
+  art off for about 3 s" is withdrawn: repeated page loads would have made it near-permanent).
 - **Rate:** at most 60 outside fetches a minute across the service (a token bucket on the monotonic clock). Beyond
-  that answers 503 `busy`, so the service can't be used to hammer a host.
+  that answers 503 `busy`, so the service can't be used to hammer a host. Checked (not taken) before the lookup, so
+  an empty bucket costs no DNS query; taken after the slots, just before the fetch.
 - **Keys:** the cache key and the slot map take a sealed `ArtSourceKey`, either `Player(PlayerId)` or
   `Host(OutsideHost)`. It is never a sentinel `PlayerId` that a LAN device could claim.
 - **Offline rules:** `ArtPolicy` gains an Outside choice that never checks a speaker. A room whose coordinator is
@@ -291,6 +294,12 @@ opens.
      `OutsideTlsChannel.certificateFetchesAreOff()` is false, with a test;
    - ADR-0032, and every doc in section 6 plus `docs/API.md`'s art sections, `docs/PLAN.md` §5.1 and
      `config.example.yaml`.
+
+*Built as planned, with these choices (8f.2):* the rules ride on `ArtIds`; `ArtPolicy.Chosen` carries its `ArtPath`
+and a `Hosted` choice carries the `OutsideTarget`; `FetchSlots` (the global and per-source slots) and `ArtLoads` (the
+policy, cache and fetches) are split out of `ArtFetches` and `ArtService` for the fan-out limit; per-source slots wait
+up to the slot budget, like the speaker slots did; the rate token is taken after the slots, so a refused fetch holds
+none, and checked first without taking, so an empty bucket makes no lookup; outside fetches share 2 outside slots; `Target.Outside` holds the `OutsideTarget` that 8f.1 built.
 
 **Then, with the owner, after the release:**
 

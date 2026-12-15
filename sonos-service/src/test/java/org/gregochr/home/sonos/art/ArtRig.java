@@ -12,6 +12,7 @@ import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.room.ArtIds;
 import org.gregochr.home.sonos.device.ArtRef;
 import org.gregochr.home.sonos.device.ArtResult;
+import org.gregochr.home.sonos.device.ArtRules;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.device.PlayerReport;
@@ -21,6 +22,7 @@ import org.gregochr.home.sonos.device.Track;
 import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.RoomStates;
+import org.gregochr.home.sonos.testing.FakeOutsideArt;
 import org.gregochr.home.sonos.testing.FakeSonos;
 import org.gregochr.home.sonos.testing.Images;
 import org.gregochr.home.sonos.testing.RecordingReports;
@@ -34,19 +36,33 @@ final class ArtRig {
     static final ArtRequest ANY = new ArtRequest(null, mediaType -> true);
 
     final FakeSonos sonos = new FakeSonos();
+    final FakeOutsideArt outside = new FakeOutsideArt();
     final ManualTicker ticker = new ManualTicker();
     final RoomStates states;
     final ArtService art;
 
     /** A household where each numbered player is a room of its own. */
     ArtRig(ArtLimits limits, Topology topology) {
+        this(limits, topology, ArtRules.defaults());
+    }
+
+    /** A household where each numbered player is a room of its own, under these art rules. */
+    ArtRig(ArtLimits limits, Topology topology, ArtRules rules) {
+        this(limits, topology, rules, rules);
+    }
+
+    /**
+     * A household where state and the catalogue decide which references have art under one set of rules and the art
+     * service under another, as when the setting was changed after ids were issued.
+     */
+    ArtRig(ArtLimits limits, Topology topology, ArtRules stateRules, ArtRules serviceRules) {
         states = new RoomStates(sonos, new RecordingReports(), TestSettings.defaults(),
             new HouseholdLocks().stateLock(), new ArtIds("0123456789abcdef0123456789abcdef"
-            .getBytes(StandardCharsets.US_ASCII)));
+            .getBytes(StandardCharsets.US_ASCII), stateRules));
         sonos.addListener(states);
         states.start();
         sonos.publish(topology);
-        art = new ArtService(states, sonos, sonos.art(), limits, ticker);
+        art = new ArtService(states, sonos, sonos.art(), outside, serviceRules, limits, ticker);
     }
 
     /** Limits that never wait for a slot, so a test is not about time. */

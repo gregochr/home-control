@@ -414,7 +414,7 @@ favourites, streams) act on it whichever room you name. Volume and mute commands
 | `muted` | `true` if this room's own speaker is muted. The rest of its group is not affected; there is no group mute. |
 | `fixedVolume` | `true` if this room's output is fixed, so volume commands cannot change it. |
 | `track` | `{"title","artist","album"}` of what the coordinator is playing; each part may be null. |
-| `art` | An opaque id of the artwork of what the coordinator plays (the track's art, else the station's), or null when there is none or none the service will fetch. It changes when the art does. Fetch the image from `GET /v1/rooms/{room}/art`. The id is also that endpoint's `ETag`. It changes every time the service restarts. |
+| `art` | An opaque id of the artwork of what the coordinator plays (the track's art, else the station's), or null when there is none or none the service will fetch (art on an outside host counts unless the service is set to `sonos.art.outside: off`, or to `listed` without that host). It changes when the art does. Fetch the image from `GET /v1/rooms/{room}/art`. The id is also that endpoint's `ETag`. It changes every time the service restarts. |
 | `source` | What the coordinator plays from: `queue`, `radio`, `stream`, `tv`, `linein`, `airplay`, `connect`, `none` or `other`. |
 | `favourite` | The key of the favourite the room is loaded with, or null. It is set whichever app started the favourite and whatever the transport state (playing, paused or stopped while still loaded). The service matches the favourite's address with the one the speaker reports, ignoring the `flags` and `sn` parameters a speaker rewrites on `x-sonosapi-*` addresses (every other address must match exactly; a favourite with no `res` is recognised by the container address it is queued under). It is null when anything else is loaded, when the favourite has no key (see `no-key` in the catalogue's unresolved list), and when two favourites share one address and this service did not play either (it cannot tell which). |
 | `streamTitle` | The `title` you gave a stream started through `stream`. The stream's URL is never shown. |
@@ -498,8 +498,9 @@ curl -s -H 'X-Client-Id: myapp' http://127.0.0.1:8781/v1/rooms/lounge
 
 ### GET /v1/rooms/{room}/art
 
-The artwork of what the room's group is playing, as an image. The service fetches it from the speaker, so a client never
-learns a speaker's address and never needs to reach one. A member of a group answers with its coordinator's art.
+The artwork of what the room's group is playing, as an image. The service fetches it itself, from the speaker or from
+the outside host the art is on, so a client never learns a speaker's address or an art host's name and never needs to
+reach one. A member of a group answers with its coordinator's art.
 
 ```bash
 curl -s -H 'X-Client-Id: myapp' -o art.img -D - http://127.0.0.1:8781/v1/rooms/lounge/art
@@ -512,24 +513,42 @@ The checks run in this order, and the first that applies answers:
 3. `If-None-Match` equal to the art's current id (`reported.art`): **304**, with no fetch. This comes before the offline
    check, so a client's copy stays valid while a speaker sleeps. Entity tags may be listed and may be weak.
 4. No art id (the room has none, or what it has breaks the service's rules): 404 `not-found`, `reason: no-art`.
-5. The speaker to ask is known to be offline: 503 `device-offline`.
-6. The cache, then a fetch from the speaker.
+5. The speaker to ask is known to be offline: 503 `device-offline`. Art on an outside host asks no speaker, so a room
+   whose coordinator is offline still gets it.
+6. The cache, then a fetch from the speaker or the outside host.
 
 | Case | Answer | Kept by the service |
 |---|---|---|
 | The art was fetched and is a JPEG or PNG | 200, `Content-Type` of what the bytes really are, `ETag: "<art id>"` | 10 min |
 | `If-None-Match` names the current id | 304 with the `ETag` | |
 | Unknown room | 404 `unknown-resource` | |
-| No art; a reference or content the service refuses (type, size, dimensions, a redirect); the speaker had none | 404 `not-found`, `reason: no-art` | 60 s |
+| No art; a reference or content the service refuses (type, size, dimensions, a redirect, a bad answer); the speaker or host had none (404, 410 or another 4xx); an outside host whose name has no answer, has too many, or has an address the service will not connect to | 404 `not-found`, `reason: no-art` | 60 s |
 | The speaker to ask is offline, or has just left the household | 503 `device-offline`, `Retry-After: 5` | |
-| The speaker answered with an error | 502 `device-error` | 10 s |
-| The speaker did not answer in time | 504 `device-timeout` | 10 s |
-| The service is already fetching as much as it allows, or too many requests wait | 503 `busy`, `Retry-After: 5` | |
+| The speaker or outside host answered with an error (5xx), could not be reached, failed the TLS handshake or showed a certificate for another name, or the body was cut short | 502 `device-error` | 10 s |
+| The speaker or outside host did not answer in time (the lookup included) | 504 `device-timeout` | 10 s |
+| The service is already fetching as much as it allows, too many requests wait, the lookups are full, or the outside fetches reached 60 a minute | 503 `busy`, `Retry-After: 5` | |
 | The image is a type the `Accept` header refuses (`Accept: image/png` for a JPEG) | 406 `not-acceptable` | the image is kept |
 
 A reference that is an absolute `http:` URL (a station's logo, for example) is fetched from the speaker whose
 address and port that URL names, and is no art if no speaker has them. `Accept` follows RFC 9110: the most specific
 range decides and `q=0` excludes. `If-None-Match: *` is 304 whenever the room has art.
+
+**Art on outside hosts** (ADR-0032). Speaker art is often an `https` URL on a public host (a radio logo on a CDN). The
+service fetches it itself, under its own rules, and a client sees only the image or `no-art`:
+- Only an `https` URL on a named public host (port 443 or none, no user-info, no fragment, no IP literal) is outside
+  art. Every address the name resolves to must be a public one that is neither the service's own nor on one of its
+  networks (private, link-local, tailnet and documentation ranges and the like); one bad address refuses the name. The
+  connection is made to the checked address, over TLS with the host's certificate checked against the JDK's trust
+  store, with no proxy, no redirect and no revocation check. The answer must be a JPEG or PNG within the same size and
+  dimension limits as speaker art.
+- At most 4 lookups and 2 outside fetches run at once (speaker art keeps
+  the rest of the 4 fetch slots), 1 per host, and at most 60 outside fetches start a minute across the
+  service, so it cannot be used to hammer a host; beyond that the answer is 503 `busy`.
+- It is on by default (`sonos.art.outside: any`). `listed` allows only the hosts in `sonos.art.outside-hosts`, matched
+  exactly, and `off` gives every outside reference a null art id, so clients show their own placeholder. The service
+  also turns outside art off at start-up, logging it once, if the JDK is set to fetch what a certificate names (AIA,
+  OCSP, CRL or revocation checking). An id issued before a setting changed answers 404 `no-art`.
+- A host name, path, query or address is never logged or shown; the art id is a keyed hash of the whole reference.
 
 `HEAD` answers as `GET` would. A room's art changes with the track, so the response carries `Cache-Control: no-cache`:
 a client revalidates with `If-None-Match`, and a 304 costs no speaker traffic. If the art changes while a fetch runs,
@@ -545,8 +564,9 @@ JSON whatever the `Accept` header says.
 The artwork of a favourite, as an image. `{alias}` is the favourite's catalogue key. The checks, the answers and the
 protective headers are those of `GET /v1/rooms/{room}/art`, with these differences: an unknown favourite is 404
 `unknown-resource`; the speaker is the online one with the lowest hashed id, so the choice is stable, except that a
-favourite whose art is an absolute URL is fetched from the speaker that URL names; and the response
-carries `Cache-Control: private, max-age=300`, since a favourite's art rarely changes.
+favourite whose art is an absolute `http` URL is fetched from the speaker that URL names, and one whose art is an
+`https` URL on an outside host is fetched from that host (so it still has art when no speaker is online); and the
+response carries `Cache-Control: private, max-age=300`, since a favourite's art rarely changes.
 
 ### GET /v1/commands
 

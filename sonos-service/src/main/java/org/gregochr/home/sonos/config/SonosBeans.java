@@ -41,14 +41,15 @@ public class SonosBeans {
     }
 
     /**
-     * The owner's configuration, checked: a value that breaks a rule stops the service.
+     * The owner's configuration, checked: a value that breaks a rule stops the service. Outside art is switched off
+     * if the JDK is set to fetch what a certificate names ({@link OutsideArtGuard}).
      *
      * @param properties the {@code sonos} section
      * @return the settings
      */
     @Bean
     SonosSettings sonosSettings(SonosProperties properties) {
-        return properties.settings();
+        return OutsideArtGuard.checked(properties.settings());
     }
 
     /**

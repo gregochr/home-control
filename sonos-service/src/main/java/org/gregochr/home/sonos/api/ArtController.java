@@ -24,9 +24,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * {@code GET /v1/rooms/{room}/art} and {@code GET /v1/favourites/{alias}/art}: the image a room is playing or a
- * favourite stands for, fetched from the speaker by the service so a caller never learns a speaker's address. The
- * client names no URL: the reference is read from state, and every rule on where it may be fetched from is below the
- * service (ADR-0030).
+ * favourite stands for, fetched by the service from the speaker or from an outside host, so a caller never learns a
+ * speaker's address or an art host's name. The client names no URL: the reference is read from state, and every rule
+ * on where it may be fetched from is below the service (ADR-0030, ADR-0032).
  *
  * <p>Every response on an art path, an error too, carries {@code Cross-Origin-Resource-Policy: same-origin},
  * {@code X-Content-Type-Options: nosniff} and {@code Content-Security-Policy: default-src 'none'; sandbox}, put there
