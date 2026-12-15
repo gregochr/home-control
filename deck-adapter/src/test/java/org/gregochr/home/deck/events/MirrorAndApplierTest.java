@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import ch.qos.logback.classic.Level;
 import org.gregochr.home.deck.events.StreamApplier.Result;
@@ -309,8 +310,11 @@ class MirrorAndApplierTest {
     void aReaderNeverSeesTheEpochOfOneSnapshotWithTheViewsOfAnother() throws Exception {
         Mirror mirror = new Mirror(ServiceName.HUE, 10, changed -> { });
         AtomicBoolean writing = new AtomicBoolean(true);
+        AtomicBoolean abandoned = new AtomicBoolean();
+        AtomicInteger reads = new AtomicInteger();
+        // The writer keeps publishing until the reader has read while it wrote, so the two always overlap.
         Thread writer = new Thread(() -> {
-            for (int round = 0; round < 50_000; round++) {
+            for (int round = 0; (round < 50_000 || reads.get() < 100) && !abandoned.get(); round++) {
                 boolean even = round % 2 == 0;
                 MirrorKit.snapshot(mirror, even ? "even" : "odd",
                     Map.of("rooms/lounge", new HueGroupView(even, false, null, null, null, null, null, null,
@@ -320,18 +324,22 @@ class MirrorAndApplierTest {
         }, "mirror-writer");
         writer.start();
 
-        int reads = 0;
-        while (writing.get()) {
-            Mirror.Contents contents = mirror.current();
-            if (contents.epoch() != null) {
-                HueGroupView view = (HueGroupView) contents.views().get("rooms/lounge");
-                assertThat(view.online()).as("epoch " + contents.epoch()).isEqualTo("even".equals(contents.epoch()));
-                reads++;
+        try {
+            while (writing.get()) {
+                Mirror.Contents contents = mirror.current();
+                if (contents.epoch() != null) {
+                    HueGroupView view = (HueGroupView) contents.views().get("rooms/lounge");
+                    assertThat(view.online()).as("epoch " + contents.epoch())
+                        .isEqualTo("even".equals(contents.epoch()));
+                    reads.incrementAndGet();
+                }
             }
+        } finally {
+            abandoned.set(true);
+            Bounded.join(writer);
         }
-        Bounded.join(writer);
 
-        assertThat(reads).isPositive();
+        assertThat(reads).hasValueGreaterThanOrEqualTo(100);
     }
 
     @Test
