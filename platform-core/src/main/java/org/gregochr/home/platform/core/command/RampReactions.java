@@ -42,14 +42,16 @@ final class RampReactions {
      */
     void afterSettled(QueuedCommand command, Outcome.Executed result) {
         try {
-            if (result instanceof Outcome.Succeeded succeeded && succeeded.applied() != null
-                    && !(command.spec() instanceof RampPoint)) {
-                // Kept whether or not a ramp is installed now: a ramp that installs next may find the nudge gone.
-                links.ramps().settled(command, succeeded.applied(), deps.ticker().getAsLong(), lane.markLimit());
-            }
-            if (links.ramps().anyRamp() && result instanceof Outcome.Succeeded succeeded
-                    && succeeded.applied() != null) {
-                nudged(command, succeeded.applied());
+            if (result instanceof Outcome.Succeeded succeeded && succeeded.applied() != null) {
+                long stamp = links.ramps().nextSettleStamp();
+                if (!(command.spec() instanceof RampPoint)) {
+                    // Kept whether or not a ramp is installed now: a ramp that installs next may find it gone.
+                    links.ramps().settled(command, succeeded.applied(), deps.ticker().getAsLong(), lane.markLimit(),
+                        stamp);
+                }
+                if (links.ramps().anyRamp()) {
+                    nudged(command, succeeded.applied(), stamp);
+                }
             }
         } finally {
             // Read once this queue has published, so a ramp that installs meanwhile either sees the nudge gone or is
@@ -64,12 +66,11 @@ final class RampReactions {
      * A command the ramp's own room has applied. A nudge accepted before a ramp that is still pending never moves it
      * (that ramp read the level afterwards); one that finishes while the ramp is installed does.
      */
-    private void nudged(QueuedCommand command, Object applied) {
+    private void nudged(QueuedCommand command, Object applied, long settleStamp) {
         ActiveRamp active = lane.active();
         if (active != null && command.spec().onRamp(active.view().family()) instanceof RampEffect.Rebase rebase) {
             if (!active.ending()) {
-                active.rebaseFrom(rebase.unitsOf().applyAsInt(applied), deps.ticker().getAsLong(),
-                    command.sequence());
+                active.rebaseFrom(rebase.unitsOf().applyAsInt(applied), deps.ticker().getAsLong(), settleStamp);
             }
             active.raiseBase(id, command.sequence());
         }
@@ -86,7 +87,8 @@ final class RampReactions {
      * Moves the ramp to the level a member's nudge left, if the ramp is still the one judged and the nudge's mark is
      * still held (a mark that expired means the nudge is no longer one the ramp was told of).
      */
-    void rebase(CommandId rampId, ResourceId member, int units, CommandId nudge, OptionalLong nudgeSequence) {
+    void rebase(CommandId rampId, ResourceId member, int units, CommandId nudge, OptionalLong nudgeSequence,
+            OptionalLong settleStamp) {
         ActiveRamp active = lane.active();
         if (active == null || !active.id().equals(rampId) || !active.hasMember(member)) {
             return;
@@ -96,8 +98,8 @@ final class RampReactions {
         }
         if (!active.ending()) {
             long now = deps.ticker().getAsLong();
-            if (nudgeSequence.isPresent()) {
-                active.rebaseFrom(units, now, nudgeSequence.getAsLong());
+            if (settleStamp.isPresent()) {
+                active.rebaseFrom(units, now, settleStamp.getAsLong());
             } else {
                 active.rebase(units, now);
             }

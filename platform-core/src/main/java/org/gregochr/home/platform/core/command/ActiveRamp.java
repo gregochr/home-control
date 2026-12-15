@@ -39,7 +39,7 @@ final class ActiveRamp {
         FAILED
     }
 
-    private long lastRebaseSequence = Long.MIN_VALUE;
+    private long lastRebaseStamp = Long.MIN_VALUE;
     private final QueuedCommand command;
     private final ResourceId resource;
     private final RampStart start;
@@ -234,16 +234,18 @@ final class ActiveRamp {
     }
 
     /**
-     * Carries on from the level a nudge left, unless a newer nudge (by sequence, which is global) has already moved
-     * the ramp: a nudge that is followed up late must not roll the ramp back to an older level.
+     * Carries on from the level a nudge left, unless a nudge that settled after it has already moved the ramp: a
+     * nudge that is followed up late must not roll the ramp back to a level that is no longer on the device. The
+     * stamp orders nudges by when they settled (the order their writes reached the devices), not when they were
+     * accepted.
      *
      * @return true if the plan was replaced
      */
-    boolean rebaseFrom(int units, long nowTick, long sequence) {
-        if (sequence < lastRebaseSequence) {
+    boolean rebaseFrom(int units, long nowTick, long settleStamp) {
+        if (settleStamp < lastRebaseStamp) {
             return false;
         }
-        lastRebaseSequence = sequence;
+        lastRebaseStamp = settleStamp;
         return rebase(units, nowTick);
     }
 

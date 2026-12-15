@@ -81,7 +81,10 @@ final class QueuesLedger implements CommandLedger {
             CommandId nudge) {
         OptionalLong sequence = nudge == null ? OptionalLong.empty()
             : queues.sequenceOf(nudge).map(OptionalLong::of).orElse(OptionalLong.empty());
-        new RampOps(queues.requireQueue(rampResource)).rebase(rampId, member, units, nudge, sequence);
+        OptionalLong stamp = nudge == null ? OptionalLong.empty()
+            : queues.rampLink().settledNudge(nudge).map(settled -> OptionalLong.of(settled.stamp()))
+                .orElse(OptionalLong.empty());
+        new RampOps(queues.requireQueue(rampResource)).rebase(rampId, member, units, nudge, sequence, stamp);
     }
 
     @Override

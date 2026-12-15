@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.command;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.slf4j.Logger;
@@ -144,7 +145,7 @@ final class RampLink {
     }
 
     /** A nudge that succeeded with a value, kept until a ramp that marked it may no longer ask. */
-    record SettledNudge(QueuedCommand command, Object applied, long tick) {
+    record SettledNudge(QueuedCommand command, Object applied, long tick, long stamp) {
     }
 
     private final java.util.concurrent.ConcurrentHashMap<CommandId, SettledNudge> settledNudges =
@@ -154,9 +155,20 @@ final class RampLink {
      * Notes that a nudge succeeded with a value. It is written under its queue's lock, before that queue publishes, so
      * a reader that no longer finds the nudge queued or running finds this; entries older than the limit are dropped.
      */
-    void settled(QueuedCommand command, Object applied, long nowTick, long limitNanos) {
+    void settled(QueuedCommand command, Object applied, long nowTick, long limitNanos, long stamp) {
         settledNudges.values().removeIf(old -> nowTick - old.tick() > limitNanos);
-        settledNudges.put(command.id(), new SettledNudge(command, applied, nowTick));
+        settledNudges.put(command.id(), new SettledNudge(command, applied, nowTick, stamp));
+    }
+
+    private final AtomicLong settleStamps = new AtomicLong();
+
+    /**
+     * The next number of the order in which nudges settle, across all queues; taken under the settling queue's lock,
+     * before it publishes. A ramp compares these, not acceptance sequences, to tell which nudge reached its device
+     * last.
+     */
+    long nextSettleStamp() {
+        return settleStamps.incrementAndGet();
     }
 
     /** The result a nudge left, if it succeeded with a value and the entry has not been dropped. */

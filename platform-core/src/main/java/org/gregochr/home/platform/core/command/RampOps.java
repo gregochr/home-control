@@ -52,9 +52,10 @@ final class RampOps {
         });
     }
 
-    void rebase(CommandId rampId, ResourceId member, int units, CommandId nudge, OptionalLong nudgeSequence) {
+    void rebase(CommandId rampId, ResourceId member, int units, CommandId nudge, OptionalLong nudgeSequence,
+            OptionalLong settleStamp) {
         queue.underLock(() -> {
-            lane.reactions().rebase(rampId, member, units, nudge, nudgeSequence);
+            lane.reactions().rebase(rampId, member, units, nudge, nudgeSequence, settleStamp);
             return Boolean.TRUE;
         });
     }

@@ -103,6 +103,37 @@ class RampStaleRebaseTest {
     }
 
     @Test
+    void aNudgeAcceptedEarlierThatAppliesLastOnTheRampsOwnRoomMovesTheRamp() {
+        rig.other = (command, context) ->
+            new Outcome.Succeeded(false, command.spec().name().equals("own") ? 120 : 100);
+        rig.install("lounge", dusk(Set.of(kitchen)));
+        rig.h.enqueue("lounge", nudge("own").onRamp(family -> rebase()).build());
+        rig.h.enqueue("kitchen", nudge("member").onRamp(family -> rebase()).build());
+
+        rig.h.runNext("kitchen");
+        assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).isEqualTo(100.0);
+        rig.h.runNext("lounge");
+
+        assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits())
+            .as("the nudge accepted first reached its device last, so the ramp carries on from it").isEqualTo(120.0);
+    }
+
+    @Test
+    void aNudgeAcceptedEarlierThatAppliesLastOnAnotherMemberMovesTheRamp() {
+        rig.other = (command, context) ->
+            new Outcome.Succeeded(false, command.spec().name().equals("earlier") ? 120 : 100);
+        rig.install("lounge", dusk(Set.of(kitchen, bedroom)));
+        rig.h.enqueue("kitchen", nudge("earlier").onRamp(family -> rebase()).build());
+        rig.h.enqueue("bedroom", nudge("later").onRamp(family -> rebase()).build());
+
+        rig.h.runNext("bedroom");
+        assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).isEqualTo(100.0);
+        rig.h.runNext("kitchen");
+
+        assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).isEqualTo(120.0);
+    }
+
+    @Test
     void theInstallsSecondLookRebasesFirstAndTheNudgesOwnLateFollowUpDoesNothing() {
         AtomicBoolean joined = new AtomicBoolean();
         AtomicBoolean started = new AtomicBoolean();
