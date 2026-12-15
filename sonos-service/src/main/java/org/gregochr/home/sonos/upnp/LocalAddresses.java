@@ -72,7 +72,7 @@ public final class LocalAddresses {
             return true;
         }
         for (Link link : current) {
-            if (link.address().equals(address) || new Cidr(link.address(), link.prefixLength()).contains(address)) {
+            if (new Cidr(link.address(), link.prefixLength()).contains(address)) {
                 return true;
             }
         }

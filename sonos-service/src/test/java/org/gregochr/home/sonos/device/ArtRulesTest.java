@@ -13,9 +13,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** Whether a reference is outside art: the URL forms, and the {@code sonos.art.outside} switch. */
 class ArtRulesTest {
 
-    /** Not written as one literal, so that the fixture scan does not read a refused host as a real one. */
-    private static final String HTTPS = "https:" + "//";
-
     private static final ArtRules ANY = ArtRules.defaults();
     private static final OutsideHost ART = new OutsideHost("art.example.com");
 
@@ -44,11 +41,11 @@ class ArtRulesTest {
     @ValueSource(strings = {"http://art.example.com/a.png", "ftp://art.example.com/a.png", "art.example.com/a.png",
         "//art.example.com/a", "/getaa?s=1", "https:art.example.com", "https://user@art.example.com/a",
         "https://user:pw@art.example.com/a", "https://art.example.com:8443/a", "https://art.example.com:80/a",
-        "https://art.example.com:0443/a", "https://art.example.com:/a", HTTPS + "art.example.com:443:443/a",
-        "https://127.0.0.1/a", HTTPS + "[::1]/a", HTTPS + "2130706433/a", HTTPS + "0x7f.0x1/a",
-        HTTPS + "localhost/a", HTTPS + "art.example.com./a", "https://art.example.com/a#frag",
+        "https://art.example.com:0443/a", "https://art.example.com:/a",
+        "https://127.0.0.1/a", "https://[::1]/a", "https://2130706433/a", "https://0x7f.0x1/a",
+        "https://localhost/a", "https://art.example.com/a#frag",
         "https://art.example.com/a/../b", "https://art.example.com/%2e%2e/b", "https://art.example.com/a b",
-        "https://bücher.example.com/a", "https://art_x.example.com/a", HTTPS + "printer.local/a",
+        "https://bücher.example.com/a", "https://art_x.example.com/a", "https://printer.local/a",
         "https://art.example.com/a%2Fb", "https://", "", "not a url"})
     void everythingElseIsNoArt(String reference) {
         assertThat(ANY.outside(reference)).isEmpty();

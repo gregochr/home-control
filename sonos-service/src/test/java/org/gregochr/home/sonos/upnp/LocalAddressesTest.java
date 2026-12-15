@@ -8,13 +8,14 @@ import java.net.SocketException;
 import java.util.List;
 
 import org.gregochr.home.sonos.upnp.LocalAddresses.Link;
+import org.gregochr.home.sonos.testing.Ip;
 import org.junit.jupiter.api.Test;
 
 /** The host's own addresses and links, from a fake interface list: never a real interface. */
 class LocalAddressesTest {
 
     private static InetAddress ip(String literal) {
-        return InetAddress.ofLiteral(literal.replace(',', '.'));
+        return InetAddress.ofLiteral(literal);
     }
 
     private static LocalAddresses with(Link... links) {
@@ -38,8 +39,8 @@ class LocalAddressesTest {
         assertThat(local.refuses(ip("198.51.100.0"))).isTrue();
         assertThat(local.refuses(ip("198.51.100.200"))).isTrue();
         assertThat(local.refuses(ip("198.51.100.255"))).isTrue();
-        assertThat(local.refuses(ip("198,51,101,1"))).isFalse();
-        assertThat(local.refuses(ip("198,51,99,255"))).isFalse();
+        assertThat(local.refuses(Ip.v4(198, 51, 101, 1))).isFalse();
+        assertThat(local.refuses(Ip.v4(198, 51, 99, 255))).isFalse();
     }
 
     @Test
@@ -68,7 +69,7 @@ class LocalAddressesTest {
             throw new IllegalStateException("no interfaces");
         });
 
-        assertThat(local.refuses(ip("8,8,8,8"))).isTrue();
+        assertThat(local.refuses(Ip.v4(8, 8, 8, 8))).isTrue();
     }
 
     @Test

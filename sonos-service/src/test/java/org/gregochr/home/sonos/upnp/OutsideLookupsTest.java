@@ -18,6 +18,7 @@ import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.OutsideHost;
+import org.gregochr.home.sonos.testing.Ip;
 import org.gregochr.home.sonos.upnp.LocalAddresses.Link;
 import org.gregochr.home.sonos.upnp.OutsideLookups.Lookup;
 import org.junit.jupiter.api.AfterEach;
@@ -32,26 +33,10 @@ class OutsideLookupsTest {
 
     private static final OutsideHost HOST = OutsideHost.parse("art.example.com").orElseThrow();
     private static final Duration SHORT = Duration.ofMillis(200);
-    private static final InetAddress PUBLIC_V4 = ofLiteral("8,8,8,8");
-    private static final InetAddress OTHER_V4 = ofLiteral("8,8,4,4");
-    private static final InetAddress PUBLIC_V6 = v6(0x26, 0x06);
-    private static final InetAddress PRIVATE_V4 = ofLiteral("10,0,0,1");
-
-    private static InetAddress ofLiteral(String commas) {
-        return InetAddress.ofLiteral(commas.replace(',', '.'));
-    }
-
-    private static InetAddress v6(int first, int second) {
-        byte[] bytes = new byte[16];
-        bytes[0] = (byte) first;
-        bytes[1] = (byte) second;
-        bytes[15] = 1;
-        try {
-            return InetAddress.getByAddress(bytes);
-        } catch (java.net.UnknownHostException e) {
-            throw new IllegalStateException(e);
-        }
-    }
+    private static final InetAddress PUBLIC_V4 = Ip.v4(8, 8, 8, 8);
+    private static final InetAddress OTHER_V4 = Ip.v4(8, 8, 4, 4);
+    private static final InetAddress PUBLIC_V6 = Ip.v6Groups(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111);
+    private static final InetAddress PRIVATE_V4 = Ip.v4(10, 0, 0, 1);
 
     private final List<String> asked = new CopyOnWriteArrayList<>();
     private final AtomicReference<OutsideLookups.NameResolver> behaviour = new AtomicReference<>();
@@ -115,7 +100,7 @@ class OutsideLookupsTest {
 
     @Test
     void anAddressOnALinkOfTheHostRefusesTheName() {
-        links.set(List.of(new Link(ofLiteral("8,8,8,1"), 24)));
+        links.set(List.of(new Link(Ip.v4(8, 8, 8, 1), 24)));
         answer(PUBLIC_V6, PUBLIC_V4);
 
         assertThat(lookup()).isEqualTo(new Lookup.NoArt());
@@ -147,7 +132,7 @@ class OutsideLookupsTest {
     void sixteenAnswersAreFineAndSeventeenAreNoArt() {
         InetAddress[] sixteen = new InetAddress[16];
         for (int at = 0; at < sixteen.length; at++) {
-            sixteen[at] = ofLiteral("8,8,8," + (at + 10));
+            sixteen[at] = Ip.v4(8, 8, 8, at + 10);
         }
         InetAddress[] seventeen = java.util.Arrays.copyOf(sixteen, 17);
         seventeen[16] = PUBLIC_V4;
@@ -232,6 +217,22 @@ class OutsideLookupsTest {
     }
 
     @Test
+    void aDeadlineThatHasPassedIsTimedOutEvenWhenEveryPermitIsHeld() {
+        CountDownLatch release = new CountDownLatch(1);
+        behaviour.set(name -> {
+            hang(release);
+            return new InetAddress[] {PUBLIC_V4};
+        });
+        for (int at = 0; at < OutsideLookups.THREADS; at++) {
+            lookups.lookup(HOST, Deadline.after(Ticker.system(), SHORT));
+        }
+
+        assertThat(lookups.lookup(HOST, Deadline.after(Ticker.system(), Duration.ZERO)))
+            .isEqualTo(new Lookup.TimedOut());
+        release.countDown();
+    }
+
+    @Test
     void anInterruptedWaitIsReportedAndKeepsTheInterrupt() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch started = new CountDownLatch(1);
@@ -291,7 +292,7 @@ class OutsideLookupsTest {
         answer(PUBLIC_V4, PUBLIC_V6);
         assertThat(lookup()).isEqualTo(new Lookup.Pinned(PUBLIC_V4));
 
-        answer(PUBLIC_V6, v6(0x26, 0x07));
+        answer(PUBLIC_V6, Ip.v6Groups(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1112));
         assertThat(lookup()).isEqualTo(new Lookup.Pinned(PUBLIC_V6));
     }
 

@@ -115,6 +115,11 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
 - Switch off with `sonos.art.outside: off` and a restart: the lettered tiles come back.
 - Test certificates come from `TestPki` in platform-core's test fixtures (BouncyCastle at test scope); hue-service and
   sonos-service name two ignore entries for it in the dependency analysis (ADR-0026).
+- Test addresses: tests name addresses outside the documentation ranges with `Ip.v4(...)` and `Ip.v6Groups(...)`
+  (numbers, never a dotted literal). **Owner decision 2026-12-15:** the fixture scanner (`SonosFixtureScanner`) accepts
+  exactly five more URL host spellings in test sources (not in fixture files): `localhost`, `printer.local`, `[::1]`,
+  `2130706433` and `0x7f.0x1`, an explicit named list, because the refusal tests for outside art must name the forms an
+  attacker would use. Near misses are still found.
 
 ## Related
 
