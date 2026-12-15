@@ -1127,7 +1127,7 @@ rejected what was sent) or `conflict` (`no-snapshot`).
    Sonos or Hue app) is hidden from `desired` for up to 3 seconds (a Sonos `grouping` value is cleared as soon as the
    command succeeds): a device reports a change a moment after the
    command succeeds, so the service keeps the commanded value in `desired` until the report matches it, 3 seconds
-   pass, or a later dependent command succeeds. A Hue command that carries a `transitionMs` keeps its value in
+   pass, or a later dependent command succeeds. A Hue command that carries a `transitionMs` (`light`, `on`, `off`, `toggle`, `recall`, `all-off`) or a restore fade keeps its value in
    `desired` for the transition plus 3 seconds instead, at most 60 seconds. `reported` is always the truth; if you need to see an outside change
    within that window, read `reported`.
 

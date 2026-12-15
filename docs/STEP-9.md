@@ -635,7 +635,8 @@ held.
   - `StateProjector` computes it. `docs/API.md` lists it.
 - **Settle (D13, lands in 9s).** `LightSpec`, `OnSpec`, `OffSpec`, `RecallSpec` and `AllOffSpec` return
   `settleTimeout = min(transitionMs + 3 s, 60 s)` when they carry a transition (was question 23, default,
-  accepted by the owner 2026-12-15; finally set after the mid-transition read probe).
+  accepted by the owner 2026-12-15; finally set after the mid-transition read probe). ToggleSpec and RestoreSpec follow the same rule (9s review,
+  2026-12-15).
 
 ### 2.7 Desired and reported during a ramp; the `ramp` member
 

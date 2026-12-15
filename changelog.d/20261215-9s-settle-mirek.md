@@ -1,7 +1,7 @@
 ### Added — step 9s: per-command settle timeout and Hue group `mirek`
 
 `CommandSpec` gains `settleTimeout()` (empty means the queue's 3 s), and the queue's `DesiredTracker` uses it for a
-succeeded command's settling value. Hue's `light`, `on`, `off`, `recall` and `all-off` return the transition plus 3 s,
+succeeded command's settling value. Hue's `light`, `on`, `off`, `toggle`, `recall`, `all-off` and `restore` return the transition plus 3 s,
 at most 60 s, so a long fade stays in `desired` until the bridge has finished it.
 
 Hue group `reported` and `desired.lighting` gain `mirek`: the rounded (half up) mean of `color_temperature.mirek` over

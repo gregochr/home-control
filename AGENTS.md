@@ -512,6 +512,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
   logged packet field. [ADR-0031](docs/adr/0031-sonos-discovery-over-mdns.md)
 - `mirek` is reported as an approximate mean and excluded from settle matching (STEP-9 §2.6, D23). A group's `mirek`
   is the rounded mean over its lit lights whose `mirek_valid` is true; each light clamps a request to its own range,
-  so it may differ from the one asked for. `desired.lighting.mirek` shows what was asked, but `HueFamilyProjection`
+  so it may differ from the one asked for. Every Hue command with a transition (`light`, `on`, `off`, `toggle`,
+  `recall`, `all-off`, `restore`) settles after the transition plus 3 s, at most 60 s. `desired.lighting.mirek` shows what was asked, but `HueFamilyProjection`
   settles `lighting` on `on` and `brightness` only (and on the settle timeout), so a mirek never holds `desired`
   open and never counts as a mismatch. Do not add it to settle matching.
