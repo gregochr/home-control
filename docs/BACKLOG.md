@@ -4,6 +4,23 @@ Ideas the owner wants kept but not built yet, highest priority first. An item he
 built it gets a plan (a `docs/STEP-*.md` or a PLAN section), reviews and, for a new decision, an ADR. Nothing here
 changes v1's scope (CLAUDE.md, "Out of scope for v1").
 
+## Repository housekeeping (at the end)
+
+*Raised by the owner 2026-12-15: do both once v1's client moves are done.*
+
+1. **Delete `hue-java-client`.** CineLight dropped it in plex-webhooks#65; liminal still uses 1.0.2 (its `pom.xml`,
+   from jars committed in the liminal repo) until step 9g moves it onto hue-service. Once 9g has merged and nothing
+   depends on it: optionally archive it first (`gh repo archive gregochr/hue-java-client`), then the owner deletes it
+   (`gh auth refresh -h github.com -s delete_repo`, then `gh repo delete gregochr/hue-java-client`; irreversible, so
+   the owner runs it), and removes the local copies (`~/IdeaProjects/hue-java-client` and
+   `~/.m2/repository/org/gregochr/hue-java-client`). Drop the "leave the old libraries alone" line for it from
+   CLAUDE.md in the same change.
+2. **Rename `plex-webhooks` to `cinelight`.** `gh repo rename cinelight --repo gregochr/plex-webhooks`; GitHub
+   redirects the old URL, and the deploy already uses the `cinelight` names (image, `~/cinelight`, database,
+   `CINELIGHT_*`). Then: point the owner's local checkout at the new remote, change the `pom.xml` `artifactId` and
+   the CLAUDE.md heading in that repo (a small PR), and update the `~/IdeaProjects/plex-webhooks` paths in this
+   repo's CLAUDE.md and `docs/PLAN.md`.
+
 ## Adaptive lighting (lowest priority)
 
 *Raised by the owner 2026-12-09, discussed and parked: "the lowest priority item on the backlog". Hue Labs once had
