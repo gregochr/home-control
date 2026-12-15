@@ -1,0 +1,45 @@
+// Throwaway generator for dusk-fade.json. Not compiled by this repository; see README.md for how it was run.
+// It calls liminal's own DuskLightFadeStepCalculator and DuskLightFadeCalculator, compiled from liminal's source at
+// the pinned commit, and writes what they return. No liminal logic is copied here.
+
+import org.gregochr.liminal.service.DuskLightFadeCalculator;
+import org.gregochr.liminal.service.DuskLightFadeStepCalculator;
+import org.gregochr.liminal.service.FadeStep;
+
+import java.time.Instant;
+import java.util.List;
+
+public class LiminalDuskGenerator {
+
+    private static final long DURATION_MS = 35L * 60_000;
+    private static final int[] STARTS = {254, 152, 100, 1};
+
+    public static void main(String[] args) {
+        DuskLightFadeStepCalculator calculator = new DuskLightFadeStepCalculator(new DuskLightFadeCalculator());
+        StringBuilder out = new StringBuilder();
+        out.append("{\n \"source\": {\"liminalCommit\": \"").append(args[0]).append("\",\n");
+        out.append("  \"calls\": \"DuskLightFadeStepCalculator.calculateSteps(start, durationMs, curve, Instant.EPOCH)\",\n");
+        out.append("  \"generator\": \"LiminalDuskGenerator.java.txt\"},\n \"cases\": [\n");
+        boolean firstCase = true;
+        for (DuskLightFadeCalculator.Curve curve : DuskLightFadeCalculator.Curve.values()) {
+            for (int start : STARTS) {
+                List<FadeStep> steps = calculator.calculateSteps(start, DURATION_MS, curve, Instant.EPOCH);
+                out.append(firstCase ? "" : ",\n");
+                firstCase = false;
+                out.append("  {\"curve\": \"").append(curve).append("\", \"startBrightness\": ").append(start)
+                    .append(", \"durationMs\": ").append(DURATION_MS).append(", \"steps\": [\n");
+                for (int i = 0; i < steps.size(); i++) {
+                    FadeStep step = steps.get(i);
+                    out.append("   {\"brightness\": ").append(step.getBrightness())
+                        .append(", \"mirek\": ").append(step.getColorTempMireds())
+                        .append(", \"offsetMs\": ").append(step.getTimestamp().toEpochMilli())
+                        .append(", \"transitionMs\": ").append(step.getTransitionTimeMs()).append('}')
+                        .append(i < steps.size() - 1 ? ",\n" : "\n");
+                }
+                out.append("  ]}");
+            }
+        }
+        out.append("\n ]\n}\n");
+        System.out.print(out);
+    }
+}

@@ -44,7 +44,7 @@ public class StubBeans {
 
     private static final Semaphore RAN = new Semaphore(0);
 
-    private static final AtomicBoolean FAIL_NEXT = new AtomicBoolean();
+    private static final AtomicReference<Problem> FAIL_NEXT = new AtomicReference<>();
 
     private static final AtomicBoolean STALE_NEXT = new AtomicBoolean();
 
@@ -102,13 +102,27 @@ public class StubBeans {
      * queued, so no command event would follow).
      */
     public static void failNextRunWithDeviceOffline() {
-        FAIL_NEXT.set(true);
+        failNextRunWith(new Problem(ProblemType.DEVICE_OFFLINE, "Device offline", "The bridge did not answer",
+            Map.of()));
+    }
+
+    /**
+     * Makes the next command the stub runs fail as a restore with no snapshot does: {@code conflict} with
+     * {@code reason: no-snapshot}.
+     */
+    public static void failNextRunWithNoSnapshot() {
+        failNextRunWith(new Problem(ProblemType.CONFLICT, "Conflict", "The group has no snapshot to restore",
+            Map.of("reason", "no-snapshot")));
+    }
+
+    private static void failNextRunWith(Problem problem) {
+        FAIL_NEXT.set(problem);
     }
 
     /** Forgets the commands run so far and any failure still asked for. */
     public static void reset() {
         RUN.clear();
-        FAIL_NEXT.set(false);
+        FAIL_NEXT.set(null);
         STALE_NEXT.set(false);
         Gate held = HOLD_NEXT.getAndSet(null);
         if (held != null) {
@@ -166,9 +180,9 @@ public class StubBeans {
             if (STALE_NEXT.compareAndSet(true, false)) {
                 return new Outcome.DroppedStale();
             }
-            if (FAIL_NEXT.compareAndSet(true, false)) {
-                return new Outcome.Failed(new Problem(ProblemType.DEVICE_OFFLINE, "Device offline",
-                    "The bridge did not answer", Map.of()));
+            Problem failure = FAIL_NEXT.getAndSet(null);
+            if (failure != null) {
+                return new Outcome.Failed(failure);
             }
             return new Outcome.Succeeded(false, null);
         };
