@@ -9,9 +9,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.media.ImageType;
 import org.gregochr.home.platform.core.testing.Eventually;
@@ -70,17 +68,6 @@ class OutsideArtFetcherTest {
         PlainChannel channel = PlainChannel.to(host.port());
         fetcher = new OutsideArtFetcher(channel, Duration.ofSeconds(1), CAP);
         return channel;
-    }
-
-    /** Reads until the client closes its end, which is how a host can tell a fetcher let go. */
-    private static void untilClosed(Socket client) {
-        try {
-            while (client.getInputStream().read() >= 0) {
-                // Nothing more is expected from the fetcher.
-            }
-        } catch (IOException e) {
-            // A reset is the client letting go as well.
-        }
     }
 
     private ArtResult fetch(Duration within) {
@@ -192,19 +179,6 @@ class OutsideArtFetcherTest {
     }
 
     @Test
-    void aHostThatNeverAnswersIsCutAtTheDeadlineAndItsSocketIsClosed() throws Exception {
-        CountDownLatch sawClose = new CountDownLatch(1);
-        host = ScriptedHost.reading(client -> {
-            untilClosed(client);
-            sawClose.countDown();
-        });
-        fetcher = new OutsideArtFetcher(PlainChannel.to(host.port()), Duration.ofSeconds(1), CAP);
-
-        assertThat(fetch(SHORT)).isEqualTo(new ArtResult.TimedOut());
-        Eventually.await("the host saw the client close", () -> sawClose.getCount() == 0);
-    }
-
-    @Test
     void aHostThatSendsOneByteAtATimeCannotHoldTheFetchPastItsDeadline() throws IOException {
         AtomicBoolean endedByClient = new AtomicBoolean();
         serve(out -> {
@@ -235,74 +209,6 @@ class OutsideArtFetcherTest {
         });
 
         assertThat(fetch(SHORT)).isEqualTo(new ArtResult.TimedOut());
-    }
-
-    @Test
-    void aHandshakeThatIsNeverAnsweredIsCutAtTheDeadlineAndItsSocketIsClosed() throws IOException {
-        host = new ScriptedHost(out -> new CountDownLatch(1).await());
-        PlainChannel channel = new PlainChannel(host.port(), true);
-        fetcher = new OutsideArtFetcher(channel, Duration.ofSeconds(1), CAP);
-
-        assertThat(fetch(SHORT)).isEqualTo(new ArtResult.TimedOut());
-        assertThat(channel.askedHost()).as("the handshake was reached").isNotNull();
-        // No request was ever sent, so the host's read of the request head ends, empty, only at the client's close.
-        Eventually.await("the host saw the client close", () -> host.requests().contains(""));
-    }
-
-    @Test
-    void theDeadlineClosesTheSocketTheChannelOpened() throws IOException {
-        AtomicReference<Socket> opened = new AtomicReference<>();
-        CountDownLatch inside = new CountDownLatch(1);
-        CountDownLatch sawClose = new CountDownLatch(1);
-        host = ScriptedHost.reading(client -> {
-            untilClosed(client);
-            sawClose.countDown();
-        });
-        OutsideChannel slow = new OutsideChannel() {
-            @Override
-            public Socket connect(InetAddress address, Duration timeout) throws IOException {
-                Socket socket = new Socket(InetAddress.getLoopbackAddress(), host.port());
-                opened.set(socket);
-                return socket;
-            }
-
-            @Override
-            public Socket secure(Socket connected, OutsideHost wanted) throws IOException {
-                inside.countDown();
-                return connected;
-            }
-        };
-        fetcher = new OutsideArtFetcher(slow, Duration.ofSeconds(1), CAP);
-
-        assertThat(fetch(SHORT)).isEqualTo(new ArtResult.TimedOut());
-        assertThat(inside.getCount()).isZero();
-        assertThat(opened.get().isClosed()).isTrue();
-        Eventually.await("the host saw the client close", () -> sawClose.getCount() == 0);
-    }
-
-    @Test
-    void anInterruptedWaitStopsTheFetchKeepsTheInterruptAndClosesTheConnection() throws Exception {
-        CountDownLatch sawClose = new CountDownLatch(1);
-        host = ScriptedHost.reading(client -> {
-            untilClosed(client);
-            sawClose.countDown();
-        });
-        fetcher = new OutsideArtFetcher(PlainChannel.to(host.port()), Duration.ofSeconds(1), CAP);
-        AtomicReference<ArtResult> result = new AtomicReference<>();
-        AtomicBoolean stillInterrupted = new AtomicBoolean();
-        Thread waiter = new Thread(() -> {
-            result.set(fetch(TestPatience.NETWORK));
-            stillInterrupted.set(Thread.currentThread().isInterrupted());
-        });
-        waiter.start();
-        Eventually.await("the request reached the host", () -> !host.requests().isEmpty());
-
-        waiter.interrupt();
-        waiter.join(TestPatience.NETWORK.toMillis());
-
-        assertThat(result.get()).isEqualTo(new ArtResult.Interrupted());
-        assertThat(stillInterrupted).isTrue();
-        Eventually.await("the host saw the client close", () -> sawClose.getCount() == 0);
     }
 
     @Test

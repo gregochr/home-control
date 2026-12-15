@@ -70,17 +70,35 @@ class LocalAddressesTest {
         LocalAddresses local = with(new Link(ip("2001:db8:1:2::5"), 32));
 
         assertThat(local.refuses(ip("2001:db8:ffff::1"))).isTrue();
-        assertThat(local.refuses(ip("2001:db9::1"))).isFalse();
+        assertThat(local.refuses(Ip.v6Groups(0x2001, 0xdb9, 0, 0, 0, 0, 0, 1))).isFalse();
     }
 
     @Test
     void aLinkLocalOrUniqueLocalAddressIsNotWidenedToASlash48() {
-        LocalAddresses local = with(new Link(ip("fe80::1:2:3:4"), 128), new Link(ip("fd00:1:2:3::5"), 128));
+        InetAddress linkLocal = Ip.v6Groups(0xfe80, 0, 0, 0, 1, 2, 3, 4);
+        InetAddress unique = Ip.v6Groups(0xfd00, 1, 2, 3, 0, 0, 0, 5);
+        LocalAddresses local = with(new Link(linkLocal, 128), new Link(unique, 128));
 
-        assertThat(local.refuses(ip("fe80::1:2:3:4"))).isTrue();
-        assertThat(local.refuses(ip("fe80::9"))).isFalse();
-        assertThat(local.refuses(ip("fd00:1:2:3::5"))).isTrue();
-        assertThat(local.refuses(ip("fd00:1:2:3::6"))).isFalse();
+        assertThat(local.refuses(linkLocal)).isTrue();
+        assertThat(local.refuses(Ip.v6Groups(0xfe80, 0, 0, 0, 0, 0, 0, 9))).isFalse();
+        assertThat(local.refuses(unique)).isTrue();
+        assertThat(local.refuses(Ip.v6Groups(0xfd00, 1, 2, 3, 0, 0, 0, 6))).isFalse();
+    }
+
+    @Test
+    void loopbackUnspecifiedSiteLocalAndMulticastAddressesAreNotWidenedEither() {
+        for (int first : new int[] {0xfec0, 0xff02}) {
+            InetAddress own = Ip.v6Groups(first, 0, 0, 0, 0, 0, 0, 5);
+            LocalAddresses local = with(new Link(own, 128));
+
+            assertThat(local.refuses(own)).isTrue();
+            assertThat(local.refuses(Ip.v6Groups(first, 0, 0, 0, 0, 0, 0, 7))).isFalse();
+        }
+        LocalAddresses unspecified = with(new Link(Ip.v6Groups(0, 0, 0, 0, 0, 0, 0, 0), 128));
+        LocalAddresses loopback = with(new Link(Ip.v6Groups(0, 0, 0, 0, 0, 0, 0, 1), 128));
+
+        assertThat(unspecified.refuses(Ip.v6Groups(0, 0, 0, 0, 0, 0, 0, 7))).isFalse();
+        assertThat(loopback.refuses(Ip.v6Groups(0, 0, 0, 0, 0, 0, 0, 7))).isFalse();
     }
 
     @Test

@@ -218,29 +218,11 @@ class OutsideResponsesTest {
         assertThatThrownBy(() -> read("")).isInstanceOf(EOFException.class);
     }
 
-    @Test
-    void anAnswerCutOffRightAfterACarriageReturnIsAnErrorAndNotABadAnswer() {
-        assertThatThrownBy(() -> read("HTTP/1.1 200 OK\r")).isInstanceOf(EOFException.class);
-        assertThatThrownBy(() -> read("HTTP/1.1 200 OK\r\nContent-Type: image/png\r")).isInstanceOf(EOFException.class);
-    }
-
-    @Test
-    void aChunkSizeLineCutOffAfterItsCarriageReturnIsAnError() {
-        String text = okHead("Content-Type: image/png", "Transfer-Encoding: chunked")
-            + Integer.toHexString(PNG.length) + "\r";
-
-        assertThatThrownBy(() -> read(text)).isInstanceOf(EOFException.class);
-    }
-
-    @Test
-    void trailersTotallingTheHeaderLimitAreAcceptedAndOneByteOverIsRefused() throws IOException {
-        String line = "X-Pad: " + "x".repeat(OutsideResponses.HEADER_LINE_MAX - "X-Pad: ".length()) + CRLF;
-        String chunked = okHead("Content-Type: image/png", "Transfer-Encoding: chunked") + chunk(PNG.length, PNG, 0)
-            + "0" + CRLF;
-        int lines = OutsideResponses.HEADER_BYTES_MAX / OutsideResponses.HEADER_LINE_MAX;
-
-        assertThat(read(chunked + line.repeat(lines) + CRLF)).isEqualTo(new ArtResult.Image(ImageType.PNG, PNG));
-        assertThat(read(chunked + line.repeat(lines) + "X: y" + CRLF + CRLF)).isEqualTo(bad());
+    @ParameterizedTest
+    @ValueSource(strings = {"HTTP/1.1 200 OK\r", "HTTP/1.1 200 OK\r\nContent-Type: image/png\r",
+        "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nTransfer-Encoding: chunked\r\n\r\n1a2b\r"})
+    void anAnswerCutOffRightAfterACarriageReturnIsAnErrorAndNotABadAnswer(String wire) {
+        assertThatThrownBy(() -> read(wire)).isInstanceOf(EOFException.class);
     }
 
     @Test
@@ -341,7 +323,7 @@ class OutsideResponsesTest {
     }
 
     @Test
-    void aFoldedOrEndlessTrailerIsRefused() throws IOException {
+    void aFoldedEndlessOrOversizedTrailerIsRefused() throws IOException {
         String chunked = okHead("Content-Type: image/png", "Transfer-Encoding: chunked") + chunk(PNG.length, PNG, 0);
         String folded = chunked + "0" + CRLF + " folded" + CRLF + CRLF;
         String endless = chunked + "0" + CRLF + ("X: y" + CRLF).repeat(OutsideResponses.HEADER_LINES_MAX + 1) + CRLF;
@@ -350,6 +332,10 @@ class OutsideResponsesTest {
         assertThat(read(folded)).isEqualTo(bad());
         assertThat(read(endless)).isEqualTo(bad());
         assertThat(read(limit)).isEqualTo(new ArtResult.Image(ImageType.PNG, PNG));
+        String pad = ("X-Pad: " + "x".repeat(OutsideResponses.HEADER_LINE_MAX - 7) + CRLF)
+            .repeat(OutsideResponses.HEADER_BYTES_MAX / OutsideResponses.HEADER_LINE_MAX);
+        assertThat(read(chunked + "0" + CRLF + pad + CRLF)).isEqualTo(new ArtResult.Image(ImageType.PNG, PNG));
+        assertThat(read(chunked + "0" + CRLF + pad + "X: y" + CRLF + CRLF)).isEqualTo(bad());
     }
 
     @Test

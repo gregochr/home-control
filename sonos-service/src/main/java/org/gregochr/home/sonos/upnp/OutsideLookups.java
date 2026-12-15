@@ -4,19 +4,15 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Objects;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.OutsideHost;
@@ -109,7 +105,7 @@ public final class OutsideLookups implements AutoCloseable {
      * @param local the host's own addresses and links
      */
     public OutsideLookups(NameResolver resolver, LocalAddresses local) {
-        this(resolver, local, newPool());
+        this(resolver, local, LookupPool.create(THREADS));
     }
 
     /**
@@ -123,16 +119,6 @@ public final class OutsideLookups implements AutoCloseable {
         this.resolver = Objects.requireNonNull(resolver, "resolver");
         this.local = Objects.requireNonNull(local, "local");
         this.pool = Objects.requireNonNull(pool, "pool");
-    }
-
-    private static ExecutorService newPool() {
-        AtomicInteger numbers = new AtomicInteger();
-        return new ThreadPoolExecutor(THREADS, THREADS, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
-            task -> {
-                Thread thread = new Thread(task, "outside-lookup-" + numbers.incrementAndGet());
-                thread.setDaemon(true);
-                return thread;
-            });
     }
 
     /**
@@ -158,7 +144,7 @@ public final class OutsideLookups implements AutoCloseable {
         if (!permits.tryAcquire()) {
             return new Lookup.Busy();
         }
-        PermitTask task = new PermitTask(() -> resolve(host));
+        PermitTask task = new PermitTask(host);
         try {
             pool.execute(task);
         } catch (RejectedExecutionException e) {
@@ -188,8 +174,8 @@ public final class OutsideLookups implements AutoCloseable {
     /** A lookup that gives its permit back when it is over, however: finished, failed or cancelled unrun. */
     private final class PermitTask extends FutureTask<Lookup> {
 
-        PermitTask(Callable<Lookup> work) {
-            super(work);
+        PermitTask(OutsideHost host) {
+            super(() -> resolve(host));
         }
 
         @Override
