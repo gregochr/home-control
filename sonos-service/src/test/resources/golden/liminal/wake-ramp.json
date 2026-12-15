@@ -1,0 +1,43 @@
+{
+ "source": {"liminalCommit": "61805b5f9f16995b9295fbc83cf3daef4dfa9660",
+  "calls": "AlarmJob.rampVolume's steps and interval, and volumeAtStep",
+  "generator": "LiminalSleepWakeGenerator.java.txt"},
+ "cases": [
+  {"startVolume": 10, "targetVolume": 60, "rampMinutes": 30, "steps": [
+   {"volume": 12, "offsetMs": 60000},
+   {"volume": 13, "offsetMs": 120000},
+   {"volume": 15, "offsetMs": 180000},
+   {"volume": 17, "offsetMs": 240000},
+   {"volume": 18, "offsetMs": 300000},
+   {"volume": 20, "offsetMs": 360000},
+   {"volume": 22, "offsetMs": 420000},
+   {"volume": 23, "offsetMs": 480000},
+   {"volume": 25, "offsetMs": 540000},
+   {"volume": 27, "offsetMs": 600000},
+   {"volume": 28, "offsetMs": 660000},
+   {"volume": 30, "offsetMs": 720000},
+   {"volume": 32, "offsetMs": 780000},
+   {"volume": 33, "offsetMs": 840000},
+   {"volume": 35, "offsetMs": 900000},
+   {"volume": 37, "offsetMs": 960000},
+   {"volume": 38, "offsetMs": 1020000},
+   {"volume": 40, "offsetMs": 1080000},
+   {"volume": 42, "offsetMs": 1140000},
+   {"volume": 43, "offsetMs": 1200000},
+   {"volume": 45, "offsetMs": 1260000},
+   {"volume": 47, "offsetMs": 1320000},
+   {"volume": 48, "offsetMs": 1380000},
+   {"volume": 50, "offsetMs": 1440000},
+   {"volume": 52, "offsetMs": 1500000},
+   {"volume": 53, "offsetMs": 1560000},
+   {"volume": 55, "offsetMs": 1620000},
+   {"volume": 57, "offsetMs": 1680000},
+   {"volume": 58, "offsetMs": 1740000},
+   {"volume": 60, "offsetMs": 1800000}
+  ]},
+  {"startVolume": 0, "targetVolume": 5, "rampMinutes": 2, "steps": [
+   {"volume": 3, "offsetMs": 60000},
+   {"volume": 5, "offsetMs": 120000}
+  ]}
+ ]
+}
