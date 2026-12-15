@@ -186,11 +186,15 @@ class PlatformOpenApiTest {
         assertThat(schemas.get("One").getOneOf()).extracting(set -> ((Schema<?>) set).getRequired())
             .containsExactly(List.of("a"), List.of("a", "b"));
         assertThat(schemas.get("One").getAnyOf()).isNull();
-        assertThat(((Schema<?>) schemas.get("One").getOneOf().get(0)).getNot().getAnyOf())
-            .extracting(set -> ((Schema<?>) set).getRequired()).containsExactly(List.of("b"));
+        Schema<?> first = (Schema<?>) schemas.get("One").getOneOf().get(0);
+        assertThat(first.getRequired()).containsExactly("a");
+        assertThat(((Schema<?>) first.getProperties().get("a")).getNot().getTypes()).containsExactly("null");
+        assertThat(((Schema<?>) first.getProperties().get("b")).getTypes()).containsExactly("null");
+        assertThat(first.getRequired()).doesNotContain("b");
         Schema<?> refused = (Schema<?>) schemas.get("One").getNot().getAnyOf().get(0);
         assertThat(refused.getRequired()).containsExactlyInAnyOrder("b", "a");
         assertThat(((Schema<?>) refused.getProperties().get("a")).getConst()).isEqualTo(false);
+        assertThat(((Schema<?>) refused.getProperties().get("b")).getNot().getTypes()).containsExactly("null");
         assertThat(ObjectSpec.of("Plain").alternatives().isNone()).isTrue();
     }
 

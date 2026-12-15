@@ -252,16 +252,42 @@
       },
       "LightRequest" : {
         "anyOf" : [ {
+          "properties" : {
+            "on" : {
+              "not" : {
+                "type" : "null"
+              }
+            }
+          },
           "required" : [ "on" ]
         }, {
+          "properties" : {
+            "brightness" : {
+              "not" : {
+                "type" : "null"
+              }
+            }
+          },
           "required" : [ "brightness" ]
         }, {
+          "properties" : {
+            "mirek" : {
+              "not" : {
+                "type" : "null"
+              }
+            }
+          },
           "required" : [ "mirek" ]
         } ],
         "description" : "At least one of on, brightness and mirek; on false cannot be combined with brightness or mirek",
         "not" : {
           "anyOf" : [ {
             "properties" : {
+              "brightness" : {
+                "not" : {
+                  "type" : "null"
+                }
+              },
               "on" : {
                 "const" : false
               }
@@ -269,6 +295,11 @@
             "required" : [ "brightness", "on" ]
           }, {
             "properties" : {
+              "mirek" : {
+                "not" : {
+                  "type" : "null"
+                }
+              },
               "on" : {
                 "const" : false
               }
@@ -426,21 +457,37 @@
         "type" : "object"
       },
       "SnapshotRestoreRequest" : {
-        "description" : "Exactly one of transitionMs alone, and positionMs with durationMs",
+        "description" : "Exactly one of transitionMs alone, and positionMs with durationMs, which must not be more than durationMs",
         "oneOf" : [ {
-          "not" : {
-            "anyOf" : [ {
-              "required" : [ "positionMs" ]
-            }, {
-              "required" : [ "durationMs" ]
-            } ]
+          "properties" : {
+            "durationMs" : {
+              "type" : "null"
+            },
+            "positionMs" : {
+              "type" : "null"
+            },
+            "transitionMs" : {
+              "not" : {
+                "type" : "null"
+              }
+            }
           },
           "required" : [ "transitionMs" ]
         }, {
-          "not" : {
-            "anyOf" : [ {
-              "required" : [ "transitionMs" ]
-            } ]
+          "properties" : {
+            "durationMs" : {
+              "not" : {
+                "type" : "null"
+              }
+            },
+            "positionMs" : {
+              "not" : {
+                "type" : "null"
+              }
+            },
+            "transitionMs" : {
+              "type" : "null"
+            }
           },
           "required" : [ "durationMs", "positionMs" ]
         } ],

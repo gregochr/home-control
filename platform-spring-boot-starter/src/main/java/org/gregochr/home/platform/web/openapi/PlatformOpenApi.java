@@ -197,29 +197,25 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
         }
     }
 
-    /** Fields present, fields absent (as a {@code not}) and fields holding one value (as a {@code const}). */
+    /**
+     * One combination of fields. The services read a JSON null as absent, so "present" means present and not null
+     * (a {@code required} that also forbids a null), "absent" means absent or null (a property that may only be null,
+     * which applies only when the field is there) and "equal" means holding the value, which is never null.
+     */
     private static Schema<Object> combination(ObjectSpec.Alternative alternative) {
         Schema<Object> set = new Schema<>();
-        List<String> required = new ArrayList<>(alternative.required());
+        alternative.required().forEach(field -> {
+            set.addRequiredItem(field);
+            set.addProperty(field, new Schema<>().not(typed(NULL)));
+        });
         alternative.equal().forEach((field, value) -> {
-            if (!required.contains(field)) {
-                required.add(field);
-            }
+            set.addRequiredItem(field);
             Schema<Object> only = new Schema<>();
             only.setConst(value);
             set.addProperty(field, only);
         });
-        required.forEach(set::addRequiredItem);
-        if (!alternative.absent().isEmpty()) {
-            set.setNot(anyOf(alternative.absent().stream().map(PlatformOpenApi::present).toList()));
-        }
+        alternative.absent().forEach(field -> set.addProperty(field, typed(NULL)));
         return set;
-    }
-
-    private static Schema<Object> present(String field) {
-        Schema<Object> schema = new Schema<>();
-        schema.setRequired(List.of(field));
-        return schema;
     }
 
     private static Schema<Object> property(FieldSpec field) {

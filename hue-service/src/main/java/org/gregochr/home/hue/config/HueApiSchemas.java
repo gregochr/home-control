@@ -48,7 +48,8 @@ final class HueApiSchemas {
             + "durationMs"),
         integer("durationMs").nullable().range(0, Integer.MAX_VALUE).describe("The length of what is playing; the "
             + "fade runs to its end"))
-        .describe("Exactly one of transitionMs alone, and positionMs with durationMs")
+        .describe("Exactly one of transitionMs alone, and positionMs with durationMs, which must not be "
+            + "more than durationMs")
         .exactlyOneOf(List.of(Alternative.having(TRANSITION).without("positionMs", "durationMs"),
             Alternative.having("positionMs", "durationMs").without(TRANSITION)));
 
