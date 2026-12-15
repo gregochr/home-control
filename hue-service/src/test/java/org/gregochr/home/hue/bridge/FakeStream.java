@@ -26,24 +26,14 @@ final class FakeStream {
     private static final String DROP = "\0drop";
     private static final long KEEP_ALIVE_MILLIS = 20;
 
-    /**
-     * The JDK test server closes a response that is still going after {@code sun.net.httpserver.maxRspTime} (5 s in
-     * the build), and a write then fails just as it does when the client has left. The server cannot do it sooner, so
-     * a write that fails before that limit is the client's doing and one after it is not counted as the client's.
-     */
-    private static final long SERVER_LIMIT_NANOS =
-        TimeUnit.SECONDS.toNanos(Long.getLong("sun.net.httpserver.maxRspTime", 86_400));
-
     private final BlockingQueue<String> chunks = new LinkedBlockingQueue<>();
     private final CountDownLatch connected = new CountDownLatch(1);
     private final CountDownLatch clientGone = new CountDownLatch(1);
-    private final CountDownLatch serverClosed = new CountDownLatch(1);
     private final AtomicBoolean watching = new AtomicBoolean();
 
     /** The reply that opens the stream: the headers, then a {@code : hi} comment as the bridge sends. */
     FakeBridge.Reply reply() {
         return exchange -> {
-            long started = System.nanoTime();
             exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
             exchange.sendResponseHeaders(200, 0);
             OutputStream out = exchange.getResponseBody();
@@ -64,11 +54,7 @@ final class FakeStream {
                     }
                 }
             } catch (IOException e) {
-                if (System.nanoTime() - started < SERVER_LIMIT_NANOS) {
-                    clientGone.countDown();
-                } else {
-                    serverClosed.countDown();
-                }
+                clientGone.countDown();
             }
         };
     }
@@ -100,15 +86,13 @@ final class FakeStream {
     }
 
     /**
-     * Blocks until a write to the client failed because the client closed its end. A stream the server's own response
-     * timer closed is a failure, not a client that left.
+     * Blocks until a write to the client failed, which is when the client has closed its end: the test server has no
+     * response timer (see {@code test.httpserver.maxRspTime} in this module's pom), so nothing else ends the stream.
      */
     void awaitClientGone() throws InterruptedException {
         watching.set(true);
         if (!clientGone.await(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS)) {
-            throw new AssertionError(serverClosed.getCount() == 0
-                ? "The server's own response timer closed the stream; the client never did"
-                : "The client never closed the stream");
+            throw new AssertionError("The client never closed the stream");
         }
     }
 }

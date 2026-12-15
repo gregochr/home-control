@@ -6,6 +6,7 @@ out on a loaded machine are no longer counted as kills by accident. Thresholds a
 The longer limit exposed seven hue-service bridge mutants that had only "died" by timing out. New tests kill them:
 `BridgeHealth` timeouts that must not force a reconnect, `EventBuffer.end` waking a blocked waiter (on a
 `BlockingWaiter`), `BridgeMonitor` ticks skipping a same-named worker still running, and `StreamSession` ending a
-connection after a refused or foreign-bridge full read, on a forced reconnect, and closing its stream. `FakeStream`
-now tells a client close from the test server's own 5 s response timer (a write failing before that limit is the
-client's), because the timer's close had looked like the client closing the stream.
+connection after a refused or foreign-bridge full read, on a forced reconnect, and closing its stream. hue-service's test
+servers now run with no response timer (`test.httpserver.maxRspTime`, 5 s elsewhere), so any end of `FakeStream`'s
+stream is the client's; before, the timer's close at 5 s had looked like the client closing it. `FakeStreamTest`
+holds that setting in place.

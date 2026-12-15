@@ -63,6 +63,9 @@
         <coverage.line.minimum>0.95</coverage.line.minimum>
         <coverage.branch.minimum>0.90</coverage.branch.minimum>
         <pit.mutation.threshold>85</pit.mutation.threshold>
+        <!-- The JDK test servers close a response still going after this many seconds, the limit the Sonos NOTIFY
+             listener runs with. A module whose fake streams a response for as long as the test needs overrides it. -->
+        <test.httpserver.maxRspTime>5</test.httpserver.maxRspTime>
         <!-- PIT shards (CI runs one per module, and hue-service in two): the classes to mutate, and extra exclusions
              on top of the fixed list below. The defaults leave a plain local run exactly as it was: everything is
              mutated, and the extra pattern matches no class. Both take comma-separated globs on the command line. -->
@@ -301,7 +304,7 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <argLine>@{argLine} -XX:+EnableDynamicAgentLoading -Dsun.net.httpserver.maxReqTime=5 -Dsun.net.httpserver.maxRspTime=5 -Djdk.httpserver.maxConnections=64</argLine>
+                    <argLine>@{argLine} -XX:+EnableDynamicAgentLoading -Dsun.net.httpserver.maxReqTime=5 -Dsun.net.httpserver.maxRspTime=${test.httpserver.maxRspTime} -Djdk.httpserver.maxConnections=64</argLine>
                     <systemPropertyVariables>
                         <pact_do_not_track>true</pact_do_not_track>
                         <pact.rootDir>${maven.multiModuleProjectDirectory}/pacts</pact.rootDir>
@@ -448,7 +451,7 @@
                             <jvmArgs>
                                 <jvmArg>-XX:+EnableDynamicAgentLoading</jvmArg>
                                 <jvmArg>-Dsun.net.httpserver.maxReqTime=5</jvmArg>
-                                <jvmArg>-Dsun.net.httpserver.maxRspTime=5</jvmArg>
+                                <jvmArg>-Dsun.net.httpserver.maxRspTime=${test.httpserver.maxRspTime}</jvmArg>
                                 <jvmArg>-Djdk.httpserver.maxConnections=64</jvmArg>
                             </jvmArgs>
                         </configuration>
