@@ -4,6 +4,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import org.gregochr.home.platform.core.problem.Problem;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.state.CommandEventData;
 import org.gregochr.home.platform.core.state.CommandEventStatus;
 
@@ -112,6 +113,31 @@ public sealed interface Outcome {
         @Override
         public CommandEventData event(CommandId id, String command) {
             return new CommandEventData(id.toString(), command, CommandEventStatus.ABANDONED, null, null, null);
+        }
+    }
+
+    /**
+     * A long-running command (a ramp) was stopped before its end. Terminal: being cancelled is an answer, not a
+     * failure of the request.
+     *
+     * @param reason why it was cancelled
+     * @param by the command that cancelled it, or null where none did (a delete is not a command, and neither is a
+     *     device going offline)
+     */
+    record Cancelled(CancelReason reason, CommandId by) implements Outcome {
+
+        /**
+         * Checks the reason.
+         *
+         * @throws NullPointerException if the reason is null
+         */
+        public Cancelled {
+            Objects.requireNonNull(reason, "reason");
+        }
+
+        @Override
+        public CommandEventData event(CommandId id, String command) {
+            return CommandEventData.cancelled(id.toString(), command, reason, by == null ? null : by.toString());
         }
     }
 

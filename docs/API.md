@@ -68,25 +68,46 @@ Returns every resource's state at once, in the shape the `state` events carry:
 {
   "service": "sonos",
   "resources": {
-    "household/home": { "reported": { "...": "..." }, "desired": null, "pendingCommandId": null },
+    "household/home": { "reported": { "...": "..." }, "desired": null, "pendingCommandId": null, "ramp": null },
     "rooms/lounge": { "reported": { "...": "..." }, "desired": { "volume": { "volume": 30 } },
-                      "pendingCommandId": "00000000-0000-4000-8000-000000000001" }
+                      "pendingCommandId": "00000000-0000-4000-8000-000000000001", "ramp": null }
   }
 }
 ```
 
-A resource's state has three members:
+A resource's state has four members, and all four are always present:
 
 | Member | Meaning |
 |---|---|
 | `reported` | What the device last said. It is the truth. Its fields are listed per service below. A member with no value is `null` or left out; read the two alike. |
 | `desired` | The service's optimistic intent: what the commands still queued or running (and the ones that just succeeded) are going to make the state. It is `null` when there is none, otherwise an object with one entry per command family (`{"volume":{"volume":30}}`). Each family's value uses the same field names as `reported`. |
 | `pendingCommandId` | The newest queued or running command on this resource, or `null`. |
+| `ramp` | The ramp running or waiting on this resource, or `null` when there is none (it is always `null` until a service offers ramps). It is never left out. Its members are listed below. A ramp never shows in `pendingCommandId` or `desired`: `reported` shows the device gliding. |
 
 `desired` is for responsive displays: show it ahead of `reported` while it is present, then fall back. It can be
 present while `pendingCommandId` is `null`, because a succeeded command's result stays in `desired` until the device
 reports the same value, or 3 seconds pass, or a later dependent command succeeds (see "What clients must know"). Sonos volume and Hue
 lighting settle like this; a Sonos `grouping` value is cleared as soon as its command succeeds.
+
+**The `ramp` member.** A ramp is one value moving along a curve between two times. Every member is always present,
+and is `null` where it does not apply:
+
+| Member | Meaning |
+|---|---|
+| `commandId` | The ramp command's id. Its outcome arrives as a `command` event when the ramp ends. |
+| `rampKey` | The client's idempotency key, 1 to 64 characters of `A-Z a-z 0-9 . _ -`. |
+| `curve` | `cubic`, `linear`, `logarithmic` or `wake`. |
+| `from`, `to` | The start and end value, as numbers. `from` is the **resolved** start, never "the current value". A Hue ramp is a percentage with two decimals, a Sonos ramp a whole volume level. |
+| `mirekFrom`, `mirekTo` | The resolved start and the end colour temperature (153 to 500), both or neither; `null` when the ramp does not move it, and always `null` for Sonos. |
+| `durationMs` | The length of the curve in milliseconds. |
+| `startAt`, `endAt` | When the curve starts and ends. |
+| `thenOff` | `true` when the lights go off (Hue) or the room is paused (Sonos) at the end. |
+| `state` | `scheduled` (before `startAt`), `running`, or `ending` (the end point has been taken). A client must tolerate values it does not know. |
+| `failures` | How many points in a row have failed; a point that lands resets it to 0. A client can say "the fade is struggling" when it is above 0. |
+| `lastProblem` | The last failed point's problem as `{"type":"urn:home-control:problem:device-timeout","failedStep":"ramp/end"}` (`failedStep` is `null` where the problem names none), or `null`. It carries no detail and no device value. |
+
+After a ramp is rebased, `from`, `startAt` and `durationMs` describe the rebased curve, so posting the member as it
+stands resumes it exactly.
 
 Two members of `reported` mean the same in every service, so a client needs no per-service rule for them:
 
@@ -203,10 +224,29 @@ lowercase UUID.
 | `dropped_stale` | The command was dropped without being applied: a relative command (transport, volume up or down, mute/toggle, favourite, stream) that did not start within 5 seconds (so a recovered speaker does not replay a burst of old button presses); a volume set (`set-volume` or `group-volume`) overtaken by a newer volume write to the same room; or any command still queued when the service stopped. |
 | `superseded` | A later command of the same family for the same resource replaced it before it ran. `intoCommandId` names the later one. |
 | `merged` | It was folded into an adjacent command (volume steps merge into one). `intoCommandId` names the survivor. |
+| `cancelled` | A long-running command (a ramp) was stopped before its end. `cancelReason` says why, and `byCommandId` names the command that did it, where one did. Being cancelled is an answer, not a failure of the request. |
 | `abandoned` | It was running when the service shut down, so it may or may not have been applied. |
 
 A client must tolerate statuses it does not know; more may be added. `superseded` and `merged` point, through
-`intoCommandId`, at the command that carries the effect.
+`intoCommandId`, at the command that carries the effect. `cancelled` points, through `byCommandId`, at the command
+that stopped it, beside `intoCommandId` and in the same way: one names the command that carries on, the other the
+command that cut short.
+
+`cancelReason` is one of:
+
+| `cancelReason` | Meaning |
+|---|---|
+| `replaced` | A newer ramp on the same resource (or an overlapping Hue group) took its place. |
+| `deleted` | The client deleted it. |
+| `overridden` | A later command of the same family on the resource, or on an overlapping one, overrode it. |
+| `all-off` | An all-off swept it away. |
+| `external-change` | The device was changed from outside the service. |
+| `paused` | The room's playback was paused. |
+| `device-offline` | The device stayed offline until the ramp's end had passed. |
+| `resource-gone` | The resource left. |
+
+A client must tolerate reasons it does not know. A problem's own `reason` extension is something else, which is why
+this member is `cancelReason`.
 
 The body of an outcome (the same shape in `GET /v1/commands/{id}`, in each item of `GET /v1/commands` and in the
 `data` of a `command` event) is:
@@ -217,6 +257,8 @@ The body of an outcome (the same shape in `GET /v1/commands/{id}`, in each item 
 | `command` | The command's name: `play`, `pause`, `playpause`, `next`, `previous`, `volume-up`, `volume-down`, `set-volume`, `group-volume`, `mute`, `unmute`, `mute-toggle`, `group`, `ungroup`, `group-toggle`, `favourite`, `stream` (Sonos); `on`, `off`, `toggle`, `light`, `recall`, `all-off`, `snapshot`, `restore` (Hue). |
 | `status` | One of the statuses above. |
 | `intoCommandId` | For `superseded` and `merged`. |
+| `cancelReason` | For `cancelled`: why, from the list above. Present exactly when `status` is `cancelled`. |
+| `byCommandId` | For `cancelled`, where another command caused it: that command's id. Left out when none did (a delete, a device going offline). |
 | `noop` | `true` when a pair of commands cancelled out, or a Sonos volume step found the room already at its cap or at 0. |
 | `problem` | The problem, for `failed`. |
 | `clientId` | The caller's `X-Client-Id` label, so a client can pick out its own commands. |
@@ -238,6 +280,7 @@ more is cut to 10, and 0 means no wait). The request is held until the command r
 | `dropped_stale` | 409 `stale`. |
 | `abandoned` | 503 `shutting-down`. |
 | `merged` | The survivor's outcome, with the survivor's `commandId`: the command was folded into another, so the wait follows it. |
+| `cancelled` | 200 with the command's own outcome (`status` `cancelled`, `cancelReason`, `byCommandId`) and `Preference-Applied: wait`. Being cancelled is not a failure of the request. |
 | `superseded` | 200 with the superseded command's own `status` (`superseded`), `intoCommandId` and the survivor's `finalStatus`. "Your change was replaced" is not a success of this command. |
 | N seconds pass first | The normal 202, **without** `Preference-Applied`. |
 
@@ -293,7 +336,7 @@ the type from the JSON):
 
 ```
 id: 00000000-0000-4000-8000-00000000e0c4-42
-data: {"type":"state","service":"sonos","resource":"rooms/lounge","seq":42,"epoch":"00000000-0000-4000-8000-00000000e0c4","ts":"2026-12-11T09:30:00.000Z","data":{"reported":{"...":"..."},"desired":null,"pendingCommandId":null}}
+data: {"type":"state","service":"sonos","resource":"rooms/lounge","seq":42,"epoch":"00000000-0000-4000-8000-00000000e0c4","ts":"2026-12-11T09:30:00.000Z","data":{"reported":{"...":"..."},"desired":null,"pendingCommandId":null,"ramp":null}}
 
 ```
 
@@ -319,7 +362,7 @@ The SSE `id` of an event is `<epoch>-<seq>`.
 | Type | `data` | A client |
 |---|---|---|
 | `snapshot` | `{"resources":{"rooms/lounge":<state>, …}}`: every resource's state. It has the `seq` of the last event it includes. | Replaces all of its local state with it. |
-| `state` | One resource's full state (`reported`, `desired`, `pendingCommandId`), never a delta. | Replaces that resource's state. |
+| `state` | One resource's full state (`reported`, `desired`, `pendingCommandId`, `ramp`), never a delta. | Replaces that resource's state. |
 | `occurrence` | Something that happened and must not be merged. Today only `{"name":"catalogue-changed"}`, on `household/home` (Sonos) or `bridge/home` (Hue). | Reacts: for `catalogue-changed`, reads `GET /v1/catalogue` again. Ignores names it does not know. |
 | `command` | An outcome, in the shape under Commands. | Updates a progress display, or finds its own commands by `commandId` or `clientId`. |
 

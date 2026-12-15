@@ -9,6 +9,9 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.Paths;
+import io.swagger.v3.oas.models.media.ObjectSchema;
+import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.responses.ApiResponses;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.web.spi.ServiceDescriptor;
@@ -134,5 +137,71 @@ class PlatformOpenApiTest {
         assertThat(summaries.of("POST", "/a")).isEmpty();
         assertThat(summaries.of("GET", "/b")).isEmpty();
         assertThat(ApiSummaries.NONE.byOperation()).isEmpty();
+    }
+
+    private static java.util.List<String> enumOf(Object schema) {
+        return ((Schema<?>) schema).getEnum().stream().map(String::valueOf).toList();
+    }
+
+    private static OpenAPI documentWithGeneratedWireSchemas() {
+        OpenAPI openApi = document(paths());
+        openApi.getComponents().addSchemas("StateWire", new ObjectSchema()
+            .addProperty("reported", new Schema<>()).addProperty("desired", new ObjectSchema())
+            .addProperty("pendingCommandId", new StringSchema()));
+        openApi.getComponents().addSchemas("CommandWire", new ObjectSchema()
+            .addProperty("status", new StringSchema()).addProperty("intoCommandId", new StringSchema()));
+        return openApi;
+    }
+
+    @Test
+    void theStateSchemaGetsARequiredNullableRampThatPointsAtTheRampSchema() {
+        OpenAPI openApi = documentWithGeneratedWireSchemas();
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
+        Schema<?> state = openApi.getComponents().getSchemas().get("StateWire");
+        assertThat(state.getRequired()).containsExactlyInAnyOrder("reported", "desired", "pendingCommandId", "ramp");
+        Schema<?> ramp = (Schema<?>) state.getProperties().get("ramp");
+        assertThat(ramp.getAnyOf()).hasSize(2);
+        assertThat(ramp.getAnyOf().get(0).get$ref()).isEqualTo("#/components/schemas/RampWire");
+        assertThat(ramp.getAnyOf().get(1).getTypes()).containsExactly("null");
+    }
+
+    @Test
+    void theRampSchemaRequiresEveryMemberAndAllowsNullWhereItDoesNotApply() {
+        OpenAPI openApi = documentWithGeneratedWireSchemas();
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
+        Schema<?> ramp = openApi.getComponents().getSchemas().get("RampWire");
+        assertThat(ramp.getRequired()).containsExactlyInAnyOrderElementsOf(ramp.getProperties().keySet());
+        assertThat(ramp.getProperties()).containsOnlyKeys("commandId", "rampKey", "curve", "from", "to", "mirekFrom",
+            "mirekTo", "durationMs", "startAt", "endAt", "thenOff", "state", "failures", "lastProblem");
+        assertThat(enumOf(ramp.getProperties().get("curve"))).containsExactly("cubic", "linear", "logarithmic",
+            "wake");
+        assertThat(((Schema<?>) ramp.getProperties().get("mirekFrom")).getTypes()).containsExactly("integer", "null");
+        assertThat(((Schema<?>) ramp.getProperties().get("mirekTo")).getTypes()).containsExactly("integer", "null");
+        Schema<?> lastProblem = (Schema<?>) ramp.getProperties().get("lastProblem");
+        assertThat(lastProblem.getAnyOf().get(0).get$ref()).isEqualTo("#/components/schemas/LastProblemWire");
+        assertThat(lastProblem.getAnyOf().get(1).getTypes()).containsExactly("null");
+        Schema<?> problem = openApi.getComponents().getSchemas().get("LastProblemWire");
+        assertThat(problem.getRequired()).containsExactlyInAnyOrder("type", "failedStep");
+        assertThat(((Schema<?>) problem.getProperties().get("failedStep")).getTypes())
+            .containsExactly("string", "null");
+    }
+
+    @Test
+    void theCommandSchemaGetsTheCancelReasonEnumAndByCommandId() {
+        OpenAPI openApi = documentWithGeneratedWireSchemas();
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
+        Schema<?> command = openApi.getComponents().getSchemas().get("CommandWire");
+        assertThat(enumOf(command.getProperties().get("cancelReason"))).containsExactly("replaced", "deleted",
+            "overridden", "all-off", "external-change", "paused", "device-offline", "resource-gone");
+        assertThat(((Schema<?>) command.getProperties().get("byCommandId")).getType()).isEqualTo("string");
+        assertThat(command.getRequired()).isNull();
+    }
+
+    @Test
+    void aDocumentWithNoStateOrCommandSchemaStillGetsTheRampSchemasAndInventsNothingElse() {
+        OpenAPI openApi = document(paths());
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
+        assertThat(openApi.getComponents().getSchemas()).containsKeys("RampWire", "LastProblemWire")
+            .doesNotContainKeys("StateWire", "CommandWire");
     }
 }

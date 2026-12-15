@@ -1,5 +1,6 @@
 package org.gregochr.home.platform.core.codec;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -14,6 +15,7 @@ import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.state.CommandEventData;
 import org.gregochr.home.platform.core.state.Event;
+import org.gregochr.home.platform.core.state.RampState;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.state.SnapshotData;
 import tools.jackson.databind.json.JsonMapper;
@@ -26,9 +28,11 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li><strong>Envelope:</strong> {@code type, service, resource, seq, epoch, ts, data}, in that order.
  *       {@code resource} is left out of a snapshot. {@code ts} is ISO-8601 UTC with milliseconds.
  *   <li><strong>snapshot data:</strong> {@code {"resources":{"rooms/lounge":<state>,...}}}
- *   <li><strong>state data:</strong> {@code {"reported":...,"desired":{...}|null,"pendingCommandId":"..."|null}}
- *   <li><strong>command data:</strong> {@code {"commandId","command","status","intoCommandId"?,"noop"?,
- *       "problem"?,"clientId"?,"enqueuedAt"?,"startedAt"?,"finishedAt"?}}; the times are formatted like {@code ts}
+ *   <li><strong>state data:</strong> {@code {"reported":...,"desired":{...}|null,"pendingCommandId":"..."|null,
+ *       "ramp":{...}|null}}; {@code ramp} is always present
+ *   <li><strong>command data:</strong> {@code {"commandId","command","status","intoCommandId"?,"cancelReason"?,
+ *       "byCommandId"?,"noop"?,"problem"?,"clientId"?,"enqueuedAt"?,"startedAt"?,"finishedAt"?}}; the times are
+ *       formatted like {@code ts}
  *   <li><strong>occurrence data:</strong> whatever the service put in the event.
  * </ul>
  *
@@ -108,10 +112,11 @@ public final class EventCodec {
      * @param reported what the device last reported
      * @param desired the optimistic intent per command family, or null
      * @param pendingCommandId the newest queued or running command, or null
+     * @param ramp the ramp running or waiting on the resource, or null; always present
      */
-    @JsonPropertyOrder({"reported", "desired", "pendingCommandId"})
+    @JsonPropertyOrder({"reported", "desired", "pendingCommandId", "ramp"})
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    public record StateWire(Object reported, Map<String, Object> desired, String pendingCommandId) {
+    public record StateWire(Object reported, Map<String, Object> desired, String pendingCommandId, RampWire ramp) {
 
         /**
          * Describes a resource's state.
@@ -120,8 +125,60 @@ public final class EventCodec {
          * @return its wire shape
          */
         public static StateWire of(ResourceState state) {
-            return new StateWire(state.reported(), state.desired(), state.pendingCommandId());
+            return new StateWire(state.reported(), state.desired(), state.pendingCommandId(),
+                state.ramp() == null ? null : RampWire.of(state.ramp()));
         }
+    }
+
+    /**
+     * The wire shape of a ramp: every member is always present, and null where it does not apply.
+     *
+     * @param commandId the ramp command's ID
+     * @param rampKey the client's idempotency key
+     * @param curve the curve's wire name
+     * @param from the resolved start value
+     * @param to the end value
+     * @param mirekFrom the resolved start colour temperature, or null
+     * @param mirekTo the end colour temperature, or null
+     * @param durationMs the length of the curve in milliseconds
+     * @param startAt when the curve starts, formatted like {@code ts}
+     * @param endAt when the curve ends, formatted like {@code ts}
+     * @param thenOff whether the device is switched off or paused at the end
+     * @param state {@code scheduled}, {@code running} or {@code ending}
+     * @param failures how many points in a row have failed
+     * @param lastProblem the last failed point's problem, or null
+     */
+    @JsonPropertyOrder({"commandId", "rampKey", "curve", "from", "to", "mirekFrom", "mirekTo", "durationMs", "startAt",
+        "endAt", "thenOff", "state", "failures", "lastProblem"})
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record RampWire(String commandId, String rampKey, String curve, BigDecimal from, BigDecimal to,
+            Integer mirekFrom, Integer mirekTo, long durationMs, String startAt, String endAt, boolean thenOff,
+            String state, int failures, LastProblemWire lastProblem) {
+
+        /**
+         * Describes a ramp.
+         *
+         * @param ramp the ramp
+         * @return its wire shape
+         */
+        public static RampWire of(RampState ramp) {
+            RampState.LastProblem problem = ramp.lastProblem();
+            return new RampWire(ramp.commandId(), ramp.rampKey(), ramp.curve(), ramp.from(), ramp.to(),
+                ramp.mirekFrom(), ramp.mirekTo(), ramp.durationMs(), format(ramp.startAt()), format(ramp.endAt()),
+                ramp.thenOff(), ramp.state().wire(), ramp.failures(),
+                problem == null ? null : new LastProblemWire(problem.type(), problem.failedStep()));
+        }
+    }
+
+    /**
+     * The wire shape of a ramp's last failed point.
+     *
+     * @param type the problem's {@code type} URI
+     * @param failedStep the step that failed, or null
+     */
+    @JsonPropertyOrder({"type", "failedStep"})
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record LastProblemWire(String type, String failedStep) {
     }
 
     /**
@@ -135,6 +192,8 @@ public final class EventCodec {
      * @param command the command's name
      * @param status {@code queued}, {@code running} or an outcome
      * @param intoCommandId the surviving command, for {@code superseded} and {@code merged}
+     * @param cancelReason why the command was cancelled, for {@code cancelled}
+     * @param byCommandId the command that cancelled it, for {@code cancelled} where one did
      * @param noop true when a pair of commands cancelled out
      * @param problem why the command failed
      * @param clientId the caller's {@code X-Client-Id}
@@ -144,12 +203,12 @@ public final class EventCodec {
      * @param finalStatus the survivor's final status, for a wait on a superseded command
      * @param resource the resource path, in a listing
      */
-    @JsonPropertyOrder({"commandId", "command", "status", "intoCommandId", "noop", "problem", "clientId",
-        "enqueuedAt", "startedAt", "finishedAt", "finalStatus", "resource"})
+    @JsonPropertyOrder({"commandId", "command", "status", "intoCommandId", "cancelReason", "byCommandId", "noop",
+        "problem", "clientId", "enqueuedAt", "startedAt", "finishedAt", "finalStatus", "resource"})
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record CommandWire(String commandId, String command, String status, String intoCommandId, Boolean noop,
-            ProblemWire problem, String clientId, String enqueuedAt, String startedAt, String finishedAt,
-            String finalStatus, String resource) {
+    public record CommandWire(String commandId, String command, String status, String intoCommandId,
+            String cancelReason, String byCommandId, Boolean noop, ProblemWire problem, String clientId,
+            String enqueuedAt, String startedAt, String finishedAt, String finalStatus, String resource) {
 
         /**
          * Describes a command's final outcome, as a {@code command} event carries it.
@@ -160,7 +219,8 @@ public final class EventCodec {
         public static CommandWire of(CommandEventData command) {
             Problem problem = command.problem();
             return new CommandWire(command.commandId(), command.command(), command.status().wire(),
-                command.intoCommandId(), command.noop(), problem == null ? null : ProblemWire.of(problem),
+                command.intoCommandId(), command.cancelReason() == null ? null : command.cancelReason().wire(),
+                command.byCommandId(), command.noop(), problem == null ? null : ProblemWire.of(problem),
                 command.clientId(), format(command.enqueuedAt()), format(command.startedAt()),
                 format(command.finishedAt()), null, null);
         }
@@ -181,8 +241,8 @@ public final class EventCodec {
         }
 
         private static CommandWire live(CommandStatus status, String name) {
-            return new CommandWire(status.commandId().toString(), status.command(), name, null, null, null,
-                status.clientId(), format(status.enqueuedAt()), format(status.startedAt()),
+            return new CommandWire(status.commandId().toString(), status.command(), name, null, null, null, null,
+                null, status.clientId(), format(status.enqueuedAt()), format(status.startedAt()),
                 format(status.finishedAt()), null, null);
         }
 
@@ -193,8 +253,8 @@ public final class EventCodec {
          * @return the new shape
          */
         public CommandWire withFinalStatus(String survivorStatus) {
-            return new CommandWire(commandId, command, status, intoCommandId, noop, problem, clientId, enqueuedAt,
-                startedAt, finishedAt, survivorStatus, resource);
+            return new CommandWire(commandId, command, status, intoCommandId, cancelReason, byCommandId, noop,
+                problem, clientId, enqueuedAt, startedAt, finishedAt, survivorStatus, resource);
         }
 
         /**
@@ -204,8 +264,8 @@ public final class EventCodec {
          * @return the new shape
          */
         public CommandWire withResource(String path) {
-            return new CommandWire(commandId, command, status, intoCommandId, noop, problem, clientId, enqueuedAt,
-                startedAt, finishedAt, finalStatus, path);
+            return new CommandWire(commandId, command, status, intoCommandId, cancelReason, byCommandId, noop,
+                problem, clientId, enqueuedAt, startedAt, finishedAt, finalStatus, path);
         }
     }
 

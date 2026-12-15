@@ -1,22 +1,29 @@
 package org.gregochr.home.platform.web.openapi;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.Content;
+import io.swagger.v3.oas.models.media.BooleanSchema;
 import io.swagger.v3.oas.models.media.IntegerSchema;
 import io.swagger.v3.oas.models.media.MediaType;
+import io.swagger.v3.oas.models.media.NumberSchema;
 import io.swagger.v3.oas.models.media.ObjectSchema;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 
@@ -35,6 +42,13 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
     static final String PROBLEM_JSON = "application/problem+json";
     static final String JSON_NODE = "JsonNode";
     static final String COMMAND = "CommandWire";
+
+    private static final String STATE = "StateWire";
+    private static final String RAMP = "RampWire";
+    private static final String LAST_PROBLEM = "LastProblemWire";
+    private static final String REF = "#/components/schemas/";
+    private static final String TIMESTAMP_PATTERN =
+        "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$";
 
     private static final Map<String, String> SUMMARIES = Map.of(
         "/v1/state", "The state of every resource",
@@ -65,6 +79,7 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
         openApi.getComponents().addSchemas(ACCEPTED, accepted());
         openApi.getComponents().addSchemas(JSON_NODE, new ObjectSchema().additionalProperties(true)
             .description("A JSON object"));
+        addRampSchemas(openApi.getComponents());
         if (openApi.getPaths() != null) {
             openApi.getPaths().forEach((path, item) -> describe(openApi, path, item));
         }
@@ -126,5 +141,85 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
             .addProperty("commandId", new StringSchema().description("The command's ID"))
             .addProperty("status", new StringSchema().description("queued, or a final status"))
             .addProperty("noop", new Schema<Boolean>().type("boolean"));
+    }
+
+    /**
+     * Adds the ramp schemas, and types the members of the state and command schemas that carry the new shapes. A
+     * document without a state or command schema (a test's) gets the ramp schemas only.
+     *
+     * @param components the document's components
+     */
+    private static void addRampSchemas(Components components) {
+        components.addSchemas(LAST_PROBLEM, lastProblem());
+        components.addSchemas(RAMP, ramp());
+        Map<String, Schema> schemas = components.getSchemas();
+        Schema<?> state = schemas.get(STATE);
+        if (state != null) {
+            state.addProperty("ramp", nullable(RAMP, "The ramp running or waiting on the resource, or null when "
+                + "there is none. Always present. Ramps never show in pendingCommandId or desired."));
+            state.setRequired(List.of("reported", "desired", "pendingCommandId", "ramp"));
+        }
+        Schema<?> command = schemas.get(COMMAND);
+        if (command != null) {
+            command.addProperty("cancelReason", new StringSchema()
+                ._enum(Arrays.stream(CancelReason.values()).map(CancelReason::wire).toList())
+                .description("Why a cancelled command was cancelled. Present exactly when status is cancelled. "
+                    + "Clients must tolerate values they do not know."));
+            command.addProperty("byCommandId", new StringSchema().description(
+                "The command that cancelled it, where one did. Only with status cancelled."));
+        }
+    }
+
+    /** A type or null, in a fixed order: {@code Set.of} varies between JVMs and would make the document drift. */
+    private static Set<String> orNull(String type) {
+        return new LinkedHashSet<>(List.of(type, "null"));
+    }
+
+    private static Schema<?> nullable(String ref, String description) {
+        return new Schema<>().description(description).anyOf(List.of(new Schema<>().$ref(REF + ref),
+            new Schema<>().types(Set.of("null"))));
+    }
+
+    private static Schema<?> ramp() {
+        Schema<?> ramp = new ObjectSchema().description("A ramp: a value moving along a curve between two times. "
+            + "from and mirekFrom are the resolved start values. After a rebase, from, startAt and durationMs "
+            + "describe the rebased curve.");
+        ramp.addProperty("commandId", new StringSchema().description("The ramp command's ID"));
+        ramp.addProperty("rampKey", new StringSchema().pattern("^[A-Za-z0-9._-]{1,64}$")
+            .description("The client's idempotency key"));
+        ramp.addProperty("curve", new StringSchema()._enum(List.of("cubic", "linear", "logarithmic", "wake")));
+        ramp.addProperty("from", new NumberSchema().description("The resolved start value, in percent"));
+        ramp.addProperty("to", new NumberSchema().description("The end value, in percent"));
+        ramp.addProperty("mirekFrom", new IntegerSchema().format("int32").types(orNull("integer"))
+            .description("The resolved start colour temperature; null when the ramp has none"));
+        ramp.addProperty("mirekTo", new IntegerSchema().format("int32").types(orNull("integer"))
+            .description("The end colour temperature; null when the ramp has none"));
+        ramp.addProperty("durationMs", new IntegerSchema().format("int64").description(
+            "The length of the curve, in milliseconds"));
+        ramp.addProperty("startAt", new StringSchema().pattern(TIMESTAMP_PATTERN).description(
+            "When the curve starts"));
+        ramp.addProperty("endAt", new StringSchema().pattern(TIMESTAMP_PATTERN).description("When the curve ends"));
+        ramp.addProperty("thenOff", new BooleanSchema().description(
+            "Whether the lights go off, or the room is paused, at the end"));
+        ramp.addProperty("state", new StringSchema().description(
+            "scheduled (before startAt), running, or ending (the end point has been taken). Clients must "
+                + "tolerate values they do not know."));
+        ramp.addProperty("failures", new IntegerSchema().format("int32").minimum(BigDecimal.ZERO)
+            .description("How many points in a row have failed; a point that lands resets it to 0"));
+        ramp.addProperty("lastProblem", nullable(LAST_PROBLEM, "The last failed point's problem, or null"));
+        ramp.setRequired(List.of("commandId", "rampKey", "curve", "from", "to", "mirekFrom", "mirekTo", "durationMs",
+            "startAt", "endAt", "thenOff", "state", "failures", "lastProblem"));
+        return ramp;
+    }
+
+    private static Schema<?> lastProblem() {
+        Schema<?> problem = new ObjectSchema().description(
+            "The last failed point's problem: its type and the step, never its detail or a device value");
+        problem.addProperty("type", new StringSchema().description(
+            "The problem's type URI, such as urn:home-control:problem:device-timeout"));
+        problem.addProperty("failedStep", new StringSchema().types(orNull("string")).description(
+            "The step that failed, such as ramp/end; null where the problem names none"));
+        problem.setRequired(List.of("type", "failedStep"));
+        return problem;
     }
 }

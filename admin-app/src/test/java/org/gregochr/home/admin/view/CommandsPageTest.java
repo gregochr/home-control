@@ -239,6 +239,18 @@ class CommandsPageTest {
     }
 
     @Test
+    void aCancelledCommandIsShownAsTextInAQuietColourAndItsCancelMembersAreIgnored() {
+        String body = "{\"commands\":[{\"command\":\"ramp\",\"status\":\"cancelled\",\"cancelReason\":"
+            + "\"overridden\",\"byCommandId\":\"00000000-0000-4000-8000-000000000002\"}]}";
+
+        CommandRow row = section(CommandsPage.of(withOutcomes(CommandsQuery.NONE, body, body), 15), "Hue")
+            .secRows().get(0);
+
+        assertThat(row.rowStatus()).isEqualTo("cancelled");
+        assertThat(row.rowTone()).isEqualTo("off");
+    }
+
+    @Test
     void anUnknownStatusIsShownAsGivenInAQuietColour() {
         String body = "{\"commands\":[{\"command\":\"on\",\"status\":\"vaporised\"}]}";
 

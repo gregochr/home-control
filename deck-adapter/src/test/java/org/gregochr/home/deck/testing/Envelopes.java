@@ -35,9 +35,9 @@ public final class Envelopes {
         return "\"" + path + "\":" + stateJson(reported, desired);
     }
 
-    /** One resource's state: {@code {"reported":…,"desired":…,"pendingCommandId":null}}. */
+    /** One resource's state: {@code {"reported":…,"desired":…,"pendingCommandId":null,"ramp":null}}. */
     public static String stateJson(String reported, String desired) {
-        return "{\"reported\":" + reported + ",\"desired\":" + desired + ",\"pendingCommandId\":null}";
+        return "{\"reported\":" + reported + ",\"desired\":" + desired + ",\"pendingCommandId\":null,\"ramp\":null}";
     }
 
     /** A snapshot of the given resources (each from {@link #resource}). */

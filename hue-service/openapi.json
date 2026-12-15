@@ -52,6 +52,15 @@
       },
       "CommandWire" : {
         "properties" : {
+          "byCommandId" : {
+            "description" : "The command that cancelled it, where one did. Only with status cancelled.",
+            "type" : "string"
+          },
+          "cancelReason" : {
+            "description" : "Why a cancelled command was cancelled. Present exactly when status is cancelled. Clients must tolerate values they do not know.",
+            "enum" : [ "replaced", "deleted", "overridden", "all-off", "external-change", "paused", "device-offline", "resource-gone" ],
+            "type" : "string"
+          },
           "clientId" : {
             "type" : "string"
           },
@@ -117,6 +126,21 @@
       "JsonNode" : {
         "additionalProperties" : true,
         "description" : "A JSON object",
+        "type" : "object"
+      },
+      "LastProblemWire" : {
+        "description" : "The last failed point's problem: its type and the step, never its detail or a device value",
+        "properties" : {
+          "failedStep" : {
+            "description" : "The step that failed, such as ramp/end; null where the problem names none",
+            "type" : [ "string", "null" ]
+          },
+          "type" : {
+            "description" : "The problem's type URI, such as urn:home-control:problem:device-timeout",
+            "type" : "string"
+          }
+        },
+        "required" : [ "failedStep", "type" ],
         "type" : "object"
       },
       "LightBody" : {
@@ -209,6 +233,81 @@
         },
         "type" : "object"
       },
+      "RampWire" : {
+        "description" : "A ramp: a value moving along a curve between two times. from and mirekFrom are the resolved start values. After a rebase, from, startAt and durationMs describe the rebased curve.",
+        "properties" : {
+          "commandId" : {
+            "description" : "The ramp command's ID",
+            "type" : "string"
+          },
+          "curve" : {
+            "enum" : [ "cubic", "linear", "logarithmic", "wake" ],
+            "type" : "string"
+          },
+          "durationMs" : {
+            "description" : "The length of the curve, in milliseconds",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "endAt" : {
+            "description" : "When the curve ends",
+            "pattern" : "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+            "type" : "string"
+          },
+          "failures" : {
+            "description" : "How many points in a row have failed; a point that lands resets it to 0",
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "from" : {
+            "description" : "The resolved start value, in percent",
+            "type" : "number"
+          },
+          "lastProblem" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/LastProblemWire"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The last failed point's problem, or null"
+          },
+          "mirekFrom" : {
+            "description" : "The resolved start colour temperature; null when the ramp has none",
+            "format" : "int32",
+            "type" : [ "integer", "null" ]
+          },
+          "mirekTo" : {
+            "description" : "The end colour temperature; null when the ramp has none",
+            "format" : "int32",
+            "type" : [ "integer", "null" ]
+          },
+          "rampKey" : {
+            "description" : "The client's idempotency key",
+            "pattern" : "^[A-Za-z0-9._-]{1,64}$",
+            "type" : "string"
+          },
+          "startAt" : {
+            "description" : "When the curve starts",
+            "pattern" : "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+            "type" : "string"
+          },
+          "state" : {
+            "description" : "scheduled (before startAt), running, or ending (the end point has been taken). Clients must tolerate values they do not know.",
+            "type" : "string"
+          },
+          "thenOff" : {
+            "description" : "Whether the lights go off, or the room is paused, at the end",
+            "type" : "boolean"
+          },
+          "to" : {
+            "description" : "The end value, in percent",
+            "type" : "number"
+          }
+        },
+        "required" : [ "commandId", "curve", "durationMs", "endAt", "failures", "from", "lastProblem", "mirekFrom", "mirekTo", "rampKey", "startAt", "state", "thenOff", "to" ],
+        "type" : "object"
+      },
       "SceneBody" : {
         "properties" : {
           "group" : {
@@ -265,8 +364,17 @@
           "pendingCommandId" : {
             "type" : "string"
           },
+          "ramp" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/RampWire"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The ramp running or waiting on the resource, or null when there is none. Always present. Ramps never show in pendingCommandId or desired."
+          },
           "reported" : { }
         },
+        "required" : [ "desired", "pendingCommandId", "ramp", "reported" ],
         "type" : "object"
       },
       "UnresolvedBody" : {

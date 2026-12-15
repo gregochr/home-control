@@ -9,6 +9,13 @@ import org.junit.jupiter.api.Test;
 
 class StateReaderTest {
 
+    private static final String RAMP = "\"ramp\":{\"commandId\":\"00000000-0000-4000-8000-000000000042\","
+        + "\"rampKey\":\"dusk-1\",\"curve\":\"cubic\",\"from\":60.00,\"to\":0,\"mirekFrom\":222,"
+        + "\"mirekTo\":500,\"durationMs\":2100000,\"startAt\":\"2026-12-14T22:00:00.000Z\","
+        + "\"endAt\":\"2026-12-14T22:35:00.000Z\",\"thenOff\":true,\"state\":\"running\",\"failures\":1,"
+        + "\"lastProblem\":{\"type\":\"urn:home-control:problem:device-timeout\","
+        + "\"failedStep\":\"ramp/end\"}}";
+
     private static SonosState sonos(String body) {
         return ((Read.Got<SonosState>) StateReader.sonos(Bodies.tree(body))).value();
     }
@@ -131,6 +138,30 @@ class StateReaderTest {
 
         assertThat(state.rooms()).extracting(SonosRoom::key).containsExactly("lounge");
         assertThat(state.home()).isEqualTo(SonosHome.UNKNOWN);
+    }
+
+    @Test
+    void aRampMemberOfASonosRoomIsIgnoredWhetherItIsAnObjectOrNull() {
+        String reported = "\"reported\":{\"online\":true,\"playback\":\"PLAYING\",\"volume\":20}";
+        SonosState plain = sonos("{\"resources\":{\"rooms/lounge\":{" + reported + ",\"desired\":null}}}");
+
+        assertThat(sonos("{\"resources\":{\"rooms/lounge\":{" + reported + ",\"desired\":null,"
+            + RAMP + "}}}")).isEqualTo(plain);
+        assertThat(sonos("{\"resources\":{\"rooms/lounge\":{" + reported + ",\"desired\":null,\"ramp\":null}}}"))
+            .isEqualTo(plain);
+        assertThat(room(plain, "lounge").volume()).isEqualTo(20);
+    }
+
+    @Test
+    void aRampMemberOfAHueGroupIsIgnoredWhetherItIsAnObjectOrNull() {
+        String reported = "\"reported\":{\"online\":true,\"on\":true,\"brightness\":40.0,\"mirek\":300}";
+        HueState plain = hue("{\"resources\":{\"rooms/lounge\":{" + reported + ",\"desired\":null}}}");
+
+        assertThat(hue("{\"resources\":{\"rooms/lounge\":{" + reported + ",\"desired\":null,"
+            + RAMP + "}}}")).isEqualTo(plain);
+        assertThat(hue("{\"resources\":{\"rooms/lounge\":{" + reported + ",\"desired\":null,\"ramp\":null}}}"))
+            .isEqualTo(plain);
+        assertThat(group(plain, "lounge").brightness()).isEqualTo(40.0);
     }
 
     @Test

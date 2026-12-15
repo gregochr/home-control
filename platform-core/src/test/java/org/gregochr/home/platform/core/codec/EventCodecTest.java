@@ -44,9 +44,9 @@ class EventCodecTest {
             "rooms/kitchen", ResourceState.EMPTY));
         assertThat(codec.encode(event(EventType.SNAPSHOT, 7, null, data))).isEqualTo(
             "{\"type\":\"snapshot\"," + HEAD + ",\"seq\":7," + TAIL + ",\"data\":{\"resources\":{"
-                + "\"rooms/kitchen\":{\"reported\":null,\"desired\":null,\"pendingCommandId\":null},"
+                + "\"rooms/kitchen\":{\"reported\":null,\"desired\":null,\"pendingCommandId\":null,\"ramp\":null},"
                 + "\"rooms/lounge\":{\"reported\":{\"on\":true},\"desired\":{\"power\":true,\"brightness\":40},"
-                + "\"pendingCommandId\":\"c1\"}}}}");
+                + "\"pendingCommandId\":\"c1\",\"ramp\":null}}}}");
     }
 
     @Test
@@ -60,7 +60,7 @@ class EventCodecTest {
         ResourceState state = new ResourceState(Map.of("on", true), null, null);
         assertThat(codec.encode(event(EventType.STATE, 8, "rooms/lounge", state))).isEqualTo(
             "{\"type\":\"state\"," + HEAD + ",\"resource\":\"rooms/lounge\",\"seq\":8," + TAIL
-                + ",\"data\":{\"reported\":{\"on\":true},\"desired\":null,\"pendingCommandId\":null}}");
+                + ",\"data\":{\"reported\":{\"on\":true},\"desired\":null,\"pendingCommandId\":null,\"ramp\":null}}");
     }
 
     @Test
@@ -68,7 +68,8 @@ class EventCodecTest {
         ResourceState state = new ResourceState("on", Map.of("power", false), "7b0c");
         assertThat(codec.encode(event(EventType.STATE, 9, "zones/cinema", state))).isEqualTo(
             "{\"type\":\"state\"," + HEAD + ",\"resource\":\"zones/cinema\",\"seq\":9," + TAIL
-                + ",\"data\":{\"reported\":\"on\",\"desired\":{\"power\":false},\"pendingCommandId\":\"7b0c\"}}");
+                + ",\"data\":{\"reported\":\"on\",\"desired\":{\"power\":false},\"pendingCommandId\":\"7b0c\","
+                + "\"ramp\":null}}");
     }
 
     @Test

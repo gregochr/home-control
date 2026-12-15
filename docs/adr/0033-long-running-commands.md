@@ -6,8 +6,9 @@ Accepted, 2026-12-15, by planning, with the owner's answers to step 9's question
 2.9, plan v4, after two review lenses, three refuter passes and Codex on PR #129). It refines H5 decision D13 (the
 ramp runner as a platform primitive).
 
-Notes: not built yet. The shape (`Cancelled`, `cancelReason`, the `ramp` member) lands in step 9b1, the mechanism
-(`Ongoing`, the lane, the slot, the runner) in 9b2, and each service turns ramps on in 9c (Hue) or 9d (Sonos).
+Notes: the shape (`Cancelled`, `cancelReason`, `byCommandId`, the `ramp` member, always `null` until a ramp can be
+created) is built, in step 9b1. The mechanism (`Ongoing`, the lane, the slot, the runner) lands in 9b2, and each
+service turns ramps on in 9c (Hue) or 9d (Sonos).
 
 ## Context
 
