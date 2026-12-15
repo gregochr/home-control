@@ -43,9 +43,27 @@ public final class HttpsOutsideSource implements OutsideArtSource, AutoCloseable
      * @throws GeneralSecurityException if the default trust store cannot be loaded
      */
     public static HttpsOutsideSource production() throws GeneralSecurityException {
-        return new HttpsOutsideSource(OutsideLookups.production(),
-            new OutsideArtFetcher(new OutsideTlsChannel(OutsideTlsChannel.defaultContext()), CONNECT_TIMEOUT,
-                MAX_BODY_BYTES));
+        OutsideChannel channel = new OutsideTlsChannel(OutsideTlsChannel.defaultContext());
+        return owning(OutsideLookups.production(), channel);
+    }
+
+    /**
+     * Takes over the lookups and builds the fetcher over the channel; if that fails the lookups are closed, so
+     * nothing opened is left without an owner.
+     */
+    static HttpsOutsideSource owning(OutsideLookups lookups, OutsideChannel channel) {
+        try {
+            return new HttpsOutsideSource(lookups, channel);
+        } catch (RuntimeException e) {
+            lookups.close();
+            throw e;
+        }
+    }
+
+    /** The owning constructor: the source builds its fetcher, so closing the source closes it. */
+    private HttpsOutsideSource(OutsideLookups lookups, OutsideChannel channel) {
+        this.lookups = lookups;
+        this.fetcher = new OutsideArtFetcher(channel, CONNECT_TIMEOUT, MAX_BODY_BYTES);
     }
 
     /**

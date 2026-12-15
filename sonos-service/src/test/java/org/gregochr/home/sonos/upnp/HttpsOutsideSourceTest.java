@@ -52,7 +52,7 @@ class HttpsOutsideSourceTest {
     }
 
     private static Deadline far() {
-        return Deadline.after(Ticker.system(), TestPatience.NETWORK);
+        return Deadline.after(Ticker.system(), TestPatience.SOCKET);
     }
 
     @Test
@@ -97,7 +97,7 @@ class HttpsOutsideSourceTest {
         CountDownLatch answer = new CountDownLatch(1);
         HttpsOutsideSource waiting = with(name -> {
             try {
-                answer.await(TestPatience.SECONDS, TimeUnit.SECONDS);
+                answer.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

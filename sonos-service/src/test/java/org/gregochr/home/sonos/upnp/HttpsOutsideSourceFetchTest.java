@@ -63,7 +63,7 @@ class HttpsOutsideSourceFetchTest {
         PlainChannel channel = PlainChannel.to(host.port());
 
         ArtResult result = over(channel).fetch(TARGET, new Resolution.Pinned(PUBLIC_V4),
-            Deadline.after(Ticker.system(), TestPatience.NETWORK));
+            Deadline.after(Ticker.system(), TestPatience.SOCKET));
 
         assertThat(result).isEqualTo(new ArtResult.Image(ImageType.PNG, PNG));
         assertThat(channel.askedAddress()).isEqualTo(PUBLIC_V4);

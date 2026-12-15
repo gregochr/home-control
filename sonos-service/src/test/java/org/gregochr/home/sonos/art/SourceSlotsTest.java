@@ -112,7 +112,7 @@ class SourceSlotsTest {
             AtomicReference<Thread> waiting = new AtomicReference<>();
             Future<Boolean> waiter = pool.submit(() -> {
                 waiting.set(Thread.currentThread());
-                return slots.tryAcquire(ART, TimeUnit.SECONDS.toNanos(TestPatience.SECONDS));
+                return slots.tryAcquire(ART, TestPatience.SOCKET.toNanos());
             });
             Eventually.await("the acquire is waiting for a permit", () -> waiting.get() != null
                 && waiting.get().getState() == Thread.State.TIMED_WAITING);
