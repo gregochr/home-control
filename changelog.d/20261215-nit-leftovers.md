@@ -1,0 +1,7 @@
+### Changed — The 7a leftovers: typed OpenAPI, a miss limit on favourite re-reads, a clearer lock-wait problem
+
+Both services' committed `openapi.json` now describe every command's request body and the `reported` and `desired`
+state of each kind of resource, so a generated client gets field types (the wire does not change). A favourite alias
+that is not found asks for a re-read of the favourites at most once every 30 seconds. A play's lock-wait timeout
+names the room and the favourite. `HouseholdFinder` has one constructor and an explicit "no player check" value in
+place of a null. `docs/NITS.md` is empty: every item is fixed or ticked with the reason.

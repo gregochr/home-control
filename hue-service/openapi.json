@@ -15,6 +15,57 @@
         },
         "type" : "object"
       },
+      "AllOffDesired" : {
+        "properties" : {
+          "on" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "BridgeDesired" : {
+        "description" : "One entry per command family still queued, running or settling",
+        "properties" : {
+          "all-off" : {
+            "$ref" : "#/components/schemas/AllOffDesired"
+          }
+        },
+        "type" : "object"
+      },
+      "BridgeReported" : {
+        "description" : "The service's status",
+        "properties" : {
+          "id" : {
+            "description" : "The bridge's hashed id, or null until the first full read",
+            "type" : [ "string", "null" ]
+          },
+          "keyRejected" : {
+            "description" : "The bridge refused the app key",
+            "type" : "boolean"
+          },
+          "on" : {
+            "description" : "Whether the whole home is on, or null if unknown",
+            "type" : [ "boolean", "null" ]
+          },
+          "online" : {
+            "description" : "Commands can work",
+            "type" : "boolean"
+          },
+          "tlsFailed" : {
+            "description" : "The bridge's certificate, pin or identity did not verify",
+            "type" : "boolean"
+          },
+          "unresolved" : {
+            "description" : "What has no usable key, and pins that matched nothing",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "keyRejected", "online", "tlsFailed", "unresolved" ],
+        "type" : "object"
+      },
       "CatalogueBody" : {
         "properties" : {
           "lights" : {
@@ -114,6 +165,56 @@
         },
         "type" : "object"
       },
+      "GroupDesired" : {
+        "description" : "One entry per command family still queued, running or settling",
+        "properties" : {
+          "lighting" : {
+            "$ref" : "#/components/schemas/LightingDesired"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupReported" : {
+        "description" : "A room's or zone's reported state; a group that has gone is exactly id, online false and gone true",
+        "properties" : {
+          "activeScene" : {
+            "description" : "The key of the scene active in the group",
+            "type" : [ "string", "null" ]
+          },
+          "brightness" : {
+            "description" : "Brightness in percent with two decimals; null if the group has no dimmable lights",
+            "type" : [ "number", "null" ]
+          },
+          "gone" : {
+            "description" : "Only when true: the group has been deleted",
+            "type" : "boolean"
+          },
+          "id" : {
+            "description" : "The group's hashed id",
+            "type" : "string"
+          },
+          "mirek" : {
+            "description" : "Approximate colour temperature in mirek: the rounded mean of the lit lights that show one; null if none does",
+            "format" : "int32",
+            "type" : [ "integer", "null" ]
+          },
+          "on" : {
+            "description" : "Any light of the group is on",
+            "type" : [ "boolean", "null" ]
+          },
+          "online" : {
+            "description" : "Commands to the bridge can work",
+            "type" : "boolean"
+          },
+          "snapshotAt" : {
+            "description" : "When the group's snapshot was taken; null if it has none",
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "id", "online" ],
+        "type" : "object"
+      },
       "JsonNode" : {
         "additionalProperties" : true,
         "description" : "A JSON object",
@@ -150,6 +251,62 @@
               "type" : "string"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "LightRequest" : {
+        "anyOf" : [ {
+          "required" : [ "on" ]
+        }, {
+          "required" : [ "brightness" ]
+        }, {
+          "required" : [ "mirek" ]
+        } ],
+        "description" : "At least one of on, brightness and mirek",
+        "properties" : {
+          "brightness" : {
+            "description" : "Brightness in percent, above 0 up to 100, with at most two decimals",
+            "exclusiveMinimum" : 0,
+            "maximum" : 100,
+            "type" : "number"
+          },
+          "mirek" : {
+            "description" : "The colour temperature",
+            "format" : "int32",
+            "maximum" : 500,
+            "minimum" : 153,
+            "type" : "integer"
+          },
+          "on" : {
+            "description" : "true to turn on, false to turn off; false cannot be combined with brightness or mirek",
+            "type" : "boolean"
+          },
+          "transitionMs" : {
+            "description" : "The fade, in milliseconds",
+            "format" : "int32",
+            "maximum" : 6553500,
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "LightingDesired" : {
+        "properties" : {
+          "activeScene" : {
+            "type" : [ "string", "null" ]
+          },
+          "brightness" : {
+            "type" : "number"
+          },
+          "mirek" : {
+            "description" : "The mirek a light command asked for; never compared with the reported one",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "on" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -233,6 +390,61 @@
         },
         "type" : "object"
       },
+      "SceneRecallRequest" : {
+        "properties" : {
+          "brightness" : {
+            "description" : "Overrides the scene's brightness",
+            "exclusiveMinimum" : 0,
+            "maximum" : 100,
+            "type" : "number"
+          },
+          "mode" : {
+            "description" : "active, the default, lets the bridge decide; static stops a dynamic scene animating; dynamic starts its dynamics",
+            "enum" : [ "active", "static", "dynamic" ],
+            "type" : "string"
+          },
+          "transitionMs" : {
+            "description" : "The fade, in milliseconds",
+            "format" : "int32",
+            "maximum" : 6553500,
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "SnapshotRestoreRequest" : {
+        "description" : "Exactly one of transitionMs, and positionMs with durationMs",
+        "oneOf" : [ {
+          "required" : [ "transitionMs" ]
+        }, {
+          "required" : [ "durationMs", "positionMs" ]
+        } ],
+        "properties" : {
+          "durationMs" : {
+            "description" : "The length of what is playing; the fade runs to its end",
+            "format" : "int32",
+            "maximum" : 2147483647,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "positionMs" : {
+            "description" : "A playback position, up to durationMs",
+            "format" : "int32",
+            "maximum" : 2147483647,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "transitionMs" : {
+            "description" : "The fade lasts this long",
+            "format" : "int32",
+            "maximum" : 2147483647,
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "SseEmitter" : {
         "properties" : {
           "timeout" : {
@@ -259,13 +471,36 @@
       "StateWire" : {
         "properties" : {
           "desired" : {
-            "additionalProperties" : { },
-            "type" : "object"
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/GroupDesired"
+            }, {
+              "$ref" : "#/components/schemas/BridgeDesired"
+            }, {
+              "type" : "null"
+            } ]
           },
           "pendingCommandId" : {
             "type" : "string"
           },
-          "reported" : { }
+          "reported" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/GroupReported"
+            }, {
+              "$ref" : "#/components/schemas/BridgeReported"
+            } ]
+          }
+        },
+        "type" : "object"
+      },
+      "TransitionRequest" : {
+        "properties" : {
+          "transitionMs" : {
+            "description" : "The fade, in milliseconds",
+            "format" : "int32",
+            "maximum" : 6553500,
+            "minimum" : 0,
+            "type" : "integer"
+          }
         },
         "type" : "object"
       },
@@ -302,10 +537,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/TransitionRequest"
               }
             }
-          }
+          },
+          "required" : false
         },
         "responses" : {
           "200" : {
@@ -540,10 +776,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/SceneRecallRequest"
               }
             }
-          }
+          },
+          "required" : false
         },
         "responses" : {
           "200" : {
@@ -632,10 +869,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/LightRequest"
               }
             }
-          }
+          },
+          "required" : true
         },
         "responses" : {
           "200" : {
@@ -695,10 +933,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/TransitionRequest"
               }
             }
-          }
+          },
+          "required" : false
         },
         "responses" : {
           "200" : {
@@ -758,10 +997,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/TransitionRequest"
               }
             }
-          }
+          },
+          "required" : false
         },
         "responses" : {
           "200" : {
@@ -875,10 +1115,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/SnapshotRestoreRequest"
               }
             }
-          }
+          },
+          "required" : true
         },
         "responses" : {
           "200" : {
@@ -938,10 +1179,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/TransitionRequest"
               }
             }
-          }
+          },
+          "required" : false
         },
         "responses" : {
           "200" : {

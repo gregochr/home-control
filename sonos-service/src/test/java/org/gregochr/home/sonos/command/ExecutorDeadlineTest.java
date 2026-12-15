@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.sonos.testing.Outcomes.problem;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -17,8 +18,8 @@ import org.junit.jupiter.api.Test;
 /** A lock wait that runs out, and the time a device call is given. */
 class ExecutorDeadlineTest {
 
-    @Test
-    void aLockWaitThatRunsOutIsATimeoutNamingTheLock() throws Exception {
+    /** Runs {@code spec} on room 1 while another thread holds the topology write lock, with no time to wait. */
+    private static Problem lockWaitProblem(SonosSpec spec) throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
             CountDownLatch held = new CountDownLatch(1);
             CountDownLatch release = new CountDownLatch(1);
@@ -35,14 +36,47 @@ class ExecutorDeadlineTest {
             });
             assertThat(held.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
 
-            Problem problem = problem(rig.runUntil(1, new TransportSpec(Action.PLAY), Duration.ZERO));
+            Problem problem = problem(rig.runUntil(1, spec, Duration.ZERO));
 
             release.countDown();
             holder.join(Duration.ofSeconds(TestPatience.SECONDS));
-            assertThat(problem.type()).isEqualTo(ProblemType.DEVICE_TIMEOUT);
-            assertThat(problem.extensions()).containsEntry("reason", "lock-wait").containsEntry("failedStep", "lock");
             assertThat(rig.sonos.calls()).isEmpty();
+            return problem;
         }
+    }
+
+    @Test
+    void aLockWaitThatRunsOutIsATimeoutNamingTheLock() throws Exception {
+        Problem problem = lockWaitProblem(new TransportSpec(Action.PLAY));
+
+        assertThat(problem.type()).isEqualTo(ProblemType.DEVICE_TIMEOUT);
+        assertThat(problem.extensions()).containsEntry("reason", "lock-wait").containsEntry("failedStep", "lock")
+            .doesNotContainKeys("room", "favourite");
+    }
+
+    @Test
+    void aFavouritePlayThatTimesOutWaitingForALockNamesTheRoomAndTheFavourite() throws Exception {
+        Problem problem = lockWaitProblem(new FavouriteSpec("fav_a", "FV:1", null, null));
+
+        assertThat(problem.type()).isEqualTo(ProblemType.DEVICE_TIMEOUT);
+        assertThat(problem.extensions()).containsEntry("reason", "lock-wait").containsEntry("failedStep", "lock")
+            .containsEntry("room", "room_1").containsEntry("favourite", "fav_a");
+    }
+
+    @Test
+    void aFavouritePlayThatWritesFirstAndTimesOutWaitingForALockNamesTheRoomAndTheFavourite() throws Exception {
+        Problem problem = lockWaitProblem(new FavouriteSpec("fav_a", "FV:1", List.of(), null));
+
+        assertThat(problem.extensions()).containsEntry("reason", "lock-wait").containsEntry("room", "room_1")
+            .containsEntry("favourite", "fav_a");
+    }
+
+    @Test
+    void aStreamPlayThatTimesOutWaitingForALockNamesTheRoomOnly() throws Exception {
+        Problem problem = lockWaitProblem(new StreamSpec(StreamUrls.target("https://h.example.com/a", "T"), null, null));
+
+        assertThat(problem.extensions()).containsEntry("reason", "lock-wait").containsEntry("room", "room_1")
+            .doesNotContainKey("favourite");
     }
 
     @Test

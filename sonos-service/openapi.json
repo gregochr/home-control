@@ -111,6 +111,50 @@
         },
         "type" : "object"
       },
+      "FavouriteRequest" : {
+        "properties" : {
+          "members" : {
+            "description" : "The rooms to play on together with this one; absent keeps the current grouping, empty means this room alone",
+            "items" : {
+              "type" : "string"
+            },
+            "maxItems" : 32,
+            "type" : [ "array", "null" ]
+          },
+          "volume" : {
+            "description" : "A volume to set on every room of the group before the audio starts",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : [ "integer", "null" ]
+          }
+        },
+        "type" : "object"
+      },
+      "GroupRequest" : {
+        "properties" : {
+          "to" : {
+            "description" : "The key of the room whose group to join; the default coordinator's when absent",
+            "type" : [ "string", "null" ]
+          }
+        },
+        "type" : "object"
+      },
+      "GroupingDesired" : {
+        "properties" : {
+          "coordinator" : {
+            "description" : "Null for a join, which wants no particular coordinator",
+            "type" : [ "string", "null" ]
+          },
+          "members" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "HouseholdBody" : {
         "properties" : {
           "chosen" : {
@@ -126,6 +170,47 @@
         },
         "type" : "object"
       },
+      "HouseholdReported" : {
+        "description" : "The service's status",
+        "properties" : {
+          "apiDisabled" : {
+            "description" : "Any player refuses the service",
+            "type" : "boolean"
+          },
+          "discovery" : {
+            "enum" : [ "ssdp", "mdns", "seed", "none" ],
+            "type" : "string"
+          },
+          "eventsSilent" : {
+            "description" : "A speaker subscription delivered no event",
+            "type" : "boolean"
+          },
+          "id" : {
+            "description" : "The household's hashed id, or null until one is chosen",
+            "type" : [ "string", "null" ]
+          },
+          "online" : {
+            "description" : "Any player is usable",
+            "type" : "boolean"
+          },
+          "playersFound" : {
+            "description" : "How many visible players the last topology listed",
+            "format" : "int32",
+            "maximum" : 2147483647,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "unresolved" : {
+            "description" : "What matched nothing or collided, as kind/key labels",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "apiDisabled", "discovery", "eventsSilent", "online", "playersFound", "unresolved" ],
+        "type" : "object"
+      },
       "JsonNode" : {
         "additionalProperties" : true,
         "description" : "A JSON object",
@@ -138,6 +223,14 @@
               "$ref" : "#/components/schemas/CommandWire"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "MuteDesired" : {
+        "properties" : {
+          "muted" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -213,6 +306,98 @@
         },
         "type" : "object"
       },
+      "RoomDesired" : {
+        "description" : "One entry per command family still queued, running or settling",
+        "properties" : {
+          "grouping" : {
+            "$ref" : "#/components/schemas/GroupingDesired"
+          },
+          "mute" : {
+            "$ref" : "#/components/schemas/MuteDesired"
+          },
+          "volume" : {
+            "$ref" : "#/components/schemas/VolumeDesired"
+          }
+        },
+        "type" : "object"
+      },
+      "RoomReported" : {
+        "description" : "A room's reported state; a room that has gone is exactly id, online false and gone true",
+        "properties" : {
+          "apiDisabled" : {
+            "description" : "The speaker refuses the service (already folded into online)",
+            "type" : "boolean"
+          },
+          "art" : {
+            "description" : "An opaque id of the artwork, also its ETag",
+            "type" : [ "string", "null" ]
+          },
+          "coordinator" : {
+            "description" : "The key of the group's coordinator",
+            "type" : [ "string", "null" ]
+          },
+          "favourite" : {
+            "description" : "The key of the favourite the room is loaded with",
+            "type" : [ "string", "null" ]
+          },
+          "fixedVolume" : {
+            "description" : "The room's output is fixed, so volume commands cannot change it",
+            "type" : [ "boolean", "null" ]
+          },
+          "gone" : {
+            "description" : "Only when true: the speaker has left the household",
+            "type" : "boolean"
+          },
+          "id" : {
+            "description" : "The room's hashed id",
+            "type" : "string"
+          },
+          "members" : {
+            "description" : "Every room of the group, including this one, sorted by key",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "muted" : {
+            "description" : "This room's own speaker is muted",
+            "type" : [ "boolean", "null" ]
+          },
+          "online" : {
+            "description" : "Commands to this room can work",
+            "type" : "boolean"
+          },
+          "playback" : {
+            "enum" : [ "PLAYING", "PAUSED", "STOPPED", "TRANSITIONING", "NO_MEDIA", null ],
+            "type" : [ "string", "null" ]
+          },
+          "source" : {
+            "description" : "What the coordinator plays from",
+            "enum" : [ "queue", "radio", "stream", "tv", "linein", "airplay", "connect", "none", "other", null ],
+            "type" : [ "string", "null" ]
+          },
+          "streamTitle" : {
+            "description" : "The title given to a stream started through the service",
+            "type" : [ "string", "null" ]
+          },
+          "track" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Track"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "volume" : {
+            "description" : "This room's own volume",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : [ "integer", "null" ]
+          }
+        },
+        "required" : [ "id", "online" ],
+        "type" : "object"
+      },
       "SseEmitter" : {
         "properties" : {
           "timeout" : {
@@ -239,13 +424,67 @@
       "StateWire" : {
         "properties" : {
           "desired" : {
-            "additionalProperties" : { },
-            "type" : "object"
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/RoomDesired"
+            }, {
+              "type" : "null"
+            } ]
           },
           "pendingCommandId" : {
             "type" : "string"
           },
-          "reported" : { }
+          "reported" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/RoomReported"
+            }, {
+              "$ref" : "#/components/schemas/HouseholdReported"
+            } ]
+          }
+        },
+        "type" : "object"
+      },
+      "StreamRequest" : {
+        "properties" : {
+          "members" : {
+            "description" : "The rooms to play on together with this one; absent keeps the current grouping, empty means this room alone",
+            "items" : {
+              "type" : "string"
+            },
+            "maxItems" : 32,
+            "type" : [ "array", "null" ]
+          },
+          "title" : {
+            "description" : "What the speaker shows",
+            "maxLength" : 200,
+            "type" : "string"
+          },
+          "url" : {
+            "description" : "An http or https URL",
+            "maxLength" : 2048,
+            "type" : "string"
+          },
+          "volume" : {
+            "description" : "A volume to set on every room of the group before the audio starts",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : [ "integer", "null" ]
+          }
+        },
+        "required" : [ "title", "url" ],
+        "type" : "object"
+      },
+      "Track" : {
+        "properties" : {
+          "album" : {
+            "type" : [ "string", "null" ]
+          },
+          "artist" : {
+            "type" : [ "string", "null" ]
+          },
+          "title" : {
+            "type" : [ "string", "null" ]
+          }
         },
         "type" : "object"
       },
@@ -262,6 +501,17 @@
           },
           "reason" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "VolumeDesired" : {
+        "properties" : {
+          "volume" : {
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -725,10 +975,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/FavouriteRequest"
               }
             }
-          }
+          },
+          "required" : false
         },
         "responses" : {
           "200" : {
@@ -781,10 +1032,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/GroupRequest"
               }
             }
-          }
+          },
+          "required" : false
         },
         "responses" : {
           "200" : {
@@ -1270,10 +1522,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/StreamRequest"
               }
             }
-          }
+          },
+          "required" : true
         },
         "responses" : {
           "200" : {

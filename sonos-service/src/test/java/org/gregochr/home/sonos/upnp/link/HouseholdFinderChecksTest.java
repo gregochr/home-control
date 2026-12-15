@@ -57,8 +57,8 @@ class HouseholdFinderChecksTest {
     private HouseholdFinder finder(List<SsdpReplies.Found> ssdp, List<SsdpReplies.Found> mdns,
                                    List<InetSocketAddress> seeds,
                                    Function<InetSocketAddress, Optional<PlayerId>> playerOf) {
-        return new HouseholdFinder(() -> ssdp, () -> mdns, calls, seeds, address -> true, Ticker.system(),
-            TestPatience.SOCKET, address -> Optional.of(FakeIds.HOUSEHOLD_1), playerOf);
+        return FinderBuilder.over(calls).ssdp(() -> ssdp).mdns(() -> mdns).seeds(seeds)
+            .householdOf(address -> Optional.of(FakeIds.HOUSEHOLD_1)).players(playerOf).build();
     }
 
     private List<SsdpReplies.Found> found(HouseholdFinder finder, List<InetSocketAddress> lastKnown) {
@@ -109,8 +109,8 @@ class HouseholdFinderChecksTest {
 
     @Test
     void withNoPlayerCheckAnMdnsClaimNeedsOnlyTheHousehold() {
-        HouseholdFinder finder = new HouseholdFinder(List::of, () -> List.of(claim(A, 1)), calls, List.of(),
-            address -> true, Ticker.system(), TestPatience.SOCKET, address -> Optional.of(FakeIds.HOUSEHOLD_1));
+        HouseholdFinder finder = FinderBuilder.over(calls).mdns(() -> List.of(claim(A, 1)))
+            .householdOf(address -> Optional.of(FakeIds.HOUSEHOLD_1)).build();
 
         assertThat(found(finder, List.of())).containsExactly(claim(A, 1));
     }
@@ -192,9 +192,8 @@ class HouseholdFinderChecksTest {
 
     @Test
     void anAddressThatDoesNotAnswerWithAHouseholdIsNeverAskedWhichPlayerItIs() {
-        HouseholdFinder finder = new HouseholdFinder(List::of, () -> List.of(claim(A, 1)), calls, List.of(),
-            address -> true, Ticker.system(), TestPatience.SOCKET, address -> Optional.empty(),
-            players(Map.of(A, FakeIds.player(1))));
+        HouseholdFinder finder = FinderBuilder.over(calls).mdns(() -> List.of(claim(A, 1)))
+            .householdOf(address -> Optional.empty()).players(players(Map.of(A, FakeIds.player(1)))).build();
 
         assertThat(found(finder, List.of())).isEmpty();
         assertThat(playerAsked).isEmpty();

@@ -68,8 +68,8 @@ class HouseholdFinderMdnsSeedsTest {
         Set<Integer> ports = Set.of(home.address().getPort(), neighbour.address().getPort());
         SonosCalls calls = new SonosCalls(client, player -> Optional.empty(),
             new ZoneGroupStateParser(address -> true), new TransportStates());
-        return new HouseholdFinder(ssdp, mdns, calls, seeds, address -> ports.contains(address.getPort()),
-            Ticker.system(), TestPatience.SOCKET, null);
+        return FinderBuilder.over(calls).ssdp(ssdp).mdns(mdns).seeds(seeds)
+            .policy(address -> ports.contains(address.getPort())).playersOverTcp().build();
     }
 
     private List<SsdpReplies.Found> homeByMdns() {

@@ -741,8 +741,9 @@ Plays a Sonos favourite on the room. `{alias}` is the favourite's key from the c
 | `members` | array of room keys, at most 32 | Rooms to play on together with this one. See "Playing on a set of rooms". |
 | `volume` | integer, 0 to 100 | A volume to set on every room of the resulting group **before** the audio starts. Each room is clamped to its own cap. |
 
-The favourite is checked against the service's cached list: an unknown key is 404 `unknown-resource` (and the
-service re-reads the favourites). The favourite is looked up again by id when it plays, so a rename in the Sonos app
+The favourite is checked against the service's cached list: an unknown key is 404 `unknown-resource`, and the
+service re-reads the favourites, at most once every 30 seconds however many unknown keys arrive (a miss inside that
+window gets the same 404 without a re-read; a change the speakers report refreshes the list at once). The favourite is looked up again by id when it plays, so a rename in the Sonos app
 does not break a pinned key; one removed since then fails with `unknown-resource`. Favourites whose music service is
 signed out fail every time, with `conflict` (`reason: unplayable`). One with nothing the service knows how to play
 fails with `conflict` (`reason: no-playable-uri`).
@@ -813,7 +814,7 @@ A failed Sonos command's problem is one of these: `conflict` (the speaker cannot
 waited, or `regroup-mismatch` with `failedStep: regroup` when the speakers did not end up grouped as asked in time), `unknown-resource` (the room or favourite is gone), `device-offline` (the speaker cannot be reached, or the
 group has no coordinator that can be: `reason` `connect-refused`, `no-route`, `reset` or `no-coordinator`),
 `api-disabled`, `device-timeout` (including a relative command that waited over 5 seconds for the household's locks:
-`failedStep: lock`, `reason: lock-wait`) or `device-error` (`reason: connection-reset` if the speaker's answer was lost).
+`failedStep: lock`, `reason: lock-wait`; a play's problem also has `room`, and `favourite` for a favourite) or `device-error` (`reason: connection-reset` if the speaker's answer was lost).
 
 ## hue-service
 

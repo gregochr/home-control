@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import org.gregochr.home.platform.core.testing.ManualClock;
@@ -64,8 +65,8 @@ class HouseholdFinderTest {
             new ZoneGroupStateParser(address -> true), new TransportStates());
         SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> ports.contains(address.getPort()), 3,
             Duration.ofMillis(500), Duration.ofMillis(3500));
-        return new HouseholdFinder(search, calls, seeds, address -> ports.contains(address.getPort()),
-            Ticker.system(), TestPatience.SOCKET);
+        return FinderBuilder.over(calls).ssdp(search).seeds(seeds)
+            .policy(address -> ports.contains(address.getPort())).build();
     }
 
     private static void answerAs(FakeSpeaker fake, String household, String player) {
@@ -291,8 +292,8 @@ class HouseholdFinderTest {
             new ZoneGroupStateParser(address -> true), new TransportStates());
         SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> true, 3, Duration.ofMillis(500),
             Duration.ofMillis(3500));
-        return new HouseholdFinder(search, calls, seeds, address -> address.getPort() != refused.address().getPort(),
-            Ticker.system(), TestPatience.SOCKET);
+        return FinderBuilder.over(calls).ssdp(search).seeds(seeds)
+            .policy(address -> address.getPort() != refused.address().getPort()).build();
     }
 
     private static boolean described(FakeSpeaker fake) {
@@ -365,17 +366,17 @@ class HouseholdFinderTest {
             new ZoneGroupStateParser(address -> true), new TransportStates());
         SsdpSearch search = new SsdpSearch(channel, clock.ticker(), address -> true, 3, Duration.ofMillis(500),
             Duration.ofMillis(3500));
-        HouseholdFinder interrupted = new HouseholdFinder(search, calls, List.of(), address -> true, Ticker.system(),
-            TestPatience.SOCKET, address -> {
-                // The answer never comes, so the caller is still waiting for it when its interrupt is noticed.
-                caller.interrupt();
-                try {
-                    new CountDownLatch(1).await();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-                return Optional.empty();
-            });
+        Function<InetSocketAddress, Optional<String>> neverAnswers = address -> {
+            // The answer never comes, so the caller is still waiting for it when its interrupt is noticed.
+            caller.interrupt();
+            try {
+                new CountDownLatch(1).await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return Optional.empty();
+        };
+        HouseholdFinder interrupted = FinderBuilder.over(calls).ssdp(search).householdOf(neverAnswers).build();
 
         try {
             HouseholdFinder.Result result = interrupted.find(List.of(), ANY);

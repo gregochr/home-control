@@ -25,9 +25,15 @@ import org.slf4j.LoggerFactory;
  * Keeps the favourites list fresh for the catalogue (docs/PLAN.md section 5.5). It reads the list on the first
  * topology, when a ContentDirectory event says it changed, on a slow poll, and when something asks (an alias that
  * was not found). Reads are coalesced: at most one is in flight and at most one is waiting, however many requests
- * arrive. The cache only serves the catalogue and the enqueue check; a play never trusts it.
+ * arrive. A read asked for by a miss is also rate-limited: at most one per {@link #MISS_INTERVAL}, measured on the
+ * monotonic ticker, so a caller that keeps asking for an alias that is not there cannot make the service read the
+ * list from a speaker over and over. Events and the poll are never held back by that limit. The cache only serves
+ * the catalogue and the enqueue check; a play never trusts it.
  */
 public final class FavouritesCache implements DeviceListener {
+
+    /** The shortest time between two reads that misses ask for. */
+    public static final Duration MISS_INTERVAL = Duration.ofSeconds(30);
 
     private static final Logger LOG = LoggerFactory.getLogger(FavouritesCache.class);
 
@@ -40,6 +46,7 @@ public final class FavouritesCache implements DeviceListener {
     private boolean running;
     private boolean pending;
     private boolean topologySeen;
+    private Deadline missesHeldUntil;
 
     /**
      * Creates the cache.
@@ -95,6 +102,21 @@ public final class FavouritesCache implements DeviceListener {
             }
             LOG.warn("The favourites read was not started: the executor refused it");
         }
+    }
+
+    /**
+     * Asks for a read because an alias was not found. It is as {@link #request()}, except that it does nothing if a
+     * read asked for by a miss was started less than {@link #MISS_INTERVAL} ago; the caller gets the same answer
+     * (the alias is unknown) either way.
+     */
+    public void requestOnMiss() {
+        synchronized (this) {
+            if (missesHeldUntil != null && !missesHeldUntil.hasPassed()) {
+                return;
+            }
+            missesHeldUntil = Deadline.after(ticker, MISS_INTERVAL);
+        }
+        request();
     }
 
     private void drain() {

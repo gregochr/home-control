@@ -63,11 +63,11 @@ class HouseholdFinderMdnsTest {
                                    Duration timeout, Function<InetSocketAddress, Optional<String>> answers) {
         SonosCalls calls = new SonosCalls(client, player -> Optional.empty(),
             new ZoneGroupStateParser(address -> true), new TransportStates());
-        return new HouseholdFinder(ssdp, mdns, calls, List.of(), address -> address.getPort() == PORT,
-            Ticker.system(), timeout, address -> {
+        return FinderBuilder.over(calls).ssdp(ssdp).mdns(mdns).policy(address -> address.getPort() == PORT)
+            .confirmTimeout(timeout).householdOf(address -> {
                 asked.merge(address, 1, Integer::sum);
                 return answers.apply(address);
-            });
+            }).build();
     }
 
     private HouseholdFinder finder(Supplier<List<SsdpReplies.Found>> ssdp, Supplier<List<SsdpReplies.Found>> mdns) {

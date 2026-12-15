@@ -1,0 +1,121 @@
+package org.gregochr.home.sonos.config;
+
+import static org.gregochr.home.platform.web.openapi.FieldSpec.bool;
+import static org.gregochr.home.platform.web.openapi.FieldSpec.integer;
+import static org.gregochr.home.platform.web.openapi.FieldSpec.object;
+import static org.gregochr.home.platform.web.openapi.FieldSpec.string;
+import static org.gregochr.home.platform.web.openapi.FieldSpec.strings;
+
+import java.util.List;
+import java.util.Map;
+
+import org.gregochr.home.platform.web.openapi.BodySpec;
+import org.gregochr.home.platform.web.openapi.FieldSpec;
+import org.gregochr.home.platform.web.openapi.ObjectSpec;
+import org.gregochr.home.platform.web.openapi.StateSpec;
+import org.gregochr.home.sonos.room.SonosSettings;
+
+/**
+ * The request bodies and the state of sonos-service, for the OpenAPI document. They say what {@code docs/API.md}
+ * says; the service's own code reads the bodies from JSON by hand, so nothing else checks these against the wire.
+ */
+final class SonosApiSchemas {
+
+    private static final int MAX_MEMBERS = 32;
+    private static final int MAX_URL = 2_048;
+
+    private static final ObjectSpec VOLUME_REQUEST = ObjectSpec.of("VolumeRequest", volume().required())
+        .example(Map.of("volume", 30));
+    private static final ObjectSpec GROUP_REQUEST = ObjectSpec.of("GroupRequest",
+        string("to").nullable().describe("The key of the room whose group to join; the default coordinator's "
+            + "when absent"));
+    private static final ObjectSpec FAVOURITE_REQUEST = ObjectSpec.of("FavouriteRequest", members(), volume()
+        .nullable().describe("A volume to set on every room of the group before the audio starts"));
+    private static final ObjectSpec STREAM_REQUEST = ObjectSpec.of("StreamRequest",
+        string("url").required().maxLength(MAX_URL).describe("An http or https URL"),
+        string("title").required().maxLength(200).describe("What the speaker shows"), members(),
+        volume().nullable().describe("A volume to set on every room of the group before the audio starts"));
+
+    private static final ObjectSpec TRACK = ObjectSpec.of("Track", string("title").nullable(),
+        string("artist").nullable(), string("album").nullable());
+
+    private SonosApiSchemas() {
+    }
+
+    /**
+     * The typed request body of each operation that takes one.
+     *
+     * @param room the path of the room resource
+     * @return the bodies, keyed {@code "METHOD /path"}
+     */
+    static Map<String, BodySpec> bodies(String room) {
+        return Map.of("PUT " + room + "/volume", BodySpec.required(VOLUME_REQUEST),
+            "PUT " + room + "/group-volume", BodySpec.required(VOLUME_REQUEST),
+            "POST " + room + "/group", BodySpec.optional(GROUP_REQUEST),
+            "POST " + room + "/favourites/{alias}", BodySpec.optional(FAVOURITE_REQUEST),
+            "POST " + room + "/stream", BodySpec.required(STREAM_REQUEST));
+    }
+
+    /**
+     * The state of each kind of resource.
+     *
+     * @return a room's, and the household's
+     */
+    static List<StateSpec> states() {
+        return List.of(StateSpec.of(roomReported(), roomDesired()), StateSpec.reportedOnly(householdReported()));
+    }
+
+    private static FieldSpec volume() {
+        return integer("volume").range(0, SonosSettings.VOLUME_MAX);
+    }
+
+    private static FieldSpec members() {
+        return strings("members").nullable().maxItems(MAX_MEMBERS).describe("The rooms to play on together with "
+            + "this one; absent keeps the current grouping, empty means this room alone");
+    }
+
+    private static ObjectSpec roomReported() {
+        return ObjectSpec.of("RoomReported",
+            string("id").required().describe("The room's hashed id"),
+            bool("online").required().describe("Commands to this room can work"),
+            bool("apiDisabled").describe("The speaker refuses the service (already folded into online)"),
+            string("coordinator").nullable().describe("The key of the group's coordinator"),
+            strings("members").describe("Every room of the group, including this one, sorted by key"),
+            string("playback").nullable().oneOf("PLAYING", "PAUSED", "STOPPED", "TRANSITIONING", "NO_MEDIA"),
+            volume().nullable().describe("This room's own volume"),
+            bool("muted").nullable().describe("This room's own speaker is muted"),
+            bool("fixedVolume").nullable().describe("The room's output is fixed, so volume commands cannot "
+                + "change it"),
+            object("track", TRACK).nullable().describe("What the coordinator is playing"),
+            string("source").nullable().oneOf("queue", "radio", "stream", "tv", "linein", "airplay", "connect",
+                "none", "other").describe("What the coordinator plays from"),
+            string("favourite").nullable().describe("The key of the favourite the room is loaded with"),
+            string("streamTitle").nullable().describe("The title given to a stream started through the service"),
+            string("art").nullable().describe("An opaque id of the artwork, also its ETag"),
+            bool("gone").describe("Only when true: the speaker has left the household"))
+            .describe("A room's reported state; a room that has gone is exactly id, online false and gone true");
+    }
+
+    private static ObjectSpec roomDesired() {
+        ObjectSpec volumeFamily = ObjectSpec.of("VolumeDesired", volume());
+        ObjectSpec groupingFamily = ObjectSpec.of("GroupingDesired",
+            string("coordinator").nullable().describe("Null for a join, which wants no particular coordinator"),
+            strings("members"));
+        ObjectSpec muteFamily = ObjectSpec.of("MuteDesired", bool("muted"));
+        return ObjectSpec.of("RoomDesired", object("volume", volumeFamily), object("grouping", groupingFamily),
+            object("mute", muteFamily)).describe("One entry per command family still queued, running or settling");
+    }
+
+    private static ObjectSpec householdReported() {
+        return ObjectSpec.of("HouseholdReported",
+            string("id").nullable().describe("The household's hashed id, or null until one is chosen"),
+            bool("online").required().describe("Any player is usable"),
+            integer("playersFound").required().range(0, Integer.MAX_VALUE)
+                .describe("How many visible players the last topology listed"),
+            string("discovery").required().oneOf("ssdp", "mdns", "seed", "none"),
+            bool("apiDisabled").required().describe("Any player refuses the service"),
+            bool("eventsSilent").required().describe("A speaker subscription delivered no event"),
+            strings("unresolved").required().describe("What matched nothing or collided, as kind/key labels"))
+            .describe("The service's status");
+    }
+}
