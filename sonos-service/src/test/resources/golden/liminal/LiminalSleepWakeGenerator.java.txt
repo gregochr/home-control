@@ -1,0 +1,123 @@
+// Throwaway generator for sleep-ramp.json and wake-ramp.json. Not compiled by this repository; see README.md.
+// The methods marked "verbatim" are copied unchanged from liminal at the pinned commit, because SleepService and
+// AlarmJob cannot be built stand-alone. FadeCurve is liminal's own class, compiled from its source at the pinned
+// commit. Nothing else is liminal logic.
+
+import org.gregochr.liminal.service.FadeCurve;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class LiminalSleepWakeGenerator {
+
+    // From SleepService.java:26 and :516.
+    private static final int VOLUME_STEP = 2;
+
+    record RampStep(int volume, long delayMs) {}
+
+    // verbatim: SleepService.java:536-574, buildRampSchedule
+    List<RampStep> buildRampSchedule(FadeCurve curve, int startVolume, int rampMinutes) {
+        long totalMs = (long) rampMinutes * 60_000;
+        List<RampStep> schedule = new ArrayList<>();
+
+        if (startVolume <= 0) {
+            return schedule;
+        }
+
+        int stepSize = curve == FadeCurve.LINEAR ? VOLUME_STEP : 1;
+
+        // Build target volumes: startVolume-stepSize, startVolume-2*stepSize, ..., 0
+        List<Integer> targetVolumes = new ArrayList<>();
+        for (int v = startVolume - stepSize; v > 0; v -= stepSize) {
+            targetVolumes.add(v);
+        }
+        targetVolumes.add(0); // always end at 0
+
+        if (curve == FadeCurve.LINEAR) {
+            // Uniform intervals
+            long intervalMs = totalMs / targetVolumes.size();
+            for (int v : targetVolumes) {
+                schedule.add(new RampStep(v, intervalMs));
+            }
+        } else {
+            // Variable intervals derived from curve
+            double prevProgress = 0.0;
+            for (int v : targetVolumes) {
+                double progress = curve.progressForVolume(startVolume, v);
+                // Clamp to 1.0 — the curve may not reach exactly 0
+                progress = Math.min(progress, 1.0);
+                long stepTimeMs = Math.round((progress - prevProgress) * totalMs);
+                stepTimeMs = Math.max(stepTimeMs, 500); // minimum 0.5s between steps
+                schedule.add(new RampStep(v, stepTimeMs));
+                prevProgress = progress;
+            }
+        }
+
+        return schedule;
+    }
+
+    // verbatim: AlarmJob.java:144-146, volumeAtStep
+    static int volumeAtStep(int startVol, int volumeRange, int steps, int i) {
+        return startVol + (volumeRange * i + steps / 2) / steps;
+    }
+
+    // The step count and interval are verbatim from AlarmJob.java:224-226 (rampVolume); the loop that follows
+    // ("for (int i = 1; i <= steps; i++)", AlarmJob.java:232-246) sleeps intervalMs and sets volumeAtStep(...), so step
+    // i is at i * intervalMs.
+    static String wake(int startVol, int targetVol, int rampMinutes) {
+        int volumeRange = targetVol - startVol;
+        int steps = Math.min(volumeRange, rampMinutes);
+        long intervalMs = (long) rampMinutes * 60_000 / steps;
+
+        StringBuilder out = new StringBuilder();
+        out.append("  {\"startVolume\": ").append(startVol).append(", \"targetVolume\": ").append(targetVol)
+            .append(", \"rampMinutes\": ").append(rampMinutes).append(", \"steps\": [\n");
+        for (int i = 1; i <= steps; i++) {
+            out.append("   {\"volume\": ").append(volumeAtStep(startVol, volumeRange, steps, i))
+                .append(", \"offsetMs\": ").append(intervalMs * i).append('}')
+                .append(i < steps ? ",\n" : "\n");
+        }
+        return out.append("  ]}").toString();
+    }
+
+    String sleep(FadeCurve curve, int startVolume, int rampMinutes) {
+        List<RampStep> schedule = buildRampSchedule(curve, startVolume, rampMinutes);
+        StringBuilder out = new StringBuilder();
+        out.append("  {\"curve\": \"").append(curve).append("\", \"startVolume\": ").append(startVolume)
+            .append(", \"rampMinutes\": ").append(rampMinutes).append(", \"steps\": [\n");
+        long offset = 0;
+        for (int i = 0; i < schedule.size(); i++) {
+            offset += schedule.get(i).delayMs();
+            out.append("   {\"volume\": ").append(schedule.get(i).volume())
+                .append(", \"delayMs\": ").append(schedule.get(i).delayMs())
+                .append(", \"offsetMs\": ").append(offset).append('}')
+                .append(i < schedule.size() - 1 ? ",\n" : "\n");
+        }
+        return out.append("  ]}").toString();
+    }
+
+    private static String file(String commit, String calls, List<String> cases) {
+        return "{\n \"source\": {\"liminalCommit\": \"" + commit + "\",\n  \"calls\": \"" + calls
+            + "\",\n  \"generator\": \"LiminalSleepWakeGenerator.java.txt\"},\n \"cases\": [\n"
+            + String.join(",\n", cases) + "\n ]\n}\n";
+    }
+
+    /** Usage: LiminalSleepWakeGenerator sleep|wake commit. */
+    public static void main(String[] args) {
+        LiminalSleepWakeGenerator generator = new LiminalSleepWakeGenerator();
+        List<String> cases = new ArrayList<>();
+        if (args[0].equals("sleep")) {
+            for (int start : new int[] {40, 60, 100}) {
+                cases.add(generator.sleep(FadeCurve.LOGARITHMIC, start, 25));
+            }
+            for (int start : new int[] {40, 41}) {
+                cases.add(generator.sleep(FadeCurve.LINEAR, start, 25));
+            }
+            System.out.print(file(args[1], "SleepService.buildRampSchedule(curve, startVolume, rampMinutes)", cases));
+        } else {
+            cases.add(wake(10, 60, 30));
+            cases.add(wake(0, 5, 2));
+            System.out.print(file(args[1], "AlarmJob.rampVolume's steps and interval, and volumeAtStep", cases));
+        }
+    }
+}
