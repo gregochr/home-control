@@ -32,13 +32,14 @@ public final class ArtIds {
     private final ArtRules rules;
 
     /**
-     * Creates the ids of one key, under the shipped rules (any public host).
+     * Creates the ids of one key, under the shipped rules (any public host). Not for production, which always names
+     * its rules, so no caller can bypass the setting or the start-up guard by leaving them out.
      *
      * @param key the secret key, copied
      * @throws NullPointerException if the key is null
      * @throws IllegalArgumentException if the key is empty
      */
-    public ArtIds(byte[] key) {
+    ArtIds(byte[] key) {
         this(key, ArtRules.defaults());
     }
 

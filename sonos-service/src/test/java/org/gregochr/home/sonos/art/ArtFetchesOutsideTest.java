@@ -1,7 +1,6 @@
 package org.gregochr.home.sonos.art;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.gregochr.home.sonos.art.OutsideFetchRig.HOST;
 
 import java.time.Duration;
@@ -10,8 +9,6 @@ import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.ArtRefusal;
 import org.gregochr.home.sonos.device.ArtResult;
 import org.gregochr.home.sonos.device.OutsideArtSource;
-import org.gregochr.home.sonos.device.OutsideHost;
-import org.gregochr.home.sonos.device.OutsideTarget;
 import org.gregochr.home.sonos.testing.LogCapture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -110,25 +107,18 @@ class ArtFetchesOutsideTest {
     }
 
     @Test
-    void theSlotsAreGivenBackWhenTheFetchThrows() {
-        OutsideArtSource failing = new OutsideArtSource() {
-            @Override
-            public Resolution resolve(OutsideHost host, Deadline deadline) {
-                return rig.outside.resolve(host, deadline);
-            }
+    void anEmptyRateBucketAnswersBusyBeforeAnyLookupIsMade() {
+        ArtFetches fetches = rig.fetches(16, 4, 1);
+        rig.outside.of(HOST, ArtRig.PNG);
+        assertThat(rig.load(fetches, HOST)).isInstanceOf(ArtAnswer.Image.class);
+        assertThat(rig.outside.lookups(HOST)).isEqualTo(1);
 
-            @Override
-            public ArtResult fetch(OutsideTarget target, Resolution.Pinned pinned, Deadline deadline) {
-                throw new IllegalStateException("the fetch fails");
-            }
-        };
-        ArtLimits limits = rig.limits(16, 1);
-        ArtFetches broken = new ArtFetches(rig.sonos.art(), failing, rig.ticker,
-            new FetchSlots(limits, rig.ticker, new WaiterBudget(16)), new OutsideRate(rig.ticker, 60));
+        assertThat(rig.load(fetches, OutsideFetchRig.OTHER)).isEqualTo(ArtAnswer.BUSY);
+        assertThat(rig.load(fetches, HOST)).isEqualTo(ArtAnswer.BUSY);
 
-        assertThatThrownBy(() -> rig.load(broken, HOST)).isInstanceOf(IllegalStateException.class);
-
-        assertThat(broken.sourcesHeld()).isZero();
+        assertThat(rig.outside.lookups(OutsideFetchRig.OTHER)).as("no DNS for a refused request").isZero();
+        assertThat(rig.outside.lookups(HOST)).isEqualTo(1);
+        assertThat(fetches.slotWaiters()).isZero();
     }
 
     @Test

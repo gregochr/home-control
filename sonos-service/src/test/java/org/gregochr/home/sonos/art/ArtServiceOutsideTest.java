@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.Set;
+import java.util.function.IntSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -25,6 +26,8 @@ class ArtServiceOutsideTest {
     private static final String HOST = "art.example.com";
     private static final String URL = "https://art.example.com/a.png?x=%2F";
     private static final String PATH = "/a.png?x=%2F";
+    private static final Duration NO_ART_TTL = Duration.ofSeconds(60);
+    private static final Duration TIMEOUT_TTL = Duration.ofSeconds(10);
 
     private ArtRig rig;
 
@@ -163,18 +166,29 @@ class ArtServiceOutsideTest {
         assertThat(changed.outside.lookups(HOST)).isZero();
     }
 
+    /** The answer is kept for the TTL to the nanosecond: one call before it, a new one at it. */
+    private void keptFor(Duration ttl, IntSupplier calls) {
+        assertThat(calls.getAsInt()).isEqualTo(1);
+        rig.room(1);
+        assertThat(calls.getAsInt()).isEqualTo(1);
+
+        rig.ticker.advance(ttl.minusNanos(1));
+        rig.room(1);
+        assertThat(calls.getAsInt()).as("still kept one nanosecond before the TTL").isEqualTo(1);
+
+        rig.ticker.advance(Duration.ofNanos(1));
+        rig.room(1);
+        assertThat(calls.getAsInt()).as("asked again at the TTL").isEqualTo(2);
+    }
+
     @Test
     void noArtFromTheHostIs404KeptSixtySecondsAndThenAskedAgain() {
         rig.plays(1, URL);
         rig.outside.of(HOST, new ArtResult.NotFound());
 
         assertThat(problem(rig.room(1)).extensions()).containsEntry("reason", "no-art");
-        rig.room(1);
-        assertThat(rig.outside.fetches(HOST)).isEqualTo(1);
 
-        rig.ticker.advance(Duration.ofSeconds(60));
-        rig.room(1);
-        assertThat(rig.outside.fetches(HOST)).isEqualTo(2);
+        keptFor(NO_ART_TTL, () -> rig.outside.fetches(HOST));
     }
 
     @Test
@@ -183,8 +197,8 @@ class ArtServiceOutsideTest {
         rig.outside.of(HOST, new ArtResult.Refused(ArtRefusal.BAD_RESPONSE));
 
         assertThat(problem(rig.room(1)).extensions()).containsEntry("reason", "no-art");
-        rig.room(1);
-        assertThat(rig.outside.fetches(HOST)).isEqualTo(1);
+
+        keptFor(NO_ART_TTL, () -> rig.outside.fetches(HOST));
     }
 
     @Test
@@ -193,13 +207,9 @@ class ArtServiceOutsideTest {
         rig.outside.resolves(HOST, new OutsideArtSource.Resolution.Failed(new ArtResult.Refused(ArtRefusal.ADDRESS)));
 
         assertThat(problem(rig.room(1)).extensions()).containsEntry("reason", "no-art");
-        rig.room(1);
-        assertThat(rig.outside.lookups(HOST)).isEqualTo(1);
-        assertThat(rig.outside.fetches(HOST)).isZero();
 
-        rig.ticker.advance(Duration.ofSeconds(60));
-        rig.room(1);
-        assertThat(rig.outside.lookups(HOST)).isEqualTo(2);
+        keptFor(NO_ART_TTL, () -> rig.outside.lookups(HOST));
+        assertThat(rig.outside.fetches(HOST)).isZero();
     }
 
     @Test
@@ -210,13 +220,8 @@ class ArtServiceOutsideTest {
         Problem first = problem(rig.room(1));
         assertThat(first.type()).isEqualTo(ProblemType.DEVICE_ERROR);
         assertThat(first.detail()).doesNotContain("speaker").contains("art source");
-        assertThat(problem(rig.room(1)).type()).isEqualTo(ProblemType.DEVICE_ERROR);
-        assertThat(rig.outside.fetches(HOST)).isEqualTo(1);
 
-        rig.ticker.advance(Duration.ofSeconds(10));
-        rig.outside.of(HOST, ArtRig.PNG);
-        assertThat(rig.room(1)).isInstanceOf(ArtOutcome.Served.class);
-        assertThat(rig.outside.fetches(HOST)).isEqualTo(2);
+        keptFor(TIMEOUT_TTL, () -> rig.outside.fetches(HOST));
     }
 
     @Test
@@ -227,12 +232,8 @@ class ArtServiceOutsideTest {
         Problem first = problem(rig.room(1));
         assertThat(first.type()).isEqualTo(ProblemType.DEVICE_TIMEOUT);
         assertThat(first.detail()).doesNotContain("speaker").contains("art source");
-        rig.room(1);
-        assertThat(rig.outside.fetches(HOST)).isEqualTo(1);
 
-        rig.ticker.advance(Duration.ofSeconds(10));
-        rig.room(1);
-        assertThat(rig.outside.fetches(HOST)).isEqualTo(2);
+        keptFor(TIMEOUT_TTL, () -> rig.outside.fetches(HOST));
     }
 
     @Test
@@ -241,9 +242,11 @@ class ArtServiceOutsideTest {
         rig.outside.resolves(HOST, new OutsideArtSource.Resolution.Failed(new ArtResult.TimedOut()));
 
         assertThat(problem(rig.room(1)).type()).isEqualTo(ProblemType.DEVICE_TIMEOUT);
-        rig.room(1);
-        assertThat(rig.outside.lookups(HOST)).isEqualTo(1);
+
+        keptFor(TIMEOUT_TTL, () -> rig.outside.lookups(HOST));
+        assertThat(rig.outside.fetches(HOST)).isZero();
     }
+
 
     @Test
     void aFullLookupPoolIs503BusyAndNeverKept() {

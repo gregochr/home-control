@@ -69,9 +69,12 @@ final class ArtFetches {
      *
      * @param target the host and path
      * @param deadline when the whole of it must be over, the lookup, the wait for the slots and the fetch together
-     * @return the answer; busy if the lookups are full, no slot was free in time or the rate is reached
+     * @return the answer; busy if the rate is reached (before any lookup), the lookups are full or no slot was free
      */
     ArtAnswer loadOutside(OutsideTarget target, Deadline deadline) {
+        if (!rate.hasToken()) {
+            return ArtAnswer.BUSY;
+        }
         long started = ticker.getAsLong();
         return switch (outside.resolve(target.host(), deadline)) {
             case OutsideArtSource.Resolution.Failed failed ->

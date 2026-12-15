@@ -1,16 +1,23 @@
 package org.gregochr.home.sonos.art;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.gregochr.home.sonos.art.OutsideFetchRig.HOST;
 import static org.gregochr.home.sonos.art.OutsideFetchRig.OTHER;
 
+import java.util.List;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.ArtPath;
+import org.gregochr.home.sonos.device.ArtResult;
+import org.gregochr.home.sonos.device.OutsideArtSource;
+import org.gregochr.home.sonos.device.OutsideHost;
+import org.gregochr.home.sonos.device.OutsideTarget;
 import org.gregochr.home.sonos.device.ArtShape;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Gate;
@@ -145,5 +152,56 @@ class ArtFetchesOutsideSlotsTest {
         gate.release();
         assertThat(running.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isInstanceOf(ArtAnswer.Image.class);
         assertThat(rig.outside.fetches(HOST)).isEqualTo(1);
+    }
+
+    @Test
+    void theSlotsAreGivenBackWhenTheFetchThrows() {
+        AtomicBoolean thrown = new AtomicBoolean();
+        OutsideArtSource failing = new OutsideArtSource() {
+            @Override
+            public Resolution resolve(OutsideHost host, Deadline deadline) {
+                return rig.outside.resolve(host, deadline);
+            }
+
+            @Override
+            public ArtResult fetch(OutsideTarget target, Resolution.Pinned pinned, Deadline deadline) {
+                if (!thrown.getAndSet(true)) {
+                    throw new IllegalStateException("the fetch fails");
+                }
+                return rig.outside.fetch(target, pinned, deadline);
+            }
+        };
+        ArtLimits limits = rig.limits(16, 1);
+        ArtFetches broken = new ArtFetches(rig.sonos.art(), failing, rig.ticker,
+            new FetchSlots(limits, rig.ticker, new WaiterBudget(16)), new OutsideRate(rig.ticker, 60));
+
+        assertThatThrownBy(() -> rig.load(broken, HOST)).isInstanceOf(IllegalStateException.class);
+
+        assertThat(broken.sourcesHeld()).isZero();
+        rig.outside.of(OutsideFetchRig.OTHER, ArtRig.PNG);
+        assertThat(rig.load(broken, OutsideFetchRig.OTHER)).as("the global and outside slots are free again")
+            .isInstanceOf(ArtAnswer.Image.class);
+        assertThat(broken.slotWaiters()).isZero();
+    }
+
+    @Test
+    void twoRequestsThatBothSawATokenBeforeEitherTookItLeaveOneBusyAndOneFetch() throws Exception {
+        ArtFetches fetches = rig.fetches(16, 4, 1);
+        rig.outside.of(HOST, ArtRig.PNG);
+        rig.outside.of(OTHER, ArtRig.PNG);
+        Gate lookups = rig.outside.holdLookups();
+        Future<ArtAnswer> first = rig.pool.submit(() -> load(fetches, HOST));
+        Future<ArtAnswer> second = rig.pool.submit(() -> load(fetches, OTHER));
+        Eventually.await("both lookups arrived", () -> rig.outside.lookups(HOST) == 1
+            && rig.outside.lookups(OTHER) == 1);
+        rig.outside.unhold();
+        lookups.release();
+
+        ArtAnswer one = first.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+        ArtAnswer other = second.get(TestPatience.SECONDS, TimeUnit.SECONDS);
+
+        assertThat(List.of(one, other)).containsExactlyInAnyOrder(ArtAnswer.BUSY, new ArtAnswer.Image(ArtRig.PNG));
+        assertThat(rig.outside.fetches(HOST) + rig.outside.fetches(OTHER)).isEqualTo(1);
+        assertThat(fetches.sourcesHeld()).isZero();
     }
 }

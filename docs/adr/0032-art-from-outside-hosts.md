@@ -91,11 +91,16 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
     bounded by the deadline. An abandoned lookup keeps its thread until the resolver gives up and releases its own
     permit in a `finally`, so a resolver that never answers cannot starve speaker art, and resolution happens before a
     global fetch slot is taken.
-  - After resolution an outside fetch takes one of the 4 global fetch slots and the shared waiter budget, plus 1 slot
-    per host (`SourceSlots`, whose map drops an entry when its last permit returns). Accepted: 4 slow outside fetches
-    can hold speaker art off for about 3 s.
+  - After resolution an outside fetch takes 1 slot per host (`SourceSlots`, whose map drops an entry when its last
+    permit returns), then one of **2 outside slots** (`FetchSlots.OUTSIDE_SLOTS`, taken only for a `Host` key), then
+    one of the 4 global fetch slots, all within the shared waiter budget and released in `finally`. So outside fetches
+    hold at most 2 of the 4 global slots and speaker art always has at least 2, however slow the outside hosts are
+    (reviewers showed that without the cap, 4 slow hosts and a reloading page could keep speaker art at 503 for a
+    large share of the time, indefinitely).
   - At most 60 outside fetches a minute across the service (`OutsideRate`, a token bucket on the monotonic clock);
-    beyond that is busy.
+    beyond that is busy. The bucket is checked without taking a token (`hasToken`) **before** the lookup, so once it
+    is empty a request costs no DNS query and waits for no slot (an attacker-chosen name's DNS sees nothing); the
+    token is taken after the slots, just before the fetch, so a request that gets no slot wastes none.
   - The cache key and the slot map take a sealed `ArtSourceKey`, `Player(PlayerId)` or `Host(OutsideHost)`, never a
     sentinel `PlayerId` that a LAN device could claim.
   - Outside art never checks a speaker: a room whose coordinator is offline, or a favourite when no speaker is online,

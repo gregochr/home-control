@@ -498,7 +498,8 @@ service fetches it itself, under its own rules, and a client sees only the image
   connection is made to the checked address, over TLS with the host's certificate checked against the JDK's trust
   store, with no proxy, no redirect and no revocation check. The answer must be a JPEG or PNG within the same size and
   dimension limits as speaker art.
-- At most 4 lookups and 4 fetches run at once, 1 per host, and at most 60 outside fetches start a minute across the
+- At most 4 lookups and 2 outside fetches run at once (speaker art keeps
+  the rest of the 4 fetch slots), 1 per host, and at most 60 outside fetches start a minute across the
   service, so it cannot be used to hammer a host; beyond that the answer is 503 `busy`.
 - It is on by default (`sonos.art.outside: any`). `listed` allows only the hosts in `sonos.art.outside-hosts`, matched
   exactly, and `off` gives every outside reference a null art id, so clients show their own placeholder. The service

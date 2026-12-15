@@ -12,6 +12,7 @@ import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.ArtSourceKey;
 import org.gregochr.home.sonos.device.OutsideHost;
+import org.gregochr.home.sonos.testing.FakeIds;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -37,8 +38,13 @@ class FetchSlotsTest {
     }
 
     private Future<ArtAnswer> holdTheGlobalSlot(FetchSlots slots) throws InterruptedException {
-        Future<ArtAnswer> held = rig.pool.submit(() -> slots.run(ONE, rig.deadline(), () -> {
-            entered.countDown();
+        return hold(slots, ONE, entered);
+    }
+
+    private Future<ArtAnswer> hold(FetchSlots slots, ArtSourceKey key, CountDownLatch reached)
+        throws InterruptedException {
+        Future<ArtAnswer> held = rig.pool.submit(() -> slots.run(key, rig.deadline(), () -> {
+            reached.countDown();
             try {
                 release.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
@@ -46,7 +52,7 @@ class FetchSlotsTest {
             }
             return new ArtAnswer.Image(ArtRig.PNG);
         }));
-        assertThat(entered.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
+        assertThat(reached.await(TestPatience.SECONDS, TimeUnit.SECONDS)).isTrue();
         return held;
     }
 
@@ -99,5 +105,54 @@ class FetchSlotsTest {
         assertThat(slots.slotWaiters()).isZero();
         release.countDown();
         assertThat(held.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isInstanceOf(ArtAnswer.Image.class);
+    }
+
+    @Test
+    void outsideFetchesHoldAtMostTwoGlobalSlotsSoSpeakerArtStillGetsOneAtOnce() throws Exception {
+        FetchSlots slots = new FetchSlots(rig.limits(16, 4), rig.ticker, new WaiterBudget(16));
+        CountDownLatch both = new CountDownLatch(1);
+        Future<ArtAnswer> first = hold(slots, ONE, both);
+        Future<ArtAnswer> second = hold(slots, TWO, both);
+        ArtSourceKey speaker = new ArtSourceKey.Player(FakeIds.player(1));
+
+        assertThat(slots.run(speaker, Deadline.after(rig.ticker, Duration.ZERO),
+            () -> new ArtAnswer.Image(ArtRig.PNG))).isInstanceOf(ArtAnswer.Image.class);
+        assertThat(slots.run(new ArtSourceKey.Player(FakeIds.player(2)), Deadline.after(rig.ticker, Duration.ZERO),
+            () -> new ArtAnswer.Image(ArtRig.PNG))).isInstanceOf(ArtAnswer.Image.class);
+
+        release.countDown();
+        assertThat(first.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isInstanceOf(ArtAnswer.Image.class);
+        assertThat(second.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isInstanceOf(ArtAnswer.Image.class);
+    }
+
+    @Test
+    void aThirdOutsideFetchWaitsForTheCapAndIsBusyWhenItsWaitIsOver() throws Exception {
+        FetchSlots slots = new FetchSlots(rig.limits(16, 4), rig.ticker, new WaiterBudget(16));
+        hold(slots, ONE, entered);
+        hold(slots, TWO, new CountDownLatch(1));
+        Deadline flight = Deadline.after(rig.ticker, Duration.ofSeconds(1));
+        rig.ticker.advance(Duration.ofSeconds(2));
+
+        assertThat(slots.run(THREE, flight, () -> new ArtAnswer.Image(ArtRig.PNG))).isEqualTo(ArtAnswer.BUSY);
+
+        assertThat(slots.sourcesHeld()).as("the two holders' sources only").isEqualTo(2);
+        release.countDown();
+    }
+
+    @Test
+    void aThirdOutsideFetchGetsTheCapWhenOneOfTheTwoIsDone() throws Exception {
+        FetchSlots slots = new FetchSlots(rig.limits(16, 4), rig.ticker, new WaiterBudget(16));
+        Future<ArtAnswer> first = hold(slots, ONE, entered);
+        Future<ArtAnswer> second = hold(slots, TWO, new CountDownLatch(1));
+        Future<ArtAnswer> third = rig.pool.submit(
+            () -> slots.run(THREE, rig.deadline(), () -> new ArtAnswer.Image(ArtRig.PNG)));
+        Eventually.await("the third waits for the cap", () -> slots.slotWaiters() == 1);
+
+        release.countDown();
+
+        assertThat(third.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isInstanceOf(ArtAnswer.Image.class);
+        assertThat(first.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isInstanceOf(ArtAnswer.Image.class);
+        assertThat(second.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isInstanceOf(ArtAnswer.Image.class);
+        assertThat(slots.sourcesHeld()).isZero();
     }
 }

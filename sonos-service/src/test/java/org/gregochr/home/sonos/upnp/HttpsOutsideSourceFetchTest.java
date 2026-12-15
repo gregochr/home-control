@@ -93,6 +93,11 @@ class HttpsOutsideSourceFetchTest {
     }
 
     @Test
+    void aLookupsPinnedAddressIsNotShownInItsText() {
+        assertThat(new OutsideLookups.Lookup.Pinned(PUBLIC_V4)).hasToString("Pinned[redacted]");
+    }
+
+    @Test
     void aPinnedAddressIsNotShownInItsText() {
         assertThat(new Resolution.Pinned(PUBLIC_V4)).hasToString("Pinned[redacted]");
     }
