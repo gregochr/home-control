@@ -760,8 +760,16 @@ Default, accepted by the owner 2026-12-15 (was question 11):
   - **The Hue hold.** If the last call's transition still has more than 2 s to run, `DELETE` enqueues a **detached**
     `HOLD` point, in the same lock scope as the cancel. Its target is fixed then (`unitsAt(now)` and the mirek, with
     a 0 ms transition), so the lights stop where they are. Being detached, it is not discarded because its ramp is
-    no longer alive, and it is dropped only by a later lighting command on the group (which supersedes the hold's
-    intent) or by shutdown. It passes the limiter like any call, but not the ramp budget.
+    no longer alive. It passes the limiter like any call, but not the ramp budget.
+  - **A later command always beats the hold** (Codex, PR #129: C9). Every path that cancels a ramp also supersedes
+    the detached holds it reaches, by the same rule: a later lighting command on the group itself, a Hue command on
+    an **overlapping** group (the overlap cancel in `HueExecutor`, through `ledger.cancelRamp` on the room's queue),
+    `all-off`, and shutdown. A queued hold is dropped. A running hold is covered exactly as a running point is
+    (2.3, C7): its send-time fence re-reads a superseded mark after the limiter, and the superseding command waits
+    for it through the completion barrier, before taking the limiter, so the later command's write lands last.
+    Gated-worker tests: a hold queued behind a delayed worker, then a zone brightness change and a zone scene recall
+    that finish first (the hold sends nothing, and the zone's values stand); a hold held at the limiter while the
+    zone command runs (the zone's call lands last).
   - `RampCommands`, a platform helper used by both services' command classes, carries this.
 
 ## 3. The API
@@ -1433,3 +1441,4 @@ a doc. The owner's answers and the CineFilm correction of 2026-12-15 follow the 
 | C6 | P1. A same-family command (a partial `light`) accepted while the ramp command was still queued, before the worker took it, escaped cancellation: C3's resolving marker was created only when the worker took the ramp. | The marker becomes **pending**, from enqueue: queued or resolving ramp commands are cancellable by every override accepted after them; a marked queued ramp is settled `cancelled` without running its starter (2.3). Gated-worker test for this ordering. |
 | C7 | P1. A point already taken by its worker but paused at the Hue limiter could send `on: true` after `all-off` cancelled its ramp and swept, relighting the room; the all-off barrier skipped internal points. | A send-time fence re-reads the cancel mark after the limiter or device lock, and every cancelling override awaits the ramp's running point through a dedicated completion barrier (bounded by `max-run`) before its own call, so the override's write always lands last (2.3). Gated-point tests for `all-off`, a zone `off` and a Sonos `set-volume`. |
 | C8 | P1. A pause and resume after the credits restore recalled the stop and then the start scene, cancelling the fade-back, and `media.stop` then did nothing, leaving the room dim. | Once the session has restored the item, `media.pause` and `media.resume` do nothing, so the fade-back runs to its end; OD6 is narrowed to the film before the credits (4). Tests for the sequence and for a pause before the scrobble. |
+| C9 | P1. A detached `HOLD` queued by `DELETE` behind a delayed worker could run after a later command on an overlapping zone and overwrite its brightness and mirek; holds were dropped only by commands on their own group. | Every cancel path also supersedes the holds it reaches: own group, overlapping groups, `all-off` and shutdown. Queued holds are dropped; running ones get the C7 send fence and completion barrier, so the later command lands last (2.9). Gated-worker tests for both cases. |
