@@ -52,6 +52,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -233,6 +234,23 @@ class WholeAppTest {
     private JsonNode reportedOf(String resource) throws Exception {
         String state = mvc.perform(get("/v1/state")).andReturn().getResponse().getContentAsString();
         return JsonMapper.builder().build().readTree(state).path("resources").path(resource).path("reported");
+    }
+
+    @Test
+    void aGroupReportsMirekAsNullWhenNoLitLightShowsOneAndAsTheMeanWhenOneDoes() throws Exception {
+        JsonNode none = reportedOf("rooms/room_1");
+        assertThat(none.has("mirek")).as("present, not left out").isTrue();
+        assertThat(none.get("mirek").isNull()).isTrue();
+
+        service.cacheChanged(Fx.changed(data -> {
+            ObjectNode light = Fx.find(data, 100);
+            ObjectNode temperature = light.putObject("color_temperature");
+            temperature.put("mirek", 301);
+            temperature.put("mirek_valid", true);
+            Fx.find(data, 101).putObject("on").put("on", true);
+        }));
+
+        assertThat(reportedOf("rooms/room_1").get("mirek").asInt()).isEqualTo(334);
     }
 
     @Test

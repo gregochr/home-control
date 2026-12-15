@@ -1,5 +1,6 @@
 package org.gregochr.home.hue.command;
 
+import java.time.Duration;
 import java.util.Optional;
 
 import org.gregochr.home.hue.catalogue.HueFamilyProjection;
@@ -39,7 +40,12 @@ public record RecallSpec(ResourceKey scene, RecallMode mode, Double brightness, 
     }
 
     @Override
+    public Optional<Duration> settleTimeout() {
+        return HueSpec.settleAfter(transitionMs);
+    }
+
+    @Override
     public Object desired(Object before) {
-        return new Lighting(true, null, scene.value());
+        return new Lighting(true, null, null, scene.value());
     }
 }

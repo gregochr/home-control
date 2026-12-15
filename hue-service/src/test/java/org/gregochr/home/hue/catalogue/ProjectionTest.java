@@ -5,12 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import org.gregochr.home.hue.bridge.CacheView;
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.junit.jupiter.api.Test;
 
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 class ProjectionTest {
@@ -19,9 +21,9 @@ class ProjectionTest {
 
     @Test
     void lightingIsReadFromAGroupState() {
-        Object reported = PROJECTION.reported(new GroupState("id", true, true, 40.0, "room_1_scene_1", null),
+        Object reported = PROJECTION.reported(new GroupState("id", true, true, 40.0, null, "room_1_scene_1", null),
             HueFamilyProjection.LIGHTING);
-        assertThat(reported).isEqualTo(new Lighting(true, 40.0, "room_1_scene_1"));
+        assertThat(reported).isEqualTo(new Lighting(true, 40.0, null, "room_1_scene_1"));
     }
 
     @Test
@@ -38,7 +40,8 @@ class ProjectionTest {
     void aFamilyReadsOnlyItsOwnKindOfState() {
         assertThat(PROJECTION.reported(new HomeState("id", true, false, false, true, List.of()),
             HueFamilyProjection.LIGHTING)).isNull();
-        assertThat(PROJECTION.reported(new GroupState("id", true, true, 1.0, null, null), HueFamilyProjection.ALL_OFF))
+        assertThat(PROJECTION.reported(new GroupState("id", true, true, 1.0, null, null, null),
+            HueFamilyProjection.ALL_OFF))
             .isNull();
         assertThat(PROJECTION.reported(GoneState.of("id"), HueFamilyProjection.LIGHTING)).isNull();
         assertThat(PROJECTION.reported("other", HueFamilyProjection.LIGHTING)).isNull();
@@ -47,44 +50,44 @@ class ProjectionTest {
     @Test
     void aTargetWithOnlyOnIsSettledWhenOnMatches() {
         assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, Lighting.ofOn(true),
-            new Lighting(true, 10.0, null))).isTrue();
+            new Lighting(true, 10.0, null, null))).isTrue();
         assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, Lighting.ofOn(true),
-            new Lighting(false, 10.0, null))).isFalse();
+            new Lighting(false, 10.0, null, null))).isFalse();
         assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, Lighting.ofOn(false),
-            new Lighting(null, null, null))).isFalse();
+            new Lighting(null, null, null, null))).isFalse();
     }
 
     @Test
     void brightnessMustBeWithinHalfAPointAndIsIgnoredWhenNotWanted() {
-        Lighting want = new Lighting(true, 50.0, null);
-        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, want, new Lighting(true, 50.5, null)))
+        Lighting want = new Lighting(true, 50.0, null, null);
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, want, new Lighting(true, 50.5, null, null)))
             .isTrue();
-        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, want, new Lighting(true, 49.5, null)))
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, want, new Lighting(true, 49.5, null, null)))
             .isTrue();
-        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, want, new Lighting(true, 50.51, null)))
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, want, new Lighting(true, 50.51, null, null)))
             .isFalse();
-        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, want, new Lighting(true, 49.49, null)))
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, want, new Lighting(true, 49.49, null, null)))
             .isFalse();
-        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, want, new Lighting(true, null, null)))
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, want, new Lighting(true, null, null, null)))
             .isFalse();
-        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, new Lighting(null, 50.0, null),
-            new Lighting(false, 50.0, null))).isTrue();
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, new Lighting(null, 50.0, null, null),
+            new Lighting(false, 50.0, null, null))).isTrue();
     }
 
     @Test
     void theActiveSceneIsNeverPartOfSettling() {
-        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, new Lighting(true, null, "a"),
-            new Lighting(true, null, "b"))).isTrue();
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, new Lighting(true, null, null, "a"),
+            new Lighting(true, null, null, "b"))).isTrue();
     }
 
     @Test
     void aTargetThatConstrainsNothingNeverSettles() {
-        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, Lighting.EMPTY, new Lighting(true, 1.0, null)))
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, Lighting.EMPTY,
+            new Lighting(true, 1.0, null, null))).isFalse();
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, null, new Lighting(true, 1.0, null, null)))
             .isFalse();
-        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, null, new Lighting(true, 1.0, null)))
-            .isFalse();
-        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, new Lighting(null, null, "x"),
-            new Lighting(true, 1.0, "x"))).isFalse();
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, new Lighting(null, null, null, "x"),
+            new Lighting(true, 1.0, null, "x"))).isFalse();
     }
 
     @Test
@@ -156,6 +159,88 @@ class ProjectionTest {
             33.335));
         assertThat(room(view).brightness()).isEqualTo(33.34);
         assertThat(StateProjector.round(null)).isNull();
+    }
+
+    /** Gives a fixture light a colour temperature and switches it on or off. */
+    private static Consumer<ArrayNode> light(int number, boolean on, Integer mirek, boolean valid) {
+        return data -> {
+            ObjectNode light = Fx.find(data, number);
+            ((ObjectNode) light.path("on")).put("on", on);
+            ObjectNode temperature = light.putObject("color_temperature");
+            temperature.put("mirek", mirek);
+            temperature.put("mirek_valid", valid);
+        };
+    }
+
+    @Test
+    void aGroupWithNoLitLightThatShowsAMirekReportsNone() {
+        assertThat(room(Fx.view()).mirek()).isNull();
+    }
+
+    @Test
+    void mirekIsTheMeanOfTheLitLightsThatShowOne() {
+        assertThat(room(Fx.changed(light(100, true, 300, true))).mirek()).isEqualTo(300);
+        assertThat(room(Fx.changed(light(100, true, 300, true).andThen(light(101, true, 400, true)))).mirek())
+            .isEqualTo(350);
+    }
+
+    @Test
+    void aMeanThatEndsInAHalfRoundsUp() {
+        CacheView view = Fx.changed(light(100, true, 300, true).andThen(light(101, true, 367, true)));
+        assertThat(room(view).mirek()).isEqualTo(334);
+    }
+
+    @Test
+    void aMeanBelowAHalfRoundsDown() {
+        CacheView view = Fx.changed(light(100, true, 300, true).andThen(light(101, true, 300, true))
+            .andThen(light(102, true, 301, true)));
+        assertThat(room(view).mirek()).isEqualTo(300);
+    }
+
+    @Test
+    void anUnlitLightIsLeftOutOfTheMean() {
+        CacheView view = Fx.changed(light(100, true, 300, true).andThen(light(101, false, 500, true)));
+        assertThat(room(view).mirek()).isEqualTo(300);
+    }
+
+    @Test
+    void aLightInXyModeIsLeftOutOfTheMean() {
+        CacheView view = Fx.changed(light(100, true, 300, true).andThen(light(101, true, 500, false)));
+        assertThat(room(view).mirek()).isEqualTo(300);
+    }
+
+    @Test
+    void aLitLightWithValidMirekButNoValueIsLeftOutOfTheMean() {
+        CacheView view = Fx.changed(light(100, true, 300, true).andThen(light(101, true, null, true)));
+        assertThat(room(view).mirek()).isEqualTo(300);
+    }
+
+    @Test
+    void aLightsMirekOutsideTheGroupIsLeftOutOfTheMean() {
+        assertThat(room(Fx.changed(light(104, true, 300, true))).mirek()).isNull();
+    }
+
+    @Test
+    void aLightWithNoOnStateIsLeftOutOfTheMean() {
+        CacheView view = Fx.changed(light(100, true, 300, true).andThen(data -> Fx.find(data, 100).remove("on")));
+        assertThat(room(view).mirek()).isNull();
+    }
+
+    @Test
+    void theGroupsReportedLightingCarriesMirekButItNeverDecidesWhetherACommandSettled() {
+        GroupState group = room(Fx.changed(light(100, true, 300, true)));
+        Lighting reported = (Lighting) PROJECTION.reported(group, HueFamilyProjection.LIGHTING);
+        assertThat(reported.mirek()).isEqualTo(300);
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, new Lighting(true, null, 450, null), reported))
+            .isTrue();
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, new Lighting(true, 50.0, 450, null),
+            new Lighting(true, 50.0, 300, null))).isTrue();
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, new Lighting(true, 50.0, 450, null),
+            new Lighting(true, 60.0, 450, null))).isFalse();
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, new Lighting(true, null, 450, null),
+            new Lighting(true, null, null, null))).isTrue();
+        assertThat(PROJECTION.settledBy(HueFamilyProjection.LIGHTING, new Lighting(null, null, 450, null),
+            new Lighting(true, null, 450, null))).isFalse();
     }
 
     @Test

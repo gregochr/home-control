@@ -15,6 +15,26 @@ import org.gregochr.home.platform.core.command.Combination;
 public sealed interface HueSpec extends CommandSpec
         permits OnSpec, OffSpec, ToggleSpec, LightSpec, RecallSpec, AllOffSpec, SnapshotSpec, RestoreSpec {
 
+    /** What a transition adds to the time {@code desired} may wait for the bridge to report the result. */
+    Duration SETTLE_MARGIN = Duration.ofSeconds(3);
+    /** The longest a transition's result may wait in {@code desired}, however long the fade. */
+    Duration SETTLE_CAP = Duration.ofSeconds(60);
+
+    /**
+     * The settle timeout of a command that carries a transition: the fade plus {@link #SETTLE_MARGIN}, at most
+     * {@link #SETTLE_CAP}.
+     *
+     * @param transitionMs the fade in milliseconds, or null for none
+     * @return the timeout, or empty (the queue's default) when there is no transition
+     */
+    static Optional<Duration> settleAfter(Integer transitionMs) {
+        if (transitionMs == null) {
+            return Optional.empty();
+        }
+        long millis = Math.min(transitionMs + SETTLE_MARGIN.toMillis(), SETTLE_CAP.toMillis());
+        return Optional.of(Duration.ofMillis(millis));
+    }
+
     @Override
     default Optional<Duration> staleAfter() {
         return Optional.empty();
