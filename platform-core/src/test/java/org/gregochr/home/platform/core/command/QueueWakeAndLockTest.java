@@ -119,7 +119,7 @@ class QueueWakeAndLockTest {
         CompletableFuture<Boolean> idle = new CompletableFuture<>();
         Thread waiter = Thread.ofPlatform().name("idle-waiter").start(() -> {
             try {
-                idle.complete(queue().awaitIdle(Duration.ofMinutes(10).toNanos()));
+                idle.complete(queue().awaitIdle(TestPatience.SOCKET.toNanos()));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 idle.completeExceptionally(e);
