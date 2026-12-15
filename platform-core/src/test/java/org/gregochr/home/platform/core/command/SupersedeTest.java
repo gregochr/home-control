@@ -26,6 +26,7 @@ import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.state.CommandEventData;
 import org.gregochr.home.platform.core.state.CommandEventStatus;
 import org.gregochr.home.platform.core.state.EventType;
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
 import org.gregochr.home.platform.core.testing.RecordingSubscriber;
 import org.gregochr.home.platform.core.testing.TestPatience;
@@ -334,7 +335,7 @@ class SupersedeTest {
         h.runNext("home");
 
         assertThat(future).isCompleted();
-        CommandStatus status = future.join();
+        CommandStatus status = Bounded.result(future);
         assertThat(status.commandId()).isEqualTo(older);
         assertThat(status.phase()).isEqualTo(CommandStatus.Phase.FINAL);
         assertThat(status.outcome()).isEqualTo(ok());

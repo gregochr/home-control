@@ -111,7 +111,7 @@ class ParkingWaiterTest {
                 Thread.currentThread().interrupt();
             }
         });
-        other.join();
+        Bounded.join(other);
 
         assertThat(waiter.deadlines()).containsExactly(deadline, deadline);
         assertThat(waiter.entries()).isEqualTo(2);
