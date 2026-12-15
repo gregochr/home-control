@@ -135,7 +135,7 @@ public final class OutsideArtFetcher implements AutoCloseable {
     }
 
     /** The sockets of one fetch, so the deadline can close them whichever step is blocked. */
-    private static final class OpenSockets {
+    static final class OpenSockets {
 
         private final List<Socket> sockets = new ArrayList<>();
         private boolean closed;
@@ -162,7 +162,7 @@ public final class OutsideArtFetcher implements AutoCloseable {
     }
 
     /** A socket's input whose every read waits at most the time left, and never forever. */
-    private static final class TimedInput extends InputStream {
+    static final class TimedInput extends InputStream {
 
         private final Socket socket;
         private final InputStream in;
