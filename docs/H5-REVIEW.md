@@ -175,6 +175,15 @@ budget stay in the services, as a pluggable pacing policy.
 - Raised by: extensibility #5, spike F3 and F4.
 - Kind: structural. Size: L. Amend ADR-0021 ("ramps in services" becomes "curves in services, runner in the
   platform").
+- **Refined (step 9.0, 2026-12-15; `docs/STEP-9.md` 2.2).** The curve code is split along PLAN §2's line (the
+  platform holds no device knowledge) rather than as D13 words it. `platform-core` holds only the **device-free
+  maths**, in a new `ramp` package: each curve's shape, its inverse, and placing points by units; pure, Spring-free,
+  no clock, no device. **Each service defines its own `Scale`** (what a unit is, the device's range, `linear`'s and
+  `wake`'s steps): Hue brightness in hue-service, Sonos volume in sonos-service. Both services need the same
+  arithmetic, and two copies would trip Sonar's duplication gate. The runner is in the platform as D13 says, with
+  each service's pacing (the Hue bridge-wide budget, the Sonos curve schedule) and outside-change watch plugged in,
+  and points run through an internal lane of the resource's queue. This is a deliberate refinement of D13, not a
+  reading of it; recorded in ADR-0021's amendment of 2026-12-15 and ADR-0033.
 
 **D14. A shape for occurrences.** `data.name` is required in the schema, and `catalogue-changed` becomes a platform
 constant. PLAN §3.4 gains a rule: an occurrence a client must not miss across a reconnect is also recorded in state.

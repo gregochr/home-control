@@ -24,6 +24,8 @@ Each is folded into the section named.
   15).
 - **OD5 liminal's Spotify path:** dropped (4; was question 21).
 - **OD6 CineLight on pause:** keeps recalling the stop scene (4; was question 22).
+- **OD6b Pause during the credits** (owner, 2026-12-15, replacing C8's first answer): a pause after the credits
+  restore still recalls the stop scene, cancelling the fade-back; a resume after the restore does nothing (4).
 - **OD7 Wake lights:** keep the mapping of brightness % to volume % (4; was question 24).
 - **OD8 Already-playing music at sleep:** kept. liminal skips the stream post when the room is `PLAYING` (4; was
   question 29).
@@ -978,13 +980,14 @@ PR that adds the flag to CineLight's DTO.
     `transitionMs: 10000` and `Prefer: wait=10`.
   - **`media.resume`:** recall the start scene only.
   - **`media.pause`:** recall the stop scene, as today (OD6).
-  - **After the credits restore** (the session has restored this `ratingKey`), `media.pause` and `media.resume` do
-    **nothing** (Codex, PR #129: C8). Otherwise a pause and resume during the credits would recall the stop scene and
-    then the start scene, replacing the fade-back with film lighting, and the later `media.stop` (which does nothing
-    once restored) would leave the room dim. The credits are the end of the film, so the room keeps coming back
-    whatever the player does; a rewind past the marker that keeps playing is still the same session and stays lit.
-    This narrows OD6 to the film itself, before the credits. Tests: scrobble, pause, resume, stop leaves the restore
-    running and recalls nothing; a pause before the scrobble still recalls the stop scene.
+  - **After the credits restore** (the session has restored this `ratingKey`; owner, 2026-12-15, OD6b):
+    `media.pause` still recalls the stop scene, as OD6 says, so a pause during the credits brings the room straight up
+    to the stop scene and cancels the fade-back. `media.resume` does **nothing**: the film is ending, so the room is
+    not dimmed again. The later `media.stop` does nothing either (below), and the room is left at the stop scene or
+    at the end of the fade-back, never dim. This replaces C8's first answer, where a pause after the restore did
+    nothing. Tests: scrobble, pause recalls the stop scene; scrobble, pause, resume, stop recalls nothing after the
+    pause and leaves the stop scene; scrobble, stop leaves the restore running; a pause before the scrobble recalls
+    the stop scene and a resume then recalls the start scene.
   - **`media.scrobble`** is the credits moment: CineFilm sends it at the credits marker (or at 92 % when a film has
     no marker). CineLight restores with `{positionMs: viewOffset, durationMs: duration}` from the payload, so the
     room fades back over what is left of the film, the credits (PLAN 6.6). On `no-snapshot` it recalls the stop
@@ -1441,5 +1444,5 @@ a doc. The owner's answers and the CineFilm correction of 2026-12-15 follow the 
 | C5 | P1. `DELETE` while the starter ran answered `no-ramp`, and the ramp installed afterwards, so liminal's snooze or stop left a wake ramp climbing. | `DELETE` finds the resolving ramp, marks it cancelled and answers 200 `cancelled deleted`; `finish()` refuses to install (2.3, 2.9). Gated-starter test. |
 | C6 | P1. A same-family command (a partial `light`) accepted while the ramp command was still queued, before the worker took it, escaped cancellation: C3's resolving marker was created only when the worker took the ramp. | The marker becomes **pending**, from enqueue: queued or resolving ramp commands are cancellable by every override accepted after them; a marked queued ramp is settled `cancelled` without running its starter (2.3). Gated-worker test for this ordering. |
 | C7 | P1. A point already taken by its worker but paused at the Hue limiter could send `on: true` after `all-off` cancelled its ramp and swept, relighting the room; the all-off barrier skipped internal points. | A send-time fence re-reads the cancel mark after the limiter or device lock, and every cancelling override awaits the ramp's running point through a dedicated completion barrier (bounded by `max-run`) before its own call, so the override's write always lands last (2.3). Gated-point tests for `all-off`, a zone `off` and a Sonos `set-volume`. |
-| C8 | P1. A pause and resume after the credits restore recalled the stop and then the start scene, cancelling the fade-back, and `media.stop` then did nothing, leaving the room dim. | Once the session has restored the item, `media.pause` and `media.resume` do nothing, so the fade-back runs to its end; OD6 is narrowed to the film before the credits (4). Tests for the sequence and for a pause before the scrobble. |
+| C8 | P1. A pause and resume after the credits restore recalled the stop and then the start scene, cancelling the fade-back, and `media.stop` then did nothing, leaving the room dim. | Once the session has restored the item, `media.pause` and `media.resume` do nothing, so the fade-back runs to its end; OD6 is narrowed to the film before the credits (4). Tests for the sequence and for a pause before the scrobble. Superseded by the owner on 2026-12-15 (OD6b): a pause after the restore recalls the stop scene; only `media.resume` does nothing. |
 | C9 | P1. A detached `HOLD` queued by `DELETE` behind a delayed worker could run after a later command on an overlapping zone and overwrite its brightness and mirek; holds were dropped only by commands on their own group. | Every cancel path also supersedes the holds it reaches: own group, overlapping groups, `all-off` and shutdown. Queued holds are dropped; running ones get the C7 send fence and completion barrier, so the later command lands last (2.9). Gated-worker tests for both cases. |
