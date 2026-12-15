@@ -18,6 +18,7 @@ import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.command.TransportSpec.Action;
 import org.gregochr.home.sonos.command.VolumeStepSpec.Direction;
@@ -148,7 +149,7 @@ class LockDisciplineTest {
             assertThat(setResult.get()).isNull();
             assertThat(rig.locks.probe().volumeQueueLength(FakeIds.player(1))).isEqualTo(1);
             gate.release();
-            setter.join();
+            Bounded.join(setter);
             rig.await(group);
             assertThat(applied(setResult.get())).isEqualTo(new VolumeValue(35));
         }
@@ -217,7 +218,7 @@ class LockDisciplineTest {
             assertThat(run.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isEqualTo(new Outcome.Succeeded(false,
                 null));
             assertThat(rig.sonos.calls()).containsExactly("play(1)", "readTopology(2)", "play(2)");
-            holder.join();
+            Bounded.join(holder);
         }
     }
 
@@ -245,7 +246,7 @@ class LockDisciplineTest {
                 }
             }
             finished += settle(rig, ids);
-            churn.join();
+            Bounded.join(churn);
 
             assertThat(finished).isPositive();
             assertThat(rig.checks.violations()).as("commands that ended on a worker still holding a lock").isEmpty();

@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.upnp.link;
 
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.slf4j.MDC;
 import org.gregochr.home.sonos.device.LinkThreads;
 import java.util.concurrent.atomic.AtomicReference;
@@ -270,7 +271,7 @@ class HouseholdFinderMdnsTest {
         Supplier<List<SsdpReplies.Found>> round = () -> {
             bothStarted.countDown();
             try {
-                release.await();
+                release.await(TestPatience.NETWORK_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 interruptedRounds.incrementAndGet();
             }
@@ -288,7 +289,7 @@ class HouseholdFinderMdnsTest {
             .isTrue();
         caller.interrupt();
         release.countDown();
-        caller.join();
+        Bounded.join(caller, TestPatience.NETWORK);
 
         assertThat(finished.get()).isEqualTo(2);
         assertThat(interruptedRounds.get()).isZero();

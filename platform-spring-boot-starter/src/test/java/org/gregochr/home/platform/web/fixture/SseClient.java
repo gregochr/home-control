@@ -125,7 +125,7 @@ public final class SseClient implements AutoCloseable {
     }
 
     private void read() {
-        try (Stream<String> lines = response.join().body()) {
+        try (Stream<String> lines = response.orTimeout(TestPatience.NETWORK_SECONDS, TimeUnit.SECONDS).join().body()) {
             String[] pending = new String[3];
             lines.forEach(line -> collect(line, pending));
         } catch (RuntimeException e) {

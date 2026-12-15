@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -105,8 +106,8 @@ class CommandLedgerTest {
         CompletableFuture<CommandStatus> done = ledger.await(id, WAIT);
 
         assertThat(done).isCompleted();
-        assertThat(done.join().phase()).isEqualTo(CommandStatus.Phase.FINAL);
-        assertThat(done.join().commandId()).isEqualTo(id);
+        assertThat(Bounded.result(done).phase()).isEqualTo(CommandStatus.Phase.FINAL);
+        assertThat(Bounded.result(done).commandId()).isEqualTo(id);
     }
 
     @Test
@@ -122,8 +123,8 @@ class CommandLedgerTest {
         h.runNext("lounge");
 
         assertThat(during.get()).isCompleted();
-        assertThat(during.get().join().commandId()).isEqualTo(id);
-        assertThat(during.get().join().phase()).isNotEqualTo(CommandStatus.Phase.FINAL);
+        assertThat(Bounded.result(during.get()).commandId()).isEqualTo(id);
+        assertThat(Bounded.result(during.get()).phase()).isNotEqualTo(CommandStatus.Phase.FINAL);
     }
 
     @Test

@@ -11,6 +11,7 @@ import java.util.Map;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.sonos.command.TransportSpec.Action;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
@@ -106,7 +107,7 @@ class ExecutorGroupVolumeSafetyTest {
             });
 
             assertThat(rig.await(group).outcome()).isEqualTo(DONE);
-            writer.join();
+            Bounded.join(writer);
             assertThat(rig.await(older).outcome()).isInstanceOf(Outcome.Succeeded.class);
             assertThat(rig.sonos.calls()).containsSubsequence("setVolume(2,10)", "setVolume(2,40)");
             assertThat(rig.sonos.volumeNow(2)).isEqualTo(40);

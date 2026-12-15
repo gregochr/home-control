@@ -17,6 +17,7 @@ import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.ResourceKind;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
 import org.gregochr.home.platform.core.time.Scheduler;
@@ -172,7 +173,7 @@ class OutcomeStoreTest {
         for (int n = 1; n <= 4; n++) {
             CompletableFuture<CommandStatus> future = store.await(id(n), WAIT);
             assertThat(future).isCompleted();
-            assertThat(future.join()).isEqualTo(store.find(id(n)).orElseThrow());
+            assertThat(Bounded.result(future)).isEqualTo(store.find(id(n)).orElseThrow());
         }
         assertThat(scheduler.pendingTasks()).isZero();
     }
@@ -187,7 +188,7 @@ class OutcomeStoreTest {
         record(1, new Outcome.Succeeded(false, null));
         store.wake();
 
-        assertThat(future.join()).isEqualTo(finalStatus(1, 1, new Outcome.Succeeded(false, null)));
+        assertThat(Bounded.result(future)).isEqualTo(finalStatus(1, 1, new Outcome.Succeeded(false, null)));
         assertThat(scheduler.pendingTasks()).isZero();
     }
 
@@ -213,8 +214,8 @@ class OutcomeStoreTest {
         store.wake();
 
         assertThat(future).isCompleted();
-        assertThat(future.join()).isEqualTo(finalStatus(1, 3, new Outcome.Succeeded(false, 40)));
-        assertThat(future.join().commandId()).isEqualTo(id(1));
+        assertThat(Bounded.result(future)).isEqualTo(finalStatus(1, 3, new Outcome.Succeeded(false, 40)));
+        assertThat(Bounded.result(future).commandId()).isEqualTo(id(1));
         assertThat(scheduler.pendingTasks()).isZero();
     }
 
@@ -232,7 +233,7 @@ class OutcomeStoreTest {
         record(2, new Outcome.Failed(Problems.internal()));
         store.wake();
 
-        assertThat(future.join().outcome()).isEqualTo(new Outcome.Failed(Problems.internal()));
+        assertThat(Bounded.result(future).outcome()).isEqualTo(new Outcome.Failed(Problems.internal()));
     }
 
     @Test
@@ -246,7 +247,7 @@ class OutcomeStoreTest {
         record(2, new Outcome.DroppedStale());
         store.wake();
 
-        assertThat(future.join().outcome()).isEqualTo(new Outcome.DroppedStale());
+        assertThat(Bounded.result(future).outcome()).isEqualTo(new Outcome.DroppedStale());
     }
 
     @Test
@@ -265,7 +266,7 @@ class OutcomeStoreTest {
         scheduler.advance(Duration.ofMillis(1));
 
         assertThat(future).isCompleted();
-        CommandStatus status = future.join();
+        CommandStatus status = Bounded.result(future);
         assertThat(status.commandId()).isEqualTo(id(1));
         assertThat(status.phase()).isEqualTo(CommandStatus.Phase.RUNNING);
         assertThat(status.outcome()).isNull();
@@ -278,7 +279,8 @@ class OutcomeStoreTest {
 
         scheduler.advance(WAIT);
 
-        assertThat(future.join()).isEqualTo(new CommandStatus(id(1), "cmd1", CommandStatus.Phase.QUEUED, null));
+        assertThat(Bounded.result(future))
+            .isEqualTo(new CommandStatus(id(1), "cmd1", CommandStatus.Phase.QUEUED, null));
         assertThat(scheduler.pendingTasks()).isZero();
     }
 
@@ -293,8 +295,8 @@ class OutcomeStoreTest {
 
         scheduler.advance(WAIT);
 
-        assertThat(future.join()).isEqualTo(new CommandStatus(id(1), "cmd1", CommandStatus.Phase.RUNNING, null, "c",
-            enqueued, started, null));
+        assertThat(Bounded.result(future)).isEqualTo(new CommandStatus(id(1), "cmd1",
+            CommandStatus.Phase.RUNNING, null, "c", enqueued, started, null));
     }
 
     @Test
@@ -305,8 +307,8 @@ class OutcomeStoreTest {
 
         scheduler.advance(WAIT);
 
-        assertThat(future.join()).isEqualTo(new CommandStatus(id(1), "cmd1", CommandStatus.Phase.QUEUED, null, "c",
-            enqueued, null, null));
+        assertThat(Bounded.result(future)).isEqualTo(new CommandStatus(id(1), "cmd1",
+            CommandStatus.Phase.QUEUED, null, "c", enqueued, null, null));
     }
 
     @Test
@@ -339,8 +341,8 @@ class OutcomeStoreTest {
         record(1, new Outcome.Succeeded(true, null));
         record(2, new Outcome.Succeeded(true, null));
 
-        assertThat(store.await(id(1), WAIT).join().outcome()).isEqualTo(new Outcome.Succeeded(true, null));
-        assertThat(store.await(id(2), WAIT).join().outcome()).isEqualTo(new Outcome.Succeeded(true, null));
+        assertThat(Bounded.result(store.await(id(1), WAIT)).outcome()).isEqualTo(new Outcome.Succeeded(true, null));
+        assertThat(Bounded.result(store.await(id(2), WAIT)).outcome()).isEqualTo(new Outcome.Succeeded(true, null));
     }
 
     @Test
@@ -352,7 +354,7 @@ class OutcomeStoreTest {
 
         CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
 
-        assertThat(future.join().outcome()).isEqualTo(new Outcome.Succeeded(false, null));
+        assertThat(Bounded.result(future).outcome()).isEqualTo(new Outcome.Succeeded(false, null));
     }
 
     @Test
@@ -386,7 +388,7 @@ class OutcomeStoreTest {
 
         scheduler.advance(WAIT);
 
-        CommandStatus status = future.join();
+        CommandStatus status = Bounded.result(future);
         assertThat(status.commandId()).isEqualTo(id(1));
         assertThat(status.phase()).isEqualTo(CommandStatus.Phase.QUEUED);
         assertThat(status.outcome()).isNull();
@@ -412,7 +414,7 @@ class OutcomeStoreTest {
 
         CompletableFuture<CommandStatus> future = immediate.await(id(1), Duration.ZERO);
 
-        assertThat(future.join().phase()).isEqualTo(CommandStatus.Phase.QUEUED);
+        assertThat(Bounded.result(future).phase()).isEqualTo(CommandStatus.Phase.QUEUED);
     }
 
     @Test
@@ -438,7 +440,7 @@ class OutcomeStoreTest {
         CompletableFuture<CommandStatus> future = store.await(id(1), WAIT);
 
         assertThat(future).isCompleted();
-        assertThat(future.join().outcome()).isEqualTo(new Outcome.Succeeded(false, null));
+        assertThat(Bounded.result(future).outcome()).isEqualTo(new Outcome.Succeeded(false, null));
     }
 
     @Test

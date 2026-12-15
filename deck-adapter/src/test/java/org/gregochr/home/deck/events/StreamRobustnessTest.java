@@ -15,6 +15,7 @@ import org.gregochr.home.deck.testing.Envelopes.Cmd;
 import org.gregochr.home.deck.testing.FakeEventServer.Connection;
 import org.gregochr.home.deck.testing.LogCapture;
 import org.gregochr.home.platform.core.testing.BlockingWaiter;
+import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Waiter;
 import ch.qos.logback.classic.Level;
@@ -172,7 +173,7 @@ class StreamRobustnessTest {
             assertThat(rig.loop.openConnections()).as("the old one still counts").isEqualTo(1);
 
             release.countDown();
-            advancing.join();
+            Bounded.join(advancing, TestPatience.NETWORK);
             first.awaitClientGone();
             rig.reconnect(StreamRig.SECOND);
             Connection second = rig.server.awaitConnection(2);
@@ -184,7 +185,7 @@ class StreamRobustnessTest {
         } finally {
             release.countDown();
             if (advancing != null) {
-                advancing.join();
+                Bounded.join(advancing, TestPatience.NETWORK);
             }
         }
     }
