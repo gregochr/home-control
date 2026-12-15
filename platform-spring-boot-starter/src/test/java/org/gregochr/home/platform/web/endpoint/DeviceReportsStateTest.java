@@ -44,7 +44,7 @@ class DeviceReportsStateTest {
         JsonMapper json = JsonMapper.builder().build();
         assertThat(json.readTree(body)).isEqualTo(json.readTree("""
             {"service":"lamp","resources":{
-              "lamps/desk":{"reported":{"online":true,"power":"on"},"desired":null,"pendingCommandId":null},
-              "lamps/hall":{"reported":null,"desired":null,"pendingCommandId":null}}}"""));
+              "lamps/desk":{"reported":{"online":true,"power":"on"},"desired":null,"pendingCommandId":null,"ramp":null},
+              "lamps/hall":{"reported":null,"desired":null,"pendingCommandId":null,"ramp":null}}}"""));
     }
 }

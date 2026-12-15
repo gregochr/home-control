@@ -1,5 +1,6 @@
 package org.gregochr.home.deck.events;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -41,6 +42,9 @@ final class PactBodies {
 
     private static final String PROBLEM_PREFIX = "urn:home-control:problem:";
 
+    private static final String RAMP_STARTS = "2026-12-14T22:00:00.000Z";
+    private static final String RAMP_ENDS = "2026-12-14T22:35:00.000Z";
+
     private PactBodies() {
     }
 
@@ -79,6 +83,57 @@ final class PactBodies {
      */
     static DslPart state(int seq, String resource, Consumer<LambdaDslObject> data) {
         return envelope("state", seq, resource, data);
+    }
+
+    /**
+     * Says that a state has no ramp: {@code "ramp": null}, which every state carries when nothing ramps (step 9).
+     * The adapter reads no ramp, so what it sends is only that the member may be there.
+     *
+     * @param data the state's {@code data}
+     */
+    static void noRamp(LambdaDslObject data) {
+        data.nullValue("ramp");
+    }
+
+    /**
+     * Says that a state has a ramp, as a service writes one (STEP-9 2.7). The adapter reads nothing of it; the member
+     * is in the pact so that a service's real {@code RampState} is verified against it, and a consumer test proves the
+     * adapter's mirror is the same with or without it.
+     *
+     * @param data the state's {@code data}
+     * @param mirek true for a Hue ramp, which moves colour temperature too; false for a Sonos one, where the mirek
+     *     members are null
+     * @param problem true when the last point failed, so {@code lastProblem} is an object; false when it is null
+     */
+    static void ramp(LambdaDslObject data, boolean mirek, boolean problem) {
+        data.object("ramp", ramp -> {
+            ramp.stringType("commandId", "00000000-0000-4000-8000-000000000042");
+            ramp.stringMatcher("rampKey", "[A-Za-z0-9._-]{1,64}", "dusk-1");
+            ramp.stringMatcher("curve", "cubic|linear|logarithmic|wake", "cubic");
+            ramp.numberType("from", mirek ? new BigDecimal("60.00") : new BigDecimal(40));
+            ramp.numberType("to", mirek ? new BigDecimal("0.00") : BigDecimal.ZERO);
+            if (mirek) {
+                ramp.integerType("mirekFrom", 222);
+                ramp.integerType("mirekTo", 500);
+            } else {
+                ramp.nullValue("mirekFrom");
+                ramp.nullValue("mirekTo");
+            }
+            ramp.integerType("durationMs", 2_100_000);
+            ramp.stringMatcher("startAt", FINISHED_AT_REGEX, RAMP_STARTS);
+            ramp.stringMatcher("endAt", FINISHED_AT_REGEX, RAMP_ENDS);
+            ramp.booleanType("thenOff", true);
+            ramp.stringMatcher("state", "scheduled|running|ending", "running");
+            ramp.integerType("failures", problem ? 1 : 0);
+            if (problem) {
+                ramp.object("lastProblem", last -> {
+                    last.stringMatcher("type", "urn:home-control:problem:[a-z-]+", PROBLEM_PREFIX + "device-timeout");
+                    last.stringType("failedStep", "ramp/end");
+                });
+            } else {
+                ramp.nullValue("lastProblem");
+            }
+        });
     }
 
     /**

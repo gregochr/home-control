@@ -84,10 +84,10 @@ class BootstrapTest {
     private Bootstrap bootstrap(String pin, LinkTimings timings, Executor executor, List<InetSocketAddress> seeds,
                                 Bootstrap.TopologyReader reader) {
         Set<Integer> ports = Set.of(rig.speaker(1).address().getPort(), second.address().getPort());
-        HouseholdFinder finder = new HouseholdFinder(new SsdpSearch(channel, searchClock.ticker(),
+        HouseholdFinder finder = FinderBuilder.over(rig.calls).ssdp(new SsdpSearch(channel, searchClock.ticker(),
             address -> ports.contains(address.getPort()), timings.ssdpSends(), timings.ssdpInterval(),
-            timings.ssdpWindow()), rig.calls, seeds, address -> ports.contains(address.getPort()), rig.ticker,
-            timings.confirmTimeout());
+            timings.ssdpWindow())).seeds(seeds).policy(address -> ports.contains(address.getPort()))
+            .ticker(rig.ticker).confirmTimeout(timings.confirmTimeout()).build();
         return new Bootstrap(finder, state, pin, rig.cache, reader, scheduler, executor, rig.ticker, timings,
             changes::incrementAndGet);
     }
@@ -111,10 +111,11 @@ class BootstrapTest {
     @Test
     void aHouseholdOnlyMdnsFoundIsChosenAndReportedAsMdns() {
         Set<Integer> ports = Set.of(rig.speaker(1).address().getPort(), second.address().getPort());
-        HouseholdFinder finder = new HouseholdFinder(List::of, () -> List.of(new SsdpReplies.Found(
-            FakeIds.player(1), FakeIds.HOUSEHOLD_1, rig.speaker(1).address())), rig.calls, List.of(),
-            address -> ports.contains(address.getPort()), rig.ticker, TestTimings.normal().confirmTimeout(), null,
-            address -> Optional.of(FakeIds.player(1)));
+        HouseholdFinder finder = FinderBuilder.over(rig.calls).mdns(() -> List.of(new SsdpReplies.Found(
+            FakeIds.player(1), FakeIds.HOUSEHOLD_1, rig.speaker(1).address())))
+            .policy(address -> ports.contains(address.getPort())).ticker(rig.ticker)
+            .confirmTimeout(TestTimings.normal().confirmTimeout())
+            .players(address -> Optional.of(FakeIds.player(1))).build();
         new Bootstrap(finder, state, "", rig.cache, rig.transport::readTopology, scheduler, Runnable::run,
             rig.ticker, TestTimings.normal(), changes::incrementAndGet).kick();
 

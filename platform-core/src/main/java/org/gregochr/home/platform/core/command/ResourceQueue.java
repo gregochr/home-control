@@ -473,10 +473,13 @@ final class ResourceQueue {
         return deps.store().get(id).reported();
     }
 
-    /** Stores the report with the recomputed desired (a failing hook is logged and desired left out). */
+    /**
+     * Stores the report with the recomputed desired (a failing hook is logged and desired left out). The ramp is not
+     * the queue's to change, so the one in the store is kept.
+     */
     private void publish(Object reported) {
         var next = tracker.state(reported, pendingCommandId(), running, queued);
-        deps.store().update(id, state -> next);
+        deps.store().update(id, state -> next.withRamp(state.ramp()));
         if (view.abandoned()) {
             settleWhatIsHeld();
         }

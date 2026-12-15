@@ -22,6 +22,7 @@ import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.state.CommandEventStatus;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.EventProbe;
+import org.gregochr.home.platform.core.testing.Ramps;
 import org.gregochr.home.platform.web.sse.SubscriberSlots;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
@@ -96,6 +97,18 @@ class SonosPactVerificationTest extends SonosApiTestBase {
 
     @State("room lounge plays a track in a group with bed1 and the household is online")
     void playingInAGroup() {
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
+        sonos.report(1, PactHousehold.playing());
+    }
+
+    @State("room lounge plays and a ramp runs on it")
+    void playingWithARamp() {
+        PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
+        sonos.report(1, PactHousehold.playing());
+    }
+
+    @State("room lounge plays and no ramp runs on it")
+    void playingWithNoRamp() {
         PactHousehold.publish(sonos, store, true, "Lounge", "Bed1");
         sonos.report(1, PactHousehold.playing());
     }
@@ -221,6 +234,27 @@ class SonosPactVerificationTest extends SonosApiTestBase {
     String favourite() throws InterruptedException {
         return codec.encode(EventProbe.firstMatching(store, () -> sonos.report(1, PactHousehold.playingFavourite()),
             EventProbe.state(LOUNGE, PactHousehold.favourite())));
+    }
+
+    /**
+     * No ramp can be created yet (step 9b1), so the state carries a real {@code RampState} that the test puts in the
+     * store, and the service's own codec writes it. The ramp is taken out again before the interaction ends.
+     */
+    @PactVerifyProvider("a state event for a room with a ramp")
+    String ramping() throws InterruptedException {
+        try {
+            return codec.encode(EventProbe.firstMatching(store,
+                () -> store.update(PactHousehold.room("lounge"), state -> state.withRamp(Ramps.sonos())),
+                EventProbe.state(LOUNGE, state -> state.ramp() != null)));
+        } finally {
+            store.update(PactHousehold.room("lounge"), state -> state.withRamp(null));
+        }
+    }
+
+    @PactVerifyProvider("a state event for a room with no ramp")
+    String notRamping() throws InterruptedException {
+        return codec.encode(EventProbe.firstMatching(store, () -> sonos.report(1, PactHousehold.playingLouder()),
+            EventProbe.state(LOUNGE, state -> state.ramp() == null && state.pendingCommandId() == null)));
     }
 
     @PactVerifyProvider("a state event for a room that has gone")

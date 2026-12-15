@@ -23,7 +23,7 @@ final class TestData {
 
     /** A {@code state} event for {@code rooms/<key>} with the given {@code seq}. */
     static Event stateEvent(long seq, String key) {
-        return event(EventType.STATE, seq, "rooms/" + key, new ResourceState("on-" + seq, null, null));
+        return event(EventType.STATE, seq, "rooms/" + key, new ResourceState("on-" + seq, null, null, null));
     }
 
     static Event event(EventType type, long seq, String resource, Object data) {

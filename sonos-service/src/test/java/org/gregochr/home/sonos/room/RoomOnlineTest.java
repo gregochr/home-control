@@ -69,7 +69,7 @@ class RoomOnlineTest {
             sonos.statusOf(1, status[0], status[1]);
             sonos.statusChanged(1);
             RoomState state = room(ROOM_1);
-            assertThat(availability.offline(ROOM_1, new ResourceState(state, null, null)))
+            assertThat(availability.offline(ROOM_1, new ResourceState(state, null, null, null)))
                 .as("online=%s apiDisabled=%s", status[0], status[1]).isEqualTo(!state.online());
             assertThat(state.online()).isEqualTo(status[0] && !status[1]);
         }

@@ -454,6 +454,203 @@
       "contents": {
         "content": {
           "data": {
+            "ramp": {
+              "commandId": "00000000-0000-4000-8000-000000000042",
+              "curve": "cubic",
+              "durationMs": 2100000,
+              "endAt": "2026-12-14T22:35:00.000Z",
+              "failures": 1,
+              "from": 40,
+              "lastProblem": {
+                "failedStep": "ramp/end",
+                "type": "urn:home-control:problem:device-timeout"
+              },
+              "mirekFrom": null,
+              "mirekTo": null,
+              "rampKey": "dusk-1",
+              "startAt": "2026-12-14T22:00:00.000Z",
+              "state": "running",
+              "thenOff": true,
+              "to": 0
+            },
+            "reported": {
+              "online": true,
+              "playback": "PLAYING",
+              "volume": 20
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 12,
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for a room with a ramp",
+      "key": "52e171ee",
+      "matchingRules": {
+        "body": {
+          "$.data.ramp.commandId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.data.ramp.curve": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "cubic|linear|logarithmic|wake"
+              }
+            ]
+          },
+          "$.data.ramp.durationMs": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.data.ramp.endAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+              }
+            ]
+          },
+          "$.data.ramp.failures": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.data.ramp.from": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "number"
+              }
+            ]
+          },
+          "$.data.ramp.lastProblem.failedStep": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.data.ramp.lastProblem.type": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "urn:home-control:problem:[a-z-]+"
+              }
+            ]
+          },
+          "$.data.ramp.rampKey": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[A-Za-z0-9._-]{1,64}"
+              }
+            ]
+          },
+          "$.data.ramp.startAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+              }
+            ]
+          },
+          "$.data.ramp.state": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "scheduled|running|ending"
+              }
+            ]
+          },
+          "$.data.ramp.thenOff": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.data.ramp.to": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "number"
+              }
+            ]
+          },
+          "$.data.reported.volume": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge plays and a ramp runs on it"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.SonosEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
             "clientId": "deck",
             "command": "set-volume",
             "finishedAt": "2026-12-10T12:00:00.000Z",
@@ -649,6 +846,75 @@
       "providerStates": [
         {
           "name": "room lounge plays and its speaker stops answering while a command runs"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.home.deck.events.SonosEventsPactTest$WritesThePact.aRefusedOpenEndsTheSessionAsRefusedWithTheRetryAfter(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "ramp": null,
+            "reported": {
+              "online": true,
+              "playback": "PLAYING",
+              "volume": 20
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 13,
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for a room with no ramp",
+      "key": "1c0b79d2",
+      "matchingRules": {
+        "body": {
+          "$.data.reported.volume": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge plays and no ramp runs on it"
         }
       ],
       "transport": "http",

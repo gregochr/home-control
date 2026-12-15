@@ -225,6 +225,17 @@ final class PactHousehold {
             List.of(first, HouseholdIds.hashed(FakeIds.HOUSEHOLD_2)), first, 5, false, false));
     }
 
+    /**
+     * The room plays a track at another volume than {@link #playing()}, so that a report of it changes the room's
+     * state.
+     *
+     * @return the report
+     */
+    static PlayerReport playingLouder() {
+        return new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:1", SourceKind.RADIO, null, null, null,
+            new TrackState.Present(new Track("Track A", "Artist A", "Album A")), 25, false, false);
+    }
+
     static PlayerReport playingFavourite() {
         return new PlayerReport(TransportState.PLAYING, "x-sonosapi-stream:s12345?sid=279&flags=40&sn=1",
             SourceKind.RADIO, null, null, null, TrackState.ABSENT, 20, false, false);

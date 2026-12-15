@@ -23,7 +23,7 @@ class EventLogTest {
 
     private static final String EPOCH = TestData.EPOCH.toString();
     private static final Map<String, ResourceState> STATES = Map.of("rooms/lounge",
-        new ResourceState("on", null, null));
+        new ResourceState("on", null, null, null));
 
     private final ManualScheduler scheduler = new ManualScheduler();
     private final EventLog log = new EventLog(TestData.HUE, scheduler.clock(), () -> 0L, scheduler, TestData.EPOCH);
@@ -31,7 +31,7 @@ class EventLogTest {
     private List<Event> append(int count) {
         List<Event> appended = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            appended.add(log.append(EventType.STATE, "rooms/lounge", new ResourceState("v" + i, null, null)));
+            appended.add(log.append(EventType.STATE, "rooms/lounge", new ResourceState("v" + i, null, null, null)));
         }
         return appended;
     }
@@ -156,7 +156,7 @@ class EventLogTest {
         append(2);
         RecordingSubscriber sink = new RecordingSubscriber();
         log.subscribe(null, STATES, sink).start();
-        Event later = log.append(EventType.STATE, "rooms/lounge", new ResourceState("later", null, null));
+        Event later = log.append(EventType.STATE, "rooms/lounge", new ResourceState("later", null, null, null));
         await().atMost(PATIENCE).untilAsserted(() -> assertThat(sink.events()).hasSize(2));
         assertThat(sink.events().get(0).type()).isEqualTo(EventType.SNAPSHOT);
         assertThat(sink.events().get(0).seq()).isEqualTo(2);

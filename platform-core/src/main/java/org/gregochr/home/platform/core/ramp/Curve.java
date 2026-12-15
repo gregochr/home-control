@@ -1,5 +1,7 @@
 package org.gregochr.home.platform.core.ramp;
 
+import java.util.Locale;
+
 /**
  * The four named ramp curves. A curve is a falling shape {@code f(p)} over progress {@code p} in [0, 1], with
  * {@code f(0) = 1}, and its inverse; the arithmetic that places a point where the value crosses each unit is built on
@@ -23,6 +25,15 @@ public enum Curve {
     WAKE;
 
     private static final double DECAY_RATE = 4.0;
+
+    /**
+     * Returns the name used on the wire and in the API.
+     *
+     * @return the lower-case name: {@code cubic}, {@code linear}, {@code logarithmic} or {@code wake}
+     */
+    public String wire() {
+        return name().toLowerCase(Locale.ROOT);
+    }
 
     /**
      * Tells whether this curve has a continuous shape that {@link #shape} and {@link #inverse} can evaluate.

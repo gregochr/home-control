@@ -40,13 +40,13 @@ class EventCodecTest {
         desired.put("power", true);
         desired.put("brightness", 40);
         SnapshotData data = new SnapshotData(Map.of(
-            "rooms/lounge", new ResourceState(Map.of("on", true), desired, "c1"),
+            "rooms/lounge", new ResourceState(Map.of("on", true), desired, "c1", null),
             "rooms/kitchen", ResourceState.EMPTY));
         assertThat(codec.encode(event(EventType.SNAPSHOT, 7, null, data))).isEqualTo(
             "{\"type\":\"snapshot\"," + HEAD + ",\"seq\":7," + TAIL + ",\"data\":{\"resources\":{"
-                + "\"rooms/kitchen\":{\"reported\":null,\"desired\":null,\"pendingCommandId\":null},"
+                + "\"rooms/kitchen\":{\"reported\":null,\"desired\":null,\"pendingCommandId\":null,\"ramp\":null},"
                 + "\"rooms/lounge\":{\"reported\":{\"on\":true},\"desired\":{\"power\":true,\"brightness\":40},"
-                + "\"pendingCommandId\":\"c1\"}}}}");
+                + "\"pendingCommandId\":\"c1\",\"ramp\":null}}}}");
     }
 
     @Test
@@ -57,18 +57,19 @@ class EventCodecTest {
 
     @Test
     void aStateEventCarriesTheFullStateWithNullsSpelledOut() {
-        ResourceState state = new ResourceState(Map.of("on", true), null, null);
+        ResourceState state = new ResourceState(Map.of("on", true), null, null, null);
         assertThat(codec.encode(event(EventType.STATE, 8, "rooms/lounge", state))).isEqualTo(
             "{\"type\":\"state\"," + HEAD + ",\"resource\":\"rooms/lounge\",\"seq\":8," + TAIL
-                + ",\"data\":{\"reported\":{\"on\":true},\"desired\":null,\"pendingCommandId\":null}}");
+                + ",\"data\":{\"reported\":{\"on\":true},\"desired\":null,\"pendingCommandId\":null,\"ramp\":null}}");
     }
 
     @Test
     void aStateEventWithEveryPartSet() {
-        ResourceState state = new ResourceState("on", Map.of("power", false), "7b0c");
+        ResourceState state = new ResourceState("on", Map.of("power", false), "7b0c", null);
         assertThat(codec.encode(event(EventType.STATE, 9, "zones/cinema", state))).isEqualTo(
             "{\"type\":\"state\"," + HEAD + ",\"resource\":\"zones/cinema\",\"seq\":9," + TAIL
-                + ",\"data\":{\"reported\":\"on\",\"desired\":{\"power\":false},\"pendingCommandId\":\"7b0c\"}}");
+                + ",\"data\":{\"reported\":\"on\",\"desired\":{\"power\":false},\"pendingCommandId\":\"7b0c\","
+                + "\"ramp\":null}}");
     }
 
     @Test
@@ -202,8 +203,8 @@ class EventCodecTest {
     @Test
     void theClientAndTheTimesFollowTheProblemInTheirOwnOrder() {
         Problem problem = new Problem(ProblemType.DEVICE_TIMEOUT, "Device timeout", null, Map.of());
-        CommandEventData data = new CommandEventData("c3", "on", CommandEventStatus.FAILED, null, null, problem,
-            "deck", Instant.parse("2026-12-05T10:00:00Z"), Instant.parse("2026-12-05T10:00:00.250Z"),
+        CommandEventData data = new CommandEventData("c3", "on", CommandEventStatus.FAILED, null, null, problem)
+                .withCaller("deck", Instant.parse("2026-12-05T10:00:00Z"), Instant.parse("2026-12-05T10:00:00.250Z"),
             Instant.parse("2026-12-05T10:00:01.0005Z"));
         assertThat(codec.encode(event(EventType.COMMAND, 20, "rooms/lounge", data))).contains(
             "\"data\":{\"commandId\":\"c3\",\"command\":\"on\",\"status\":\"failed\",\"problem\":{"
@@ -215,7 +216,9 @@ class EventCodecTest {
     @Test
     void aCommandThatNeverStartedLeavesStartedAtOutAndEveryOptionalFieldIsOptional() {
         CommandEventData dropped = new CommandEventData("c4", "on", CommandEventStatus.DROPPED_STALE, null, null,
-            null, "cinema", Instant.parse("2026-12-05T10:00:00Z"), null, Instant.parse("2026-12-05T10:00:07Z"));
+            null)
+            .withCaller("cinema", Instant.parse("2026-12-05T10:00:00Z"), null,
+                Instant.parse("2026-12-05T10:00:07Z"));
         assertThat(codec.encode(event(EventType.COMMAND, 21, "rooms/lounge", dropped))).contains(
             "\"status\":\"dropped_stale\",\"clientId\":\"cinema\",\"enqueuedAt\":\"2026-12-05T10:00:00.000Z\","
                 + "\"finishedAt\":\"2026-12-05T10:00:07.000Z\"}}");

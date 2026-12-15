@@ -158,13 +158,16 @@ final class DesiredTracker {
         return desired;
     }
 
-    /** The resource's new state: the report, the folded desired and the pending command. */
+    /**
+     * The resource's new state: the report, the folded desired and the pending command. The ramp is left null: the
+     * ramp belongs to the store, so the caller stamps the stored one onto this state inside the store's update.
+     */
     ResourceState state(Object reported, String pending, RunningCommand running, List<QueuedCommand> queued) {
         try {
-            return new ResourceState(reported, fold(reported, running, queued), pending);
+            return new ResourceState(reported, fold(reported, running, queued), pending, null);
         } catch (RuntimeException e) {
             LOG.error("Could not recompute desired, so it is left out", e);
-            return new ResourceState(reported, null, pending);
+            return new ResourceState(reported, null, pending, null);
         }
     }
 

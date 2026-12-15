@@ -28,8 +28,8 @@ final class Finders {
         LinkTimings timings = settings.timings();
         SsdpSearch ssdp = new SsdpSearch(channel, clocks.ticker(), policy, timings.ssdpSends(),
             timings.ssdpInterval(), timings.ssdpWindow());
-        return new HouseholdFinder(() -> ssdp.search().found(), mdnsRound(settings, clocks, policy, addresses), calls,
-            settings.seeds(), policy, clocks.ticker(), timings.confirmTimeout());
+        return HouseholdFinder.overTcp(() -> ssdp.search().found(), mdnsRound(settings, clocks, policy, addresses),
+            calls, settings.seeds(), policy, clocks.ticker(), timings.confirmTimeout());
     }
 
     private static Supplier<List<SsdpReplies.Found>> mdnsRound(LinkSettings settings, LinkClocks clocks,

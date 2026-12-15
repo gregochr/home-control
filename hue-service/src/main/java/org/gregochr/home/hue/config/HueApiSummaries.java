@@ -24,6 +24,7 @@ final class HueApiSummaries {
             "POST " + KEY + "/snapshot", "Remember every light of a room or zone as it is now (kept in memory)",
             "POST " + KEY + "/snapshot/restore", "Fade a room or zone back to its snapshot, over transitionMs or from "
                 + "positionMs to the end of durationMs; fails no-snapshot if there is none",
-            "GET /v1/catalogue", "The rooms, zones, scenes and lights, with their keys, ids and names"));
+            "GET /v1/catalogue", "The rooms, zones, scenes and lights, with their keys, ids and names"),
+            HueApiSchemas.bodies(), HueApiSchemas.states());
     }
 }

@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
+import java.util.Arrays;
+
+import org.gregochr.home.platform.core.state.RampState;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -75,5 +78,17 @@ class CurveTest {
             .hasMessage("wake has no continuous shape");
         assertThatThrownBy(() -> Curve.WAKE.inverse(0.5)).isInstanceOf(UnsupportedOperationException.class)
             .hasMessage("wake has no continuous shape");
+    }
+
+    @Test
+    void theStateLayersListOfCurveNamesEqualsTheEnumsWireNames() {
+        assertThat(RampState.CURVES).containsExactlyInAnyOrderElementsOf(
+            Arrays.stream(Curve.values()).map(Curve::wire).toList());
+    }
+
+    @Test
+    void theWireNamesAreTheLowerCaseNames() {
+        assertThat(Arrays.stream(Curve.values()).map(Curve::wire).toList())
+            .containsExactly("cubic", "linear", "logarithmic", "wake");
     }
 }

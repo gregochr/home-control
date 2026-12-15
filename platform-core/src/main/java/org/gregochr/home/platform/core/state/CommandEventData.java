@@ -18,19 +18,32 @@ import org.gregochr.home.platform.core.problem.Problem;
  * @param enqueuedAt when the command was accepted (a merged command keeps the earlier time), or null
  * @param startedAt when it started running; null for a command that never started
  * @param finishedAt when it ended, or null
+ * @param cancelReason why a {@code cancelled} command was cancelled; otherwise null
+ * @param byCommandId the command that cancelled it, where one did; otherwise null
  */
 public record CommandEventData(String commandId, String command, CommandEventStatus status, String intoCommandId,
-        Boolean noop, Problem problem, String clientId, Instant enqueuedAt, Instant startedAt, Instant finishedAt) {
+        Boolean noop, Problem problem, String clientId, Instant enqueuedAt, Instant startedAt, Instant finishedAt,
+        CancelReason cancelReason, String byCommandId) {
 
     /**
      * Checks the required parts.
      *
      * @throws NullPointerException if {@code commandId}, {@code command} or {@code status} is null
+     * @throws IllegalArgumentException if a {@code cancelled} status has no {@code cancelReason}, or has an
+     *     {@code intoCommandId}, a {@code noop} or a {@code problem}, or another status has a {@code cancelReason}
+     *     or a {@code byCommandId}
      */
     public CommandEventData {
         Objects.requireNonNull(commandId, "commandId");
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(status, "status");
+        boolean cancelled = status == CommandEventStatus.CANCELLED;
+        if (cancelled != (cancelReason != null) || !cancelled && byCommandId != null) {
+            throw new IllegalArgumentException("cancelReason and byCommandId belong to the cancelled status alone");
+        }
+        if (cancelled && (intoCommandId != null || noop != null || problem != null)) {
+            throw new IllegalArgumentException("a cancelled command has no intoCommandId, noop or problem");
+        }
     }
 
     /**
@@ -45,7 +58,7 @@ public record CommandEventData(String commandId, String command, CommandEventSta
      */
     public CommandEventData(String commandId, String command, CommandEventStatus status, String intoCommandId,
             Boolean noop, Problem problem) {
-        this(commandId, command, status, intoCommandId, noop, problem, null, null, null, null);
+        this(commandId, command, status, intoCommandId, noop, problem, null, null, null, null, null, null);
     }
 
     /**
@@ -59,6 +72,22 @@ public record CommandEventData(String commandId, String command, CommandEventSta
      */
     public CommandEventData withCaller(String client, Instant enqueued, Instant started, Instant finished) {
         return new CommandEventData(commandId, command, status, intoCommandId, noop, problem, client, enqueued,
-            started, finished);
+            started, finished, cancelReason, byCommandId);
+    }
+
+    /**
+     * Creates the data of a cancelled command.
+     *
+     * @param commandId the command's ID
+     * @param command the command's name
+     * @param reason why it was cancelled
+     * @param by the command that cancelled it, or null
+     * @return the data, with status {@code cancelled}
+     * @throws NullPointerException if {@code commandId}, {@code command} or {@code reason} is null
+     */
+    public static CommandEventData cancelled(String commandId, String command, CancelReason reason, String by) {
+        Objects.requireNonNull(reason, "reason");
+        return new CommandEventData(commandId, command, CommandEventStatus.CANCELLED, null, null, null, null, null,
+            null, null, reason, by);
     }
 }

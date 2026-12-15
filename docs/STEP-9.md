@@ -665,7 +665,7 @@ held.
 
   ```json
   {"reported":{…},"desired":null,"pendingCommandId":null,
-   "ramp":{"commandId":"…","rampKey":"dusk-1","curve":"cubic","from":60.0,"to":0,"mirekFrom":222,"mirekTo":500,
+   "ramp":{"commandId":"…","rampKey":"dusk-1","curve":"cubic","from":60.00,"to":0.00,"mirekFrom":222,"mirekTo":500,
            "durationMs":2100000,"startAt":"…","endAt":"…","thenOff":true,"state":"running",
            "failures":0,"lastProblem":null}}
   ```
@@ -961,6 +961,12 @@ owner can carry into `docs/engineering/foundation-plan.md` phase 6 as written:
 3. The skip flag is named and placed: **proposed** a top-level boolean `"skipLights": true` in the `payload` JSON,
    beside `event`, on every event of a playback started with "Dim the lights" off, and absent otherwise.
 4. Optional: a remaining-runtime field, which CineLight would send as `transitionMs`. Not needed (below).
+5. Webhooks for one playback are sent **one at a time, in event order**, each awaiting the answer (or its timeout) before
+   the next is sent. CineLight answers at once and applies events in arrival order on one worker, so order on the wire
+   is the order applied; two in flight at once could apply a pause and a resume the wrong way round (CineLight review,
+   2026-12-15).
+6. Missed events are not replayed later out of order. A lost `media.stop` is tolerated: CineLight starts a new session
+   when the same film is played again after its credits fade has ended.
 
 **Until CineFilm commits to these**, 9h's tests cover only the fields Plex itself sends (`event`, `ratingKey`,
 `viewOffset`, `duration`), and the skip-flag test is **deferred**: it is written, against the committed name, in the
@@ -1261,7 +1267,10 @@ PRs, so each gets two independent review lenses before it opens.
    install in `finish()` (`RampLane`); `onRamp`; the `CommandLedger` methods; the starter's `CommandResponses`,
    `PreferWait` and `ServiceLifecycle`; wall-clock and ArchUnit updates. **It merges alone:** the starter builds
    `RampRunner` only when a `RampPacer` bean exists (2.3), and no service supplies one until 9c or 9d, so both
-   services run unchanged. Its tests drive the runner with a test pacer in platform-core.
+   services run unchanged. Its tests drive the runner with a test pacer in platform-core. **`endAt` is 9b2's
+   guarantee** (decided in the 9b1 review): `RampState` does not check that `endAt` is not before `startAt`, because
+   ordering two `Instant`s is barred outside the wall-clock owners. The ramp layer's `RampView` builder must derive
+   `endAt` from `startAt` plus the duration, and a test there must assert that `endAt` is never before `startAt`.
 8. **liminal's consumer pacts**, in liminal, for ramp, `DELETE`, the state message with `ramp` and the `cancelled`
    command message. Written before 9c and 9d, so those PRs verify them.
 9. **9c, Hue** (after 9b2 and the probes):

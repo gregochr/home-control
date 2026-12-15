@@ -46,6 +46,14 @@
       },
       "CommandWire" : {
         "properties" : {
+          "byCommandId" : {
+            "description" : "The command that cancelled it, where one did. Only with status cancelled.",
+            "type" : "string"
+          },
+          "cancelReason" : {
+            "description" : "Why a cancelled command was cancelled: replaced, deleted, overridden, all-off, external-change, paused, device-offline, resource-gone. Present exactly when status is cancelled. Clients must tolerate values they do not know.",
+            "type" : "string"
+          },
           "clientId" : {
             "type" : "string"
           },
@@ -111,6 +119,50 @@
         },
         "type" : "object"
       },
+      "FavouriteRequest" : {
+        "properties" : {
+          "members" : {
+            "description" : "The rooms to play on together with this one; absent keeps the current grouping, empty means this room alone",
+            "items" : {
+              "type" : "string"
+            },
+            "maxItems" : 32,
+            "type" : [ "array", "null" ]
+          },
+          "volume" : {
+            "description" : "A volume to set on every room of the group before the audio starts. A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : [ "integer", "null" ]
+          }
+        },
+        "type" : "object"
+      },
+      "GroupRequest" : {
+        "properties" : {
+          "to" : {
+            "description" : "The key of the room whose group to join; the default coordinator's when absent",
+            "type" : [ "string", "null" ]
+          }
+        },
+        "type" : "object"
+      },
+      "GroupingDesired" : {
+        "properties" : {
+          "coordinator" : {
+            "description" : "Null for a join, which wants no particular coordinator",
+            "type" : [ "string", "null" ]
+          },
+          "members" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "HouseholdBody" : {
         "properties" : {
           "chosen" : {
@@ -126,9 +178,61 @@
         },
         "type" : "object"
       },
-      "JsonNode" : {
-        "additionalProperties" : true,
-        "description" : "A JSON object",
+      "HouseholdReported" : {
+        "description" : "The service's status",
+        "properties" : {
+          "apiDisabled" : {
+            "description" : "Any player refuses the service",
+            "type" : "boolean"
+          },
+          "discovery" : {
+            "enum" : [ "ssdp", "mdns", "seed", "none" ],
+            "type" : "string"
+          },
+          "eventsSilent" : {
+            "description" : "A speaker subscription delivered no event",
+            "type" : "boolean"
+          },
+          "id" : {
+            "description" : "The household's hashed id, or null until one is chosen",
+            "type" : [ "string", "null" ]
+          },
+          "online" : {
+            "description" : "Any player is usable",
+            "type" : "boolean"
+          },
+          "playersFound" : {
+            "description" : "How many visible players the last topology listed. A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 2147483647,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "unresolved" : {
+            "description" : "What matched nothing or collided, as kind/key labels",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "apiDisabled", "discovery", "eventsSilent", "online", "playersFound", "unresolved" ],
+        "type" : "object"
+      },
+      "LastProblemWire" : {
+        "description" : "The last failed point's problem: its type and the step, never its detail or a device value",
+        "properties" : {
+          "failedStep" : {
+            "description" : "The step that failed, such as ramp/end; null where the problem names none",
+            "type" : [ "string", "null" ]
+          },
+          "type" : {
+            "description" : "The problem's type URI, such as urn:home-control:problem:device-timeout",
+            "pattern" : "^urn:home-control:problem:[a-z-]+$",
+            "type" : "string"
+          }
+        },
+        "required" : [ "failedStep", "type" ],
         "type" : "object"
       },
       "ListBody" : {
@@ -138,6 +242,14 @@
               "$ref" : "#/components/schemas/CommandWire"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "MuteDesired" : {
+        "properties" : {
+          "muted" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -186,6 +298,90 @@
         },
         "type" : "object"
       },
+      "RampWire" : {
+        "description" : "A ramp: a value moving along a curve between two times. from and mirekFrom are the resolved start values. After a rebase, from, startAt and durationMs describe the rebased curve.",
+        "properties" : {
+          "commandId" : {
+            "description" : "The ramp command's ID",
+            "type" : "string"
+          },
+          "curve" : {
+            "enum" : [ "cubic", "linear", "logarithmic", "wake" ],
+            "type" : "string"
+          },
+          "durationMs" : {
+            "description" : "The length of the curve, in milliseconds",
+            "format" : "int64",
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "endAt" : {
+            "description" : "When the curve ends",
+            "pattern" : "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+            "type" : "string"
+          },
+          "failures" : {
+            "description" : "How many points in a row have failed; a point that lands resets it to 0",
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "from" : {
+            "description" : "The resolved start value: a brightness percentage on Hue, a volume level on Sonos. 0 to 100; each service writes one scale.",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : "number"
+          },
+          "lastProblem" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/LastProblemWire"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The last failed point's problem, or null"
+          },
+          "mirekFrom" : {
+            "description" : "The resolved start colour temperature; null when the ramp has none",
+            "format" : "int32",
+            "maximum" : 500,
+            "minimum" : 153,
+            "type" : [ "integer", "null" ]
+          },
+          "mirekTo" : {
+            "description" : "The end colour temperature; null when the ramp has none",
+            "format" : "int32",
+            "maximum" : 500,
+            "minimum" : 153,
+            "type" : [ "integer", "null" ]
+          },
+          "rampKey" : {
+            "description" : "The client's idempotency key",
+            "pattern" : "^[A-Za-z0-9._-]{1,64}$",
+            "type" : "string"
+          },
+          "startAt" : {
+            "description" : "When the curve starts",
+            "pattern" : "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+            "type" : "string"
+          },
+          "state" : {
+            "description" : "scheduled (before startAt), running, or ending (the end point has been taken). Clients must tolerate values they do not know.",
+            "type" : "string"
+          },
+          "thenOff" : {
+            "description" : "Whether the lights go off, or the room is paused, at the end",
+            "type" : "boolean"
+          },
+          "to" : {
+            "description" : "The end value, in the same unit and scale as from",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : "number"
+          }
+        },
+        "required" : [ "commandId", "curve", "durationMs", "endAt", "failures", "from", "lastProblem", "mirekFrom", "mirekTo", "rampKey", "startAt", "state", "thenOff", "to" ],
+        "type" : "object"
+      },
       "RoomBody" : {
         "properties" : {
           "coordinator" : {
@@ -211,6 +407,99 @@
             "type" : "integer"
           }
         },
+        "type" : "object"
+      },
+      "RoomDesired" : {
+        "description" : "One entry per command family still queued, running or settling",
+        "properties" : {
+          "grouping" : {
+            "$ref" : "#/components/schemas/GroupingDesired"
+          },
+          "mute" : {
+            "$ref" : "#/components/schemas/MuteDesired"
+          },
+          "volume" : {
+            "$ref" : "#/components/schemas/VolumeDesired"
+          }
+        },
+        "type" : "object"
+      },
+      "RoomReported" : {
+        "description" : "A room's reported state; a room that has gone is exactly id, online false and gone true",
+        "properties" : {
+          "apiDisabled" : {
+            "description" : "The speaker refuses the service (already folded into online)",
+            "type" : "boolean"
+          },
+          "art" : {
+            "description" : "An opaque id of the artwork, also its ETag",
+            "type" : [ "string", "null" ]
+          },
+          "coordinator" : {
+            "description" : "The key of the group's coordinator",
+            "type" : [ "string", "null" ]
+          },
+          "favourite" : {
+            "description" : "The key of the favourite the room is loaded with",
+            "type" : [ "string", "null" ]
+          },
+          "fixedVolume" : {
+            "description" : "The room's output is fixed, so volume commands cannot change it",
+            "type" : [ "boolean", "null" ]
+          },
+          "gone" : {
+            "description" : "Only when true: the speaker has left the household",
+            "type" : "boolean"
+          },
+          "id" : {
+            "description" : "The room's hashed id",
+            "type" : "string"
+          },
+          "members" : {
+            "description" : "Every room of the group, including this one, sorted by key",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "muted" : {
+            "description" : "This room's own speaker is muted",
+            "type" : [ "boolean", "null" ]
+          },
+          "online" : {
+            "description" : "Commands to this room can work",
+            "type" : "boolean"
+          },
+          "playback" : {
+            "enum" : [ "PLAYING", "PAUSED", "STOPPED", "TRANSITIONING", "NO_MEDIA", null ],
+            "type" : [ "string", "null" ]
+          },
+          "source" : {
+            "description" : "What the coordinator plays from",
+            "enum" : [ "queue", "radio", "stream", "tv", "linein", "airplay", "connect", "none", "other", null ],
+            "type" : [ "string", "null" ]
+          },
+          "streamTitle" : {
+            "description" : "The title given to a stream started through the service",
+            "type" : [ "string", "null" ]
+          },
+          "track" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Track"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "What the coordinator is playing"
+          },
+          "volume" : {
+            "description" : "This room's own volume. A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : [ "integer", "null" ]
+          }
+        },
+        "required" : [ "id", "online" ],
         "type" : "object"
       },
       "SseEmitter" : {
@@ -239,13 +528,81 @@
       "StateWire" : {
         "properties" : {
           "desired" : {
-            "additionalProperties" : { },
-            "type" : "object"
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/RoomDesired"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Which schema applies depends on the resource: choose it by the resource's path (the status resource <kind>/home has its own; a state that has gone is id, online and gone only)."
           },
           "pendingCommandId" : {
+            "description" : "The newest queued or running command on the resource, or null",
+            "type" : [ "string", "null" ]
+          },
+          "ramp" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/RampWire"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The ramp running or waiting on the resource, or null when there is none. Always present. Ramps never show in pendingCommandId or desired."
+          },
+          "reported" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/HouseholdReported"
+            }, {
+              "$ref" : "#/components/schemas/RoomReported"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Which schema applies depends on the resource: choose it by the resource's path (the status resource <kind>/home has its own; a state that has gone is id, online and gone only). Null until the device has reported."
+          }
+        },
+        "required" : [ "desired", "pendingCommandId", "ramp", "reported" ],
+        "type" : "object"
+      },
+      "StreamRequest" : {
+        "properties" : {
+          "members" : {
+            "description" : "The rooms to play on together with this one; absent keeps the current grouping, empty means this room alone",
+            "items" : {
+              "type" : "string"
+            },
+            "maxItems" : 32,
+            "type" : [ "array", "null" ]
+          },
+          "title" : {
+            "description" : "What the speaker shows. Control characters are removed and it is cut to 200 characters; it must not be blank after that",
+            "minLength" : 1,
             "type" : "string"
           },
-          "reported" : { }
+          "url" : {
+            "description" : "An http or https URL",
+            "maxLength" : 2048,
+            "type" : "string"
+          },
+          "volume" : {
+            "description" : "A volume to set on every room of the group before the audio starts. A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : [ "integer", "null" ]
+          }
+        },
+        "required" : [ "title", "url" ],
+        "type" : "object"
+      },
+      "Track" : {
+        "properties" : {
+          "album" : {
+            "type" : [ "string", "null" ]
+          },
+          "artist" : {
+            "type" : [ "string", "null" ]
+          },
+          "title" : {
+            "type" : [ "string", "null" ]
+          }
         },
         "type" : "object"
       },
@@ -266,12 +623,25 @@
         },
         "type" : "object"
       },
-      "VolumeRequest" : {
-        "example" : {
-          "volume" : 30
-        },
+      "VolumeDesired" : {
         "properties" : {
           "volume" : {
+            "description" : "A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "VolumeRequest" : {
+        "examples" : [ {
+          "volume" : 30
+        } ],
+        "properties" : {
+          "volume" : {
+            "description" : "A JSON integer: 30.0 is refused.",
             "format" : "int32",
             "maximum" : 100,
             "minimum" : 0,
@@ -725,10 +1095,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/FavouriteRequest"
               }
             }
-          }
+          },
+          "required" : false
         },
         "responses" : {
           "200" : {
@@ -781,10 +1152,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/GroupRequest"
               }
             }
-          }
+          },
+          "required" : false
         },
         "responses" : {
           "200" : {
@@ -1270,10 +1642,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/JsonNode"
+                "$ref" : "#/components/schemas/StreamRequest"
               }
             }
-          }
+          },
+          "required" : true
         },
         "responses" : {
           "200" : {
