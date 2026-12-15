@@ -96,8 +96,13 @@ class VolumeWriteLedgerTest {
         }
 
         @Override
-        public void markRebase(ResourceId rampResource, ResourceId member, CommandId nudge) {
-            real.markRebase(rampResource, member, nudge);
+        public void markRebase(ResourceId rampResource, CommandId rampId, ResourceId member, CommandId nudge) {
+            real.markRebase(rampResource, rampId, member, nudge);
+        }
+
+        @Override
+        public long appliedSequence(ResourceId resource) {
+            return real.appliedSequence(resource);
         }
 
         @Override

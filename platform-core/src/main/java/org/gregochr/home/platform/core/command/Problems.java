@@ -57,16 +57,16 @@ final class Problems {
         return failedAt(last, "ramp/end");
     }
 
-    /**
-     * The problem a ramp ends with when it was past its commit point (its device being paused) and the device went
-     * away: the last failed point's, or an internal one, naming {@code ramp/pause}.
-     */
     /** The problem as the ramp state reports it: its type and the step it failed at; null for no problem. */
     static RampState.LastProblem lastProblemOf(Problem problem) {
         return problem == null ? null
             : new RampState.LastProblem(problem.typeUri(), problem.extensions().get(FAILED_STEP));
     }
 
+    /**
+     * The problem a ramp ends with when it was past its commit point (its device being paused) and the device went
+     * away: the last failed point's, or an internal one, naming {@code ramp/pause}.
+     */
     static Problem pauseFailed(Problem last) {
         return failedAt(last, "ramp/pause");
     }

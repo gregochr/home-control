@@ -130,6 +130,8 @@ public final class OutcomeStore {
             if (followed.isEmpty()) {
                 finish(() -> future.completeExceptionally(Problems.unknownCommand()));
             } else {
+                started = mode == WaitMode.UNTIL_STARTED && !followed.get().last().terminal()
+                    && installed.test(followed.get().last().commandId());
                 finish(() -> future.complete(followed.get().asSeenBy(original)));
             }
         }

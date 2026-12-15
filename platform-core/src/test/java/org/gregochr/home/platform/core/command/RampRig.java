@@ -40,8 +40,16 @@ final class RampRig {
         this(QueueConfig.DEFAULT, rooms);
     }
 
+    RampRig(java.util.function.LongSupplier shutdownTicker, String... rooms) {
+        this(new QueueHarness(QueueConfig.DEFAULT, shutdownTicker, rooms));
+    }
+
     RampRig(QueueConfig config, String... rooms) {
-        h = new QueueHarness(config, rooms);
+        this(new QueueHarness(config, rooms));
+    }
+
+    private RampRig(QueueHarness harness) {
+        h = harness;
         pointBehaviour = this::landed;
         h.behaviour = this::execute;
         runner = new RampRunner(h.queues, h.deps, pacer, (previous, reported, ramp) -> {

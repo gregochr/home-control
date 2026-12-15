@@ -219,7 +219,7 @@ class RampLaneBranchesTest {
         List<CommandSpec> specs = List.of(bump(), bump(), plain());
         for (int i = 0; i < results.size(); i++) {
             QueuedCommand nudge = command(specs.get(i), 60 + i);
-            rig.h.queues.ledger().markRebase(lounge, kitchen, nudge.id());
+            rig.h.queues.ledger().markRebase(lounge, ramp, kitchen, nudge.id());
             assertThat(rig.ramp("lounge").orElseThrow().marks()).containsKey(nudge.id());
             Outcome.Executed result = results.get(i);
             locked(kitchenQueue, () -> {
@@ -236,7 +236,7 @@ class RampLaneBranchesTest {
         installDusk();
         ResourceQueue kitchenQueue = rig.h.queues.requireQueue(kitchen);
         QueuedCommand nudge = command(bump(), 70);
-        rig.h.queues.ledger().markRebase(lounge, kitchen, nudge.id());
+        rig.h.queues.ledger().markRebase(lounge, ramp, kitchen, nudge.id());
         locked(kitchenQueue, () -> {
             kitchenQueue.lane().reactions().afterSettled(nudge, new Outcome.Succeeded(false, 150));
             return Boolean.TRUE;
@@ -257,7 +257,7 @@ class RampLaneBranchesTest {
         rig.h.queues.ledger().rebaseRamp(lounge, new CommandId(new UUID(8, 7)), kitchen, 5,
             new CommandId(new UUID(8, 8)));
         rig.h.queues.ledger().clearRebase(lounge, new CommandId(new UUID(8, 8)));
-        rig.h.queues.ledger().markRebase(lounge, kitchen, new CommandId(new UUID(8, 8)));
+        rig.h.queues.ledger().markRebase(lounge, ramp, kitchen, new CommandId(new UUID(8, 8)));
 
         assertThat(rig.ramp("lounge")).isEmpty();
     }

@@ -1,5 +1,6 @@
 package org.gregochr.home.platform.core.command;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 
@@ -77,9 +78,13 @@ final class RampInstaller {
         long now = deps.ticker().getAsLong();
         CommandFamily family = command.spec().family().orElseThrow();
         for (ResourceId member : start.members()) {
-            next.raiseBase(member, links.ramps().appliedSequence(member));
-            links.ramps().pendingOn(member).stream()
-                .filter(nudge -> nudge.spec().onRamp(family) instanceof RampEffect.Rebase)
+            // The nudges still to land are read first, so one that lands after is never missed: it is in this list.
+            List<QueuedCommand> pending = links.ramps().pendingOn(member);
+            Long seen = start.memberSequences().get(member);
+            if (seen != null) {
+                next.raiseBase(member, seen);
+            }
+            pending.stream().filter(nudge -> nudge.spec().onRamp(family) instanceof RampEffect.Rebase)
                 .forEach(nudge -> next.mark(nudge.id(), member, now));
         }
     }
@@ -92,7 +97,7 @@ final class RampInstaller {
         if (links.ramps().stopped()) {
             return Optional.of(Outcomes.abandoned());
         }
-        if (current != null && current.committed()) {
+        if (current != null && current.ending()) {
             return Optional.of(new Outcome.Failed(Problems.rampEnding()));
         }
         return start.overlaps().stream().flatMap(overlap -> links.ramps().view(overlap).stream())

@@ -578,6 +578,23 @@ writes a member. A nudge is a newer write, so the ramp must learn of it without 
 - **An idempotent re-post is answered before the offline and full checks**, with 202 and the existing id.
 - **A point is refused after `stop()`**, under the lock, so a stopped runner can never leave a point behind.
 
+- **A retried `END` keeps a committed ramp committed** (third review, 2026-12-15): taking the end again for a ramp
+  already in `PAUSING` leaves it there, so `DELETE` still answers 409, a nudge still does not move it, and a failing
+  retry ends `ramp/pause`. The executor of such an `END` goes straight to the pause (step 9b3).
+- **A ramp is not installed over one whose end is taken** (`ENDING` or `PAUSING`): it fails `conflict` /
+  `ramp-ending`.
+- **A member's base is what the starter saw.** `RampStart.memberSequences` records each member's newest applied
+  sequence when the starter read its level (`CommandLedger.appliedSequence`); at install the base is raised to that
+  value only. A write applied after the read, and no longer queued, is an override the next point finds; one still
+  queued or running is marked and rebases. The nudges still to land are read first.
+- **A mark names its ramp**: `markRebase(resource, rampId, member, nudge)` marks only if that ramp is installed and
+  has the member, and a rebase checks the same. Every ramp that holds a mark for a nudge is followed up and cleared,
+  and a throw while the nudge moves its own ramp never skips the follow-up.
+- **A cancel mark wins when a ramp command is dropped before it starts**, whether stale (a ramp command may not
+  declare `staleAfter`) or failed to begin, and its pending entry is removed so a re-post is a fresh command.
+- **The stuck-lock fallback counts its ramp out** of the runner's installed counter once, whether or not the holder
+  resumes, and a wait whose deadline fires after the install answers started.
+
 **Member effects run outside the member's lock.** A Sonos report arrives on the member's queue, under the member's
 queue lock, and one queue lock is held at a time. So `SonosRampWatch`, for a member, returns a deferred action, and
 `ResourceQueue.onReported` runs it through `ledger.cancelRamp` or `ledger.rebaseRamp` **after** releasing the
@@ -729,6 +746,9 @@ held.
   a ramp and a state with `ramp: null`.
 
 ### 2.8 A device offline mid-ramp
+
+An `END` that did not land is tried again no sooner than 250 ms later (the runner's retry spacing), until it lands
+or `endAt` + 60 s has passed (decided 2026-12-15).
 
 Default, accepted by the owner 2026-12-15 (was question 11):
 - The runner checks the resource's reported `online` before issuing a point. While it is false, no point is

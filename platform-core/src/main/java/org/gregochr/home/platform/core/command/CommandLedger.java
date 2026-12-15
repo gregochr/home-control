@@ -175,10 +175,20 @@ public interface CommandLedger {
      * level it left (R3, R4, R23). The worker calls it when it takes the nudge; a mark expires on its own.
      *
      * @param rampResource the resource the ramp is on
+     * @param rampId the ramp the nudge was judged against: nothing is marked if another ramp is installed by now
      * @param member the member the nudge is for
      * @param nudge the nudge's command ID
      */
-    void markRebase(ResourceId rampResource, ResourceId member, CommandId nudge);
+    void markRebase(ResourceId rampResource, CommandId rampId, ResourceId member, CommandId nudge);
+
+    /**
+     * Returns the sequence of the newest command a resource has applied, for a ramp's starter to record with the
+     * level it reads, so the ramp can tell a write it has seen from one it has not.
+     *
+     * @param resource the resource
+     * @return the sequence, or 0 if it has applied none
+     */
+    long appliedSequence(ResourceId resource);
 
     /**
      * Moves the ramp on a resource to a level a member was left at, and drops the mark of the nudge that left it.

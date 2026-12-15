@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -23,10 +24,33 @@ import org.gregochr.home.platform.core.ramp.RampPlan;
  * @param members the other resources the ramp writes, whose own writes it tells from an override by a sequence each
  *     (the other rooms of a Sonos group); the ramp's own resource is always tracked
  * @param overlaps the resources whose ramps overlap this one, which the older of two never outlives (Hue)
+ * @param memberSequences each member's newest applied command sequence at the moment the starter read its
+ *     level: the ramp has seen every write up to it, and a later one is an override unless it rebases
  */
 public record RampStart(String rampKey, String fingerprint, RampPlan plan, Instant startAt, long startTick,
         double beforeUnits, boolean thenOff, boolean onPending, Set<ResourceId> members,
-        List<ResourceId> overlaps) {
+        List<ResourceId> overlaps, Map<ResourceId, Long> memberSequences) {
+
+    /**
+     * Creates a ramp start that recorded no member's applied sequence.
+     *
+     * @param rampKey the key
+     * @param fingerprint the fingerprint
+     * @param plan the plan
+     * @param startAt the start instant
+     * @param startTick the start tick
+     * @param beforeUnits the level before the ramp
+     * @param thenOff whether the device is switched off or paused at the end
+     * @param onPending whether the device is turned on by the first call
+     * @param members the members
+     * @param overlaps the overlapping resources
+     */
+    public RampStart(String rampKey, String fingerprint, RampPlan plan, Instant startAt, long startTick,
+            double beforeUnits, boolean thenOff, boolean onPending, Set<ResourceId> members,
+            List<ResourceId> overlaps) {
+        this(rampKey, fingerprint, plan, startAt, startTick, beforeUnits, thenOff, onPending, members, overlaps,
+            Map.of());
+    }
 
     /**
      * Checks the parts and copies the collections.
@@ -40,6 +64,7 @@ public record RampStart(String rampKey, String fingerprint, RampPlan plan, Insta
         Objects.requireNonNull(startAt, "startAt");
         members = Set.copyOf(members);
         overlaps = List.copyOf(overlaps);
+        memberSequences = Map.copyOf(memberSequences);
     }
 
     /**

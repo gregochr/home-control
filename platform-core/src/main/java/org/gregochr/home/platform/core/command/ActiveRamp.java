@@ -146,10 +146,16 @@ final class ActiveRamp {
         cached = null;
     }
 
-    /** The end point has been taken. */
+    /** The end point has been taken. A retried end of a ramp already past its commit point keeps it committed. */
     void endTaken() {
-        phase = RampView.Phase.ENDING;
-        cached = null;
+        if (phase != RampView.Phase.PAUSING) {
+            phase = RampView.Phase.ENDING;
+            cached = null;
+        }
+    }
+
+    boolean hasMember(ResourceId member) {
+        return bases.containsKey(member);
     }
 
     /** The commit point of a Sonos end: from here the ramp can no longer be cancelled. */

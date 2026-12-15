@@ -142,7 +142,7 @@ class RampMarksTest {
         assertThat(rig.ramp("lounge").orElseThrow().marks()).isEmpty();
 
         CommandId queued = new CommandId(new java.util.UUID(3, 3));
-        rig.h.queues.ledger().markRebase(lounge, kitchen, queued);
+        rig.h.queues.ledger().markRebase(lounge, rig.ramp("lounge").orElseThrow().id(), kitchen, queued);
         assertThat(rig.ramp("lounge").orElseThrow().marks()).containsKey(queued);
     }
 }

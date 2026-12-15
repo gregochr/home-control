@@ -60,7 +60,9 @@ record RampSpec(String rampKey, String fingerprint, RampPlan plan, boolean thenO
     /** The ramp this command starts when it runs, at the instant and tick the context gives. */
     RampStart startedBy(ExecutionContext context, boolean onPending) {
         java.time.Instant now = context.clock().instant();
+        java.util.Map<ResourceId, Long> seen = new java.util.HashMap<>();
+        members.forEach(member -> seen.put(member, context.ledger().appliedSequence(member)));
         return new RampStart(rampKey, fingerprint, plan, now, RampClock.startTick(context, now), plan.fromUnits(),
-            thenOff, onPending, members, overlaps);
+            thenOff, onPending, members, overlaps, seen);
     }
 }

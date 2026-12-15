@@ -23,7 +23,11 @@ public final class RampPoint implements CommandSpec {
     public enum Kind {
         /** A call along the curve. */
         STEP,
-        /** The call that lands on the target, and applies {@code thenOff}. */
+        /**
+         * The call that lands on the target, and applies {@code thenOff}. An {@code END} taken again for a ramp that
+         * is already past its commit point (the pause failed and is retried) keeps it committed, and the executor
+         * goes straight to the pause without writing the level again.
+         */
         END,
         /** A detached call that stops a gliding device where it is, after the ramp was deleted. */
         HOLD

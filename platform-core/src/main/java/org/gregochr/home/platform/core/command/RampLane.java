@@ -28,6 +28,7 @@ final class RampLane {
     private final long markLimit;
     private final RampPending pending = new RampPending();
     private final RampPoints points = new RampPoints();
+    private final ResourceId id;
     private final List<Runnable> after = new ArrayList<>();
     private final RampReactions reactions;
     private final RampInstaller installer;
@@ -38,6 +39,7 @@ final class RampLane {
         this.deps = deps;
         this.settler = settler;
         this.links = links;
+        this.id = id;
         this.pointMaker = pointMaker;
         this.markLimit = Ticker.nanos(config.livenessLimit());
         this.reactions = new RampReactions(this, deps, id, links, pending, points, pointMaker);
@@ -61,12 +63,17 @@ final class RampLane {
 
     /** Fills or empties the slot, and tells the link, so it always knows whether any queue holds a ramp. */
     private void put(ActiveRamp next) {
-        if (active == null && next != null) {
-            links.ramps().installed();
-        } else if (active != null && next == null) {
-            links.ramps().cleared();
+        if (next != null) {
+            links.ramps().installed(id);
+        } else {
+            uncount();
         }
         active = next;
+    }
+
+    /** Counts this queue's ramp out of the link, once, whether the holder or the stuck-lock fallback gets here. */
+    void uncount() {
+        links.ramps().cleared(id);
     }
 
     // What lock-free readers see
@@ -157,6 +164,19 @@ final class RampLane {
             settler.settle(head, outcome, null);
         });
         return cancelled.isPresent();
+    }
+
+    /**
+     * What a command that will not start ends with: a ramp command's cancel mark wins over the reason it was dropped,
+     * and its pending entry is gone, so a re-post is a fresh command. Any other command ends as given.
+     */
+    Outcome unstarted(QueuedCommand head, Outcome otherwise) {
+        if (!(head.spec() instanceof RampCommand)) {
+            return otherwise;
+        }
+        Outcome resolved = pending.cancelledOutcome(head).<Outcome>map(mark -> mark).orElse(otherwise);
+        pending.remove(head);
+        return resolved;
     }
 
     /** A point is about to run: it is the running point, and taking the end puts the ramp in its ending. */
@@ -315,7 +335,7 @@ final class RampLane {
     void releaseMark(CommandId nudge) {
         if (links.ramps().anyRamp()) {
             after.add(() -> links.ramps().holding(nudge)
-                .ifPresent(ramp -> links.ledger().clearRebase(ramp.resource(), nudge)));
+                .forEach(ramp -> links.ledger().clearRebase(ramp.resource(), nudge)));
         }
     }
 

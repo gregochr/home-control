@@ -45,9 +45,9 @@ final class RampOps {
         return queue.underLock(() -> lane.reactions().delete(rampKey));
     }
 
-    void markRebase(ResourceId member, CommandId nudge) {
+    void markRebase(CommandId rampId, ResourceId member, CommandId nudge) {
         queue.underLock(() -> {
-            lane.reactions().markRebase(member, nudge);
+            lane.reactions().markRebase(rampId, member, nudge);
             return Boolean.TRUE;
         });
     }

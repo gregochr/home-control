@@ -44,14 +44,25 @@ final class RampLink {
         return current != null && current.stopped();
     }
 
+    private final java.util.Set<ResourceId> counted = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     /** A queue has installed a ramp (called under that queue's lock, so it is never late). */
-    void installed() {
-        installed.incrementAndGet();
+    void installed(ResourceId queue) {
+        if (counted.add(queue)) {
+            installed.incrementAndGet();
+        }
     }
 
     /** A queue has cleared its ramp slot (called under that queue's lock). */
-    void cleared() {
-        installed.decrementAndGet();
+    void cleared(ResourceId queue) {
+        if (counted.remove(queue)) {
+            installed.decrementAndGet();
+        }
+    }
+
+    /** How many queues hold a ramp. */
+    int count() {
+        return installed.get();
     }
 
     /** True while any queue holds a ramp, so a queue skips the scans below when none does. */
@@ -127,13 +138,13 @@ final class RampLink {
         }
         for (RampView ramp : covering(member)) {
             if (spec.onRamp(ramp.family()) instanceof RampEffect.Rebase) {
-                queues.ledger().markRebase(ramp.resource(), member, nudge);
+                queues.ledger().markRebase(ramp.resource(), ramp.id(), member, nudge);
             }
         }
     }
 
-    /** The published ramp that holds a mark for a nudge. */
-    Optional<RampView> holding(CommandId nudge) {
-        return views().stream().filter(ramp -> ramp.marks().containsKey(nudge)).findFirst();
+    /** The published ramps that hold a mark for a nudge: a member may be in more than one. */
+    List<RampView> holding(CommandId nudge) {
+        return views().stream().filter(ramp -> ramp.marks().containsKey(nudge)).toList();
     }
 }

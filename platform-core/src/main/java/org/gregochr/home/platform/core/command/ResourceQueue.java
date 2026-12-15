@@ -274,6 +274,7 @@ final class ResourceQueue extends LockedQueue {
      */
     void settleWithoutLock() {
         settler.settleAll(view.abandon());
+        lane.uncount();
         outcomes.wake();
     }
 
@@ -302,11 +303,11 @@ final class ResourceQueue extends LockedQueue {
         var now = deps.clock().instant();
         long tick = deps.ticker().getAsLong();
         try {
-            if (head.staleAt(tick)) {
-                settle(head, Outcomes.droppedStale());
+            if (lane.dropsBeforeStart(head)) {
                 return Taken.DROPPED;
             }
-            if (lane.dropsBeforeStart(head)) {
+            if (head.staleAt(tick)) {
+                settle(head, lane.unstarted(head, Outcomes.droppedStale()));
                 return Taken.DROPPED;
             }
             running = RunningCommand.freeze(head, now, tick, reported, tracker);
@@ -318,7 +319,7 @@ final class ResourceQueue extends LockedQueue {
             if (head.spec() instanceof RampPoint point) {
                 lane.startFailed(point);
             } else {
-                settle(head, Outcomes.failedInternally());
+                settle(head, lane.unstarted(head, Outcomes.failedInternally()));
             }
             return Taken.DROPPED;
         }

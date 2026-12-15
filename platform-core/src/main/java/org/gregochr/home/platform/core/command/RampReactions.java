@@ -44,10 +44,13 @@ final class RampReactions {
         if (!links.ramps().anyRamp()) {
             return;
         }
-        if (result instanceof Outcome.Succeeded succeeded && succeeded.applied() != null) {
-            nudged(command, succeeded.applied());
+        try {
+            if (result instanceof Outcome.Succeeded succeeded && succeeded.applied() != null) {
+                nudged(command, succeeded.applied());
+            }
+        } finally {
+            links.ramps().holding(command.id()).forEach(ramp -> lane.defer(() -> followUp(ramp, command, result)));
         }
-        links.ramps().holding(command.id()).ifPresent(ramp -> lane.defer(() -> followUp(ramp, command, result)));
     }
 
     /**
@@ -79,9 +82,9 @@ final class RampReactions {
         }
     }
 
-    void markRebase(ResourceId member, CommandId nudge) {
+    void markRebase(CommandId rampId, ResourceId member, CommandId nudge) {
         ActiveRamp active = lane.active();
-        if (active != null) {
+        if (active != null && active.id().equals(rampId) && active.hasMember(member)) {
             active.mark(nudge, member, deps.ticker().getAsLong());
         }
     }
@@ -92,7 +95,7 @@ final class RampReactions {
      */
     void rebase(CommandId rampId, ResourceId member, int units, CommandId nudge, OptionalLong nudgeSequence) {
         ActiveRamp active = lane.active();
-        if (active == null || !active.id().equals(rampId)) {
+        if (active == null || !active.id().equals(rampId) || !active.hasMember(member)) {
             return;
         }
         if (nudge != null && !active.unmark(nudge)) {

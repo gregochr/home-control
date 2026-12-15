@@ -119,7 +119,7 @@ class RampNudgeTest {
         rig.install("lounge", wide("wide"));
         rig.pacer.next = view -> Optional.of(view.startTick());
         CommandId nudge = new CommandId(new java.util.UUID(6, 6));
-        rig.h.queues.ledger().markRebase(lounge, kitchen, nudge);
+        rig.h.queues.ledger().markRebase(lounge, rig.ramp("lounge").orElseThrow().id(), kitchen, nudge);
         assertThat(rig.ramp("lounge").orElseThrow().marks()).containsKey(nudge);
         rig.advance(Duration.ofMinutes(2));
         rig.h.runNext("lounge");
@@ -202,7 +202,7 @@ class RampNudgeTest {
         CommandLedger ledger = rig.h.queues.ledger();
         CommandId nudge = new CommandId(new java.util.UUID(5, 5));
 
-        ledger.markRebase(lounge, kitchen, nudge);
+        ledger.markRebase(lounge, nudge, kitchen, nudge);
         ledger.rebaseRamp(lounge, nudge, kitchen, 100, nudge);
         ledger.clearRebase(lounge, nudge);
         ledger.rebaseRamp(lounge, nudge, kitchen, 100, null);

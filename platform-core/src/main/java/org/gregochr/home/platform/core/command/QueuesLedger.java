@@ -67,8 +67,13 @@ final class QueuesLedger implements CommandLedger {
     }
 
     @Override
-    public void markRebase(ResourceId rampResource, ResourceId member, CommandId nudge) {
-        new RampOps(queues.requireQueue(rampResource)).markRebase(member, nudge);
+    public void markRebase(ResourceId rampResource, CommandId rampId, ResourceId member, CommandId nudge) {
+        new RampOps(queues.requireQueue(rampResource)).markRebase(rampId, member, nudge);
+    }
+
+    @Override
+    public long appliedSequence(ResourceId resource) {
+        return queues.requireQueue(resource).appliedSequence();
     }
 
     @Override
