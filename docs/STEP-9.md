@@ -1261,7 +1261,10 @@ PRs, so each gets two independent review lenses before it opens.
    install in `finish()` (`RampLane`); `onRamp`; the `CommandLedger` methods; the starter's `CommandResponses`,
    `PreferWait` and `ServiceLifecycle`; wall-clock and ArchUnit updates. **It merges alone:** the starter builds
    `RampRunner` only when a `RampPacer` bean exists (2.3), and no service supplies one until 9c or 9d, so both
-   services run unchanged. Its tests drive the runner with a test pacer in platform-core.
+   services run unchanged. Its tests drive the runner with a test pacer in platform-core. **`endAt` is 9b2's
+   guarantee** (decided in the 9b1 review): `RampState` does not check that `endAt` is not before `startAt`, because
+   ordering two `Instant`s is barred outside the wall-clock owners. The ramp layer's `RampView` builder must derive
+   `endAt` from `startAt` plus the duration, and a test there must assert that `endAt` is never before `startAt`.
 8. **liminal's consumer pacts**, in liminal, for ramp, `DELETE`, the state message with `ramp` and the `cancelled`
    command message. Written before 9c and 9d, so those PRs verify them.
 9. **9c, Hue** (after 9b2 and the probes):

@@ -259,6 +259,23 @@ class ResourceStateTest {
         assertThat(rampOf("k", new BigDecimal(40), BigDecimal.ZERO).from().scale()).isZero();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "sine", "Cubic", "CUBIC", "cubic "})
+    void anUnknownCurveIsRefused(String curve) {
+        assertThatIllegalArgumentException().isThrownBy(() -> new RampState("c1", "k", curve, BigDecimal.ONE,
+            BigDecimal.TEN, null, null, 1L, Instant.parse("2026-12-14T22:00:00Z"),
+            Instant.parse("2026-12-14T22:01:00Z"), false, RampState.Phase.RUNNING, 0, null))
+            .withMessageContaining("curve");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"cubic", "linear", "logarithmic", "wake"})
+    void everyKnownCurveIsAccepted(String curve) {
+        assertThat(new RampState("c1", "k", curve, BigDecimal.ONE, BigDecimal.TEN, null, null, 1L,
+            Instant.parse("2026-12-14T22:00:00Z"), Instant.parse("2026-12-14T22:01:00Z"), false,
+            RampState.Phase.RUNNING, 0, null).curve()).isEqualTo(curve);
+    }
+
     @Test
     void fromAndToMustBeFromZeroToOneHundred() {
         assertThat(rampOf("k", BigDecimal.ZERO, new BigDecimal(100)).to()).isEqualByComparingTo("100");

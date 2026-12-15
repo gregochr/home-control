@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.state;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -36,6 +37,12 @@ public record RampState(String commandId, String rampKey, String curve, BigDecim
         Integer mirekFrom, Integer mirekTo, long durationMs, Instant startAt, Instant endAt, boolean thenOff,
         Phase state, int failures, LastProblem lastProblem) {
 
+    /**
+     * The curves' wire names. The state layer cannot see the {@code ramp} layer's {@code Curve}, so the names are
+     * listed here, and a test asserts they equal {@code Curve}'s own wire names.
+     */
+    public static final Set<String> CURVES = Set.of("cubic", "linear", "logarithmic", "wake");
+
     private static final Pattern RAMP_KEY = Pattern.compile("[A-Za-z0-9._-]{1,64}");
     private static final BigDecimal MAX_LEVEL = BigDecimal.valueOf(100);
     private static final int MIN_MIREK = 153;
@@ -45,9 +52,9 @@ public record RampState(String commandId, String rampKey, String curve, BigDecim
      * Checks and normalises the parts.
      *
      * @throws NullPointerException if a member that is never null is null
-     * @throws IllegalArgumentException if {@code rampKey} does not match {@code [A-Za-z0-9._-]{1,64}}, {@code from}
-     *     or {@code to} is outside 0 to 100, a mirek is outside 153 to 500,
-     *     {@code durationMs} or {@code failures} is negative, or only one of the two mirek members is set
+     * @throws IllegalArgumentException if {@code curve} is not a wire name, {@code rampKey} does not match
+     *     {@code [A-Za-z0-9._-]{1,64}}, {@code from} or {@code to} is outside 0 to 100, a mirek is outside 153 to
+     *     500, {@code durationMs} or {@code failures} is negative, or only one of the two mirek members is set
      */
     public RampState {
         Objects.requireNonNull(commandId, "commandId");
@@ -60,6 +67,9 @@ public record RampState(String commandId, String rampKey, String curve, BigDecim
         Objects.requireNonNull(state, "state");
         if (!RAMP_KEY.matcher(rampKey).matches()) {
             throw new IllegalArgumentException("rampKey must match [A-Za-z0-9._-]{1,64}");
+        }
+        if (!CURVES.contains(curve)) {
+            throw new IllegalArgumentException("curve must be cubic, linear, logarithmic or wake");
         }
         from = plain(from, "from");
         to = plain(to, "to");
