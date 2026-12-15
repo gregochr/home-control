@@ -9,8 +9,11 @@ changed or rejected, and the owner's decisions.
 
 ## 1. Research notes
 
-- **Companion 5.1.3** (installed on `dockermacmini`, Stream Deck **Mini**: 6 keys, 2×3). `POST /api/custom-variable/<name>/value`
-  sets a variable (from 2026-12-11 with `Content-Type: application/json` and the value as a JSON string, because `text/plain` is trimmed and an empty `text/plain` body is a 400: `#customVariableSetValue`, lines ~568-595 of `HttpApi.ts` at v5.1.3, confirmed on the host); an unknown variable gets 404 (`companion/lib/Service/HttpApi.ts` at
+- **Companion 5.1.3** (installed on `dockermacmini`, Stream Deck **Mini**: 6 keys, 2×3). `POST
+  /api/custom-variable/<name>/value`
+  sets a variable (from 2026-12-11 with `Content-Type: application/json` and the value as a JSON string, because
+  `text/plain` is trimmed and an empty `text/plain` body is a 400: `#customVariableSetValue`, lines ~568-595 of
+  `HttpApi.ts` at v5.1.3, confirmed on the host); an unknown variable gets 404 (`companion/lib/Service/HttpApi.ts` at
   v5.1.3, confirmed on the host). No token. The route belongs to the main "HTTP API" setting, not the "Deprecated
   HTTP API" one, which is off. The admin lock guards only the web UI. Companion's own expression feedbacks
   re-evaluate on its clock, so `$(internal:time_unix)` works for staleness (spike D1–D3). The 5.1 REST API
@@ -99,7 +102,8 @@ not new conventions.
   scenes are catalogue entries addressed as `/v1/scenes/{key}/recall`, not resources with state: STEP-3.)
   Keys are `ResourceKey`s. A key follows the device's name by default, so a rename in the Sonos or Hue app changes
   it, and the service logs that. A key that clients rely on (a HomeKit accessory, a deck button, CineLight) is
-  **pinned** in a config override to the resource's hashed `id` (below; Hue: STEP-3), and a pinned key survives any rename. Nothing is persisted at run
+  **pinned** in a config override to the resource's hashed `id` (below; Hue: STEP-3), and a pinned key survives any
+  rename. Nothing is persisted at run
   time. Each resource's `reported` carries an opaque `id` (a truncated SHA-256 of the device's own id, never the raw
   RINCON or Hue UUID, 3.5), so a client can tell a rename from a different device.
 - **A resource's identity includes its service.** `rooms/lounge` exists in both Sonos and Hue, so the identity is
@@ -112,7 +116,8 @@ not new conventions.
   service with its own configuration; nothing in v1 shares one process between two. **Services don't correlate
   rooms across services**: `rooms/lounge` in Sonos and in Hue are unrelated resources, and a client that combines
   them (the deck, a HomeKit bridge) keeps its own mapping.
-- `/v1/state`, `/v1/events`, `/v1/catalogue`, `/v1/commands`, `/v1/commands/{id}` and every command are versioned. `/actuator/health` (liveness and
+- `/v1/state`, `/v1/events`, `/v1/catalogue`, `/v1/commands`, `/v1/commands/{id}` and every command are versioned.
+  `/actuator/health` (liveness and
   readiness groups) is not. A breaking change means `/v2` beside `/v1`.
 - Errors are RFC 9457 problem JSON everywhere, with a `type` per error: `unknown-resource` (404),
   `device-offline` (503), `queue-full` (429), `conflict` (409, e.g. a room joining its own group, volume on a
@@ -153,9 +158,11 @@ not new conventions.
   command's real status at that moment: `queued`, or a final one when enqueue already settled it (a toggle pair that
   cancels out is `succeeded` with `noop`).
 - Outcomes: `succeeded`, `failed` (with a problem), `dropped_stale`, `superseded` (a later command of the same
-  family for the same resource replaced it before it ran; see 3.3), `merged` (folded into another, e.g. volume steps) and `abandoned` (it was running when the
+  family for the same resource replaced it before it ran; see 3.3), `merged` (folded into another, e.g. volume steps)
+  and `abandoned` (it was running when the
   service shut down and may have been applied, so it is not `dropped_stale`; 3.3). `superseded` and `merged`
-  carry `intoCommandId`. Step 9 adds `cancelled` with a `reason` for ramps. A toggle pair that cancels out records both as `succeeded` with `"noop":true`. Outcomes
+  carry `intoCommandId`. Step 9 adds `cancelled` with a `reason` for ramps. A toggle pair that cancels out records both
+  as `succeeded` with `"noop":true`. Outcomes
   are kept in a TTL ring buffer (10 minutes, 1,000 entries), served at `GET /v1/commands/{id}`, and emitted as
   `command` events. Clients must tolerate outcome values they don't know.
 - Every outcome records the caller's `X-Client-Id` (3.5) and its enqueue, start and finish times, and `command`
@@ -244,10 +251,14 @@ not new conventions.
 
   | Class | Commands | Rule |
   |---|---|---|
-  | Relative | transport (play, pause, next, previous), volume up/down, mute toggle, favourite, stream | `dropped_stale` if not started within 5 s, so a recovered speaker doesn't replay a burst |
-  | Desired state | on, off, light, scene recall, snapshot restore, set volume, mute, unmute, group, ungroup, all-off | never stale; `superseded` only by a later command of the **same family** for the same resource |
+  | Relative | transport (play, pause, next, previous), volume up/down, mute toggle, favourite, stream | `dropped_stale`
+  if not started within 5 s, so a recovered speaker doesn't replay a burst |
+  | Desired state | on, off, light, scene recall, snapshot restore, set volume, mute, unmute, group, ungroup, all-off |
+  never stale; `superseded` only by a later command of the **same family** for the same resource |
   | Read at run time | Hue toggle, `group/toggle` | reads `desired`, else `reported`, when it starts |
-  | Read from the device | `playpause`, `mute/toggle` | `playpause` calls `GetTransportInfo` on the coordinator under the coordinator lock; `PLAYING` and `TRANSITIONING` count as playing, so a press mid-start pauses. `mute/toggle` calls `GetMute` on the room's own player (no household lock) and sets the opposite |
+  | Read from the device | `playpause`, `mute/toggle` | `playpause` calls `GetTransportInfo` on the coordinator under
+  the coordinator lock; `PLAYING` and `TRANSITIONING` count as playing, so a press mid-start pauses. `mute/toggle` calls
+  `GetMute` on the room's own player (no household lock) and sets the opposite |
 
 - **Supersession is per family, not per resource.** A family is the part of a resource's state that commands
   replace wholesale:
@@ -270,9 +281,12 @@ not new conventions.
 
   **Combining** happens only with the adjacent queued command: volume steps merge into one, which keeps the later
   ID and the earlier enqueue time; a pair whose net effect is exactly nothing (a Hue toggle pair) cancels, and both
-  are recorded `succeeded` with `noop`. `group/toggle`, `playpause` and mute toggle pairs never cancel: the first two because their end state
-  can differ from the start, a mute pair because a stale first toggle must not take the second press with it. A Hue toggle pair on a **partly lit** room also cancels, although the room is
-  unchanged only if it was fully on or fully off: accepted on purpose (AGENTS). The 16-entry bound counts queued commands only, not the running one, and a 429 leaves
+  are recorded `succeeded` with `noop`. `group/toggle`, `playpause` and mute toggle pairs never cancel: the first two
+  because their end state
+  can differ from the start, a mute pair because a stale first toggle must not take the second press with it. A Hue
+  toggle pair on a **partly lit** room also cancels, although the room is
+  unchanged only if it was fully on or fully off: accepted on purpose (AGENTS). The 16-entry bound counts queued
+  commands only, not the running one, and a 429 leaves
   no outcome or event behind. Nothing ever combines with, supersedes or interrupts the running command.
 
   **All-off supersedes across queues.** The queues are per group, so all-off on `bridge/home` can't reach a
@@ -295,7 +309,8 @@ not new conventions.
   - a partial `light` covers only earlier `light` commands whose fields it fully includes. It never covers a scene
     recall: brightness after a scene runs after the scene, so the scene's colours stay.
   - Sonos set volume, group and ungroup replace their family's state wholesale, so each covers its own family.
-    `mute` and `unmute` cover every earlier mute, unmute or mute toggle of the room; a mute toggle covers nothing. These commands
+    `mute` and `unmute` cover every earlier mute, unmute or mute toggle of the room; a mute toggle covers nothing. These
+    commands
   depend on a family:
 
   | Family | Depended on by |
@@ -310,7 +325,8 @@ not new conventions.
   coordinator. With no favourite between them, the `ungroup` would supersede the `group`. Commands of different
   families never supersede each other and keep their queue order: a queued `group` followed by a set volume both
   run, group first. The same rule limits the Hue limiter's merging (6.2): pending commands merge only across a run
-  with nothing between them that depends on the group's state. Relative commands have no family and are never superseded (they can only be
+  with nothing between them that depends on the group's state. Relative commands have no family and are never superseded
+  (they can only be
   `merged`, as volume steps, or `dropped_stale`). `desired` is likewise held per family, so a pending volume never
   hides a pending group change.
 - When a command fails, `desired` for its family is recomputed from that family's commands still queued (or
@@ -326,7 +342,8 @@ not new conventions.
 - **Execution deadline.** Each command gets a deadline (`max-run`, default 30 s), a monotonic `Deadline` on the
   platform's ticker (`ExecutionContext.runDeadline()`), so a step of the wall clock never lengthens or cuts it.
   Executors pass it to timed waits on locks and the Hue limiter and to device calls, and fail the command when it
-  passes, so a busy coordinator fails one command instead of wedging a queue. `max-run` is a liveness signal only: the platform never interrupts a running
+  passes, so a busy coordinator fails one command instead of wedging a queue. `max-run` is a liveness signal only: the
+  platform never interrupts a running
   command.
 - **Shutdown** (`stop_grace_period: 20s` in compose; Spring's per-phase timeout is 5 s):
   1. stop accepting commands (503 `shutting-down`);
@@ -367,7 +384,8 @@ not new conventions.
   after one of ours. A failed command never settles.
 - **Publish order.** Every service that keeps a catalogue publishes a change, through the platform's `DeviceReports`,
   under the service's one publication lock (Sonos `StateLock`, Hue's `CatalogueService` monitor), in this order, so
-  no reader sees a resource named before its state exists: new resources are registered, then the live resources' states, then the
+  no reader sees a resource named before its state exists: new resources are registered, then the live resources'
+  states, then the
   catalogue, then the gone resources' states and the home resource, then the `catalogue-changed` occurrence. A
   resource the catalogue lists therefore always has a live, non-gone state, and a client that reacts to the
   occurrence finds both. The catalogue's body is served from one immutable publication of the catalogue and what
@@ -397,7 +415,8 @@ not new conventions.
   - Each subscriber has its own sender on a virtual thread and **one** ordered queue (256 entries). A new `state`
     event removes that resource's pending `state` event, if any, and is appended at the tail; other types are only
     appended. A full queue or a subscriber stalled for 30 s is disconnected, and it gets a fresh snapshot on
-    reconnect. At most 32 subscribers, and 8 from one remote address. `SseEmitter` with no timeout; a comment heartbeat every 15 s.
+    reconnect. At most 32 subscribers, and 8 from one remote address. `SseEmitter` with no timeout; a comment heartbeat
+    every 15 s.
 - A `state` event is emitted only when the resource's state actually changes, with one exception: a resource's
   first appearance is always announced, even as an empty state, so a client that is already following the stream
   learns of a resource registered after it subscribed, and a resumed replay includes it. Sonos repeats AVTransport
@@ -455,7 +474,8 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
     web UI through an SSH tunnel or `tailscale serve` (owner change on the box, below);
   - Tailscale ACLs limit who on the tailnet can reach 8781 and 8782.
 - **Companion** has no auth by default and can press any button. Its admin password is set, but it guards only the
-  web UI, never the HTTP API (spike D2). So the loopback bind is the only thing keeping it off the LAN and the tailnet: with 8000 open to the tailnet, a
+  web UI, never the HTTP API (spike D2). So the loopback bind is the only thing keeping it off the LAN and the tailnet:
+  with 8000 open to the tailnet, a
   browser there could be used to press any button (a confused deputy). Binding Companion to loopback is an **owner
   change on the box** (Companion's network setting), made with the ufw change and written up in `docs/SETUP.md` in
   step 3; ufw still denies 8000 from outside.
@@ -467,7 +487,8 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
 - Liveness and readiness cover **the process only** (queues running, event loops alive). An unplugged speaker or an
   offline bridge never makes a container unhealthy: restarting can't fix it, and it would break health-gated deploys.
 - Device reachability is an informational `devices` health component that **always reports UP**, with the detail
-  in its body, and is part of state (`online`, plus `api-disabled` for Sonos, on `household/home` and each room). So root `/actuator/health` never goes
+  in its body, and is part of state (`online`, plus `api-disabled` for Sonos, on `household/home` and each room). So
+  root `/actuator/health` never goes
   DOWN because of a device.
 - `management.endpoint.health.probes.enabled=true` (needed outside Kubernetes); `HEALTHCHECK`, the deploy script and
   the alert timer use `/actuator/health/liveness`. Only `health` is exposed under
@@ -578,7 +599,8 @@ admin:                         # step 8 (STEP-8); every key optional, with these
   name gives 404 on use and is listed in `unresolved` in the `bridge/home` or `household/home` state, and the
   service still starts with the device offline.
 - **The Hue app key** is a compose `secrets:` file (`/opt/home-control/secrets/hue.app-key`, mode 0400, owned by
-  uid 10001), given only to hue-service and read directly from `hue.app-key-file` (STEP-3), never as a Spring property. It is
+  uid 10001), given only to hue-service and read directly from `hue.app-key-file` (STEP-3), never as a Spring property.
+  It is
   never an environment variable, so `docker inspect` and `/proc/<pid>/environ` don't show it. A log-capture test
   asserts it never appears, even at DEBUG.
 - A release may only add **optional** config keys, so the previous image can still start on the new `config.yaml`
@@ -610,7 +632,8 @@ admin:                         # step 8 (STEP-8); every key optional, with these
 | `GET /v1/rooms/{room}/art` | The art of what the room's group is playing, from its coordinator; a member answers with its coordinator's (step 8.0; below) |
 
 Not in v1, noted for later: seek (and a group mute, `group-mute` beside `group-volume`). Mute, unmute and mute toggle
-(per room) moved into v1 by the owner on 2026-12-11, so the deck can have a mute key (H5-REVIEW D30). Setting every room of a group to one volume moved into v1 for liminal
+(per room) moved into v1 by the owner on 2026-12-11, so the deck can have a mute key (H5-REVIEW D30). Setting every room
+of a group to one volume moved into v1 for liminal
 (2026-12-05, 5.4a). There is no proportional group volume (11, question 10).
 
 Room `reported` state: `online` (false while `apiDisabled` is true), `apiDisabled`, `gone` (only when true: the
@@ -686,7 +709,8 @@ players" and an unresolved name show, not in health (3.6).
   addresses (STEP-4). In both, loopback, 0.0.0.0/8, link-local, multicast, broadcast and the service's own
   address are rejected.
 - A dropped SSDP reply is counted under the name of the first check it failed, never logged: `STATUS`,
-  `LOCATION_MISSING`, `LOCATION_SCHEME`, `LOCATION_HOST`, `LOCATION_PORT_FORM`, `LOCATION_PATH` (the `LOCATION` parts, in
+  `LOCATION_MISSING`, `LOCATION_SCHEME`, `LOCATION_HOST`, `LOCATION_PORT_FORM`, `LOCATION_PATH` (the `LOCATION` parts,
+  in
   that order), `SOURCE`, `PORT`, `ENDPOINT`, `USN`, `HOUSEHOLD`, `UNREADABLE`.
 - The host firewall rules are in 3.5. `household/home` reports `playersFound: 0` (5.1).
 
@@ -703,7 +727,8 @@ players" and an unresolved name show, not in health (3.6).
   reported to send reduced state in events. ZoneGroupTopology is subscribed on one player only.
 - A room whose player leaves the topology (or is listed in `VanishedDevices`) is never unregistered: it reports
   `gone: true`, its commands get 404, and it returns if the player does (as Hue, STEP-3). A player listed with
-  reason `sleeping` (a portable asleep) is offline instead (503), not gone (STEP-4, owner question 6); a pinned one that was asleep at startup shows
+  reason `sleeping` (a portable asleep) is offline instead (503), not gone (STEP-4, owner question 6); a pinned one that
+  was asleep at startup shows
   its key as its `name` until it wakes. Players with `IsZoneBridge="1"` (Bridge, Boost) are never rooms.
 
 ### 5.4 Grouping
@@ -837,7 +862,8 @@ tries AAC and FLAC) shows more (STEP-4 owner question 5).
   read, so a lost NOTIFY that changes transport state, volume or mute is recovered within a minute (mute joined the
   probe when mute commands came into v1, 2026-12-11, because a deck key shows it). Every 5 minutes a
   reconciliation re-reads `GetZoneGroupState` and every player's AVTransport and RenderingControl state, spread
-  over the period, recovering a lost topology event and any lost metadata- or source-only event. A player is marked offline on a refused or unroutable connection, a second reset or two
+  over the period, recovering a lost topology event and any lost metadata- or source-only event. A player is marked
+  offline on a refused or unroutable connection, a second reset or two
   consecutive full-length timeouts (as Hue, STEP-3), and online again only on one of our own successful calls,
   never on a NOTIFY. ZoneGroupTopology and ContentDirectory live on the online player with the lowest hashed id,
   and move when it goes.
@@ -897,7 +923,8 @@ replaces it without touching `room`, `command` or `api`.
 - `mirek` is 153–500. Lights without colour temperature ignore it.
 - Setting brightness or mirek on a room that is off turns it on.
 - `transitionMs` is 0 up to 6,553,500 ms (the bridge's own `dynamics.duration` maximum, provisional until step 3d
-  confirms it on hardware and records it here); there is no cap of ours below the bridge's maximum. liminal's sleep fade gives a step a transition
+  confirms it on hardware and records it here); there is no cap of ours below the bridge's maximum. liminal's sleep fade
+  gives a step a transition
   of up to about 10 minutes (owner decision 2026-12-05: the curve's shape must survive exactly; see step 9), and
   step 9 splits any longer gap into chords.
 
@@ -917,14 +944,16 @@ its outcome recorded, on the scene's group (STEP-3). A group's `reported` state 
 ### 6.2 Bridge calls
 
 - **One FIFO limiter for the whole bridge**, behind the per-resource queues. Group calls (`grouped_light`, a
-  scene, the light listing) are at most 1/s; light calls, which only snapshot restore makes in v1, at most 10/s. The spike saw no 429 up to 2/s, but the bridge
+  scene, the light listing) are at most 1/s; light calls, which only snapshot restore makes in v1, at most 10/s. The
+  spike saw no 429 up to 2/s, but the bridge
   merges events to about one per second per group, and 1/s keeps headroom for CineLight on the same bridge. The
   10/s per-light class comes with the first per-light endpoint, which is snapshot restore (6.6): the limiter
   then **spaces** calls rather than budgeting them: it keeps the earliest time the next call may go, a call
   waits until then, and sending it moves that time on by 1 s after a group call and by 100 ms after a light call.
   There is no stored allowance, so an idle bridge allows no burst, groups stay at 1/s, lights at 10/s, and a mix
   never exceeds either (the spacing a call leaves is its own cost). A
-  command that makes several calls acquires per call, so other groups' commands interleave between its calls. **The limiter is a plain FIFO and merges
+  command that makes several calls acquires per call, so other groups' commands interleave between its calls. **The
+  limiter is a plain FIFO and merges
   nothing.** Each group's queue hands the executor one command at a time, so the limiter never holds two commands
   for one group. All merging is the queue's combining and supersession on the group's queue (3.3): toggles cancel
   in pairs, and `on`, brightness, mirek and transition are combined into one `light` command before it runs. A
@@ -996,7 +1025,8 @@ pin maps its key to the scene's hashed id (3.1). Step 3 must implement this.
   valid to 2038-01-19, SHA-256
   `F0:BD:8E:65:09:E8:2F:77:4D:63:BC:00:9D:53:88:C9:69:FE:3D:CF:7D:6D:54:1D:63:51:B7:2B:89:8D:8A:CF`. On 2026-12-06
   `openssl verify` against it passed for this bridge's own leaf, so it is the CA that signed it. The newer
-  "Hue Root CA 01" (SHA-256 `D8:B8:94:48:B2:AF:8E:16:76:18:5A:C0:72:19:EE:9D:CB:C8:F0:1C:12:2A:02:6A:2A:4B:7B:5C:FE:03:28:B8`,
+  "Hue Root CA 01" (SHA-256
+  `D8:B8:94:48:B2:AF:8E:16:76:18:5A:C0:72:19:EE:9D:CB:C8:F0:1C:12:2A:02:6A:2A:4B:7B:5C:FE:03:28:B8`,
   recorded for reference) does **not** ship: bridges on it chain through an intermediate that Signify doesn't
   publish and the bridge doesn't send, so the root alone verifies nothing real. If firmware moves this bridge to
   that chain, `bridge/home` shows `tlsFailed`, the log gives the leaf's SPKI hash, and the owner sets
@@ -1015,8 +1045,11 @@ fixed stop scene.
   `color_temperature.mirek_valid` is true, else as xy (CLIP v2 has no colour mode field); `gradient.points` and
   `mode` when the light has a gradient; and `effects.status` when it has effects (a GET returns `status`; a restore
   writes it back as `effects.effect`). Lights without dimming keep only `on`.
-- **Kept in hue-service memory** (owner O20). One snapshot per group, keyed by the group's Hue id (so a rename keeps it), replaced by the next, kept after a restore
-  (a second restore works), and **lost on restart**. The group's `reported` state carries `snapshotAt` (ISO-8601, or null), so a client can tell; it is documented in 6.1 and, in step 6, `docs/API.md`, because `reported` is untyped in `openapi.json`. Nothing is written to the
+- **Kept in hue-service memory** (owner O20). One snapshot per group, keyed by the group's Hue id (so a rename keeps
+  it), replaced by the next, kept after a restore
+  (a second restore works), and **lost on restart**. The group's `reported` state carries `snapshotAt` (ISO-8601, or
+  null), so a client can tell; it is documented in 6.1 and, in step 6, `docs/API.md`, because `reported` is untyped in
+  `openapi.json`. Nothing is written to the
   bridge, so nothing appears in the Hue app.
 - **How long.** The body gives the fade's length in one of two forms, exactly one of them (both or neither is
   400 `invalid-request`): `{"transitionMs"}`, the length itself (CineLight knows the credits' length), or
@@ -1030,10 +1063,12 @@ fixed stop scene.
 - **Restore.** `POST …/snapshot/restore` is in the `lighting` family but **covers nothing**, so it never
   supersedes a queued command: earlier commands simply run first. Off, all-off and a scene recall queued after a
   restore cover it (the user's later choice wins). Its `desired.lighting` is the value before it, unchanged
-  (revised in STEP-3: a spec's hooks must be pure, and a value read from the replaceable snapshot would go stale). It sends one `PUT /resource/light/{id}` per light of the snapshot that
+  (revised in STEP-3: a spec's hooks must be pure, and a value read from the replaceable snapshot would go stale). It
+  sends one `PUT /resource/light/{id}` per light of the snapshot that
   is still in the group, taking the limiter's light class **one call at a time**, so other groups' commands
   interleave between its calls. A light that was off fades down and ends `on:false`; one that was on gets
-  `on:true`, its brightness, exactly one of its colour temperature, its gradient or its xy colour (CLIP v2 treats them as rival modes), and `effects: no_effect` unless the snapshot had an effect.
+  `on:true`, its brightness, exactly one of its colour temperature, its gradient or its xy colour (CLIP v2 treats them
+  as rival modes), and `effects: no_effect` unless the snapshot had an effect.
   Lights without dimming can't fade: they switch at the start of the restore, not at the end.
 - **Failures.** A restore with no snapshot when it runs (it isn't checked at enqueue: a snapshot may be queued
   ahead of it) ends as a `failed` outcome with type `conflict` and `reason: no-snapshot` (3.1), a 409 only under
@@ -1051,7 +1086,8 @@ fixed stop scene.
   position past the duration; a restore delayed in the queue ends at the same time, and one run after its end
   time applies at once; a light that was off ends off; xy, mirek, gradient and effect are restored as captured; a
   light no longer in the group is skipped; a mid-list light failure still sends the rest and fails with
-  `failedStep`; restore without a snapshot fails `no-snapshot`; a snapshot whose read lacks, cannot parse or has no `on` for a
+  `failedStep`; restore without a snapshot fails `no-snapshot`; a snapshot whose read lacks, cannot parse or has no `on`
+  for a
   light of the group fails `device-error` with `failedStep: light/<key>` and keeps the earlier snapshot, and an
   absent light also starts a topology reconciliation; the snapshot survives a restore; the limiter keeps
   light calls at 10/s and group calls at 1/s in one mix, and a group command waits at most about 1 s behind a
@@ -1158,7 +1194,8 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   value handed to the code under test, or a fake's hold, is `SOCKET`; a value on a manual or virtual clock is a
   domain value and stays literal; a hang guard (`assertTimeoutPreemptively`, `@Timeout`) or a bound on CPU work is
   named with a comment saying why it is not patience. A wait whose passing path includes a real production period
-  of 3 s or more adds that period as a floor (`PATIENCE.plus(Duration.ofSeconds(Watchdog.PERIOD_SECONDS))`), and a pair of waits that
+  of 3 s or more adds that period as a floor (`PATIENCE.plus(Duration.ofSeconds(Watchdog.PERIOD_SECONDS))`), and a pair
+  of waits that
   belong together is converted together (`orTimeout(PATIENCE)` with `succeedsWithin(PATIENCE + 5 s)`, so the
   clearer timeout fires first). `Eventually.await(what, condition)` in the fixtures waits on `NETWORK`.
 - **Sonos XML fixtures:** topology (a stereo pair, a sub, surrounds, two households), `LastChange` events,
@@ -1177,7 +1214,8 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   (`docs/H5-REVIEW.md` D21).
 - **Contracts:**
   - **OpenAPI is the published contract.** Each service's generated `openapi.json` is committed, a test fails when
-    the running service drifts from it, and CI runs `openapi-diff` against the latest final `v*` release and, from `v1.0.0`, fails on a breaking `/v1`
+    the running service drifts from it, and CI runs `openapi-diff` against the latest final `v*` release and, from
+    `v1.0.0`, fails on a breaking `/v1`
     change or a deleted spec (owner, 2026-12-08; enforcement starts at v1.0.0, owner, 2026-12-10, ADR-0028). Against a
     `v0.x.y` release it is advisory: it prints the change log and a notice, and a deleted spec only warns. With no
     final tag it diffs against the base branch, advisory too (a deleted spec warns). Nothing is enforced before v1.0.0.
@@ -1217,12 +1255,14 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   fixtures, so the root package and nested packages count). A client may use only platform-core and the starter's
   public wiring (the `spi` types and `HomePlatformWebAutoConfiguration`): the shared `ClientRules` ArchUnit rule in
   platform-core's test fixtures, which deck-adapter uses, and an enforcer `bannedDependencies` rule in its pom that
-  bans every `org.gregochr.home` module except platform-core and the starter. `maven-dependency-plugin:analyze-only` with `failOnWarning` runs at
+  bans every `org.gregochr.home` module except platform-core and the starter. `maven-dependency-plugin:analyze-only`
+  with `failOnWarning` runs at
   `verify`; its ignore lists name exact artifacts, each with a reason beside it.
 - **Coverage:** every class 95% lines and 90% branches. Only `*Application` classes are excluded, with the reason in
   the pom. Prefer sealed types and exhaustive switches to unreachable `default` branches.
 - **Mutation testing:** PIT targets `core`, `upnp`, `client`, `events`, `companion`, `platform-core` and the
-  starter's non-web classes, excludes `*Application`, `config`, `api` and `org.gregochr.home.platform.web` packages, and excludes tests tagged `spring`, `pact` and `real-device`
+  starter's non-web classes, excludes `*Application`, `config`, `api` and `org.gregochr.home.platform.web` packages, and
+  excludes tests tagged `spring`, `pact` and `real-device`
   and ArchUnit tests (a drift test, as in goldenhour, keeps those lists honest). `STRONGER` mutators, 85% mutation
   score, no separate coverage threshold (JaCoCo owns that), 4 threads. It runs in its own parallel CI job on every
   PR (`-Ppit`). A weekly full run that opens an issue on failure is planned but not yet scheduled
@@ -1300,10 +1340,11 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   through `ci-failure-issue.yml`, since those hold no house data.
 - **Companion's bind:** the owner binds Companion to `127.0.0.1` (3.5); the web UI is reached through an SSH tunnel
   or `tailscale serve`. The alerting timer reads Companion's variables on `localhost`, so it is unaffected.
-- **Logs:** JSON, with `room`, `command`, `device`, `client` and remote address fields; Docker's `local` log driver with rotation
-  (10 MB × 5). Transitions are logged once each (H6a): a failed command at INFO (command, resource, problem type URI and
-  client, never a value); the adapter's event stream down at WARN and back at INFO; the Hue key rejection and the Hue
-  TLS rejection at ERROR when they start and INFO when they clear, with no key, certificate, bridge id or address.
+- **Logs:** JSON, with `room`, `command`, `device`, `client` and remote address fields; Docker's `local` log driver with
+  rotation
+  (10 MB × 5). Transitions are logged once each (H6a): a failed command at INFO (command, resource, problem type URI
+  and client, never a value); the adapter's event stream down at WARN and back at INFO; the Hue key rejection and the
+  Hue TLS rejection at ERROR when they start and INFO when they clear, with no key, certificate, bridge id or address.
 - **Backups:** Companion's config is exported to `companion/` after each change. A nightly copy of Companion's
   config directory and the host's `config.yaml` (location agreed in step 7) **excludes** `secrets/`. Re-creating
   the Hue key takes a minute with the link button; `docs/SETUP.md` explains that and how to revoke the old key. If
@@ -1333,7 +1374,8 @@ house network showed SSDP finding no speaker. It is built before step 9 (owner, 
      `create_host_path: false`, `SPRING_CONFIG_IMPORT` non-optional, the Hue key as a compose secret for hue-service
      only (no shared `env_file`), the 9 hardening, `stop_grace_period: 20s`, deck-adapter on 127.0.0.1.
    - **`config.example.yaml`** rewritten to the 4 schema (`home:` section, `seed-ips`, `ssdp-port`, `max-volume`,
-     `tls.pin-sha256` only, `zones`, `scenes.*.group`); `.env.example` removed (images come from the compose override, §9);
+     `tls.pin-sha256` only, `zones`, `scenes.*.group`); `.env.example` removed (images come from the compose override,
+     §9);
      `.dockerignore` and `.gitignore` cover `secrets/`.
    - **Docs:** `docs/DEVELOPMENT.md` (the build ladder no longer says `clean verify` runs PIT; a `-Ppit` row in the
      gates table; NVD as an Actions secret only); `AGENTS.md` rule 4 also requires updating the committed
@@ -1363,8 +1405,10 @@ house network showed SSDP finding no speaker. It is built before step 9 (owner, 
      endpoints and SSE (including a per-address cap), health, lifecycle, defaults.
 3. hue-service, planned in `docs/STEP-3.md` as five PRs (3a.1 bridge client: TLS, HTTP, limiter, model, cache;
    3a.2 event stream, probe, reconciliation; 3b the service; 3c snapshot and restore; 3d operations and the first
-   deploy), with the OpenAPI drift test, `openapi-diff` in CI (since 2026-12-08 against the latest final `v*` release, enforced from v1.0.0) and the starter's springdoc metadata (moved from
-   step 2: they need a service's `openapi.json`). Then `docs/SETUP.md` (app key as a secret, ufw, Companion password, compose) and the first real
+   deploy), with the OpenAPI drift test, `openapi-diff` in CI (since 2026-12-08 against the latest final `v*` release,
+   enforced from v1.0.0) and the starter's springdoc metadata (moved from
+   step 2: they need a service's `openapi.json`). Then `docs/SETUP.md` (app key as a secret, ufw, Companion password,
+   compose) and the first real
    deploy with `scripts/deploy.sh`. `docs/SETUP.md` also covers binding Companion to `127.0.0.1` (3.5), as an owner
    follow-up.
    - **Step 3 must** (from the API review): scene keys `<groupkey>_<scenekey>` (6.4); the overlap map and
@@ -1401,9 +1445,11 @@ house network showed SSDP finding no speaker. It is built before step 9 (owner, 
      with special characters; how long the topology and coordinator locks are held across a play; household pinning
      with a second household present; playing the no-`res` favourites (Apple Music stations, "Essentials"); transport
      sent to a group member; whether a favourite's id survives reordering; how long an unplugged speaker takes to
-     leave the topology; the initial NOTIFY against the SUBSCRIBE response; `SetVolume` on a fixed output; the mute checks (STEP-4 check 24: `SetMute` on a fixed
+     leave the topology; the initial NOTIFY against the SUBSCRIBE response; `SetVolume` on a fixed output; the mute
+     checks (STEP-4 check 24: `SetMute` on a fixed
      output, whether a volume change unmutes, a stereo pair's or home-theatre set's mute, a grouped member's mute
-     NOTIFY); and two **AirPlay** checks (owner, 2026-12-07): what the speakers report during an AirPlay session (transport state,
+     NOTIFY); and two **AirPlay** checks (owner, 2026-12-07): what the speakers report during an AirPlay session
+     (transport state,
      `source`, track metadata, topology), and what group and volume commands (and transport) do during one. Until
      then AirPlay is labelled `source: airplay` and every command is allowed, its refusals mapped like any other.
      The STEP-4 review added: regroup settle time and cross-player lag; two SUBSCRIBEs with different callback
@@ -1437,7 +1483,8 @@ is picked up when the later PR merges main in:
         the code and recommends changes.
      3. A walking skeleton: a throwaway third device service (a simulated thermostat) built on the platform,
         noting every place it fights the platform. Nothing from it is merged.
-     4. The findings become ADRs and PLAN changes (before 5c, now that 5b runs alongside H). A structural change is cheapest now, while only two
+     4. The findings become ADRs and PLAN changes (before 5c, now that 5b runs alongside H). A structural change is
+        cheapest now, while only two
         services and deck-adapter depend on the platform.
      The outcome is `docs/H5-REVIEW.md` (30 decisions, 7 bugs). Its bugs are fixed as H2c.1 and H2c.2, and its
      before-5c decisions as H6a–H6e (§4 there): logging (D15), `online`/`gone` and the `home` rule (D1, D2), the
@@ -1456,7 +1503,8 @@ is picked up when the later PR merges main in:
      - **D31** (added by STEP-8, 2026-12-11), in the hardening tail but taken only when a second stream consumer
        arrives (the admin app with live updates, or Apple Home): extract deck-adapter's stream follower (its loop,
        session, resume and applier) into a `platform-client` module, rather than copy it (ADR-0029);
-     - owner decisions before the v1 tag: D18, D25 (D30 answered 2026-12-11: mute is in v1); D28 before any HomeKit (HAP) work.
+     - owner decisions before the v1 tag: D18, D25 (D30 answered 2026-12-11: mute is in v1); D28 before any HomeKit
+       (HAP) work.
    H runs as small PRs in the usual way; 5a's fixes proceed meanwhile, as they touch none of this code.
 5. deck-adapter, with the first pacts, provider verification and the `pacts/` stale check (moved from step 2: until
    a consumer writes a pact there is nothing to verify, and "a missing pact fails" would break step 3).
@@ -1554,7 +1602,8 @@ and cover everything:
        `round((p − pPrev) × durationMs)`, at least 500 ms. Above `from` ≈ 54.6 the lowest levels fall past `p = 1`
        (from 60, level 1 is at `p` ≈ 1.024), so they are dropped and the ramp steps from the last kept level straight
        to 0 at the deadline; nothing is ever scheduled after it. Tests cover `from` 60 and 100, and the golden test
-       compares those cases with liminal's calculator (a difference goes to the owner). `linear` falling volume: 2-point levels (`from − 2`, `from − 4`, … above 0, then 0), at
+       compares those cases with liminal's calculator (a difference goes to the owner). `linear` falling volume: 2-point
+       levels (`from − 2`, `from − 4`, … above 0, then 0), at
        equal gaps of `durationMs / number of levels`.
      - `wake` (Sonos volume rising, liminal's alarm): `range = |to − from|`, `steps = min(range, minutes)`, the gap is
        `durationMs / steps`, and the value at step `i` (1 to `steps`) is `from + (range × i + steps / 2) / steps`
@@ -1625,8 +1674,8 @@ and cover everything:
      - A new ramp on the same resource replaces the old one (`replaced`).
    - **Outcomes and state.** A ramp command returns 202; `Prefer: wait` returns 202 for a ramp, not the end of the
      fade, and the status comes from the ramp runner. The ramp's points are **internal**: they enter neither the
-     outcome buffer nor the event ring, so a 30-minute fade doesn't flood them. Progress shows as a `ramp{…}` object in
-     the resource's state (`rampKey`, `curve`, `from`, `to`, `mirekFrom`, `mirekTo`, `startAt`, `endAt`, `state`),
+     outcome buffer nor the event ring, so a 30-minute fade doesn't flood them. Progress shows as a `ramp{…}` object
+     in the resource's state (`rampKey`, `curve`, `from`, `to`, `mirekFrom`, `mirekTo`, `startAt`, `endAt`, `state`),
      an additive field (3.1), so liminal's progress display follows `state` events. `from` and `mirekFrom` there are
      always the **resolved** starting values, also when the request left them to default.
    - **Resume after a restart** (owner O10). The schedule is a pure function of the curve, the resolved starting
@@ -1643,7 +1692,8 @@ and cover everything:
        real due time, so a late point doesn't drift;
      - **one bridge-wide budget for all Hue ramps.** The bridge takes one group call a second (6.2) and each room is
        its own call, so rooms can't step at the same instant and a point per room per second would overrun the
-       limiter. So the Hue ramp scheduler owns the ramp share of the limiter: at most one ramp call per limiter slot (a slot is one group-class call, 1 s of spacing),
+       limiter. So the Hue ramp scheduler owns the ramp share of the limiter: at most one ramp call per limiter slot (a
+       slot is one group-class call, 1 s of spacing),
        taken only when no command is waiting in the FIFO, so a user command waits at most one slot behind a ramp.
        It serves the active ramps round-robin, and a ramp's call is **resampled** when its slot comes: the target is
        the curve's value at the ramp's next expected slot, and the transition runs until then. Points that never get a
@@ -1719,7 +1769,8 @@ admin app's Commands page can show how long a command took without a wall clock 
      film doesn't replace a good snapshot with movie night. Plex sends no webhook when the credits start, so
      CineLight times the restore itself from the credits marker and the playback position, re-armed on pause,
      resume and seek. It sends either the credits' length as `transitionMs`, or the current playback position and
-     the film's length, and the service does the arithmetic (6.6). On `no-snapshot` it recalls its stop scene. It also reads scenes
+     the film's length, and the service does the arithmetic (6.6). On `no-snapshot` it recalls its stop scene. It also
+     reads scenes
      (with their room or zone and intended level), rooms, zones and the bridge's status. Covered by scene recall
      with `transitionMs`, `Prefer: wait` for its success or failure, `GET /v1/catalogue` for the rest, and the
      `bridge/home` state for the bridge's status. Its current client
@@ -1728,7 +1779,8 @@ admin app's Commands page can show how long a command took without a wall clock 
      reads group volume, pauses, reads "is it playing?" in three states (playing, not playing, couldn't ask) and
      restarts on a drop. On Hue it sets rooms' brightness and colour temperature with transitions. It ramps both
      itself, with curves whose shape matters (owner).
-     - Covered in v1: `members` and `volume` on play (5.4a), every room of a group set to one volume, outcomes with `Prefer: wait`, `online`
+     - Covered in v1: `members` and `volume` on play (5.4a), every room of a group set to one volume, outcomes with
+       `Prefer: wait`, `online`
        and 503 for "couldn't ask", events with the 15 s heartbeat, and long Hue transitions (6.1).
      - Also in v1 (step 9, rolled in 2026-12-07): curved ramps in the services, then liminal moves onto them.
      - Its cloud-only pieces (OAuth, household choice, sessions, signed webhooks) disappear. Its saved cloud

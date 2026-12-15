@@ -257,20 +257,22 @@ public final class SonosCommands {
         }
         Set<String> seen = new HashSet<>();
         Set<String> unknown = new TreeSet<>();
+        List<Catalogue.RoomEntry> found = new ArrayList<>();
         for (String key : members) {
             if (key.equals(entry.key().value()) || !seen.add(key)) {
                 throw SonosProblems.invalid("members must not repeat a room or name the room itself");
             }
-            if (rooms.findOptional(key).isEmpty()) {
+            Optional<Catalogue.RoomEntry> room = rooms.findOptional(key);
+            if (room.isEmpty()) {
                 unknown.add(ResourceKey.isValid(key) ? key : "<invalid>");
+            } else {
+                found.add(room.get());
             }
         }
         if (!unknown.isEmpty()) {
             throw SonosProblems.invalidMembers(String.join(",", unknown));
         }
-        List<String> offline = new ArrayList<>(members);
-        offline.removeIf(key -> rooms.findOptional(key).map(this::reachable).orElse(true));
-        if (!offline.isEmpty()) {
+        if (!found.stream().allMatch(this::reachable)) {
             throw SonosProblems.roomOffline("A member room is offline");
         }
         return members;

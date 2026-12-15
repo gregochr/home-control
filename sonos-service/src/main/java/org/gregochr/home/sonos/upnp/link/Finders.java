@@ -14,7 +14,7 @@ final class Finders {
     /**
      * Builds the finder.
      *
-     * @param settings the link's configuration; its {@code mdnsChannels} is null when mDNS is off
+     * @param settings the link's configuration; its {@code mdnsChannels} is empty when mDNS is off
      * @param clocks the monotonic ticker the rounds and the confirming are measured on
      * @param channel the SSDP socket
      * @param calls the speaker calls that confirm a claim
@@ -35,11 +35,11 @@ final class Finders {
     private static Supplier<List<SsdpReplies.Found>> mdnsRound(LinkSettings settings, LinkClocks clocks,
                                                                SpeakerEndpointPolicy policy,
                                                                SpeakerAddresses addresses) {
-        if (settings.mdnsChannels() == null) {
+        if (settings.mdnsChannels().isEmpty()) {
             return List::of;
         }
         LinkTimings timings = settings.timings();
-        MdnsChannelFactory channels = new MdnsListenAddress(settings.mdnsChannels(), addresses, settings);
+        MdnsChannelFactory channels = new MdnsListenAddress(settings.mdnsChannels().get(), addresses, settings);
         MdnsSearch mdns = new MdnsSearch(channels, clocks.ticker(), policy, timings.mdnsSends(),
             timings.mdnsInterval(), timings.mdnsWindow());
         return () -> mdns.search().found();

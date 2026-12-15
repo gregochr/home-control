@@ -18,53 +18,28 @@ before the PR that raised them merges.
 
 ## Open
 
-### Step 3 (hue-service)
-
-- [ ] `HueIds` is kept as a thin wrapper over `DeviceIds.of("hue:", …)` (4.0, #37). Decide whether to inline it at
-  its call sites.
-
-### Step 4 (sonos-service)
-
-- [x] `KeyResolver` and `CatalogueDiff` (sonos `room`) near-duplicate hue's key and diff logic. (4c) Moved to the
-  H5 decision list as D11 (`docs/H5-REVIEW.md`): ADR-0003's two-module rule is already met, so it is no longer a nit.
-- [ ] `HouseholdLocks` carries test-only queue hooks (`hasQueuedThread`, `getQueueLength`) so lock tests wait without
-  sleeping. Consider a narrower test seam. (4c)
-
-### H3 (platform-core hardening, #63)
-
-- [ ] `DeviceTextTest`: say in a comment that the differential test against the old implementation proves
-  equivalence and the timeout test proves linearity (or count the work done instead of timing it).
-- [ ] `TickerTest`: the name of the system-ticker test claims it "is nanoTime"; it only checks it never runs back.
-- [ ] `StuckLockTest` uses a fully qualified `java.util.concurrent.atomic.AtomicBoolean`; import it.
-
-### Step 3d (operations)
-
-- [ ] `image.yml`: the skipped `publish` and `build` jobs show their names unexpanded (`Publish — ${{ matrix.module
-  }}`) in the checks list. Cosmetic: give each a static name when skipped, or accept it.
-
 ### Step 8 (admin app)
 
 - [ ] 8d: art bytes are copied more than needed on the way through (`Exchange.Answered` clones in its constructor and
   accessor in platform-core, and again in `ArtRelay.Answer.Image`). Each copy is under 1 MiB and four are in flight at
-  most; remove them when `Exchange` gets a read-only view of its bytes.
-
-### H6e.1 (shared architecture rules)
-
-- [ ] `TestRules.noParking` exempts the package `org.gregochr.home.platform.core.testing..` by name, so a consumer
-  module that declared a package of that name would be exempt too. Nothing does; if one ever might, match the
-  fixtures by the jar's class names instead.
-
-### Docs
-
-- [ ] Older lines in `docs/PLAN.md` and `AGENTS.md` are longer than 120 columns (outside tables and code blocks).
-  Reflow them.
+  most; remove them when `Exchange` gets a read-only view of its bytes. Left open in 7a: `Exchange` has no read-only
+  view yet, and adding one changes the platform-core API (a design call, not a tidy-up).
 
 ### Step 4m (mDNS discovery)
 
 - [ ] `HouseholdFinder` keeps legacy constructors (SSDP-only and the TCP test seams) that only tests use. Fold them
-  into one constructor and a test builder.
-- [ ] `LinkSettings` takes a nullable `MdnsChannelSource`, where `null` means off. An `Optional` or a named off value
-  would say so in the type.
+  into one constructor and a test builder. Left open in 7a: a null `playerOf` means "make no player check" and is read
+  as a flag when claims are weighed, so folding needs an explicit "no check" value in the type, a small design change
+  across 13 test call sites and the finder's logic.
+
+### Step 4 (4d)
+
+- [ ] A malformed or unknown favourite alias asks the favourites cache for a re-read: coalesced, but not
+  rate-limited. Left open in 7a: rate-limiting is a behaviour change.
+- [ ] The OpenAPI request bodies of the new endpoints are `JsonNode` with no field schemas (as the existing ones).
+  Left open in 7a: the committed OpenAPI documents pin them, so it is a wire-document change.
+- [ ] A lock-wait timeout of a play does not name the room or the favourite (it is raised before the runner can add
+  context). Left open in 7a: the problem detail is a behaviour change.
 
 ## Done
 
@@ -125,3 +100,31 @@ before the PR that raised them merges.
 - [ ] A lock-wait timeout of a play does not name the room or the favourite (it is raised before the runner can add
   context).
 - [ ] `FakeSonos.regroup` rebuilds a topology by hand; `Topologies` could own that so other tests reuse it.
+
+### 7a (nit sweep)
+
+- [x] `HueIds` (3, #37): kept on purpose. It is the one place that owns the `"hue:"` prefix, and 59 call sites read
+  better than repeating `DeviceIds.of("hue:", …)`. Closed as decided.
+- [x] `HouseholdLocks` test hooks: already narrowed. The queue state is read through the package-private
+  `HouseholdLocksProbe`, made by `HouseholdLocks.probe()`. Stale, already fixed (H6c).
+- [x] `DeviceTextTest`: a comment says the differential test proves equivalence and the timeout test proves
+  linearity.
+- [x] `TickerTest`: the system-ticker test is now named for what it checks (never runs back, reads between two
+  `System.nanoTime()` readings).
+- [x] `StuckLockTest`: imports `AtomicBoolean`.
+- [x] `image.yml`: skipped matrix jobs show their names unexpanded because GitHub names a job before the matrix
+  expands; the checks list is cosmetic and the names are right whenever the jobs run. Accepted.
+- [x] `TestRules.noParking` exempting its package by name: no consumer module declares a package of that name, and
+  the architecture tests would show one. Accepted; revisit if one ever does.
+- [x] Long lines in `docs/PLAN.md` and `AGENTS.md` reflowed to 120 columns (tables and code blocks left alone).
+- [x] `LinkSettings.mdnsChannels` is an `Optional<MdnsChannelSource>`, empty when mDNS is off.
+- [x] `PlayWrites` and `GroupRunner` "unknown member or target" outcome: both already build it with
+  `DeviceOutcomes.unknown`, with the wording that fits each. Stale, already fixed.
+- [x] `SonosCommands.members` looks each member up once and checks the found rooms for offline.
+- [x] The AirPlay source is now tested for stream, group, ungroup and the volume step as well as favourites
+  (`ExecutorPlayTest`).
+- [x] `ExecutorPlayTest`: the slow-write test is renamed `aJoinThatTakesSixSecondsOfManualTimeIsFollowedByThePlay`,
+  which says what it proves.
+- [x] `FakeSonos.regroup`: already `Topologies.moved`, used by the other tests too. Stale, already fixed.
+- [x] `KeyResolver` and `CatalogueDiff` (sonos `room`) near-duplicate hue's key and diff logic. (4c) Moved to the
+  H5 decision list as D11 (`docs/H5-REVIEW.md`), so it is no longer a nit.

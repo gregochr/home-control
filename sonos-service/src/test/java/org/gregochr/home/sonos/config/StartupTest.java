@@ -176,7 +176,7 @@ class StartupTest {
                     .isEqualTo(factory);
             }
             assertThat(context.getBean(LinkSettings.class).eventBind().getPort()).isEqualTo(eventPort);
-            assertThat(context.getBean(LinkSettings.class).mdnsChannels()).as("mdns is off, so no 5353").isNull();
+            assertThat(context.getBean(LinkSettings.class).mdnsChannels()).as("mdns is off, so no 5353").isEmpty();
             assertThat(context.getBean(SpeakerEndpointPolicy.class).accepts(new InetSocketAddress("192.0.2.9", 1400)))
                 .isTrue();
             MulticastSsdpChannel channel = (MulticastSsdpChannel) context.getBean(SsdpChannel.class);
