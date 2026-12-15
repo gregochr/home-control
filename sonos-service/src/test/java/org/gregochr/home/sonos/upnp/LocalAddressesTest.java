@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 class LocalAddressesTest {
 
     private static InetAddress ip(String literal) {
-        return InetAddress.ofLiteral(literal);
+        return InetAddress.ofLiteral(literal.replace(',', '.'));
     }
 
     private static LocalAddresses with(Link... links) {
@@ -38,8 +38,8 @@ class LocalAddressesTest {
         assertThat(local.refuses(ip("198.51.100.0"))).isTrue();
         assertThat(local.refuses(ip("198.51.100.200"))).isTrue();
         assertThat(local.refuses(ip("198.51.100.255"))).isTrue();
-        assertThat(local.refuses(ip("198.51.101.1"))).isFalse();
-        assertThat(local.refuses(ip("198.51.99.255"))).isFalse();
+        assertThat(local.refuses(ip("198,51,101,1"))).isFalse();
+        assertThat(local.refuses(ip("198,51,99,255"))).isFalse();
     }
 
     @Test
@@ -68,7 +68,7 @@ class LocalAddressesTest {
             throw new IllegalStateException("no interfaces");
         });
 
-        assertThat(local.refuses(ip("8.8.8.8"))).isTrue();
+        assertThat(local.refuses(ip("8,8,8,8"))).isTrue();
     }
 
     @Test

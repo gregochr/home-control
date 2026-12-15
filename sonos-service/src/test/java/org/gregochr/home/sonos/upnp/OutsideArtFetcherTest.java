@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.media.ImageType;
 import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.platform.core.testing.Pause;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Ticker;
@@ -109,7 +110,7 @@ class OutsideArtFetcherTest {
 
     @Test
     void aRedirectIsNotFollowed() throws IOException {
-        serve(ScriptedHost.reply("HTTP/1.1 302 Found\r\nLocation: https://other.example.net/x\r\n\r\n"));
+        serve(ScriptedHost.reply("HTTP/1.1 302 Found\r\nLocation: https://other.example.org/x\r\n\r\n"));
 
         assertThat(fetch(TestPatience.NETWORK)).isEqualTo(new ArtResult.Refused(
             org.gregochr.home.sonos.device.ArtRefusal.REDIRECT));
@@ -205,7 +206,7 @@ class OutsideArtFetcherTest {
                 for (byte next : PNG) {
                     out.write(next);
                     out.flush();
-                    Thread.sleep(40);
+                    Pause.until(Deadline.after(Ticker.system(), Duration.ofMillis(40)));
                 }
             } catch (IOException e) {
                 endedByClient.set(true);
@@ -222,7 +223,7 @@ class OutsideArtFetcherTest {
             for (char next : "HTTP/1.1 200 OK\r\nX-Slow: yes".toCharArray()) {
                 out.write(next);
                 out.flush();
-                Thread.sleep(40);
+                Pause.until(Deadline.after(Ticker.system(), Duration.ofMillis(40)));
             }
         });
 

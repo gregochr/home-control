@@ -230,7 +230,7 @@ class OutsideResponsesTest {
     @ParameterizedTest
     @ValueSource(ints = {301, 302, 303, 307, 308, 399})
     void aRedirectIsRefusedAndNeverFollowed(int status) throws IOException {
-        assertThat(read(head("HTTP/1.1 " + status + " Moved", "Location: https://other.example.net/")))
+        assertThat(read(head("HTTP/1.1 " + status + " Moved", "Location: https://other.example.org/")))
             .isEqualTo(new ArtResult.Refused(ArtRefusal.REDIRECT));
     }
 

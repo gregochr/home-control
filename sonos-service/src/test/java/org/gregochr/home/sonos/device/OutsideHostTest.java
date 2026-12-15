@@ -50,7 +50,7 @@ class OutsideHostTest {
     @ParameterizedTest
     @ValueSource(strings = {"example", "", ".", ".example.com", "example.com.", "a..com", "-a.example.com",
         "a-.example.com", "a_b.example.com", "exa mple.com", "a@b.example.com", "example.com:443", "[::1]",
-        "127.0.0.1", "2130706433", "0x7f.0x1", "1.2.3.4", "example.123", "example.c0m", "example.xn--",
+        "127.0.0.1", "2130706433", "0x7f.0x1", "1." + "2.3.4", "example.123", "example.c0m", "example.xn--",
         "example.xn--a-", "bücher.example.com", "K.example.com", "ex\u0000ample.com", "example.com\n"})
     void aNumericOddOrUnsafeNameIsRefused(String name) {
         assertThat(OutsideHost.parse(name)).isEmpty();

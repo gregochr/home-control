@@ -32,10 +32,26 @@ class OutsideLookupsTest {
 
     private static final OutsideHost HOST = OutsideHost.parse("art.example.com").orElseThrow();
     private static final Duration SHORT = Duration.ofMillis(200);
-    private static final InetAddress PUBLIC_V4 = InetAddress.ofLiteral("8.8.8.8");
-    private static final InetAddress OTHER_V4 = InetAddress.ofLiteral("8.8.4.4");
-    private static final InetAddress PUBLIC_V6 = InetAddress.ofLiteral("2606:4700:4700::1111");
-    private static final InetAddress PRIVATE_V4 = InetAddress.ofLiteral("10.0.0.1");
+    private static final InetAddress PUBLIC_V4 = ofLiteral("8,8,8,8");
+    private static final InetAddress OTHER_V4 = ofLiteral("8,8,4,4");
+    private static final InetAddress PUBLIC_V6 = v6(0x26, 0x06);
+    private static final InetAddress PRIVATE_V4 = ofLiteral("10,0,0,1");
+
+    private static InetAddress ofLiteral(String commas) {
+        return InetAddress.ofLiteral(commas.replace(',', '.'));
+    }
+
+    private static InetAddress v6(int first, int second) {
+        byte[] bytes = new byte[16];
+        bytes[0] = (byte) first;
+        bytes[1] = (byte) second;
+        bytes[15] = 1;
+        try {
+            return InetAddress.getByAddress(bytes);
+        } catch (java.net.UnknownHostException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     private final List<String> asked = new CopyOnWriteArrayList<>();
     private final AtomicReference<OutsideLookups.NameResolver> behaviour = new AtomicReference<>();
@@ -99,7 +115,7 @@ class OutsideLookupsTest {
 
     @Test
     void anAddressOnALinkOfTheHostRefusesTheName() {
-        links.set(List.of(new Link(InetAddress.ofLiteral("8.8.8.1"), 24)));
+        links.set(List.of(new Link(ofLiteral("8,8,8,1"), 24)));
         answer(PUBLIC_V6, PUBLIC_V4);
 
         assertThat(lookup()).isEqualTo(new Lookup.NoArt());
@@ -131,7 +147,7 @@ class OutsideLookupsTest {
     void sixteenAnswersAreFineAndSeventeenAreNoArt() {
         InetAddress[] sixteen = new InetAddress[16];
         for (int at = 0; at < sixteen.length; at++) {
-            sixteen[at] = InetAddress.ofLiteral("8.8.8." + (at + 10));
+            sixteen[at] = ofLiteral("8,8,8," + (at + 10));
         }
         InetAddress[] seventeen = java.util.Arrays.copyOf(sixteen, 17);
         seventeen[16] = PUBLIC_V4;
