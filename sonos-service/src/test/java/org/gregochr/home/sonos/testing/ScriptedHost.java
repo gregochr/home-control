@@ -32,8 +32,21 @@ public final class ScriptedHost implements AutoCloseable {
         void play(OutputStream out) throws Exception;
     }
 
+    /** What to do with a connection after its request head was read, when the script must read from it too. */
+    @FunctionalInterface
+    public interface ConnectionScript {
+
+        /**
+         * Plays the script.
+         *
+         * @param client the accepted connection; it is closed when the script returns
+         * @throws Exception whatever the script runs into; the connection is closed
+         */
+        void play(Socket client) throws Exception;
+    }
+
     private final ServerSocket server;
-    private final Script script;
+    private final ConnectionScript script;
     private final List<String> requests = new CopyOnWriteArrayList<>();
     private final List<Socket> open = new CopyOnWriteArrayList<>();
     private final AtomicInteger connections = new AtomicInteger();
@@ -45,6 +58,25 @@ public final class ScriptedHost implements AutoCloseable {
      * @throws IOException if loopback cannot be bound
      */
     public ScriptedHost(Script script) throws IOException {
+        this(adapt(script));
+    }
+
+    /**
+     * Starts the server with a script that can read from the connection, as one that waits for the client to close.
+     *
+     * @param script what to do for every connection
+     * @return the server
+     * @throws IOException if loopback cannot be bound
+     */
+    public static ScriptedHost reading(ConnectionScript script) throws IOException {
+        return new ScriptedHost(script);
+    }
+
+    private static ConnectionScript adapt(Script script) {
+        return client -> script.play(client.getOutputStream());
+    }
+
+    private ScriptedHost(ConnectionScript script) throws IOException {
         this.server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         this.script = script;
         Thread.ofVirtual().name("scripted-host").start(this::acceptLoop);
@@ -113,7 +145,7 @@ public final class ScriptedHost implements AutoCloseable {
     private void serve(Socket client) {
         try (client) {
             requests.add(head(client.getInputStream()));
-            script.play(client.getOutputStream());
+            script.play(client);
             client.getOutputStream().flush();
         } catch (Exception e) {
             // A script that fails, or a client that went away, ends the connection.

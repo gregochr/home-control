@@ -1,9 +1,11 @@
 package org.gregochr.home.sonos.upnp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import javax.net.ssl.SSLContext;
@@ -20,7 +22,9 @@ import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.device.OutsidePath;
 import org.gregochr.home.sonos.device.OutsideTarget;
 import org.gregochr.home.sonos.testing.Images;
+import org.gregochr.home.sonos.testing.LogCapture;
 import org.gregochr.home.sonos.testing.ScriptedHost;
+import org.gregochr.home.sonos.testing.StderrCapture;
 import org.gregochr.home.sonos.testing.TlsHost;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -126,12 +130,40 @@ class OutsideTlsFetchTest {
     }
 
     @Test
-    void aHandshakeThatIsNeverAnsweredIsCutAtTheDeadline() throws Exception {
+    void aHandshakeThatIsNeverAnsweredIsCutAtTheDeadlineAndTheHostSeesTheConnectionEnd() throws Exception {
         silent = new ScriptedHost(out -> {
         });
         fetcher = new OutsideArtFetcher(new OutsideTlsChannel(TlsHost.clientTrusting(root), silent.port()),
             Duration.ofSeconds(1), CAP);
 
-        assertThat(fetch(Duration.ofMillis(300))).isEqualTo(new ArtResult.TimedOut());
+        assertThat(fetch(Duration.ofMillis(500))).isEqualTo(new ArtResult.TimedOut());
+        // The host reads a request head until a blank line or the end of the connection; a TLS client hello has no
+        // blank line, so the head is recorded only when the client closes. It starts with the handshake record type.
+        Eventually.await("the host saw the client close", () -> !silent.requests().isEmpty());
+        assertThat(silent.requests().get(0)).as("the client hello reached the host").startsWith("\u0016");
+    }
+
+    @Test
+    void aFailedHandshakeClosesTheSocketItWasGiven() throws Exception {
+        serveWith(TestPki.leafForName(root, "other.example.com"), TlsHost.clientTrusting(root));
+        OutsideTlsChannel channel = new OutsideTlsChannel(TlsHost.clientTrusting(root), host.port());
+        try (Socket connected = channel.connect(LOOPBACK, Duration.ofSeconds(1))) {
+            assertThatThrownBy(() -> channel.secure(connected, TARGET.host())).isInstanceOf(IOException.class);
+
+            assertThat(connected.isClosed()).isTrue();
+        }
+    }
+
+    @Test
+    void aCertificateForAnotherNameLeavesNoNameOrPathInTheLogOrOnStderr() throws Exception {
+        serveWith(TestPki.leafForName(root, "other-secret.example.com"), TlsHost.clientTrusting(root));
+        try (LogCapture logs = new LogCapture(); StderrCapture stderr = new StderrCapture()) {
+            assertThat(fetch(TestPatience.NETWORK)).isEqualTo(new ArtResult.SpeakerError());
+            fetcher.close();
+
+            assertThat(String.join(" ", logs.everything())).doesNotContain("other-secret", "art.example.com",
+                "cover.png", "127.0.0.1");
+            assertThat(stderr.text()).doesNotContain("other-secret", "art.example.com", "cover.png", "127.0.0.1");
+        }
     }
 }

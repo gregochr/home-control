@@ -105,9 +105,10 @@ class OutsideTlsChannelTest {
     }
 
     @Test
-    void anyOfTheThreeSwitchesBeingOnIsNoticed() {
+    void anyOfTheFourSwitchesBeingOnIsNoticed() {
         String aia = System.getProperty("com.sun.security.enableAIAcaIssuers");
         String crl = System.getProperty("com.sun.security.enableCRLDP");
+        String revocation = System.getProperty("com.sun.net.ssl.checkRevocation");
         String ocsp = Security.getProperty("ocsp.enable");
         try {
             System.setProperty("com.sun.security.enableAIAcaIssuers", "true");
@@ -118,11 +119,16 @@ class OutsideTlsChannelTest {
             assertThat(OutsideTlsChannel.certificateFetchesAreOff()).isFalse();
             restore("com.sun.security.enableCRLDP", crl);
 
+            System.setProperty("com.sun.net.ssl.checkRevocation", "true");
+            assertThat(OutsideTlsChannel.certificateFetchesAreOff()).isFalse();
+            restore("com.sun.net.ssl.checkRevocation", revocation);
+
             Security.setProperty("ocsp.enable", "true");
             assertThat(OutsideTlsChannel.certificateFetchesAreOff()).isFalse();
         } finally {
             restore("com.sun.security.enableAIAcaIssuers", aia);
             restore("com.sun.security.enableCRLDP", crl);
+            restore("com.sun.net.ssl.checkRevocation", revocation);
             Security.setProperty("ocsp.enable", ocsp == null ? "false" : ocsp);
         }
         assertThat(OutsideTlsChannel.certificateFetchesAreOff()).isTrue();

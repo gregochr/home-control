@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.upnp;
 
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
@@ -15,7 +16,9 @@ import java.util.stream.Stream;
  * connection into the LAN.
  *
  * <p>An address is refused if it is any address of an interface, or inside the prefix of any address of an
- * interface, IPv4 and IPv6. The interface list is a seam, read afresh on every question, so a fake can stand in.
+ * interface, IPv4 and IPv6. A global IPv6 address is refused at no more than its /48, whatever prefix it reports:
+ * a DHCPv6 address on a /128 (no on-link prefix route) would otherwise leave its neighbours on the LAN allowed.
+ * The interface list is a seam, read afresh on every question, so a fake can stand in.
  */
 public final class LocalAddresses {
 
@@ -72,11 +75,28 @@ public final class LocalAddresses {
             return true;
         }
         for (Link link : current) {
-            if (new Cidr(link.address(), link.prefixLength()).contains(address)) {
+            if (new Cidr(link.address(), effectivePrefix(link)).contains(address)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static final int GLOBAL_V6_LIMIT = 48;
+
+    private static int effectivePrefix(Link link) {
+        InetAddress address = link.address();
+        if (address instanceof Inet6Address && isGlobal((Inet6Address) address)) {
+            return Math.min(link.prefixLength(), GLOBAL_V6_LIMIT);
+        }
+        return link.prefixLength();
+    }
+
+    /** Global unicast: not loopback, unspecified, link-local, site-local, multicast or unique-local (fc00::/7). */
+    private static boolean isGlobal(Inet6Address address) {
+        return !address.isLoopbackAddress() && !address.isAnyLocalAddress() && !address.isLinkLocalAddress()
+            && !address.isSiteLocalAddress() && !address.isMulticastAddress()
+            && (address.getAddress()[0] & 0xFE) != 0xFC;
     }
 
     /** Where the interfaces come from: the system in production, a stand-in that fails in a test. */

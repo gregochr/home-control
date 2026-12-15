@@ -219,6 +219,31 @@ class OutsideResponsesTest {
     }
 
     @Test
+    void anAnswerCutOffRightAfterACarriageReturnIsAnErrorAndNotABadAnswer() {
+        assertThatThrownBy(() -> read("HTTP/1.1 200 OK\r")).isInstanceOf(EOFException.class);
+        assertThatThrownBy(() -> read("HTTP/1.1 200 OK\r\nContent-Type: image/png\r")).isInstanceOf(EOFException.class);
+    }
+
+    @Test
+    void aChunkSizeLineCutOffAfterItsCarriageReturnIsAnError() {
+        String text = okHead("Content-Type: image/png", "Transfer-Encoding: chunked")
+            + Integer.toHexString(PNG.length) + "\r";
+
+        assertThatThrownBy(() -> read(text)).isInstanceOf(EOFException.class);
+    }
+
+    @Test
+    void trailersTotallingTheHeaderLimitAreAcceptedAndOneByteOverIsRefused() throws IOException {
+        String line = "X-Pad: " + "x".repeat(OutsideResponses.HEADER_LINE_MAX - "X-Pad: ".length()) + CRLF;
+        String chunked = okHead("Content-Type: image/png", "Transfer-Encoding: chunked") + chunk(PNG.length, PNG, 0)
+            + "0" + CRLF;
+        int lines = OutsideResponses.HEADER_BYTES_MAX / OutsideResponses.HEADER_LINE_MAX;
+
+        assertThat(read(chunked + line.repeat(lines) + CRLF)).isEqualTo(new ArtResult.Image(ImageType.PNG, PNG));
+        assertThat(read(chunked + line.repeat(lines) + "X: y" + CRLF + CRLF)).isEqualTo(bad());
+    }
+
+    @Test
     void interimAnswersAreSkippedUpToFour() throws IOException {
         String interim = head("HTTP/1.1 103 Early Hints", "Link: </x>; rel=preload");
         String four = interim.repeat(OutsideResponses.INTERIM_MAX);

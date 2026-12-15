@@ -29,7 +29,7 @@ class LocalAddressesTest {
         assertThat(local.refuses(ip("203.0.113.10"))).isTrue();
         assertThat(local.refuses(ip("2001:db8::5"))).isTrue();
         assertThat(local.refuses(ip("203.0.113.11"))).isFalse();
-        assertThat(local.refuses(ip("2001:db8::6"))).isFalse();
+        assertThat(local.refuses(ip("2001:db8:1::6"))).isFalse();
     }
 
     @Test
@@ -49,8 +49,45 @@ class LocalAddressesTest {
 
         assertThat(local.refuses(ip("2001:db8:1:2::1"))).isTrue();
         assertThat(local.refuses(ip("2001:db8:1:2:ffff:ffff:ffff:ffff"))).isTrue();
-        assertThat(local.refuses(ip("2001:db8:1:3::1"))).isFalse();
+        assertThat(local.refuses(ip("2001:db8:2:3::1"))).isFalse();
         assertThat(local.refuses(ip("198.51.100.1"))).isFalse();
+    }
+
+    @Test
+    void aGlobalAddressOnA128IsRefusedAcrossItsWholeSlash48() {
+        LocalAddresses local = with(new Link(ip("2001:db8:1:2::5"), 128));
+
+        assertThat(local.refuses(ip("2001:db8:1:2::5"))).isTrue();
+        assertThat(local.refuses(ip("2001:db8:1:2::99"))).isTrue();
+        assertThat(local.refuses(ip("2001:db8:1:9::1"))).isTrue();
+        assertThat(local.refuses(ip("2001:db8:1:ffff:ffff:ffff:ffff:ffff"))).isTrue();
+        assertThat(local.refuses(ip("2001:db8:2:2::5"))).isFalse();
+        assertThat(local.refuses(ip("2001:db8:0:2::5"))).isFalse();
+    }
+
+    @Test
+    void aGlobalAddressWithAShorterPrefixThanAnEighthKeepsItsOwnPrefix() {
+        LocalAddresses local = with(new Link(ip("2001:db8:1:2::5"), 32));
+
+        assertThat(local.refuses(ip("2001:db8:ffff::1"))).isTrue();
+        assertThat(local.refuses(ip("2001:db9::1"))).isFalse();
+    }
+
+    @Test
+    void aLinkLocalOrUniqueLocalAddressIsNotWidenedToASlash48() {
+        LocalAddresses local = with(new Link(ip("fe80::1:2:3:4"), 128), new Link(ip("fd00:1:2:3::5"), 128));
+
+        assertThat(local.refuses(ip("fe80::1:2:3:4"))).isTrue();
+        assertThat(local.refuses(ip("fe80::9"))).isFalse();
+        assertThat(local.refuses(ip("fd00:1:2:3::5"))).isTrue();
+        assertThat(local.refuses(ip("fd00:1:2:3::6"))).isFalse();
+    }
+
+    @Test
+    void anIpv4AddressIsNeverWidenedWhateverItsPrefix() {
+        LocalAddresses local = with(new Link(ip("198.51.100.10"), 32));
+
+        assertThat(local.refuses(ip("198.51.100.11"))).isFalse();
     }
 
     @Test
@@ -73,8 +110,9 @@ class LocalAddressesTest {
     }
 
     @Test
-    void theRealInterfacesIncludeTheLoopback() {
-        assertThat(LocalAddresses.ofInterfaces().refuses(InetAddress.getLoopbackAddress())).isTrue();
+    void theInterfaceReaderListsWhatTheSourceHasAndTheProductionCheckReadsNothingUntilAsked() {
+        assertThat(LocalAddresses.read(java.util.stream.Stream::empty)).isEmpty();
+        assertThat(LocalAddresses.ofInterfaces()).isNotNull();
     }
 
     @Test

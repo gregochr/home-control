@@ -28,7 +28,8 @@ import org.gregochr.home.sonos.device.OutsideHost;
  * </ul>
  *
  * <p>Revocation is not checked, and certificates cause no fetches: {@code com.sun.security.enableAIAcaIssuers},
- * {@code ocsp.enable} and {@code com.sun.security.enableCRLDP} stay off (see {@link #certificateFetchesAreOff()}).
+ * {@code ocsp.enable}, {@code com.sun.security.enableCRLDP} and {@code com.sun.net.ssl.checkRevocation} stay off
+ * (see {@link #certificateFetchesAreOff()}).
  */
 public final class OutsideTlsChannel implements OutsideChannel {
 
@@ -85,34 +86,46 @@ public final class OutsideTlsChannel implements OutsideChannel {
     /**
      * Tells whether every setting that lets a certificate make the JDK fetch something is off.
      *
-     * @return true if AIA chasing, OCSP and CRL distribution points are all off
+     * @return true if AIA chasing, OCSP, CRL distribution points and the revocation check are all off
      */
     public static boolean certificateFetchesAreOff() {
         return !Boolean.getBoolean("com.sun.security.enableAIAcaIssuers")
             && !Boolean.parseBoolean(java.security.Security.getProperty("ocsp.enable"))
-            && !Boolean.getBoolean("com.sun.security.enableCRLDP");
+            && !Boolean.getBoolean("com.sun.security.enableCRLDP")
+            && !Boolean.getBoolean("com.sun.net.ssl.checkRevocation");
     }
 
     @Override
     public Socket connect(InetAddress address, Duration timeout) throws IOException {
         Socket socket = new Socket(Proxy.NO_PROXY);
+        boolean connected = false;
         try {
             socket.connect(new InetSocketAddress(address, port), (int) Math.max(1, timeout.toMillis()));
+            connected = true;
             return socket;
-        } catch (IOException e) {
-            socket.close();
-            throw e;
+        } finally {
+            if (!connected) {
+                socket.close();
+            }
         }
     }
 
     @Override
     public Socket secure(Socket connected, OutsideHost host) throws IOException {
         SSLSocket tls = (SSLSocket) context.getSocketFactory().createSocket(connected, host.name(), port, true);
-        SSLParameters parameters = tls.getSSLParameters();
-        parameters.setEndpointIdentificationAlgorithm("HTTPS");
-        parameters.setProtocols(PROTOCOLS);
-        tls.setSSLParameters(parameters);
-        tls.startHandshake();
-        return tls;
+        boolean secured = false;
+        try {
+            SSLParameters parameters = tls.getSSLParameters();
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
+            parameters.setProtocols(PROTOCOLS);
+            tls.setSSLParameters(parameters);
+            tls.startHandshake();
+            secured = true;
+            return tls;
+        } finally {
+            if (!secured) {
+                tls.close();
+            }
+        }
     }
 }

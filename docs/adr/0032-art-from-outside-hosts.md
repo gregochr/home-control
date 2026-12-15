@@ -39,15 +39,24 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
   `.localhost`, `.local`, `.home.arpa`, `.internal` and `.ts.net` (hygiene, not a control); a path with no dot segment
   and no encoded `.`, `/` or `\`, at most 2,048 characters with its query. `%2F` is allowed in the query only.
 - **Where it may connect: public, off-host, off-link, pinned.**
-  - The name is resolved as `host.` (fully qualified, so no search domain and no leak to a LAN or tailnet resolver).
+  - The name is resolved as `host.` (fully qualified, so no search domain is appended; the name still goes to the
+    system resolver, which may be a LAN or tailnet one).
     No answer, more than 16 answers, or any one address that is not allowed refuses the whole name.
   - IPv4 is allowed unless it is in `0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16`, `172.16/12`, `192.168/16`,
     `192.0.0/24`, `192.0.2/24`, `192.88.99/24`, `198.18/15`, `198.51.100/24`, `203.0.113/24`, `224/4` or `240/4`.
     IPv6 is allowed only inside `2000::/3`, minus `2001::/23`, `2001:db8::/32`, `2002::/16`, `3fff::/20` and
-    `5f00::/16`; the JDK returns `::ffff:` answers as IPv4, so the IPv4 rules judge them.
+    `5f00::/16`; the JDK usually returns `::ffff:` answers as IPv4, so the IPv4 rules judge them, and one that comes back
+    as an IPv6 address with mapped bytes is outside `2000::/3` and refused.
+  - SonarCloud's java:S1313 (hard-coded IP address) flags the ranges in `PublicAddresses`. They are marked false
+    positive in SonarCloud, not rewritten (owner, 2026-12-15): the rule guards against code that hard-codes a server
+    to connect to, and these are fixed IANA special-purpose ranges the client must never reach. Written as CIDR text
+    they can be checked line by line against the IANA registries when ranges are added; numbers or a separate file
+    would only hide them from review. The list changes only through a reviewed release, never through configuration.
   - Never the host's own addresses or any on-link prefix of its interfaces, IPv4 and IPv6: with ISP IPv6 the server,
     router, speakers and NAS all have global addresses, and without this rule a hostile name could make the service
-    open TCP/443 into the LAN. If the interfaces cannot be read, everything is refused.
+    open TCP/443 into the LAN. A global IPv6 address (not link-local, not unique-local) is refused at no more than its
+    /48, whatever prefix the interface reports, because a DHCPv6 address on a /128 has no on-link prefix and its
+    neighbours would otherwise be allowed. If the interfaces cannot be read, everything is refused.
   - The connection goes to the first allowed address (IPv4 first), by address, and the name is never resolved again
     for that fetch (so a rebinding resolver is asked once).
 - **TLS.** `new Socket(Proxy.NO_PROXY)`, so no SOCKS or proxy property is consulted; TLS layered on it with
@@ -55,7 +64,8 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
   (no custom trust manager or hostname verifier); `endpointIdentificationAlgorithm` set to `HTTPS` by hand (it is off by
   default on a layered socket); TLS 1.3 and 1.2; the handshake before anything is written. A certificate for another
   name is no art. **Revocation is not checked**, and the trust store is as fresh as the base image;
-  `com.sun.security.enableAIAcaIssuers`, `ocsp.enable` and `com.sun.security.enableCRLDP` stay off, because the JDK
+  `com.sun.security.enableAIAcaIssuers`, `ocsp.enable`, `com.sun.security.enableCRLDP` and
+  `com.sun.net.ssl.checkRevocation` stay off, because the JDK
   would otherwise fetch `http` URLs named in an attacker's certificate, unpinned. A test asserts it.
 - **A bounded HTTP/1.1 client** (`OutsideArtFetcher`, `OutsideResponses`). One task for connect, handshake, request and
   response, waited on with `future.get(remaining)`; at the deadline every socket is closed, and each read's timeout is
@@ -110,6 +120,9 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
   app fetch it. A favourite's URL can carry a token (the Sonos image service takes a `partnerId`); it never leaves the
   service and is never logged (ADR-0014).
 - Risk accepted: **revocation is not checked**; a revoked but unexpired certificate for an art host would be accepted.
+- Allowed, knowingly: a name that resolves to the home's own public IPv4 (hairpin NAT) or to the router's WAN IPv6.
+  The TLS host-name check means nothing is requested unless that device serves a publicly trusted certificate for the
+  name.
 - Stays refused: private, own, on-link and tailnet addresses; `http` to the internet; IP literals; redirects; proxies;
   non-images.
 - Switch off with `sonos.art.outside: off` and a restart: the lettered tiles come back.

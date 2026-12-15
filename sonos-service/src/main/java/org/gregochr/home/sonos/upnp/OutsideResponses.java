@@ -282,9 +282,12 @@ final class OutsideResponses {
 
     private void trailers() throws IOException, Refusal {
         int lines = 0;
+        int bytes = 0;
         for (String line = line(HEADER_LINE_MAX); !line.isEmpty(); line = line(HEADER_LINE_MAX)) {
             lines++;
-            if (lines > HEADER_LINES_MAX || line.charAt(0) == ' ' || line.charAt(0) == '\t') {
+            bytes += line.length();
+            if (lines > HEADER_LINES_MAX || bytes > HEADER_BYTES_MAX || line.charAt(0) == ' '
+                || line.charAt(0) == '\t') {
                 throw new Refusal(ArtRefusal.BAD_RESPONSE);
             }
         }
@@ -305,7 +308,11 @@ final class OutsideResponses {
                 throw new Refusal(ArtRefusal.BAD_RESPONSE);
             }
             if (next == CARRIAGE_RETURN) {
-                if (in.read() != LINE_FEED) {
+                int after = in.read();
+                if (after < 0) {
+                    throw new EOFException("Answer cut short");
+                }
+                if (after != LINE_FEED) {
                     throw new Refusal(ArtRefusal.BAD_RESPONSE);
                 }
                 return line.toString();

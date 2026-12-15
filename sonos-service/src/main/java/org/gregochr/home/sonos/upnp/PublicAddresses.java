@@ -11,8 +11,9 @@ import java.util.List;
  * link-local, the documentation and benchmarking ranges, 6to4 relay, multicast and reserved (which holds the limited
  * broadcast address). IPv6 is allowed only inside {@code 2000::/3} and then not in the protocol-assignment,
  * documentation, 6to4 or other refused ranges. That leaves out loopback, unspecified, link-local, site-local, ULA,
- * multicast, discard and the NAT64, mapped and compatible forms, whatever IPv4 address they carry. The JDK returns a
- * {@code ::ffff:} answer as an {@link Inet4Address}, so the IPv4 rules judge it.
+ * multicast, discard and the NAT64, mapped and compatible forms, whatever IPv4 address they carry. The JDK usually
+ * returns a {@code ::ffff:} answer as an {@link Inet4Address}, so the IPv4 rules judge it; one that comes back as an
+ * {@code Inet6Address} with mapped bytes is outside {@code 2000::/3}, so it is refused as well.
  */
 public final class PublicAddresses {
 

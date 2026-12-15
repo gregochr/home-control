@@ -74,13 +74,16 @@ class ArtFetchesTest {
             assertThat(load(fetches, 1)).isEqualTo(ArtAnswer.SOURCE_GONE);
             sonos.art().of(1, new ArtResult.Interrupted());
             assertThat(load(fetches, 1)).isEqualTo(ArtAnswer.BUSY);
+            sonos.art().of(1, new ArtResult.Busy());
+            assertThat(load(fetches, 1)).isEqualTo(ArtAnswer.BUSY);
 
-            assertThat(logs.everything()).hasSize(6).allSatisfy(line -> assertThat(line)
+            assertThat(logs.everything()).hasSize(7).allSatisfy(line -> assertThat(line)
                 .startsWith("Art fetch ended: outcome=").contains("type=none bytes=0 elapsedMs=0")
                 .doesNotContain("getaa"));
             assertThat(logs.everything().get(0)).contains("outcome=Refused:content-type ");
             assertThat(logs.everything().get(1)).contains("outcome=NotFound ");
             assertThat(logs.everything().get(5)).contains("outcome=Interrupted ");
+            assertThat(logs.everything().get(6)).contains("outcome=Busy ");
         }
     }
 

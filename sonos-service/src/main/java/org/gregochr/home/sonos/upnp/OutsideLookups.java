@@ -4,7 +4,11 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -22,14 +26,14 @@ import org.gregochr.home.sonos.device.OutsideHost;
  * one checked address and the name never resolved again for that fetch.
  *
  * <ul>
- *   <li>The name asked for is {@code host + "."}, a fully qualified name, so the resolver never appends a search
- *       domain and never leaks the name to a LAN or tailnet resolver.
+ *   <li>The name asked for is {@code host + "."}, a fully qualified name, so a search domain is never appended.
+ *       The name still goes to the system resolver, which may be a LAN or tailnet one: a trailing dot hides nothing.
  *   <li>No answer, more than 16 answers, or any one address that is not public, or is the host's own or on one of
  *       its links, refuses the whole name. The good ones are never kept.
  *   <li>The first allowed address is pinned, IPv4 first.
  *   <li>Lookups run on a dedicated pool of at most 4 threads, with at most 4 outstanding at once: a fifth is
  *       {@link Lookup.Busy}. The wait is bounded by the caller's deadline; an abandoned lookup keeps its thread
- *       until the resolver gives up, and its permit is released by the task itself, in a {@code finally}. So a
+ *       until the resolver gives up, and its permit is released by the task itself when it is done or cancelled. So a
  *       resolver that never answers cannot hold anything else, and speaker art never waits on this pool.
  *   <li>Every throwable is caught inside the task. Nothing a resolver says (a name, an address, a message) is kept
  *       or logged.
@@ -96,7 +100,7 @@ public final class OutsideLookups implements AutoCloseable {
     private final NameResolver resolver;
     private final LocalAddresses local;
     private final Semaphore permits = new Semaphore(THREADS);
-    private final ThreadPoolExecutor pool;
+    private final ExecutorService pool;
 
     /**
      * Creates the lookups.
@@ -105,10 +109,25 @@ public final class OutsideLookups implements AutoCloseable {
      * @param local the host's own addresses and links
      */
     public OutsideLookups(NameResolver resolver, LocalAddresses local) {
+        this(resolver, local, newPool());
+    }
+
+    /**
+     * Creates the lookups over a given executor. Only tests use it, to hold a task before it runs.
+     *
+     * @param resolver the resolver
+     * @param local the host's own addresses and links
+     * @param pool where the lookups run; shut down with the lookups
+     */
+    OutsideLookups(NameResolver resolver, LocalAddresses local, ExecutorService pool) {
         this.resolver = Objects.requireNonNull(resolver, "resolver");
         this.local = Objects.requireNonNull(local, "local");
+        this.pool = Objects.requireNonNull(pool, "pool");
+    }
+
+    private static ExecutorService newPool() {
         AtomicInteger numbers = new AtomicInteger();
-        this.pool = new ThreadPoolExecutor(THREADS, THREADS, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
+        return new ThreadPoolExecutor(THREADS, THREADS, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
             task -> {
                 Thread thread = new Thread(task, "outside-lookup-" + numbers.incrementAndGet());
                 thread.setDaemon(true);
@@ -139,15 +158,9 @@ public final class OutsideLookups implements AutoCloseable {
         if (!permits.tryAcquire()) {
             return new Lookup.Busy();
         }
-        FutureTask<Lookup> task = new FutureTask<>(() -> resolve(host));
+        PermitTask task = new PermitTask(() -> resolve(host));
         try {
-            pool.execute(() -> {
-                try {
-                    task.run();
-                } finally {
-                    permits.release();
-                }
-            });
+            pool.execute(task);
         } catch (RejectedExecutionException e) {
             permits.release();
             return new Lookup.Busy();
@@ -155,7 +168,7 @@ public final class OutsideLookups implements AutoCloseable {
         return await(task, deadline);
     }
 
-    private static Lookup await(FutureTask<Lookup> task, Deadline deadline) {
+    private static Lookup await(Future<Lookup> task, Deadline deadline) {
         try {
             return task.get(deadline.remainingNanos(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
@@ -166,7 +179,32 @@ public final class OutsideLookups implements AutoCloseable {
             return new Lookup.Interrupted();
         } catch (ExecutionException e) {
             return new Lookup.NoArt();
+        } catch (CancellationException e) {
+            // The lookups were closed while this one was still queued.
+            return new Lookup.Busy();
         }
+    }
+
+    /** A lookup that gives its permit back when it is over, however: finished, failed or cancelled unrun. */
+    private final class PermitTask extends FutureTask<Lookup> {
+
+        PermitTask(Callable<Lookup> work) {
+            super(work);
+        }
+
+        @Override
+        protected void done() {
+            permits.release();
+        }
+    }
+
+    /**
+     * The permits free now.
+     *
+     * @return the number of lookups that could start
+     */
+    int availablePermits() {
+        return permits.availablePermits();
     }
 
     private Lookup resolve(OutsideHost host) {
@@ -184,7 +222,7 @@ public final class OutsideLookups implements AutoCloseable {
                     first = answer;
                 }
             }
-            return new Lookup.Pinned(first);
+            return new Lookup.Pinned(InetAddress.getByAddress(first.getAddress()));
         } catch (UnknownHostException | RuntimeException e) {
             // Nothing the resolver said is kept. Anything else is caught by the FutureTask, so nothing reaches
             // the thread's uncaught-exception handler (stderr).
@@ -194,6 +232,10 @@ public final class OutsideLookups implements AutoCloseable {
 
     @Override
     public void close() {
-        pool.shutdownNow();
+        for (Runnable queued : pool.shutdownNow()) {
+            if (queued instanceof Future<?> future) {
+                future.cancel(false);
+            }
+        }
     }
 }

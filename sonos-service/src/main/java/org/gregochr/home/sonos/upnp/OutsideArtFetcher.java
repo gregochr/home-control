@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -56,13 +57,13 @@ public final class OutsideArtFetcher implements AutoCloseable {
      *
      * @param channel how to reach a host ({@link OutsideTlsChannel} in production)
      * @param connectTimeout the longest a connect may take (1 s in production)
-     * @param maxBodyBytes the most body bytes accepted (1 MiB in production)
+     * @param maxBodyBytes the most body bytes accepted (1 MiB in production); below {@code Integer.MAX_VALUE}
      */
     public OutsideArtFetcher(OutsideChannel channel, Duration connectTimeout, long maxBodyBytes) {
         this.channel = Objects.requireNonNull(channel, "channel");
         this.connectTimeout = Objects.requireNonNull(connectTimeout, "connectTimeout");
-        if (maxBodyBytes <= 0) {
-            throw new IllegalArgumentException("maxBodyBytes must be positive");
+        if (maxBodyBytes <= 0 || maxBodyBytes >= Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("maxBodyBytes must be positive and below " + Integer.MAX_VALUE);
         }
         this.maxBodyBytes = maxBodyBytes;
     }
@@ -80,7 +81,13 @@ public final class OutsideArtFetcher implements AutoCloseable {
             return new ArtResult.TimedOut();
         }
         OpenSockets sockets = new OpenSockets();
-        Future<ArtResult> future = tasks.submit(() -> exchange(target, pinned, deadline, sockets));
+        Future<ArtResult> future;
+        try {
+            future = tasks.submit(() -> exchange(target, pinned, deadline, sockets));
+        } catch (RejectedExecutionException e) {
+            // Closed: nothing is opened, and a method that never throws does not start to.
+            return new ArtResult.Busy();
+        }
         try {
             return future.get(deadline.remainingNanos(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {

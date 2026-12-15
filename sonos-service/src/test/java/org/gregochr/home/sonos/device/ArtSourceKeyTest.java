@@ -22,7 +22,11 @@ class ArtSourceKeyTest {
 
     @Test
     void aHostAndAPlayerAreNeverTheSameKey() {
-        assertThat(new ArtSourceKey.Host(HOST)).isNotEqualTo(new ArtSourceKey.Player(FakeIds.player(1)));
+        ArtSourceKey host = new ArtSourceKey.Host(HOST);
+        ArtSourceKey player = new ArtSourceKey.Player(FakeIds.player(1));
+
+        assertThat(host).isNotEqualTo(player);
+        assertThat(player).isNotEqualTo(host);
         assertThat(new ArtSourceKey.Host(OTHER)).isNotEqualTo(new ArtSourceKey.Host(HOST));
     }
 
