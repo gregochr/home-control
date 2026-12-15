@@ -460,7 +460,7 @@
               "durationMs": 2100000,
               "endAt": "2026-12-14T22:35:00.000Z",
               "failures": 1,
-              "from": 60.0,
+              "from": 40,
               "lastProblem": {
                 "failedStep": "ramp/end",
                 "type": "urn:home-control:problem:device-timeout"

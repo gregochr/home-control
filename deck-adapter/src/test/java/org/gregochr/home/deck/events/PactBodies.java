@@ -1,5 +1,6 @@
 package org.gregochr.home.deck.events;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -109,8 +110,8 @@ final class PactBodies {
             ramp.stringType("commandId", "00000000-0000-4000-8000-000000000042");
             ramp.stringMatcher("rampKey", "[A-Za-z0-9._-]{1,64}", "dusk-1");
             ramp.stringMatcher("curve", "cubic|linear|logarithmic|wake", "cubic");
-            ramp.numberType("from", 60.0);
-            ramp.numberType("to", 0);
+            ramp.numberType("from", mirek ? new BigDecimal("60.00") : new BigDecimal(40));
+            ramp.numberType("to", mirek ? new BigDecimal("0.00") : BigDecimal.ZERO);
             if (mirek) {
                 ramp.integerType("mirekFrom", 222);
                 ramp.integerType("mirekTo", 500);

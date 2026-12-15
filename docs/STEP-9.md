@@ -665,7 +665,7 @@ held.
 
   ```json
   {"reported":{…},"desired":null,"pendingCommandId":null,
-   "ramp":{"commandId":"…","rampKey":"dusk-1","curve":"cubic","from":60.0,"to":0,"mirekFrom":222,"mirekTo":500,
+   "ramp":{"commandId":"…","rampKey":"dusk-1","curve":"cubic","from":60.00,"to":0.00,"mirekFrom":222,"mirekTo":500,
            "durationMs":2100000,"startAt":"…","endAt":"…","thenOff":true,"state":"running",
            "failures":0,"lastProblem":null}}
   ```

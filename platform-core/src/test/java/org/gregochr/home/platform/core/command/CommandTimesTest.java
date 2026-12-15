@@ -54,8 +54,8 @@ class CommandTimesTest {
         CommandStatus status = h.queues.status(id).orElseThrow();
         assertThat(status).isEqualTo(new CommandStatus(id, "on", CommandStatus.Phase.FINAL, ok(), CLIENT, t0,
             t0.plusSeconds(2), t0.plusSeconds(5)));
-        expectEvents(new CommandEventData(id.toString(), "on", CommandEventStatus.SUCCEEDED, null, null, null,
-            CLIENT, t0, t0.plusSeconds(2), t0.plusSeconds(5)));
+        expectEvents(new CommandEventData(id.toString(), "on", CommandEventStatus.SUCCEEDED, null, null, null)
+                .withCaller(CLIENT, t0, t0.plusSeconds(2), t0.plusSeconds(5)));
     }
 
     @Test
@@ -87,7 +87,7 @@ class CommandTimesTest {
         assertThat(h.queues.status(id).orElseThrow()).isEqualTo(new CommandStatus(id, "volume-up",
             CommandStatus.Phase.FINAL, new Outcome.DroppedStale(), CLIENT, t0, null, t0.plusSeconds(6)));
         expectEvents(new CommandEventData(id.toString(), "volume-up", CommandEventStatus.DROPPED_STALE, null, null,
-            null, CLIENT, t0, null, t0.plusSeconds(6)));
+            null).withCaller(CLIENT, t0, null, t0.plusSeconds(6)));
     }
 
     @Test
@@ -105,9 +105,9 @@ class CommandTimesTest {
             CommandStatus.Phase.FINAL, new Outcome.Merged(second), CLIENT, t0, null, t0.plusSeconds(1)));
         expectEvents(
             new CommandEventData(first.toString(), "volume-up", CommandEventStatus.MERGED, second.toString(), null,
-                null, CLIENT, t0, null, t0.plusSeconds(1)),
-            new CommandEventData(second.toString(), "volume-up", CommandEventStatus.SUCCEEDED, null, null, null,
-                CLIENT, t0, t0.plusSeconds(2), t0.plusSeconds(2)));
+                null).withCaller(CLIENT, t0, null, t0.plusSeconds(1)),
+            new CommandEventData(second.toString(), "volume-up", CommandEventStatus.SUCCEEDED, null, null, null)
+                    .withCaller(CLIENT, t0, t0.plusSeconds(2), t0.plusSeconds(2)));
     }
 
     @Test
@@ -117,9 +117,11 @@ class CommandTimesTest {
         CommandId second = h.enqueue("lounge", TestSpecs.toggle());
 
         expectEvents(
-            new CommandEventData(first.toString(), "toggle", CommandEventStatus.SUCCEEDED, null, true, null, CLIENT,
+            new CommandEventData(first.toString(), "toggle", CommandEventStatus.SUCCEEDED, null, true, null)
+                    .withCaller(CLIENT,
                 t0, null, t0.plusSeconds(1)),
-            new CommandEventData(second.toString(), "toggle", CommandEventStatus.SUCCEEDED, null, true, null, CLIENT,
+            new CommandEventData(second.toString(), "toggle", CommandEventStatus.SUCCEEDED, null, true, null)
+                    .withCaller(CLIENT,
                 t0.plusSeconds(1), null, t0.plusSeconds(1)));
     }
 
@@ -137,8 +139,8 @@ class CommandTimesTest {
 
         assertThat(h.queues.status(id).orElseThrow()).isEqualTo(new CommandStatus(id, "on",
             CommandStatus.Phase.FINAL, new Outcome.Abandoned(), CLIENT, t0, t0.plusSeconds(2), t0.plusSeconds(6)));
-        expectEvents(new CommandEventData(id.toString(), "on", CommandEventStatus.ABANDONED, null, null, null,
-            CLIENT, t0, t0.plusSeconds(2), t0.plusSeconds(6)));
+        expectEvents(new CommandEventData(id.toString(), "on", CommandEventStatus.ABANDONED, null, null, null)
+                .withCaller(CLIENT, t0, t0.plusSeconds(2), t0.plusSeconds(6)));
     }
 
     @Test

@@ -29,7 +29,7 @@ public record CommandsQuery(String service, String status, String client, String
 
     /** The final statuses the status filter offers, in the order the page lists them. */
     public static final List<String> STATUSES = List.of("succeeded", "failed", "merged", "superseded",
-        "dropped_stale", "abandoned");
+        "dropped_stale", "abandoned", "cancelled");
 
     /** The query with nothing asked for. */
     public static final CommandsQuery NONE = new CommandsQuery("", "", "", "", "");

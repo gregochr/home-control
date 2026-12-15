@@ -46,7 +46,7 @@ class EnvelopeSchemaTest {
     }
 
     private List<Error> violations(String resource, Object reported) {
-        return violations(resource, new ResourceState(reported, null, null));
+        return violations(resource, new ResourceState(reported, null, null, null));
     }
 
     private List<Error> violations(String resource, ResourceState state) {

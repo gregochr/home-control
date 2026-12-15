@@ -9,6 +9,9 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.state.GoneState;
+import org.gregochr.home.platform.core.state.RampState;
+import org.gregochr.home.platform.core.testing.Ramps;
 import org.junit.jupiter.api.Test;
 
 class DeviceReportsTest {
@@ -52,6 +55,37 @@ class DeviceReportsTest {
         reports.report(lounge, new Lamp("off"));
 
         assertThat(h.desired("lounge", "lighting")).isEqualTo("on");
+    }
+
+    @Test
+    void aReportKeepsTheRampThatIsInTheStore() {
+        RampState ramp = Ramps.hue();
+        reports.report(lounge, new Lamp("off"));
+        h.store.update(lounge, state -> state.withRamp(ramp));
+
+        reports.report(lounge, new Lamp("on"));
+        assertThat(h.state("lounge").ramp()).isSameAs(ramp);
+        assertThat(h.state("lounge").reported()).isEqualTo(new Lamp("on"));
+
+        reports.report(lounge, new Lamp("on"));
+        assertThat(h.state("lounge").ramp()).isSameAs(ramp);
+    }
+
+    @Test
+    void aReportThatSettlesDesiredAndAGoneReportBothKeepTheRamp() {
+        RampState ramp = Ramps.hue();
+        reports.report(lounge, new Lamp("off"));
+        h.enqueue("lounge", TestSpecs.on());
+        h.runNext("lounge");
+        h.store.update(lounge, state -> state.withRamp(ramp));
+
+        reports.report(lounge, new Lamp("on"));
+        assertThat(h.state("lounge").desired()).isNull();
+        assertThat(h.state("lounge").ramp()).isSameAs(ramp);
+
+        reports.report(lounge, GoneState.of("lounge"));
+        assertThat(h.state("lounge").reported()).isEqualTo(GoneState.of("lounge"));
+        assertThat(h.state("lounge").ramp()).isSameAs(ramp);
     }
 
     @Test

@@ -21,7 +21,7 @@ class ReportedOnlineAvailabilityTest {
     private final ReportedOnlineAvailability availability = new ReportedOnlineAvailability();
 
     private boolean offline(Object reported) {
-        return availability.offline(ID, new ResourceState(reported, null, null));
+        return availability.offline(ID, new ResourceState(reported, null, null, null));
     }
 
     @Test

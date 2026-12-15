@@ -13,7 +13,11 @@ import java.util.List;
 import java.util.Map;
 
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.problem.Problem;
+import org.gregochr.home.platform.core.problem.ProblemType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ResourceStateTest {
 
@@ -26,8 +30,8 @@ class ResourceStateTest {
 
     @Test
     void anEmptyDesiredMapBecomesNull() {
-        assertThat(new ResourceState("x", Map.of(), null).desired()).isNull();
-        assertThat(new ResourceState("x", Map.of(), null)).isEqualTo(new ResourceState("x", null, null));
+        assertThat(new ResourceState("x", Map.of(), null, null).desired()).isNull();
+        assertThat(new ResourceState("x", Map.of(), null, null)).isEqualTo(new ResourceState("x", null, null, null));
     }
 
     @Test
@@ -35,7 +39,7 @@ class ResourceStateTest {
         Map<String, Object> source = new LinkedHashMap<>();
         source.put("power", true);
         source.put("brightness", 40);
-        ResourceState state = new ResourceState(null, source, null);
+        ResourceState state = new ResourceState(null, source, null, null);
         source.put("later", 1);
         assertThat(state.desired()).containsExactly(Map.entry("power", true), Map.entry("brightness", 40));
         assertThatThrownBy(() -> state.desired().put("x", 1)).isInstanceOf(UnsupportedOperationException.class);
@@ -43,22 +47,23 @@ class ResourceStateTest {
 
     @Test
     void withersChangeOnlyTheirOwnPart() {
-        ResourceState base = new ResourceState("r", Map.of("power", true), "c1");
-        assertThat(base.withReported("r2")).isEqualTo(new ResourceState("r2", Map.of("power", true), "c1"));
+        ResourceState base = new ResourceState("r", Map.of("power", true), "c1", null);
+        assertThat(base.withReported("r2")).isEqualTo(new ResourceState("r2", Map.of("power", true), "c1", null));
         assertThat(base.withDesired(Map.of("power", false)))
-            .isEqualTo(new ResourceState("r", Map.of("power", false), "c1"));
-        assertThat(base.withDesired(null)).isEqualTo(new ResourceState("r", null, "c1"));
-        assertThat(base.withPendingCommandId("c2")).isEqualTo(new ResourceState("r", Map.of("power", true), "c2"));
-        assertThat(base.withPendingCommandId(null)).isEqualTo(new ResourceState("r", Map.of("power", true), null));
+            .isEqualTo(new ResourceState("r", Map.of("power", false), "c1", null));
+        assertThat(base.withDesired(null)).isEqualTo(new ResourceState("r", null, "c1", null));
+        Map<String, Object> power = Map.of("power", true);
+        assertThat(base.withPendingCommandId("c2")).isEqualTo(new ResourceState("r", power, "c2", null));
+        assertThat(base.withPendingCommandId(null)).isEqualTo(new ResourceState("r", power, null, null));
     }
 
     @Test
     void statesWithDifferentPartsAreNotEqual() {
-        ResourceState base = new ResourceState("r", Map.of("power", true), "c1");
-        assertThat(base).isEqualTo(new ResourceState("r", new HashMap<>(Map.of("power", true)), "c1"));
-        assertThat(base).isNotEqualTo(new ResourceState("r2", Map.of("power", true), "c1"));
-        assertThat(base).isNotEqualTo(new ResourceState("r", Map.of("power", false), "c1"));
-        assertThat(base).isNotEqualTo(new ResourceState("r", Map.of("power", true), "c2"));
+        ResourceState base = new ResourceState("r", Map.of("power", true), "c1", null);
+        assertThat(base).isEqualTo(new ResourceState("r", new HashMap<>(Map.of("power", true)), "c1", null));
+        assertThat(base).isNotEqualTo(new ResourceState("r2", Map.of("power", true), "c1", null));
+        assertThat(base).isNotEqualTo(new ResourceState("r", Map.of("power", false), "c1", null));
+        assertThat(base).isNotEqualTo(new ResourceState("r", Map.of("power", true), "c2", null));
     }
 
     @Test
@@ -151,10 +156,34 @@ class ResourceStateTest {
             CommandEventStatus.SUCCEEDED, null, null, null, null, null, null, null, null, "c2"));
     }
 
+    @Test
+    void aCancelledCommandHasNoSurvivorNoNoopAndNoProblem() {
+        Problem problem = new Problem(ProblemType.RATE_LIMITED, "Rate limited", null, Map.of());
+        assertThatIllegalArgumentException().isThrownBy(() -> new CommandEventData("c", "ramp",
+            CommandEventStatus.CANCELLED, "c3", null, null, null, null, null, null, CancelReason.PAUSED, null));
+        assertThatIllegalArgumentException().isThrownBy(() -> new CommandEventData("c", "ramp",
+            CommandEventStatus.CANCELLED, null, true, null, null, null, null, null, CancelReason.PAUSED, null));
+        assertThatIllegalArgumentException().isThrownBy(() -> new CommandEventData("c", "ramp",
+            CommandEventStatus.CANCELLED, null, null, problem, null, null, null, null, CancelReason.PAUSED, null));
+        assertThat(new CommandEventData("c", "ramp", CommandEventStatus.CANCELLED, null, null, null, "deck", null,
+            null, null, CancelReason.PAUSED, null).clientId()).isEqualTo("deck");
+    }
+
     private static RampState ramp(Integer mirekFrom, Integer mirekTo, long durationMs, int failures) {
         return new RampState("c1", "k", "linear", BigDecimal.ONE, BigDecimal.TEN, mirekFrom, mirekTo, durationMs,
             Instant.parse("2026-12-14T22:00:00Z"), Instant.parse("2026-12-14T22:01:00Z"), false,
             RampState.Phase.RUNNING, failures, null);
+    }
+
+    private static RampState rampOf(String key, BigDecimal from, BigDecimal to, Integer mirekFrom, Integer mirekTo,
+            Instant startAt, Instant endAt) {
+        return new RampState("c1", key, "linear", from, to, mirekFrom, mirekTo, 60_000L, startAt, endAt, false,
+            RampState.Phase.RUNNING, 0, null);
+    }
+
+    private static RampState rampOf(String key, BigDecimal from, BigDecimal to) {
+        return rampOf(key, from, to, null, null, Instant.parse("2026-12-14T22:00:00Z"),
+            Instant.parse("2026-12-14T22:01:00Z"));
     }
 
     @Test
@@ -162,12 +191,12 @@ class ResourceStateTest {
         RampState ramp = ramp(null, null, 60_000L, 0);
         ResourceState base = new ResourceState("r", Map.of("power", true), "c1", ramp);
         assertThat(ResourceState.EMPTY.ramp()).isNull();
-        assertThat(new ResourceState("r", null, null).ramp()).isNull();
+        assertThat(new ResourceState("r", null, null, null).ramp()).isNull();
         assertThat(base.withReported("r2").ramp()).isSameAs(ramp);
         assertThat(base.withDesired(null).ramp()).isSameAs(ramp);
         assertThat(base.withPendingCommandId(null).ramp()).isSameAs(ramp);
-        assertThat(base.withRamp(null)).isEqualTo(new ResourceState("r", Map.of("power", true), "c1"));
-        assertThat(new ResourceState("r", null, null).withRamp(ramp).ramp()).isSameAs(ramp);
+        assertThat(base.withRamp(null)).isEqualTo(new ResourceState("r", Map.of("power", true), "c1", null));
+        assertThat(new ResourceState("r", null, null, null).withRamp(ramp).ramp()).isSameAs(ramp);
         assertThat(base).isNotEqualTo(base.withRamp(null));
     }
 
@@ -181,24 +210,87 @@ class ResourceStateTest {
         assertThatIllegalArgumentException().isThrownBy(() -> ramp(null, 500, 1L, 0));
         Instant at = Instant.parse("2026-12-14T22:00:00Z");
         RampState.Phase phase = RampState.Phase.RUNNING;
-        assertThatNullPointerException().isThrownBy(() -> new RampState(null, "k", "c", BigDecimal.ONE,
+        assertThatNullPointerException().isThrownBy(() -> new RampState(null, "k", "linear", BigDecimal.ONE,
             BigDecimal.TEN, null, null, 1, at, at, false, phase, 0, null)).withMessage("commandId");
-        assertThatNullPointerException().isThrownBy(() -> new RampState("c", null, "c", BigDecimal.ONE,
+        assertThatNullPointerException().isThrownBy(() -> new RampState("c", null, "linear", BigDecimal.ONE,
             BigDecimal.TEN, null, null, 1, at, at, false, phase, 0, null)).withMessage("rampKey");
         assertThatNullPointerException().isThrownBy(() -> new RampState("c", "k", null, BigDecimal.ONE,
             BigDecimal.TEN, null, null, 1, at, at, false, phase, 0, null)).withMessage("curve");
-        assertThatNullPointerException().isThrownBy(() -> new RampState("c", "k", "c", null,
+        assertThatNullPointerException().isThrownBy(() -> new RampState("c", "k", "linear", null,
             BigDecimal.TEN, null, null, 1, at, at, false, phase, 0, null)).withMessage("from");
-        assertThatNullPointerException().isThrownBy(() -> new RampState("c", "k", "c", BigDecimal.ONE,
+        assertThatNullPointerException().isThrownBy(() -> new RampState("c", "k", "linear", BigDecimal.ONE,
             null, null, null, 1, at, at, false, phase, 0, null)).withMessage("to");
-        assertThatNullPointerException().isThrownBy(() -> new RampState("c", "k", "c", BigDecimal.ONE,
+        assertThatNullPointerException().isThrownBy(() -> new RampState("c", "k", "linear", BigDecimal.ONE,
             BigDecimal.TEN, null, null, 1, null, at, false, phase, 0, null)).withMessage("startAt");
-        assertThatNullPointerException().isThrownBy(() -> new RampState("c", "k", "c", BigDecimal.ONE,
+        assertThatNullPointerException().isThrownBy(() -> new RampState("c", "k", "linear", BigDecimal.ONE,
             BigDecimal.TEN, null, null, 1, at, null, false, phase, 0, null)).withMessage("endAt");
-        assertThatNullPointerException().isThrownBy(() -> new RampState("c", "k", "c", BigDecimal.ONE,
+        assertThatNullPointerException().isThrownBy(() -> new RampState("c", "k", "linear", BigDecimal.ONE,
             BigDecimal.TEN, null, null, 1, at, at, false, null, 0, null)).withMessage("state");
         assertThatNullPointerException().isThrownBy(() -> new RampState.LastProblem(null, "ramp/end"))
             .withMessage("type");
         assertThat(new RampState.LastProblem("urn:home-control:problem:device-error", null).failedStep()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "dusk-1", "Dusk_1.v2",
+        "0123456789012345678901234567890123456789012345678901234567890123"})
+    void aRampKeyOfLettersDigitsDotsUnderscoresAndHyphensIsAccepted(String key) {
+        assertThat(rampOf(key, BigDecimal.ONE, BigDecimal.TEN).rampKey()).isEqualTo(key);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "a b", "a/b", "a:b", "\u00e9", "line\nbreak",
+        "01234567890123456789012345678901234567890123456789012345678901234"})
+    void aRampKeyOutsideThePatternIsRefused(String key) {
+        assertThatIllegalArgumentException().isThrownBy(() -> rampOf(key, BigDecimal.ONE, BigDecimal.TEN))
+            .withMessageContaining("rampKey");
+    }
+
+    @Test
+    void aValueWithANegativeScaleIsWrittenPlainAndOtherScalesAreKept() {
+        RampState stripped = rampOf("k", new BigDecimal("6E+1"), new BigDecimal("0E+2"));
+        assertThat(stripped.from()).isEqualTo(new BigDecimal("60"));
+        assertThat(stripped.from().scale()).isZero();
+        assertThat(stripped.to().scale()).isZero();
+        assertThat(stripped.from().toString()).isEqualTo("60");
+        RampState hue = rampOf("k", new BigDecimal("60.00"), new BigDecimal("0.00"));
+        assertThat(hue.from().scale()).isEqualTo(2);
+        assertThat(hue.to().scale()).isEqualTo(2);
+        assertThat(rampOf("k", new BigDecimal(40), BigDecimal.ZERO).from().scale()).isZero();
+    }
+
+    @Test
+    void fromAndToMustBeFromZeroToOneHundred() {
+        assertThat(rampOf("k", BigDecimal.ZERO, new BigDecimal(100)).to()).isEqualByComparingTo("100");
+        assertThat(rampOf("k", new BigDecimal(100), new BigDecimal("0.00")).from()).isEqualByComparingTo("100");
+        assertThatIllegalArgumentException().isThrownBy(() -> rampOf("k", new BigDecimal("-0.01"), BigDecimal.TEN))
+            .withMessageContaining("from");
+        assertThatIllegalArgumentException().isThrownBy(() -> rampOf("k", new BigDecimal("100.01"), BigDecimal.TEN))
+            .withMessageContaining("from");
+        assertThatIllegalArgumentException().isThrownBy(() -> rampOf("k", BigDecimal.TEN, new BigDecimal("-1")))
+            .withMessageContaining("to");
+        assertThatIllegalArgumentException().isThrownBy(() -> rampOf("k", BigDecimal.TEN, new BigDecimal("100.01")))
+            .withMessageContaining("to");
+        assertThatIllegalArgumentException().isThrownBy(() -> rampOf("k", new BigDecimal("1E+3"), BigDecimal.TEN))
+            .withMessageContaining("from");
+    }
+
+    @Test
+    void aColourTemperatureMustBeFrom153To500() {
+        Instant start = Instant.parse("2026-12-14T22:00:00Z");
+        assertThat(rampOf("k", BigDecimal.ONE, BigDecimal.TEN, 153, 500, start, start).mirekFrom()).isEqualTo(153);
+        assertThat(rampOf("k", BigDecimal.ONE, BigDecimal.TEN, 500, 153, start, start).mirekTo()).isEqualTo(153);
+        assertThatIllegalArgumentException()
+            .isThrownBy(() -> rampOf("k", BigDecimal.ONE, BigDecimal.TEN, 152, 500, start, start))
+            .withMessageContaining("mirekFrom");
+        assertThatIllegalArgumentException()
+            .isThrownBy(() -> rampOf("k", BigDecimal.ONE, BigDecimal.TEN, 501, 500, start, start))
+            .withMessageContaining("mirekFrom");
+        assertThatIllegalArgumentException()
+            .isThrownBy(() -> rampOf("k", BigDecimal.ONE, BigDecimal.TEN, 222, 152, start, start))
+            .withMessageContaining("mirekTo");
+        assertThatIllegalArgumentException()
+            .isThrownBy(() -> rampOf("k", BigDecimal.ONE, BigDecimal.TEN, 222, 501, start, start))
+            .withMessageContaining("mirekTo");
     }
 }

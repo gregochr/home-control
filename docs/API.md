@@ -97,10 +97,10 @@ and is `null` where it does not apply:
 | `commandId` | The ramp command's id. Its outcome arrives as a `command` event when the ramp ends. |
 | `rampKey` | The client's idempotency key, 1 to 64 characters of `A-Z a-z 0-9 . _ -`. |
 | `curve` | `cubic`, `linear`, `logarithmic` or `wake`. |
-| `from`, `to` | The start and end value, as numbers. `from` is the **resolved** start, never "the current value". A Hue ramp is a percentage with two decimals, a Sonos ramp a whole volume level. |
+| `from`, `to` | The start and end value, as plain JSON numbers (never `6E+1`), from 0 to 100. `from` is the **resolved** start, never "the current value". A Hue ramp is a brightness percentage with two decimals in both (`60.00`, `0.00`), a Sonos ramp a whole volume level in both (`40`, `0`): each service writes one scale, so a client can compare values as written. |
 | `mirekFrom`, `mirekTo` | The resolved start and the end colour temperature (153 to 500), both or neither; `null` when the ramp does not move it, and always `null` for Sonos. |
 | `durationMs` | The length of the curve in milliseconds. |
-| `startAt`, `endAt` | When the curve starts and ends. |
+| `startAt`, `endAt` | When the curve starts and ends, as UTC timestamps to the millisecond (`2026-12-14T22:00:00.000Z`), the same format as `ts`. `endAt` is never before `startAt`. |
 | `thenOff` | `true` when the lights go off (Hue) or the room is paused (Sonos) at the end. |
 | `state` | `scheduled` (before `startAt`), `running`, or `ending` (the end point has been taken). A client must tolerate values it does not know. |
 | `failures` | How many points in a row have failed; a point that lands resets it to 0. A client can say "the fade is struggling" when it is above 0. |

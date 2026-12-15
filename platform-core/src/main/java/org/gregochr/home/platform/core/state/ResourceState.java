@@ -20,24 +20,13 @@ import java.util.Map;
 public record ResourceState(Object reported, Map<String, Object> desired, String pendingCommandId, RampState ramp) {
 
     /** A resource nothing is known about: no report, no intent, no pending command, no ramp. */
-    public static final ResourceState EMPTY = new ResourceState(null, null, null);
+    public static final ResourceState EMPTY = new ResourceState(null, null, null, null);
 
     /** Copies {@code desired} and turns an empty map into null. */
     public ResourceState {
         desired = desired == null || desired.isEmpty()
             ? null
             : Collections.unmodifiableMap(new LinkedHashMap<>(desired));
-    }
-
-    /**
-     * Creates a state with no ramp, which is every state until a ramp is installed.
-     *
-     * @param reported what the device last reported, or null
-     * @param desired the optimistic intent per command family, or null
-     * @param pendingCommandId the newest queued or running command, or null
-     */
-    public ResourceState(Object reported, Map<String, Object> desired, String pendingCommandId) {
-        this(reported, desired, pendingCommandId, null);
     }
 
     /**

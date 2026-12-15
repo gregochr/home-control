@@ -18,6 +18,7 @@ import org.gregochr.home.platform.core.state.Event;
 import org.gregochr.home.platform.core.state.RampState;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.state.SnapshotData;
+import tools.jackson.databind.annotation.JsonSerialize;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -136,8 +137,8 @@ public final class EventCodec {
      * @param commandId the ramp command's ID
      * @param rampKey the client's idempotency key
      * @param curve the curve's wire name
-     * @param from the resolved start value
-     * @param to the end value
+     * @param from the resolved start value, written as a plain number with its scale
+     * @param to the end value, written the same way
      * @param mirekFrom the resolved start colour temperature, or null
      * @param mirekTo the end colour temperature, or null
      * @param durationMs the length of the curve in milliseconds
@@ -151,9 +152,11 @@ public final class EventCodec {
     @JsonPropertyOrder({"commandId", "rampKey", "curve", "from", "to", "mirekFrom", "mirekTo", "durationMs", "startAt",
         "endAt", "thenOff", "state", "failures", "lastProblem"})
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    public record RampWire(String commandId, String rampKey, String curve, BigDecimal from, BigDecimal to,
-            Integer mirekFrom, Integer mirekTo, long durationMs, String startAt, String endAt, boolean thenOff,
-            String state, int failures, LastProblemWire lastProblem) {
+    public record RampWire(String commandId, String rampKey, String curve,
+            @JsonSerialize(using = PlainDecimalSerializer.class) BigDecimal from,
+            @JsonSerialize(using = PlainDecimalSerializer.class) BigDecimal to, Integer mirekFrom, Integer mirekTo,
+            long durationMs, String startAt, String endAt, boolean thenOff, String state, int failures,
+            LastProblemWire lastProblem) {
 
         /**
          * Describes a ramp.

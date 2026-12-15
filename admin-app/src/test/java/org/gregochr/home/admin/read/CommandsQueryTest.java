@@ -28,7 +28,8 @@ class CommandsQueryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"succeeded", "failed", "merged", "superseded", "dropped_stale", "abandoned"})
+    @ValueSource(strings = {"succeeded", "failed", "merged", "superseded", "dropped_stale", "abandoned",
+        "cancelled"})
     void everyFinalStatusIsAccepted(String status) {
         assertThat(CommandsQuery.parse(null, status, null, null, null)).isPresent();
     }

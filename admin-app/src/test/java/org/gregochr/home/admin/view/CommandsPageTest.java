@@ -284,6 +284,7 @@ class CommandsPageTest {
         assertThat(StatusTone.of("running")).isEqualTo(Tone.WARN);
         assertThat(StatusTone.of("merged")).isEqualTo(Tone.OFF);
         assertThat(StatusTone.of("superseded")).isEqualTo(Tone.OFF);
+        assertThat(StatusTone.of("cancelled")).isEqualTo(Tone.OFF);
         assertThat(StatusTone.of("other")).isEqualTo(Tone.OFF);
     }
 
@@ -297,7 +298,7 @@ class CommandsPageTest {
             new FilterLink("Sonos", "commands?service=sonos&status=failed&client=deck&resource=rooms%2Flounge",
                 false));
         assertThat(page.statusLinks()).extracting(FilterLink::filterText).containsExactly("All statuses", "succeeded",
-            "failed", "merged", "superseded", "dropped_stale", "abandoned");
+            "failed", "merged", "superseded", "dropped_stale", "abandoned", "cancelled");
         assertThat(page.statusLinks()).filteredOn(FilterLink::filterCurrent).extracting(FilterLink::filterText)
             .containsExactly("failed");
         assertThat(page.statusLinks().get(0).filterHref())

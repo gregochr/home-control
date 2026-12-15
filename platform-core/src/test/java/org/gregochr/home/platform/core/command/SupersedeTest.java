@@ -86,9 +86,9 @@ class SupersedeTest {
             .filter(event -> event.type() == EventType.COMMAND).map(event -> (CommandEventData) event.data()))
             .containsExactly(
                 new CommandEventData(toggle.toString(), "toggle", CommandEventStatus.SUPERSEDED, into.toString(),
-                    null, null, "test-client", h.clock.instant(), null, h.clock.instant()),
+                    null, null).withCaller("test-client", h.clock.instant(), null, h.clock.instant()),
                 new CommandEventData(recall.toString(), "recall", CommandEventStatus.SUPERSEDED, into.toString(),
-                    null, null, "test-client", h.clock.instant(), null, h.clock.instant())));
+                    null, null).withCaller("test-client", h.clock.instant(), null, h.clock.instant())));
     }
 
     @Test

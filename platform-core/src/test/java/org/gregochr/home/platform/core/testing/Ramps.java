@@ -23,8 +23,8 @@ public final class Ramps {
      * @return the ramp
      */
     public static RampState hue() {
-        return new RampState(COMMAND_ID, "dusk-1", "cubic", new BigDecimal("60.00"), BigDecimal.ZERO, 222, 500,
-            2_100_000L, STARTS, STARTS.plusSeconds(2100), true, RampState.Phase.RUNNING, 0, null);
+        return new RampState(COMMAND_ID, "dusk-1", "cubic", new BigDecimal("60.00"), new BigDecimal("0.00"), 222,
+            500, 2_100_000L, STARTS, STARTS.plusSeconds(2100), true, RampState.Phase.RUNNING, 0, null);
     }
 
     /**

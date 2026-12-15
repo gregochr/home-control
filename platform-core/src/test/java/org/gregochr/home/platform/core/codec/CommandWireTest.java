@@ -90,7 +90,8 @@ class CommandWireTest {
     void aStateWireSpellsOutItsNulls() {
         assertThat(json(EventCodec.StateWire.of(ResourceState.EMPTY)))
             .isEqualTo("{\"reported\":null,\"desired\":null,\"pendingCommandId\":null,\"ramp\":null}");
-        assertThat(json(EventCodec.StateWire.of(new ResourceState(Map.of("on", true), Map.of("power", "on"), "c1"))))
+        ResourceState state = new ResourceState(Map.of("on", true), Map.of("power", "on"), "c1", null);
+        assertThat(json(EventCodec.StateWire.of(state)))
             .isEqualTo("{\"reported\":{\"on\":true},\"desired\":{\"power\":\"on\"},\"pendingCommandId\":\"c1\","
                 + "\"ramp\":null}");
     }
@@ -132,14 +133,15 @@ class CommandWireTest {
 
     @Test
     void aStateWithARampSpellsOutEveryMemberOfIt() {
-        RampState ramp = new RampState(ID.toString(), "dusk-1", "cubic", new BigDecimal("60.00"), BigDecimal.ZERO, 222,
-            500, 2_100_000L, Instant.parse("2026-12-14T22:00:00Z"), Instant.parse("2026-12-14T22:35:00.250Z"), true,
+        RampState ramp = new RampState(ID.toString(), "dusk-1", "cubic", new BigDecimal("60.00"),
+            new BigDecimal("0.00"), 222, 500, 2_100_000L, Instant.parse("2026-12-14T22:00:00Z"),
+            Instant.parse("2026-12-14T22:35:00.250Z"), true,
             RampState.Phase.RUNNING, 2, new RampState.LastProblem("urn:home-control:problem:device-timeout",
                 "ramp/end"));
         assertThat(json(EventCodec.StateWire.of(new ResourceState(null, null, null, ramp)))).isEqualTo(
             "{\"reported\":null,\"desired\":null,\"pendingCommandId\":null,\"ramp\":{"
                 + "\"commandId\":\"00000000-0000-0000-0000-000000000001\",\"rampKey\":\"dusk-1\","
-                + "\"curve\":\"cubic\",\"from\":60.00,\"to\":0,\"mirekFrom\":222,\"mirekTo\":500,"
+                + "\"curve\":\"cubic\",\"from\":60.00,\"to\":0.00,\"mirekFrom\":222,\"mirekTo\":500,"
                 + "\"durationMs\":2100000,\"startAt\":\"2026-12-14T22:00:00.000Z\","
                 + "\"endAt\":\"2026-12-14T22:35:00.250Z\",\"thenOff\":true,\"state\":\"running\","
                 + "\"failures\":2,\"lastProblem\":{\"type\":\"urn:home-control:problem:device-timeout\","
@@ -147,9 +149,20 @@ class CommandWireTest {
     }
 
     @Test
+    void aValueWithAnExponentIsWrittenAsAPlainNumber() {
+        EventCodec.RampWire wire = new EventCodec.RampWire("c", "k", "linear", new BigDecimal("6E+1"),
+            new BigDecimal("1E-7"), null, null, 1L, "2026-12-14T22:00:00.000Z", "2026-12-14T22:00:00.001Z", false,
+            "running", 0, null);
+        assertThat(json(wire)).contains("\"from\":60,\"to\":0.0000001,");
+        assertThat(json(new EventCodec.RampWire("c", "k", "linear", new BigDecimal("60.00"), new BigDecimal("0.50"),
+            null, null, 1L, "a", "b", false, "running", 0, null))).contains("\"from\":60.00,\"to\":0.50,");
+    }
+
+    @Test
     void aRampWithNoMirekAndNoProblemSpellsOutItsNulls() {
-        RampState ramp = new RampState(ID.toString(), "k", "wake", new BigDecimal(10), new BigDecimal(60), null, null,
-            1_800_000L, Instant.parse("2026-12-14T07:00:00Z"), Instant.parse("2026-12-14T07:30:00Z"), false,
+        RampState ramp = new RampState(ID.toString(), "k", "wake", new BigDecimal(10),
+            new BigDecimal(60), null, null, 1_800_000L, Instant.parse("2026-12-14T07:00:00Z"),
+            Instant.parse("2026-12-14T07:30:00Z"), false,
             RampState.Phase.SCHEDULED, 0, null);
         assertThat(json(EventCodec.StateWire.of(new ResourceState(null, null, null, ramp))))
             .contains("\"from\":10,\"to\":60,\"mirekFrom\":null,\"mirekTo\":null,")

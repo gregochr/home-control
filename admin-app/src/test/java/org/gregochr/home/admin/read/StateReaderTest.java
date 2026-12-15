@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class StateReaderTest {
 
     private static final String RAMP = "\"ramp\":{\"commandId\":\"00000000-0000-4000-8000-000000000042\","
-        + "\"rampKey\":\"dusk-1\",\"curve\":\"cubic\",\"from\":60.00,\"to\":0,\"mirekFrom\":222,"
+        + "\"rampKey\":\"dusk-1\",\"curve\":\"cubic\",\"from\":60.00,\"to\":0.00,\"mirekFrom\":222,"
         + "\"mirekTo\":500,\"durationMs\":2100000,\"startAt\":\"2026-12-14T22:00:00.000Z\","
         + "\"endAt\":\"2026-12-14T22:35:00.000Z\",\"thenOff\":true,\"state\":\"running\",\"failures\":1,"
         + "\"lastProblem\":{\"type\":\"urn:home-control:problem:device-timeout\","

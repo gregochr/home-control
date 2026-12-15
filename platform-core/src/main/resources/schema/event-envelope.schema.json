@@ -176,6 +176,17 @@
         "startedAt": {"$ref": "#/$defs/timestamp"},
         "finishedAt": {"$ref": "#/$defs/timestamp"}
       },
+      "if": {
+        "required": ["status"],
+        "properties": {"status": {"const": "cancelled"}}
+      },
+      "then": {
+        "required": ["cancelReason"],
+        "not": {"anyOf": [{"required": ["intoCommandId"]}, {"required": ["noop"]}, {"required": ["problem"]}]}
+      },
+      "else": {
+        "not": {"anyOf": [{"required": ["cancelReason"]}, {"required": ["byCommandId"]}]}
+      },
       "additionalProperties": false
     },
     "timestamp": {

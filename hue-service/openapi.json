@@ -57,8 +57,7 @@
             "type" : "string"
           },
           "cancelReason" : {
-            "description" : "Why a cancelled command was cancelled. Present exactly when status is cancelled. Clients must tolerate values they do not know.",
-            "enum" : [ "replaced", "deleted", "overridden", "all-off", "external-change", "paused", "device-offline", "resource-gone" ],
+            "description" : "Why a cancelled command was cancelled: replaced, deleted, overridden, all-off, external-change, paused, device-offline, resource-gone. Present exactly when status is cancelled. Clients must tolerate values they do not know.",
             "type" : "string"
           },
           "clientId" : {
@@ -137,6 +136,7 @@
           },
           "type" : {
             "description" : "The problem's type URI, such as urn:home-control:problem:device-timeout",
+            "pattern" : "^urn:home-control:problem:[a-z-]+$",
             "type" : "string"
           }
         },
@@ -247,6 +247,7 @@
           "durationMs" : {
             "description" : "The length of the curve, in milliseconds",
             "format" : "int64",
+            "minimum" : 0,
             "type" : "integer"
           },
           "endAt" : {
@@ -261,7 +262,9 @@
             "type" : "integer"
           },
           "from" : {
-            "description" : "The resolved start value, in percent",
+            "description" : "The resolved start value: a brightness percentage on Hue, a volume level on Sonos. 0 to 100; each service writes one scale.",
+            "maximum" : 100,
+            "minimum" : 0,
             "type" : "number"
           },
           "lastProblem" : {
@@ -275,11 +278,15 @@
           "mirekFrom" : {
             "description" : "The resolved start colour temperature; null when the ramp has none",
             "format" : "int32",
+            "maximum" : 500,
+            "minimum" : 153,
             "type" : [ "integer", "null" ]
           },
           "mirekTo" : {
             "description" : "The end colour temperature; null when the ramp has none",
             "format" : "int32",
+            "maximum" : 500,
+            "minimum" : 153,
             "type" : [ "integer", "null" ]
           },
           "rampKey" : {
@@ -301,7 +308,9 @@
             "type" : "boolean"
           },
           "to" : {
-            "description" : "The end value, in percent",
+            "description" : "The end value, in the same unit and scale as from",
+            "maximum" : 100,
+            "minimum" : 0,
             "type" : "number"
           }
         },
@@ -359,10 +368,10 @@
         "properties" : {
           "desired" : {
             "additionalProperties" : { },
-            "type" : "object"
+            "type" : [ "object", "null" ]
           },
           "pendingCommandId" : {
-            "type" : "string"
+            "type" : [ "string", "null" ]
           },
           "ramp" : {
             "anyOf" : [ {

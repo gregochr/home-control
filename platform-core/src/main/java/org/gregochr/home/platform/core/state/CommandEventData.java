@@ -29,8 +29,9 @@ public record CommandEventData(String commandId, String command, CommandEventSta
      * Checks the required parts.
      *
      * @throws NullPointerException if {@code commandId}, {@code command} or {@code status} is null
-     * @throws IllegalArgumentException if a {@code cancelled} status has no {@code cancelReason}, or another status
-     *     has a {@code cancelReason} or a {@code byCommandId}
+     * @throws IllegalArgumentException if a {@code cancelled} status has no {@code cancelReason}, or has an
+     *     {@code intoCommandId}, a {@code noop} or a {@code problem}, or another status has a {@code cancelReason}
+     *     or a {@code byCommandId}
      */
     public CommandEventData {
         Objects.requireNonNull(commandId, "commandId");
@@ -39,6 +40,9 @@ public record CommandEventData(String commandId, String command, CommandEventSta
         boolean cancelled = status == CommandEventStatus.CANCELLED;
         if (cancelled != (cancelReason != null) || !cancelled && byCommandId != null) {
             throw new IllegalArgumentException("cancelReason and byCommandId belong to the cancelled status alone");
+        }
+        if (cancelled && (intoCommandId != null || noop != null || problem != null)) {
+            throw new IllegalArgumentException("a cancelled command has no intoCommandId, noop or problem");
         }
     }
 
@@ -55,28 +59,6 @@ public record CommandEventData(String commandId, String command, CommandEventSta
     public CommandEventData(String commandId, String command, CommandEventStatus status, String intoCommandId,
             Boolean noop, Problem problem) {
         this(commandId, command, status, intoCommandId, noop, problem, null, null, null, null, null, null);
-    }
-
-    /**
-     * Creates the data of a command that was not cancelled, with the caller and the times.
-     *
-     * @param commandId the command's ID
-     * @param command the command's name
-     * @param status the outcome, never {@code cancelled}
-     * @param intoCommandId the surviving command, or null
-     * @param noop true when a pair of commands cancelled out, or null
-     * @param problem why the command failed, or null
-     * @param clientId the caller's ID, or null
-     * @param enqueuedAt when the command was accepted, or null
-     * @param startedAt when it started, or null
-     * @param finishedAt when it ended, or null
-     * @throws IllegalArgumentException if the status is {@code cancelled}, which needs a reason
-     */
-    public CommandEventData(String commandId, String command, CommandEventStatus status, String intoCommandId,
-            Boolean noop, Problem problem, String clientId, Instant enqueuedAt, Instant startedAt,
-            Instant finishedAt) {
-        this(commandId, command, status, intoCommandId, noop, problem, clientId, enqueuedAt, startedAt, finishedAt,
-            null, null);
     }
 
     /**

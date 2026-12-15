@@ -69,7 +69,7 @@ class EventSchemaTest {
     @Test
     void aSnapshotFromTheCodecIsValid() {
         SnapshotData data = new SnapshotData(Map.of(
-            "rooms/lounge", new ResourceState(Map.of("on", true), Map.of("power", true), "c1"),
+            "rooms/lounge", new ResourceState(Map.of("on", true), Map.of("power", true), "c1", null),
             "rooms/kitchen", ResourceState.EMPTY));
         assertThat(validate(codec.encode(event(EventType.SNAPSHOT, null, data)))).isEmpty();
     }
@@ -82,7 +82,7 @@ class EventSchemaTest {
     @Test
     void aStateEventFromTheCodecIsValid() {
         assertThat(validate(codec.encode(event(EventType.STATE, "zones/cinema",
-            new ResourceState("on", Map.of("power", false), "c1"))))).isEmpty();
+            new ResourceState("on", Map.of("power", false), "c1", null))))).isEmpty();
     }
 
     @Test
@@ -119,7 +119,7 @@ class EventSchemaTest {
         assertThat(validate(STATE_JSON.replace("{\"on\":true}", "{\"online\":true}"))).isEmpty();
         assertThat(validate(STATE_JSON.replace("{\"on\":true}", "{\"online\":false,\"gone\":true}"))).isEmpty();
         assertThat(validate(codec.encode(event(EventType.STATE, "rooms/lounge",
-            new ResourceState(GoneState.of("abc"), null, null))))).isEmpty();
+            new ResourceState(GoneState.of("abc"), null, null, null))))).isEmpty();
     }
 
     @ParameterizedTest
@@ -335,6 +335,31 @@ class EventSchemaTest {
             CommandEventData.cancelled("c1", "ramp", CancelReason.DELETED, null))))).isEmpty();
         assertThat(validate(byCommand.replace("external-change", "teleported"))).isNotEmpty();
         assertThat(validate(byCommand.replace("\"byCommandId\":\"c2\"", "\"byCommandId\":2"))).isNotEmpty();
+    }
+
+    @Test
+    void aCancelledStatusNeedsItsReasonAndNoOtherStatusMayHaveOne() {
+        String cancelled = codec.encode(event(EventType.COMMAND, "rooms/lounge",
+            CommandEventData.cancelled("c1", "ramp", CancelReason.EXTERNAL_CHANGE, "c2")));
+        assertThat(validate(cancelled)).isEmpty();
+        assertThat(validate(cancelled.replace("\"cancelReason\":\"external-change\",", ""))).isNotEmpty();
+        String succeeded = codec.encode(event(EventType.COMMAND, "rooms/lounge",
+            new CommandEventData("c1", "on", CommandEventStatus.SUCCEEDED, null, null, null)));
+        assertThat(validate(succeeded)).isEmpty();
+        assertThat(validate(succeeded.replace("\"status\":\"succeeded\"",
+            "\"status\":\"succeeded\",\"cancelReason\":\"replaced\""))).isNotEmpty();
+        assertThat(validate(succeeded.replace("\"status\":\"succeeded\"",
+            "\"status\":\"succeeded\",\"byCommandId\":\"c2\""))).isNotEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"intoCommandId\":\"c3\"", "\"noop\":true",
+        "\"problem\":{\"type\":\"urn:home-control:problem:stale\",\"title\":\"t\",\"status\":409}"})
+    void aCancelledCommandHasNoSurvivorNoNoopAndNoProblem(String extra) {
+        String cancelled = codec.encode(event(EventType.COMMAND, "rooms/lounge",
+            CommandEventData.cancelled("c1", "ramp", CancelReason.EXTERNAL_CHANGE, "c2")));
+        assertThat(validate(cancelled.replace("\"status\":\"cancelled\"", "\"status\":\"cancelled\"," + extra)))
+            .isNotEmpty();
     }
 
     @Test

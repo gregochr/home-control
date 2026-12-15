@@ -42,7 +42,7 @@ class EnvelopeSchemaTest {
     }
 
     private List<Error> violations(String resource, Object reported) {
-        return violations(resource, new ResourceState(reported, null, null));
+        return violations(resource, new ResourceState(reported, null, null, null));
     }
 
     private List<Error> violations(String resource, ResourceState state) {
@@ -79,7 +79,7 @@ class EnvelopeSchemaTest {
         Object reported = sink.lastReport(Fx.ROOM_1);
         Instant start = Instant.parse("2026-12-14T22:00:00Z");
         RampState ramp = new RampState("00000000-0000-4000-8000-000000000001", "dusk-1", "cubic",
-            new BigDecimal("60.00"), BigDecimal.ZERO, 222, 500, 2_100_000L, start, start.plusSeconds(2100), true,
+            new BigDecimal("60.00"), new BigDecimal("0.00"), 222, 500, 2_100_000L, start, start.plusSeconds(2100), true,
             RampState.Phase.RUNNING, 0, null);
 
         assertThat(violations("rooms/room_1", new ResourceState(reported, null, null, ramp))).isEmpty();

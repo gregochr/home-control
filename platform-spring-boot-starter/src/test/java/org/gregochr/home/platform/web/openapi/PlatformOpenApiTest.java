@@ -2,6 +2,7 @@ package org.gregochr.home.platform.web.openapi;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
 
 import io.swagger.v3.oas.models.Components;
@@ -139,7 +140,7 @@ class PlatformOpenApiTest {
         assertThat(ApiSummaries.NONE.byOperation()).isEmpty();
     }
 
-    private static java.util.List<String> enumOf(Object schema) {
+    private static List<String> enumOf(Object schema) {
         return ((Schema<?>) schema).getEnum().stream().map(String::valueOf).toList();
     }
 
@@ -166,6 +167,42 @@ class PlatformOpenApiTest {
     }
 
     @Test
+    void desiredAndPendingCommandIdAreNullableBecauseTheyAreRequired() {
+        OpenAPI openApi = documentWithGeneratedWireSchemas();
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
+        Schema<?> state = openApi.getComponents().getSchemas().get("StateWire");
+        Schema<?> desired = (Schema<?>) state.getProperties().get("desired");
+        Schema<?> pending = (Schema<?>) state.getProperties().get("pendingCommandId");
+        assertThat(desired.getTypes()).containsExactly("object", "null");
+        assertThat(pending.getTypes()).containsExactly("string", "null");
+        assertThat(desired.getType()).isNull();
+        assertThat(pending.getType()).isNull();
+        assertThat(state.getRequired()).contains("desired", "pendingCommandId");
+    }
+
+    @Test
+    void theRampValuesCarryTheEventSchemasConstraints() {
+        OpenAPI openApi = documentWithGeneratedWireSchemas();
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
+        Schema<?> ramp = openApi.getComponents().getSchemas().get("RampWire");
+        for (String level : List.of("from", "to")) {
+            Schema<?> value = (Schema<?>) ramp.getProperties().get(level);
+            assertThat(value.getMinimum()).isEqualByComparingTo("0");
+            assertThat(value.getMaximum()).isEqualByComparingTo("100");
+        }
+        assertThat(((Schema<?>) ramp.getProperties().get("from")).getDescription()).contains("volume level");
+        for (String mirek : List.of("mirekFrom", "mirekTo")) {
+            Schema<?> value = (Schema<?>) ramp.getProperties().get(mirek);
+            assertThat(value.getMinimum()).isEqualByComparingTo("153");
+            assertThat(value.getMaximum()).isEqualByComparingTo("500");
+        }
+        assertThat(((Schema<?>) ramp.getProperties().get("durationMs")).getMinimum()).isEqualByComparingTo("0");
+        Schema<?> problem = openApi.getComponents().getSchemas().get("LastProblemWire");
+        assertThat(((Schema<?>) problem.getProperties().get("type")).getPattern())
+            .isEqualTo("^urn:home-control:problem:[a-z-]+$");
+    }
+
+    @Test
     void theRampSchemaRequiresEveryMemberAndAllowsNullWhereItDoesNotApply() {
         OpenAPI openApi = documentWithGeneratedWireSchemas();
         new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
@@ -187,12 +224,15 @@ class PlatformOpenApiTest {
     }
 
     @Test
-    void theCommandSchemaGetsTheCancelReasonEnumAndByCommandId() {
+    void theCommandSchemaGetsTheCancelReasonListedInItsDescriptionAndByCommandId() {
         OpenAPI openApi = documentWithGeneratedWireSchemas();
         new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
         Schema<?> command = openApi.getComponents().getSchemas().get("CommandWire");
-        assertThat(enumOf(command.getProperties().get("cancelReason"))).containsExactly("replaced", "deleted",
-            "overridden", "all-off", "external-change", "paused", "device-offline", "resource-gone");
+        Schema<?> reason = (Schema<?>) command.getProperties().get("cancelReason");
+        assertThat(reason.getEnum()).isNull();
+        assertThat(reason.getType()).isEqualTo("string");
+        assertThat(reason.getDescription()).contains("replaced, deleted, overridden, all-off, external-change, "
+            + "paused, device-offline, resource-gone").contains("tolerate values they do not know");
         assertThat(((Schema<?>) command.getProperties().get("byCommandId")).getType()).isEqualTo("string");
         assertThat(command.getRequired()).isNull();
     }
