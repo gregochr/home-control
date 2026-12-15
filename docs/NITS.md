@@ -18,32 +18,38 @@ before the PR that raised them merges.
 
 ## Open
 
-### Step 8 (admin app)
-
-- [ ] 8d: art bytes are copied more than needed on the way through (`Exchange.Answered` clones in its constructor and
-  accessor in platform-core, and again in `ArtRelay.Answer.Image`). Each copy is under 1 MiB and four are in flight at
-  most; remove them when `Exchange` gets a read-only view of its bytes. Left open in 7a: `Exchange` has no read-only
-  view yet, and adding one changes the platform-core API (a design call, not a tidy-up).
-
 ### Step 4m (mDNS discovery)
 
 - [ ] `HouseholdFinder` keeps legacy constructors (SSDP-only and the TCP test seams) that only tests use. Fold them
   into one constructor and a test builder. Left open in 7a: a null `playerOf` means "make no player check" and is read
   as a flag when claims are weighed, so folding needs an explicit "no check" value in the type, a small design change
-  across 13 test call sites and the finder's logic.
+  across 13 test call sites and the finder's logic. **Owner, 2026-12-15: fix (explicit "no check" value and a test
+  builder).**
 
 ### Step 4 (4d)
 
 - [ ] A malformed or unknown favourite alias asks the favourites cache for a re-read: coalesced, but not
   rate-limited. Left open in 7a: rate-limiting is a behaviour change.
+  **Owner, 2026-12-15: fix (at most one re-read per 30 s on a miss).**
 - [ ] The OpenAPI request bodies of the new endpoints are `JsonNode` with no field schemas (as the existing ones).
   Left open in 7a: the committed OpenAPI documents pin them, so it is a wire-document change.
+  **Owner, 2026-12-15: fix (typed request schemas before v1).**
 - [ ] A lock-wait timeout of a play does not name the room or the favourite (it is raised before the runner can add
   context). Left open in 7a: the problem detail is a behaviour change.
+  **Owner, 2026-12-15: fix (name the room and favourite in the problem).**
 
 ## Done
 
 (Items move here with the sweep PR that fixed or closed them.)
+
+### Owner decisions on the 7a leftovers (2026-12-15)
+
+- [x] 8d: art bytes are copied more than needed on the way through (`Exchange.Answered` clones in its constructor and
+  accessor in platform-core, and again in `ArtRelay.Answer.Image`). Each copy is under 1 MiB and four are in flight at
+  most; remove them when `Exchange` gets a read-only view of its bytes. Left open in 7a: `Exchange` has no read-only
+  view yet, and adding one changes the platform-core API (a design call, not a tidy-up).
+  Closed by the owner, 2026-12-15: the copies are the defensive copies SpotBugs asks for, bounded at about
+  12 MiB of short-lived memory, and a read-only view would change platform-core's API for no visible gain.
 
 ### H2b (behaviour items fixed ahead of the sweep)
 
