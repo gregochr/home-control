@@ -439,6 +439,7 @@
                             </mutators>
                             <mutationThreshold>${pit.mutation.threshold}</mutationThreshold>
                             <threads>4</threads>
+                            <timeoutConstant>12000</timeoutConstant>
                             <timestampedReports>false</timestampedReports>
                             <outputFormats>
                                 <outputFormat>HTML</outputFormat>
