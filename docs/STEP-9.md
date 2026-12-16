@@ -499,9 +499,8 @@ amendment. No other owner is added.
 | Sonos `volume/up`, `volume/down` on the ramp's room or a member | `REBASE`: the same curve from the nudged level to the same `endAt`; `thenOff` kept (O2). A nudge that reaches or passes `to` leaves no points before the end. A nudge on a member rebases too (was question 6, default (b), accepted by the owner 2026-12-15). | below |
 | Sonos `set-volume` on a member, `group-volume`, a play with `volume` | `cancelled overridden` | the runners, through `SonosRamps.covering(player)` and `ledger.cancelRamp` |
 | Sonos `pause` or `playpause` on the ramp's room or a member | `cancelled paused`; a Hue fade that liminal started separately is untouched (O4) | `TransportSpec.onRamp` (own room) and the covering lookup (member) |
-| Pause or source switch in the Sonos app, on the ramp's room | `cancelled paused` | `SonosRampWatch`, on a **change** of the room's reported `playback` away from `PLAYING` (or of `source` while `PLAYING`), never on a state alone; so a ramp installed while its stream is still starting (`TRANSITIONING`, `STOPPED`) is not cancelled |
+| Any stop, pause or source switch on the ramp's room, from the Sonos app or a stream drop | `cancelled paused` | `SonosRampWatch`, on a **change** of the room's reported `playback` away from `PLAYING` (to anything: `PAUSED_PLAYBACK`, `STOPPED`), or of the room's current transport URI while `PLAYING`; never on a state alone, so a ramp installed while its stream is still starting (`TRANSITIONING`, `STOPPED`) is not cancelled. A drop cannot be told from a user stop (probe 4, PLAN 5.6), so both cancel (owner, 2026-12-16). `source` is not enough for a switch: radio to radio keeps it `radio` |
 | The same, on a member | `cancelled paused` | `SonosRampWatch` on the member's report returns a deferred cancel; `ledger.cancelRamp` runs **after the member's queue lock is released** |
-| A stream **drop** | not cancelled: the ramp continues, and liminal re-plays the stream | `SonosRampWatch`; the drop states come from the probes (6, step 3) |
 | Outside Hue change: `on: false`, an `activeScene` appearing, or brightness outside the band | `cancelled external-change` | `HueRampWatch` (2.6) |
 | Outside Sonos volume change, on the ramp's room or a member | rebase (owner, 2026-12-15, was question 7; this changes PLAN's wording, which said cancel). A volume inside the band of the last two values sent is the ramp's own. | `SonosRampWatch`; for a member, deferred as above |
 | A Sonos ramp installed on a room whose group overlaps an active ramp's group | `cancelled replaced` on the older, by acceptance sequence (`olderThan`, as for Hue); checked at install and at every point (was question 27, default, accepted by the owner 2026-12-15) | `SonosRamps` |
@@ -1009,8 +1008,8 @@ Both repositories are mothballed: no compatibility, no migration of saved data b
      minutes and ending off (OD4).
   4. On Stop: `POST …/pause` and Hue `off`; each cancels its ramp.
 
-  The lights now end off (O6). A pause in the Sonos app ends the volume ramp and liminal doesn't restart (O4). A
-  **drop** makes liminal re-post the stream, without `volume`: the ramp, not cancelled, keeps setting it.
+  The lights now end off (O6). Any stop ends the volume ramp, whether a pause or stop in the Sonos app (O4) or a
+  stream drop (they look the same on hardware, PLAN 5.6; owner 2026-12-16), and liminal doesn't restart the stream.
 - **Wake:**
   1. Play with `volume: start`.
   2. `POST …/ramp {rampKey: "wake-<alarmId>-<firing>", curve: wake, from: start, to: target, durationMs}` on the
@@ -1292,7 +1291,9 @@ Every new class follows PLAN §8 and AGENTS rule 7:
     suppressed expires after `max-run` + 30 s on the manual ticker;
   - members re-read per point; fixed-volume skipped;
   - a cap clamps;
-  - pause ends it, on the room and on a member (member cancel after the member's lock is released); a drop doesn't;
+  - pause and stop end it, on the room and on a member (member cancel after the member's lock is released); so
+    does a drop (`PLAYING` to `STOPPED` with every other field kept); a change of transport URI while `PLAYING`
+    ends it, with `source` unchanged (radio to radio);
   - the pause watch acts on a change only: a ramp installed while its stream reports `TRANSITIONING` then `STOPPED`
     then `PLAYING` is not cancelled; `PLAYING` to `PAUSED` cancels;
   - a member's outside volume change rebases, after the member's lock is released; a value inside the band of the
@@ -1367,6 +1368,13 @@ PRs, so each gets two independent review lenses before it opens.
    3. whether `grouped_light` takes `color_temperature.mirek`;
    4. step 4 check 6: drop versus pause versus source switch, which fixes `SonosRampWatch`'s drop states.
 
+   **Results (2026-12-16, recorded in PLAN 5.6 and 6.1):** (1) the maximum is 6,000,000 ms, so `MAX_TRANSITION_MS`
+   drops from the provisional 6,553,500 in 9c (`Validation.java`, the OpenAPI document, API.md); (2) a read during a
+   transition returns the target at once, so a point counts as reached when sent, the watch band's answer is "the
+   target", and no settle timeout has to cover a transition; (3) one `grouped_light` call sets mirek; (4) a drop and
+   a user stop are identical apart from timing, so any stop cancels a Sonos ramp (2.4, owner), and a source switch
+   shows in the transport URI, not `source`.
+
    The planning session adds probes 2 to 4 to FIRST-DEPLOY in 9.0. Results go into PLAN in public-safe terms. A
    result that contradicts the plan becomes a plan change before 9c or 9d is briefed.
 7. **9b2, the runner:** `Outcome.Ongoing(RampStart)`; `ActiveRamp`, `RampView` and `QueueView`'s new members;
@@ -1425,17 +1433,14 @@ PRs, so each gets two independent review lenses before it opens.
   - two review lenses each for 9b1 and 9b2;
   - deterministic race tests through gated executors, all on `ManualScheduler`.
 - **Hardware unknowns** shape the Hue design:
-  - `MAX_TRANSITION_MS` is still provisional;
-  - whether a mid-transition read returns the target or the current value sets the watch band and the settle
-    timeout;
-  - whether `grouped_light` takes mirek;
+  - `MAX_TRANSITION_MS`, the mid-transition read and mirek on a group were probed on 2026-12-16 (section 6);
   - how decimal brightness is rounded.
 
   The probes run before 9c and 9d, so a wrong guess is a plan change, not a fix after release. What remains (the
   band against merged events, smoothness) is checked in 9f, and shows as false `external-change` cancellations or a
   visible step.
-- **Pause versus drop on Sonos** is defined by step 4 check 6. It is now a probe before 9d. Until then, a drop may
-  cancel a sleep ramp, or a real pause may be restarted.
+- **Pause versus drop on Sonos:** settled by probe 4. They can't be told apart, so any stop cancels (owner,
+  2026-12-16). A sleep ramp whose stream drops ends; the lights still fade to off.
 - **The Hue budget.** With N ramps each room steps about every N seconds, longer while user commands take slots. A
   cubic head with eight ramps may visibly step. ADR-0021 accepts this; 9f measures it.
 - **Restart leaves devices mid-fade.** If the service restarts and liminal is down too, the lights stay part-way
@@ -1465,8 +1470,8 @@ hardware, settled by the probes before 9c and 9d (section 6, item 6) and the che
 - Q1 (curves on offer): O5 and O21/O22, PLAN §11 question 10: named curves only, the four.
 - Q5 (volume ramps and each room's maximum): O8, and PLAN 5.1's `set-volume` clamp: each room capped at its own
   maximum, `to` above it clamped.
-- Q8 (what counts as a pause): O4 decides the policy (a pause or source switch ends the ramp; a drop doesn't), and
-  PLAN 5.6 says the drop states are a hardware finding, not a choice. It is now probe 4 before 9d.
+- Q8 (what counts as a pause): probe 4 showed a drop and a user stop look the same, so any stop, pause or source
+  switch ends the ramp (owner, 2026-12-16; this replaces O4's "a drop doesn't").
 - Q13a (restore cancels a ramp): PLAN step 9's cancellation rule (any command of the ramp's family) and PLAN 6.6
   (restore is in `lighting`).
 - Q13c (restore stays one long transition): PLAN 6.6, "ends early rather than being split (unlike step 9's ramps)".

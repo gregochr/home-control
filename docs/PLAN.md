@@ -860,9 +860,20 @@ tries AAC and FLAC) shows more (STEP-4 owner question 5).
   mp3radio with https on hardware.
 - **DIDL is built with an XML writer**, text escaped once per layer (the DIDL, then the SOAP envelope), `title`
   capped at 200 characters. Fixtures carry `&`, `<` and `]]>` in titles.
-- **`source`** for a stream carries the caller's `title`, never the URI (3.5). How a "drop" (the stream ended) differs
-  from a user pause and from a source switch in the Sonos app is recorded on hardware in step 4, and the drop check
-  is defined from those states; step 9's sleep ramp relies on it (10).
+- **`source`** for a stream carries the caller's `title`, never the URI (3.5).
+- **Drop, stop and source switch, as measured (hardware probe 4, 2026-12-16, a stereo pair playing an http MP3 as
+  `x-rincon-mp3radio`):**
+  - **Drop** (the stream's server went away): the speaker played its buffer for about 45 s, then went straight from
+    `PLAYING` to `STOPPED` (no `PAUSED_PLAYBACK` or `TRANSITIONING` seen at 5 s resolution). `source`, `streamTitle`,
+    `track` and the URI scheme were all kept.
+  - **The user's stop in the Sonos app:** for a radio-type stream the app offers stop, not pause. Within about 5 s:
+    `STOPPED`, with every other field kept. **This is the same as a drop at every field the service reads**; only the
+    time before it differs.
+  - **Source switch** (a radio favourite started in the app): playback stayed `PLAYING`; the URI scheme changed
+    (`x-sonosapi-stream`), `streamTitle` cleared and `track` became the station's. `source` stayed `radio`, so a
+    switch between two radio-type sources shows in the transport URI and the metadata, not in `source`.
+  - So a drop **cannot** be told from a user stop. The owner decided (2026-12-16) that **any stop cancels a Sonos
+    ramp**, whatever caused it (step 9, STEP-9 2.4).
 
 ### 5.7 Events (GENA)
 
@@ -960,8 +971,13 @@ replaces it without touching `room`, `command` or `api`.
   they are rounded.
 - `mirek` is 153–500. Lights without colour temperature ignore it.
 - Setting brightness or mirek on a room that is off turns it on.
-- `transitionMs` is 0 up to 6,553,500 ms (the bridge's own `dynamics.duration` maximum, provisional until step 3d
-  confirms it on hardware and records it here); there is no cap of ours below the bridge's maximum. liminal's sleep fade
+- `transitionMs` is 0 up to 6,000,000 ms (100 minutes), the bridge's own `dynamics.duration` maximum, measured on
+  hardware on 2026-12-16 (probe 1: 6,000,000 accepted, 6,000,001 refused with "Input Dynamics Duration value out of
+  range"; the provisional 6,553,500 was refused); there is no cap of ours below the bridge's maximum.
+- **During a transition the bridge reports the target at once** (probe 2: a 20 s rise read the target at 5, 10 and
+  15 s, through the service and directly), so `reported` never shows an in-between value.
+- **A group takes `color_temperature.mirek`** (probe 3): one `grouped_light` call set every colour-temperature light
+  of the group. Mixed groups (some lights without colour temperature) were not probed. liminal's sleep fade
   gives a step a transition
   of up to about 10 minutes (owner decision 2026-12-05: the curve's shape must survive exactly; see step 9), and
   step 9 splits any longer gap into chords. A step 9 ramp call's transition is at least 500 ms (the floor applies to
@@ -1762,9 +1778,9 @@ and cover everything:
        doesn't cancel it: the ramp continues the same curve from the nudged level to its end, and still pauses at
        the end.
      - **Pause ends the volume ramp** (owner O4), whether pressed on the deck or in the Sonos app, as does a source
-       switch in the Sonos app; neither is a drop. The light fade continues and ends **off** (`thenOff`); liminal no
-       longer restarts the stream on that pause. (Which Sonos states count as a drop is the step 4 hardware
-       finding, 5.6.) liminal's dusk fade must also end with the lights off (owner O6), which its code doesn't do
+       switch in the Sonos app. So does a **drop**: on hardware a drop and a user stop look the same (5.6), so any
+       stop ends the volume ramp (owner, 2026-12-16). The light fade continues and ends **off** (`thenOff`);
+       liminal no longer restarts the stream after any stop. liminal's dusk fade must also end with the lights off (owner O6), which its code doesn't do
        today.
      - A new ramp on the same resource replaces the old one (`replaced`) when the new one is installed; until then
        the old one keeps running. Of two ramps on overlapping groups, the older by acceptance sequence is replaced.
@@ -1840,10 +1856,9 @@ and cover everything:
        `conflict` with `reason: ramp-limit` (2026-12-15, STEP-9 2.9: it depends on state, so it is an outcome, not a
        400). `transitionMs` itself stays capped at the bridge's maximum.
    - `thenOff` (Hue: lights off at the end; Sonos: **pause** at the end).
-   - **Hardware probes (before 9c and 9d, owner):** `MAX_TRANSITION_MS` (6.1); whether a group read mid-transition
-     returns the target or the current value; whether `grouped_light` takes `color_temperature.mirek`; and step 4's
-     drop versus pause versus source switch, which fixes which Sonos states count as a drop. A result that
-     contradicts the plan becomes a plan change before the PR is briefed (STEP-9 section 6).
+   - **Hardware probes (before 9c and 9d, owner): done 2026-12-16.** `MAX_TRANSITION_MS` is 6,000,000 (6.1); a
+     group read mid-transition returns the target; `grouped_light` takes mirek; a drop and a user stop look the same,
+     so any stop cancels a Sonos ramp (5.6, owner 2026-12-16).
    - **Hardware checks (step 9, after the release):** the curves against liminal's calculators on the real devices;
      the wake glide; the shared Hue ramp budget with several bedrooms ramping together (smooth enough at ~3 s steps);
      the Hue and Sonos watch bands; the `thenOff` pause; a restart mid-ramp and a re-post.
