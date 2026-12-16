@@ -134,7 +134,21 @@ jobs:
           if [ -n "$M2_CONTEXT" ]; then
             context_args=(--build-context "m2=$M2_CONTEXT")
           fi
-          docker build ${context_args[@]+"${context_args[@]}"} --build-arg "MODULE=$MODULE" --build-arg "PORT=$PORT" .
+          docker build ${context_args[@]+"${context_args[@]}"} --build-arg "MODULE=$MODULE" --build-arg "PORT=$PORT" \
+            --tag "home-control-${MODULE}:ci" .
+
+      # The image must start its JVM with compact object headers (JEP 519): the flag is in the ENTRYPOINT, and this JVM
+      # accepts it and reports it on, so a dropped flag or a JDK that stops supporting it fails here.
+      - name: Check ${{ matrix.module }} runs with compact object headers
+        if: env.DOCS_ONLY != 'true'
+        env:
+          MODULE: ${{ matrix.module }}
+        run: |
+          set -euo pipefail
+          image="home-control-${MODULE}:ci"
+          docker inspect --format '{{json .Config.Entrypoint}}' "$image" | grep -q -- '-XX:+UseCompactObjectHeaders'
+          docker run --rm --entrypoint java "$image" -XX:+UseCompactObjectHeaders -XX:+PrintFlagsFinal -version \
+            | grep -E 'UseCompactObjectHeaders.*= true'
 
       - name: Documentation-only change — build skipped
         if: env.DOCS_ONLY == 'true'

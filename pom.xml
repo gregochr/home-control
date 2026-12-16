@@ -304,7 +304,7 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <argLine>@{argLine} -XX:+EnableDynamicAgentLoading -Dsun.net.httpserver.maxReqTime=5 -Dsun.net.httpserver.maxRspTime=${test.httpserver.maxRspTime} -Djdk.httpserver.maxConnections=64</argLine>
+                    <argLine>@{argLine} -XX:+UseCompactObjectHeaders -XX:+EnableDynamicAgentLoading -Dsun.net.httpserver.maxReqTime=5 -Dsun.net.httpserver.maxRspTime=${test.httpserver.maxRspTime} -Djdk.httpserver.maxConnections=64</argLine>
                     <systemPropertyVariables>
                         <pact_do_not_track>true</pact_do_not_track>
                         <pact.rootDir>${maven.multiModuleProjectDirectory}/pacts</pact.rootDir>
@@ -449,6 +449,7 @@
                                 <outputFormat>XML</outputFormat>
                             </outputFormats>
                             <jvmArgs>
+                                <jvmArg>-XX:+UseCompactObjectHeaders</jvmArg>
                                 <jvmArg>-XX:+EnableDynamicAgentLoading</jvmArg>
                                 <jvmArg>-Dsun.net.httpserver.maxReqTime=5</jvmArg>
                                 <jvmArg>-Dsun.net.httpserver.maxRspTime=${test.httpserver.maxRspTime}</jvmArg>

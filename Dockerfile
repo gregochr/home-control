@@ -48,4 +48,4 @@ USER 10001
 # The JRE image has no curl, hence the small Java probe. 60 s covers a slow start on the Mac mini.
 HEALTHCHECK --start-period=60s --interval=10s --timeout=5s --retries=3 \
     CMD ["java", "-Xmx32m", "-XX:TieredStopAtLevel=1", "-cp", "/opt/healthcheck", "Healthcheck"]
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-XX:+UseCompactObjectHeaders", "-jar", "/app/app.jar"]
