@@ -24,8 +24,8 @@ final class ArtFetches {
     /** The most outside fetches a minute across the service. */
     static final int OUTSIDE_PER_MINUTE = 60;
 
-    private static final String SPEAKER = "speaker";
-    private static final String OUTSIDE = "outside";
+    private static final String FROM_SPEAKER = "speaker";
+    private static final String FROM_OUTSIDE = "outside";
 
     private final ArtSource source;
     private final OutsideArtSource outside;
@@ -63,7 +63,7 @@ final class ArtFetches {
         return slots.run(new ArtSourceKey.Player(player), deadline, () -> {
             long started = ticker.getAsLong();
             ArtResult result = source.fetch(player, path, deadline);
-            return ArtAnswers.settled(result, ticker.getAsLong() - started, SPEAKER);
+            return ArtAnswers.settled(result, ticker.getAsLong() - started, FROM_SPEAKER);
         });
     }
 
@@ -81,7 +81,7 @@ final class ArtFetches {
         long started = ticker.getAsLong();
         return switch (outside.resolve(target.host(), deadline)) {
             case OutsideArtSource.Resolution.Failed failed ->
-                ArtAnswers.settled(failed.result(), ticker.getAsLong() - started, OUTSIDE);
+                ArtAnswers.settled(failed.result(), ticker.getAsLong() - started, FROM_OUTSIDE);
             case OutsideArtSource.Resolution.Pinned pinned -> slots.run(new ArtSourceKey.Host(target.host()),
                 deadline, () -> rated(target, pinned, deadline));
         };
@@ -111,6 +111,6 @@ final class ArtFetches {
         }
         long started = ticker.getAsLong();
         ArtResult result = outside.fetch(target, pinned, deadline);
-        return ArtAnswers.settled(result, ticker.getAsLong() - started, OUTSIDE);
+        return ArtAnswers.settled(result, ticker.getAsLong() - started, FROM_OUTSIDE);
     }
 }
