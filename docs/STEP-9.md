@@ -605,13 +605,16 @@ writes a member. A nudge is a newer write, so the ramp must learn of it without 
   `ramp-ending`.
 - **A member's base is what the starter saw.** `RampStart.memberSequences` records each member's newest applied
   sequence when the starter read its level (`CommandLedger.appliedSequence`); at install the base is raised to that
-  value only. A write applied after the read, and no longer queued, is an override the next point finds; one still
+  value only. **The starter reads `appliedSequence` before it reads the members' levels** (9b3/9d requirement): a write
+  that lands between the two reads is then above the sequence and is found, where the other order would fold it into the
+  base and write over it silently. A member the starter records no sequence for counts as seen up to the ramp command's
+  own sequence, and the install's reconcile (below) uses that as its floor. A write applied after the read, and no longer queued, is an override the next point finds; one still
   queued or running is marked and rebases. The nudges still to land are read first. `appliedSequence(resource)` counts a
   write recorded on the resource from another resource's command too (`recordApplied` raises the target queue's
   counter), so a group write to a member is never mistaken for a newer override.
 - **The install reconciles the whole window (Codex, 2026-12-15).** After publishing, the install also marks and follows
   up each nudge that settled on a member with a value, moves a ramp of the family and has a sequence above what the
-  starter saw, and that was neither pending at the read nor marked: a nudge accepted and settled entirely between the
+  starter saw (or above the ramp command's, for a starter that recorded none), and that was neither pending at the read nor marked: a nudge accepted and settled entirely between the
   read and the publish. A rebase whose settle stamp is not newer than the ramp's last does nothing, so repeating one is
   harmless.
 - **The runner never needs a pacer slot to end a ramp (Codex).** A noop ramp's `END` is issued without `pacer.choose`,

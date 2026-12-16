@@ -148,6 +148,22 @@ class RampLateMarksTest {
 
     @Test
     void aNudgeAcceptedAndSettledEntirelyBetweenTheMemberReadAndTheRampShowingStillMovesTheRamp() {
+        assertTheLateNudgeMovesTheRamp();
+    }
+
+    @Test
+    void theSameHoldsForAStarterThatRecordedNoMemberSequences() {
+        rig.rampExecutor = (command, context) -> {
+            RampStart full = ((RampSpec) command.spec()).startedBy(context, false);
+            return new Outcome.Ongoing(new RampStart(full.rampKey(), full.fingerprint(), full.plan(), full.startAt(),
+                full.startTick(), full.beforeUnits(), full.thenOff(), full.onPending(), full.members(),
+                full.overlaps()));
+        };
+
+        assertTheLateNudgeMovesTheRamp();
+    }
+
+    private void assertTheLateNudgeMovesTheRamp() {
         AtomicBoolean fired = new AtomicBoolean();
         rig.other = (command, context) ->
             new Outcome.Succeeded(false, command.spec().name().equals("late") ? 130 : 140);

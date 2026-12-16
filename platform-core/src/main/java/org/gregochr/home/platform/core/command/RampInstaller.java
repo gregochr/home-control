@@ -1,11 +1,11 @@
 package org.gregochr.home.platform.core.command;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.Set;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.state.CancelReason;
@@ -81,7 +81,10 @@ final class RampInstaller {
         long now = deps.ticker().getAsLong();
         CommandFamily family = command.spec().family().orElseThrow();
         Map<CommandId, ResourceId> marked = new LinkedHashMap<>();
+        // What the ramp has seen of each member: what the starter recorded, or else everything up to the ramp command.
+        Map<ResourceId, Long> floors = new HashMap<>();
         for (ResourceId member : start.members()) {
+            floors.put(member, start.memberSequences().getOrDefault(member, command.sequence()));
             // The nudges still to land are read first, so one that lands after is never missed: it is in this list.
             List<QueuedCommand> pending = links.ramps().pendingOn(member);
             Long seen = start.memberSequences().get(member);
@@ -95,7 +98,7 @@ final class RampInstaller {
                 });
         }
         RampView view = next.view();
-        lane.defer(() -> reconcileMarks(view, family, start.members(), start.memberSequences(), marked));
+        lane.defer(() -> reconcileMarks(view, family, floors, marked));
     }
 
     /**
@@ -106,10 +109,10 @@ final class RampInstaller {
      * it applied or gives the mark back. Both are gated by the mark, so whichever comes first acts and the other does
      * nothing. A nudge still there settles after the ramp is visible, and its own follow-up finds the mark.
      */
-    private void reconcileMarks(RampView view, CommandFamily family, Set<ResourceId> members,
-            Map<ResourceId, Long> sequences, Map<CommandId, ResourceId> marked) {
+    private void reconcileMarks(RampView view, CommandFamily family, Map<ResourceId, Long> sequences,
+            Map<CommandId, ResourceId> marked) {
         try {
-            for (ResourceId member : members) {
+            for (ResourceId member : sequences.keySet()) {
                 links.ramps().pendingOn(member).stream()
                     .filter(nudge -> !marked.containsKey(nudge.id())
                         && nudge.spec().onRamp(family) instanceof RampEffect.Rebase)

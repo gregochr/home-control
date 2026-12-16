@@ -24,8 +24,11 @@ import org.gregochr.home.platform.core.ramp.RampPlan;
  * @param members the other resources the ramp writes, whose own writes it tells from an override by a sequence each
  *     (the other rooms of a Sonos group); the ramp's own resource is always tracked
  * @param overlaps the resources whose ramps overlap this one, which the older of two never outlives (Hue)
- * @param memberSequences each member's newest applied command sequence at the moment the starter read its
- *     level: the ramp has seen every write up to it, and a later one is an override unless it rebases
+ * @param memberSequences each member's newest applied command sequence: the ramp has seen every write up to it, and
+ *     a later one is an override unless it rebases. The starter must read these <strong>before</strong> it reads
+ *     the members' levels: a write that lands between the two reads is then above the sequence, and is found; read
+ *     after, it would be folded into the base and silently written over. A member with no entry is taken to have
+ *     been seen up to the ramp command's own sequence
  */
 public record RampStart(String rampKey, String fingerprint, RampPlan plan, Instant startAt, long startTick,
         double beforeUnits, boolean thenOff, boolean onPending, Set<ResourceId> members,

@@ -30,3 +30,4 @@ Every rebase of a ramp (a nudge's, a member's report, the ramp's own report) car
 ledger call, so none can move a ramp back past a later one.
 - The stamped rebase is no longer on the public `CommandLedger`: it is package-private on `RampLink`, so no caller outside the queues can pass a made-up settle stamp.
 - Codex review round: `appliedSequence` counts cross-resource writes; the install reconciles nudges that settled in its window; noop ramps end without the pacer and a failed end fails at its grace on the runner's wake; the stuck-lock fallback fences the running point; a wait never answers `queued` once the ramp is installed; `DELETE` holds a glide that has a point in flight.
+- The install's reconcile of nudges that settled in its window also covers a starter that recorded no member sequences (the floor is the ramp command's own sequence); the starter must read `appliedSequence` before the members' levels.
