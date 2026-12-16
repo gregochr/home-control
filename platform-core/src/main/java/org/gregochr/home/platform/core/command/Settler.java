@@ -54,6 +54,10 @@ final class Settler {
     void settleAll(QueueView stuck) {
         stuck.queued().forEach(command -> settle(command, markOr(stuck, command, Outcomes.droppedStale()), null));
         RunningCommand current = stuck.running();
+        if (current != null && current.command().spec() instanceof RampPoint point) {
+            // The point never reports, and no ramp is left to hold it back: fenced, it sends nothing when it wakes.
+            point.fence();
+        }
         if (current != null && !current.internal()) {
             settle(current.command(), markOr(stuck, current.command(), Outcomes.abandoned()), current.startedAt());
         }

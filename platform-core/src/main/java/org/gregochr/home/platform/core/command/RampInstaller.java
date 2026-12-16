@@ -95,7 +95,7 @@ final class RampInstaller {
                 });
         }
         RampView view = next.view();
-        lane.defer(() -> reconcileMarks(view, family, start.members(), marked));
+        lane.defer(() -> reconcileMarks(view, family, start.members(), start.memberSequences(), marked));
     }
 
     /**
@@ -107,7 +107,7 @@ final class RampInstaller {
      * nothing. A nudge still there settles after the ramp is visible, and its own follow-up finds the mark.
      */
     private void reconcileMarks(RampView view, CommandFamily family, Set<ResourceId> members,
-            Map<CommandId, ResourceId> marked) {
+            Map<ResourceId, Long> sequences, Map<CommandId, ResourceId> marked) {
         try {
             for (ResourceId member : members) {
                 links.ramps().pendingOn(member).stream()
@@ -118,6 +118,11 @@ final class RampInstaller {
                         marked.put(nudge.id(), member);
                     });
             }
+            sequences.forEach((member, seen) -> links.ramps().settledRebasesOn(member, seen, family).stream()
+                .filter(nudge -> !marked.containsKey(nudge)).forEach(nudge -> {
+                    links.ledger().markRebase(view.resource(), view.id(), member, nudge);
+                    marked.put(nudge, member);
+                }));
             marked.forEach((nudge, member) -> {
                 if (links.ramps().pendingOn(member).stream().noneMatch(pending -> pending.id().equals(nudge))) {
                     links.ramps().followUp(view, member, nudge);

@@ -250,4 +250,22 @@ class RampDeleteTest {
         assertThat(rig.h.outcome(first)).isEqualTo(new Outcome.Cancelled(CancelReason.DELETED, null));
         assertThat(rig.h.outcome(second)).isEqualTo(new Outcome.Cancelled(CancelReason.DELETED, null));
     }
+
+    @Test
+    void deletingBetweenAGlidingPointsSendAndItsResultStillHoldsTheDevice() {
+        installGliding();
+        AtomicBoolean deleted = new AtomicBoolean();
+        rig.pointBehaviour = point -> {
+            if (point.kind() == RampPoint.Kind.STEP && !deleted.getAndSet(true)) {
+                // The point is on its way to the device and has not reported: its transition is not known yet.
+                RampCommands.cancel(rig.h.queues, lounge, "dusk");
+            }
+            return new Outcome.Succeeded(false, null);
+        };
+
+        rig.tick("lounge");
+
+        assertThat(deleted).isTrue();
+        assertThat(rig.points).extracting(RampPoint::kind).containsExactly(RampPoint.Kind.STEP, RampPoint.Kind.HOLD);
+    }
 }

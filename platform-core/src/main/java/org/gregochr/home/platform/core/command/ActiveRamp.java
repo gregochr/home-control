@@ -128,8 +128,12 @@ final class ActiveRamp {
 
     /** Whether the device finishes its last call more than {@code margin} after {@code nowTick}, and glides. */
     boolean glidesBeyond(long nowTick, Duration margin) {
-        return plan.scale().stepping() == Stepping.GLIDING
-            && landsAtTick - nowTick > Ticker.nanos(margin);
+        return glides() && landsAtTick - nowTick > Ticker.nanos(margin);
+    }
+
+    /** Whether the device glides between calls, so a long transition goes on after the ramp is gone. */
+    boolean glides() {
+        return plan.scale().stepping() == Stepping.GLIDING;
     }
 
     /** Takes the first point of a run: from now the ramp is running, once its start has come. */
@@ -196,6 +200,14 @@ final class ActiveRamp {
         return nowTick - (endTick + Ticker.nanos(END_GRACE)) > 0 ? Verdict.FAILED : Verdict.CONTINUE;
     }
 
+    /**
+     * True if an end that did not land has outlived its grace with no point in flight, so the ramp has failed whether
+     * or not the pacer ever lets another point through.
+     */
+    boolean endGraceExpired(long nowTick) {
+        return retryAfterTick != null && !pointInFlight && nowTick - (endTick + Ticker.nanos(END_GRACE)) > 0;
+    }
+
     /** The problem the ramp ends with when its end never landed. */
     Problem lastProblem() {
         return lastProblem;
@@ -237,12 +249,12 @@ final class ActiveRamp {
      * Carries on from the level a nudge left, unless a nudge that settled after it has already moved the ramp: a
      * nudge that is followed up late must not roll the ramp back to a level that is no longer on the device. The
      * stamp orders nudges by when they settled (the order their writes reached the devices), not when they were
-     * accepted.
+     * accepted. A stamp is taken once per settle, so the same one arriving again is a repeat and does nothing.
      *
      * @return true if the plan was replaced
      */
     boolean rebaseFrom(int units, long nowTick, long settleStamp) {
-        if (settleStamp < lastRebaseStamp) {
+        if (settleStamp <= lastRebaseStamp) {
             return false;
         }
         lastRebaseStamp = settleStamp;

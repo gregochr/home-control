@@ -58,6 +58,11 @@ final class RampPoints {
         return done;
     }
 
+    /** True while a step or the end of the ramp is running: it may have set a transition the ramp has not seen. */
+    boolean runs(CommandId rampId) {
+        return running != null && running.kind() != RampPoint.Kind.HOLD && running.rampId().equals(rampId);
+    }
+
     /** Fences and drops the steps and the end of a ramp, and fences its running point. */
     void dropRamp(CommandId rampId) {
         drop(point -> point.kind() != RampPoint.Kind.HOLD && point.rampId().equals(rampId));

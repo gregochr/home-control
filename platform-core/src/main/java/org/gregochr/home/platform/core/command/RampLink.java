@@ -172,6 +172,20 @@ final class RampLink {
         return settleStamps.incrementAndGet();
     }
 
+    /**
+     * The nudges that settled with a value on a member after the command with the given sequence applied there, and
+     * that move a ramp of the family: those a ramp that installs later may have missed, because they were neither
+     * queued when it read the member nor marked when they ran.
+     */
+    List<CommandId> settledRebasesOn(ResourceId member, long afterSequence, CommandFamily family) {
+        return settledNudges.values().stream()
+            .filter(settled -> settled.command().resource().equals(member)
+                && settled.command().sequence() > afterSequence
+                && settled.command().spec().onRamp(family) instanceof RampEffect.Rebase)
+            .sorted(java.util.Comparator.comparingLong(SettledNudge::stamp))
+            .map(settled -> settled.command().id()).toList();
+    }
+
     /** The result a nudge left, if it succeeded with a value and the entry has not been dropped. */
     Optional<SettledNudge> settledNudge(CommandId nudge) {
         return Optional.ofNullable(settledNudges.get(nudge));

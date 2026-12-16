@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.testing.Bounded;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
@@ -44,5 +45,89 @@ class OutcomeStoreStartedTest {
         scheduler.advance(Duration.ofSeconds(2));
 
         assertThat(Bounded.result(waiter).installed()).isFalse();
+    }
+
+    @Test
+    void aRampInstalledBetweenTheStatusReadAndTheInstalledCheckIsNotReportedQueued() {
+        AtomicReference<CommandStatus> status = new AtomicReference<>(
+            new CommandStatus(ID, "ramp", CommandStatus.Phase.QUEUED, null));
+        CommandStatus running = new CommandStatus(ID, "ramp", CommandStatus.Phase.RUNNING, null);
+        OutcomeStore store = new OutcomeStore(System::nanoTime, new ManualScheduler(),
+            id -> Optional.of(status.get()), id -> {
+                status.set(running);
+                return true;
+            });
+
+        OutcomeStore.Started answer = Bounded.result(store.awaitStarted(ID, Duration.ofSeconds(1)));
+
+        assertThat(answer.installed()).isTrue();
+        assertThat(answer.status().phase()).isEqualTo(CommandStatus.Phase.RUNNING);
+    }
+
+    @Test
+    void aDeadlineThatFindsTheRampInstalledAfterReadingItQueuedAnswersRunning() {
+        ManualScheduler scheduler = new ManualScheduler();
+        AtomicBoolean armed = new AtomicBoolean();
+        AtomicReference<CommandStatus> status = new AtomicReference<>(
+            new CommandStatus(ID, "ramp", CommandStatus.Phase.QUEUED, null));
+        CommandStatus running = new CommandStatus(ID, "ramp", CommandStatus.Phase.RUNNING, null);
+        OutcomeStore store = new OutcomeStore(System::nanoTime, scheduler, id -> Optional.of(status.get()), id -> {
+            if (!armed.get()) {
+                return false;
+            }
+            status.set(running);
+            return true;
+        });
+        var waiter = store.awaitStarted(ID, Duration.ofSeconds(1));
+        armed.set(true);
+
+        scheduler.advance(Duration.ofSeconds(2));
+
+        OutcomeStore.Started answer = Bounded.result(waiter);
+        assertThat(answer.installed()).isTrue();
+        assertThat(answer.status().phase()).isEqualTo(CommandStatus.Phase.RUNNING);
+    }
+
+    @Test
+    void aRampThatHasAlreadyEndedWhenTheInstallIsConfirmedAnswersItsFinalStatus() {
+        AtomicReference<CommandStatus> status = new AtomicReference<>(
+            new CommandStatus(ID, "ramp", CommandStatus.Phase.QUEUED, null));
+        CommandStatus done = new CommandStatus(ID, "ramp", CommandStatus.Phase.FINAL,
+            new Outcome.Succeeded(false, null));
+        OutcomeStore store = new OutcomeStore(System::nanoTime, new ManualScheduler(),
+            id -> Optional.of(status.get()), id -> {
+                status.set(done);
+                return true;
+            });
+
+        OutcomeStore.Started answer = Bounded.result(store.awaitStarted(ID, Duration.ofSeconds(1)));
+
+        assertThat(answer.installed()).isFalse();
+        assertThat(answer.status().phase()).isEqualTo(CommandStatus.Phase.FINAL);
+    }
+
+    @Test
+    void aDeadlineThatFindsTheRampEndedAfterItWasInstalledAnswersItsFinalStatus() {
+        ManualScheduler scheduler = new ManualScheduler();
+        AtomicBoolean armed = new AtomicBoolean();
+        AtomicReference<CommandStatus> status = new AtomicReference<>(
+            new CommandStatus(ID, "ramp", CommandStatus.Phase.QUEUED, null));
+        CommandStatus done = new CommandStatus(ID, "ramp", CommandStatus.Phase.FINAL,
+            new Outcome.Succeeded(false, null));
+        OutcomeStore store = new OutcomeStore(System::nanoTime, scheduler, id -> Optional.of(status.get()), id -> {
+            if (!armed.get()) {
+                return false;
+            }
+            status.set(done);
+            return true;
+        });
+        var waiter = store.awaitStarted(ID, Duration.ofSeconds(1));
+        armed.set(true);
+
+        scheduler.advance(Duration.ofSeconds(2));
+
+        OutcomeStore.Started answer = Bounded.result(waiter);
+        assertThat(answer.installed()).isFalse();
+        assertThat(answer.status().phase()).isEqualTo(CommandStatus.Phase.FINAL);
     }
 }

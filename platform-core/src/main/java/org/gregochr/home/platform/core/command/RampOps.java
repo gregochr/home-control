@@ -40,6 +40,11 @@ final class RampOps {
         return queue.tryUnderLock(0, () -> lane.endJudged(rampId, reason)).isPresent();
     }
 
+    /** Fails a ramp whose end has not landed within its grace, if the lock is free; false if it was busy. */
+    boolean tryFailExpiredEnd(CommandId rampId, long nowTick) {
+        return queue.tryUnderLock(0, () -> lane.failExpiredEnd(rampId, nowTick)).isPresent();
+    }
+
     /** {@code DELETE}: cancels what the key names, and holds a gliding device where it is. */
     RampCommands.Cancellation delete(String rampKey) {
         return queue.underLock(() -> lane.reactions().delete(rampKey));

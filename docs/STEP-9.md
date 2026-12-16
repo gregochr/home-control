@@ -606,7 +606,25 @@ writes a member. A nudge is a newer write, so the ramp must learn of it without 
 - **A member's base is what the starter saw.** `RampStart.memberSequences` records each member's newest applied
   sequence when the starter read its level (`CommandLedger.appliedSequence`); at install the base is raised to that
   value only. A write applied after the read, and no longer queued, is an override the next point finds; one still
-  queued or running is marked and rebases. The nudges still to land are read first.
+  queued or running is marked and rebases. The nudges still to land are read first. `appliedSequence(resource)` counts a
+  write recorded on the resource from another resource's command too (`recordApplied` raises the target queue's
+  counter), so a group write to a member is never mistaken for a newer override.
+- **The install reconciles the whole window (Codex, 2026-12-15).** After publishing, the install also marks and follows
+  up each nudge that settled on a member with a value, moves a ramp of the family and has a sequence above what the
+  starter saw, and that was neither pending at the read nor marked: a nudge accepted and settled entirely between the
+  read and the publish. A rebase whose settle stamp is not newer than the ramp's last does nothing, so repeating one is
+  harmless.
+- **The runner never needs a pacer slot to end a ramp (Codex).** A noop ramp's `END` is issued without `pacer.choose`,
+  whatever the budget. An `END` that did not land fails the ramp when its 60 s grace lapses (`endTick` + 60 s) on the
+  runner's wake, with no point needed: `RampLane.failExpiredEnd` re-checks under the lock that nothing is in flight.
+- **Shutdown fences the running point even when the lock is stuck (Codex).** `Settler.settleAll`, from the abandoned
+  snapshot, fences a running `RampPoint` without recording an outcome for it.
+- **A wait answers with one consistent status (Codex).** `OutcomeStore` reads the status again once the ramp is known to
+  be installed, in the wait and at its deadline, so `202 running` is never sent as `queued`.
+- **`DELETE` holds a glide with a point running (Codex).** A point taken and running, not yet reported,
+  may have set a long transition the ramp has not seen, so a gliding ramp deleted then queues the `HOLD` as well (the target is the ramp's
+  level at the `DELETE`). Only a point that has been taken and is running counts: one still queued is fenced
+  and dropped, and sent nothing.
 - **A mark names its ramp**: `markRebase(resource, rampId, member, nudge)` marks only if that ramp is installed and
   has the member, and a rebase checks the same. Every ramp that holds a mark for a nudge is followed up and cleared,
   and a throw while the nudge moves its own ramp never skips the follow-up.

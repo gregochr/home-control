@@ -120,9 +120,15 @@ public final class OutcomeStore {
             } else if (followed.get().last().terminal()) {
                 finish(() -> future.complete(followed.get().asSeenBy(original)));
             } else if (mode == WaitMode.UNTIL_STARTED && installed.test(followed.get().last().commandId())) {
-                started = true;
-                finish(() -> future.complete(followed.get().asSeenBy(original)));
+                Followed seen = afterInstalled(followed.get());
+                started = !seen.last().terminal();
+                finish(() -> future.complete(seen.asSeenBy(original)));
             }
+        }
+
+        /** The status read again once the ramp is known installed, so it cannot be older than the install. */
+        private Followed afterInstalled(Followed before) {
+            return follow(original).orElse(before);
         }
 
         void expire() {
@@ -130,9 +136,14 @@ public final class OutcomeStore {
             if (followed.isEmpty()) {
                 finish(() -> future.completeExceptionally(Problems.unknownCommand()));
             } else {
-                started = mode == WaitMode.UNTIL_STARTED && !followed.get().last().terminal()
-                    && installed.test(followed.get().last().commandId());
-                finish(() -> future.complete(followed.get().asSeenBy(original)));
+                Followed seen = followed.get();
+                if (mode == WaitMode.UNTIL_STARTED && !seen.last().terminal()
+                        && installed.test(seen.last().commandId())) {
+                    seen = afterInstalled(seen);
+                    started = !seen.last().terminal();
+                }
+                Followed answer = seen;
+                finish(() -> future.complete(answer.asSeenBy(original)));
             }
         }
 

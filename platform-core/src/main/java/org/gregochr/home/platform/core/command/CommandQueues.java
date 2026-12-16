@@ -214,8 +214,11 @@ public final class CommandQueues {
     public void recordApplied(ResourceId resource, CommandFamily family, CommandId by) {
         Objects.requireNonNull(family, "family");
         Objects.requireNonNull(by, "by");
-        requireQueue(resource);
-        sequenceOf(by).ifPresent(sequence -> applied.record(resource, family, sequence));
+        ResourceQueue queue = requireQueue(resource);
+        sequenceOf(by).ifPresent(sequence -> {
+            applied.record(resource, family, sequence);
+            queue.raiseAppliedSequence(sequence);
+        });
     }
 
     /**

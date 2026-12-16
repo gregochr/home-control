@@ -49,7 +49,8 @@ final class RampDeletes {
         List<QueuedCommand> cancelled = new ArrayList<>();
         if (installed) {
             RampView last = active.view();
-            boolean hold = active.glidesBeyond(nowTick, HOLD_MARGIN);
+            // A point running now may have sent a long transition whose end the ramp has not been told of yet.
+            boolean hold = active.glidesBeyond(nowTick, HOLD_MARGIN) || (active.glides() && points.runs(active.id()));
             cancelled.add(active.command());
             lane.end(CancelReason.DELETED, null, active);
             if (hold) {

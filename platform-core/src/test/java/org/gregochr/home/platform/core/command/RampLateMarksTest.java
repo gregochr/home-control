@@ -133,4 +133,43 @@ class RampLateMarksTest {
 
         assertThat(rig.h.queues.ledger().appliedSequence(kitchen)).isEqualTo(afterFirst);
     }
+
+    @Test
+    void aWriteRecordedOnAnotherResourceRaisesThatResourcesAppliedSequence() {
+        CommandId writer = rig.h.enqueue("lounge", FakeCommandSpec.named("group").family(RampRig.LIGHTING).build());
+        long before = rig.h.queues.ledger().appliedSequence(kitchen);
+
+        rig.h.queues.ledger().recordApplied(kitchen, CommandFamily.of(RampRig.LIGHTING), writer);
+
+        assertThat(before).isZero();
+        assertThat(rig.h.queues.ledger().appliedSequence(kitchen))
+            .isEqualTo(rig.h.queues.sequenceOf(writer).orElseThrow()).isPositive();
+    }
+
+    @Test
+    void aNudgeAcceptedAndSettledEntirelyBetweenTheMemberReadAndTheRampShowingStillMovesTheRamp() {
+        AtomicBoolean fired = new AtomicBoolean();
+        rig.other = (command, context) ->
+            new Outcome.Succeeded(false, command.spec().name().equals("late") ? 130 : 140);
+        rig.h.enqueue("lounge", dusk());
+        rig.h.enqueue("kitchen", FakeCommandSpec.named("bump").family(RampRig.LIGHTING)
+            .onRamp(family -> {
+                if (!fired.getAndSet(true)) {
+                    // The installer has read what is pending on the member, so this one is not in what it read: it is
+                    // accepted and settles before the ramp is published, when nothing can mark it or find it pending.
+                    rig.h.enqueue("kitchen", FakeCommandSpec.named("late").family(RampRig.LIGHTING)
+                        .onRamp(later -> new RampEffect.Rebase(applied -> (Integer) applied)).build());
+                    rig.h.runNext("kitchen");
+                    rig.h.runNext("kitchen");
+                }
+                return new RampEffect.Rebase(applied -> (Integer) applied);
+            }).build());
+
+        rig.h.runNext("lounge");
+
+        assertThat(fired).isTrue();
+        RampView view = rig.ramp("lounge").orElseThrow();
+        assertThat(view.plan().fromUnits()).as("the later nudge's level").isEqualTo(130.0);
+        assertThat(view.marks()).isEmpty();
+    }
 }

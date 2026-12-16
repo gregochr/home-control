@@ -246,12 +246,22 @@ public final class RampRunner {
             return end(ramp, CancelReason.RESOURCE_GONE);
         }
         if (!deps.availability().offline(ramp.resource(), state)) {
-            return Judgement.LIVE;
+            return graceLapsed(ramp, now) ? failEnd(ramp, now) : Judgement.LIVE;
         }
         if (now - ramp.endTick() > OFFLINE_LIMIT_NANOS) {
             return end(ramp, CancelReason.DEVICE_OFFLINE);
         }
         return Judgement.SKIP;
+    }
+
+    /** True if an end that did not land has outlived its grace with nothing in flight (the pacer is not asked). */
+    private static boolean graceLapsed(RampView ramp, long now) {
+        return ramp.retryAfterTick() != null && !ramp.pointInFlight() && now - ramp.endTick() > OFFLINE_LIMIT_NANOS;
+    }
+
+    private Judgement failEnd(RampView ramp, long now) {
+        boolean done = new RampOps(queues.requireQueue(ramp.resource())).tryFailExpiredEnd(ramp.id(), now);
+        return done ? Judgement.SKIP : Judgement.RETRY;
     }
 
     private Judgement end(RampView ramp, CancelReason reason) {
@@ -268,7 +278,12 @@ public final class RampRunner {
         if (due.isEmpty()) {
             return true;
         }
-        List<RampView> chosen = pacer.choose(due, now);
+        // A ramp that goes nowhere only ever has its end, which writes nothing: the pacer has no say in it.
+        List<RampView> chosen = new ArrayList<>(due.stream().filter(RampView::noop).toList());
+        List<RampView> paced = due.stream().filter(ramp -> !ramp.noop()).toList();
+        if (!paced.isEmpty()) {
+            chosen.addAll(pacer.choose(paced, now));
+        }
         boolean all = chosen.size() == due.size();
         for (RampView ramp : chosen) {
             RampPoint.Kind kind = now - ramp.endTick() >= 0 ? RampPoint.Kind.END : RampPoint.Kind.STEP;

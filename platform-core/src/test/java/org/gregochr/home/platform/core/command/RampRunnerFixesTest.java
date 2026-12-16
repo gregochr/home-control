@@ -224,4 +224,61 @@ class RampRunnerFixesTest {
         rig.h.queues.ledger().cancelInstalledRamp(lounge, judged, CancelReason.EXTERNAL_CHANGE);
         assertThat(rig.h.outcome(judged)).isEqualTo(new Outcome.Cancelled(CancelReason.EXTERNAL_CHANGE, null));
     }
+
+    @Test
+    void aRampThatGoesNowhereEndsEvenWhenThePacerHasNoBudget() {
+        rig.pacer.budget = 0;
+        RampSpec still = new RampSpec("still", "b", RampRig.plan(RampRig.GLIDING, 50, 50, 60_000), true, Set.of(),
+            List.of());
+        CommandId id = rig.install("lounge", still);
+
+        rig.advance(Duration.ofSeconds(61));
+        rig.tick("lounge");
+
+        assertThat(rig.points).extracting(RampPoint::kind).containsExactly(RampPoint.Kind.END);
+        assertThat(rig.h.outcome(id)).isEqualTo(new Outcome.Succeeded(true, null));
+    }
+
+    @Test
+    void anEndThatDidNotLandFailsTheRampAtItsGraceEvenWhenThePacerWithholdsEveryPoint() {
+        CommandId id = rig.install("lounge", dusk());
+        rig.pointBehaviour = point -> new Outcome.Failed(TIMEOUT);
+        rig.advance(Duration.ofSeconds(61));
+        rig.tick("lounge");
+        assertThat(rig.points).extracting(RampPoint::kind).containsExactly(RampPoint.Kind.END);
+        rig.pacer.budget = 0;
+
+        rig.advance(Duration.ofSeconds(58));
+        rig.runner.wake();
+        assertThat(rig.ramp("lounge")).as("inside the grace").isPresent();
+
+        rig.advance(Duration.ofSeconds(3));
+        rig.runner.wake();
+
+        assertThat(rig.h.outcome(id)).isInstanceOf(Outcome.Failed.class);
+        assertThat(rig.ramp("lounge")).isEmpty();
+        assertThat(rig.points).as("no point was needed").hasSize(1);
+    }
+
+    @Test
+    void theStuckLockFallbackFencesThePointThatIsRunning() {
+        CommandId id = rig.install("lounge", dusk());
+        ResourceQueue queue = rig.h.queues.queueFor(lounge).orElseThrow();
+        AtomicBoolean fencedBefore = new AtomicBoolean();
+        AtomicBoolean fencedAfter = new AtomicBoolean();
+        rig.pointBehaviour = point -> {
+            fencedBefore.set(point.fenced());
+            queue.settleWithoutLock();
+            fencedAfter.set(point.fenced());
+            return new Outcome.Failed(TIMEOUT);
+        };
+        rig.pacer.next = ramp -> Optional.of(ramp.startTick());
+
+        rig.tick("lounge");
+
+        assertThat(rig.points).hasSize(1);
+        assertThat(fencedBefore).isFalse();
+        assertThat(fencedAfter).as("fenced from the abandoned snapshot").isTrue();
+        assertThat(rig.h.outcome(id)).isInstanceOf(Outcome.Abandoned.class);
+    }
 }

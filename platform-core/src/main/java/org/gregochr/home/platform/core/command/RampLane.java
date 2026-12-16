@@ -308,6 +308,19 @@ final class RampLane {
         return true;
     }
 
+    /**
+     * Fails the installed ramp, if it is the one the runner judged and its end has not landed within the grace, as its
+     * end (or pause, past the commit point) that never did. It needs no point to finish.
+     */
+    boolean failExpiredEnd(CommandId rampId, long nowTick) {
+        if (active == null || !active.id().equals(rampId) || !active.endGraceExpired(nowTick)) {
+            return false;
+        }
+        complete(active, new Outcome.Failed(active.committed() ? Problems.pauseFailed(active.lastProblem())
+            : Problems.endFailed(active.lastProblem())));
+        return true;
+    }
+
     /** Ends the installed ramp as cancelled, if it is the one named, unless it is past its commit point. */
     CompletableFuture<Void> cancelInstalled(CommandId rampId, CancelReason reason) {
         if (active != null && active.id().equals(rampId)) {
