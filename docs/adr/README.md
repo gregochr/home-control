@@ -93,6 +93,7 @@ RINCON, household or bridge ids, serials, tokens or real names).
 | [0032](0032-art-from-outside-hosts.md) | Art from outside hosts | Accepted | 2026-12-13 |
 | [0033](0033-long-running-commands.md) | Long-running commands | Accepted | 2026-12-15 |
 | [0034](0034-one-checked-redirect-for-outside-art.md) | One checked redirect for outside art | Accepted | 2026-12-16 |
+| [0035](0035-kafka-event-bridge.md) | A Kafka event bridge, as a client of the services | Accepted (after v1, not built) | 2026-12-16 |
 
 ## Adding an ADR
 
