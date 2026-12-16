@@ -21,6 +21,16 @@ changes v1's scope (CLAUDE.md, "Out of scope for v1").
    the CLAUDE.md heading in that repo (a small PR), and update the `~/IdeaProjects/plex-webhooks` paths in this
    repo's CLAUDE.md and `docs/PLAN.md`.
 
+## Kafka event bridge
+
+*Raised by the owner 2026-12-16, partly as a learning exercise for work. The decision is ADR-0035.*
+
+A new client module, `event-bridge`, follows both services' `/v1/events` and produces to Kafka: a compacted
+`<service>.state` topic keyed by resource, a `<service>.events` history and a `<service>.commands` topic. The device
+services and the existing clients don't change, and commands never go through Kafka. The first consumer is an event
+history store. Before it is built it needs a STEP plan (topics, retention, resume, the compose service and its
+memory, alerting) and reviews. It follows v1, after the housekeeping above.
+
 ## Adaptive lighting (lowest priority)
 
 *Raised by the owner 2026-12-09, discussed and parked: "the lowest priority item on the backlog". Hue Labs once had
