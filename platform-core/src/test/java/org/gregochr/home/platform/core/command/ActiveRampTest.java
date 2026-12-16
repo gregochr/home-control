@@ -5,10 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.problem.Problem;
+import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
 import org.junit.jupiter.api.Test;
@@ -127,5 +130,100 @@ class ActiveRampTest {
 
         assertThat(ramp.overriddenBy(overriding)).contains(CancelReason.OVERRIDDEN);
         assertThat(ramp.overriddenBy(FakeCommandSpec.named("volume").family("volume").build())).isEmpty();
+    }
+
+    private ActiveRamp landedTwice() {
+        ActiveRamp ramp = ramp(0);
+        ramp.pointDone(RampPoint.Kind.STEP, new Outcome.Succeeded(false, landed(100, false, SECOND)), SECOND);
+        ramp.pointDone(RampPoint.Kind.STEP, new Outcome.Succeeded(false, landed(102, false, 2 * SECOND)), 2 * SECOND);
+        return ramp;
+    }
+
+    private static Outcome.Failed rateLimited() {
+        return new Outcome.Failed(
+            new Problem(ProblemType.RATE_LIMITED, "Rate limited", "The device refused", Map.of()));
+    }
+
+    private static Outcome.Failed timedOut() {
+        return new Outcome.Failed(new Problem(ProblemType.DEVICE_OFFLINE, "Device offline", "No answer", Map.of()));
+    }
+
+    private void bandIs(ActiveRamp ramp, double low, double high) {
+        assertThat(ramp.view().prevAim()).as("low end").isEqualTo(low);
+        assertThat(ramp.view().aim()).as("high end").isEqualTo(high);
+    }
+
+    @Test
+    void aimedWidensTheBandAtSendBeforeTheResultIsTaken() {
+        ActiveRamp ramp = landedTwice();
+
+        ramp.aimed(130);
+
+        bandIs(ramp, 100, 130);
+    }
+
+    @Test
+    void aRetryAfterARateLimitKeepsTheBandOnTheLastLandedAimAndNotOnTheRefusedOne() {
+        ActiveRamp ramp = landedTwice();
+        ramp.aimed(110);
+        ramp.aimed(111);
+
+        ramp.pointDone(RampPoint.Kind.STEP, new Outcome.Succeeded(false, landed(111, false, 3 * SECOND)), 3 * SECOND);
+
+        bandIs(ramp, 102, 111);
+    }
+
+    @Test
+    void aCallTheDeviceRefusedTakesItsAimsBackToTheLastLandedOnes() {
+        ActiveRamp ramp = landedTwice();
+        ramp.aimed(110);
+        ramp.aimed(111);
+
+        ramp.pointDone(RampPoint.Kind.STEP, rateLimited(), 3 * SECOND);
+
+        bandIs(ramp, 100, 102);
+    }
+
+    @Test
+    void aCallThatTimedOutMayHaveBeenAppliedSoItsAimStaysInTheBand() {
+        ActiveRamp ramp = landedTwice();
+        ramp.aimed(130);
+
+        ramp.pointDone(RampPoint.Kind.STEP, timedOut(), 3 * SECOND);
+
+        bandIs(ramp, 100, 130);
+    }
+
+    @Test
+    void aRefusedCallTakesBackOnlyItsOwnAimsAndNotAnEarlierCallThatTimedOut() {
+        ActiveRamp ramp = landedTwice();
+        ramp.aimed(130);
+        ramp.pointDone(RampPoint.Kind.STEP, timedOut(), 3 * SECOND);
+        ramp.aimed(140);
+
+        ramp.pointDone(RampPoint.Kind.STEP, rateLimited(), 4 * SECOND);
+
+        bandIs(ramp, 100, 130);
+    }
+
+    @Test
+    void aCallThatLandsEndsTheDoubtAboutTheEarlierOnes() {
+        ActiveRamp ramp = landedTwice();
+        ramp.aimed(130);
+        ramp.pointDone(RampPoint.Kind.STEP, timedOut(), 3 * SECOND);
+        ramp.aimed(105);
+
+        ramp.pointDone(RampPoint.Kind.STEP, new Outcome.Succeeded(false, landed(105, false, 4 * SECOND)), 4 * SECOND);
+
+        bandIs(ramp, 102, 105);
+    }
+
+    @Test
+    void aDeclinedPointChangesNoBand() {
+        ActiveRamp ramp = landedTwice();
+
+        ramp.pointDone(RampPoint.Kind.STEP, new Outcome.Succeeded(true, null), 3 * SECOND);
+
+        bandIs(ramp, 100, 102);
     }
 }

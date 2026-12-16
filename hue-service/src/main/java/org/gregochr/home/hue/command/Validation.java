@@ -1,9 +1,13 @@
 package org.gregochr.home.hue.command;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Optional;
 
 import org.gregochr.home.hue.catalogue.HueProblems;
+import org.gregochr.home.platform.core.command.RampFields;
+import org.gregochr.home.platform.core.command.RampWindow;
+import org.gregochr.home.platform.core.ramp.Curve;
 
 import tools.jackson.databind.JsonNode;
 
@@ -15,8 +19,11 @@ import tools.jackson.databind.JsonNode;
  */
 public final class Validation {
 
-    /** The largest {@code transitionMs}. Provisional: step 3d measures the bridge's own maximum and sets it. */
-    public static final int MAX_TRANSITION_MS = 6_553_500;
+    /**
+     * The largest {@code transitionMs}: the bridge's own {@code dynamics.duration} maximum, measured on hardware on
+     * 2026-12-16 (6,000,000 ms, 100 minutes, is accepted and 6,000,001 is refused).
+     */
+    public static final int MAX_TRANSITION_MS = 6_000_000;
     /** The lowest {@code mirek} the bridge takes. */
     public static final int MIN_MIREK = 153;
     /** The highest {@code mirek} the bridge takes. */
@@ -123,6 +130,53 @@ public final class Validation {
         return duration - position;
     }
 
+    /**
+     * Checks a {@code ramp} body (STEP-9 2.1).
+     *
+     * @param body the body, or null
+     * @param window what a ramp may ask of time: its longest length and the window of its start
+     * @return the request
+     */
+    public static RampRequest ramp(JsonNode body, RampWindow window) {
+        JsonNode object = object(body);
+        String rampKey = RampFields.rampKey(object);
+        Curve curve = RampFields.curve(object);
+        Double from = percent(object, "from");
+        Double to = percent(object, "to");
+        if (to == null) {
+            throw HueProblems.invalid("to is required: a brightness percentage from 0 to 100");
+        }
+        Integer mirekFrom = integer(object, "mirekFrom", MIN_MIREK, MAX_MIREK);
+        Integer mirekTo = integer(object, "mirekTo", MIN_MIREK, MAX_MIREK);
+        long durationMs = RampFields.durationMs(object, window.maxDuration());
+        Instant startAt = window.startAt(object);
+        boolean thenOff = RampFields.thenOff(object);
+        rampRules(from, to, mirekFrom, mirekTo, startAt != null && window.past(startAt));
+        return new RampRequest(rampKey, curve, from, to, mirekFrom, mirekTo, durationMs, startAt, thenOff,
+            window.now());
+    }
+
+    private static void rampRules(Double from, double to, Integer mirekFrom, Integer mirekTo,
+            boolean startInPast) {
+        if (mirekFrom != null && mirekTo == null) {
+            throw HueProblems.invalid("mirekFrom needs mirekTo");
+        }
+        boolean colourMoves = mirekTo != null && !mirekTo.equals(mirekFrom);
+        if (from != null && from == to && !colourMoves) {
+            throw HueProblems.invalid("A ramp must change something: from equals to, and the colour temperature "
+                + "does not move");
+        }
+        if (!startInPast) {
+            return;
+        }
+        if (from == null) {
+            throw HueProblems.invalid("A startAt in the past needs from");
+        }
+        if (mirekTo != null && mirekFrom == null) {
+            throw HueProblems.invalid("A startAt in the past needs mirekFrom when mirekTo is given");
+        }
+    }
+
     private static JsonNode object(JsonNode body) {
         if (body == null || body.isNull() || body.isMissingNode()) {
             return null;
@@ -178,6 +232,25 @@ public final class Validation {
         }
         if (percent.stripTrailingZeros().scale() > BRIGHTNESS_SCALE) {
             throw HueProblems.invalid("brightness must have at most two decimal places");
+        }
+        return percent.doubleValue();
+    }
+
+    /** A brightness percentage that may be 0 (off): from 0 to 100 with at most two decimals, or null if absent. */
+    private static Double percent(JsonNode object, String name) {
+        JsonNode value = field(object, name);
+        if (value == null) {
+            return null;
+        }
+        if (!value.isNumber() || !Double.isFinite(value.doubleValue())) {
+            throw HueProblems.invalid(name + " must be a finite number");
+        }
+        BigDecimal percent = value.decimalValue();
+        if (percent.signum() < 0 || percent.compareTo(HUNDRED) > 0) {
+            throw HueProblems.invalid(name + " must be from 0 to 100");
+        }
+        if (percent.stripTrailingZeros().scale() > BRIGHTNESS_SCALE) {
+            throw HueProblems.invalid(name + " must have at most two decimal places");
         }
         return percent.doubleValue();
     }

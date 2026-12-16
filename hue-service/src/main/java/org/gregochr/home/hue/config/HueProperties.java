@@ -20,11 +20,31 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param tls the optional certificate pin
  * @param pins keys pinned to resource ids
  * @param appKeyFile the file that holds the app key, a compose secret
+ * @param ramps what the service allows of ramps
  */
 @ConfigurationProperties("hue")
 public record HueProperties(@DefaultValue("8782") int serverPort, String bridgeIp, String bridgeId,
         @DefaultValue Tls tls, @DefaultValue Pins pins,
-        @DefaultValue("/run/secrets/hue.app-key") Path appKeyFile) {
+        @DefaultValue("/run/secrets/hue.app-key") Path appKeyFile, @DefaultValue Ramps ramps) {
+
+    /**
+     * What the service allows of ramps. The key is optional, so a rollback still starts on the new file.
+     *
+     * @param maxActive the most ramps that run at once, across every room and zone; default 8
+     */
+    public record Ramps(@DefaultValue("8") int maxActive) {
+
+        /**
+         * Checks that at least one ramp may run.
+         *
+         * @throws IllegalArgumentException if the limit is below 1
+         */
+        public Ramps {
+            if (maxActive < 1) {
+                throw new IllegalArgumentException("hue.ramps.max-active must be at least 1");
+            }
+        }
+    }
 
     /**
      * The certificate pin, for a bridge the bundled root cannot verify.

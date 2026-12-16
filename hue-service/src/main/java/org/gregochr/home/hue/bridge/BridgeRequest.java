@@ -27,6 +27,11 @@ record BridgeRequest(String method, String path, String body, CallClass callClas
         return bodyAt == null ? this : new BridgeRequest(method, path, bodyAt.get(), callClass, bodyAt);
     }
 
+    /** Whether the body supplier, asked now that the call has its turn, chose to send nothing. */
+    boolean declined() {
+        return bodyAt != null && body == null;
+    }
+
     /** Checks that a resource id or type is safe to put in a path. */
     static String safe(String segment) {
         if (!SAFE_SEGMENT.matcher(segment).matches()) {

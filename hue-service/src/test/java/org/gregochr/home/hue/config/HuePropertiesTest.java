@@ -1,6 +1,7 @@
 package org.gregochr.home.hue.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.util.Map;
@@ -50,5 +51,15 @@ class HuePropertiesTest {
     void thereIsNoAppKeyProperty() {
         assertThat(HueProperties.class.getRecordComponents()).extracting(component -> component.getName())
             .noneMatch(name -> name.equalsIgnoreCase("appKey"));
+    }
+
+    @Test
+    void theRampLimitDefaultsToEightIsBoundAndMustBeAtLeastOne() {
+        Map<String, String> base = Map.of("hue.bridge-ip", "192.0.2.1", "hue.bridge-id", "0000000000000000");
+        assertThat(bind(base).ramps().maxActive()).isEqualTo(8);
+        assertThat(bind(Map.of("hue.bridge-ip", "192.0.2.1", "hue.bridge-id", "0000000000000000",
+            "hue.ramps.max-active", "3")).ramps().maxActive()).isEqualTo(3);
+        assertThatThrownBy(() -> new HueProperties.Ramps(0)).isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("max-active");
     }
 }

@@ -1,0 +1,51 @@
+package org.gregochr.home.platform.core.command;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.UUID;
+
+import org.gregochr.home.platform.core.ResourceId;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+/** What a point tells its ramp through the ledger before its call is sent. */
+class RampAimedTest {
+
+    private RampRig rig;
+    private ResourceId lounge;
+
+    @BeforeEach
+    void setUp() {
+        rig = new RampRig("lounge", "kitchen");
+        lounge = QueueHarness.room("lounge");
+    }
+
+    @Test
+    void theInstalledRampTakesTheAimAtOnce() {
+        CommandId id = rig.install("lounge", rig.spec("dusk", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
+
+        rig.h.queues.ledger().pointAimed(lounge, id, 55.0);
+
+        RampView view = rig.ramp("lounge").orElseThrow();
+        assertThat(view.prevAim()).as("the band's low end").isEqualTo(55.0);
+        assertThat(view.aim()).as("and its high end, the level before the ramp").isEqualTo(view.beforeUnits());
+    }
+
+    @Test
+    void aRampThatIsNotTheInstalledOneIsIgnored() {
+        rig.install("lounge", rig.spec("dusk", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
+        double before = rig.ramp("lounge").orElseThrow().aim();
+
+        rig.h.queues.ledger().pointAimed(lounge, new CommandId(UUID.randomUUID()), 55.0);
+
+        assertThat(rig.ramp("lounge").orElseThrow().aim()).isEqualTo(before);
+    }
+
+    @Test
+    void aLedgerThatDoesNotOverrideItDoesNothing() {
+        CommandLedger plain = Mockito.mock(CommandLedger.class, Mockito.CALLS_REAL_METHODS);
+
+        plain.pointAimed(lounge, new CommandId(UUID.randomUUID()), 1.0);
+    }
+}

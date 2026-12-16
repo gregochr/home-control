@@ -175,7 +175,8 @@ class CommandLedgerTest {
             () -> none.clearSettling(lounge, Set.of(LIGHTING)),
             () -> none.supersedeQueued(lounge, LIGHTING, id),
             () -> none.runningBefore(lounge, LIGHTING, id),
-            () -> none.await(id, WAIT)
+            () -> none.await(id, WAIT),
+            () -> none.pointAimed(lounge, id, 1.0)
         };
 
         for (ThrowingCallable call : calls) {

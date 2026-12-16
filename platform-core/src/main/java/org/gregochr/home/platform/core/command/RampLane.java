@@ -345,7 +345,13 @@ final class RampLane {
         return points.done();
     }
 
-    /** The commit point of a Sonos end: false if the ramp is not the installed one, or is not at its end. */
+    /** Tells the installed ramp what the call about to be sent aims at; a ramp that is not installed is ignored. */
+    void pointAimed(CommandId rampId, double units) {
+        if (active != null && active.id().equals(rampId)) {
+            active.aimed(units);
+        }
+    }
+
     boolean commitPausing(CommandId rampId) {
         return active != null && active.id().equals(rampId) && active.commitPausing();
     }

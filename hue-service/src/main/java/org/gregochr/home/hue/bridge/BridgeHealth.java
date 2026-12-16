@@ -121,6 +121,7 @@ public final class BridgeHealth {
                 case BridgeErrors<?> errors -> errors.status() > 0 && answered(errors.status());
                 case Unreachable<?> unreachable -> unreachable(unreachable.reason());
                 case TimedOut<?> timedOut -> timedOut(timedOut);
+                case BridgeResult.Declined<?> declined -> false;
             };
         }
         finish(force);

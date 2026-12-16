@@ -16,6 +16,7 @@ import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.command.QueueDependencies;
+import org.gregochr.home.platform.core.command.RampWindow;
 import org.gregochr.home.platform.core.command.RampPacer;
 import org.gregochr.home.platform.core.command.RampRunner;
 import org.gregochr.home.platform.core.command.RampView;
@@ -161,6 +162,29 @@ class AutoConfigurationTest {
             assertThat(properties.shutdownDrain()).isEqualTo(Duration.ofSeconds(8));
             assertThat(properties.allowedHosts()).isEmpty();
         });
+    }
+
+    @Test
+    void theRampWindowDefaultsToFourHoursAndAnHourAndIsConfigurable() {
+        service().run(context -> {
+            HomePlatformProperties properties = context.getBean(HomePlatformProperties.class);
+            assertThat(properties.ramps().maxDuration()).isEqualTo(Duration.ofHours(4));
+            assertThat(properties.ramps().maxLead()).isEqualTo(Duration.ofHours(1));
+            assertThat(context.getBean(RampWindow.class).maxDuration()).isEqualTo(Duration.ofHours(4));
+        });
+        service().withPropertyValues("home.ramps.max-duration=2h", "home.ramps.max-lead=10m").run(context -> {
+            assertThat(context.getBean(HomePlatformProperties.class).ramps().maxLead())
+                .isEqualTo(Duration.ofMinutes(10));
+            assertThat(context.getBean(RampWindow.class).maxDuration()).isEqualTo(Duration.ofHours(2));
+        });
+    }
+
+    @Test
+    void aNonPositiveRampWindowFailsAtStartup() {
+        service().withPropertyValues("home.ramps.max-duration=0s").run(context ->
+            assertThat(context.getStartupFailure()).isNotNull());
+        service().withPropertyValues("home.ramps.max-lead=-1m").run(context ->
+            assertThat(context.getStartupFailure()).isNotNull());
     }
 
     @Test

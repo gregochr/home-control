@@ -35,6 +35,8 @@ class WallClockArchitectureTest {
             "stamps a command with the wall-clock time it finished"),
         Map.entry(P + "command.RampClock",
             "turns a ramp's start instant into a tick once, from the clock the context carries; never for timing"),
+        Map.entry(P + "command.RampWindow",
+            "judges a client's ramp start instant against the allowed window at intake; no wait is measured on it"),
         Map.entry(P + "command.ExecutionContext",
             "carries the wall clock to executors for timestamps such as a snapshot; never for timing"));
 

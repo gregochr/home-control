@@ -218,6 +218,20 @@ public interface CommandLedger {
     boolean commitPausing(ResourceId resource, CommandId rampId);
 
     /**
+     * Tells the ramp what the call that is about to be sent aims at, before it is sent. A device that reports a
+     * transition's target at once may be heard from before the point's result is taken, and the ramp judges that
+     * report against the last two values it sent (STEP-9 2.6), so the value must be known when the call leaves.
+     * Nothing happens if the ramp is not the installed one. If the call does not land, the aim is taken back when its
+     * result arrives. The default does nothing, for a ledger of a test that runs no ramp.
+     *
+     * @param resource the resource the ramp is on
+     * @param rampId the ramp
+     * @param units the level the call aims at, in the ramp's units
+     */
+    default void pointAimed(ResourceId resource, CommandId rampId, double units) {
+    }
+
+    /**
      * Returns a ledger that throws on every call, for a context made without queues (a test of an executor that
      * never touches the ledger).
      *

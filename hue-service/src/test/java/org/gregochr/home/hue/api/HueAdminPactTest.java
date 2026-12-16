@@ -5,6 +5,7 @@ import static org.gregochr.home.hue.api.HuePactFixtures.gone;
 import static org.gregochr.home.hue.api.HuePactFixtures.lounge;
 import static org.gregochr.home.hue.api.HuePactFixtures.named;
 import static org.gregochr.home.hue.api.HuePactFixtures.sceneActive;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -12,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import au.com.dius.pact.provider.junit5.PactVerificationContext;
@@ -24,10 +26,13 @@ import com.jayway.jsonpath.JsonPath;
 import org.gregochr.home.hue.catalogue.Fx;
 import org.gregochr.home.hue.catalogue.HueIds;
 import org.gregochr.home.hue.config.StubBeans;
+import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.state.ResourceState;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.EventProbe;
 import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -56,6 +61,9 @@ class HueAdminPactTest extends HueApiTestBase {
 
     @Autowired
     private StateStore store;
+
+    @Autowired
+    private CommandQueues queues;
 
     /** The hold on the stub executor's command that a provider state left running, let go when the test ends. */
     private StubBeans.Gate held;
@@ -163,6 +171,19 @@ class HueAdminPactTest extends HueApiTestBase {
     Map<String, Object> aSucceededCommand() throws Exception {
         String id = accept(post("/v1/rooms/room_1/on"));
         Eventually.await("the command to succeed", () -> statusOf(id).equals("succeeded"));
+        return Map.of("commandId", id);
+    }
+
+    @State("a cancelled ramp command is on record")
+    Map<String, Object> aCancelledRamp() throws Exception {
+        String id = accept(post("/v1/rooms/room_1/ramp").contentType("application/json")
+            .content("{\"rampKey\":\"admin-1\",\"curve\":\"linear\",\"durationMs\":60000,\"from\":10,"
+                + "\"to\":80}"));
+        CommandId command = CommandId.parse(id).orElseThrow();
+        assertThat(queues.outcomes().awaitStarted(command, TestPatience.PATIENCE)
+            .get(TestPatience.SECONDS, TimeUnit.SECONDS).installed()).isTrue();
+        mvc.perform(delete("/v1/rooms/room_1/ramp")).andExpect(status().isOk());
+        Eventually.await("the ramp to end cancelled", () -> statusOf(id).equals("cancelled"));
         return Map.of("commandId", id);
     }
 

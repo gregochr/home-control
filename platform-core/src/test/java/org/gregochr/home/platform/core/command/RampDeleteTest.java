@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
+import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,8 +57,11 @@ class RampDeleteTest {
 
         RampCommands.Cancellation result = RampCommands.cancel(rig.h.queues, lounge, "dusk");
 
-        assertThat(result).isInstanceOfSatisfying(RampCommands.Cancellation.Cancelled.class, cancelled ->
-            assertThat(cancelled.status().outcome()).isEqualTo(new Outcome.Cancelled(CancelReason.DELETED, null)));
+        assertThat(result).isInstanceOfSatisfying(RampCommands.Cancellation.Cancelled.class, cancelled -> {
+            assertThat(cancelled.status().outcome()).isEqualTo(new Outcome.Cancelled(CancelReason.DELETED, null));
+            assertThat(cancelled.status().clientId()).isEqualTo("test-client");
+            assertThat(cancelled.status().enqueuedAt()).isNotNull();
+        });
         assertThat(rig.h.outcome(id)).isEqualTo(new Outcome.Cancelled(CancelReason.DELETED, null));
         assertThat(rig.ramp("lounge")).isEmpty();
         assertThat(rig.h.state("lounge").ramp()).isNull();
@@ -109,6 +113,24 @@ class RampDeleteTest {
     }
 
     @Test
+    void shutdownDropsTheHoldSoItNeverRunsAndItsCommandIsSettled() {
+        installGliding();
+        landsFarAhead();
+        rig.tick("lounge");
+        RampCommands.cancel(rig.h.queues, lounge, null);
+        int before = rig.points.size();
+        ResourceQueue queue = rig.h.queues.requireQueue(lounge);
+        assertThat(queue.underLock(() -> queue.lane().noPoints())).as("the hold is queued").isFalse();
+
+        rig.h.queues.shutdown(Duration.ZERO);
+        rig.h.runNext("lounge");
+
+        assertThat(queue.underLock(() -> queue.lane().noPoints())).as("the hold was dropped").isTrue();
+        assertThat(rig.points).as("and it never ran").hasSize(before);
+        assertThat(rig.h.queues.ledger().ramp(lounge)).isEmpty();
+    }
+
+    @Test
     void aHoldRunningWhenSupersededIsFencedForItsExecutor() {
         installGliding();
         landsFarAhead();
@@ -125,6 +147,16 @@ class RampDeleteTest {
 
         assertThat(rig.points.getLast().kind()).isEqualTo(RampPoint.Kind.HOLD);
         assertThat(fencedWhileRunning).as("fenced while it runs").isTrue();
+    }
+
+    @Test
+    void aCancelOnceTheQueuesStopAcceptingIsRefusedAsShuttingDown() {
+        installGliding();
+        rig.h.queues.shutdown(Duration.ofMillis(10));
+
+        assertThatThrownBy(() -> RampCommands.cancel(rig.h.queues, lounge, null))
+            .isInstanceOfSatisfying(CommandRejectedException.class,
+                e -> assertThat(e.problem().type()).isEqualTo(ProblemType.SHUTTING_DOWN));
     }
 
     @Test

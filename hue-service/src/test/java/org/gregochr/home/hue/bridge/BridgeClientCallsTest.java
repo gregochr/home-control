@@ -92,6 +92,97 @@ class BridgeClientCallsTest {
     }
 
     @Test
+    void aBodyBuiltWhenTheCallIsSentIsSentAsJson() throws Exception {
+        rig.fake.enqueue(FakeBridge.json(200, PUT_OK));
+        JsonNode body = json("{\"dimming\":{\"brightness\":42.5},\"dynamics\":{\"duration\":1000}}");
+
+        BridgeResult<JsonNode> result = client.putGroupedLight(FakeIds.GROUPED_ROOM_1, () -> body,
+            rig.farDeadline());
+
+        assertThat(result).isInstanceOf(Ok.class);
+        FakeBridge.Recorded request = rig.fake.requests().get(0);
+        assertThat(request.path()).isEqualTo("/clip/v2/resource/grouped_light/" + FakeIds.GROUPED_ROOM_1);
+        assertThat(json(request.body())).isEqualTo(body);
+    }
+
+    @Test
+    void aBodySupplierThatReturnsNullDeclinesTheCallAndNothingIsSent() throws Exception {
+        BridgeResult<JsonNode> result = client.putGroupedLight(FakeIds.GROUPED_ROOM_1, () -> null,
+            rig.farDeadline());
+
+        assertThat(result).isInstanceOf(BridgeResult.Declined.class);
+        assertThat(rig.fake.requests()).isEmpty();
+    }
+
+    @Test
+    void aDeclinedCallGivesItsTurnBackSoTheNextCallDoesNotWaitOutASpacing() throws Exception {
+        BridgeLimiter limiter = rig.limiter(Duration.ofSeconds(1), Duration.ofMillis(100));
+        BridgeClient spaced = rig.client(ClientRig.timings(TestPatience.SOCKET), limiter);
+        rig.fake.enqueue(FakeBridge.json(200, PUT_OK));
+
+        assertThat(spaced.putGroupedLight(FakeIds.GROUPED_ROOM_1, () -> null, rig.farDeadline()))
+            .isInstanceOf(BridgeResult.Declined.class);
+        java.util.concurrent.Future<BridgeResult<JsonNode>> next = rig.async(() -> spaced.putGroupedLight(
+            FakeIds.GROUPED_ROOM_1, () -> json("{}"), rig.farDeadline()));
+
+        assertThat(next.get(TestPatience.SECONDS, java.util.concurrent.TimeUnit.SECONDS)).isInstanceOf(Ok.class);
+        assertThat(rig.waiter.entries()).as("the declined call cost no slot").isZero();
+    }
+
+    @Test
+    void aCallThatWasSentAndResetAndThenDeclinedOnItsRetryIsNotDeclinedAndKeepsItsSlot() throws Exception {
+        BridgeLimiter limiter = rig.limiter(Duration.ofSeconds(1), Duration.ofMillis(100));
+        BridgeClient spaced = rig.client(ClientRig.timings(TestPatience.SOCKET), limiter);
+        rig.fake.enqueue(FakeBridge.closeWithoutAnswer());
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+
+        BridgeResult<JsonNode> result = spaced.putGroupedLight(FakeIds.GROUPED_ROOM_1,
+            () -> asked.incrementAndGet() == 1 ? json("{}") : null, rig.farDeadline());
+
+        assertThat(result).as("the first attempt may have been applied").isEqualTo(
+            new Unreachable<>(Reason.RESET));
+        assertThat(rig.fake.requests()).hasSize(1);
+        java.util.concurrent.Future<BridgeResult<JsonNode>> next = rig.async(() -> spaced.putGroupedLight(
+            FakeIds.GROUPED_ROOM_1, () -> json("{}"), rig.farDeadline()));
+        rig.waiter.awaitEntries(1);
+        assertThat(next.isDone()).as("the sent call's slot was not given back").isFalse();
+        rig.fake.enqueue(FakeBridge.json(200, PUT_OK));
+        rig.clock.advance(Duration.ofSeconds(1));
+        assertThat(next.get(TestPatience.SECONDS, java.util.concurrent.TimeUnit.SECONDS)).isInstanceOf(Ok.class);
+    }
+
+    @Test
+    void aCallThatIsSentKeepsItsSpacing() throws Exception {
+        BridgeLimiter limiter = rig.limiter(Duration.ofSeconds(1), Duration.ofMillis(100));
+        BridgeClient spaced = rig.client(ClientRig.timings(TestPatience.SOCKET), limiter);
+        rig.fake.enqueue(FakeBridge.json(200, PUT_OK));
+        spaced.putGroupedLight(FakeIds.GROUPED_ROOM_1, () -> json("{}"), rig.farDeadline());
+
+        java.util.concurrent.Future<BridgeResult<JsonNode>> next = rig.async(() -> spaced.putGroupedLight(
+            FakeIds.GROUPED_ROOM_1, () -> json("{}"), rig.farDeadline()));
+        rig.waiter.awaitEntries(1);
+
+        assertThat(next.isDone()).as("the sent call's slot was not refunded").isFalse();
+        assertThat(rig.fake.requests()).hasSize(1);
+        rig.fake.enqueue(FakeBridge.json(200, PUT_OK));
+        rig.clock.advance(Duration.ofSeconds(1));
+        assertThat(next.get(TestPatience.SECONDS, java.util.concurrent.TimeUnit.SECONDS)).isInstanceOf(Ok.class);
+    }
+
+    @Test
+    void theBodySupplierIsAskedAfterTheLimiterHasGivenTheCallItsTurn() throws Exception {
+        rig.fake.enqueue(FakeBridge.json(200, PUT_OK));
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+
+        client.putGroupedLight(FakeIds.GROUPED_ROOM_1, () -> {
+            asked.incrementAndGet();
+            return json("{}");
+        }, rig.farDeadline());
+
+        assertThat(asked).hasValue(1);
+    }
+
+    @Test
     void recallSceneSendsAPutToTheScene() throws Exception {
         rig.fake.enqueue(FakeBridge.json(200, PUT_OK));
         JsonNode body = json("{\"recall\":{\"action\":\"active\",\"duration\":10000}}");

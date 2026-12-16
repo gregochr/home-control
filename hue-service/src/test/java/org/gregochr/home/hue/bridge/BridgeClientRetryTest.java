@@ -83,6 +83,25 @@ class BridgeClientRetryTest {
     }
 
     @Test
+    void aBodySupplierIsAskedAgainOnTheRetryAndMayDeclineItThen() throws Exception {
+        BridgeLimiter limiter = rig.limiter(SECOND, Duration.ofMillis(100));
+        BridgeClient client = rig.client(timings(Duration.ofSeconds(5)), limiter);
+        rig.fake.enqueue(FakeBridge.json(429, ""));
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+
+        Future<BridgeResult<JsonNode>> call = rig.async(() -> client.putGroupedLight("g1",
+            () -> asked.incrementAndGet() == 1 ? BridgeJson.mapper().readTree("{}") : null, rig.farDeadline()));
+        rig.waiter.awaitEntries(1);
+        rig.clock.advance(Duration.ofMillis(250));
+        rig.waiter.awaitEntries(2);
+        rig.clock.advance(SECOND);
+
+        assertThat(result(call)).isInstanceOf(BridgeResult.Declined.class);
+        assertThat(asked).hasValue(2);
+        assertThat(rig.fake.requests()).as("only the first attempt was sent").hasSize(1);
+    }
+
+    @Test
     void theBackoffDoublesAndStopsRetryingWhenTheNextWaitWouldPassTheBudget() throws Exception {
         BridgeClient client = rig.client(timings(SECOND));
         for (int answers = 0; answers < 4; answers++) {

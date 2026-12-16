@@ -1,12 +1,15 @@
 package org.gregochr.home.hue.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.OptionalLong;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -18,12 +21,14 @@ import org.gregochr.home.hue.catalogue.Catalogue;
 import org.gregochr.home.hue.catalogue.Fx;
 import org.gregochr.home.hue.catalogue.HueFamilyProjection;
 import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.command.CommandLedger;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.OutcomeStore;
 import org.gregochr.home.platform.core.command.Sweep;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Ticker;
 import org.junit.jupiter.api.AfterEach;
@@ -50,8 +55,22 @@ class AllOffRunnerTest {
     }
 
     private ExecutionContext context(CommandQueues queues) {
+        return context(queues.ledger());
+    }
+
+    private ExecutionContext context(CommandLedger ledger) {
         return ExecutionContext.of(null, null, rig.service.catalogue().orElseThrow().groups().get(0).resource(),
-            rig.kit.clock(), rig.kit.clock().ticker(), Duration.ofSeconds(30), queues.ledger());
+            rig.kit.clock(), rig.kit.clock().ticker(), Duration.ofSeconds(30), ledger);
+    }
+
+    /** The mocked queues' ledger, whose ramp cancels (there is no ramp on the mocked queues) complete at once. */
+    private static CommandLedger withNoRamps(CommandQueues queues, Catalogue catalogue, CommandId allOff) {
+        CommandLedger ledger = spy(queues.ledger());
+        for (Catalogue.Group group : catalogue.groups()) {
+            doReturn(CompletableFuture.completedFuture(null)).when(ledger).cancelRamp(group.resource(),
+                CancelReason.ALL_OFF, allOff, OptionalLong.empty());
+        }
+        return ledger;
     }
 
     private AllOffRunner runner(Duration slack) {
@@ -77,7 +96,7 @@ class AllOffRunnerTest {
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
             Outcome outcome = runner(Duration.ofSeconds(2)).run(allOff, new AllOffSpec(null),
-                context(queues), catalogue);
+                context(withNoRamps(queues, catalogue, allOff)), catalogue);
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
             assertThat(log.everything()).noneMatch(line -> line.contains("still running"));
         }
@@ -133,7 +152,7 @@ class AllOffRunnerTest {
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
             Outcome outcome = runner(Duration.ofSeconds(2)).run(allOff, new AllOffSpec(null),
-                context(queues), catalogue);
+                context(withNoRamps(queues, catalogue, allOff)), catalogue);
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
             assertThat(log.everything().stream().filter(line -> line.contains("still running")))
                 .as("only the one reached after the deadline").hasSize(1).allSatisfy(line ->

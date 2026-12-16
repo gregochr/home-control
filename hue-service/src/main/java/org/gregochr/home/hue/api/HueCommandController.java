@@ -6,10 +6,13 @@ import org.gregochr.home.hue.command.HueCommands;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.web.endpoint.CommandResponses;
 import org.gregochr.home.platform.web.filter.ClientIdFilter;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import tools.jackson.databind.JsonNode;
@@ -149,6 +152,37 @@ public class HueCommandController {
     public Object restore(@PathVariable String kind, @PathVariable String key,
             @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
         return answer(request, commands.restore(kind, key, body, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Starts a ramp: a brightness, a colour temperature or both moving along a curve (STEP-9 2.1). It answers 202 at
+     * once; {@code Prefer: wait} answers when the ramp has started, never when it ends.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param body the body
+     * @param request the request
+     * @return 202, or 202 {@code running} with {@code Preference-Applied} once the ramp has started
+     */
+    @PostMapping("/v1/{kind:rooms|zones}/{key}/ramp")
+    public Object ramp(@PathVariable String kind, @PathVariable String key,
+            @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return responses.respondRamp(request, commands.ramp(kind, key, body, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Deletes the ramp on a room or zone, or only the one named by {@code rampKey}. It is synchronous, makes no
+     * bridge call on the request thread and works while the bridge is offline.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param rampKey the ramp's key, or absent for any
+     * @return 200 with the cancelled ramp command, or 404 {@code no-ramp}
+     */
+    @DeleteMapping("/v1/{kind:rooms|zones}/{key}/ramp")
+    public ResponseEntity<?> deleteRamp(@PathVariable String kind, @PathVariable String key,
+            @RequestParam(required = false) String rampKey) {
+        return responses.cancellation(commands.deleteRamp(kind, key, rampKey));
     }
 
     private Object answer(HttpServletRequest request, CommandId id) {

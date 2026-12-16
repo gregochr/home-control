@@ -65,6 +65,46 @@ class PlatformOpenApiTest {
     }
 
     @Test
+    void aRampEndpointDocumentsItsRunningAnswerItsCancelledAnswerAndItsProblems() {
+        Paths ramps = new Paths();
+        ramps.addPathItem("/v1/rooms/{key}/ramp", new PathItem().post(new Operation()).delete(new Operation()));
+        OpenAPI openApi = document(ramps);
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
+        PathItem ramp = openApi.getPaths().get("/v1/rooms/{key}/ramp");
+
+        ApiResponses post = ramp.getPost().getResponses();
+        assertThat(post).containsOnlyKeys("202", "200", "404", "409", "503", "default");
+        assertThat(post.get("202").getHeaders()).containsOnlyKeys("Preference-Applied");
+        assertThat(post.get("202").getHeaders().get("Preference-Applied").getDescription()).contains("wait");
+        assertThat(post.get("202").getHeaders().get("Preference-Applied").getSchema().getTypes())
+            .containsExactly("string");
+        assertThat(post.get("202").getDescription()).contains("running");
+        assertThat(post.get("202").getContent().get("application/json").getSchema().get$ref())
+            .isEqualTo("#/components/schemas/Accepted");
+        assertThat(post.get("200").getContent().get("application/json").getSchema().get$ref())
+            .isEqualTo("#/components/schemas/CommandWire");
+        assertThat(post.get("409").getContent().get("application/problem+json").getSchema().get$ref())
+            .isEqualTo("#/components/schemas/Problem");
+        ApiResponses delete = ramp.getDelete().getResponses();
+        assertThat(delete).containsOnlyKeys("200", "404", "409", "default");
+        assertThat(delete.get("200").getContent().get("application/json").getSchema().get$ref())
+            .isEqualTo("#/components/schemas/CommandWire");
+        assertThat(delete.get("200").getDescription()).contains("cancelled");
+        assertThat(delete.get("404").getContent()).containsKey("application/problem+json");
+    }
+
+    @Test
+    void aCommandThatIsNotARampGetsNoRampAnswers() {
+        Paths other = new Paths();
+        other.addPathItem("/v1/rooms/{key}/on", new PathItem().post(new Operation()));
+        OpenAPI openApi = document(other);
+        new PlatformOpenApi(SERVICE, ApiSummaries.NONE).customise(openApi);
+
+        assertThat(openApi.getPaths().get("/v1/rooms/{key}/on").getPost().getResponses()).doesNotContainKeys("404",
+            "409", "503");
+    }
+
+    @Test
     void thePlatformsEndpointsGetASummaryAndAServiceSummaryAndAnExistingOneAreKept() {
         OpenAPI openApi = document(paths());
         ApiSummaries own = new ApiSummaries(Map.of("POST /v1/rooms/{key}/on", "Turn a room on",

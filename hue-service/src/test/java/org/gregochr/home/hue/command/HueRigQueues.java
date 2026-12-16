@@ -20,8 +20,13 @@ final class HueRigQueues {
 
     static CommandQueues of(BridgeKit kit, StateStore store, Scheduler scheduler, HueExecutor executor,
             CatalogueService service) {
-        return new CommandQueues(new QueueDependencies(store, kit.clock(), scheduler, executor,
+        return new CommandQueues(dependencies(kit, store, scheduler, executor, service));
+    }
+
+    static QueueDependencies dependencies(BridgeKit kit, StateStore store, Scheduler scheduler,
+            HueExecutor executor, CatalogueService service) {
+        return new QueueDependencies(store, kit.clock(), scheduler, executor,
             new HueFamilyProjection(), new HueAvailability(service), new LivenessRegistry(),
-            Thread.ofVirtual().factory(), UUID::randomUUID, kit.clock().ticker()));
+            Thread.ofVirtual().factory(), UUID::randomUUID, kit.clock().ticker());
     }
 }

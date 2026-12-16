@@ -300,6 +300,25 @@ Where a decision has an architecture decision record, the entry links to it (`do
     drain; a queue whose lock it can't take is ended by the stuck-lock path, and every abandonment path does the
     same for the slot. A ramp is not resumed by the service after a restart: the client re-posts it (O10).
     [ADR-0033](docs/adr/0033-long-running-commands.md)
+  - **Hue ramps, as built (9c, 2026-12-16).** A point's body is built after `acquire`, by a supplier that may decline
+    (`BridgeResult.Declined`: the budget was another ramp's, or the point was fenced meanwhile); the limiter turn it
+    took is given back (`BridgeLimiter.refund`, only while no later turn has been taken), so a decline costs no slot,
+    and it says nothing about the bridge's health. The pacer reserves the ramp it chooses for a slot, so two ramps are
+    never chosen in the gap before the point's turn. A point tells its ramp what it aims at before the call is sent
+    (`CommandLedger.pointAimed`), so the watch's band covers the echo that can arrive before the call returns; a call
+    that the device refused (a 429) takes its aims back, while one that timed out or lost its connection keeps them in
+    the band until a call lands, since the bridge may have applied it; the band always stays anchored on the last
+    landed aim, and a retry of one call adds to it and never replaces it. A `SCHEDULED` ramp whose start has come
+    counts as running. The interval is the ramp's share of the slots plus how late the call is, and
+    only ramps past `SCHEDULED` count towards it. A ramp with no `startAt` starts when it was accepted
+    (`RampRequest.acceptedAt`), not when its command runs. All ramp timing is wall-clock by design (`startAt` and
+    `acceptedAt` are wall instants turned into ticker readings once, by `RampClock`), so a step of the system clock
+    while a request is queued moves its start by the step; this is inherent, as it is for `startAt`. The call that turns the lights on is sent
+    with no transition and aims at the curve's value now; the `END` aims at `to` with the 500 ms floor. A ramp with
+    no `from` on a group that is on and reports no brightness fails `conflict` / `no-brightness`. The `startAt`
+    window is judged by `RampWindow`, a second named wall-clock owner beside `RampClock`
+    ([ADR-0027](docs/adr/0027-wall-clock-owners.md), amended). The bridge's
+    largest transition is 6,000,000 ms, measured (not provisional).
 - `GET /v1/commands` is a debugging and admin view of the outcome buffer, never a source of state.
 - hue-service (STEP-3): a key is pinned to a resource's **hashed** `id` (from `GET /v1/catalogue`), never a raw Hue
   UUID. A resource that leaves the bridge is **never unregistered** (the platform can't): it reports `gone: true`

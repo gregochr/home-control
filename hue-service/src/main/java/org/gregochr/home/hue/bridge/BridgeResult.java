@@ -10,6 +10,11 @@ import java.util.List;
  */
 public sealed interface BridgeResult<T> {
 
+    /** Whether the call was not made at all, because its body supplier declined to send anything. */
+    default boolean wasDeclined() {
+        return false;
+    }
+
     /**
      * Why the bridge could not be reached.
      */
@@ -100,5 +105,19 @@ public sealed interface BridgeResult<T> {
      * @param <T> the type of a successful body
      */
     record TimedOut<T>(Stage stage, boolean ownDeadline) implements BridgeResult<T> {
+    }
+
+    /**
+     * The call was not made: the caller's body supplier, asked once the call had its turn at the limiter, declined to
+     * send anything (a ramp point that found the bridge's ramp budget taken). It says nothing about the bridge.
+     *
+     * @param <T> the type of a successful body
+     */
+    record Declined<T>() implements BridgeResult<T> {
+
+        @Override
+        public boolean wasDeclined() {
+            return true;
+        }
     }
 }

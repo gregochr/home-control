@@ -71,4 +71,36 @@ public final class HueProblems {
     public static Problem offline(String detail) {
         return new Problem(ProblemType.DEVICE_OFFLINE, "Device offline", detail, Map.of());
     }
+
+    /**
+     * A ramp that cannot start because as many ramps are running as the service allows.
+     *
+     * @return the problem, with {@code reason: ramp-limit} and {@code failedStep: ramp/start}
+     */
+    public static Problem rampLimit() {
+        return rampStart("Too many ramps are running on the bridge already", "ramp-limit");
+    }
+
+    /**
+     * A ramp to a colour temperature, with no {@code mirekFrom} and no reported one to start from.
+     *
+     * @return the problem, with {@code reason: no-mirek} and {@code failedStep: ramp/start}
+     */
+    public static Problem noMirek() {
+        return rampStart("The group reports no colour temperature, so the ramp needs mirekFrom", "no-mirek");
+    }
+
+    /**
+     * A ramp with no {@code from} on a group that is on and reports no brightness.
+     *
+     * @return the problem, with {@code reason: no-brightness} and {@code failedStep: ramp/start}
+     */
+    public static Problem noBrightness() {
+        return rampStart("The group is on and reports no brightness, so the ramp needs from", "no-brightness");
+    }
+
+    private static Problem rampStart(String detail, String reason) {
+        return new Problem(ProblemType.CONFLICT, "Conflict", detail,
+            Map.of("reason", reason, "failedStep", "ramp/start"));
+    }
 }

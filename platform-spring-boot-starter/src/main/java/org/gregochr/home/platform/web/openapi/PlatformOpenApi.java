@@ -50,6 +50,7 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
     private static final String INT32 = "int32";
     private static final String COMMAND_ID = "commandId";
     private static final String RAMP = "RampWire";
+    private static final String RAMP_PATH = "/ramp";
     private static final String LAST_PROBLEM = "LastProblemWire";
     private static final String TIMESTAMP_PATTERN =
         "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$";
@@ -118,6 +119,9 @@ public final class PlatformOpenApi implements OpenApiCustomizer {
                 responses(operation).addApiResponse("200", new ApiResponse().description(
                     "With Prefer: wait, the command's final outcome, if it finished in time").content(json(
                         "application/json", COMMAND)));
+            }
+            if (path.endsWith(RAMP_PATH)) {
+                RampOpenApi.describe(operation, method);
             }
             responses(operation).addApiResponse("default", new ApiResponse().description("A problem (RFC 9457)")
                 .content(json(PROBLEM_JSON, PROBLEM)));

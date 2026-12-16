@@ -1821,7 +1821,7 @@ and cover everything:
        it returns a long-running outcome (`Ongoing`), and the queue installs the ramp in the same critical section
        that ends the command's run. The first device call is the ramp's first point.
      - **Points run in an internal lane of the resource's queue**: on the resource's worker, in queue order with user
-       commands, never in the outcome store, the event ring or `GET /v1/commands`, never pending, never counted
+       commands, never in the outcome store, the event ring or `GET /v1/commands/{id}`, never pending, never counted
        towards the 16-entry bound, and never combined or superseded.
    - **Runner.** A ramp outlives the 30 s `max-run` (3.3), so its schedule is the runner's, not a command's, with:
      - an absolute schedule from `startAt` on the monotonic ticker (not sleeps; `startAt`, a wall instant, is turned

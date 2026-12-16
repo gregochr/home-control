@@ -21,6 +21,7 @@ import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.Sweep;
 import org.gregochr.home.platform.core.problem.Problem;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.slf4j.Logger;
@@ -68,6 +69,7 @@ final class AllOffRunner {
             throws InterruptedException {
         CommandLedger ledger = context.ledger();
         Deadline waitUntil = Deadline.after(context.ticker(), RUNNING_WAIT);
+        cancelRamps(ledger, catalogue, id, waitUntil);
         awaitOlder(ledger, sweep(ledger, catalogue, id), waitUntil, context);
         if (catalogue.homeGroupedLightId() == null) {
             return new Outcome.Failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
@@ -81,6 +83,18 @@ final class AllOffRunner {
             catalogue.groups().forEach(group -> ledger.clearSettling(group.resource()));
         }
         return outcome;
+    }
+
+    /**
+     * Cancels the ramp on every room and zone that was accepted before this all-off, then waits for the point each had
+     * running, so no ramp point lands after the sweep's off call. It goes first: the sweep would otherwise supersede a
+     * queued ramp command instead of cancelling it.
+     */
+    private static void cancelRamps(CommandLedger ledger, Catalogue catalogue, CommandId id, Deadline waitUntil)
+            throws InterruptedException {
+        List<CompletableFuture<Void>> running = catalogue.groups().stream()
+            .map(group -> ledger.cancelRamp(group.resource(), CancelReason.ALL_OFF, id)).toList();
+        RampOverrides.await(running, waitUntil);
     }
 
     /** One queue lock at a time: every room and zone, and the older command still running on it, if any. */

@@ -11,9 +11,9 @@ import org.gregochr.home.platform.core.command.CommandSpec;
 
 /**
  * Recalls a scene. It is queued on the scene's group, and it replaces that group's lighting wholesale, so it covers
- * earlier {@code on}, {@code light} and recalls (but not a toggle, which reads state, nor an {@code off}). It is a
- * different bridge call from a {@code grouped_light} PUT and never combines with one, so a {@code light} queued
- * after a recall runs after it.
+ * earlier {@code on}, {@code light}, recalls and a ramp that is still queued (but not a toggle, which reads state,
+ * nor an {@code off}). It is a different bridge call from a {@code grouped_light} PUT and never combines with one,
+ * so a {@code light} queued after a recall runs after it.
  *
  * @param scene the scene's key, looked up again when the command runs
  * @param mode how to recall it
@@ -36,7 +36,7 @@ public record RecallSpec(ResourceKey scene, RecallMode mode, Double brightness, 
     @Override
     public boolean covers(CommandSpec earlier) {
         return earlier instanceof OnSpec || earlier instanceof LightSpec || earlier instanceof RecallSpec
-            || earlier instanceof RestoreSpec;
+            || earlier instanceof RestoreSpec || earlier instanceof RampSpec;
     }
 
     @Override

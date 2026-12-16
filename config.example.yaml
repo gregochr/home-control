@@ -10,6 +10,9 @@
 home:
   allowed-hosts: []            # Host names accepted besides IP literals and localhost, e.g. a MagicDNS name
   shutdown-drain: 8s           # how long shutdown lets the command queues drain
+  ramps:
+    max-duration: 4h           # the longest a ramp may last, and how far behind now its startAt may be
+    max-lead: 1h               # how far ahead a ramp's startAt may be
 
 sonos:
   server-port: 8781
@@ -41,6 +44,8 @@ hue:
   tls:
     pin-sha256: ""             # optional SPKI SHA-256 pin, for a bridge the bundled CA can't verify
   app-key-file: /run/secrets/hue.app-key   # the compose secret; never in this file or the environment
+  ramps:
+    max-active: 8              # the most ramps that run at once, across every room and zone
   pins:                        # optional: pin (or rename) a key to a resource's hashed id from GET /v1/catalogue
     rooms: {}                  # e.g. guest_room: "0123456789abcdef"
     zones: {}

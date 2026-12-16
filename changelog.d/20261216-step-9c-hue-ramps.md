@@ -1,0 +1,3 @@
+### Added — Hue ramps (step 9c)
+
+hue-service gets `POST /v1/{rooms|zones}/{key}/ramp` and `DELETE /v1/{rooms|zones}/{key}/ramp`: a brightness, a colour temperature or both move along a curve (cubic, linear, logarithmic or wake) over a length of time, paced by the service (one bridge call a second shared by every running ramp, never ahead of a user command), turned on with the first call, off at the end when asked, and cancelled by `all-off`, by a lighting command on any group that shares a light, and by a change made from outside (`external-change`). The bridge's largest transition is now 6,000,000 ms, as measured on 2026-12-16 (it was provisionally 6,553,500). Ramp limits are `home.ramps.max-duration`, `home.ramps.max-lead` and `hue.ramps.max-active`.

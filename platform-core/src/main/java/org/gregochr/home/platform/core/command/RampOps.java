@@ -80,6 +80,13 @@ final class RampOps {
         });
     }
 
+    void pointAimed(CommandId rampId, double units) {
+        queue.underLock(() -> {
+            lane.pointAimed(rampId, units);
+            return Boolean.TRUE;
+        });
+    }
+
     boolean commitPausing(CommandId rampId) {
         return queue.underLock(() -> lane.commitPausing(rampId));
     }

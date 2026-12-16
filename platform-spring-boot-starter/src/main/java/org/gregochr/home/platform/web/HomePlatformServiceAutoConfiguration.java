@@ -11,6 +11,7 @@ import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.RampPacer;
 import org.gregochr.home.platform.core.command.RampRunner;
+import org.gregochr.home.platform.core.command.RampWindow;
 import org.gregochr.home.platform.core.command.RampWatch;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.command.FamilyProjection;
@@ -113,6 +114,11 @@ public class HomePlatformServiceAutoConfiguration {
         @Bean
         CommandQueues commandQueues(QueueDependencies dependencies, QueueConfig config) {
             return new CommandQueues(dependencies, config);
+        }
+
+        @Bean
+        RampWindow rampWindow(Clock clock, HomePlatformProperties properties) {
+            return new RampWindow(clock, properties.ramps().maxLead(), properties.ramps().maxDuration());
         }
     }
 

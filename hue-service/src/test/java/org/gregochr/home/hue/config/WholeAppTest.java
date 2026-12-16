@@ -2,6 +2,7 @@ package org.gregochr.home.hue.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -49,7 +50,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -162,7 +162,7 @@ class WholeAppTest {
     }
 
     private MockHttpServletResponse performAndWait(MockHttpServletRequestBuilder builder) throws Exception {
-        MvcResult result = mvc.perform(builder).andReturn();
+        var result = mvc.perform(builder).andReturn();
         if (result.getRequest().isAsyncStarted()) {
             result = mvc.perform(asyncDispatch(result)).andReturn();
         }
@@ -229,6 +229,29 @@ class WholeAppTest {
 
         assertThat(response.getStatus()).isEqualTo(200);
         assertThat(kit.fake().requestsTo(path).get(0).body()).isEqualTo("{\"recall\":{\"action\":\"active\"}}");
+    }
+
+    @Test
+    void aRampOverTlsMakesItsCallsOnTheRealClockAndIsDeletedBeforeItEnds() throws Exception {
+        String path = "/clip/v2/resource/grouped_light/" + Fx.id(20);
+        kit.fake().serveAlways(path, FakeBridge.json(200, "{\"errors\":[],\"data\":[]}"));
+
+        MockHttpServletResponse started = performAndWait(post("/v1/rooms/room_1/ramp").header("Prefer", "wait=10")
+            .contentType("application/json").content("{\"rampKey\":\"tls\",\"curve\":\"linear\",\"from\":10,"
+                + "\"to\":40,\"durationMs\":600000}"));
+
+        assertThat(started.getStatus()).as("the ramp started").isEqualTo(202);
+        assertThat((String) JsonPath.read(started.getContentAsString(), "$.status")).isEqualTo("running");
+        kit.fake().awaitRequestsTo(path, 1);
+        FakeBridge.Recorded first = kit.fake().requestsTo(path).get(0);
+        assertThat(first.method()).isEqualTo("PUT");
+        assertThat(first.headers()).containsEntry("hue-application-key", StubBeans.APP_KEY);
+        assertThat(first.body()).contains("\"brightness\"").contains("\"dynamics\"");
+
+        MockHttpServletResponse deleted = performAndWait(delete("/v1/rooms/room_1/ramp"));
+
+        assertThat(deleted.getStatus()).isEqualTo(200);
+        assertThat((String) JsonPath.read(deleted.getContentAsString(), "$.status")).isEqualTo("cancelled");
     }
 
     private JsonNode reportedOf(String resource) throws Exception {

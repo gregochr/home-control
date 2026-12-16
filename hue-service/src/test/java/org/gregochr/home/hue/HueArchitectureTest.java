@@ -2,12 +2,18 @@ package org.gregochr.home.hue;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
+import java.util.Set;
+
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import org.gregochr.home.hue.catalogue.CatalogueService;
 import org.gregochr.home.hue.command.HueCommands;
+import org.gregochr.home.hue.command.HueRampPacer;
+import org.gregochr.home.hue.command.HueRampWatch;
+import org.gregochr.home.platform.core.command.RampPacer;
+import org.gregochr.home.platform.core.command.RampWatch;
 import org.gregochr.home.platform.core.testing.ServiceRules;
 
 /**
@@ -46,10 +52,14 @@ class HueArchitectureTest {
         ServiceRules.noServiceClassConstructsTheRampRunner(BASE);
 
     @ArchTest
-    static final ArchRule ONLY_CONFIG_SUPPLIES_THE_RAMP_PACER = ServiceRules.rampPolicyBeansOnlyIn(BASE);
+    static final ArchRule ONLY_CONFIG_SUPPLIES_THE_RAMP_PACER = ServiceRules.onlyTheseDependOn(RampPacer.class, BASE,
+        Set.of(HueRampPacer.class), Set.of("config"),
+        "the pacer is wired in one place, where the starter and a reader find it; only its own class implements it");
 
     @ArchTest
-    static final ArchRule ONLY_CONFIG_SUPPLIES_THE_RAMP_WATCH = ServiceRules.rampWatchBeanOnlyIn(BASE);
+    static final ArchRule ONLY_CONFIG_SUPPLIES_THE_RAMP_WATCH = ServiceRules.onlyTheseDependOn(RampWatch.class, BASE,
+        Set.of(HueRampWatch.class), Set.of("config"),
+        "the watch is wired in one place, where the starter and a reader find it; only its own class implements it");
 
     @ArchTest
     static final ArchRule ONLY_API_AND_CONFIG_USE_THE_STATE_STORE = ServiceRules.stateStoreOnlyIn(BASE);

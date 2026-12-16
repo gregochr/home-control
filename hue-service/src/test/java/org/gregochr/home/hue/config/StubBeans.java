@@ -16,9 +16,11 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.hue.bridge.BridgeKit;
 import org.gregochr.home.hue.command.HueSpec;
+import org.gregochr.home.hue.command.RampSpec;
 import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.command.RampPoint;
 import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.gregochr.home.platform.core.liveness.Halter;
 import org.gregochr.home.platform.core.problem.Problem;
@@ -138,9 +140,18 @@ public class StubBeans {
      */
     public static void awaitRun(HueSpec spec) throws InterruptedException {
         while (!RUN.contains(spec)) {
-            if (!RAN.tryAcquire(BridgeKit.patience().toMillis(), TimeUnit.MILLISECONDS)) {
-                throw new AssertionError("The stub executor did not run " + spec);
-            }
+            awaitAnotherRun();
+        }
+    }
+
+    /**
+     * Waits, on the executor's own signal, for the stub executor to run one more command than it had.
+     *
+     * @throws InterruptedException if interrupted
+     */
+    public static void awaitAnotherRun() throws InterruptedException {
+        if (!RAN.tryAcquire(BridgeKit.patience().toMillis(), TimeUnit.MILLISECONDS)) {
+            throw new AssertionError("The stub executor ran no more commands");
         }
     }
 
@@ -167,6 +178,14 @@ public class StubBeans {
     @Primary
     CommandExecutor stubExecutor() {
         return (QueuedCommand command, ExecutionContext context) -> {
+            if (command.spec() instanceof RampPoint) {
+                return StubRamps.pointApplied(context);
+            }
+            if (command.spec() instanceof RampSpec ramp) {
+                RUN.add(ramp);
+                RAN.release();
+                return new Outcome.Ongoing(StubRamps.started(ramp.request(), context));
+            }
             RUN.add((HueSpec) command.spec());
             RAN.release();
             Gate hold = HOLD_NEXT.getAndSet(null);

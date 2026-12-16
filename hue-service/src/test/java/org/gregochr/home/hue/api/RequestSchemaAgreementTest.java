@@ -68,7 +68,7 @@ class RequestSchemaAgreementTest {
     static Stream<Case> bodies() {
         return Stream.of(
             transition("{}", true), transition("{\"transitionMs\":0}", true),
-            transition("{\"transitionMs\":6553500}", true), transition("{\"transitionMs\":6553501}", false),
+            transition("{\"transitionMs\":6000000}", true), transition("{\"transitionMs\":6000001}", false),
             transition("{\"transitionMs\":-1}", false), transition("{\"transitionMs\":\"1\"}", false),
             transition("{\"transitionMs\":null}", true), transition("{\"other\":1}", true),
             transition("[]", false), transition("\"x\"", false),
