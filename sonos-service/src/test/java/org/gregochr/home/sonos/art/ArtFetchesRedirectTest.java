@@ -313,6 +313,20 @@ class ArtFetchesRedirectTest {
     }
 
     @Test
+    void anInterruptedThreadStillMakesTheFirstFetchAndKeepsItsFlag() {
+        ArtFetches fetches = rig.fetches(16, 4);
+        rig.outside.of(HOST, ArtRig.PNG);
+        Thread.currentThread().interrupt();
+        try {
+            assertThat(load(fetches)).isEqualTo(new ArtAnswer.Image(ArtRig.PNG));
+
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
     void anExceptionInTheSecondFetchLeavesEverySlotBack() {
         ArtFetches fetches = rig.fetches(16, 4);
         rig.outside.movesTo(HOST, TARGET);
