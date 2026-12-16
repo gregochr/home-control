@@ -555,7 +555,8 @@ LIGHTS=$(hue "$BRIDGE/zone" | jq -r '.data[] | select(.metadata.name == "Desk") 
    `track` stay or clear), the speaker's transport state and URI scheme, and how long each took to change. Then
    pause the room through the service (`POST /v1/rooms/lounge/pause`), stop the server and delete the scratch folder.
 
-**The results go into PLAN in public-safe terms:** probe 1 in 6.1 (`MAX_TRANSITION_MS`), probes 2 and 3 in 6.1 and
+**Run on 2026-12-16** (probe 4 on another room, a stereo pair, whose transport calls go to its coordinator):
+results in PLAN 5.6 and 6.1 and STEP-9 section 6. **The results go into PLAN in public-safe terms:** probe 1 in 6.1 (`MAX_TRANSITION_MS`), probes 2 and 3 in 6.1 and
 step 9 (the watch band, the settle timeout, and how a ramp sets mirek), and probe 4 in 5.6 (the drop check). A
 result that contradicts STEP-9 becomes a plan change before 9c or 9d is briefed, never a silent code change.
 
