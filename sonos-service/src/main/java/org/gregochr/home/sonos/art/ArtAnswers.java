@@ -6,8 +6,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Turns what a fetch came to ({@link ArtResult}) into the answer the cache keeps, and logs one DEBUG line per fetch:
- * the outcome's kind (a refusal's kind too), the sniffed type, the size, the milliseconds and the source kind (speaker or outside), and never a reference,
- * a path, an art id, a host, an address or a player.
+ * the outcome's kind (a refusal's kind too), the sniffed type, the size, the milliseconds and the source kind (speaker
+ * or outside), and never a reference, a path, an art id, a host, an address or a player.
  */
 final class ArtAnswers {
 

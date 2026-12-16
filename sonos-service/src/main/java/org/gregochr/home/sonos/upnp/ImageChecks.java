@@ -8,7 +8,8 @@ import org.gregochr.home.sonos.device.ArtResult;
 
 /**
  * The image check both art fetchers share: a JPEG or PNG on the bytes, with a {@code Content-Type} that says the
- * same ({@code image/jpg} counts as JPEG, as some hosts send it), and dimensions within the limits. The image is never decoded.
+ * same ({@code image/jpg} counts as JPEG, as some hosts send it), and dimensions within the limits. The image is never
+ * decoded.
  */
 final class ImageChecks {
 
