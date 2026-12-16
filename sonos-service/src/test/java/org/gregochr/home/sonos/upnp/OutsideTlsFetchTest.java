@@ -23,6 +23,7 @@ import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.device.OutsidePath;
 import org.gregochr.home.sonos.device.OutsideTarget;
 import org.gregochr.home.sonos.testing.ExpiringFetch;
+import org.gregochr.home.sonos.testing.Fetches;
 import org.gregochr.home.sonos.testing.Images;
 import org.gregochr.home.sonos.testing.LogCapture;
 import org.gregochr.home.sonos.testing.ScriptedHost;
@@ -83,7 +84,7 @@ class OutsideTlsFetchTest {
     }
 
     private ArtResult fetch(Duration within) {
-        return fetcher.fetch(TARGET, LOOPBACK, Deadline.after(Ticker.system(), within));
+        return Fetches.result(fetcher.fetch(TARGET, LOOPBACK, Deadline.after(Ticker.system(), within)));
     }
 
     private void assertRefusedBeforeAnyRequest() {

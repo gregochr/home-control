@@ -34,7 +34,8 @@ public final class ExpiringFetch {
      */
     public ExpiringFetch(OutsideArtFetcher fetcher, OutsideTarget target, InetAddress pinned) {
         Deadline deadline = Deadline.after(ticker, FAR);
-        this.waiter = new Thread(() -> result.set(fetcher.fetch(target, pinned, deadline)), "expiring-fetch");
+        this.waiter = new Thread(() -> result.set(Fetches.result(fetcher.fetch(target, pinned, deadline))),
+            "expiring-fetch");
         waiter.start();
     }
 

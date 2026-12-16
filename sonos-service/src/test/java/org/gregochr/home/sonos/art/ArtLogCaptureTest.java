@@ -30,7 +30,7 @@ class ArtLogCaptureTest {
             List<String> fetchLines = logs.messages().stream().filter(line -> line.startsWith("Art fetch ended"))
                 .toList();
             assertThat(fetchLines).containsExactly("Art fetch ended: outcome=Image type=PNG bytes="
-                + ArtRig.PNG.size() + " elapsedMs=0 source=speaker");
+                + ArtRig.PNG.size() + " elapsedMs=0 source=speaker redirectFollowed=false");
         }
     }
 

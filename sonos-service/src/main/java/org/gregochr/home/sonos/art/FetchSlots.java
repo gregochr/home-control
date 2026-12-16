@@ -29,6 +29,7 @@ final class FetchSlots {
     private final LongSupplier ticker;
     private final Semaphore global;
     private final Semaphore outside;
+    private final int outsideCapacity;
     private final SourceSlots sources;
     private final WaiterBudget waiters;
 
@@ -37,7 +38,8 @@ final class FetchSlots {
         this.ticker = ticker;
         this.waiters = waiters;
         this.global = new Semaphore(limits.slots());
-        this.outside = new Semaphore(Math.max(1, Math.min(OUTSIDE_SLOTS, limits.slots() / 2)));
+        this.outsideCapacity = Math.max(1, Math.min(OUTSIDE_SLOTS, limits.slots() / 2));
+        this.outside = new Semaphore(outsideCapacity);
         this.sources = new SourceSlots(limits.slotsPerPlayer());
     }
 
@@ -103,6 +105,24 @@ final class FetchSlots {
      */
     int sourcesHeld() {
         return sources.sources();
+    }
+
+    /**
+     * How many of the service's own slots are held now. A test hook.
+     *
+     * @return the number held, 0 when every one is back
+     */
+    int globalHeld() {
+        return limits.slots() - global.availablePermits();
+    }
+
+    /**
+     * How many of the outside slots are held now. A test hook.
+     *
+     * @return the number held, 0 when every one is back
+     */
+    int outsideHeld() {
+        return outsideCapacity - outside.availablePermits();
     }
 
     private boolean take(Deadline budget, Semaphore semaphore) {

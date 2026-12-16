@@ -7,6 +7,7 @@ import java.util.Objects;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.ArtRefusal;
 import org.gregochr.home.sonos.device.ArtResult;
+import org.gregochr.home.sonos.device.Fetched;
 import org.gregochr.home.sonos.device.OutsideArtSource;
 import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.device.OutsideTarget;
@@ -96,7 +97,7 @@ public final class HttpsOutsideSource implements OutsideArtSource, AutoCloseable
     }
 
     @Override
-    public ArtResult fetch(OutsideTarget target, Resolution.Pinned pinned, Deadline deadline) {
+    public Fetched fetch(OutsideTarget target, Resolution.Pinned pinned, Deadline deadline) {
         return fetcher.fetch(target, pinned.address(), deadline);
     }
 

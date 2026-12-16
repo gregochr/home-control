@@ -7,6 +7,7 @@ import java.util.concurrent.Executors;
 import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.sonos.device.ArtRules;
 import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.device.OutsidePath;
 import org.gregochr.home.sonos.device.OutsideTarget;
@@ -23,6 +24,8 @@ final class OutsideFetchRig {
     final FakeOutsideArt outside = new FakeOutsideArt();
     final ManualTicker ticker = new ManualTicker();
     final ExecutorService pool = Executors.newCachedThreadPool();
+    /** The rules the redirect is judged by; a test sets it before it builds the fetches. */
+    ArtRules rules = ArtRules.defaults();
 
     /** Frees every gate and thread a test left behind. */
     void stop() {
@@ -37,12 +40,12 @@ final class OutsideFetchRig {
     }
 
     ArtFetches fetches(int waiters, int slots) {
-        return new ArtFetches(sonos.art(), outside, limits(waiters, slots), ticker);
+        return new ArtFetches(sonos.art(), outside, rules, limits(waiters, slots), ticker);
     }
 
     ArtFetches fetches(int waiters, int slots, int perMinute) {
         ArtLimits limits = limits(waiters, slots);
-        return new ArtFetches(sonos.art(), outside, ticker,
+        return new ArtFetches(sonos.art(), outside, rules, ticker,
             new FetchSlots(limits, ticker, new WaiterBudget(limits.waiters())), new OutsideRate(ticker, perMinute));
     }
 

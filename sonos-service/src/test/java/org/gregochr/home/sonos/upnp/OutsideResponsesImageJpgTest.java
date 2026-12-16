@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import org.gregochr.home.platform.core.media.ImageType;
 import org.gregochr.home.sonos.device.ArtRefusal;
 import org.gregochr.home.sonos.device.ArtResult;
+import org.gregochr.home.sonos.testing.Fetches;
 import org.gregochr.home.sonos.testing.Images;
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +24,7 @@ class OutsideResponsesImageJpgTest {
         wire.writeBytes(("HTTP/1.1 200 OK\r\nContent-Type: " + contentType + "\r\nContent-Length: " + body.length
             + "\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
         wire.writeBytes(body);
-        return OutsideResponses.read(new ByteArrayInputStream(wire.toByteArray()), CAP);
+        return Fetches.result(OutsideResponses.read(new ByteArrayInputStream(wire.toByteArray()), CAP));
     }
 
     @Test

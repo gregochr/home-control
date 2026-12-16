@@ -19,7 +19,9 @@ import org.gregochr.home.sonos.device.OutsideHost;
 
 /**
  * Resolves an outside art host and judges every address it returns (ADR-0032), so the connection can be pinned to
- * one checked address and the name never resolved again for that fetch.
+ * one checked address and the name never resolved again for that request. The name is asked once per hop: a redirect
+ * the art layer follows (ADR-0034) is a new request with a new lookup, whose answers are judged again, and the JDK's
+ * positive DNS cache (about 30 s) usually serves it.
  *
  * <ul>
  *   <li>The name asked for is {@code host + "."}, a fully qualified name, so a search domain is never appended.

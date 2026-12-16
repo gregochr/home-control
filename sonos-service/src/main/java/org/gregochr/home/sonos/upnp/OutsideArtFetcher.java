@@ -21,6 +21,7 @@ import java.util.concurrent.TimeoutException;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.ArtResult;
+import org.gregochr.home.sonos.device.Fetched;
 import org.gregochr.home.sonos.device.OutsideTarget;
 
 /**
@@ -37,7 +38,8 @@ import org.gregochr.home.sonos.device.OutsideTarget;
  *   <li>the request is exactly {@code GET}, {@code Host}, {@code User-Agent}, {@code Accept},
  *       {@code Accept-Encoding: identity} and {@code Connection: close}: no cookies, no {@code Referer}, no
  *       credentials;
- *   <li>the answer is read by {@link OutsideResponses}, with hard bounds; redirects are never followed;
+ *   <li>the answer is read by {@link OutsideResponses}, with hard bounds; it never follows a redirect itself: a
+ *       qualifying 3xx comes back as {@link Fetched.Moved}, for the art layer to check and follow once (ADR-0034);
  *   <li>the image check is the speaker fetch's own ({@code ImageChecks}).
  * </ul>
  *
@@ -78,39 +80,43 @@ public final class OutsideArtFetcher implements AutoCloseable {
      * @param deadline when the fetch must be over, the body included
      * @return what came of it; never throws for a failure of the host
      */
-    public ArtResult fetch(OutsideTarget target, InetAddress pinned, Deadline deadline) {
+    public Fetched fetch(OutsideTarget target, InetAddress pinned, Deadline deadline) {
         if (deadline.hasPassed()) {
-            return new ArtResult.TimedOut();
+            return done(new ArtResult.TimedOut());
         }
         OpenSockets sockets = new OpenSockets();
-        Future<ArtResult> future;
+        Future<Fetched> future;
         try {
             future = tasks.submit(() -> exchange(target, pinned, deadline, sockets));
         } catch (RejectedExecutionException e) {
             // Closed: nothing is opened, and a method that never throws does not start to.
-            return new ArtResult.Busy();
+            return done(new ArtResult.Busy());
         }
         try {
             return await(future, deadline);
         } catch (TimeoutException e) {
             sockets.close();
             future.cancel(true);
-            return new ArtResult.TimedOut();
+            return done(new ArtResult.TimedOut());
         } catch (InterruptedException e) {
             sockets.close();
             future.cancel(true);
             Thread.currentThread().interrupt();
-            return new ArtResult.Interrupted();
+            return done(new ArtResult.Interrupted());
         } catch (ExecutionException e) {
-            return new ArtResult.SpeakerError();
+            return done(new ArtResult.SpeakerError());
         }
+    }
+
+    private static Fetched done(ArtResult result) {
+        return new Fetched.Done(result);
     }
 
     /**
      * Waits for the exchange, in slices, so the deadline is read from its own ticker again after each slice: a
      * deadline that passes on its ticker ends the wait within one slice, whatever the real time that took.
      */
-    private static ArtResult await(Future<ArtResult> future, Deadline deadline)
+    private static Fetched await(Future<Fetched> future, Deadline deadline)
         throws InterruptedException, ExecutionException, TimeoutException {
         while (true) {
             long left = deadline.remainingNanos();
@@ -138,7 +144,7 @@ public final class OutsideArtFetcher implements AutoCloseable {
         tasks.shutdownNow();
     }
 
-    private ArtResult exchange(OutsideTarget target, InetAddress pinned, Deadline deadline, OpenSockets sockets) {
+    private Fetched exchange(OutsideTarget target, InetAddress pinned, Deadline deadline, OpenSockets sockets) {
         try {
             Socket connected = sockets.add(channel.connect(pinned, cap(connectTimeout, deadline)));
             Socket secured = sockets.add(channel.secure(connected, target.host()));
@@ -149,7 +155,7 @@ public final class OutsideArtFetcher implements AutoCloseable {
         } catch (IOException | RuntimeException e) {
             // Class only, and not even that: nothing of the failure is kept or logged. A failure after the
             // deadline is the deadline's.
-            return deadline.hasPassed() ? new ArtResult.TimedOut() : new ArtResult.SpeakerError();
+            return done(deadline.hasPassed() ? new ArtResult.TimedOut() : new ArtResult.SpeakerError());
         } finally {
             sockets.close();
         }

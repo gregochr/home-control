@@ -382,6 +382,15 @@ the script first stops and removes the admin-app container on the host (`docker 
 the files already there), takes admin-app out of `release.json`, says so, and then deploys and checks only the other
 three modules.
 
+### Album art from outside hosts (`sonos.art`)
+
+Radio favourites and rooms playing them carry art on public `https` hosts, which the service fetches itself
+(ADR-0032). `outside: any` (the default) allows every public host, `off` brings back the lettered tiles, and `listed`
+allows only the names in `outside-hosts`, matched exactly. An art host may answer with one redirect to another host,
+often a CDN (ADR-0034); the service follows it only if the new host passes every rule again. So under `listed` the
+redirect target's host **must be listed too**: a favourite whose art host redirects to a CDN stays lettered until the
+CDN's name is in `outside-hosts`. The DEBUG log line for an art fetch says `redirectFollowed=true` but never names a host.
+
 ### What `household/home` can tell you about Sonos
 
 ```bash
