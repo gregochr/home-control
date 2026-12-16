@@ -90,6 +90,24 @@ class OutsideResponsesTest {
     }
 
     @Test
+    void aJpegSentAsImageJpgIsAnImageOfTypeJpeg() throws IOException {
+        byte[] jpeg = Images.jpeg(300, 300);
+        String head = okHead("Content-Type: image/jpg", "Content-Length: " + jpeg.length);
+
+        assertThat(read(head, jpeg)).isEqualTo(new ArtResult.Image(ImageType.JPEG, jpeg));
+    }
+
+    @Test
+    void aPngOrGarbageSentAsImageJpgIsRefusedAsContent() throws IOException {
+        String png = okHead("Content-Type: image/jpg", "Content-Length: " + PNG.length);
+        byte[] garbage = "<html>".getBytes(StandardCharsets.UTF_8);
+        String other = okHead("Content-Type: image/jpg", "Content-Length: " + garbage.length);
+
+        assertThat(read(png, PNG)).isEqualTo(new ArtResult.Refused(ArtRefusal.CONTENT));
+        assertThat(read(other, garbage)).isEqualTo(new ArtResult.Refused(ArtRefusal.CONTENT));
+    }
+
+    @Test
     void headerNamesAndValuesAreReadInAnyCaseAndSpacing() throws IOException {
         String head = okHead("content-type:\t image/png ", "CONTENT-LENGTH:" + PNG.length);
 

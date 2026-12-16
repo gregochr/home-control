@@ -124,6 +124,31 @@ class ImageTypeTest {
         assertThat(ImageType.fromContentType(header)).isEmpty();
     }
 
+    @ParameterizedTest
+    @CsvSource({"image/jpg,JPEG", "IMAGE/JPG; charset=x,JPEG", " image/jpg ;q=1,JPEG", "image/jpeg,JPEG",
+        "image/png,PNG"})
+    void aClaimedContentTypeTakesImageJpgAsAnAliasOfJpeg(String header, ImageType expected) {
+        assertThat(ImageType.fromClaimedContentType(header)).contains(expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"image/jpe", "image/pjpeg", "image/webp", "image/gif", "image/jpgx", "image/jpg2",
+        "text/image/jpg", "xximage/jpg", "image/pjpg", "", "image/png2", ";image/jpg"})
+    void aClaimedContentTypeStillNamesNothingForAnyOtherNearMiss(String header) {
+        assertThat(ImageType.fromClaimedContentType(header)).isEmpty();
+    }
+
+    @Test
+    void aMissingClaimedContentTypeNamesNothing() {
+        assertThat(ImageType.fromClaimedContentType(null)).isEmpty();
+    }
+
+    @Test
+    void theStrictReadingStillRefusesImageJpgAndTheAliasDoesNotChangeTheMediaType() {
+        assertThat(ImageType.fromContentType("image/jpg")).isEmpty();
+        assertThat(ImageType.fromClaimedContentType("image/jpg").orElseThrow().mime()).isEqualTo("image/jpeg");
+    }
+
     @Test
     void aMissingContentTypeNamesNothing() {
         assertThat(ImageType.fromContentType(null)).isEmpty();

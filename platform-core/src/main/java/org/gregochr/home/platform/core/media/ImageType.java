@@ -42,6 +42,7 @@ public enum ImageType {
     public record Image(ImageType type, int width, int height) {
     }
 
+    private static final String JPEG_ALIAS = "image/jpg";
     private static final int OCTET = 0xFF;
     private static final int OCTET_BITS = 8;
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
@@ -89,10 +90,29 @@ public enum ImageType {
      * @return the type it names, or empty for a missing value or any other media type
      */
     public static Optional<ImageType> fromContentType(String contentType) {
-        if (contentType == null) {
-            return Optional.empty();
-        }
-        String name = contentType.split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
+        return named(mediaType(contentType));
+    }
+
+    /**
+     * Reads the {@code Content-Type} a device or an outside host claimed for an image, as
+     * {@link #fromContentType(String)} does, and also takes {@code image/jpg}, the non-standard name some hosts
+     * (CloudFront, for one) send for a JPEG. It is an alias for JPEG and nothing more: the bytes must still be a
+     * JPEG, and what this service sends on is always {@code image/jpeg} ({@link #mime()}). No other near miss
+     * ({@code image/pjpeg}, {@code image/jpe}) is accepted.
+     *
+     * @param contentType the header value, or null
+     * @return the type it names, or empty for a missing value or any other media type
+     */
+    public static Optional<ImageType> fromClaimedContentType(String contentType) {
+        String name = mediaType(contentType);
+        return JPEG_ALIAS.equals(name) ? Optional.of(JPEG) : named(name);
+    }
+
+    private static String mediaType(String contentType) {
+        return contentType == null ? "" : contentType.split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
+    }
+
+    private static Optional<ImageType> named(String name) {
         for (ImageType type : values()) {
             if (type.mime.equals(name)) {
                 return Optional.of(type);

@@ -61,6 +61,35 @@ class ArtFetcherTest {
     }
 
     @Test
+    void aJpegSentAsImageJpgIsAcceptedAndIsStillAJpeg() {
+        byte[] jpeg = Images.jpeg(300, 300);
+        server.answer(PATH, Answer.ok("IMAGE/JPG; charset=x", jpeg));
+
+        assertThat(fetch(PATH)).isEqualTo(new ArtResult.Image(ImageType.JPEG, jpeg));
+    }
+
+    @Test
+    void aPngSentAsImageJpgIsRefusedAsContent() {
+        server.answer(PATH, Answer.ok("image/jpg", Images.png(10, 10)));
+
+        assertThat(fetch(PATH)).isEqualTo(new ArtResult.Refused(ArtRefusal.CONTENT));
+    }
+
+    @Test
+    void garbageSentAsImageJpgIsRefusedAsContent() {
+        server.answer(PATH, Answer.ok("image/jpg", "<html>".getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(fetch(PATH)).isEqualTo(new ArtResult.Refused(ArtRefusal.CONTENT));
+    }
+
+    @Test
+    void aJpegSentAsImagePjpegIsStillRefusedAsContentType() {
+        server.answer(PATH, Answer.ok("image/pjpeg", Images.jpeg(300, 300)));
+
+        assertThat(fetch(PATH)).isEqualTo(new ArtResult.Refused(ArtRefusal.CONTENT_TYPE));
+    }
+
+    @Test
     void aPngWithAParameterOnItsContentTypeIsAccepted() {
         byte[] png = Images.png(300, 300);
         server.answer(PATH, Answer.ok("image/png; charset=binary", png));

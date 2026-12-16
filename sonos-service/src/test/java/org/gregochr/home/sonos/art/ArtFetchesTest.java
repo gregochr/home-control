@@ -82,6 +82,7 @@ class ArtFetchesTest {
                 .startsWith("Art fetch ended: outcome=").contains("type=none bytes=0 elapsedMs=0")
                 .doesNotContain("getaa"));
             assertThat(logs.everything().get(0)).contains("outcome=Refused:content-type ");
+            assertThat(logs.everything()).allSatisfy(line -> assertThat(line).endsWith(" source=speaker"));
             assertThat(logs.everything().get(1)).contains("outcome=NotFound ");
             assertThat(logs.everything().get(5)).contains("outcome=Interrupted ");
             assertThat(logs.everything().get(6)).contains("outcome=Busy ");
