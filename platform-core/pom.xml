@@ -149,6 +149,8 @@
                             <includes>
                                 <include>org/gregochr/home/platform/core/testing/**</include>
                                 <include>org/gregochr/home/platform/core/command/FencedPoints.class</include>
+                                <include>org/gregochr/home/platform/core/command/QueueLocks*.class</include>
+                                <include>org/gregochr/home/platform/core/command/RunnerWakes.class</include>
                             </includes>
                             <!-- The tests of the fixtures stay home: their own fixtures are not in the jar. -->
                             <excludes>

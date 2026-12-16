@@ -13,6 +13,7 @@ import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.command.QueueLocks;
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.ramp.Curve;
 import org.gregochr.home.platform.core.state.CancelReason;
@@ -222,6 +223,20 @@ class HueRampRunTest {
         Eventually.await("the room's call to end", () -> !ramp(Fx.ROOM_1).pointInFlight());
         RigPump.advanceUntilWaits(rig, Duration.ofMillis(250), 1);
         RigPump.advanceUntilRequests(rig, Duration.ofSeconds(1), ZONE_C_PATH, 1);
+    }
+
+    @Test
+    void aPassThatFindsTheQueueLockBusyIssuesTheCallOnALaterPassWithoutTheClockMoving() throws Exception {
+        roomOneIs(true);
+        install(Fx.ROOM_1, linear(10, 60, 60_000));
+
+        try (QueueLocks.Held ignored = QueueLocks.hold(rig.queues, Fx.ROOM_1)) {
+            // The runner's pass finds the lock busy, hands the ramp no point and arms a retry a quarter of a second on.
+            rig.scheduler.advance(Duration.ZERO);
+            assertThat(rig.kit.fake().requestsTo(ROOM_PATH)).isEmpty();
+        }
+
+        RigPump.advanceUntilRequests(rig, Duration.ZERO, ROOM_PATH, 1);
     }
 
     @Test
