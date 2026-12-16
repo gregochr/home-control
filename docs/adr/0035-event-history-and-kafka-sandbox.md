@@ -4,8 +4,8 @@
 
 Accepted, 2026-12-16, by the owner, in a planning conversation about Kafka as an event bus.
 Notes: this replaces the first version of this ADR, merged the same day, which planned a Kafka `event-bridge`
-module after v1. Nothing had been built. Neither the history client nor the sandbox exists; neither is in v1
-(`docs/BACKLOG.md`).
+module after v1. Nothing had been built. Neither the history client nor the sandbox exists. The history client is
+planned for after v1; the sandbox is optional (`docs/BACKLOG.md`).
 
 ## Context
 
@@ -27,11 +27,13 @@ The owner asked whether Kafka should be the event bus, partly to learn it for wo
 
 ## Decision
 
-- **History, when it is needed, is a table fed from SSE.** A small client follows the services' `/v1/events` like
-  any other client and writes each event to SQLite (or Postgres), keyed by service, resource, `epoch` and `seq`.
-  Queries are plain SQL. The device services and the existing clients do not change, and it is optional: if it is
-  down, nothing in the house stops. It is built when a real need arrives (the doorbell is the likely first), with a
-  STEP plan and the repository's full gates.
+- **History is a table fed from SSE, built after v1** (owner, 2026-12-16). A small client follows the services'
+  `/v1/events` like any other client and writes each event to SQLite (or Postgres), keyed by service, resource,
+  `epoch` and `seq`. Queries are plain SQL. It covers Sonos and Hue state, and what the deck, liminal and CineLight
+  did: their commands reach it as `command` events carrying the caller's `clientId`, so the clients need no change.
+  A future heating service joins by being one more stream, and its temperature history is what an optimum-start
+  heating planner would learn from. The device services and the existing clients do not change, and it is
+  optional: if it is down, nothing in the house stops. It needs a STEP plan and the repository's full gates.
 - **Kafka is a learning sandbox, outside the platform.** It lives in its own folder or repository with its own
   throwaway compose file: one Apache Kafka broker in KRaft mode bound to `127.0.0.1`, and a read-only SSE client
   that produces the house's real events to topics for experiments (keys and partitions, consumer groups and
@@ -52,14 +54,15 @@ The owner asked whether Kafka should be the event bus, partly to learn it for wo
   client would depend on the least necessary component, and events would pass through three ordering layers
   (`seq`, the bridge's resume, partitions). Rejected.
 - **The services publish to Kafka themselves.** Every device service gains a hard dependency. Rejected.
-- **No history at all.** Fine for today's devices, but not for a doorbell or sensors. Kept as the state until one
-  arrives.
+- **No history until a device needs it** (the doorbell, say). Fine for today's devices, but the owner wants the
+  record of what the house and its clients did, and the heating planner will need months of data before it starts.
+  Rejected in favour of building it after v1.
 
 ## Consequences
 
 - Good:
   - the platform stays as it is: no new stateful component, no new failure mode for the deck;
-  - history has a cheap, clear answer when a doorbell or sensor service arrives;
+  - a record of what the house and each client did, from soon after v1, and the data a heating planner needs;
   - Kafka can still be learnt on the house's real event stream, at no cost to the house.
 - Bad:
   - the sandbox is not held to the gates, so lessons from it are not production evidence;
