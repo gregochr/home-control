@@ -21,15 +21,28 @@ changes v1's scope (CLAUDE.md, "Out of scope for v1").
    the CLAUDE.md heading in that repo (a small PR), and update the `~/IdeaProjects/plex-webhooks` paths in this
    repo's CLAUDE.md and `docs/PLAN.md`.
 
-## Kafka event bridge
+## Event history and a Kafka sandbox
 
-*Raised by the owner 2026-12-16, partly as a learning exercise for work. The decision is ADR-0035.*
+*Raised by the owner 2026-12-16 as Kafka for an event bus, partly as a learning exercise for work. The decision is
+ADR-0035: a table, not a broker.*
 
-A new client module, `event-bridge`, follows both services' `/v1/events` and produces to Kafka: a compacted
-`<service>.state` topic keyed by resource, a `<service>.events` history and a `<service>.commands` topic. The device
-services and the existing clients don't change, and commands never go through Kafka. The first consumer is an event
-history store. Before it is built it needs a STEP plan (topics, retention, resume, the compose service and its
-memory, alerting) and reviews. It follows v1, after the housekeeping above.
+**Event history** (after v1, owner 2026-12-16). A small client follows both services' `/v1/events` and writes
+each event to SQLite, keyed by service, resource, `epoch` and `seq`, for plain SQL queries ("why did the lights
+come on at 3 a.m.?"). It covers Sonos and Hue state and what the deck, liminal and CineLight did, through the
+`clientId` on `command` events. The services and the existing clients don't change. A heating service, later,
+joins as one more stream. It needs a STEP plan and the full gates before it is built.
+
+**Heating planner** (future, after a heating service). Optimum start: given targets such as "kitchen and living
+room 19 °C by 18:00, bedroom 18 °C by 21:00", start each room's heating early enough, using the forecast. It learns
+each room's warm-up from the history table: a physical model (radiator power and heat loss, fitted from cool-downs,
+holds and warm-ups), a margin learnt from its own errors, and later perhaps a small gradient-boosted model on the
+residuals. Targets could come from an iCloud calendar over CalDAV. First question: what Hive's API offers today
+(unofficial cloud API, or the TRVs over local Zigbee).
+
+**Kafka sandbox** (optional, any time, not part of the platform). A separate folder or repository with its own
+compose file: one KRaft broker on `127.0.0.1` and a read-only SSE client producing the house's events to topics,
+for experiments with partitions, consumer groups, compaction, resume and duplicates, and Kafka Streams. Not in
+`compose.yaml`, no client depends on it, and the home-control gates don't apply.
 
 ## Adaptive lighting (lowest priority)
 
