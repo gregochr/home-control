@@ -541,7 +541,8 @@ service fetches it itself, under its own rules, and a client sees only the image
   networks (private, link-local, tailnet and documentation ranges and the like); one bad address refuses the name. The
   connection is made to the checked address, over TLS with the host's certificate checked against the JDK's trust
   store, with no proxy, no redirect and no revocation check. The answer must be a JPEG or PNG within the same size and
-  dimension limits as speaker art.
+  dimension limits as speaker art. Its `Content-Type` may be `image/jpeg`, `image/png` or the non-standard `image/jpg`
+  (an alias of JPEG, sent by CloudFront); the bytes must still agree, and the art endpoint always answers `image/jpeg`.
 - At most 4 lookups and 2 outside fetches run at once (speaker art keeps
   the rest of the 4 fetch slots), 1 per host, and at most 60 outside fetches start a minute across the
   service, so it cannot be used to hammer a host; beyond that the answer is 503 `busy`.

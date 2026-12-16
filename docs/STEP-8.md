@@ -448,7 +448,9 @@ art path. That is accepted and documented in ADR-0030.
 - over `DeadlineExchange` with a **3 s** deadline and a **1 MiB** body cap (`TooLarge` is no-art).
 
 **Content checks:**
-- `Content-Type`, parameters ignored, must be `image/jpeg` or `image/png`. **WebP is not accepted in v1**; 8e.3
+- `Content-Type`, parameters ignored, must be `image/jpeg` or `image/png`, or `image/jpg`, which is accepted as an
+  alias of JPEG (CloudFront sends it; 2026-12-16, `ImageType.fromClaimedContentType`; the bytes must still be a JPEG, and
+  the service always sends `image/jpeg` on). **WebP is not accepted in v1**; 8e.3
   records whether speakers send it, and a later PR may add it with its own dimension parser;
 - the bytes must be the same type, and **`ImageType` parses the dimensions** from the header (PNG: the `IHDR` chunk;
   JPEG: walking segments to the first `SOFn` marker). It refuses more than 4,000 px on a side, more than 12
@@ -1213,8 +1215,8 @@ After the release that carries 8d. Results go into PLAN §10 step 8 in public-sa
    - a queue track (relative `/getaa…`), a radio favourite, an Apple Music favourite and TV or line-in;
    - record which have relative art, which use another path prefix (a candidate for the allow-list, by a later PR),
      and which name a foreign host (those show the tile);
-   - record the `Content-Type` values sent (if a speaker sends `image/jpg` or `image/webp`, support is a follow-up
-     PR);
+   - record the `Content-Type` values sent (`image/jpg` is accepted as an alias of JPEG since 2026-12-16; if a speaker sends `image/webp`, support is a
+     follow-up PR);
    - record typical sizes and dimensions against the 1 MiB and 4,000 px caps, and fetch latency against 3 s;
    - decide whether to refuse an `http(s)` `u=` inside a `/getaa?` path (ADR-0030, accepted risk b): the speaker
      fetches such a URL for us, and the service relays any valid JPEG or PNG it returns.

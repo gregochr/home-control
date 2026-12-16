@@ -6,8 +6,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Turns what a fetch came to ({@link ArtResult}) into the answer the cache keeps, and logs one DEBUG line per fetch:
- * the outcome's kind (a refusal's kind too), the sniffed type, the size and the milliseconds, and never a reference,
- * a path, an art id, a host, an address or a player.
+ * the outcome's kind (a refusal's kind too), the sniffed type, the size, the milliseconds and the source kind (speaker
+ * or outside), and never a reference, a path, an art id, a host, an address or a player.
  */
 final class ArtAnswers {
 
@@ -22,9 +22,10 @@ final class ArtAnswers {
      *
      * @param result what the fetch came to
      * @param elapsedNanos how long it took
+     * @param source where it was fetched from, {@code speaker} or {@code outside}
      * @return the answer
      */
-    static ArtAnswer settled(ArtResult result, long elapsedNanos) {
+    static ArtAnswer settled(ArtResult result, long elapsedNanos, String source) {
         ArtAnswer answer = switch (result) {
             case ArtResult.Image image -> new ArtAnswer.Image(image);
             case ArtResult.Refused _, ArtResult.NotFound _ -> ArtAnswer.NO_ART;
@@ -33,11 +34,11 @@ final class ArtAnswers {
             case ArtResult.SourceGone _ -> ArtAnswer.SOURCE_GONE;
             case ArtResult.Interrupted _, ArtResult.Busy _ -> ArtAnswer.BUSY;
         };
-        log(result, elapsedNanos);
+        log(result, elapsedNanos, source);
         return answer;
     }
 
-    private static void log(ArtResult result, long elapsedNanos) {
+    private static void log(ArtResult result, long elapsedNanos, String source) {
         if (!LOG.isDebugEnabled()) {
             return;
         }
@@ -45,7 +46,7 @@ final class ArtAnswers {
         int size = result instanceof ArtResult.Image image ? image.size() : 0;
         String outcome = result instanceof ArtResult.Refused refused ? "Refused:" + refused.reason().label()
             : result.getClass().getSimpleName();
-        LOG.debug("Art fetch ended: outcome={} type={} bytes={} elapsedMs={}", outcome, type, size,
-            elapsedNanos / NANOS_PER_MILLI);
+        LOG.debug("Art fetch ended: outcome={} type={} bytes={} elapsedMs={} source={}", outcome, type,
+            size, elapsedNanos / NANOS_PER_MILLI, source);
     }
 }

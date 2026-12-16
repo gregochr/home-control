@@ -56,6 +56,7 @@ class ArtFetchesOutsideTest {
             assertThat(logs.everything()).hasSize(6).allSatisfy(line -> assertThat(line)
                 .startsWith("Art fetch ended: outcome=").doesNotContain("example").doesNotContain("a.png"));
             assertThat(logs.everything().get(0)).contains("outcome=Refused:bad-response ");
+            assertThat(logs.everything()).allSatisfy(line -> assertThat(line).contains(" elapsedMs=0 source=outside "));
         }
     }
 
@@ -74,6 +75,20 @@ class ArtFetchesOutsideTest {
 
         assertThat(rig.outside.fetches(HOST)).isZero();
         assertThat(fetches.sourcesHeld()).isZero();
+    }
+
+    @Test
+    void aRefusedLookupLogsItsReasonAndTheOutsideSourceAndNoHost() {
+        ArtFetches fetches = rig.fetches(16, 4);
+        rig.outside.resolves(HOST,
+            new OutsideArtSource.Resolution.Failed(new ArtResult.Refused(ArtRefusal.ADDRESS)));
+        try (LogCapture logs = new LogCapture()) {
+            rig.load(fetches, HOST);
+
+            assertThat(logs.everything()).singleElement().satisfies(line -> assertThat(line)
+                .contains("outcome=Refused:address ").contains(" elapsedMs=0 source=outside ")
+                .doesNotContain("example"));
+        }
     }
 
     @Test

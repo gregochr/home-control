@@ -117,6 +117,14 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
   a bad header, too large, a non-image: 404 `no-art`, cached 60 s. Connect failure, TLS failure, wrong certificate, a
   5xx, a truncated body: 502 `device-error`, 10 s. Deadline: 504 `device-timeout`, 10 s. Lookup pool full or rate
   reached: 503 `busy`, never cached.
+- **`image/jpg` is an alias of JPEG** (2026-12-16; found on v0.3.0, where Classic FM's CloudFront-hosted art was
+  refused as `content-type`). A host's `Content-Type` is read by `ImageType.fromClaimedContentType`, which takes
+  `image/jpeg`, `image/png` and `image/jpg`, with the same case and parameter rules and no prefix or substring match
+  (`image/pjpeg`, `image/jpe` and `image/webp` stay refused). The magic bytes still decide: `image/jpg` over a PNG or
+  garbage is refused as `content`, and the service always sends `image/jpeg` on. The alias covers both the outside and
+  the speaker fetch, which share `ImageChecks`. `ImageType.fromContentType` stays strict, so admin-app's relay of a
+  service's answer still refuses `image/jpg`. Each fetch's DEBUG line carries the refusal reason and the source kind
+  (`speaker` or `outside`), never a host or path.
 
 ## Options considered
 
