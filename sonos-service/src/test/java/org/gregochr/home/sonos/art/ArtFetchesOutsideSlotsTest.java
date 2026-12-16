@@ -14,7 +14,7 @@ import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.ArtPath;
-import org.gregochr.home.sonos.device.ArtResult;
+import org.gregochr.home.sonos.device.Fetched;
 import org.gregochr.home.sonos.device.OutsideArtSource;
 import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.device.OutsideTarget;
@@ -164,7 +164,7 @@ class ArtFetchesOutsideSlotsTest {
             }
 
             @Override
-            public ArtResult fetch(OutsideTarget target, Resolution.Pinned pinned, Deadline deadline) {
+            public Fetched fetch(OutsideTarget target, Resolution.Pinned pinned, Deadline deadline) {
                 if (!thrown.getAndSet(true)) {
                     throw new IllegalStateException("the fetch fails");
                 }
@@ -172,7 +172,7 @@ class ArtFetchesOutsideSlotsTest {
             }
         };
         ArtLimits limits = rig.limits(16, 1);
-        ArtFetches broken = new ArtFetches(rig.sonos.art(), failing, rig.ticker,
+        ArtFetches broken = new ArtFetches(rig.sonos.art(), failing, rig.rules, rig.ticker,
             new FetchSlots(limits, rig.ticker, new WaiterBudget(16)), new OutsideRate(rig.ticker, 60));
 
         assertThatThrownBy(() -> rig.load(broken, HOST)).isInstanceOf(IllegalStateException.class);

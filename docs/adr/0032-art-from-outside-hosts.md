@@ -7,7 +7,9 @@ that BouncyCastle may be used at test scope through the shared test PKI (`docs/S
 dependency-analysis ignore entries that last one needs were approved on 2026-12-15 (ADR-0026). It amends
 [ADR-0030](0030-artwork-proxy.md). Built in two steps: 8f.1 (merged) is the client, with its rules, address checks,
 limits and setting; 8f.2 wires it into room state, the catalogue and the art endpoints, with the port, the source key,
-the slots, the rate, the outcomes and a start-up check.
+the slots, the rate, the outcomes and a start-up check. Amended by
+[ADR-0034](0034-one-checked-redirect-for-outside-art.md) (2026-12-16): at most one redirect is followed, checked again
+from scratch.
 
 ## Context
 
@@ -63,7 +65,8 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
     /48, whatever prefix the interface reports, because a DHCPv6 address on a /128 has no on-link prefix and its
     neighbours would otherwise be allowed. If the interfaces cannot be read, everything is refused.
   - The connection goes to the first allowed address (IPv4 first), by address, and the name is never resolved again
-    for that fetch (so a rebinding resolver is asked once).
+    for that request (so a rebinding resolver is asked once per hop, and every hop's answers are judged again;
+    ADR-0034).
 - **TLS.** `new Socket(Proxy.NO_PROXY)`, so no SOCKS or proxy property is consulted; TLS layered on it with
   `createSocket(socket, host, 443, true)`; the `SSLContext` is injected and built from the JDK's default trust store
   (no custom trust manager or hostname verifier); `endpointIdentificationAlgorithm` set to `HTTPS` by hand (it is off by
@@ -81,8 +84,8 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
   capped at the time left, never 0, so a host that sends a byte at a time cannot hold a slot. The request is `GET`,
   `Host`, `User-Agent: home-control`, `Accept`, `Accept-Encoding: identity` and `Connection: close`, nothing else. The
   answer has hard bounds (a 1 KiB status line, 64 header lines of at most 8 KiB and 32 KiB in all, at most 4 interim
-  responses); a 3xx is never followed; folded headers, a length with a transfer coding, duplicate or overflowing
-  lengths, any coding but `chunked` and `identity`, a body over 1 MiB, and a body or chunked stream cut short are all
+  responses); a 3xx is followed at most once and only as ADR-0034 says; folded headers, a length with a transfer
+  coding, duplicate or overflowing lengths, any coding but `chunked` and `identity`, a body over 1 MiB, and a body or chunked stream cut short are all
   refused or errors, never art. The image check is the speaker fetch's own (`ImageChecks`), shared, never decoded.
 - **Never logged:** the host, the path, the query, any address, any header value, the certificate, or the message of
   any exception. Failures are `ArtResult` values only.
@@ -113,9 +116,9 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
   (`OutsideTlsChannel.certificateFetchesAreOff()` is false), outside art is turned off for that run, with one WARN that
   names no host. The configured setting is not changed; the check is `OutsideArtGuard`, applied where the settings
   bean is made, so every consumer sees the same rules.
-- **Outcomes**: host not allowed or switched off, no DNS answer, too many answers, a refused address, a 3xx, a 4xx,
-  a bad header, too large, a non-image: 404 `no-art`, cached 60 s. Connect failure, TLS failure, wrong certificate, a
-  5xx, a truncated body: 502 `device-error`, 10 s. Deadline: 504 `device-timeout`, 10 s. Lookup pool full or rate
+- **Outcomes**: host not allowed or switched off, no DNS answer, too many answers, a refused address, a refused 3xx, a
+  4xx, a bad header, too large, a non-image: 404 `no-art`, cached 60 s. Connect failure, TLS failure, wrong
+  certificate, a 5xx, a truncated body: 502 `device-error`, 10 s. Deadline: 504 `device-timeout`, 10 s. Lookup pool full or rate
   reached: 503 `busy`, never cached.
 - **`image/jpg` is an alias of JPEG** (2026-12-16; found on v0.3.0, where Classic FM's CloudFront-hosted art was
   refused as `content-type`). A host's `Content-Type` is read by `ImageType.fromClaimedContentType`, which takes
@@ -135,7 +138,8 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
 - **Allow-list hosts only.** Available as `listed`, but the owner chose `any` so the Favourites page need not show art
   hosts.
 - **Follow redirects, or use the JDK client.** The JDK client would resolve the name again, take a proxy from
-  properties, and fetch certificate-named URLs; redirects would escape every address rule.
+  properties, and fetch certificate-named URLs; redirects would escape every address rule. Unlimited or unchecked
+  following stays refused; **one redirect, checked again from scratch, is followed since ADR-0034** (2026-12-16).
 
 ## Consequences
 
@@ -149,8 +153,8 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
 - Allowed, knowingly: a name that resolves to the home's own public IPv4 (hairpin NAT) or to the router's WAN IPv6.
   The TLS host-name check means nothing is requested unless that device serves a publicly trusted certificate for the
   name.
-- Stays refused: private, own, on-link and tailnet addresses; `http` to the internet; IP literals; redirects; proxies;
-  non-images.
+- Stays refused: private, own, on-link and tailnet addresses; `http` to the internet; IP literals; more than one
+  redirect, and any redirect to a target the outside rules refuse (ADR-0034); proxies; non-images.
 - Switch off with `sonos.art.outside: off` and a restart: the lettered tiles come back.
 - Test certificates come from `TestPki` in platform-core's test fixtures (BouncyCastle at test scope); hue-service and
   sonos-service name two ignore entries for it in the dependency analysis (ADR-0026).

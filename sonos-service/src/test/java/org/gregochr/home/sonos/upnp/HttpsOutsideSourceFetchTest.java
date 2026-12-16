@@ -19,6 +19,7 @@ import org.gregochr.home.sonos.device.OutsideArtSource.Resolution;
 import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.device.OutsidePath;
 import org.gregochr.home.sonos.device.OutsideTarget;
+import org.gregochr.home.sonos.testing.Fetches;
 import org.gregochr.home.sonos.testing.Images;
 import org.gregochr.home.sonos.testing.Ip;
 import org.gregochr.home.sonos.testing.PlainChannel;
@@ -62,8 +63,8 @@ class HttpsOutsideSourceFetchTest {
         });
         PlainChannel channel = PlainChannel.to(host.port());
 
-        ArtResult result = over(channel).fetch(TARGET, new Resolution.Pinned(PUBLIC_V4),
-            Deadline.after(Ticker.system(), TestPatience.SOCKET));
+        ArtResult result = Fetches.result(over(channel).fetch(TARGET, new Resolution.Pinned(PUBLIC_V4),
+            Deadline.after(Ticker.system(), TestPatience.SOCKET)));
 
         assertThat(result).isEqualTo(new ArtResult.Image(ImageType.PNG, PNG));
         assertThat(channel.askedAddress()).isEqualTo(PUBLIC_V4);
@@ -76,7 +77,7 @@ class HttpsOutsideSourceFetchTest {
         ticker.advance(Duration.ofSeconds(2));
         PlainChannel channel = PlainChannel.to(1);
 
-        assertThat(over(channel).fetch(TARGET, new Resolution.Pinned(PUBLIC_V4), passed))
+        assertThat(Fetches.result(over(channel).fetch(TARGET, new Resolution.Pinned(PUBLIC_V4), passed)))
             .isEqualTo(new ArtResult.TimedOut());
         assertThat(channel.askedAddress()).isNull();
     }

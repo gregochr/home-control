@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 
 import org.gregochr.home.sonos.device.ArtRefusal;
 import org.gregochr.home.sonos.device.ArtResult;
+import org.gregochr.home.sonos.device.Fetched;
 
 /**
  * Reads one HTTP/1.1 response from an outside host with hard bounds (ADR-0032), and turns it into an
@@ -20,7 +21,9 @@ import org.gregochr.home.sonos.device.ArtResult;
  * colon, a control character, a duplicate {@code Content-Length}, {@code Content-Type}, {@code Transfer-Encoding}
  * or {@code Content-Encoding}, a {@code Content-Length} with a {@code Transfer-Encoding}, a
  * {@code Transfer-Encoding} other than {@code chunked} and a {@code Content-Encoding} other than {@code identity}
- * are all refused. Only a 200 has its body read; a 3xx is refused and never followed. A body is at most the cap,
+ * are all refused. Only a 200 has its body read; a 3xx's body is never read. A 301, 302, 303, 307 or 308 with exactly
+ * one {@code Location} is {@link Fetched.Moved}, for the art layer to check and follow once (ADR-0034); any other
+ * 3xx, a missing {@code Location} or a second one is refused as a redirect. A body is at most the cap,
  * declared or read: over it is too large, never a truncated image. A body that ends before its length, and a chunked
  * body without its final chunk, are an {@link EOFException}, never art.
  *
@@ -47,6 +50,7 @@ final class OutsideResponses {
     private static final int FIRST_CLIENT_ERROR = 400;
     private static final int FIRST_SERVER_ERROR = 500;
     private static final int LAST_SERVER_ERROR = 599;
+    private static final Set<Integer> FOLLOWED = Set.of(301, 302, 303, 307, 308);
     private static final int HEX_RADIX = 16;
     private static final int OK = 200;
     private static final int SPACE = 0x20;
@@ -56,7 +60,8 @@ final class OutsideResponses {
     private static final int CHUNK_BUFFER = 8_192;
 
     /** What the headers said that matters; everything else is dropped. */
-    private record Headers(Long contentLength, boolean chunked, String contentType) {
+    private record Headers(Long contentLength, boolean chunked, String contentType, String location,
+                          boolean repeatedLocation) {
     }
 
     /** A rule refused the answer. It has no stack trace and carries no text from the host. */
@@ -85,18 +90,22 @@ final class OutsideResponses {
      *
      * @param in the stream, already bounded in time by its owner
      * @param maxBody the most body bytes accepted
-     * @return what the answer means
+     * @return what the answer means: a result, or a redirect to check
      * @throws IOException if the stream fails or the answer is cut short
      */
-    static ArtResult read(InputStream in, long maxBody) throws IOException {
+    static Fetched read(InputStream in, long maxBody) throws IOException {
         try {
             return new OutsideResponses(in, maxBody).response();
         } catch (Refusal refusal) {
-            return new ArtResult.Refused(refusal.reason);
+            return done(new ArtResult.Refused(refusal.reason));
         }
     }
 
-    private ArtResult response() throws IOException, Refusal {
+    private static Fetched done(ArtResult result) {
+        return new Fetched.Done(result);
+    }
+
+    private Fetched response() throws IOException, Refusal {
         int status = 0;
         Headers headers = null;
         for (int interim = 0; interim <= INTERIM_MAX; interim++) {
@@ -110,20 +119,21 @@ final class OutsideResponses {
             throw new Refusal(ArtRefusal.BAD_RESPONSE);
         }
         if (status != OK) {
-            return nonImage(status);
+            return nonImage(status, headers);
         }
-        return body(headers);
+        return done(body(headers));
     }
 
-    private static ArtResult nonImage(int status) {
+    private static Fetched nonImage(int status, Headers headers) {
         if (status >= FIRST_REDIRECT && status < FIRST_CLIENT_ERROR) {
-            return new ArtResult.Refused(ArtRefusal.REDIRECT);
+            boolean followed = FOLLOWED.contains(status) && headers.location() != null && !headers.repeatedLocation();
+            return followed ? new Fetched.Moved(headers.location()) : done(new ArtResult.Refused(ArtRefusal.REDIRECT));
         }
         if (status >= FIRST_CLIENT_ERROR && status < FIRST_SERVER_ERROR) {
-            return new ArtResult.NotFound();
+            return done(new ArtResult.NotFound());
         }
-        return status <= LAST_SERVER_ERROR && status >= FIRST_SERVER_ERROR ? new ArtResult.SpeakerError()
-            : new ArtResult.Refused(ArtRefusal.BAD_RESPONSE);
+        return done(status <= LAST_SERVER_ERROR && status >= FIRST_SERVER_ERROR ? new ArtResult.SpeakerError()
+            : new ArtResult.Refused(ArtRefusal.BAD_RESPONSE));
     }
 
     private static int status(String line) throws Refusal {
@@ -146,6 +156,8 @@ final class OutsideResponses {
     private static final class Block {
 
         private final Set<String> seen = new HashSet<>();
+        private String location;
+        private boolean repeatedLocation;
         private Long length;
         private boolean chunked;
         private String type;
@@ -169,11 +181,16 @@ final class OutsideResponses {
             if (COUNTED.contains(key) && !seen.add(key)) {
                 throw new Refusal(ArtRefusal.BAD_RESPONSE);
             }
+            keep(key, value);
+        }
+
+        private void keep(String key, String value) throws Refusal {
             switch (key) {
                 case "content-length" -> length = length(value);
                 case "transfer-encoding" -> chunked = chunked(value);
                 case "content-type" -> type = value;
                 case "content-encoding" -> identity(value);
+                case "location" -> location(value);
                 default -> {
                     // Every other header is ignored.
                 }
@@ -184,7 +201,13 @@ final class OutsideResponses {
             if (length != null && chunked) {
                 throw new Refusal(ArtRefusal.BAD_RESPONSE);
             }
-            return new Headers(length, chunked, type);
+            return new Headers(length, chunked, type, location, repeatedLocation);
+        }
+
+        /** A second {@code Location} is remembered, never chosen between; it matters only to a redirect. */
+        private void location(String value) {
+            repeatedLocation |= location != null;
+            location = value;
         }
     }
 

@@ -701,7 +701,7 @@ and art come from its coordinator.
   speaker will not fetch for the service, so the service fetches it itself as a third, separate target kind under its
   own rules: `https` on a named public host only (no IP literal, no port but 443), every resolved address public, off
   the host and off its links (one bad address refuses the name), the connection pinned to the checked address with no
-  proxy, TLS with the host name checked, no redirect, no revocation check, one deadline over the whole exchange, a 1 MiB
+  proxy, TLS with the host name checked, at most one checked redirect (ADR-0034), no revocation check, one deadline over the whole exchange, a 1 MiB
   body. At most 4 lookups and 2 fetches at once (speaker art keeps the rest of the 4 fetch slots), 1 per host and 60 a minute, so a LAN device cannot make it hammer a
   host. The source key is a sealed `Player | Host`, so the cache and the slots never mix the two; outside art asks no
   speaker, so it needs none online. `sonos.art.outside: any | listed | off` (default `any`) and

@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.art;
 
 import java.util.function.LongSupplier;
 
+import org.gregochr.home.sonos.device.ArtRules;
 import org.gregochr.home.sonos.device.ArtShape;
 import org.gregochr.home.sonos.device.ArtSource;
 import org.gregochr.home.sonos.device.ArtSourceKey;
@@ -21,12 +22,12 @@ final class ArtLoads {
     private final ArtCache cache;
     private final ArtFetches fetches;
 
-    ArtLoads(SonosTransport transport, ArtSource source, OutsideArtSource outside, ArtLimits limits,
-             LongSupplier ticker) {
+    ArtLoads(SonosTransport transport, ArtSource source, OutsideArtSource outside, ArtRules rules,
+             ArtLimits limits, LongSupplier ticker) {
         this.policy = new ArtPolicy(transport, source);
         WaiterBudget waiters = new WaiterBudget(limits.waiters());
         this.cache = new ArtCache(ticker, limits, ArtCache.POST_FETCH_GRACE, waiters);
-        this.fetches = new ArtFetches(source, outside, limits, ticker, waiters);
+        this.fetches = new ArtFetches(source, outside, rules, limits, ticker, waiters);
     }
 
     /**

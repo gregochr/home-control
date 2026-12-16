@@ -18,10 +18,12 @@ import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.ArtResult;
+import org.gregochr.home.sonos.device.Fetched;
 import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.device.OutsidePath;
 import org.gregochr.home.sonos.device.OutsideTarget;
 import org.gregochr.home.sonos.testing.ExpiringFetch;
+import org.gregochr.home.sonos.testing.Fetches;
 import org.gregochr.home.sonos.testing.Images;
 import org.gregochr.home.sonos.testing.LogCapture;
 import org.gregochr.home.sonos.testing.PlainChannel;
@@ -71,7 +73,7 @@ class OutsideArtFetcherTest {
     }
 
     private ArtResult fetch(Duration within) {
-        return fetcher.fetch(TARGET, PINNED, Deadline.after(Ticker.system(), within));
+        return Fetches.result(fetcher.fetch(TARGET, PINNED, Deadline.after(Ticker.system(), within)));
     }
 
     private static String okHead(int length) {
@@ -107,12 +109,29 @@ class OutsideArtFetcherTest {
     }
 
     @Test
-    void aRedirectIsNotFollowed() throws IOException {
+    void aRedirectIsHandedBackAndTheFetcherNeverFollowsItItself() throws IOException {
         serve(ScriptedHost.reply("HTTP/1.1 302 Found\r\nLocation: https://other.example.org/x\r\n\r\n"));
+
+        assertThat(fetcher.fetch(TARGET, PINNED, Deadline.after(Ticker.system(), TestPatience.NETWORK)))
+            .isEqualTo(new Fetched.Moved("https://other.example.org/x"));
+        assertThat(host.connections()).isEqualTo(1);
+    }
+
+    @Test
+    void aRedirectWithoutALocationIsRefused() throws IOException {
+        serve(ScriptedHost.reply("HTTP/1.1 302 Found\r\n\r\n"));
 
         assertThat(fetch(TestPatience.NETWORK)).isEqualTo(new ArtResult.Refused(
             org.gregochr.home.sonos.device.ArtRefusal.REDIRECT));
         assertThat(host.connections()).isEqualTo(1);
+    }
+
+    @Test
+    void aRedirectsBodyIsNeverWaitedForAndItsConnectionIsClosed() throws IOException {
+        serve(ScriptedHost.reply("HTTP/1.1 302 Found\r\nLocation: /x\r\nContent-Length: 1000000\r\n\r\n"));
+
+        assertThat(fetcher.fetch(TARGET, PINNED, Deadline.after(Ticker.system(), TestPatience.NETWORK)))
+            .isEqualTo(new Fetched.Moved("/x"));
     }
 
     @Test

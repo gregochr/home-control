@@ -71,7 +71,8 @@ public interface OutsideArtSource {
      * @param target the host and path, which have passed the outside rules
      * @param pinned the checked address
      * @param deadline when the fetch must be over
-     * @return what came of it; never throws for a failure of the host
+     * @return what came of it, or the redirect the host answered with, which the caller may follow once (ADR-0034);
+     *     never throws for a failure of the host
      */
-    ArtResult fetch(OutsideTarget target, Resolution.Pinned pinned, Deadline deadline);
+    Fetched fetch(OutsideTarget target, Resolution.Pinned pinned, Deadline deadline);
 }

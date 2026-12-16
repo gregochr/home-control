@@ -15,6 +15,7 @@ import java.util.stream.Stream;
 import org.gregochr.home.platform.core.media.ImageType;
 import org.gregochr.home.sonos.device.ArtRefusal;
 import org.gregochr.home.sonos.device.ArtResult;
+import org.gregochr.home.sonos.testing.Fetches;
 import org.gregochr.home.sonos.testing.Images;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -49,7 +50,7 @@ class OutsideResponsesTest {
     }
 
     private static ArtResult read(byte[] wire) throws IOException {
-        return OutsideResponses.read(new ByteArrayInputStream(wire), CAP);
+        return Fetches.result(OutsideResponses.read(new ByteArrayInputStream(wire), CAP));
     }
 
     private static ArtResult read(String head, byte[] body) throws IOException {
@@ -235,8 +236,8 @@ class OutsideResponsesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {300, 301, 302, 303, 307, 308, 399})
-    void aRedirectIsRefusedAndNeverFollowed(int status) throws IOException {
+    @ValueSource(ints = {300, 304, 305, 306, 309, 399})
+    void aRedirectOtherThanTheFollowedFiveIsRefused(int status) throws IOException {
         assertThat(read(head("HTTP/1.1 " + status + " Moved", "Location: https://other.example.org/")))
             .isEqualTo(new ArtResult.Refused(ArtRefusal.REDIRECT));
     }

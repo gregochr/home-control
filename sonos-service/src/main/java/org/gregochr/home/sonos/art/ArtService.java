@@ -50,7 +50,7 @@ public final class ArtService {
                       ArtRules rules, ArtLimits limits, LongSupplier ticker) {
         this.states = states;
         this.rules = rules;
-        this.loads = new ArtLoads(transport, source, outside, limits, ticker);
+        this.loads = new ArtLoads(transport, source, outside, rules, limits, ticker);
     }
 
     /**

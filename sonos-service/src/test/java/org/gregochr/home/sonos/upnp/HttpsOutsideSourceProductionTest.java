@@ -16,6 +16,7 @@ import org.gregochr.home.sonos.device.OutsideArtSource.Resolution;
 import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.device.OutsidePath;
 import org.gregochr.home.sonos.device.OutsideTarget;
+import org.gregochr.home.sonos.testing.Fetches;
 import org.gregochr.home.sonos.testing.Ip;
 import org.junit.jupiter.api.Test;
 
@@ -65,7 +66,7 @@ class HttpsOutsideSourceProductionTest {
         production.close();
 
         assertThat(production.resolve(host, deadline)).isEqualTo(new Resolution.Failed(new ArtResult.Busy()));
-        assertThat(production.fetch(target, new Resolution.Pinned(Ip.v4(8, 8, 8, 8)), deadline))
+        assertThat(Fetches.result(production.fetch(target, new Resolution.Pinned(Ip.v4(8, 8, 8, 8)), deadline)))
             .isEqualTo(new ArtResult.Busy());
     }
 

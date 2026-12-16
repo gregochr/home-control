@@ -540,7 +540,9 @@ service fetches it itself, under its own rules, and a client sees only the image
   art. Every address the name resolves to must be a public one that is neither the service's own nor on one of its
   networks (private, link-local, tailnet and documentation ranges and the like); one bad address refuses the name. The
   connection is made to the checked address, over TLS with the host's certificate checked against the JDK's trust
-  store, with no proxy, no redirect and no revocation check. The answer must be a JPEG or PNG within the same size and
+  store, with no proxy and no revocation check, and at most one redirect (a 301, 302, 303, 307 or 308 with one
+  `Location`, checked again from scratch like any other outside art, ADR-0034; under `listed` its host must be listed
+  too, and a followed fetch counts as two of the 60 a minute). The answer must be a JPEG or PNG within the same size and
   dimension limits as speaker art. Its `Content-Type` may be `image/jpeg`, `image/png` or the non-standard `image/jpg`
   (an alias of JPEG, sent by CloudFront); the bytes must still agree, and the art endpoint always answers `image/jpeg`.
 - At most 4 lookups and 2 outside fetches run at once (speaker art keeps

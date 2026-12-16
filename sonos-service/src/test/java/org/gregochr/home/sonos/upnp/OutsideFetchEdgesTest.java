@@ -20,6 +20,7 @@ import org.gregochr.home.sonos.device.ArtResult;
 import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.device.OutsidePath;
 import org.gregochr.home.sonos.device.OutsideTarget;
+import org.gregochr.home.sonos.testing.Fetches;
 import org.gregochr.home.sonos.testing.Images;
 import org.gregochr.home.sonos.testing.PlainChannel;
 import org.gregochr.home.sonos.testing.ScriptedHost;
@@ -120,7 +121,7 @@ class OutsideFetchEdgesTest {
         FailingChannel channel = new FailingChannel(null);
         ArtResult result;
         try (OutsideArtFetcher fetcher = new OutsideArtFetcher(channel, Duration.ofSeconds(1), 1_024)) {
-            result = fetcher.fetch(TARGET, pinned(), deadline);
+            result = Fetches.result(fetcher.fetch(TARGET, pinned(), deadline));
         }
 
         assertThat(result).isEqualTo(new ArtResult.TimedOut());
@@ -131,8 +132,8 @@ class OutsideFetchEdgesTest {
     void anErrorInsideTheExchangeIsAnErrorOfTheHostAndNotACrash() {
         FailingChannel channel = new FailingChannel(new StackOverflowError());
         try (OutsideArtFetcher fetcher = new OutsideArtFetcher(channel, Duration.ofSeconds(1), 1_024)) {
-            ArtResult result = fetcher.fetch(TARGET, pinned(), Deadline.after(Ticker.system(),
-                TestPatience.NETWORK));
+            ArtResult result = Fetches.result(fetcher.fetch(TARGET, pinned(), Deadline.after(Ticker.system(),
+                TestPatience.NETWORK)));
 
             assertThat(result).isEqualTo(new ArtResult.SpeakerError());
         }
@@ -147,8 +148,8 @@ class OutsideFetchEdgesTest {
         })) {
             KeepingChannel channel = new KeepingChannel(PlainChannel.to(host.port()));
             try (OutsideArtFetcher fetcher = new OutsideArtFetcher(channel, Duration.ofSeconds(1), 1 << 20)) {
-                ArtResult result = fetcher.fetch(TARGET, pinned(), Deadline.after(Ticker.system(),
-                    TestPatience.NETWORK));
+                ArtResult result = Fetches.result(fetcher.fetch(TARGET, pinned(), Deadline.after(Ticker.system(),
+                    TestPatience.NETWORK)));
 
                 assertThat(result).isEqualTo(new ArtResult.Image(ImageType.PNG, PNG));
             }

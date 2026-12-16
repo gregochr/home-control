@@ -19,6 +19,7 @@ import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.device.OutsidePath;
 import org.gregochr.home.sonos.device.OutsideTarget;
 import org.gregochr.home.sonos.testing.ExpiringFetch;
+import org.gregochr.home.sonos.testing.Fetches;
 import org.gregochr.home.sonos.testing.PlainChannel;
 import org.gregochr.home.sonos.testing.ScriptedHost;
 import org.junit.jupiter.api.AfterEach;
@@ -49,7 +50,7 @@ class OutsideArtFetcherCloseTest {
     }
 
     private ArtResult fetch(Duration within) {
-        return fetcher.fetch(TARGET, PINNED, Deadline.after(Ticker.system(), within));
+        return Fetches.result(fetcher.fetch(TARGET, PINNED, Deadline.after(Ticker.system(), within)));
     }
 
     /** Reads until the client closes its end, which is how a host can tell a fetcher let go. */

@@ -600,15 +600,27 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - Art from outside hosts is a third, separate target kind with its own rules: an `https` URL on a public host only,
   every resolved address public, off-host and off-link (one bad address refuses the whole name), the connection pinned
   to the checked address with `Proxy.NO_PROXY` and TLS layered on with the endpoint identification set by hand, no
-  redirects, no revocation checking and no certificate-driven fetches, one deadline over the whole exchange with the
+  redirect but one checked hop (below), no revocation checking and no certificate-driven fetches, one deadline over the whole exchange with the
   socket closed at it, and at most 4 lookups, 60 fetches a minute and 1 fetch per host. Never log a host, path, query,
   address, header value, certificate or exception message from it. `sonos.art.outside` is `any` by default; `off`
   brings back the lettered tiles. `ArtRules` is the one place that says whether a reference has art, used by room
   state, the catalogue and the art service, so a refused reference has a null id and never an id that answers 404; the
   cache and slots are keyed by a sealed `Player | Host`, outside art never checks a speaker, and it is looked up before
   a slot is taken. Start-up turns it off, logging once, if a JDK certificate-fetch switch (AIA, OCSP, CRL, revocation)
-  is on. Don't relax an address range, follow a redirect, add a proxy or a name-based allow-list by suffix.
+  is on. Don't relax an address range, follow more than one redirect, add a proxy or a name-based allow-list by suffix.
   [ADR-0032](docs/adr/0032-art-from-outside-hosts.md)
+- An outside art fetch follows **at most one** redirect (owner, 2026-12-16), and only a 301, 302, 303, 307 or 308 with
+  exactly one `Location`. The art layer (`ArtFetches`) re-enters `loadOutside` after the first fetch has returned every
+  slot: nothing is held across the hop. The raw `Location` is checked first (`ArtRedirects`: URI characters only, no dot
+  segment or encoded separator in the path, not empty or query-only, at most 2,400 characters), resolved against the
+  redirected URL, and judged by `ArtRules.outside` alone (never `parse`, never the speaker shapes) with the guarded
+  rules `ArtService` holds, so under `listed` the target host must be listed. The target gets a fresh rate check, lookup,
+  slots and token (a followed fetch spends two of the 60 a minute) under the same `Deadline` object; a second 3xx is
+  refused; a passed deadline or an interrupt between hops ends it (the flag kept). `OutsideArtSource.fetch` returns
+  `device.Fetched` (`Done` or `Moved`, redacted `toString`); a speaker's 3xx is never followed. The cache stays keyed by
+  the original host and art id. One DEBUG line per logical fetch (`redirectFollowed`), never a `Location`, host or
+  address. Don't hold a slot across the hop, apply `ArtRules.parse`, follow a second hop, or cache under the target's
+  key. [ADR-0034](docs/adr/0034-one-checked-redirect-for-outside-art.md)
 - `mirek` is reported as an approximate mean and excluded from settle matching (STEP-9 §2.6, D23). A group's `mirek`
   is the rounded mean over its lit lights whose `mirek_valid` is true; each light clamps a request to its own range,
   so it may differ from the one asked for. Every Hue command with a transition (`light`, `on`, `off`, `toggle`,
