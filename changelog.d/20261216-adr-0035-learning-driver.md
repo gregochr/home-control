@@ -1,2 +1,2 @@
 ### Documentation
-- ADR-0035 now says plainly that learning Kafka is the main reason for the event bridge. It records SSE plus a history table as the simpler option, rejected only for learning reasons and kept as the fallback, and it adds a rule that no client may depend on Kafka alone.
+- ADR-0035 is revised before any work: event history, when it is needed, is a table fed from the services' event streams, and Kafka becomes a learning sandbox outside the platform rather than an `event-bridge` module. No client may depend on a message broker without a new ADR. The backlog entry is updated to match.
