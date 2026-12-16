@@ -52,7 +52,7 @@ public sealed interface Outcome {
     }
 
     /** What an executor may return. */
-    sealed interface Executed extends Outcome permits Succeeded, Failed, DroppedStale {
+    sealed interface Executed extends Outcome permits Succeeded, Failed, DroppedStale, Ongoing {
     }
 
     /**
@@ -101,6 +101,20 @@ public sealed interface Outcome {
         @Override
         public CommandEventData event(CommandId id, String command) {
             return new CommandEventData(id.toString(), command, CommandEventStatus.DROPPED_STALE, null, null, null);
+        }
+    }
+
+    /**
+     * A ramp command has begun a ramp (STEP-9 2.2): it is no outcome yet, only the start of one. The queue installs the
+     * ramp in the same critical section that frees the worker, and the command stays running until the ramp ends.
+     *
+     * @param start what the ramp is
+     */
+    record Ongoing(RampStart start) implements Executed {
+
+        @Override
+        public CommandEventData event(CommandId id, String command) {
+            throw new IllegalStateException("An ongoing ramp has no event: it is installed, never settled");
         }
     }
 

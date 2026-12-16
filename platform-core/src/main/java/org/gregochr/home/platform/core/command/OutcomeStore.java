@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.time.ScheduledHandle;
@@ -86,13 +87,26 @@ public final class OutcomeStore {
         }
     }
 
+    /**
+     * What a wait for a ramp ended with.
+     *
+     * @param status the command's status when the wait ended
+     * @param installed true if the wait ended because the ramp was installed (the command is not final), false if it
+     *     ended because the command reached its final outcome or the wait ran out
+     */
+    public record Started(CommandStatus status, boolean installed) {
+    }
+
     private final class Waiter {
         private final CommandId original;
+        private final WaitMode mode;
+        private volatile boolean started;
         private final CompletableFuture<CommandStatus> future = new CompletableFuture<>();
         private volatile ScheduledHandle deadline;
 
-        Waiter(CommandId original) {
+        Waiter(CommandId original, WaitMode mode) {
             this.original = original;
+            this.mode = mode;
         }
 
         void evaluate() {
@@ -105,7 +119,16 @@ public final class OutcomeStore {
                 finish(() -> future.completeExceptionally(Problems.unknownCommand()));
             } else if (followed.get().last().terminal()) {
                 finish(() -> future.complete(followed.get().asSeenBy(original)));
+            } else if (mode == WaitMode.UNTIL_STARTED && installed.test(followed.get().last().commandId())) {
+                Followed seen = afterInstalled(followed.get());
+                started = !seen.last().terminal();
+                finish(() -> future.complete(seen.asSeenBy(original)));
             }
+        }
+
+        /** The status read again once the ramp is known installed, so it cannot be older than the install. */
+        private Followed afterInstalled(Followed before) {
+            return follow(original).orElse(before);
         }
 
         void expire() {
@@ -113,7 +136,14 @@ public final class OutcomeStore {
             if (followed.isEmpty()) {
                 finish(() -> future.completeExceptionally(Problems.unknownCommand()));
             } else {
-                finish(() -> future.complete(followed.get().asSeenBy(original)));
+                Followed seen = followed.get();
+                if (mode == WaitMode.UNTIL_STARTED && !seen.last().terminal()
+                        && installed.test(seen.last().commandId())) {
+                    seen = afterInstalled(seen);
+                    started = !seen.last().terminal();
+                }
+                Followed answer = seen;
+                finish(() -> future.complete(answer.asSeenBy(original)));
             }
         }
 
@@ -130,6 +160,7 @@ public final class OutcomeStore {
     private final LongSupplier ticker;
     private final Scheduler scheduler;
     private final Function<CommandId, Optional<CommandStatus>> live;
+    private final Predicate<CommandId> installed;
     private final SequencedMap<CommandId, Entry> entries = new LinkedHashMap<>();
     private final Map<CommandId, Set<CommandId>> pointers = new HashMap<>();
     private final Set<Waiter> waiters = ConcurrentHashMap.newKeySet();
@@ -144,9 +175,23 @@ public final class OutcomeStore {
      */
     public OutcomeStore(LongSupplier ticker, Scheduler scheduler,
             Function<CommandId, Optional<CommandStatus>> live) {
+        this(ticker, scheduler, live, id -> false);
+    }
+
+    /**
+     * As {@link #OutcomeStore(LongSupplier, Scheduler, Function)}, for queues that can install a ramp.
+     *
+     * @param ticker the monotonic source (nanoseconds) that ages and expires entries
+     * @param scheduler fires {@code await} deadlines
+     * @param live finds a command that is queued or running; it must not call back into this store's lock
+     * @param installed tells whether a command is a ramp that is installed (begun and running on its schedule)
+     */
+    public OutcomeStore(LongSupplier ticker, Scheduler scheduler,
+            Function<CommandId, Optional<CommandStatus>> live, Predicate<CommandId> installed) {
         this.ticker = Objects.requireNonNull(ticker, "ticker");
         this.scheduler = scheduler;
         this.live = live;
+        this.installed = installed;
     }
 
     /**
@@ -239,14 +284,35 @@ public final class OutcomeStore {
      * @return a future that completes with the status
      */
     public CompletableFuture<CommandStatus> await(CommandId id, Duration wait) {
-        Waiter waiter = new Waiter(id);
+        return await(id, wait, WaitMode.UNTIL_FINAL);
+    }
+
+    /**
+     * As {@link #await(CommandId, Duration)}, but it also completes, with the running status, once the command is a
+     * ramp that has been installed (STEP-9 2.8, R21), and says which of the two happened.
+     *
+     * @param id the command
+     * @param wait how long to wait at most
+     * @return a future that completes with the status and whether the ramp was installed
+     */
+    public CompletableFuture<Started> awaitStarted(CommandId id, Duration wait) {
+        Waiter waiter = register(id, wait, WaitMode.UNTIL_STARTED);
+        return waiter.future.thenApply(status -> new Started(status, waiter.started));
+    }
+
+    CompletableFuture<CommandStatus> await(CommandId id, Duration wait, WaitMode mode) {
+        return register(id, wait, mode).future;
+    }
+
+    private Waiter register(CommandId id, Duration wait, WaitMode mode) {
+        Waiter waiter = new Waiter(id, mode);
         // The deadline is set before the waiter is visible to a wake, so a wake that finishes it always finds the
         // timer to cancel. A deadline that fires before the waiter is added leaves a finished waiter, which the
         // evaluation below removes.
         waiter.deadline = scheduler.schedule(waiter::expire, wait);
         waiters.add(waiter);
         waiter.evaluate();
-        return waiter.future;
+        return waiter;
     }
 
     private Optional<Followed> follow(CommandId original) {

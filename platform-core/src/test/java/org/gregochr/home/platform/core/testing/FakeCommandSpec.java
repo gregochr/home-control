@@ -12,6 +12,7 @@ import java.util.function.UnaryOperator;
 import org.gregochr.home.platform.core.command.Combination;
 import org.gregochr.home.platform.core.command.CommandFamily;
 import org.gregochr.home.platform.core.command.CommandSpec;
+import org.gregochr.home.platform.core.command.RampEffect;
 
 /**
  * A {@link CommandSpec} built from plain values and lambdas, for tests of the queues and of services. Defaults: no
@@ -31,6 +32,7 @@ public final class FakeCommandSpec implements CommandSpec {
     private final Function<CommandSpec, Optional<Combination>> combine;
     private final UnaryOperator<Object> desired;
     private final Object payload;
+    private final Function<CommandFamily, RampEffect> onRamp;
 
     private FakeCommandSpec(Builder builder) {
         this.name = builder.name;
@@ -44,6 +46,12 @@ public final class FakeCommandSpec implements CommandSpec {
         this.combine = builder.combine;
         this.desired = builder.desired;
         this.payload = builder.payload;
+        this.onRamp = builder.onRamp;
+    }
+
+    @Override
+    public RampEffect onRamp(CommandFamily ramping) {
+        return onRamp == null ? CommandSpec.super.onRamp(ramping) : onRamp.apply(ramping);
     }
 
     /**
@@ -133,6 +141,7 @@ public final class FakeCommandSpec implements CommandSpec {
         private Function<CommandSpec, Optional<Combination>> combine = earlier -> Optional.empty();
         private UnaryOperator<Object> desired = before -> before;
         private Object payload;
+        private Function<CommandFamily, RampEffect> onRamp;
 
         private Builder(String name) {
             this.name = name;
@@ -243,6 +252,17 @@ public final class FakeCommandSpec implements CommandSpec {
          */
         public Builder payload(Object value) {
             this.payload = value;
+            return this;
+        }
+
+        /**
+         * Sets what the command does to a ramp (the default cancels a ramp of the command's own family).
+         *
+         * @param function the effect, by the family the ramp writes
+         * @return this
+         */
+        public Builder onRamp(Function<CommandFamily, RampEffect> function) {
+            this.onRamp = function;
             return this;
         }
 

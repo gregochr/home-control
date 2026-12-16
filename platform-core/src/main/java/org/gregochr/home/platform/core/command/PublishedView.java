@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.core.command;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -18,10 +19,15 @@ final class PublishedView {
      *
      * @param running the running command, or null
      * @param queued the queued commands, oldest first
+     * @param points the ramp's queued points, oldest first
+     * @param ramp the installed ramp, or null
+     * @param cancelled the queued ramp commands cancelled while they waited, with the outcome each must end as
      * @return true if the queue was abandoned, so nothing was published
      */
-    boolean publish(RunningCommand running, List<QueuedCommand> queued) {
-        QueueView next = new QueueView(running, List.copyOf(queued));
+    boolean publish(RunningCommand running, List<QueuedCommand> queued, List<QueuedCommand> points, RampView ramp,
+            Map<CommandId, Outcome.Cancelled> cancelled) {
+        QueueView next = new QueueView(running, List.copyOf(queued), List.copyOf(points), ramp,
+            Map.copyOf(cancelled));
         return view.updateAndGet(seen -> seen == QueueView.ABANDONED ? seen : next) == QueueView.ABANDONED;
     }
 

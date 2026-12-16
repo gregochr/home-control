@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import java.time.Duration;
 
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.RampRunner;
 import org.gregochr.home.platform.web.endpoint.CommandResponses;
 import org.gregochr.home.platform.web.sse.SseSessions;
 import org.junit.jupiter.api.Tag;
@@ -96,5 +97,33 @@ class ServiceLifecycleTest {
     @Test
     void itRunsInTheLastPhase() {
         assertThat(lifecycle.getPhase()).isEqualTo(Integer.MAX_VALUE);
+    }
+
+    @Test
+    void theRampRunnerIsStoppedRightAfterTheWatchdogAndBeforeTheQueuesDrain() {
+        RampRunner runner = mock(RampRunner.class);
+        ServiceLifecycle withRamps = new ServiceLifecycle(queues, responses, sessions, watchdog, DRAIN, runner);
+
+        withRamps.start();
+        withRamps.stop();
+
+        InOrder order = inOrder(watchdog, runner, queues, responses);
+        order.verify(watchdog).stop();
+        order.verify(runner).stop();
+        order.verify(queues).shutdown(DRAIN);
+        order.verify(responses).completeAll();
+    }
+
+    @Test
+    void aRunnerThatFailsToStopDoesNotKeepTheQueuesFromShuttingDown() {
+        RampRunner runner = mock(RampRunner.class);
+        doThrow(new IllegalStateException("runner")).when(runner).stop();
+        ServiceLifecycle withRamps = new ServiceLifecycle(queues, responses, sessions, watchdog, DRAIN, runner);
+
+        withRamps.start();
+        withRamps.stop();
+
+        verify(queues).shutdown(DRAIN);
+        verify(responses).completeAll();
     }
 }

@@ -2,10 +2,12 @@ package org.gregochr.home.platform.core.command;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.state.CancelReason;
 
 /**
  * What a running command may ask of the platform's queues besides its own work: the applied ledger, the settling
@@ -129,6 +131,91 @@ public interface CommandLedger {
      *     it fails if the command is unknown or has expired
      */
     CompletableFuture<CommandStatus> await(CommandId id, Duration patience);
+
+    /**
+     * Cancels the ramp installed on a resource, and the ramp commands waiting to start there, and drops the points
+     * (STEP-9 2.8). It is idempotent. It takes that one queue's lock and no other.
+     *
+     * @param resource the resource the ramp is on
+     * @param reason why
+     * @param by the command that cancels it, or null
+     * @param olderThan if present, only a ramp accepted before this acceptance sequence is cancelled
+     * @return completes when the point that was running, if any, has finished
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    CompletableFuture<Void> cancelRamp(ResourceId resource, CancelReason reason, CommandId by,
+            OptionalLong olderThan);
+
+    /**
+     * As {@link #cancelRamp(ResourceId, CancelReason, CommandId, OptionalLong)}, whatever its age.
+     *
+     * @param resource the resource the ramp is on
+     * @param reason why
+     * @param by the command that cancels it, or null
+     * @return completes when the point that was running, if any, has finished
+     */
+    default CompletableFuture<Void> cancelRamp(ResourceId resource, CancelReason reason, CommandId by) {
+        return cancelRamp(resource, reason, by, OptionalLong.empty());
+    }
+
+    /**
+     * Cancels one ramp, the installed one, if it is still the ramp the caller judged; a ramp that replaced it in the
+     * meantime is left alone (STEP-9 2.4). It takes that one queue's lock and no other.
+     *
+     * @param resource the resource the ramp is on
+     * @param rampId the ramp the caller judged
+     * @param reason why
+     * @return completes when the point that was running, if any, has finished
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason);
+
+    /**
+     * Notes that a nudge to a member of a ramp is about to run, so that when it finishes the ramp can move to the
+     * level it left (R3, R4, R23). The worker calls it when it takes the nudge; a mark expires on its own.
+     *
+     * @param rampResource the resource the ramp is on
+     * @param rampId the ramp the nudge was judged against: nothing is marked if another ramp is installed by now
+     * @param member the member the nudge is for
+     * @param nudge the nudge's command ID
+     */
+    void markRebase(ResourceId rampResource, CommandId rampId, ResourceId member, CommandId nudge);
+
+    /**
+     * Returns the sequence of the newest command a resource has applied, for a ramp's starter to record with the
+     * level it reads, so the ramp can tell a write it has seen from one it has not.
+     *
+     * @param resource the resource
+     * @return the sequence, or 0 if it has applied none
+     */
+    long appliedSequence(ResourceId resource);
+
+    /**
+     * Drops the mark of a nudge that left nothing to rebase to (it failed, or was refused).
+     *
+     * @param rampResource the resource the ramp is on
+     * @param rampId the ramp the caller judged: a ramp that replaced it keeps its marks
+     * @param nudge the nudge
+     */
+    void clearRebase(ResourceId rampResource, CommandId rampId, CommandId nudge);
+
+    /**
+     * The ramp installed on a resource, as last published; it takes no lock.
+     *
+     * @param resource the resource
+     * @return the ramp, or empty
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    Optional<RampView> ramp(ResourceId resource);
+
+    /**
+     * The commit point of a ramp that ends by pausing (STEP-9 2.9): from here the ramp can no longer be cancelled.
+     *
+     * @param resource the resource the ramp is on
+     * @param rampId the ramp
+     * @return true if the ramp is the installed one and is now committed
+     */
+    boolean commitPausing(ResourceId resource, CommandId rampId);
 
     /**
      * Returns a ledger that throws on every call, for a context made without queues (a test of an executor that

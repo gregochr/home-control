@@ -14,11 +14,17 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaCall;
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.properties.HasName;
+import com.tngtech.archunit.core.domain.properties.HasOwner;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.CompositeArchRule;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.DeviceReports;
+import org.gregochr.home.platform.core.command.RampPacer;
+import org.gregochr.home.platform.core.command.RampRunner;
+import org.gregochr.home.platform.core.command.RampWatch;
 import org.gregochr.home.platform.core.state.StateStore;
 
 /**
@@ -138,6 +144,56 @@ public final class ServiceRules {
     public static ArchRule commandQueuesOnlyIn(String base, Class<?> commands) {
         return onlyTheseDependOn(CommandQueues.class, base, Set.of(commands), Set.of(CONFIG, "api"),
             "device state reaches the queues only through DeviceReports, under the service's publication lock");
+    }
+
+    /**
+     * Only the service's {@code config} package may use {@link RampRunner}: the starter builds the runner when the
+     * service supplies a pacer, and no service class constructs it or reaches for it (STEP-9 2.3).
+     *
+     * @param base the service's root package
+     * @return the rule
+     */
+    public static ArchRule rampRunnerOnlyIn(String base) {
+        return onlyTheseDependOn(RampRunner.class, base, Set.of(), Set.of(CONFIG),
+            "the starter builds the ramp runner from the service's pacer; a service never constructs one");
+    }
+
+    /**
+     * No class of the service constructs a {@link RampRunner}, the {@code config} package included: the starter builds
+     * the one runner when the service supplies a pacer, and a second runner would issue every point twice.
+     *
+     * @param base the service's root package
+     * @return the rule
+     */
+    public static ArchRule noServiceClassConstructsTheRampRunner(String base) {
+        return noClasses().that().resideInAPackage(base + "..")
+            .should().callConstructorWhere(JavaCall.Predicates.target(HasOwner.Predicates.With.owner(
+                HasName.Predicates.name(RampRunner.class.getName()))))
+            .as("no class of " + base + " should construct the ramp runner")
+            .because("the starter builds the one runner; a second would issue every point twice");
+    }
+
+    /**
+     * Only the service's {@code config} package may use the {@link RampPacer}: the pacer is wired in one place, where
+     * the starter and a reader find it.
+     *
+     * @param base the service's root package
+     * @return the rule
+     */
+    public static ArchRule rampPolicyBeansOnlyIn(String base) {
+        return onlyTheseDependOn(RampPacer.class, base, Set.of(), Set.of(CONFIG),
+            "the pacer is wired in one place, where the starter and a reader find it");
+    }
+
+    /**
+     * The same rule for the {@link RampWatch}.
+     *
+     * @param base the service's root package
+     * @return the rule
+     */
+    public static ArchRule rampWatchBeanOnlyIn(String base) {
+        return onlyTheseDependOn(RampWatch.class, base, Set.of(), Set.of(CONFIG),
+            "the watch is wired in one place, where the starter and a reader find it");
     }
 
     /**

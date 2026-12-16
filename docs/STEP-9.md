@@ -357,7 +357,7 @@ lock (PLAN). The new types are below.
   of its own, so `onReported` also looks up the covering ramps lock-free, from the published `RampView`s (the same
   scan as R23, by member key, through `SonosRamps.covering(player)`), and calls the watch for each with that
   `RampView`. A member's report never takes the ramp's queue lock: a `CANCEL` or `REBASE` for a covering ramp is
-  returned as a deferred action and applied through `ledger.cancelRamp` or `ledger.rebaseRamp` after the member's
+  returned as a deferred action and applied through `ledger.cancelRamp` or `RampLink.rebaseRamp` (package-private, stamped) after the member's
   lock is released (S8). Test: a member's outside volume change rebases, and its pause cancels, a ramp whose own queue
   is on another room.
   It answers `NONE`, `CANCEL(reason)` or `REBASE(units)`. It is given the previous report too, so it can act on a
@@ -407,7 +407,9 @@ but is not in the slot, and no second lock scope to race with.
     marked ramp command that is still queued is settled `cancelled` when the worker reaches it, without running its
     starter. A marked one that is resolving can't be settled while its starter runs, so `finish()` checks the mark in
     the install's critical section: it does **not** install, the command ends `cancelled` with that reason, and no
-    point is ever sent. A `REBASE` against a pending ramp is kept as a pending rebase and applied at install (R4).
+    point is ever sent. A nudge accepted before a pending ramp does not move it: the ramp keeps its explicit `from`
+    (decided 2026-12-15, the review of 9b2). A member nudge accepted while the ramp resolves is handled at install
+    (2.4).
     `DELETE` on a pending ramp answers 200 with `status: cancelled`, `cancelReason: deleted`, from the mark, so
     liminal's `no-ramp` case means only "no ramp at all". If the starter throws, the ramp leaves `pending` in the
     same critical section as the `Failed` settle. A pending ramp is never handed to the runner and never paced; the
@@ -427,8 +429,9 @@ but is not in the slot, and no second lock scope to race with.
 - `cancelRamp(ResourceId, CancelReason, CommandId by)`: one queue lock, idempotent. Used for effects across
   resources: all-off, overlapping Hue groups, a Sonos member's volume write, and a member's outside change or pause
   (2.4).
-- `markRebase(ResourceId, ResourceId member, CommandId nudge)`, `rebaseRamp(ResourceId, ResourceId member, int
-  units, CommandId nudge)` and `clearRebase(ResourceId, CommandId nudge)`: for a Sonos nudge on a member (2.4).
+- `markRebase(ResourceId, CommandId rampId, ResourceId member, CommandId nudge)` and `clearRebase(ResourceId,
+  CommandId rampId, CommandId nudge)`: for a Sonos nudge on a member (2.4). The rebase itself is not on the ledger:
+  `RampLink.rebaseRamp` is package-private, because its settle stamp can only come from the queues (2.4).
 - `cancelRamp` takes an optional `olderThan` sequence: an overlap cancel (Hue or Sonos) cancels only a ramp whose
   acceptance sequence is lower than the installing ramp's, so two overlapping ramps installed at once cancel only
   the older, never both (2.4).
@@ -512,7 +515,8 @@ amendment. No other owner is added.
 
 **The ramp's own end (`ENDING`).** Taking the `END` point sets the phase to `ENDING`, under the queue lock. In
 `ENDING`:
-- the watches don't cancel for the end the ramp itself makes: Hue `on: false` (the off call) and a Sonos change to
+- the runner does not ask the watch at all (the built behaviour of "silent in `ENDING`"), so the watches don't
+  cancel for the end the ramp itself makes: Hue `on: false` (the off call) and a Sonos change to
   `PAUSED` or `STOPPED` (the `thenOff` pause) are expected, not outside changes;
 - a Hue brightness or a Sonos volume inside the band of the last two values sent is still the ramp's own;
 - a nudge does not rebase: there is nothing left to rebase. It is applied as usual, and the ramp still pauses.
@@ -529,7 +533,8 @@ writes a member. A nudge is a newer write, so the ramp must learn of it without 
   to the nudge's sequence. A failed or dropped nudge changes nothing. No mark is needed.
 - **A member.** The nudge runs on the member's worker, beside the ramp's points on the ramp room's worker, so a
   point can run between the nudge's write and the rebase. So:
-  - `VolumeRunner` marks the rebase through `ledger.markRebase(rampResource, member, nudgeId)` **before it takes W**
+  - (Built differently from the draft: the queue marks the nudge when its worker takes it, and at install, see
+    "Decisions from the review of 9b2" below.) `VolumeRunner` marks the rebase through `ledger.markRebase(rampResource, member, nudgeId)` **before it takes W**
     (it holds T read and V, which rank above the queue lock, 2.5). Marks are keyed by the nudge's command id, so
     two nudges never share or clear each other's mark.
   - A point that finds a newer write on a member with a mark for that member **skips that member** and does not
@@ -545,9 +550,98 @@ writes a member. A nudge is a newer write, so the ramp must learn of it without 
     next point that sees it, and the member is then judged by its base as usual. A leaked mark can delay an
     `overridden` by that long, never forever.
 
+**Decisions from the review of 9b2 (2026-12-15).**
+- **No mark outlives a nudge, and nothing it should apply is lost (PR review).** A nudge's follow-up and the install's
+  are one follow-up, `RampLink.followUp`, gated by the mark on the ramp's queue (`rebaseRamp` and `clearRebase` both
+  take the ramp's id, so a replaced ramp keeps its marks): rebase to what the nudge applied, or give the mark back.
+  Whichever comes first acts and the other finds no mark. A nudge that succeeded with a value leaves its result in
+  `RampLink` (written under its queue's lock, before that queue publishes, kept for the liveness limit). After the
+  ramp is published the install, off the lock, (1) reads each member's nudges again and marks one that started late
+  (`markIfPending` re-reads under the ramp's lock), and (2) gives each marked nudge that is no longer queued or running
+  the follow-up. A nudge that never ran (superseded, merged, dropped) releases its mark in a step that is always
+  deferred and looks at the ramps only then. A follow-up that reaches the ramp late never rolls it back: the ramp keeps
+  the settle stamp of the newest nudge it rebased to (`ActiveRamp.rebaseFrom`; one global counter in `RampLink`, taken
+  under the settling queue's lock before it publishes, so it orders nudges by when their writes reached the devices,
+  not by when they were accepted, and one number covers every member), and a nudge that settled earlier only gives
+  back its mark and raises the base (by acceptance sequence). Every rebase carries its stamp in the ledger call itself
+  (a nudge's from its settled record, a report's taken when it is judged, under the reporting queue's lock), so a
+  record pruned meanwhile cannot make a late rebase unordered, and `ActiveRamp.rebase` is private. Neither side holds two
+  queue locks. **For 9b3/9d:** `SonosRampWatch` must not return `Rebase` for a member while that member holds a live
+  mark (`RampView.liveMark`): a late Sonos event that carries a level from before the nudge would otherwise get a
+  newer stamp than the nudge's own follow-up and outrank it. A swept ramp command (supersession)
+  also ends with any cancel mark already recorded and leaves no pending entry, so a re-post is a fresh command.
+- **A mark is made when the worker takes the nudge, not at intake.** `ResourceQueue` marks a rebase-kind nudge in
+  `runNext`, before it executes, and gives the mark back on **every** outcome in the settle path (merged,
+  superseded, dropped stale, failed, thrown, dropped at shutdown), so a nudge that waits in a queue keeps no mark
+  and a nudge that never runs leaves none. Two nudges on one member keep separate marks. A nudge accepted while the
+  ramp resolves is covered at install: for each member the ramp's base is set to the member's latest applied
+  sequence, and any rebase-kind nudge still queued or running on that member (read from the member queue's
+  published view, lock-free) is marked then.
+- **A nudge on the ramp's own room that finishes while a ramp waits to start does not rebase that ramp**: the
+  pending ramp keeps its explicit `from`. There is no same-queue pending rebase.
+- **Deferred and ledger effects act on the ramp that was judged**, by id: `cancelInstalledRamp`, `rebaseRamp` and
+  the follow-ups carry the ramp's command id and do nothing if another ramp is installed by then. A nudge rebases
+  only if its own mark was still there.
+- **A cancel mark wins over every other end** of a pending ramp command (the starter's failure, a stop, the
+  shutdown drop): the command ends `cancelled` with the mark's reason.
+- **A ramp past its commit point is never replaced.** A ramp that reaches install while the resource's current
+  ramp is `PAUSING` (or `ENDING` with its end taken) does not replace it: the new ramp ends `failed`, 409
+  `conflict`, `reason: ramp-ending` (the answer `DELETE` gives), and the committed ramp goes on to its own
+  outcome. `DELETE` with no key during `PAUSING` first cancels the pending ramps, then answers 409.
+- **A committed ramp whose device goes offline or gone still ends.** Past `endAt` + 60 s, or when the device has
+  gone, a `PAUSING` ramp is settled `failed` (`ramp/pause`) with its last problem; an `ENDING` one fails
+  `ramp/end`, as before.
+- **A sweep by a command cancels only the ramps accepted before it** (`all-off`, a zone overlap, a member
+  pause): the limit is the sweeping command's sequence, so a ramp posted after `all-off` survives.
+- **END retries are spaced:** after an `END` that did not land, the next try is at least 250 ms later.
+- **A noop ramp** (it goes nowhere) is not paced: the runner issues no `STEP` for it and waits for `endTick`; its
+  `END` makes no device call unless `thenOff`.
+- **The runner never waits for a queue lock**, not even to end a ramp: ending is tried with a zero-wait lock and a
+  miss is retried at the next wake. A wake that is asked for during a pass is never replaced by a later one.
+- **An idempotent re-post is answered before the offline and full checks**, with 202 and the existing id.
+- **A point is refused after `stop()`**, under the lock, so a stopped runner can never leave a point behind.
+
+- **A retried `END` keeps a committed ramp committed** (third review, 2026-12-15): taking the end again for a ramp
+  already in `PAUSING` leaves it there, so `DELETE` still answers 409, a nudge still does not move it, and a failing
+  retry ends `ramp/pause`. The executor of such an `END` goes straight to the pause (step 9b3).
+- **A ramp is not installed over one whose end is taken** (`ENDING` or `PAUSING`): it fails `conflict` /
+  `ramp-ending`.
+- **A member's base is what the starter saw.** `RampStart.memberSequences` records each member's newest applied
+  sequence when the starter read its level (`CommandLedger.appliedSequence`); at install the base is raised to that
+  value only. **The starter reads `appliedSequence` before it reads the members' levels** (9b3/9d requirement): a write
+  that lands between the two reads is then above the sequence and is found, where the other order would fold it into the
+  base and write over it silently. A member the starter records no sequence for counts as seen up to the ramp command's
+  own sequence, and the install's reconcile (below) uses that as its floor. A write applied after the read, and no longer queued, is an override the next point finds; one still
+  queued or running is marked and rebases. The nudges still to land are read first. `appliedSequence(resource)` counts a
+  write recorded on the resource from another resource's command too (`recordApplied` raises the target queue's
+  counter), so a group write to a member is never mistaken for a newer override.
+- **The install reconciles the whole window (Codex, 2026-12-15).** After publishing, the install also marks and follows
+  up each nudge that settled on a member with a value, moves a ramp of the family and has a sequence above what the
+  starter saw (or above the ramp command's, for a starter that recorded none), and that was neither pending at the read nor marked: a nudge accepted and settled entirely between the
+  read and the publish. A rebase whose settle stamp is not newer than the ramp's last does nothing, so repeating one is
+  harmless.
+- **The runner never needs a pacer slot to end a ramp (Codex).** A noop ramp's `END` is issued without `pacer.choose`,
+  whatever the budget. An `END` that did not land fails the ramp when its 60 s grace lapses (`endTick` + 60 s) on the
+  runner's wake, with no point needed: `RampLane.failExpiredEnd` re-checks under the lock that nothing is in flight.
+- **Shutdown fences the running point even when the lock is stuck (Codex).** `Settler.settleAll`, from the abandoned
+  snapshot, fences a running `RampPoint` without recording an outcome for it.
+- **A wait answers with one consistent status (Codex).** `OutcomeStore` reads the status again once the ramp is known to
+  be installed, in the wait and at its deadline, so `202 running` is never sent as `queued`.
+- **`DELETE` holds a glide with a point running (Codex).** A point taken and running, not yet reported,
+  may have set a long transition the ramp has not seen, so a gliding ramp deleted then queues the `HOLD` as well (the target is the ramp's
+  level at the `DELETE`). Only a point that has been taken and is running counts: one still queued is fenced
+  and dropped, and sent nothing.
+- **A mark names its ramp**: `markRebase(resource, rampId, member, nudge)` marks only if that ramp is installed and
+  has the member, and a rebase checks the same. Every ramp that holds a mark for a nudge is followed up and cleared,
+  and a throw while the nudge moves its own ramp never skips the follow-up.
+- **A cancel mark wins when a ramp command is dropped before it starts**, whether stale (a ramp command may not
+  declare `staleAfter`) or failed to begin, and its pending entry is removed so a re-post is a fresh command.
+- **The stuck-lock fallback counts its ramp out** of the runner's installed counter once, whether or not the holder
+  resumes, and a wait whose deadline fires after the install answers started.
+
 **Member effects run outside the member's lock.** A Sonos report arrives on the member's queue, under the member's
 queue lock, and one queue lock is held at a time. So `SonosRampWatch`, for a member, returns a deferred action, and
-`ResourceQueue.onReported` runs it through `ledger.cancelRamp` or `ledger.rebaseRamp` **after** releasing the
+`ResourceQueue.onReported` runs it through `ledger.cancelRamp` or `RampLink.rebaseRamp` **after** releasing the
 member's lock. The same holds for a member's `pause`: `TransportRunner` calls `ledger.cancelRamp` with no queue lock
 held.
 
@@ -696,6 +790,9 @@ held.
   a ramp and a state with `ramp: null`.
 
 ### 2.8 A device offline mid-ramp
+
+An `END` that did not land is tried again no sooner than 250 ms later (the runner's retry spacing), until it lands
+or `endAt` + 60 s has passed (decided 2026-12-15).
 
 Default, accepted by the owner 2026-12-15 (was question 11):
 - The runner checks the resource's reported `online` before issuing a point. While it is false, no point is
@@ -1419,7 +1516,7 @@ a doc. The owner's answers and the CineFilm correction of 2026-12-15 follow the 
 | S5 | Counting a point as in flight from enqueue let one blocked queue stall every Hue ramp. | In flight only from `acquire`; a point reaching `acquire` while another holds the budget is skipped; tested with one queue blocked (2.6, 5). |
 | S6 | An install after `RampRunner.stop()` left a ramp no one would end. | `finish()` settles it `abandoned`; `stop()` clears every `ramp` member; tested (2.3, 5). |
 | S7 | The Sonos `END`'s two lock scopes left a nudge or cancel between them undefined. | Defined: a cancel skips the pause; a nudge doesn't rebase in `ENDING` and the pause runs; tested (2.5, 5). |
-| S8 | A member's outside change or pause would take the ramp's queue lock while holding the member's. | Deferred: `ledger.cancelRamp` or `rebaseRamp` after the member's lock is released (2.4, 2.5). |
+| S8 | A member's outside change or pause would take the ramp's queue lock while holding the member's. | Deferred: `ledger.cancelRamp` or `RampLink.rebaseRamp` after the member's lock is released (2.4, 2.5). |
 | N1 | `ramp` should be required and nullable, like `desired`. | Done (2.7, 3). |
 | N2 | `byCommandId` against `intoCommandId`, and the outcome `reason` against the problem `reason`. | The outcome field is `cancelReason`; `byCommandId` is documented beside `intoCommandId` (2.3, 3). |
 | N3 | Slot gaps undocumented. | The next call is aimed from the measured interval, and API.md states the step size (2.6). |

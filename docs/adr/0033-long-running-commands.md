@@ -81,3 +81,25 @@ a ramp had touched a device but was not yet installed, and a second lock scope t
 - `docs/STEP-9.md` 2.3, 2.7, 2.9 and 7; `docs/PLAN.md` §3.2, §3.4 and §10 step 9; `docs/H5-REVIEW.md` D13;
   `AGENTS.md` deliberate decisions on ramps.
 - ADR-0004, ADR-0005, ADR-0021, ADR-0027.
+
+## Implementation notes (step 9b2, the runner)
+
+- **The runner exists only where a service supplies a `RampPacer`.** The starter builds `RampRunner` under
+  `@ConditionalOnBean(RampPacer.class)`; with none, no runner is attached, a command that returns `Outcome.Ongoing`
+  is settled `failed` (`internal`), and both services run as before.
+- **The runner only ever `tryLock`s** (`RampOps.tryEnqueuePoint`), so the shared scheduler thread never waits on a
+  queue lock; a miss retries within 250 ms. It wakes at the next due tick, at most every 5 s, and the liveness check
+  `ramps` fails when a wake is more than 30 s late while ramps are tracked.
+- **A point's result is a `PointApplied`.** `Succeeded` carrying one landed a call; `Succeeded` without it skipped
+  the slot; `Failed` counts. An `END` that has not landed 60 s past its end becomes `failed`, `failedStep: ramp/end`.
+- **The watch is asked only of an armed ramp that is not ending**, and inline for the ramp's own room; a covering
+  ramp's verdict is applied after the member's lock is released. A watch that throws is logged and says nothing.
+- **Ordering of points and commands is by acceptance sequence** (`pointFirst`), so a point never jumps a command
+  accepted before it.
+- **Marks for a member nudge are set before the nudge is enqueued** (and taken back if it is refused), and expire
+  after the liveness limit.
+- **`DELETE`** answers `Cancelled`, `NoRamp`, or `Ending` (409 `ramp-ending`, past a Sonos commit point), makes no
+  device call, and adds a `HOLD` point when the device glides more than 2 s ahead.
+- **Structure.** The lane is split to keep each class inside the Checkstyle limits: `LockedQueue` (lock, view,
+  worker), `RampLane` (slot, points, cancel), `RampReactions` (nudges, reports, watch), `RampInstaller`,
+  `RampDeletes`, `RampOps` (what the ledger and runner ask of a queue), `RampLink` (what queues ask of the runner).

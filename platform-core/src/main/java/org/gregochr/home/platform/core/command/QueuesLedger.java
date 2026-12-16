@@ -3,10 +3,12 @@ package org.gregochr.home.platform.core.command;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.state.CancelReason;
 
 /**
  * The {@link CommandLedger} over one service's {@link CommandQueues}. It is an adapter and not an implementation on
@@ -49,6 +51,44 @@ final class QueuesLedger implements CommandLedger {
     @Override
     public Optional<CommandId> runningBefore(ResourceId resource, CommandFamily family, CommandId into) {
         return queues.runningBefore(resource, family, into);
+    }
+
+    @Override
+    public CompletableFuture<Void> cancelRamp(ResourceId resource, CancelReason reason, CommandId by,
+            OptionalLong olderThan) {
+        OptionalLong limit = olderThan.isPresent() || by == null ? olderThan
+            : queues.sequenceOf(by).map(OptionalLong::of).orElse(OptionalLong.empty());
+        return new RampOps(queues.requireQueue(resource)).cancel(reason, by, limit, limit);
+    }
+
+    @Override
+    public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason) {
+        return new RampOps(queues.requireQueue(resource)).cancelInstalled(rampId, reason);
+    }
+
+    @Override
+    public void markRebase(ResourceId rampResource, CommandId rampId, ResourceId member, CommandId nudge) {
+        new RampOps(queues.requireQueue(rampResource)).markRebase(rampId, member, nudge);
+    }
+
+    @Override
+    public long appliedSequence(ResourceId resource) {
+        return queues.requireQueue(resource).appliedSequence();
+    }
+
+    @Override
+    public void clearRebase(ResourceId rampResource, CommandId rampId, CommandId nudge) {
+        new RampOps(queues.requireQueue(rampResource)).clearRebase(rampId, nudge);
+    }
+
+    @Override
+    public Optional<RampView> ramp(ResourceId resource) {
+        return queues.requireQueue(resource).ramp();
+    }
+
+    @Override
+    public boolean commitPausing(ResourceId resource, CommandId rampId) {
+        return new RampOps(queues.requireQueue(resource)).commitPausing(rampId);
     }
 
     @Override

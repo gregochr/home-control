@@ -43,6 +43,11 @@ record RunningCommand(QueuedCommand command, Instant startedAt, long startedTick
             command.clientId(), command.enqueuedAt(), startedAt, null);
     }
 
+    /** True for a ramp's point, which is no one's command: it has no status, no pending id and no outcome. */
+    boolean internal() {
+        return command.spec() instanceof RampPoint;
+    }
+
     Optional<CommandFamily> family() {
         return command.spec().family();
     }

@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
@@ -19,7 +20,9 @@ import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
+import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.command.Sweep;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.room.SonosKinds;
@@ -84,6 +87,43 @@ class VolumeWriteLedgerTest {
         @Override
         public CompletableFuture<CommandStatus> await(CommandId id, Duration patience) {
             return real.await(id, patience);
+        }
+
+        @Override
+        public CompletableFuture<Void> cancelRamp(ResourceId resource, CancelReason reason, CommandId by,
+                OptionalLong olderThan) {
+            return real.cancelRamp(resource, reason, by, olderThan);
+        }
+
+        @Override
+        public void markRebase(ResourceId rampResource, CommandId rampId, ResourceId member, CommandId nudge) {
+            real.markRebase(rampResource, rampId, member, nudge);
+        }
+
+        @Override
+        public long appliedSequence(ResourceId resource) {
+            return real.appliedSequence(resource);
+        }
+
+        @Override
+        public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId,
+                CancelReason reason) {
+            return real.cancelInstalledRamp(resource, rampId, reason);
+        }
+
+        @Override
+        public void clearRebase(ResourceId rampResource, CommandId rampId, CommandId nudge) {
+            real.clearRebase(rampResource, rampId, nudge);
+        }
+
+        @Override
+        public Optional<RampView> ramp(ResourceId resource) {
+            return real.ramp(resource);
+        }
+
+        @Override
+        public boolean commitPausing(ResourceId resource, CommandId rampId) {
+            return real.commitPausing(resource, rampId);
         }
     }
 

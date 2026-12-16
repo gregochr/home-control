@@ -4,6 +4,8 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
 
+import org.gregochr.home.platform.core.state.CancelReason;
+
 /**
  * A service's description of one command type. The platform never sees a device type: queueing, supersession,
  * combining, {@code desired} and settling are all driven by this contract (docs/STEP-2.md "Command specs").
@@ -102,4 +104,18 @@ public interface CommandSpec {
      * @return the target, or null if unknown; for a command with no family, {@code before} itself
      */
     Object desired(Object before);
+
+    /**
+     * What this command, once accepted, does to a ramp of {@code ramping} (STEP-9 2.5): by default it overrides the
+     * ramp when it is of the same family (a nudge or a new set), and leaves it alone otherwise. A command that is a
+     * relative nudge returns {@link RampEffect.Rebase}.
+     *
+     * @param ramping the family the ramp writes
+     * @return the effect
+     */
+    default RampEffect onRamp(CommandFamily ramping) {
+        return family().filter(ramping::equals).isPresent()
+            ? new RampEffect.Cancel(CancelReason.OVERRIDDEN)
+            : RampEffect.NONE;
+    }
 }

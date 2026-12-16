@@ -255,6 +255,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
     `Preference-Applied: wait` once it is installed, the one 202 that carries it. A ramp is cancellable from
     acceptance (queued or resolving): a marked pending ramp never installs.
     [ADR-0033](docs/adr/0033-long-running-commands.md)
+  - **The ramp runner is optional and tries locks only.** The starter builds `RampRunner` only when the service has a
+    `RampPacer` bean; with none, an `Outcome.Ongoing` is settled `failed` (`internal`) and nothing else changes. The
+    runner never waits for a queue lock (`tryLock`, retry within 250 ms), and a point's `PointApplied` result is what
+    tells landed from skipped from failed. [ADR-0033](docs/adr/0033-long-running-commands.md)
   - **`QueueView` holds an immutable `RampView`**, never the mutable `ActiveRamp`, which is touched only under the
     queue lock. The runner, the pacers, `sequenceOf`, `status` and the shutdown fallback read only `RampView`s. The
     `ramp` member is computed only in the queue's `publish()`, and a device report carries it through.
@@ -266,6 +270,14 @@ Where a decision has an architecture decision record, the entry links to it (`do
     (`markRebase`, keyed by the nudge's command id), a point skips a marked member instead of cancelling, and the
     member's settle path rebases or clears the mark on every outcome; a leaked mark expires after `max-run` + 30 s.
     Member effects run after the member's queue lock is released, so one queue lock is held at a time.
+  - **Review fixes of 9b2 (2026-12-15).** A rebase-kind nudge is marked when its worker takes it (and at ramp
+    install for one already queued), and the mark is given back on every outcome; a nudge never rebases a ramp that
+    is still pending (it keeps its explicit `from`). A ramp that reaches install while the current ramp is past its
+    commit point (`PAUSING`) fails `conflict` / `ramp-ending` and the committed ramp goes on. A committed ramp whose
+    device is offline past `endAt` + 60 s or gone fails `ramp/pause`. A sweep by a command cancels only ramps
+    accepted before it. END retries are at least 250 ms apart, and a noop ramp issues only its `END` (no pacer, no
+    device call unless `thenOff`). The runner never waits for a queue lock, and ledger effects name the ramp they
+    judged. [ADR-0033](docs/adr/0033-long-running-commands.md)
   - **The Hue band and `ENDING`.** `HueRampWatch` is inactive until the first call lands, cancels on `on: false`
     only after a report has shown `on: true`, and treats a brightness inside `[min(prevAim, aim) − band, max(prevAim,
     aim) + band]` (band: 2 % or 3 units, whichever is larger) as the ramp's own; `prevAim` starts as the value before

@@ -1,11 +1,17 @@
 package org.gregochr.home.platform.web;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.QueueDependencies;
+import org.gregochr.home.platform.core.command.RampPacer;
+import org.gregochr.home.platform.core.command.RampRunner;
+import org.gregochr.home.platform.core.command.RampWatch;
 import org.gregochr.home.platform.core.testing.ServiceRules;
 import org.junit.jupiter.api.Tag;
 
@@ -18,6 +24,8 @@ import org.junit.jupiter.api.Tag;
 class StarterArchitectureTest {
 
     private static final String PLATFORM_OPEN_API = "org.gregochr.home.platform.web.openapi.PlatformOpenApi";
+    private static final String RAMP_CONFIGURATION =
+        "org.gregochr.home.platform.web.HomePlatformServiceAutoConfiguration$RampConfiguration";
     private static final String OPEN_API_CONFIGURATION =
         "org.gregochr.home.platform.web.HomePlatformServiceAutoConfiguration$OpenApiConfiguration";
 
@@ -40,6 +48,17 @@ class StarterArchitectureTest {
         .resideInAnyPackage("org.gregochr.home.platform.core..", "org.gregochr.home.platform.web..", "java..",
             "org.slf4j..", "tools.jackson..", "com.fasterxml.jackson.annotation..", "org.springframework..",
             "jakarta.servlet..", "io.swagger.v3.oas.models..", "org.springdoc.core.customizers..");
+
+    /** Only the auto-configuration builds the ramp runner, and only when the service supplies a pacer. */
+    @ArchTest
+    static final ArchRule ONLY_THE_AUTO_CONFIGURATION_CONSTRUCTS_THE_RAMP_RUNNER = onlyTheAutoConfigurationBuilds();
+
+    static ArchRule onlyTheAutoConfigurationBuilds() {
+        return noClasses().that().doNotHaveFullyQualifiedName(RAMP_CONFIGURATION)
+            .should().callConstructor(RampRunner.class, CommandQueues.class, QueueDependencies.class,
+                RampPacer.class, RampWatch.class)
+            .because("the ramp runner exists only when the service supplies a pacer, and the starter alone builds it");
+    }
 
     @ArchTest
     static final ArchRule DEPENDS_ON_NO_SERVICE = ServiceRules.noSiblingServices("org.gregochr.home.platform");

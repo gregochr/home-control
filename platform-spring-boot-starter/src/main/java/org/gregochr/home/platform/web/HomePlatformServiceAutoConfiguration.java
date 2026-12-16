@@ -9,6 +9,9 @@ import org.gregochr.home.platform.core.codec.EventCodec;
 import org.gregochr.home.platform.core.command.AvailabilityCheck;
 import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.RampPacer;
+import org.gregochr.home.platform.core.command.RampRunner;
+import org.gregochr.home.platform.core.command.RampWatch;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.command.FamilyProjection;
 import org.gregochr.home.platform.core.command.QueueConfig;
@@ -181,14 +184,30 @@ public class HomePlatformServiceAutoConfiguration {
         }
     }
 
+    /**
+     * The ramp runner, built only when the service supplies a {@link RampPacer} (STEP-9 2.3, ADR-0033). A service with
+     * none has no runner, and its ramp commands, if it had any, would fail: the platform alone adds no ramp.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnBean(RampPacer.class)
+    static class RampConfiguration {
+
+        @Bean
+        RampRunner rampRunner(CommandQueues queues, QueueDependencies dependencies, RampPacer pacer,
+                ObjectProvider<RampWatch> watch) {
+            return new RampRunner(queues, dependencies, pacer, watch.getIfAvailable(() -> RampWatch.NEVER));
+        }
+    }
+
     /** Starts the workers and brings everything down in order. */
     @Configuration(proxyBeanMethods = false)
     static class LifecycleConfiguration {
 
         @Bean
         ServiceLifecycle serviceLifecycle(CommandQueues queues, CommandResponses responses, SseSessions sessions,
-                WatchdogLifecycle watchdog, HomePlatformProperties properties) {
-            return new ServiceLifecycle(queues, responses, sessions, watchdog, properties.shutdownDrain());
+                WatchdogLifecycle watchdog, HomePlatformProperties properties, ObjectProvider<RampRunner> ramps) {
+            return new ServiceLifecycle(queues, responses, sessions, watchdog, properties.shutdownDrain(),
+                ramps.getIfAvailable());
         }
     }
 }

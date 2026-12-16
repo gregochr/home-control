@@ -8,6 +8,7 @@ import java.util.function.LongSupplier;
  *
  * @param sequence the next acceptance sequence
  * @param ledger what a running command may ask of the queues
+ * @param ramps what the queues know of the ramp runner
  */
-record QueueLinks(LongSupplier sequence, CommandLedger ledger) {
+record QueueLinks(LongSupplier sequence, CommandLedger ledger, RampLink ramps) {
 }

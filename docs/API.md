@@ -282,6 +282,7 @@ more is cut to 10, and 0 means no wait). The request is held until the command r
 | `merged` | The survivor's outcome, with the survivor's `commandId`: the command was folded into another, so the wait follows it. |
 | `cancelled` | 200 with the command's own outcome (`status` `cancelled`, `cancelReason`, `byCommandId`) and `Preference-Applied: wait`. Being cancelled is not a failure of the request. |
 | `superseded` | 200 with the superseded command's own `status` (`superseded`), `intoCommandId` and the survivor's `finalStatus`. "Your change was replaced" is not a success of this command. |
+| a ramp has started (a ramp endpoint only, from step 9c) | 202 with `status: running`, `Location` and `Preference-Applied: wait`, as soon as the ramp is installed. It never waits for the fade; if the ramp ends first, the row for its final status applies. |
 | N seconds pass first | The normal 202, **without** `Preference-Applied`. |
 
 Use it where you need to know the result (CineLight, liminal). Do not use it for a button that does not care.

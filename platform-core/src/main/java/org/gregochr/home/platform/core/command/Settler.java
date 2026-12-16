@@ -52,11 +52,26 @@ final class Settler {
      * pending id and desired from the resource's state, none of which needs the queue lock.
      */
     void settleAll(QueueView stuck) {
-        stuck.queued().forEach(command -> settle(command, Outcomes.droppedStale(), null));
+        stuck.queued().forEach(command -> settle(command, markOr(stuck, command, Outcomes.droppedStale()), null));
         RunningCommand current = stuck.running();
-        if (current != null) {
-            settle(current.command(), Outcomes.abandoned(), current.startedAt());
+        if (current != null && current.command().spec() instanceof RampPoint point) {
+            // The point never reports, and no ramp is left to hold it back: fenced, it sends nothing when it wakes.
+            point.fence();
         }
-        deps.store().update(resource, state -> state.withPendingCommandId(null).withDesired(null));
+        if (current != null && !current.internal()) {
+            settle(current.command(), markOr(stuck, current.command(), Outcomes.abandoned()), current.startedAt());
+        }
+        RampView ramp = stuck.ramp();
+        if (ramp != null) {
+            settle(ramp.command(), Outcomes.abandoned(), ramp.startedAt());
+        }
+        deps.store().update(resource,
+            state -> state.withPendingCommandId(null).withDesired(null).withRamp(null));
+    }
+
+    /** A ramp command that was cancelled while it waited ends as the cancel says, whatever shutdown would have said. */
+    private static Outcome markOr(QueueView stuck, QueuedCommand command, Outcome otherwise) {
+        Outcome.Cancelled mark = stuck.cancelled().get(command.id());
+        return mark != null ? mark : otherwise;
     }
 }
