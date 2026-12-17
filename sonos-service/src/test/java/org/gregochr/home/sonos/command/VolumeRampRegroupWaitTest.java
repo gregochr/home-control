@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -198,11 +199,18 @@ class VolumeRampRegroupWaitTest {
         assertThat(rig.sonos.calls()).noneMatch(call -> call.startsWith("pause("));
     }
 
-    private void cancelWhileParked(CommandId ramp) {
-        rig.queues.ledger().cancelInstalledRamp(rig.room(1), ramp, CancelReason.PAUSED);
+    /** Cancels the ramp; what is returned completes once the point that was running has finished. */
+    private CompletableFuture<Void> cancelWhileParked(CommandId ramp) {
+        return rig.queues.ledger().cancelInstalledRamp(rig.room(1), ramp, CancelReason.PAUSED);
     }
 
-    private void assertCancelled(CommandId ramp) throws Exception {
+    /**
+     * The cancel is settled when it is made, so the ramp's outcome says nothing of the point that was parked: what
+     * the point did is known only once it has finished, which the cancel's own future waits for.
+     */
+    private void assertCancelledAndTheParkedPointFinished(CommandId ramp, CompletableFuture<Void> cancel)
+        throws Exception {
+        cancel.get(TestPatience.SECONDS, TimeUnit.SECONDS);
         assertThat(rig.await(ramp).outcome()).isInstanceOf(Outcome.Cancelled.class);
     }
 
@@ -213,9 +221,9 @@ class VolumeRampRegroupWaitTest {
             takeTheFirstPoint(Duration.ofSeconds(2));
             Eventually.await("the point to be waiting for the volume lock",
                 () -> rig.locks.probe().volumeQueueLength(FakeIds.player(1)) == 1);
-            cancelWhileParked(ramp);
+            CompletableFuture<Void> cancel = cancelWhileParked(ramp);
             hold.close();
-            assertCancelled(ramp);
+            assertCancelledAndTheParkedPointFinished(ramp, cancel);
         }
 
         assertThat(volumeCalls()).isEmpty();
@@ -228,9 +236,9 @@ class VolumeRampRegroupWaitTest {
             takeTheFirstPoint(Duration.ofSeconds(2));
             Eventually.await("the point to be waiting for room 1's write lock",
                 () -> rig.locks.probe().volumeWriteQueueLength(FakeIds.player(1)) == 1);
-            cancelWhileParked(ramp);
+            CompletableFuture<Void> cancel = cancelWhileParked(ramp);
             hold.close();
-            assertCancelled(ramp);
+            assertCancelledAndTheParkedPointFinished(ramp, cancel);
         }
 
         assertThat(volumeCalls()).as("the point had read the ramp before the wait, and must not write after it")
@@ -245,9 +253,9 @@ class VolumeRampRegroupWaitTest {
             takeTheFirstPoint(Duration.ofSeconds(1));
             Eventually.await("the end to be waiting for the coordinator's lock to pause",
                 () -> rig.locks.probe().coordinatorQueueLength(FakeIds.player(1)) == 1);
-            cancelWhileParked(ramp);
+            CompletableFuture<Void> cancel = cancelWhileParked(ramp);
             hold.close();
-            assertCancelled(ramp);
+            assertCancelledAndTheParkedPointFinished(ramp, cancel);
         }
 
         assertThat(rig.sonos.calls()).noneMatch(call -> call.startsWith("pause("));
