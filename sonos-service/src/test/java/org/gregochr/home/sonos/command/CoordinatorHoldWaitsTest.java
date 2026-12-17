@@ -140,6 +140,22 @@ class CoordinatorHoldWaitsTest {
     }
 
     @Test
+    void aDirectRunsPlayOrPauseNeverChecksAgainstTheStaleCacheAfterItsStateRead() throws Exception {
+        // The cache says player 1 coordinates and never changes: it is what a refusal proved stale.
+        when(transport.readTopology(eq(ONE), notNull())).thenAnswer(call ->
+            new CallResult.Ok<>(coordinatedBy(3).orElseThrow()));
+
+        CoordinatorHold.Result<CallResult<Void>> sent = hold.transport(run, THREE, CoordinatorHold.Source.DIRECT,
+            HeldLock.deadline(), TransportSpec.Action.PLAYPAUSE, new AtomicBoolean());
+
+        assertThat(sent.failure()).isNull();
+        assertThat(sent.value()).isEqualTo(OK);
+        verify(transport).pause(eq(THREE), notNull());
+        verify(transport, never()).pause(eq(ONE), notNull());
+        verify(transport, never()).play(eq(ONE), notNull());
+    }
+
+    @Test
     void aTransportCallIsSentToTheCoordinatorWhenNothingChangesDuringTheWaits() throws Exception {
         assertThat(hold.transport(run, ONE, CoordinatorHold.Source.CACHE, HeldLock.deadline(),
             TransportSpec.Action.PLAYPAUSE, new AtomicBoolean()).value()).isEqualTo(OK);

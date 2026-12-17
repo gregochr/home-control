@@ -88,6 +88,29 @@ class ExecutorTransportTest {
     }
 
     @Test
+    void aPlayOrPauseRefusedOnAStaleCoordinatorChecksEveryTimeAgainstTheDirectReadAndNeverTheStaleCache()
+        throws Exception {
+        try (SonosRig rig = SonosRig.grouped(1, 2)) {
+            rig.sonos.transportOf(1, TransportState.PAUSED);
+            rig.sonos.transportOf(2, TransportState.PAUSED);
+            rig.sonos.failNext(Step.PLAY, 1, new CallResult.Refused<>(Refusal.NOT_COORDINATOR_OR_UNPLAYABLE, 800,
+                Step.PLAY));
+            Topology moved = Topologies.grouped(2, 2, 1);
+            // The read that finds the new coordinator, the one made with its lock held, and the one made after the
+            // state read; the link's cache (not updated by these reads in the fake) still says player 1 coordinates.
+            rig.sonos.readsAnswer(new CallResult.Ok<>(moved));
+            rig.sonos.readsAnswer(new CallResult.Ok<>(moved));
+            rig.sonos.readsAnswer(new CallResult.Ok<>(moved));
+
+            Outcome outcome = rig.run(2, new TransportSpec(Action.PLAYPAUSE));
+
+            assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
+            assertThat(rig.sonos.calls()).containsExactly("transportInfo(1)", "play(1)", "readTopology(2)",
+                "readTopology(2)", "transportInfo(2)", "readTopology(2)", "play(2)");
+        }
+    }
+
+    @Test
     void aRefusalWithTheSameCoordinatorFailsAsNotAvailable() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
             rig.sonos.failNext(Step.NEXT, 1, new CallResult.Refused<>(Refusal.NOT_AVAILABLE_NOW, 701, Step.NEXT));

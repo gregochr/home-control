@@ -34,8 +34,13 @@ import org.gregochr.home.sonos.device.TransportState;
  * and a room that keeps moving ends the command {@code group-changed}; a room that has left the topology, or whose
  * group has no coordinator that can be reached, ends it {@code gone} or {@code no-coordinator}, as every command does.
  * There are two sources for the re-check: the link's cache, for a first send, and a direct read of the household, for
- * the retry after a speaker refused (a refusal proves the cache stale, so it cannot be believed again). A ramp's pause
- * is pinned to the group the end checked and never follows the room anywhere else.
+ * the retry after a speaker refused (a refusal proves the cache stale, so it cannot be believed again). <strong>Every
+ * check of a run uses the run's source</strong>: the check after each lock wait, the one after a play-or-pause's state
+ * read, and the re-resolution at each hop (which reads again under the new coordinator's lock). A direct check is a
+ * device read, so it can block: it is placed after every other blocking step of the run and right before the send,
+ * and for a play-or-pause it is the read after the state read. A ramp's pause is pinned to the group the end checked,
+ * never follows the room anywhere else and is never retried after a refusal here (the end is tried again from the
+ * runner), so its checks are always from the cache.
  */
 final class CoordinatorHold {
 
@@ -148,7 +153,8 @@ final class CoordinatorHold {
     Result<CallResult<Void>> transport(Run run, PlayerId first, Source source, Deadline deadline,
                                        TransportSpec.Action action, AtomicBoolean paused)
         throws InterruptedException, HouseholdLocks.LockWaitException {
-        return hold(run, first, source, deadline, coordinator -> sendTransport(run, action, coordinator, paused));
+        return hold(run, first, source, deadline,
+            coordinator -> sendTransport(run, action, source, coordinator, paused));
     }
 
     /**
@@ -245,6 +251,15 @@ final class CoordinatorHold {
 
     /** With C held: read the group, and send only if the room is still on this coordinator. */
     private <R> Step<R> recheck(Run run, Source source, PlayerId held, OnCoordinator<R> body) {
+        return judge(run, source, held, body);
+    }
+
+    /**
+     * Reads the room's group from the run's source and judges it: a way to send on {@code held}, the coordinator to go
+     * to, or why there is none. Every check of a run goes through here, so a run never reads the group from a source
+     * other than the one it selected (a direct run never falls back to the cache, which a refusal proved stale).
+     */
+    private <R> Step<R> judge(Run run, Source source, PlayerId held, OnCoordinator<R> body) {
         Look look = source == Source.CACHE ? new Look(cached(run), null) : direct(run);
         if (look.failure() != null) {
             return Step.failed(look.failure());
@@ -274,27 +289,29 @@ final class CoordinatorHold {
         };
     }
 
-    private Step<CallResult<Void>> sendTransport(Run run, TransportSpec.Action action, PlayerId coordinator,
-                                                 AtomicBoolean paused) {
+    private Step<CallResult<Void>> sendTransport(Run run, TransportSpec.Action action, Source source,
+                                                 PlayerId coordinator, AtomicBoolean paused) {
         return switch (action) {
             case PLAY -> Step.sent(transport.play(coordinator, run.callDeadline()));
             case PAUSE -> Step.sent(transport.pause(coordinator, run.callDeadline()));
             case NEXT -> Step.sent(transport.next(coordinator, run.callDeadline()));
             case PREVIOUS -> Step.sent(transport.previous(coordinator, run.callDeadline()));
-            case PLAYPAUSE -> playOrPause(run, coordinator, paused);
+            case PLAYPAUSE -> playOrPause(run, source, coordinator, paused);
         };
     }
 
     /**
-     * Reads the speaker's state, which is a blocking call, so the room's group is read from the cache again after it,
-     * and the pause or play follows at once: the check made before the read was not the final one.
+     * Reads the speaker's state, which is a blocking call, so the room's group is read again after it, from the run's
+     * own source, and the pause or play follows at once: the check made before the read was not the final one. For a
+     * direct run that read is a device read, and so a blocking step too; it is the last one, after the state read and
+     * right before the send, so nothing waits between it and the send.
      */
-    private Step<CallResult<Void>> playOrPause(Run run, PlayerId coordinator, AtomicBoolean paused) {
+    private Step<CallResult<Void>> playOrPause(Run run, Source source, PlayerId coordinator, AtomicBoolean paused) {
         CallResult<TransportState> state = transport.transportInfo(coordinator, run.callDeadline());
         if (!(state instanceof CallResult.Ok<TransportState> ok)) {
             return Step.sent(state.flatMap(read -> new CallResult.Ok<>(null)));
         }
-        return judge(cached(run), coordinator, held -> {
+        return judge(run, source, coordinator, held -> {
             paused.set(isPlaying(ok.value()));
             return Step.sent(paused.get() ? transport.pause(held, run.callDeadline())
                 : transport.play(held, run.callDeadline()));
