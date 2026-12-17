@@ -240,6 +240,29 @@ class HueRampRunTest {
     }
 
     @Test
+    void aColourOnlyRampOnAGroupAtAnotherBrightnessIsNotCancelledByTheReportOfItsOwnColourChange() throws Exception {
+        rig.service.cacheChanged(Fx.changed(data -> ((ObjectNode) Fx.find(data, 20).path("dimming"))
+            .put("brightness", 80.0)));
+        install(Fx.ROOM_1, new RampRequest("colour", Curve.LINEAR, 40.0, 40.0, 454, 250, 60_000, null, false));
+        RigPump.advanceUntilRequests(rig, Duration.ZERO, ROOM_PATH, 1);
+        awaitCalls(ROOM_PATH, 1);
+        RigPump.advanceUntilRequests(rig, Duration.ofSeconds(1), ROOM_PATH, 2);
+        awaitCalls(ROOM_PATH, 2);
+        assertThat(bodies(ROOM_PATH)).as("the ramp sends colour and never brightness")
+            .allSatisfy(body -> assertThat(body.has("dimming")).isFalse());
+
+        rig.service.cacheChanged(Fx.changed(data -> {
+            ((ObjectNode) Fx.find(data, 20).path("dimming")).put("brightness", 80.0);
+            ((ObjectNode) Fx.find(data, 100)).putObject("color_temperature").put("mirek", 300)
+                .put("mirek_valid", true);
+        }));
+
+        assertThat(ramp(Fx.ROOM_1).phase()).as("the colour report is the ramp's own, not an outside change")
+            .isNotEqualTo(RampView.Phase.ENDING);
+        assertThat(rig.queues.ledger().ramp(Fx.ROOM_1)).isPresent();
+    }
+
+    @Test
     void aRampBeyondTheLimitFailsConflictRampLimitAndOneOnTheSameGroupIsNotCounted() throws Exception {
         rig.close();
         rig = HueRig.ramping(1);

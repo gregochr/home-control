@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.gregochr.home.hue.catalogue.Fx;
+import org.gregochr.home.hue.catalogue.HueProblems;
 import org.gregochr.home.hue.catalogue.Lighting;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.RampStart;
@@ -101,6 +102,14 @@ class HueRampStarterTest extends ExecutorTestBase {
     void aRampWithNoColourAtAllNeedsNoReportedColourTemperature() throws Exception {
         assertThat(start(request(10.0, 80, null, null), new Lighting(true, 40.0, null, null)).plan().mirekFrom())
             .isNull();
+    }
+
+    @Test
+    void theStartCarriesTheLimitSoTheInstallCanEnforceItAcrossGroups() throws Exception {
+        RampStart start = start(request(10.0, 80, null, null), new Lighting(true, 40.0, null, null));
+
+        assertThat(start.limit().problem()).isEqualTo(HueProblems.rampLimit());
+        assertThat(start.limit().max()).isPositive();
     }
 
     @Test

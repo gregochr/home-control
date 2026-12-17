@@ -1,6 +1,7 @@
 package org.gregochr.home.hue.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.time.Duration;
 import java.util.OptionalLong;
@@ -191,6 +192,41 @@ class RampCallsTest {
 
         assertThat(body.has("dimming")).isFalse();
         assertThat(body.has("color_temperature")).isTrue();
+    }
+
+    @Test
+    void aColourOnlyCallAimsAtTheBrightnessTheWatchAlreadyExpectsNotAtOneItDidNotSend() {
+        RampPlan plan = RampPlan.ofValues(Curve.LINEAR, HueScales.BRIGHTNESS, 40, 40, 454, 250, 60_000);
+        RampView ramp = new RampViews.Builder(plan).beforeUnits(HueScales.BRIGHTNESS.toUnits(80)).build();
+
+        RampCalls.Call call = step(ramp, START + SECOND, 1, OptionalLong.empty());
+
+        assertThat(call.body().has("dimming")).isFalse();
+        assertThat(call.applied().units()).as("the group stays at 80, the level before the ramp")
+            .isEqualTo(HueScales.BRIGHTNESS.toUnits(80));
+        assertThat(call.applied().mirek()).isBetween(250, 454);
+    }
+
+    @Test
+    void aColourOnlyCallAfterTheLightsWereTurnedOnKeepsTheLevelThatCallLanded() {
+        RampPlan plan = RampPlan.ofValues(Curve.LINEAR, HueScales.BRIGHTNESS, 40, 40, 454, 250, 60_000);
+        RampView ramp = new RampViews.Builder(plan).armed(HueScales.BRIGHTNESS.toUnits(40),
+            HueScales.BRIGHTNESS.toUnits(40)).build();
+
+        assertThat(step(ramp, START + SECOND, 1, OptionalLong.empty()).applied().units())
+            .isEqualTo(HueScales.BRIGHTNESS.toUnits(40));
+    }
+
+    @Test
+    void aCallThatSendsTheBrightnessAimsAtIt() {
+        RampPlan plan = RampPlan.ofValues(Curve.LINEAR, HueScales.BRIGHTNESS, 20, 80, null, null, 60_000);
+        RampView ramp = new RampViews.Builder(plan).beforeUnits(HueScales.BRIGHTNESS.toUnits(50)).build();
+
+        RampCalls.Call call = step(ramp, START + SECOND, 1, OptionalLong.empty());
+
+        assertThat(call.body().has("dimming")).isTrue();
+        assertThat(call.applied().units()).isCloseTo(HueScales.BRIGHTNESS.toUnits(
+            call.body().path("dimming").path("brightness").asDouble()), within(0.5));
     }
 
     @Test

@@ -46,6 +46,11 @@ class RampAimedTest {
     void aLedgerThatDoesNotOverrideItDoesNothing() {
         CommandLedger plain = Mockito.mock(CommandLedger.class, Mockito.CALLS_REAL_METHODS);
 
-        plain.pointAimed(lounge, new CommandId(UUID.randomUUID()), 1.0);
+        CommandId ramp = new CommandId(UUID.randomUUID());
+
+        plain.pointAimed(lounge, ramp, 1.0);
+
+        Mockito.verify(plain).pointAimed(lounge, ramp, 1.0);
+        Mockito.verifyNoMoreInteractions(plain);
     }
 }

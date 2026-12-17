@@ -21,8 +21,10 @@ import org.gregochr.home.platform.core.ramp.RampPlan;
  *
  * <p>It resolves {@code from} (the brightness the group is at, or 0 when it is off) and {@code mirekFrom} (the group's
  * reported colour temperature) from the state just before the command, and fails the command {@code conflict} with a
- * {@code reason} when the service already runs as many ramps as it allows ({@code ramp-limit}), when it has no
- * colour temperature to start from ({@code no-mirek}), or no brightness ({@code no-brightness}).
+ * {@code reason} when the service already runs as many ramps as it allows ({@code ramp-limit}; the check here is an
+ * early answer, and the install makes it final, under one lock across every group, so two ramps on different groups
+ * cannot both take the last slot), when it has no colour temperature to start from ({@code no-mirek}), or no
+ * brightness ({@code no-brightness}).
  */
 final class HueRampStarter {
 
@@ -50,7 +52,8 @@ final class HueRampStarter {
         double beforeUnits = on && before.brightness() != null ? HueScales.BRIGHTNESS.toUnits(before.brightness())
             : 0.0;
         return new Outcome.Ongoing(new RampStart(request.rampKey(), request.fingerprint(), plan, start.startAt(),
-            start.startTick(), beforeUnits, request.thenOff(), !on, Set.of(), overlaps(current, group)));
+            start.startTick(), beforeUnits, request.thenOff(), !on, Set.of(), overlaps(current, group))
+            .limitedTo(new RampStart.Limit(maxActive, HueProblems.rampLimit())));
     }
 
     private static Integer mirekFrom(RampRequest request, Lighting before) {

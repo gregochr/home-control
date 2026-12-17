@@ -77,19 +77,22 @@ final class RampCalls {
         long next = kind == RampPoint.Kind.END || onCall ? now : next(ramp, now, activeRamps, lastSent);
         double units = kind == RampPoint.Kind.END ? plan.toUnits() : ramp.unitsAt(next);
         Integer mirek = kind == RampPoint.Kind.END ? plan.mirekTo() : ramp.mirekAt(next);
-        return call(plan, onCall, new Aim(units, mirek), now, next);
+        return call(ramp, onCall, new Aim(units, mirek), now, next);
     }
 
     /** What a call aims at: a brightness in units and a colour temperature, if the ramp moves one. */
     private record Aim(double units, Integer mirek) {
     }
 
-    private static Call call(RampPlan plan, boolean onCall, Aim aim, long now, long next) {
+    private static Call call(RampView ramp, boolean onCall, Aim aim, long now, long next) {
+        RampPlan plan = ramp.plan();
         long transitionMs = onCall ? 0 : Math.max(TRANSITION_FLOOR_MS, (next - now) / NANOS_PER_MILLI);
         boolean levelMoves = Double.compare(plan.fromUnits(), plan.toUnits()) != 0;
         Double brightness = levelMoves || onCall ? plan.scale().toValue(aim.units()) : null;
+        // The aim is what the call sends: a call with no brightness leaves it where the watch last expected it.
+        double aimedUnits = brightness != null ? aim.units() : ramp.aim();
         return new Call(RampBodies.call(onCall, brightness, aim.mirek(), transitionMs),
-            new PointApplied(aim.units(), aim.mirek(), onCall, now + transitionMs * NANOS_PER_MILLI));
+            new PointApplied(aimedUnits, aim.mirek(), onCall, now + transitionMs * NANOS_PER_MILLI));
     }
 
     private static long next(RampView ramp, long now, int activeRamps, OptionalLong lastSent) {

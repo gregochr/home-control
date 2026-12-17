@@ -47,18 +47,42 @@ final class RampLink {
     }
 
     private final java.util.Set<ResourceId> counted = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Object countLock = new Object();
+
+    /**
+     * Claims a ramp slot for a queue that is about to install one, if fewer than {@code max} queues hold a ramp. The
+     * check and the claim are one step under a lock that is a leaf (nothing is called while it is held), so two
+     * installs on different queues cannot both pass at the last slot. A queue that already holds a ramp always passes:
+     * the newcomer replaces it. The slot is freed by {@link #cleared}, which every end of a ramp already calls.
+     */
+    boolean admit(ResourceId queue, int max) {
+        synchronized (countLock) {
+            if (counted.contains(queue)) {
+                return true;
+            }
+            if (counted.size() >= max) {
+                return false;
+            }
+            installed(queue);
+            return true;
+        }
+    }
 
     /** A queue has installed a ramp (called under that queue's lock, so it is never late). */
     void installed(ResourceId queue) {
-        if (counted.add(queue)) {
-            installed.incrementAndGet();
+        synchronized (countLock) {
+            if (counted.add(queue)) {
+                installed.incrementAndGet();
+            }
         }
     }
 
     /** A queue has cleared its ramp slot (called under that queue's lock). */
     void cleared(ResourceId queue) {
-        if (counted.remove(queue)) {
-            installed.decrementAndGet();
+        synchronized (countLock) {
+            if (counted.remove(queue)) {
+                installed.decrementAndGet();
+            }
         }
     }
 
