@@ -260,6 +260,19 @@ class VolumeRampPointsTest {
     }
 
     @Test
+    void aGroupThatChangesWhileTheCommitPointIsTakenEndsTheRampAsDoneWithoutAPause() throws Exception {
+        RampView view = install("""
+            {"rampKey":"sleep-1","curve":"linear","from":40,"to":20,"durationMs":20000,"thenOff":true}""");
+        RecordingLedger ledger = new RecordingLedger(rig.queues.ledger(), new ArrayList<>());
+        ledger.grantCommitThen(() -> rig.sonos.publish(Topologies.groups(9, new int[] {1}, new int[] {2})));
+
+        assertThat(run(end(view), ledger)).isInstanceOfSatisfying(Outcome.Succeeded.class,
+            succeeded -> assertThat(succeeded.applied()).as("past the commit point the ramp is done").isNotNull());
+
+        assertThat(pauses()).isZero();
+    }
+
+    @Test
     void aRampCancelledWhileAPointWaitsDoesNotWriteTheRoomsAfterTheOneItWasWriting() throws Exception {
         RampView view = install(LINEAR);
         Gate gate = rig.sonos.hold(Step.SET_VOLUME, 1);

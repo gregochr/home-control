@@ -193,11 +193,12 @@ final class VolumeRampRunner {
      * first try went out (it landed, or the user has stopped or played the room since, and either way a second pause
      * is not the ramp's to make). Called under T. The wait for the coordinator's lock, and for the ramp's
      * queue lock that the commit point takes, can outlast the group read and the stop check above, so with the
-     * coordinator's lock held {@link CoordinatorHold#pause} takes the commit point first and only then reads the group
-     * and asks the stop check again, with nothing between them and the pause: a group that has changed, or a room
-     * seen stopped, after the commit point is not paused and the ramp ends as done (the cancel is refused there). A
-     * pause the speaker refuses is not sent anywhere else: the end is tried again, and the next try reads the group
-     * afresh and checks it against the rooms the ramp tracks.
+     * coordinator's lock held {@link CoordinatorHold#pause} first reads the group and asks the stop check without
+     * waiting (a group that changed while the end waited ends the ramp {@code external-change}, with no commit), then
+     * takes the commit point and checks the group and the stops again, with nothing between them and the pause: a
+     * group that changes, or a room seen stopped, in the window of the commit is not paused and the ramp ends as done
+     * (the cancel is refused past the commit point). A pause the speaker refuses is not sent anywhere else: the end
+     * is tried again, and the next try reads the group afresh and checks it against the rooms the ramp tracks.
      */
     private Ended pause(Run run, RampView view, double units, Group group, Written written)
         throws InterruptedException, HouseholdLocks.LockWaitException {
@@ -209,6 +210,10 @@ final class VolumeRampRunner {
             () -> retried && stops.seen(view.id()),
             () -> retried || run.context().ledger().commitPausing(run.context().resource(), view.id()));
         long now = run.context().ticker().getAsLong();
+        if (result.failure() != null) {
+            return new Ended(written.regroupedAfter(), retried ? applied(units, now)
+                : new Outcome.Succeeded(false, null));
+        }
         CoordinatorHold.Paused paused = result.value();
         return switch (paused.skipped()) {
             case STOPPED -> new Ended(written, applied(units, now));

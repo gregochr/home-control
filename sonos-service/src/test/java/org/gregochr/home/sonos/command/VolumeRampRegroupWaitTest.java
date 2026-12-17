@@ -124,10 +124,6 @@ class VolumeRampRegroupWaitTest {
             cancelled -> assertThat(cancelled.reason()).isEqualTo(CancelReason.EXTERNAL_CHANGE));
     }
 
-    private void assertEndedAsDoneWithoutAPause(CommandId ramp) throws Exception {
-        assertThat(rig.await(ramp).outcome()).isInstanceOf(Outcome.Succeeded.class);
-    }
-
     private void takeTheFirstPoint(Duration at) {
         rig.scheduler.advance(at);
         Eventually.await("the runner's pass to leave nothing undone", () -> RunnerWakes.passIsComplete(rig.ramps));
@@ -183,8 +179,7 @@ class VolumeRampRegroupWaitTest {
     }
 
     @Test
-    void anEndPastItsCommitPointDoesNotPauseWhenTheGroupChangedWhileItWaitedForTheCoordinatorsLock()
-        throws Exception {
+    void anEndDoesNotPauseWhenTheGroupChangedWhileItWaitedForTheCoordinatorsLock() throws Exception {
         CommandId ramp = post(SLEEP);
         try (Hold hold = coordinator(1)) {
             RampPump.advance(rig, 1, 19);
@@ -193,7 +188,7 @@ class VolumeRampRegroupWaitTest {
                 () -> rig.locks.probe().coordinatorQueueLength(FakeIds.player(1)) == 1);
             room3Leaves();
             hold.close();
-            assertEndedAsDoneWithoutAPause(ramp);
+            assertCancelledAsAnExternalChange(ramp);
         }
 
         assertThat(rig.sonos.calls()).noneMatch(call -> call.startsWith("pause("));

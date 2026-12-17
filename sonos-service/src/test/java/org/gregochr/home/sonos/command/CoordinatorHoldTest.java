@@ -209,7 +209,7 @@ class CoordinatorHoldTest {
     }
 
     @Test
-    void aPausePinnedToAGroupThatChangedAfterTheCommitIsNotSentAndEndsPastTheCommitPoint() throws Exception {
+    void aPausePinnedToAGroupThatChangedIsNotSentAndTheCommitIsNotTaken() throws Exception {
         when(transport.topology()).thenReturn(coordinatedBy(3));
         AtomicBoolean committed = new AtomicBoolean();
 
@@ -218,13 +218,13 @@ class CoordinatorHoldTest {
             return true;
         });
 
-        assertThat(result.value().skipped()).isEqualTo(CoordinatorHold.Skipped.REGROUPED);
-        assertThat(committed).as("the commit comes first, so the group is checked after it").isTrue();
+        assertThat(result.failure()).isEqualTo(DeviceOutcomes.groupChanged());
+        assertThat(committed).as("a group that changed before the commit is cancelled, not committed").isFalse();
         verify(transport, never()).pause(eq(ONE), notNull());
     }
 
     @Test
-    void aPauseForARoomSeenStoppedMeanwhileIsNotSentAndTheCommitIsTakenFirst() throws Exception {
+    void aPauseForARoomSeenStoppedMeanwhileIsNotSentAndTheCommitIsNotTaken() throws Exception {
         when(transport.topology()).thenReturn(coordinatedBy(1));
         AtomicBoolean committed = new AtomicBoolean();
 
@@ -234,7 +234,7 @@ class CoordinatorHoldTest {
         });
 
         assertThat(result.value().skipped()).isEqualTo(CoordinatorHold.Skipped.STOPPED);
-        assertThat(committed).isTrue();
+        assertThat(committed).isFalse();
         verify(transport, never()).pause(eq(ONE), notNull());
     }
 

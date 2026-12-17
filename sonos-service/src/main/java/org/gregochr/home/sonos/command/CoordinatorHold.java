@@ -186,21 +186,23 @@ final class CoordinatorHold {
     }
 
     /**
-     * A ramp's pause at its end, pinned to the group the end checked. Under C, the blocking step comes first: the
-     * commit point (which takes the ramp's queue lock) is taken, so a ramp cancelled meanwhile is not paused. Then the
-     * final checks, which wait for nothing: the group is read again from the cache and a pause the user has made moot
-     * (the room was seen stopped since an earlier try went out) is not sent; and then the pause, with nothing between.
-     * A group that is not the planned one, or a room seen stopped, after the commit point was taken is past the point
-     * where the ramp can be cancelled, so the ramp ends as done with no pause. A pause the speaker refuses is returned
-     * as it is and never followed to another coordinator.
+     * A ramp's pause at its end, pinned to the group the end checked. Under C: first a pre-check that waits for
+     * nothing (the group read again from the cache, and a pause the user has made moot, the room having been seen
+     * stopped since an earlier try went out): a group that changed while the end waited for C ends the ramp
+     * {@code external-change}, as before, with no commit. Then the blocking step: the commit point, which takes the
+     * ramp's queue lock, so a ramp cancelled meanwhile is not paused. Then the final checks, which wait for nothing:
+     * the group again, then the stops; and then the pause, with nothing between. Only a change caught by these final
+     * checks, in the short window of the commit, is past the point where the ramp can be cancelled, so the ramp ends
+     * as done with no pause ({@link Skipped#REGROUPED}). A pause the speaker refuses is returned as it is and never
+     * followed to another coordinator.
      *
      * @param run the ramp's queue command
      * @param planned the group the end checked
-     * @param stopped asked with C held, after the commit, without waiting: the room was seen stopped since the first
-     *     try, so a second pause is not the ramp's to make
+     * @param stopped asked with C held, before the commit and again after it, without waiting: the room was seen
+     *     stopped since the first try, so a second pause is not the ramp's to make
      * @param commit asked with C held, first (it can block on the ramp's queue lock): takes the commit point; false if
      *     the ramp was cancelled meanwhile
-     * @return what the pause came to
+     * @return what the pause came to, or a failure (as a regroup) if the group had already changed before the commit
      * @throws InterruptedException if interrupted while waiting
      * @throws HouseholdLocks.LockWaitException if the lock is not free in time
      */
@@ -208,6 +210,12 @@ final class CoordinatorHold {
         throws InterruptedException, HouseholdLocks.LockWaitException {
         PlayerId coordinator = planned.coordinator();
         return locks.underCoordinator(coordinator, run.lockDeadline(), () -> {
+            if (!DeviceOutcomes.sameGroup(planned, cached(run))) {
+                return new Result<>(null, DeviceOutcomes.groupChanged());
+            }
+            if (stopped.getAsBoolean()) {
+                return new Result<>(new Paused(Skipped.STOPPED, null), null);
+            }
             if (!commit.getAsBoolean()) {
                 return new Result<>(new Paused(Skipped.COMMIT_REFUSED, null), null);
             }

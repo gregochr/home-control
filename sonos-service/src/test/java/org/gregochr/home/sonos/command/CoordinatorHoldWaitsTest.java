@@ -186,13 +186,17 @@ class CoordinatorHoldWaitsTest {
     }
 
     @Test
-    void aPauseWaitingForCIsNotSentWhenTheGroupChangedWhileItWaited() throws Exception {
+    void aPauseWaitingForCIsNotSentOrCommittedWhenTheGroupChangedWhileItWaited() throws Exception {
         var planned = topology.get().orElseThrow().groupOf(ONE).orElseThrow();
         CompletableFuture<CoordinatorHold.Result<CoordinatorHold.Paused>> done = new CompletableFuture<>();
+        AtomicBoolean committed = new AtomicBoolean();
         try (HeldLock lock = coordinatorLockHeld(rig.locks)) {
             Thread.ofVirtual().start(() -> {
                 try {
-                    done.complete(hold.pause(run, planned, () -> false, () -> true));
+                    done.complete(hold.pause(run, planned, () -> false, () -> {
+                        committed.set(true);
+                        return true;
+                    }));
                 } catch (InterruptedException | HouseholdLocks.LockWaitException | RuntimeException e) {
                     done.completeExceptionally(e);
                 }
@@ -200,10 +204,11 @@ class CoordinatorHoldWaitsTest {
             Eventually.await("the pause to wait for C", () -> rig.locks.probe().coordinatorQueueLength(ONE) == 1);
             topology.set(coordinatedBy(3));
             lock.close();
-            assertThat(done.get(TestPatience.SECONDS, TimeUnit.SECONDS).value().skipped())
-                .isEqualTo(CoordinatorHold.Skipped.REGROUPED);
+            assertThat(done.get(TestPatience.SECONDS, TimeUnit.SECONDS).failure())
+                .isEqualTo(DeviceOutcomes.groupChanged());
         }
 
+        assertThat(committed).as("a group that changed while it waited for C is cancelled, not committed").isFalse();
         verify(transport, never()).pause(eq(ONE), notNull());
     }
 }

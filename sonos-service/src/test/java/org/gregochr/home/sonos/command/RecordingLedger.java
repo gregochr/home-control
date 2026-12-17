@@ -22,6 +22,8 @@ final class RecordingLedger implements CommandLedger {
     private final CommandLedger real;
     private final List<String> order;
     private boolean refuseCommit;
+    private boolean grantCommit;
+    private Runnable onCommit = () -> { };
 
     RecordingLedger(CommandLedger real, List<String> order) {
         this.real = real;
@@ -31,6 +33,16 @@ final class RecordingLedger implements CommandLedger {
     /** Makes {@code commitPausing} answer false, as it does for a ramp that was cancelled meanwhile. */
     void refuseCommit() {
         this.refuseCommit = true;
+    }
+
+    /**
+     * Makes {@code commitPausing} answer true without asking the real ledger (a point run by hand is not the ramp's
+     * running end, which the real commit needs), and runs {@code what} once it has answered, as the end of a wait on
+     * the ramp's queue lock would be.
+     */
+    void grantCommitThen(Runnable what) {
+        this.grantCommit = true;
+        this.onCommit = what;
     }
 
     @Override
@@ -119,6 +131,8 @@ final class RecordingLedger implements CommandLedger {
 
     @Override
     public boolean commitPausing(ResourceId resource, CommandId rampId) {
-        return !refuseCommit && real.commitPausing(resource, rampId);
+        boolean committed = grantCommit || !refuseCommit && real.commitPausing(resource, rampId);
+        onCommit.run();
+        return committed;
     }
 }
