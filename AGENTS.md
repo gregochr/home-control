@@ -367,9 +367,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
     `TopologyCache` publishes a regroup without any lock (T orders only our own topology writes), so the group read
     under T can be stale once the point has waited for V or a room's W. Under each room's W the point reads the room's
     group again and compares it (coordinator and members, `DeviceOutcomes.sameGroup`) with the one its targets were
-    built from; a change writes nothing more and cancels `external-change`. The end's pause takes the commit point
-    first, with the coordinator's lock held, and only then checks the group and the stops; past the commit point a
-    regroup ends the ramp as done with no pause. **The rule is structural** (round 3b): every call aimed at a
+    built from; a change writes nothing more and cancels `external-change`. The end's pause, with the coordinator's
+    lock held, first checks the group and the stops without waiting (a group changed while it waited for C cancels
+    `external-change`, with no commit), then takes the commit point, then checks them again; past the commit point
+    a regroup ends the ramp as done with no pause. **The rule is structural** (round 3b): every call aimed at a
     coordinator (play, pause, next, previous, the play-or-pause read, a favourite or a stream, and a ramp's end pause)
     is made only by `CoordinatorHold`, and every group member's volume write (a ramp step and end, a group volume, a
     play's volume steps) only by `MemberWrite`, and an ArchUnit rule (`SonosArchitectureTest`) keeps every other class
@@ -386,9 +387,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
     room that moved to its new coordinator (up to three coordinators for a first send from the cache, two for the retry
     after a refusal, read directly and never from the cache, since the refusal proved the cache stale), then ends
     `group-changed`; a room gone from the topology or a group with no reachable coordinator ends `gone` or
-    `no-coordinator`. A ramp's pause is pinned to the group the end checked (no following): with C held it takes the
-    commit point first, then checks the group and `RampStops`, then pauses; a group change or a stop seen after the
-    commit point ends the ramp as done with no pause. `MemberWrite` takes the member's aim first (a ramp's
+    `no-coordinator`. A ramp's pause is pinned to the group the end checked (no following): with C held it checks the group and
+    `RampStops` without waiting (a change cancels `external-change`, with no commit), takes the commit point, checks
+    them again, then pauses; only a change in the window of the commit ends the ramp as done with no pause. `MemberWrite` takes the member's aim first (a ramp's
     `pointAimed`; an aim a check then stops is taken back by the point's `pointRefused` when no member reached a
     speaker, and otherwise stays in the band, which only widens it), then judges that the ramp is still the installed
     one and the point not fenced (`gone`), then the caller's staleness (a newer command wrote
