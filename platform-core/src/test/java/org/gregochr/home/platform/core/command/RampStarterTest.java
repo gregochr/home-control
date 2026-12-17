@@ -222,13 +222,16 @@ class RampStarterTest {
     }
 
     private void endsOnce(Consumer<RampRig> trigger, CommandEventStatus status) {
-        RecordingSubscriber sink = new RecordingSubscriber();
-        rig.h.store.subscribe(null, sink);
         CommandId id = rig.install("lounge", dusk("dusk"));
         rig.pacer.next = view -> Optional.of(view.startTick());
         rig.tick("lounge");
 
         trigger.accept(rig);
+
+        // Subscribed only now, replaying the whole ring from seq 0: a trigger may step the manual clock, and a
+        // subscriber already receiving would see a delivery in flight "blocked" for minutes and close itself.
+        RecordingSubscriber sink = new RecordingSubscriber();
+        rig.h.store.subscribe(QueueHarness.EPOCH + "-0", sink);
 
         assertThat(rig.ramp("lounge").map(RampView::id)).as("the ramp is over").isNotEqualTo(Optional.of(id));
         assertThat(eventsOf(sink, id, status)).as("one event for its end").isEqualTo(1);

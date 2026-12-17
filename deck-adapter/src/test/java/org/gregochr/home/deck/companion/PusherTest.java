@@ -184,8 +184,10 @@ class PusherTest {
             rig.offer("b", "1");
             rig.advanceTo(start.plus(SPACING));
             rig.companion.awaitCalls(2);
+            // The fake records the call before the worker has recorded its answer, so wait for the answer itself.
+            Eventually.await("Companion to be reported unreachable",
+                () -> "no".equals(rig.pusher.report().get("reachable")));
             assertThat(rig.pusher.status("b")).as("the value is kept").isEqualTo(PushStatus.PENDING);
-            assertThat(rig.pusher.report()).containsEntry("reachable", "no");
 
             retryAfter(Duration.ofSeconds(1), 2);
             retryAfter(Duration.ofSeconds(2), 3);
