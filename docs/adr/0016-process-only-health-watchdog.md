@@ -43,6 +43,13 @@ box shared with production services.
 - **Kubernetes-style probes only.** There is no orchestrator here; compose's healthcheck only marks a container
   unhealthy and doesn't restart it.
 
+## Amendment, 2026-12-17: a bash probe, not a JVM
+
+The container healthcheck (image `HEALTHCHECK` and compose) is `docker/healthcheck.sh`, installed at
+`/opt/healthcheck/probe.sh` (root-owned, mode 0555): bash's `/dev/tcp` sends `GET /actuator/health/liveness` to
+`127.0.0.1:${HEALTH_PORT}` and passes only on an `HTTP/1.1 200` status line, failing after 3 s without an answer. It
+replaces a Java probe that started a JVM every 10 s (idle CPU spikes). The semantics are unchanged: liveness only.
+
 ## Consequences
 
 - Good: the deploy gate tests the release, not the devices.

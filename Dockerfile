@@ -30,8 +30,7 @@ RUN ./mvnw --batch-mode --no-transfer-progress -pl "${MODULE}" -am test-compile 
 COPY . .
 RUN ./mvnw --batch-mode --no-transfer-progress -pl "${MODULE}" -am package \
         -DskipTests -Djacoco.skip=true -Dcheckstyle.skip=true -Dspotbugs.skip=true \
-    && java -Djarmode=tools -jar "${MODULE}/target/app.jar" extract --layers --destination /extracted \
-    && javac -d /healthcheck docker/Healthcheck.java
+    && java -Djarmode=tools -jar "${MODULE}/target/app.jar" extract --layers --destination /extracted
 
 FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
 ARG PORT
@@ -43,9 +42,9 @@ COPY --from=build /extracted/dependencies/ ./
 COPY --from=build /extracted/spring-boot-loader/ ./
 COPY --from=build /extracted/snapshot-dependencies/ ./
 COPY --from=build /extracted/application/ ./
-COPY --from=build /healthcheck /opt/healthcheck
+COPY --chown=root:root --chmod=0555 docker/healthcheck.sh /opt/healthcheck/probe.sh
 USER 10001
-# The JRE image has no curl, hence the small Java probe. 60 s covers a slow start on the Mac mini.
+# The JRE image has no curl, so the probe is a small bash script (no JVM starts every interval). 60 s covers a slow start on the Mac mini.
 HEALTHCHECK --start-period=60s --interval=10s --timeout=5s --retries=3 \
-    CMD ["java", "-Xmx32m", "-XX:TieredStopAtLevel=1", "-cp", "/opt/healthcheck", "Healthcheck"]
+    CMD ["/opt/healthcheck/probe.sh"]
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-XX:+UseCompactObjectHeaders", "-jar", "/app/app.jar"]
