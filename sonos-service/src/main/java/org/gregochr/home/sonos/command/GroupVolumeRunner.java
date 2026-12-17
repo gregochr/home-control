@@ -32,7 +32,8 @@ import org.slf4j.LoggerFactory;
  * it, the device write and the record are atomic under it, and the lock is let go before the next member. The group
  * is also compared with the one planned for under T for reading, and again under each member's W (a regroup is
  * published without T, so the waits for V and for W can outlast the read before them); a change ends the command as
- * {@code group-changed} before the next write (finding B8, docs/H5-REVIEW.md). Nothing here takes V or C while holding W.
+ * {@code group-changed} before the next write (finding B8, docs/H5-REVIEW.md). Nothing here takes V or C while
+ * holding W.
  */
 final class GroupVolumeRunner {
 
@@ -154,19 +155,20 @@ final class GroupVolumeRunner {
     }
 
     /**
-     * Writes one member under its own W: the group is read again (a regroup is published without T, so the group
-     * read before the waits for V and for W may be stale), then the check for a newer write, the device call and the
-     * record are one step. A null result when a newer command (a play's volume, say) already wrote this member, so
-     * this older one must not.
+     * Writes one member under its own W. Empty-handed (a null result) when a newer command (a play's volume, say)
+     * already wrote this member, so this older one must not; that is judged first, so a member a newer command
+     * regrouped and wrote is skipped as stale and the rest of the group is still written (finding B8). Then the group
+     * is read again (a regroup is published without T, so the group read before the waits for V and for W may be
+     * stale), and a change writes nothing. Then the device call and the record, under the one lock.
      */
     private Member writeMember(Run run, GroupVolumeSpec spec, Group group, GroupTarget target)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         return locks.underVolumeWrite(target.player(), run.lockDeadline(), () -> {
-            if (!DeviceOutcomes.sameGroup(group, group(run))) {
-                return new Member(null, true);
-            }
             if (newerApplied(run, target)) {
                 return new Member(null, false);
+            }
+            if (!DeviceOutcomes.sameGroup(group, group(run))) {
+                return new Member(null, true);
             }
             CallResult<Void> result = transport.setVolume(target.player(), Math.min(spec.requested(), target.cap()),
                 run.callDeadline());
