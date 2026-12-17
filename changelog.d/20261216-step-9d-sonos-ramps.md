@@ -72,3 +72,9 @@ The retry after a refusal (a transport command, a favourite or a stream) compare
 with the coordinator the hold actually sent to, not the one the command started with: a hold that followed the room to
 a new coordinator, which then refused, now retries on the coordinator a fresh read finds even when that is the one the
 command started with.
+
+Review round 3e (PR #153, platform-core, so Hue too): a ramp counts as replaced by an overlapping newcomer only if it
+can be cancelled. An overlap that is past its commit point is not: the newcomer fails `409 ramp-ending`, the problem a
+ramp on a queue whose own ramp is committed already gets, so the limit is never exceeded and two ramps never run on
+shared lights. A ramp that commits after that check and before the cancel is caught by reading the overlap again after the
+cancel: the newcomer then gives way with the same problem.

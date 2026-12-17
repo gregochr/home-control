@@ -30,6 +30,14 @@ final class RampOps {
         return queue.underLock(() -> lane.cancelInstalled(rampId, reason, by));
     }
 
+    /** Fails the installed ramp if it is the one named, whatever its phase; the lock is waited for. */
+    void giveWay(CommandId rampId) {
+        queue.underLock(() -> {
+            lane.giveWay(rampId);
+            return Boolean.TRUE;
+        });
+    }
+
     /**
      * Ends the ramp the runner judged, if it is still installed, because its device is gone or offline for good. It
      * never waits for the lock, so the scheduler's thread is never blocked: a miss is tried again at the next wake.

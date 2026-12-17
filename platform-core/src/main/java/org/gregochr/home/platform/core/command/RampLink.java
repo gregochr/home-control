@@ -55,9 +55,11 @@ final class RampLink {
      * check and the claim are one step under a lock that is a leaf (nothing is called while it is held), so two
      * installs on different queues cannot both pass at the last slot. A queue that already holds a ramp always passes:
      * the newcomer replaces it, and so does a ramp on any queue in {@code replaced} (the queues whose ramps this
-     * install is about to cancel), which are not counted against it. Their slots are freed when the cancels
-     * land, so for that moment the count may be above {@code max}, and a racing install is refused: it errs towards
-     * refusing. The slot is freed by {@link #cleared}, which every end of a ramp already calls.
+     * install is about to cancel, and which are never past their commit point: the install refuses a newcomer whose
+     * overlap is, since a committed ramp cannot be cancelled), which are not counted against it. Their slots are
+     * freed when the cancels land, so for that moment the count may be above {@code max}, and a racing install is
+     * refused: it errs towards refusing. The slot is freed by {@link #cleared}, which every end of a ramp already
+     * calls.
      */
     boolean admit(ResourceId queue, int max, Collection<ResourceId> replaced) {
         synchronized (countLock) {
@@ -263,6 +265,11 @@ final class RampLink {
         OptionalLong sequence = nudge == null ? OptionalLong.empty()
             : queues.sequenceOf(nudge).map(OptionalLong::of).orElse(OptionalLong.empty());
         new RampOps(queues.requireQueue(rampResource)).rebase(rampId, member, units, nudge, sequence, settleStamp);
+    }
+
+    /** Fails the ramp a queue has installed, if it is still the one named, as an overlap it could not replace. */
+    void giveWay(ResourceId resource, CommandId rampId) {
+        new RampOps(queues.requireQueue(resource)).giveWay(rampId);
     }
 
     /** Marks a nudge on a ramp, if it is still queued or running on its member when the ramp's lock is held. */

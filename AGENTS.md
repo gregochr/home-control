@@ -387,7 +387,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
     the one after a play-or-pause's state read, each hop's) is a direct read, which is a blocking step placed last, right
     before the send; a ramp's pause is always from the cache; the retry after a refusal compares the fresh
     read with the coordinator the hold **actually sent to** (`Result.sentTo`), which after a hop is not the one the
-    command started with). The helpers send
+    command started with). A ramp counts as replaced only if a cancel can end it: an overlapping ramp past its commit point
+    refuses the newcomer `409 ramp-ending` (as on its own queue), and a commit that lands between that check and the
+    cancel makes the newcomer give way after the cancel. The helpers send
     only if the group is still the one the command read. `CoordinatorHold` follows a
     room that moved to its new coordinator (up to three coordinators for a first send from the cache, two for the retry
     after a refusal, read directly and never from the cache, since the refusal proved the cache stale), then ends

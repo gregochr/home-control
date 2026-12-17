@@ -337,6 +337,13 @@ final class RampLane {
         return true;
     }
 
+    /** Fails the installed ramp as one that could not replace an overlap, if it is the one named; frees its slot. */
+    void giveWay(CommandId rampId) {
+        if (active != null && active.id().equals(rampId)) {
+            complete(active, new Outcome.Failed(Problems.rampEnding()));
+        }
+    }
+
     /** Ends the installed ramp as cancelled, if it is the one named, unless it is past its commit point. */
     CompletableFuture<Void> cancelInstalled(CommandId rampId, CancelReason reason, CommandId by) {
         if (active != null && active.id().equals(rampId)) {
