@@ -21,6 +21,13 @@ changes v1's scope (CLAUDE.md, "Out of scope for v1").
    the CLAUDE.md heading in that repo (a small PR), and update the `~/IdeaProjects/plex-webhooks` paths in this
    repo's CLAUDE.md and `docs/PLAN.md`.
 
+## Idle CPU from the compose healthcheck
+
+*Noticed 2026-12-17.* Each service's compose healthcheck (`compose.yaml`, the shared `healthcheck` block) starts a
+JVM every 10 s, which shows as idle CPU spikes in `docker stats`. Options: a 30 s interval (deploy.sh waits on
+health, so check its timeout first), or a lighter probe that needs no JVM (a plain TCP or HTTP check from a tool
+already in the image).
+
 ## Event history and a Kafka sandbox
 
 *Raised by the owner 2026-12-16 as Kafka for an event bus, partly as a learning exercise for work. The decision is
