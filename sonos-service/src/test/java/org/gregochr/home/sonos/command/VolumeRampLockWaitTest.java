@@ -47,6 +47,7 @@ class VolumeRampLockWaitTest {
         String lounge = rig.states.catalogue().roomOf(FakeIds.player(1)).orElseThrow().key().value();
         ramp = rig.commands.ramp(lounge, Bodies.json(LINEAR), SonosRig.CLIENT);
         Eventually.await("the ramp to be installed", () -> view().isPresent());
+        RampPump.awaitTracked(rig, 1);
     }
 
     @AfterEach

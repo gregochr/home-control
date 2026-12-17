@@ -32,6 +32,7 @@ public final class RampPump {
      * @param seconds how many seconds to move
      */
     public static void advance(SonosRig rig, int room, int seconds) {
+        awaitTracked(rig, room);
         for (int second = 0; second < seconds; second++) {
             rig.scheduler.advance(Duration.ofSeconds(1));
             settle(rig, room);
@@ -45,8 +46,22 @@ public final class RampPump {
      * @param room the number of the room whose ramp is watched for its point in flight
      */
     public static void settle(SonosRig rig, int room) {
+        awaitTracked(rig, room);
         Eventually.await("the runner's pass to leave nothing undone", () -> RunnerWakes.passIsComplete(rig.ramps));
         Eventually.await("the point to finish", () -> rig.queues.ledger().ramp(rig.room(room))
             .map(view -> !view.pointInFlight()).orElse(true));
+    }
+
+    /**
+     * Waits until the runner tracks the room's ramp, if one is installed. The ramp is published before the runner is
+     * told of it, so a test that moves the clock the moment the ramp can be read can pass the time a point is due at
+     * before any pass can see the ramp: the point is then never issued, which a loaded machine shows.
+     *
+     * @param rig a rig made by {@link SonosRig#ramping}
+     * @param room the number of the room whose ramp is waited for
+     */
+    public static void awaitTracked(SonosRig rig, int room) {
+        Eventually.await("the runner to track the installed ramp",
+            () -> rig.queues.ledger().ramp(rig.room(room)).isEmpty() || RunnerWakes.tracking(rig.ramps) > 0);
     }
 }

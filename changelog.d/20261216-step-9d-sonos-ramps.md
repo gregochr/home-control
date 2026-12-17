@@ -28,3 +28,12 @@ being paused, so a pause that is tried again is not made after the room was seen
 limit that `RampLink.admit` enforces atomically at install, and `admit` does not count the ramps the install replaces;
 `SonosRamps.CANCEL_WAIT` bounds the wait for a cancel (one device call's limit, 5 s). A reset of an idempotent call
 followed by a refused repeat is reported as a reset (in doubt), not as undelivered.
+
+Review round 2 (PR #153): a ramp point reads the ramp's view again after every lock wait and under each room's write
+lock, so a nudge that wins the volume lock while a point waits is a rebase and not an `overridden` cancel, and a
+step's level and its landed time are those of the moment the call goes out. A ramp's end never follows a refused pause
+to another coordinator (`TransportRunner.pauseHeld`); the retried end checks the group against the tracked rooms.
+`RampRunner.wakeFor` returns a `Wake` (armed delay and whether the pass left nothing undone) instead of a `Duration`
+compared by identity. The ramp tests wait for the runner to track a ramp before they move the manual clock: a ramp
+is published before the runner is told of it, so under load (PIT's coverage run in CI) the clock could pass the time of
+a point that no pass could see yet, and the point was never issued.

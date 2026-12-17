@@ -29,4 +29,16 @@ public final class RunnerWakes {
     public static boolean passIsComplete(RampRunner runner) {
         return runner.wakeFor().complete();
     }
+
+    /**
+     * Returns how many ramps the runner is tracking. A ramp is published before the runner is told of it (the queue
+     * lock is released first), so a test that moves its manual clock the moment the ramp can be read can move it
+     * past a due point that no pass can see yet.
+     *
+     * @param runner the runner
+     * @return the number of ramps it tracks
+     */
+    public static int tracking(RampRunner runner) {
+        return runner.tracking();
+    }
 }

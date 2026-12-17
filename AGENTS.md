@@ -358,7 +358,15 @@ Where a decision has an architecture decision record, the entry links to it (`do
     `paused` cancel is the command that wrote or paused a covered room (`cancelInstalledRamp(…, by)`), and is null when
     the override was found at a point (a write recorded by sequence names no command) or the cause was not a command (a
     regroup, a stop reported by the speaker). The wait for such a cancel is `SonosRamps.CANCEL_WAIT`, one device call's
-    limit (5 s), after which the command goes on and the cancel completes by itself. The shared test pump for threaded
+    limit (5 s), after which the command goes on and the cancel completes by itself. **A point carries nothing about
+    its ramp across a lock wait** (Codex, PR #153): `VolumeRampRunner` reads the ramp's published view again after the
+    waits for T and the coordinator's V, and again under each room's W, and judges (base, live marks, group) and
+    writes from that, so a nudge that took the lock while the point waited is a rebase and no override, and a step's
+    level is sampled from the curve at that moment, not when the point was taken; the applied value and tick it
+    reports are the ones sampled (STEP-9 2.3). A ramp's pause never goes through a command's refusal redirect:
+    `TransportRunner.pauseHeld` returns a refusal as it is, and the end, tried again, reads the group afresh and checks
+    it against the tracked rooms, so a room regrouped in the Sonos app is not paused as another group's coordinator.
+    The shared test pump for threaded
     ramp tests is `RampPump` (it repeats the runner's pass until `RunnerWakes.passIsComplete`, as `RigPump` does for Hue).
     The pass that finds a ramp's queue lock busy hands the ramp nothing; so the pacer is told (`RampPacer.declined`,
     called by `RampRunner` when `tryEnqueuePoint` finds the lock busy) and `SonosRampPacing` gives back the tick it
