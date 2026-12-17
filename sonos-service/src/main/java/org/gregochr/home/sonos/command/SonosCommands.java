@@ -7,12 +7,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
-import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
+import org.gregochr.home.platform.core.command.RampCommands;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
-import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.room.Catalogue;
 import org.gregochr.home.sonos.room.RoomLookup;
@@ -41,6 +40,7 @@ public final class SonosCommands {
     private final CommandQueues queues;
     private final SonosSettings settings;
     private final Runnable refreshFavourites;
+    private final RampIntake intake;
 
     /**
      * Creates the enqueue path.
@@ -50,9 +50,11 @@ public final class SonosCommands {
      * @param queues the platform's command queues
      * @param settings the owner's configuration (the volume step, the default coordinator)
      * @param refreshFavourites asks the favourites cache for one coalesced read, when an alias is not found
+     * @param intake turns a ramp body into its command
      */
     public SonosCommands(RoomLookup rooms, SonosTransport transport, CommandQueues queues, SonosSettings settings,
-                         Runnable refreshFavourites) {
+                         Runnable refreshFavourites, RampIntake intake) {
+        this.intake = intake;
         this.refreshFavourites = refreshFavourites;
         this.rooms = rooms;
         this.transport = transport;
@@ -123,6 +125,36 @@ public final class SonosCommands {
     }
 
     /**
+     * Queues a volume ramp on the room.
+     *
+     * @param room the room key
+     * @param body {@code {"rampKey", "curve", "from"?, "to", "durationMs", "startAt"?, "thenOff"?}}
+     * @param clientId the caller
+     * @return the command's id; a re-post of the same key and body while the ramp is queued or running is the
+     *     ramp's own id
+     */
+    public CommandId ramp(String room, JsonNode body, String clientId) {
+        Topology topology = household();
+        Catalogue.RoomEntry entry = rooms.find(room);
+        RampSpec spec = intake.spec(body);
+        available(entry, topology, false);
+        return queues.enqueue(SonosKinds.room(entry.key()), spec, clientId);
+    }
+
+    /**
+     * Cancels the room's ramp. It makes no device call and skips the offline and queue-full checks, because
+     * cancelling must work when the speaker is offline or the queue is full.
+     *
+     * @param room the room key
+     * @param rampKey only the ramp with this key, or any ramp if null
+     * @return what was done
+     */
+    public RampCommands.Cancellation cancelRamp(String room, String rampKey) {
+        Catalogue.RoomEntry entry = rooms.find(room);
+        return RampCommands.cancel(queues, SonosKinds.room(entry.key()), rampKey);
+    }
+
+    /**
      * Queues setting every room of the room's group to one volume.
      *
      * @param room the room key
@@ -159,7 +191,7 @@ public final class SonosCommands {
         }
         available(entry, topology, false);
         available(target, topology, true);
-        return queues.enqueue(SonosKinds.room(entry.key()), new GroupSpec(entry.key().value(), to), clientId);
+        return queues.enqueue(SonosKinds.room(entry.key()), GroupingSpec.group(entry.key().value(), to), clientId);
     }
 
     /**
@@ -173,7 +205,7 @@ public final class SonosCommands {
         Topology topology = household();
         Catalogue.RoomEntry entry = rooms.find(room);
         available(entry, topology, false);
-        return queues.enqueue(SonosKinds.room(entry.key()), new UngroupSpec(entry.key().value()), clientId);
+        return queues.enqueue(SonosKinds.room(entry.key()), GroupingSpec.ungroup(entry.key().value()), clientId);
     }
 
     /**
@@ -195,7 +227,7 @@ public final class SonosCommands {
         }
         available(entry, topology, false);
         available(target, topology, !together(entry, target, topology));
-        return queues.enqueue(SonosKinds.room(entry.key()), new GroupToggleSpec(entry.key().value(), to), clientId);
+        return queues.enqueue(SonosKinds.room(entry.key()), GroupingSpec.toggle(entry.key().value(), to), clientId);
     }
 
     /**
@@ -233,12 +265,13 @@ public final class SonosCommands {
     public CommandId stream(String room, JsonNode body, String clientId) {
         Topology topology = household();
         Catalogue.RoomEntry entry = rooms.find(room);
-        StreamTarget target = StreamUrls.target(Validation.text(body, "url"), Validation.text(body, "title"));
+        Validation.stream(body);
         List<String> members = members(entry, body);
         Integer volume = Validation.optionalVolume(body);
         // A play that names members skips the coordinator check: its write phase decides who the coordinator is.
         available(entry, topology, members == null);
-        return queues.enqueue(SonosKinds.room(entry.key()), new StreamSpec(target, members, volume), clientId);
+        return queues.enqueue(SonosKinds.room(entry.key()),
+            new StreamSpec(Validation.stream(body), members, volume), clientId);
     }
 
     private String defaultCoordinator() {
@@ -264,7 +297,7 @@ public final class SonosCommands {
             }
             Optional<Catalogue.RoomEntry> room = rooms.findOptional(key);
             if (room.isEmpty()) {
-                unknown.add(ResourceKey.isValid(key) ? key : "<invalid>");
+                unknown.add(Validation.keyForError(key));
             } else {
                 found.add(room.get());
             }

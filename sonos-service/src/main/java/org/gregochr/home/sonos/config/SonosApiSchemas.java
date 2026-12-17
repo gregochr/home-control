@@ -23,6 +23,9 @@ final class SonosApiSchemas {
 
     private static final int MAX_MEMBERS = 32;
     private static final int MAX_URL = 2_048;
+    private static final int MAX_RAMP_KEY = 64;
+    private static final long MIN_RAMP_MS = 1_000;
+    private static final long MAX_RAMP_MS = 14_400_000;
 
     private static final ObjectSpec VOLUME_REQUEST = ObjectSpec.of("VolumeRequest", volume().required())
         .example(Map.of("volume", 30));
@@ -36,6 +39,22 @@ final class SonosApiSchemas {
         string("title").required().minLength(1).describe("What the speaker shows. Control characters are "
             + "removed and it is cut to 200 characters; it must not be blank after that"), members(),
         volume().nullable().describe("A volume to set on every room of the group before the audio starts"));
+
+    private static final ObjectSpec RAMP_REQUEST = ObjectSpec.of("RampRequest",
+        string("rampKey").required().minLength(1).maxLength(MAX_RAMP_KEY).describe("The client's key for the ramp: "
+            + "letters, digits, dots, dashes and underscores. A re-post of a key with the same body while the ramp "
+            + "is queued or running is the same ramp; the same key with another body replaces it"),
+        string("curve").required().oneOf("cubic", "linear", "logarithmic", "wake")
+            .describe("The shape of the fade"),
+        volume("from").nullable().describe("The volume to start from; the room's own volume when the ramp starts "
+            + "if absent. A startAt in the past needs it"),
+        volume("to").required().describe("The volume to end on"),
+        integer("durationMs").required().range(MIN_RAMP_MS, MAX_RAMP_MS).describe("How long the ramp lasts; the "
+            + "service's home.ramps.max-duration may be lower"),
+        FieldSpec.dateTime("startAt").nullable().describe("When the ramp starts, an RFC 3339 time with an offset; "
+            + "when the request is accepted if absent. A past time resumes the ramp part-way along the curve"),
+        bool("thenOff").nullable().describe("Pause the room when the ramp ends")).example(Map.of("rampKey",
+        "sleep-1", "curve", "cubic", "to", 0, "durationMs", 600_000, "thenOff", true));
 
     private static final ObjectSpec TRACK = ObjectSpec.of("Track", string("title").nullable(),
         string("artist").nullable(), string("album").nullable());
@@ -54,7 +73,8 @@ final class SonosApiSchemas {
             "PUT " + room + "/group-volume", BodySpec.required(VOLUME_REQUEST),
             "POST " + room + "/group", BodySpec.optional(GROUP_REQUEST),
             "POST " + room + "/favourites/{alias}", BodySpec.optional(FAVOURITE_REQUEST),
-            "POST " + room + "/stream", BodySpec.required(STREAM_REQUEST));
+            "POST " + room + "/stream", BodySpec.required(STREAM_REQUEST),
+            "POST " + room + "/ramp", BodySpec.required(RAMP_REQUEST));
     }
 
     /**
@@ -67,7 +87,11 @@ final class SonosApiSchemas {
     }
 
     private static FieldSpec volume() {
-        return integer("volume").range(0, SonosSettings.VOLUME_MAX);
+        return volume("volume");
+    }
+
+    private static FieldSpec volume(String name) {
+        return integer(name).range(0, SonosSettings.VOLUME_MAX);
     }
 
     private static FieldSpec members() {

@@ -1,0 +1,1266 @@
+{
+  "consumer": {
+    "name": "liminal"
+  },
+  "interactions": [
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+      },
+      "description": "a re-post of the sleep ramp after the service restarted",
+      "key": "5d745a0",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room bed1 plays, its speaker answers commands, and a sleep ramp started 20 minutes ago"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "curve": "logarithmic",
+            "durationMs": 1800000,
+            "from": 40,
+            "rampKey": "sleep-9f2c1e",
+            "startAt": "2026-12-14T22:00:00.000Z",
+            "thenOff": true,
+            "to": 0
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "generators": {
+          "body": {
+            "$.startAt": {
+              "dataType": "STRING",
+              "expression": "${startAt}",
+              "type": "ProviderState"
+            }
+          }
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "liminal"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.durationMs": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.from": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.rampKey": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[A-Za-z0-9._-]{1,64}"
+                }
+              ]
+            },
+            "$.startAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/rooms/bed1/ramp"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "commandId": "00000000-0000-4000-8000-000000000042",
+            "status": "running"
+          },
+          "contentType": "application/json; charset=UTF-8",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json; charset=UTF-8"
+          ],
+          "Location": [
+            "/v1/commands/00000000-0000-4000-8000-000000000042"
+          ],
+          "Preference-Applied": [
+            "wait"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.commandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            },
+            "Location": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "/v1/commands/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          }
+        },
+        "status": 202
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "ramp": {
+              "commandId": "00000000-0000-4000-8000-000000000042",
+              "curve": "logarithmic",
+              "durationMs": 2100000,
+              "endAt": "2026-12-14T22:35:00.000Z",
+              "failures": 2,
+              "from": 40,
+              "lastProblem": {
+                "type": "urn:home-control:problem:device-timeout"
+              },
+              "mirekFrom": null,
+              "mirekTo": null,
+              "rampKey": "sleep-9f2c1e",
+              "startAt": "2026-12-14T22:00:00.000Z",
+              "state": "running",
+              "thenOff": true,
+              "to": 0
+            },
+            "reported": {
+              "online": true,
+              "playback": "PLAYING",
+              "volume": 20
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 2,
+          "service": "sonos",
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for a room with a ramp whose last point failed",
+      "key": "50ed9d26",
+      "matchingRules": {
+        "body": {
+          "$.data.ramp.commandId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.data.ramp.curve": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "cubic|linear|logarithmic|wake"
+              }
+            ]
+          },
+          "$.data.ramp.durationMs": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.data.ramp.endAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+              }
+            ]
+          },
+          "$.data.ramp.failures": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "[1-9]\\d*"
+              }
+            ]
+          },
+          "$.data.ramp.from": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.data.ramp.lastProblem.type": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "urn:home-control:problem:[a-z-]+"
+              }
+            ]
+          },
+          "$.data.ramp.rampKey": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[A-Za-z0-9._-]{1,64}"
+              }
+            ]
+          },
+          "$.data.ramp.startAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+              }
+            ]
+          },
+          "$.data.ramp.state": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "scheduled|running|ending"
+              }
+            ]
+          },
+          "$.data.ramp.thenOff": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.data.ramp.to": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.data.reported.volume": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge plays and a ramp runs on it whose last point failed"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "ramp": {
+              "commandId": "00000000-0000-4000-8000-000000000042",
+              "curve": "logarithmic",
+              "durationMs": 2100000,
+              "endAt": "2026-12-14T22:35:00.000Z",
+              "failures": 0,
+              "from": 40,
+              "lastProblem": null,
+              "mirekFrom": null,
+              "mirekTo": null,
+              "rampKey": "sleep-9f2c1e",
+              "startAt": "2026-12-14T22:00:00.000Z",
+              "state": "running",
+              "thenOff": true,
+              "to": 0
+            },
+            "reported": {
+              "online": true,
+              "playback": "PLAYING",
+              "volume": 20
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 1,
+          "service": "sonos",
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for a room with a ramp",
+      "key": "52e171ee",
+      "matchingRules": {
+        "body": {
+          "$.data.ramp.commandId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.data.ramp.curve": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "cubic|linear|logarithmic|wake"
+              }
+            ]
+          },
+          "$.data.ramp.durationMs": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.data.ramp.endAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+              }
+            ]
+          },
+          "$.data.ramp.failures": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "0"
+              }
+            ]
+          },
+          "$.data.ramp.from": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.data.ramp.rampKey": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[A-Za-z0-9._-]{1,64}"
+              }
+            ]
+          },
+          "$.data.ramp.startAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+              }
+            ]
+          },
+          "$.data.ramp.state": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "scheduled|running|ending"
+              }
+            ]
+          },
+          "$.data.ramp.thenOff": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.data.ramp.to": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.data.reported.volume": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge plays and a ramp runs on it"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+      },
+      "description": "a sleep ramp of a room that pauses at the end",
+      "key": "f8fa39bd",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge plays and its speaker answers commands"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "curve": "logarithmic",
+            "durationMs": 1800000,
+            "rampKey": "sleep-9f2c1e",
+            "thenOff": true,
+            "to": 0
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "liminal"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.durationMs": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.rampKey": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[A-Za-z0-9._-]{1,64}"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/rooms/lounge/ramp"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "commandId": "00000000-0000-4000-8000-000000000042",
+            "status": "running"
+          },
+          "contentType": "application/json; charset=UTF-8",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json; charset=UTF-8"
+          ],
+          "Location": [
+            "/v1/commands/00000000-0000-4000-8000-000000000042"
+          ],
+          "Preference-Applied": [
+            "wait"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.commandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            },
+            "Location": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "/v1/commands/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          }
+        },
+        "status": 202
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+      },
+      "description": "a wake ramp of a room",
+      "key": "aee19d9f",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge plays and its speaker answers commands"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "curve": "wake",
+            "durationMs": 1200000,
+            "from": 10,
+            "rampKey": "wake-7-1765000000",
+            "to": 40
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "liminal"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.durationMs": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.from": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.rampKey": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[A-Za-z0-9._-]{1,64}"
+                }
+              ]
+            },
+            "$.to": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/rooms/lounge/ramp"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "commandId": "00000000-0000-4000-8000-000000000042",
+            "status": "running"
+          },
+          "contentType": "application/json; charset=UTF-8",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json; charset=UTF-8"
+          ],
+          "Location": [
+            "/v1/commands/00000000-0000-4000-8000-000000000042"
+          ],
+          "Preference-Applied": [
+            "wait"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.commandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            },
+            "Location": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "/v1/commands/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          }
+        },
+        "status": 202
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "ramp": null,
+            "reported": {
+              "online": true,
+              "playback": "PLAYING",
+              "volume": 20
+            }
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 3,
+          "service": "sonos",
+          "type": "state"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a state event for a room with no ramp",
+      "key": "1c0b79d2",
+      "matchingRules": {
+        "body": {
+          "$.data.reported.volume": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge plays and no ramp runs on it"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+      },
+      "description": "a pause of a room with a ramp running",
+      "key": "c5407bb4",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge plays, its speaker answers commands, and a ramp runs on it"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "liminal"
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/rooms/lounge/pause"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "clientId": "liminal",
+            "command": "pause",
+            "commandId": "00000000-0000-4000-8000-000000000042",
+            "status": "succeeded"
+          },
+          "contentType": "application/json; charset=UTF-8",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json; charset=UTF-8"
+          ],
+          "Preference-Applied": [
+            "wait"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.commandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "clientId": "liminal",
+            "command": "ramp",
+            "commandId": "00000000-0000-4000-8000-000000000042",
+            "finishedAt": "2026-12-14T22:35:00.000Z",
+            "status": "succeeded"
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 7,
+          "service": "sonos",
+          "type": "command"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a succeeded ramp command event",
+      "key": "3d8bb262",
+      "matchingRules": {
+        "body": {
+          "$.data.commandId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.data.finishedAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge's ramp ended with the room paused"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "clientId": "liminal",
+            "command": "ramp",
+            "commandId": "00000000-0000-4000-8000-000000000042",
+            "finishedAt": "2026-12-14T22:35:00.000Z",
+            "problem": {
+              "failedStep": "ramp/pause",
+              "type": "urn:home-control:problem:device-timeout"
+            },
+            "status": "failed"
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 6,
+          "service": "sonos",
+          "type": "command"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a failed ramp command event",
+      "key": "44546a9e",
+      "matchingRules": {
+        "body": {
+          "$.data.commandId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.data.finishedAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge's ramp failed at its pause"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "byCommandId": "00000000-0000-4000-8000-000000000043",
+            "cancelReason": "paused",
+            "clientId": "liminal",
+            "command": "ramp",
+            "commandId": "00000000-0000-4000-8000-000000000042",
+            "finishedAt": "2026-12-14T22:35:00.000Z",
+            "status": "cancelled"
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 4,
+          "service": "sonos",
+          "type": "command"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a cancelled ramp command event from a pause command",
+      "key": "8d69026f",
+      "matchingRules": {
+        "body": {
+          "$.data.byCommandId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.data.commandId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.data.finishedAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge's ramp was cancelled by a pause command"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+      },
+      "contents": {
+        "content": {
+          "data": {
+            "cancelReason": "device-offline",
+            "clientId": "liminal",
+            "command": "ramp",
+            "commandId": "00000000-0000-4000-8000-000000000042",
+            "finishedAt": "2026-12-14T22:35:00.000Z",
+            "status": "cancelled"
+          },
+          "epoch": "00000000-0000-4000-8000-000000000001",
+          "resource": "rooms/lounge",
+          "seq": 5,
+          "service": "sonos",
+          "type": "command"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a cancelled ramp command event from a speaker that stayed offline",
+      "key": "60a88790",
+      "matchingRules": {
+        "body": {
+          "$.data.commandId": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.data.finishedAt": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+              }
+            ]
+          },
+          "$.epoch": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+              }
+            ]
+          },
+          "$.seq": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "integer"
+              },
+              {
+                "match": "regex",
+                "regex": "\\d+"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge's ramp was cancelled when its speaker stayed offline"
+        }
+      ],
+      "transport": "http",
+      "type": "Asynchronous/Messages"
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "4.0"
+    },
+    "plugins": [
+
+    ]
+  },
+  "provider": {
+    "name": "sonos-service"
+  }
+}

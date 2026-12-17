@@ -1,6 +1,10 @@
 package org.gregochr.home.sonos.room;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 
@@ -14,6 +18,7 @@ final class MediaUris {
 
     private static final String SCHEME_PREFIX = "x-sonosapi-";
     private static final Set<String> IGNORED = Set.of("flags", "sn");
+    private static final int KEY_BYTES = 8;
 
     private MediaUris() {
     }
@@ -38,6 +43,43 @@ final class MediaUris {
             return false;
         }
         return before(first).equals(before(second)) && parameters(first).equals(parameters(second));
+    }
+
+    /**
+     * The media a URI names, as a short digest: two URIs have the same key exactly when {@link #same} says they are
+     * the same media. It lets a state carry what is playing without carrying the URI, which may hold a secret.
+     *
+     * @param uri a URI, or null
+     * @return the key, 16 hex digits of the SHA-256 of the URI up to the ignored parameters, or null when there is
+     *     no URI to speak of
+     */
+    static String key(String uri) {
+        if (uri == null || uri.isBlank()) {
+            return null;
+        }
+        return digest(canonical(uri));
+    }
+
+    private static String canonical(String uri) {
+        String scheme = scheme(uri);
+        if (scheme == null || !scheme.startsWith(SCHEME_PREFIX)) {
+            return uri;
+        }
+        List<String> kept = parameters(uri);
+        return kept.isEmpty() ? before(uri) : before(uri) + "?" + String.join("&", kept);
+    }
+
+    private static String digest(String text) {
+        return digest("SHA-256", text);
+    }
+
+    static String digest(String algorithm, String text) {
+        try {
+            byte[] hash = MessageDigest.getInstance(algorithm).digest(text.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash, 0, KEY_BYTES);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(algorithm + " is part of every Java runtime", e);
+        }
     }
 
     private static String scheme(String uri) {

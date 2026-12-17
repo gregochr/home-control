@@ -50,7 +50,8 @@ final class StateProjector {
             own.muted(), own.fixedVolume(), TrackLeaks.clean(shared.track(), mark, shared.avTransportUri()),
             source(shared.source()),
             favourite(catalogue, mediaUri, playedNow ? mark : null),
-            playedNow ? mark.streamTitle() : null, idOf(artRef(shared, artIds.rules()), artIds));
+            playedNow ? mark.streamTitle() : null, idOf(artRef(shared, artIds.rules()), artIds),
+            MediaUris.key(mediaUri));
     }
 
     /**

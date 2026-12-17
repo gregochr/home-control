@@ -11,6 +11,7 @@ import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.sonos.device.BadReason;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
+import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.room.SonosProblems;
 
@@ -110,6 +111,22 @@ final class DeviceOutcomes {
     static Outcome.Failed fixedVolume() {
         return new Outcome.Failed(SonosProblems.conflict("The room's volume is fixed and cannot be changed",
             "fixed-volume"));
+    }
+
+    /**
+     * Tells whether a failed call certainly changed nothing on the speaker: it answered with a UPnP fault or with
+     * 401 or 403, or the connection was never made. A timeout, a reset after the request went out, or an answer
+     * that could not be read may have been applied, so they are not.
+     *
+     * @param failure the failure
+     * @return true if the speaker did nothing
+     */
+    static boolean notDelivered(CallResult.Failure<?> failure) {
+        return switch (failure) {
+            case CallResult.Refused<?> _, CallResult.ApiDisabled<?> _ -> true;
+            case CallResult.Unreachable<?> unreachable -> unreachable.reason() != Reason.RESET;
+            case CallResult.TimedOut<?> _, CallResult.BadAnswer<?> _ -> false;
+        };
     }
 
     private static Problem problem(CallResult.Failure<?> failure) {

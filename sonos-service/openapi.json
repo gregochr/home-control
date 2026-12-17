@@ -298,6 +298,60 @@
         },
         "type" : "object"
       },
+      "RampRequest" : {
+        "examples" : [ {
+          "curve" : "cubic",
+          "durationMs" : 600000,
+          "rampKey" : "sleep-1",
+          "thenOff" : true,
+          "to" : 0
+        } ],
+        "properties" : {
+          "curve" : {
+            "description" : "The shape of the fade",
+            "enum" : [ "cubic", "linear", "logarithmic", "wake" ],
+            "type" : "string"
+          },
+          "durationMs" : {
+            "description" : "How long the ramp lasts; the service's home.ramps.max-duration may be lower. A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 14400000,
+            "minimum" : 1000,
+            "type" : "integer"
+          },
+          "from" : {
+            "description" : "The volume to start from; the room's own volume when the ramp starts if absent. A startAt in the past needs it. A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : [ "integer", "null" ]
+          },
+          "rampKey" : {
+            "description" : "The client's key for the ramp: letters, digits, dots, dashes and underscores. A re-post of a key with the same body while the ramp is queued or running is the same ramp; the same key with another body replaces it",
+            "maxLength" : 64,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "startAt" : {
+            "description" : "When the ramp starts, an RFC 3339 time with an offset; when the request is accepted if absent. A past time resumes the ramp part-way along the curve",
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "thenOff" : {
+            "description" : "Pause the room when the ramp ends",
+            "type" : [ "boolean", "null" ]
+          },
+          "to" : {
+            "description" : "The volume to end on. A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "curve", "durationMs", "rampKey", "to" ],
+        "type" : "object"
+      },
       "RampWire" : {
         "description" : "A ramp: a value moving along a curve between two times. from and mirekFrom are the resolved start values. After a rebase, from, startAt and durationMs describe the rebased curve.",
         "properties" : {
@@ -1624,6 +1678,163 @@
           }
         },
         "summary" : "Go back to the previous track",
+        "tags" : [ "sonos-command-controller" ]
+      }
+    },
+    "/v1/rooms/{room}/ramp" : {
+      "delete" : {
+        "operationId" : "cancelRamp",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "rampKey",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "The ramp was cancelled; the command of the ramp, with the outcome cancelled and the reason deleted"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "There is no ramp on the resource, or none with that rampKey (no-ramp)"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The ramp is already ending and can no longer be cancelled (ramp-ending)"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Cancel the room's ramp, or the one with the given rampKey",
+        "tags" : [ "sonos-command-controller" ]
+      },
+      "post" : {
+        "operationId" : "ramp",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "room",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RampRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, if the ramp had already ended: its final status"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The ramp was accepted; its outcome is at the Location header. With Prefer: wait it answers once the ramp has started, with the status running and Preference-Applied: wait; it never waits for the fade to end",
+            "headers" : {
+              "Preference-Applied" : {
+                "description" : "wait, when Prefer: wait was honoured",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such room or zone"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A conflict, with a reason such as ramp-limit"
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The device is offline (device-offline)"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Ramp the room's volume along a curve, optionally pausing the room at the end; any stop, or a change from outside, ends it",
         "tags" : [ "sonos-command-controller" ]
       }
     },

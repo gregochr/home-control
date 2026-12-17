@@ -11,6 +11,7 @@ import java.util.TreeMap;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandLedger;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Group;
@@ -56,8 +57,11 @@ final class PlayWrites {
     private final RoomStates states;
     private final TopologyWork work;
     private final HouseholdLocks locks;
+    private final SonosRamps ramps;
 
-    PlayWrites(SonosTransport transport, RoomStates states, TopologyWork work, HouseholdLocks locks) {
+    PlayWrites(SonosTransport transport, RoomStates states, TopologyWork work, HouseholdLocks locks,
+               SonosRamps ramps) {
+        this.ramps = ramps;
         this.transport = transport;
         this.states = states;
         this.work = work;
@@ -85,6 +89,12 @@ final class PlayWrites {
             ? group.map(seen -> GroupTarget.of(seen, published, states.maxVolume())).orElse(List.of())
             : named(run, spec, catalogue);
         CommandLedger ledger = run.context().ledger();
+        // A play that sets a volume ends every ramp that tracks a room it will write, before any lock is taken.
+        for (GroupTarget target : targets) {
+            if (target.resource().isPresent()) {
+                ramps.cancelCovering(ledger, target.resource().get(), run, CancelReason.OVERRIDDEN);
+            }
+        }
         List<OlderCommands.Older> older = new ArrayList<>();
         for (GroupTarget target : targets) {
             target.resource().ifPresent(resource -> ledger

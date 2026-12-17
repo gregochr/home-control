@@ -218,6 +218,17 @@ class SonosAdminPactTest extends SonosApiTestBase {
         return Map.of("commandId", id);
     }
 
+    @State("a cancelled ramp command is on record")
+    Map<String, Object> aCancelledRamp() throws Exception {
+        householdWithTheLoungeKnown();
+        String id = accept(post("/v1/rooms/lounge/ramp").contentType("application/json")
+            .content("{\"rampKey\":\"admin-1\",\"curve\":\"linear\",\"durationMs\":60000,\"from\":10,"
+                + "\"to\":80}"));
+        PactRamps.deleteOnceInstalled(mvc, queues, id, "/v1/rooms/lounge/ramp");
+        Eventually.await("the ramp to end cancelled", () -> statusOf(id).equals("cancelled"));
+        return Map.of("commandId", id);
+    }
+
     @State("no command is on record under the id asked for")
     void noCommandUnderTheId() {
         // Nothing to arrange: the id the pact asks for is not one the service ever issued.

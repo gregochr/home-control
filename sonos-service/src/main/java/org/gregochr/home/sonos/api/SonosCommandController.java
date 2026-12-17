@@ -3,16 +3,20 @@ package org.gregochr.home.sonos.api;
 import jakarta.servlet.http.HttpServletRequest;
 
 import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.command.RampCommands;
 import org.gregochr.home.platform.web.endpoint.CommandResponses;
 import org.gregochr.home.platform.web.filter.ClientIdFilter;
 import org.gregochr.home.sonos.command.MuteSpec;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.TransportSpec;
 import org.gregochr.home.sonos.command.VolumeStepSpec;
+import org.gregochr.home.sonos.room.SonosProblems;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import tools.jackson.databind.JsonNode;
@@ -252,6 +256,39 @@ public class SonosCommandController {
     public Object stream(@PathVariable String room, @RequestBody(required = false) JsonNode body,
             HttpServletRequest request) {
         return answer(request, commands.stream(room, body, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Ramps the room's volume along a curve, optionally pausing the room at the end. With {@code Prefer: wait} the
+     * answer comes when the ramp has started, never when it ends.
+     *
+     * @param room the room's key
+     * @param body {@code {"rampKey", "curve", "from"?, "to", "durationMs", "startAt"?, "thenOff"?}}
+     * @param request the request
+     * @return 202, or the waited-for answer
+     */
+    @PostMapping("/v1/rooms/{room}/ramp")
+    public Object ramp(@PathVariable String room, @RequestBody(required = false) JsonNode body,
+            HttpServletRequest request) {
+        return responses.respondRamp(request, commands.ramp(room, body, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Cancels the room's ramp.
+     *
+     * @param room the room's key
+     * @param rampKey only the ramp with this key, or any ramp if absent
+     * @param request the request
+     * @return 200 with the cancelled outcome; 404 {@code no-ramp}; 409 {@code ramp-ending}
+     */
+    @DeleteMapping("/v1/rooms/{room}/ramp")
+    public Object cancelRamp(@PathVariable String room, @RequestParam(required = false) String rampKey,
+            HttpServletRequest request) {
+        return switch (commands.cancelRamp(room, rampKey)) {
+            case RampCommands.Cancellation.Cancelled cancelled -> responses.lookup(request, cancelled.status());
+            case RampCommands.Cancellation.NoRamp none -> throw SonosProblems.noRamp();
+            case RampCommands.Cancellation.Ending ending -> throw SonosProblems.rampEnding();
+        };
     }
 
     private Object transport(String room, TransportSpec.Action action, HttpServletRequest request) {

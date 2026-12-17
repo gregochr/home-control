@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.room;
 
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import org.gregochr.home.platform.core.state.ReportsOnline;
 import org.gregochr.home.sonos.device.Track;
 
@@ -25,10 +26,13 @@ import org.gregochr.home.sonos.device.Track;
  * @param streamTitle the title of a stream started through the service, or null
  * @param art the keyed id of the coordinator's art (its track's, else what is loaded), or null when there is none or
  *     it can never be fetched; never the reference itself
+ * @param mediaKey what the coordinator has loaded, as {@link MediaUris#key} gives it, or null: never sent to a
+ *     client, it lets a ramp tell a change of stream from a change of track (STEP-9 2.4)
  */
 public record RoomState(String id, boolean online, boolean apiDisabled, String coordinator, List<String> members,
                         String playback, Integer volume, Boolean muted, Boolean fixedVolume, Track track,
-                        String source, String favourite, String streamTitle, String art) implements ReportsOnline {
+                        String source, String favourite, String streamTitle, String art,
+                        @JsonIgnore String mediaKey) implements ReportsOnline {
 
     /**
      * Copies the members.
@@ -47,6 +51,6 @@ public record RoomState(String id, boolean online, boolean apiDisabled, String c
      */
     public static RoomState asleep(String id) {
         return new RoomState(id, false, false, null, List.of(), null, null, null, null, null, null, null, null,
-            null);
+            null, null);
     }
 }

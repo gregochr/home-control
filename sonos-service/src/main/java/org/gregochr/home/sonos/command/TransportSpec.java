@@ -5,6 +5,8 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.gregochr.home.platform.core.command.CommandFamily;
+import org.gregochr.home.platform.core.command.RampEffect;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.room.SonosKinds;
 
 /**
@@ -48,6 +50,13 @@ public record TransportSpec(Action action) implements SonosSpec {
     @Override
     public String name() {
         return action.label();
+    }
+
+    /** A pause, or a play-or-pause that may pause, ends a ramp: any stop cancels it (owner, 2026-12-16). */
+    @Override
+    public RampEffect onRamp(CommandFamily ramping) {
+        return action == Action.PAUSE || action == Action.PLAYPAUSE
+            ? new RampEffect.Cancel(CancelReason.PAUSED) : RampEffect.NONE;
     }
 
     @Override

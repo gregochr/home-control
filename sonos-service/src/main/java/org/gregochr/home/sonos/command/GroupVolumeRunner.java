@@ -8,6 +8,7 @@ import java.util.Set;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandLedger;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Group;
@@ -40,8 +41,10 @@ final class GroupVolumeRunner {
     private final SonosTransport transport;
     private final RoomStates states;
     private final HouseholdLocks locks;
+    private final SonosRamps ramps;
 
-    GroupVolumeRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks) {
+    GroupVolumeRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks, SonosRamps ramps) {
+        this.ramps = ramps;
         this.transport = transport;
         this.states = states;
         this.locks = locks;
@@ -56,6 +59,12 @@ final class GroupVolumeRunner {
         }
         List<GroupTarget> targets = GroupTarget.of(seen.get(), states.published(), states.maxVolume());
         CommandLedger ledger = run.context().ledger();
+        // Every ramp that tracks a member ends before anything is written (the ramp on this room ends in its queue).
+        for (GroupTarget target : targets) {
+            if (target.resource().isPresent()) {
+                ramps.cancelCovering(ledger, target.resource().get(), run, CancelReason.OVERRIDDEN);
+            }
+        }
         // No lock is held here. An older command that a worker already took needs T for reading, and T is fair: if
         // a writer queued meanwhile, that command would wait behind it, and a read hold taken here would keep the
         // writer waiting for us.

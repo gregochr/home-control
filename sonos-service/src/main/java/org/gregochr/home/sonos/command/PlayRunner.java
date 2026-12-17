@@ -31,11 +31,11 @@ final class PlayRunner {
     private final Runnable refreshFavourites;
 
     PlayRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks, TopologyWork work,
-               Runnable refreshFavourites) {
+               Runnable refreshFavourites, SonosRamps ramps) {
         this.transport = transport;
         this.states = states;
         this.locks = locks;
-        this.writes = new PlayWrites(transport, states, work, locks);
+        this.writes = new PlayWrites(transport, states, work, locks, ramps);
         this.refreshFavourites = refreshFavourites;
     }
 

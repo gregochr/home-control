@@ -8,7 +8,8 @@ import org.gregochr.home.sonos.room.SonosKinds;
 import org.gregochr.home.sonos.room.VolumeValue;
 
 /**
- * Sets one room's volume. It replaces the room's volume wholesale, so it covers an earlier set; it is never stale.
+ * Sets one room's volume. It replaces the room's volume wholesale, so it covers an earlier set and an earlier ramp
+ * command still waiting; it is never stale.
  *
  * @param requested the volume the caller asked for
  * @param cap the room's volume cap when the command was accepted
@@ -27,7 +28,7 @@ public record SetVolumeSpec(int requested, int cap) implements SonosSpec {
 
     @Override
     public boolean covers(CommandSpec earlier) {
-        return earlier instanceof SetVolumeSpec;
+        return earlier instanceof SetVolumeSpec || earlier instanceof RampSpec;
     }
 
     @Override

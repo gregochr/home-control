@@ -5,6 +5,7 @@ import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.sonos.config.ApiStubs;
 import org.gregochr.home.sonos.config.SonosServiceApplication;
@@ -75,6 +76,9 @@ abstract class SonosApiTestBase {
 
     @Autowired
     protected StateStore store;
+
+    @Autowired
+    protected CommandQueues queues;
 
     @BeforeEach
     void theHouseholdIsUp() {

@@ -711,6 +711,73 @@ curl -s -X PUT -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' -d '{
   http://127.0.0.1:8781/v1/rooms/lounge/group-volume
 ```
 
+### POST /v1/rooms/{room}/ramp
+
+Ramps the room's volume along a curve, from one level to another, and can pause the room at the end. The service
+does the fading, so the caller can go away. Body (required):
+
+| Field | Meaning |
+|---|---|
+| `rampKey` | Your key for the ramp, 1 to 64 characters of `A-Z a-z 0-9 . _ -`. Posting the same key with the same body while that ramp is queued or running is the same ramp: you get its `commandId` back. The same key with a different body is a new ramp that replaces the old one. |
+| `curve` | `cubic`, `linear`, `logarithmic` or `wake`. |
+| `from` | The volume to start from, 0 to 100. Optional: the room's own volume when the ramp starts. A `startAt` in the past needs it. |
+| `to` | The volume to end on, 0 to 100. |
+| `durationMs` | How long it lasts, 1000 to `home.ramps.max-duration` (4 h). |
+| `startAt` | When it starts, an RFC 3339 time with an offset. Optional: when the request was accepted, however long it waits in the room's queue. At most `home.ramps.max-lead` (1 h) ahead and `max-duration` behind. A past time resumes the ramp part-way along the curve, so a re-post after a restart lands where the curve should be now. |
+| `thenOff` | `true` to pause the room when the ramp ends. |
+
+Every room of the room's current group is ramped together, each capped at its own maximum, and the group is read again
+at each point. Rooms with a fixed output are left alone. Other fields (a Hue ramp's colour temperatures) are ignored,
+so one body can go to either service.
+
+The answer is 202 with a `commandId`. With `Prefer: wait` it is 202 with `status: running` and
+`Preference-Applied: wait` as soon as the ramp is installed: it never waits for the fade. The ramp shows as the `ramp`
+member of the room's state, and its outcome arrives as one `command` event: `succeeded` when it ends (and the pause, if
+asked for, has landed), `failed` with `failedStep` `ramp/end` or `ramp/pause`, or `cancelled` with a `cancelReason`.
+
+**What ends a ramp.** A ramp ends `cancelled` when:
+
+- the room's playback changes from `PLAYING` to anything else (a pause, a stop, a lost stream, the queue running out),
+  or the room keeps playing but loads a different stream: `cancelReason: paused`. A state alone never cancels, so a
+  ramp started while the stream is still loading goes on when it starts playing. The ramp's own pause at its end does
+  not cancel it;
+- a `pause` or `playpause` is sent to the room or to a room of its group: `paused`;
+- a `PUT .../volume`, a `PUT .../group-volume` or a play with a volume writes any room the ramp is fading:
+  `overridden`;
+- a room joins or leaves the room's group while it runs: `external-change`, at the ramp's next point and before any
+  room is written, so a room the ramp did not start with is never ramped;
+- a newer ramp is posted on the room: `replaced`; or the room goes offline: `device-offline`.
+
+`byCommandId` of the cancelled outcome names the command that ended the ramp when one did: the set volume, group
+volume, play or pause that wrote or paused a room the ramp covers. It is absent when the ramp was found overridden at one
+of its own points (a write is recorded by order, not by command), and for a `DELETE`, a regroup or a stop the speaker
+reported.
+
+A volume **step** (`volume/up`, `volume/down`) does not end it: the ramp carries on from the level the step reached.
+So does a volume changed in the Sonos app. A ramp that is already pausing the room at its end can no longer be
+cancelled.
+
+Refused when the command runs: `conflict` with `reason: fixed-volume` (the room's output is fixed), `volume-unknown`
+(no `from` and no known volume) or `ramp-limit` (`sonos.ramps.max-active` other rooms are already ramping).
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' -H 'Prefer: wait=5' \
+  -d '{"rampKey":"sleep-1","curve":"logarithmic","to":0,"durationMs":1800000,"thenOff":true}' \
+  http://127.0.0.1:8781/v1/rooms/lounge/ramp
+```
+
+### DELETE /v1/rooms/{room}/ramp
+
+Cancels the room's ramp, or only the one with `?rampKey=...`. It makes no device call, so it works while the speaker is
+offline and when the queue is full. The volume stays where the fade had reached.
+
+| Answer | When |
+|---|---|
+| 200 | The ramp was cancelled: the body is its `cancelled` outcome with `cancelReason: deleted`. |
+| 404 `not-found`, `reason: no-ramp` | The room has no ramp, or none with that `rampKey`. |
+| 409 `conflict`, `reason: ramp-ending` | The ramp is already pausing the room at its end and can no longer be cancelled; it ends `succeeded` when the pause lands. |
+| 404 `unknown-resource` | There is no such room. |
+
 ### POST /v1/rooms/{room}/mute
 
 Mutes **that room's own speaker**, the one a volume command writes. The other rooms of its group keep playing: there

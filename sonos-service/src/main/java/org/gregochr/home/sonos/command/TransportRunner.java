@@ -3,6 +3,8 @@ package org.gregochr.home.sonos.command;
 import java.util.Optional;
 
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.command.RampEffect;
+import org.gregochr.home.sonos.room.SonosKinds;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -19,10 +21,24 @@ final class TransportRunner {
 
     private final SonosTransport transport;
     private final HouseholdLocks locks;
+    private final SonosRamps ramps;
 
-    TransportRunner(SonosTransport transport, HouseholdLocks locks) {
+    TransportRunner(SonosTransport transport, HouseholdLocks locks, SonosRamps ramps) {
+        this.ramps = ramps;
         this.transport = transport;
         this.locks = locks;
+    }
+
+    /**
+     * Runs a transport command that a client sent. A pause, or a play-or-pause that may pause, first ends a ramp on
+     * another room that tracks this one; this room's own ramp ends in its queue.
+     */
+    Outcome.Executed commanded(Run run, TransportSpec spec) throws InterruptedException,
+        HouseholdLocks.LockWaitException {
+        if (spec.onRamp(SonosKinds.VOLUME) instanceof RampEffect.Cancel cancel) {
+            ramps.cancelCovering(run.context().ledger(), run.room().resource(), run, cancel.reason());
+        }
+        return run(run, spec);
     }
 
     Outcome.Executed run(Run run, TransportSpec spec) throws InterruptedException,

@@ -160,6 +160,26 @@ public final class SonosProblems {
     }
 
     /**
+     * A {@code DELETE} of a ramp that is not there, or whose key is not the ramp's.
+     *
+     * @return the rejection, 404 {@code not-found} with {@code reason: no-ramp}
+     */
+    public static CommandRejectedException noRamp() {
+        return new CommandRejectedException(new Problem(ProblemType.NOT_FOUND, "No ramp",
+            "The room has no ramp, or none with that rampKey", Map.of(REASON, "no-ramp")));
+    }
+
+    /**
+     * A {@code DELETE} of a ramp that is already pausing the room at its end, which can no longer be cancelled.
+     *
+     * @return the rejection, 409 {@code conflict} with {@code reason: ramp-ending}
+     */
+    public static CommandRejectedException rampEnding() {
+        return new CommandRejectedException(new Problem(ProblemType.CONFLICT, "Ramp ending",
+            "The room's ramp is already ending and can no longer be cancelled", Map.of(REASON, "ramp-ending")));
+    }
+
+    /**
      * A command that cannot be done in the state things are in.
      *
      * @param detail why
@@ -168,5 +188,15 @@ public final class SonosProblems {
      */
     public static Problem conflict(String detail, String reason) {
         return new Problem(ProblemType.CONFLICT, "Conflict", detail, Map.of(REASON, reason));
+    }
+
+    /**
+     * A ramp refused because the service already holds as many as it allows.
+     *
+     * @return the problem, 409 {@code conflict} with {@code reason: ramp-limit} and {@code failedStep: ramp/start}
+     */
+    public static Problem rampLimit() {
+        return new Problem(ProblemType.CONFLICT, "Conflict", "Too many rooms are ramping at once",
+            Map.of(REASON, "ramp-limit", "failedStep", "ramp/start"));
     }
 }

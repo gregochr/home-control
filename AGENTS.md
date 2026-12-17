@@ -324,6 +324,28 @@ Where a decision has an architecture decision record, the entry links to it (`do
     ramp that does not change the level (`RampPlan.changesBrightness()`, the one decision) sends no `dimming` in any
     call (step, end, hold on delete) and records the watch's last aim, not its plan's constant; only the call that
     turns the lights on carries the ramp's own level. A ramp with no colour never sends `color_temperature`.
+  - **Sonos ramps, as built (9d, 2026-12-17).** A volume ramp fades the room and every room of its group at each
+    point, each capped at its own maximum, through the group-volume lock order (topology read, the coordinator's
+    volume lock, then each room's own write lock). The group is read at each point and must still be exactly the rooms
+    the ramp tracked when it started; a room that joined or left ends the ramp `cancelled external-change` at that
+    point, before it writes, so a room the ramp never read is never ramped (STEP-9 2.4 is silent on a regroup, so it is
+    treated as any change from outside; no new `cancelReason`). Any stop cancels (owner, 2026-12-16): a change of
+    reported `playback` from `PLAYING` to anything else, or of the loaded media while it keeps `PLAYING`, ends it
+    `cancelled paused`; a state alone never does, and the ramp's own pause at its end is not asked about. The watch
+    reads the band from the platform (`prevAim`, `aim`), so every call tells its ramp the aim as it is sent
+    (`CommandLedger.pointAimed`, in `VolumeRampRunner.writeOne` before `setVolume`). A call the speaker certainly did
+    not apply (a UPnP fault, 401/403, a connection never made: `DeviceOutcomes.notDelivered`) takes its aim back
+    (`CommandLedger.pointRefused`, which the platform's own check cannot do for Sonos because it only knows the Hue
+    rate limit), as does a point that sent no call; a timeout, a reset or an unreadable answer may have been applied, so
+    its aim stays in the band until a call lands. `sonos.ramps.max-active` is enforced by the install, atomically,
+    through `RampStart.Limit` and `RampLink.admit` (the starter's own count is only an early answer); a replacement on
+    the same room is never refused by it. A ramp with no `startAt` starts when it was accepted
+    (`RampRequest.acceptedAt`, from `RampWindow.now()` on the acceptance path). `byCommandId` of an `overridden` or
+    `paused` cancel is the command that wrote or paused a covered room (`cancelInstalledRamp(…, by)`), and is null when
+    the override was found at a point (a write recorded by sequence names no command) or the cause was not a command (a
+    regroup, a stop reported by the speaker). The wait for such a cancel is `SonosRamps.CANCEL_WAIT`, one device call's
+    limit (5 s), after which the command goes on and the cancel completes by itself. The shared test pump for threaded
+    ramp tests is `RampPump` (it repeats the runner's pass until `RunnerWakes.passIsComplete`, as `RigPump` does for Hue).
 - `GET /v1/commands` is a debugging and admin view of the outcome buffer, never a source of state.
 - hue-service (STEP-3): a key is pinned to a resource's **hashed** `id` (from `GET /v1/catalogue`), never a raw Hue
   UUID. A resource that leaves the bridge is **never unregistered** (the platform can't): it reports `gone: true`

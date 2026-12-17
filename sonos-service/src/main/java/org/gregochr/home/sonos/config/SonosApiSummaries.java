@@ -38,6 +38,9 @@ final class SonosApiSummaries {
                 + "a volume set before audio starts"),
             Map.entry("POST " + ROOM + "/stream", "Play a stream URL, optionally on a set of rooms at a volume "
                 + "set before audio starts"),
+            Map.entry("POST " + ROOM + "/ramp", "Ramp the room's volume along a curve, optionally pausing the room "
+                + "at the end; any stop, or a change from outside, ends it"),
+            Map.entry("DELETE " + ROOM + "/ramp", "Cancel the room's ramp, or the one with the given rampKey"),
             Map.entry("GET " + ROOM, "One room's reported and desired state"),
             Map.entry("GET " + ROOM + "/art", "The artwork of what the room's group is playing, fetched from the "
                 + "speaker or an outside host; revalidate with If-None-Match"),

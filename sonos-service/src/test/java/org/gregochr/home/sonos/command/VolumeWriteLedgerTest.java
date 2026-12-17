@@ -63,6 +63,16 @@ class VolumeWriteLedgerTest {
         }
 
         @Override
+        public void recordApplied(ResourceId resource, CommandFamily family, long sequence) {
+            real.recordApplied(resource, family, sequence);
+        }
+
+        @Override
+        public boolean newerApplied(ResourceId resource, CommandFamily family, long sequence) {
+            return real.newerApplied(resource, family, sequence);
+        }
+
+        @Override
         public void clearSettling(ResourceId resource) {
             real.clearSettling(resource);
         }

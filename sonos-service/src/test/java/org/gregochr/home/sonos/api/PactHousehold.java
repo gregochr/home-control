@@ -50,6 +50,9 @@ final class PactHousehold {
 
     /** The family of commands that write a room's volume. */
     static final CommandFamily VOLUME = SonosKinds.VOLUME;
+    /** The ids liminal's pact names for a ramp and for the pause that cancels it; the pact matches them by shape. */
+    static final String RAMP_ID = new java.util.UUID(0x4000L, 0x8000000000000042L).toString();
+    static final String PAUSE_ID = new java.util.UUID(0x4000L, 0x8000000000000043L).toString();
 
     private PactHousehold() {
     }
