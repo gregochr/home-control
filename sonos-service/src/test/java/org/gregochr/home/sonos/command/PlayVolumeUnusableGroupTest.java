@@ -61,8 +61,9 @@ class PlayVolumeUnusableGroupTest {
         Outcome outcome = rig.runQueued(2, new FavouriteSpec("fav_a", "FV:1", null, 30));
 
         assertThat(problem(outcome).extensions()).containsEntry("reason", "no-coordinator");
-        assertThat(rig.sonos.calls()).noneMatch(call -> call.startsWith("setVolume(")
-            || call.startsWith("playFavourite("));
+        assertThat(rig.sonos.calls()).as("it ended before any lock was taken or any read made")
+            .noneMatch(call -> call.startsWith("setVolume(") || call.startsWith("playFavourite(")
+                || call.startsWith("readTopology("));
         assertThat(rig.await(ramp).outcome()).isInstanceOfSatisfying(Outcome.Cancelled.class,
             cancelled -> assertThat(cancelled.reason()).isEqualTo(CancelReason.OVERRIDDEN));
     }
