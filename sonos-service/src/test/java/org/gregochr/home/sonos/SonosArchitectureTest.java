@@ -1,10 +1,12 @@
 package org.gregochr.home.sonos;
 
 import static com.tngtech.archunit.base.DescribedPredicate.and;
+import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nameMatching;
 import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
@@ -111,27 +113,32 @@ class SonosArchitectureTest {
      * room it writes whichever group it is in, so a regroup cannot send it to the wrong place.
      */
     private static final String COMMAND = BASE + ".command";
+    private static final String[] TRANSPORT_LAYER = {BASE + ".device..", BASE + ".upnp.."};
     private static final String CALLS_ON_A_COORDINATOR =
         "play|pause|next|previous|transportInfo|playFavourite|playStream";
 
     @ArchTest
     static final ArchRule ONLY_COORDINATOR_HOLD_CALLS_A_COORDINATOR = noClasses()
-        .that(resideInAPackage(COMMAND).and(areNotNamed(COMMAND + ".CoordinatorHold")))
+        .that(resideInAPackage(BASE + "..").and(not(resideInAnyPackage(TRANSPORT_LAYER)))
+            .and(areNotNamed(COMMAND + ".CoordinatorHold")))
         .should().callMethodWhere(and(
             target(nameMatching(CALLS_ON_A_COORDINATOR)),
             target(owner(assignableTo(org.gregochr.home.sonos.device.SonosTransport.class)))))
         .because("a coordinator call is made by CoordinatorHold, which re-reads the room's group after the last lock "
-            + "wait and just before the send");
+            + "wait and just before the send; every class in the service is held to it except the transport's own "
+            + "implementation layer (the device seam and the UPnP client with its link, which implement and wrap "
+            + "SonosTransport and make its calls)");
 
     @ArchTest
     static final ArchRule ONLY_MEMBER_WRITE_AND_VOLUME_RUNNER_WRITE_A_VOLUME = noClasses()
-        .that(resideInAPackage(COMMAND).and(areNotNamed(COMMAND + ".MemberWrite"))
-            .and(areNotNamed(COMMAND + ".VolumeRunner")))
+        .that(resideInAPackage(BASE + "..").and(not(resideInAnyPackage(TRANSPORT_LAYER)))
+            .and(areNotNamed(COMMAND + ".MemberWrite")).and(areNotNamed(COMMAND + ".VolumeRunner")))
         .should().callMethodWhere(and(
             target(nameMatching("setVolume")),
             target(owner(assignableTo(org.gregochr.home.sonos.device.SonosTransport.class)))))
         .because("a member's volume is written by MemberWrite, which checks the group under the member's W; "
-            + "VolumeRunner writes only its own room's player");
+            + "VolumeRunner writes only its own room's player; every class in the service is held to it except the "
+            + "transport's own implementation layer (the device seam and the UPnP client with its link)");
 
     @ArchTest
     static final ArchRule XML_FACTORIES_ARE_NEVER_LOOKED_UP = noClasses()
