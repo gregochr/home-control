@@ -489,7 +489,7 @@ display 10 s.
 - `spring-boot-maven-plugin`, `DeckAdapterApplication`, `application.yaml` with `server.address: 127.0.0.1`,
   `server.port: ${deck.server-port}` and `management.endpoints.web.exposure.include: health`.
 - `image.yml`'s **build-only** matrix gains `deck-adapter` with `port: "8783"`. The Dockerfile's `HEALTHCHECK` and
-  `docker/Healthcheck.java` already probe `127.0.0.1:$HEALTH_PORT`, which matches the loopback bind. The publish
+  `docker/healthcheck.sh` already probe `127.0.0.1:$HEALTH_PORT`, which matches the loopback bind. The publish
   matrix, `compose.yaml` and `deploy.sh` gain the adapter together in 5d.
 
 ### 5a tests

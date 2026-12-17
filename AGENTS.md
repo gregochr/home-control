@@ -773,4 +773,4 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `ENTRYPOINT` so the image carries it wherever it runs, and in the Surefire `argLine` and PIT `jvmArgs` so the tests run
   as production does. Do not move it to `compose.yaml`, and do not drop it from the tests. The images have no AppCDS or
   AOT cache; if one is ever added it must be created with the same flag, or the JVM silently ignores it. `image.yml`
-  checks the flag on every built image. The healthcheck JVM does not carry it (a short probe, not a production JVM).
+  checks the flag on every built image. The healthcheck is a bash script, not a JVM, so there is no flag to carry.

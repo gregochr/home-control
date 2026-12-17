@@ -1342,8 +1342,8 @@ Planned in detail in `docs/STEP-5.md`; this section keeps the rules.
   reactor's own SNAPSHOT modules, so the cache layer runs `-pl $MODULE -am dependency:resolve
   dependency:resolve-plugins` with `-DexcludeGroupIds=org.gregochr.home`. Then `-DskipTests` (see above), a fixed
   `finalName`, Spring Boot's layered `jarmode=tools extract`, `-XX:+ExitOnOutOfMemoryError`, `USER 10001`, and a
-  `HEALTHCHECK` on `/actuator/health/liveness` with `--start-period=60s --interval=10s --retries=3` (a small Java
-  probe if the JRE image has no `curl`).
+  `HEALTHCHECK` on `/actuator/health/liveness` with `--start-period=60s --interval=10s --retries=3` (a
+  bash probe over `/dev/tcp`, `docker/healthcheck.sh`, since the JRE image has no `curl`; ADR-0016 note).
 - **Compose hardening:** per service `mem_limit: 384m`, `pids_limit: 256`, `cpus: 1`, `read_only: true` with a
   tmpfs `/tmp`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, and `stop_grace_period: 20s`. The
   JVM's `MaxRAMPercentage` then applies to the container limit, not to host RAM shared with goldenhour and Postgres.

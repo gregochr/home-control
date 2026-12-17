@@ -25,9 +25,9 @@
 x-service: &service
   network_mode: host
   restart: unless-stopped
-  # 512m: the JVM heap is 75% of the limit, and metaspace, the code cache and the healthcheck JVM come on top.
+  # 512m: the JVM heap is 75% of the limit, and metaspace and the code cache come on top.
   mem_limit: 512m
-  # Tomcat's 200 threads, the JVM's own and the healthcheck JVM.
+  # Tomcat's 200 threads and the JVM's own; the healthcheck is a bash script, not a JVM.
   pids_limit: 512
   cpus: 1
   read_only: true
@@ -57,7 +57,7 @@ x-service: &service
   # The same probe as the image's HEALTHCHECK (the image sets HEALTH_PORT), stated here so compose owns it and
   # deploy.sh can rely on it. It asks the process's liveness only: an offline bridge never makes it unhealthy.
   healthcheck:
-    test: ["CMD", "java", "-Xmx32m", "-XX:TieredStopAtLevel=1", "-cp", "/opt/healthcheck", "Healthcheck"]
+    test: ["CMD", "/opt/healthcheck/probe.sh"]
     start_period: 60s
     interval: 10s
     timeout: 5s
