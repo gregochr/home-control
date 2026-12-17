@@ -64,5 +64,6 @@ the stops without waiting (a regroup while it waits for the coordinator still ca
 takes its commit point, and checks again, so only a regroup that lands while the commit waits for the ramp's queue
 ends the ramp as done with no pause. A ramp point that waited for a room's write lock checks again, under that lock, that
 the ramp is still the installed one and the point not fenced, so a ramp cancelled or deleted meanwhile writes
-nothing; the aim is taken before those checks. A play-or-pause checks the group again after reading the speaker's
+nothing; the aim is taken before those checks. A retried play-or-pause (after a refusal) now checks every time against a direct read, as its first check does,
+never against the cache a refusal proved stale. A play-or-pause checks the group again after reading the speaker's
 state. `RampStops.seen` no longer takes a monitor.

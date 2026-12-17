@@ -382,7 +382,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
     published view, the applied log); then the send. **No wait of any kind, including a ledger queue lock, between the
     final checks and the send** (a held lock cannot stop `TopologyCache` publishing, and a cancel lands without C or
     W, so this is the invariant, and a change that adds a lock, a queue call or a device call between them breaks it;
-    a play-or-pause reads the speaker's state first, so it checks the group again after that read). The helpers send
+    a play-or-pause reads the speaker's state first, so it checks the group again after that read, **from the
+    run's own source**: one decision never mixes the cache and a direct read, so a direct run's every check (the first,
+    the one after a play-or-pause's state read, each hop's) is a direct read, which is a blocking step placed last, right
+    before the send; a ramp's pause is always from the cache). The helpers send
     only if the group is still the one the command read. `CoordinatorHold` follows a
     room that moved to its new coordinator (up to three coordinators for a first send from the cache, two for the retry
     after a refusal, read directly and never from the cache, since the refusal proved the cache stale), then ends
