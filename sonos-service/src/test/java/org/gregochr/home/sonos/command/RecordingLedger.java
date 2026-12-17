@@ -13,6 +13,7 @@ import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandLedger;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.RampView;
+import org.gregochr.home.platform.core.command.ResourceReads;
 import org.gregochr.home.platform.core.command.Sweep;
 import org.gregochr.home.platform.core.state.CancelReason;
 
@@ -49,6 +50,16 @@ final class RecordingLedger implements CommandLedger {
     public long appliedSequence(ResourceId resource) {
         order.add("appliedSequence");
         return real.appliedSequence(resource);
+    }
+
+    @Override
+    public ResourceReads reads(ResourceId resource) {
+        return real.reads(resource);
+    }
+
+    @Override
+    public OptionalLong sequenceOf(CommandId command) {
+        return real.sequenceOf(command);
     }
 
     @Override

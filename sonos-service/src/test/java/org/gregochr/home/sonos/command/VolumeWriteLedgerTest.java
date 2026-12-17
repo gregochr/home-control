@@ -21,6 +21,7 @@ import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.gregochr.home.platform.core.command.RampView;
+import org.gregochr.home.platform.core.command.ResourceReads;
 import org.gregochr.home.platform.core.command.Sweep;
 import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.device.CallResult;
@@ -124,6 +125,16 @@ class VolumeWriteLedgerTest {
         @Override
         public void clearRebase(ResourceId rampResource, CommandId rampId, CommandId nudge) {
             real.clearRebase(rampResource, rampId, nudge);
+        }
+
+        @Override
+        public ResourceReads reads(ResourceId resource) {
+            return real.reads(resource);
+        }
+
+        @Override
+        public OptionalLong sequenceOf(CommandId command) {
+            return real.sequenceOf(command);
         }
 
         @Override

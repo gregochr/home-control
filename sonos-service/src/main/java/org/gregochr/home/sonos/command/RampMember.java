@@ -6,6 +6,7 @@ import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandLedger;
 import org.gregochr.home.platform.core.command.RampPoint;
 import org.gregochr.home.platform.core.command.RampView;
+import org.gregochr.home.platform.core.command.ResourceReads;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.room.SonosKinds;
 
@@ -15,7 +16,8 @@ import org.gregochr.home.sonos.room.SonosKinds;
  * the ramp's base for it has written it since (an override, or a nudge's rebase, which the caller tells apart); a
  * member with no key has no ledger entry and is never stale. The level is the curve's at the moment the call is about
  * to go out for a step, or the ramp's target for an end. The ramp is told the level as the aim first ({@link #aim},
- * which takes the ramp's queue lock and so is the blocking step), and only then are the lock-free final checks made:
+ * which takes the ramp's queue lock and so is the blocking step, as is {@link #prepare}, which finds the lock-free
+ * reads the checks use), and only then are the lock-free final checks made:
  * the point was not fenced and the ramp is still the installed one ({@link #gone}, read from the queue's published
  * view and a volatile flag), and no command has written the room since the ramp's base ({@link #stale}, read from the
  * applied log, a concurrent map, and the published view).
@@ -28,6 +30,8 @@ final class RampMember implements MemberWrite.Member {
     private final RampView view;
     private final Optional<ResourceId> resource;
     private final double level;
+    private ResourceReads rampReads;
+    private ResourceReads memberReads;
 
     /**
      * Creates the judgement of one member.
@@ -55,19 +59,25 @@ final class RampMember implements MemberWrite.Member {
     }
 
     @Override
+    public void prepare() {
+        rampReads = ledger.reads(ramp);
+        memberReads = resource.map(ledger::reads).orElse(null);
+    }
+
+    @Override
     public void aim() {
         ledger.pointAimed(ramp, view.id(), level);
     }
 
     @Override
     public boolean gone() {
-        return point.fenced() || ledger.ramp(ramp).filter(installed -> installed.id().equals(view.id())).isEmpty();
+        return point.fenced() || rampReads.ramp().filter(installed -> installed.id().equals(view.id())).isEmpty();
     }
 
     @Override
     public boolean stale() {
-        return resource.isPresent()
-            && ledger.newerApplied(resource.get(), SonosKinds.VOLUME, view.base(resource.get()));
+        return memberReads != null
+            && memberReads.newerApplied(SonosKinds.VOLUME, view.base(resource.orElseThrow()));
     }
 
     @Override

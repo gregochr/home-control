@@ -95,6 +95,16 @@ enum Unavailable implements CommandLedger {
     }
 
     @Override
+    public ResourceReads reads(ResourceId resource) {
+        throw unavailable();
+    }
+
+    @Override
+    public OptionalLong sequenceOf(CommandId command) {
+        throw unavailable();
+    }
+
+    @Override
     public Optional<RampView> ramp(ResourceId resource) {
         throw unavailable();
     }

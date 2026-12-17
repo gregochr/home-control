@@ -75,5 +75,37 @@ class AppliedSequenceTest {
 
         assertThatIllegalStateException().isThrownBy(() -> none.recordApplied(lounge, LIGHTING, 1L));
         assertThatIllegalStateException().isThrownBy(() -> none.newerApplied(lounge, LIGHTING, 1L));
+        assertThatIllegalStateException().isThrownBy(() -> none.reads(lounge));
+        assertThatIllegalStateException().isThrownBy(() -> none.sequenceOf(new CommandId(java.util.UUID.randomUUID())));
+    }
+
+    @Test
+    void theReadsOfAResourceAnswerWhatTheLedgerDoesWithoutLookingTheQueueUpAgain() {
+        ResourceReads reads = ledger.reads(lounge);
+        ledger.recordApplied(lounge, LIGHTING, 7L);
+
+        assertThat(reads.newerApplied(LIGHTING, 6L)).as("a write recorded after the reads were found is seen").isTrue();
+        assertThat(reads.newerApplied(LIGHTING, 7L)).isFalse();
+        assertThat(reads.newerApplied(CommandFamily.of(TestSpecs.GROUPING), 1L)).isFalse();
+        assertThat(ledger.reads(kitchen).newerApplied(LIGHTING, 1L)).as("another resource's").isFalse();
+        assertThat(reads.ramp()).isEqualTo(ledger.ramp(lounge)).isEmpty();
+    }
+
+    @Test
+    void theReadsValidateTheirParts() {
+        ResourceReads reads = ledger.reads(lounge);
+
+        assertThatNullPointerException().isThrownBy(() -> reads.newerApplied(null, 1L)).withMessage("family");
+        assertThatIllegalArgumentException().isThrownBy(() -> ledger.reads(QueueHarness.room("nowhere")))
+            .withMessageContaining("hue:rooms/nowhere");
+    }
+
+    @Test
+    void aCommandsSequenceIsFoundOnlyWhileTheQueuesKnowTheCommand() {
+        CommandId known = h.enqueue("lounge", TestSpecs.on());
+
+        assertThat(ledger.sequenceOf(known)).isPresent();
+        assertThat(ledger.sequenceOf(new CommandId(java.util.UUID.randomUUID()))).isEmpty();
+        assertThatNullPointerException().isThrownBy(() -> ledger.sequenceOf(null)).withMessage("command");
     }
 }

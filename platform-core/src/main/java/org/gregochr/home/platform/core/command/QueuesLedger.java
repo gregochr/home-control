@@ -103,6 +103,30 @@ final class QueuesLedger implements CommandLedger {
     }
 
     @Override
+    public ResourceReads reads(ResourceId resource) {
+        ResourceQueue queue = queues.requireQueue(resource);
+        AppliedLog log = queues.appliedLog();
+        return new ResourceReads() {
+            @Override
+            public Optional<RampView> ramp() {
+                return queue.ramp();
+            }
+
+            @Override
+            public boolean newerApplied(CommandFamily family, long sequence) {
+                Objects.requireNonNull(family, "family");
+                return log.newerApplied(resource, family, sequence);
+            }
+        };
+    }
+
+    @Override
+    public OptionalLong sequenceOf(CommandId command) {
+        Objects.requireNonNull(command, "command");
+        return queues.sequenceOf(command).map(OptionalLong::of).orElse(OptionalLong.empty());
+    }
+
+    @Override
     public Optional<RampView> ramp(ResourceId resource) {
         return queues.requireQueue(resource).ramp();
     }

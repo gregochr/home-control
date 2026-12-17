@@ -78,3 +78,11 @@ can be cancelled. An overlap that is past its commit point is not: the newcomer 
 ramp on a queue whose own ramp is committed already gets, so the limit is never exceeded and two ramps never run on
 shared lights. A ramp that commits after that check and before the cancel is caught by reading the overlap again after the
 cancel: the newcomer then gives way with the same problem.
+
+Review round 3f (PR #153, platform-core and sonos-service): the final checks of a member write and of a ramp's pause now
+really wait for nothing. Looking a queue up in the ledger takes the queues' registry monitor, so `newerApplied`,
+`ramp()` and a command's sequence could block after the fence check had passed. `CommandLedger.reads(resource)` and
+`CommandLedger.sequenceOf(command)` are the blocking steps, made first (`MemberWrite.Member.prepare`), and the checks
+read only the `ResourceReads` they found (the published view and the applied log). A ramp's pause also asks, as its last
+final check under the coordinator's lock, whether a tracked member has been written since the ramp's base: a set-volume
+that lands while a retried end waits for the lock cannot cancel a committed ramp, so it ends done with no pause.

@@ -20,6 +20,7 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Refusal;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.room.SonosKinds;
 import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.RampPump;
@@ -170,6 +171,45 @@ class VolumeRampEndTest {
 
         assertThat(rig.await(ramp).outcome()).isInstanceOf(Outcome.Succeeded.class);
         assertThat(pauses()).as("the room was seen stopped, so the retry leaves the user's playback alone")
+            .isEqualTo(before);
+    }
+
+    @Test
+    void aMembersSetVolumeThatLandsWhileTheRetriedEndWaitsForTheCoordinatorsLockEndsItDoneWithNoPause()
+        throws Exception {
+        CommandId ramp = toAPauseThatDidNotAnswer();
+        long before = pauses();
+        rig.sonos.healAll();
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread.ofVirtual().start(() -> {
+            try {
+                rig.locks.underCoordinator(FakeIds.player(1), Deadline.after(Ticker.system(), TestPatience.NETWORK),
+                    () -> {
+                        held.countDown();
+                        return release.await(TestPatience.PATIENCE.toSeconds(), TimeUnit.SECONDS);
+                    });
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (HouseholdLocks.LockWaitException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        assertThat(held.await(TestPatience.PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        try {
+            rig.scheduler.advance(Duration.ofSeconds(1));
+            Eventually.await("the retried end to wait for the coordinator's lock",
+                () -> rig.locks.probe().coordinatorQueueLength(FakeIds.player(1)) == 1);
+
+            // A set-volume on a member lands now. The end's own check of the members is behind it, and past the
+            // commit point the set-volume cannot cancel the ramp, so it writes.
+            rig.queues.ledger().recordApplied(rig.room(2), SonosKinds.VOLUME, Long.MAX_VALUE / 2);
+        } finally {
+            release.countDown();
+        }
+
+        assertThat(rig.await(ramp).outcome()).isInstanceOf(Outcome.Succeeded.class);
+        assertThat(pauses()).as("a member was written since the ramp's base, so the retry pauses nothing")
             .isEqualTo(before);
     }
 

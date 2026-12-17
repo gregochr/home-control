@@ -201,7 +201,7 @@ class CoordinatorHoldTest {
         CoordinatorHold.Result<CoordinatorHold.Paused> result = hold.pause(run, group(1), () -> false, () -> {
             committed.set(true);
             return true;
-        });
+        }, () -> false);
 
         assertThat(result.value().skipped()).isEqualTo(CoordinatorHold.Skipped.NONE);
         assertThat(committed).isTrue();
@@ -216,7 +216,7 @@ class CoordinatorHoldTest {
         CoordinatorHold.Result<CoordinatorHold.Paused> result = hold.pause(run, group(1), () -> false, () -> {
             committed.set(true);
             return true;
-        });
+        }, () -> false);
 
         assertThat(result.failure()).isEqualTo(DeviceOutcomes.groupChanged());
         assertThat(committed).as("a group that changed before the commit is cancelled, not committed").isFalse();
@@ -231,7 +231,7 @@ class CoordinatorHoldTest {
         CoordinatorHold.Result<CoordinatorHold.Paused> result = hold.pause(run, group(1), () -> true, () -> {
             committed.set(true);
             return true;
-        });
+        }, () -> false);
 
         assertThat(result.value().skipped()).isEqualTo(CoordinatorHold.Skipped.STOPPED);
         assertThat(committed).isFalse();
@@ -242,7 +242,8 @@ class CoordinatorHoldTest {
     void aPauseWhoseCommitIsRefusedBecauseTheRampWasCancelledIsNotSent() throws Exception {
         when(transport.topology()).thenReturn(coordinatedBy(1));
 
-        CoordinatorHold.Result<CoordinatorHold.Paused> result = hold.pause(run, group(1), () -> false, () -> false);
+        CoordinatorHold.Result<CoordinatorHold.Paused> result = hold.pause(run, group(1), () -> false, () -> false,
+            () -> false);
 
         assertThat(result.value().skipped()).isEqualTo(CoordinatorHold.Skipped.COMMIT_REFUSED);
         verify(transport, never()).pause(eq(ONE), notNull());

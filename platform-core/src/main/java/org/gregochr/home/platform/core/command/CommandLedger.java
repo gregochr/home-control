@@ -242,6 +242,27 @@ public interface CommandLedger {
     void clearRebase(ResourceId rampResource, CommandId rampId, CommandId nudge);
 
     /**
+     * Finds a resource's queue once and hands back its lock-free reads, for the final checks of a caller that must not
+     * wait between its last check and its send. <strong>This call is a blocking step</strong> (it takes the queues'
+     * registry monitor), so it is made before the final checks, never among them; {@link #newerApplied(ResourceId,
+     * CommandFamily, long)} and {@link #ramp(ResourceId)} look the queue up on every call and so are not final checks.
+     *
+     * @param resource the resource
+     * @return its reads, which wait for nothing
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    ResourceReads reads(ResourceId resource);
+
+    /**
+     * The acceptance sequence of a command, which may be queued or running anywhere, or finished. <strong>A blocking
+     * step</strong>: it looks through every queue, so it is made before the final checks, never among them.
+     *
+     * @param command the command
+     * @return its sequence, or empty if it is unknown or has expired
+     */
+    OptionalLong sequenceOf(CommandId command);
+
+    /**
      * The ramp installed on a resource, as last published; it takes no lock.
      *
      * @param resource the resource

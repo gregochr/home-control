@@ -208,7 +208,8 @@ final class VolumeRampRunner {
         }
         CoordinatorHold.Result<CoordinatorHold.Paused> result = hold.pause(run, group,
             () -> retried && stops.seen(view.id()),
-            () -> retried || run.context().ledger().commitPausing(run.context().resource(), view.id()));
+            () -> retried || run.context().ledger().commitPausing(run.context().resource(), view.id()),
+            RampOverrides.of(run, view, markLifeNanos));
         long now = run.context().ticker().getAsLong();
         if (result.failure() != null) {
             return new Ended(written.regroupedAfter(), retried ? applied(units, now)
@@ -216,7 +217,7 @@ final class VolumeRampRunner {
         }
         CoordinatorHold.Paused paused = result.value();
         return switch (paused.skipped()) {
-            case STOPPED -> new Ended(written, applied(units, now));
+            case STOPPED, OVERRIDDEN -> new Ended(written, applied(units, now));
             case COMMIT_REFUSED -> new Ended(written, new Outcome.Succeeded(false, null));
             case REGROUPED -> new Ended(written.regroupedAfter(), applied(units, now));
             case NONE -> new Ended(written, paused.failure() != null ? paused.failure() : applied(units, now));

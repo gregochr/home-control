@@ -377,9 +377,14 @@ Where a decision has an architecture decision record, the entry links to it (`do
     in `command` from calling them; `VolumeRunner` alone may call `setVolume`, because it writes its own room's player
     under that room's W, so a regroup cannot send it to another place. Both helpers keep one
     order (round 3c): first every step that can block (the locks, a device read, and the ledger calls that take a
-    queue's lock: `commitPausing`, `pointAimed`, `pointRefused`); then the final checks, all lock-free (the room's group
-    from the link's volatile cache, `RampStops.seen` (a concurrent map), the point's volatile fence, the ramp's
-    published view, the applied log); then the send. **No wait of any kind, including a ledger queue lock, between the
+    queue's lock or the queues' registry monitor: `commitPausing`, `pointAimed`, `pointRefused`, and, round 3f,
+    `CommandLedger.reads` and `sequenceOf`, which a member makes in `Member.prepare` and a ramp's pause makes before it
+    takes C); then the final checks, all lock-free (the room's group from the link's volatile cache, `RampStops.seen`
+    (a concurrent map), the point's volatile fence, and what `ResourceReads` found: the ramp's published view and the
+    applied log, a concurrent map; `CommandLedger.ramp(resource)` and `newerApplied` look the queue up under a monitor
+    on every call and are never final checks, which two ArchUnit rules keep); then the send. A ramp's pause also asks,
+    as its last final check under C, whether a tracked member was written since the ramp's base (a set-volume that
+    landed while the end waited for C cannot cancel a committed ramp, so it ends done with no pause). **No wait of any kind, including a ledger queue lock, between the
     final checks and the send** (a held lock cannot stop `TopologyCache` publishing, and a cancel lands without C or
     W, so this is the invariant, and a change that adds a lock, a queue call or a device call between them breaks it;
     a play-or-pause reads the speaker's state first, so it checks the group again after that read, **from the

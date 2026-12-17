@@ -84,7 +84,9 @@ final class CoordinatorHold {
         /** The ramp was cancelled before the commit point, so it is not paused. */
         COMMIT_REFUSED,
         /** The commit point was taken (or already had been) and then the group was not the planned one. */
-        REGROUPED
+        REGROUPED,
+        /** The commit point was taken (or already had been) and then a member was found written since the base. */
+        OVERRIDDEN
     }
 
     /**
@@ -203,10 +205,10 @@ final class CoordinatorHold {
      * stopped since an earlier try went out): a group that changed while the end waited for C ends the ramp
      * {@code external-change}, as before, with no commit. Then the blocking step: the commit point, which takes the
      * ramp's queue lock, so a ramp cancelled meanwhile is not paused. Then the final checks, which wait for nothing:
-     * the group again, then the stops; and then the pause, with nothing between. Only a change caught by these final
-     * checks, in the short window of the commit, is past the point where the ramp can be cancelled, so the ramp ends
-     * as done with no pause ({@link Skipped#REGROUPED}). A pause the speaker refuses is returned as it is and never
-     * followed to another coordinator.
+     * the group again, then the stops, then the overrides; and then the pause, with nothing between. Only a change
+     * caught by these final checks, in the short window of the commit, is past the point where the ramp can be
+     * cancelled, so the ramp ends as done with no pause ({@link Skipped#REGROUPED}, {@link Skipped#OVERRIDDEN}). A
+     * pause the speaker refuses is returned as it is and never followed to another coordinator.
      *
      * @param run the ramp's queue command
      * @param planned the group the end checked
@@ -214,12 +216,16 @@ final class CoordinatorHold {
      *     stopped since the first try, so a second pause is not the ramp's to make
      * @param commit asked with C held, first (it can block on the ramp's queue lock): takes the commit point; false if
      *     the ramp was cancelled meanwhile
+     * @param overridden asked with C held, last of the final checks, without waiting: a member the ramp tracks has been
+     *     written by a command newer than the ramp's base for it. A set-volume cannot cancel a ramp past its commit
+     *     point, so it writes, and the pause is then not the ramp's to make. Its reads are found before the lock is
+     *     taken, so it waits for nothing
      * @return what the pause came to, or a failure (as a regroup) if the group had already changed before the commit
      * @throws InterruptedException if interrupted while waiting
      * @throws HouseholdLocks.LockWaitException if the lock is not free in time
      */
-    Result<Paused> pause(Run run, Group planned, BooleanSupplier stopped, BooleanSupplier commit)
-        throws InterruptedException, HouseholdLocks.LockWaitException {
+    Result<Paused> pause(Run run, Group planned, BooleanSupplier stopped, BooleanSupplier commit,
+                         BooleanSupplier overridden) throws InterruptedException, HouseholdLocks.LockWaitException {
         PlayerId coordinator = planned.coordinator();
         return locks.underCoordinator(coordinator, run.lockDeadline(), () -> {
             if (!DeviceOutcomes.sameGroup(planned, cached(run))) {
@@ -236,6 +242,9 @@ final class CoordinatorHold {
             }
             if (stopped.getAsBoolean()) {
                 return new Result<>(new Paused(Skipped.STOPPED, null), null);
+            }
+            if (overridden.getAsBoolean()) {
+                return new Result<>(new Paused(Skipped.OVERRIDDEN, null), null);
             }
             return new Result<>(new Paused(Skipped.NONE, transport.pause(coordinator, run.callDeadline())), null);
         });

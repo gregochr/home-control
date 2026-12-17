@@ -11,6 +11,7 @@ import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nam
 import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noCodeUnits;
 
 import java.util.Set;
 
@@ -25,10 +26,16 @@ import javax.xml.transform.TransformerFactory;
 
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
+import org.gregochr.home.platform.core.command.CommandLedger;
+import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.testing.ServiceRules;
 import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.command.SonosCommands;
@@ -140,6 +147,29 @@ class SonosArchitectureTest {
             + "VolumeRunner writes only its own room's player; every class in the service is held to it except the "
             + "transport's own implementation layer (the device seam and the UPnP client with its link)");
 
+    /**
+     * The final checks of a write or a pause wait for nothing: every check is read from something found before the
+     * checks (see {@code ResourceReads}), because a ledger or queues call that looks a queue up takes the registry's
+     * monitor and so can block after the checks before it passed.
+     */
+    private static final String LOOKS_A_QUEUE_UP = "the ledger and the queues look a queue up under a monitor";
+
+    @ArchTest
+    static final ArchRule THE_FINAL_CHECKS_OF_A_MEMBER_WRITE_DO_NOT_CALL_THE_LEDGER = noCodeUnits()
+        .that().haveNameMatching("stale|gone|lambda\\$(stale|gone)\\$\\d+")
+        .and().areDeclaredInClassesThat(areNamedOrNested(COMMAND + ".MemberWrite")
+            .or(areNamedOrNested(COMMAND + ".RampMember")))
+        .should(callTheLedgerOrTheQueues())
+        .because(LOOKS_A_QUEUE_UP + "; a member's stale and gone read the ResourceReads its prepare found");
+
+    @ArchTest
+    static final ArchRule THE_COORDINATOR_HOLD_AND_THE_STOP_MEMORY_DO_NOT_USE_THE_LEDGER = noClasses()
+        .that(areNamedOrNested(COMMAND + ".CoordinatorHold").or(areNamedOrNested(COMMAND + ".RampStops")))
+        .should().dependOnClassesThat().areAssignableTo(CommandLedger.class)
+        .orShould().dependOnClassesThat().areAssignableTo(CommandQueues.class)
+        .because(LOOKS_A_QUEUE_UP + "; the hold's final checks read the link's cache and the stop memory, and what a "
+            + "ramp's pause needs of the ledger is handed to it as a commit and a check, made or found before");
+
     @ArchTest
     static final ArchRule XML_FACTORIES_ARE_NEVER_LOOKED_UP = noClasses()
         .should().callMethodWhere(and(
@@ -172,6 +202,25 @@ class SonosArchitectureTest {
     private static DescribedPredicate<JavaClass> areNotNamed(String name) {
         return DescribedPredicate.describe("are not " + name + " or its nested classes",
             javaClass -> !javaClass.getName().equals(name) && !javaClass.getName().startsWith(name + "$"));
+    }
+
+    /** Holds for a method or lambda that calls the ledger or the queues. */
+    private static ArchCondition<JavaCodeUnit> callTheLedgerOrTheQueues() {
+        return new ArchCondition<>("call the ledger or the queues") {
+            @Override
+            public void check(JavaCodeUnit unit, ConditionEvents events) {
+                unit.getMethodCallsFromSelf().stream()
+                    .filter(call -> call.getTargetOwner().isAssignableTo(CommandLedger.class)
+                        || call.getTargetOwner().isAssignableTo(CommandQueues.class))
+                    .forEach(call -> events.add(SimpleConditionEvent.satisfied(unit, call.getDescription())));
+            }
+        };
+    }
+
+    /** The named class and its nested and anonymous classes. */
+    private static DescribedPredicate<JavaClass> areNamedOrNested(String name) {
+        return DescribedPredicate.describe("are " + name + " or its nested classes",
+            javaClass -> javaClass.getName().equals(name) || javaClass.getName().startsWith(name + "$"));
     }
 
     private static DescribedPredicate<JavaClass> areNot(Class<?> type) {

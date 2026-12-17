@@ -181,7 +181,7 @@ class CoordinatorHoldWaitsTest {
         CoordinatorHold.Result<CoordinatorHold.Paused> result = hold.pause(run, planned, () -> false, () -> {
             topology.set(coordinatedBy(3));
             return true;
-        });
+        }, () -> false);
 
         assertThat(result.value().skipped()).isEqualTo(CoordinatorHold.Skipped.REGROUPED);
         verify(transport, never()).pause(eq(ONE), notNull());
@@ -192,7 +192,8 @@ class CoordinatorHoldWaitsTest {
     void aPauseWhoseCommitWaitsOnTheRampsQueueIsNotSentWhenTheRampWasCancelledMeanwhile() throws Exception {
         var planned = topology.get().orElseThrow().groupOf(ONE).orElseThrow();
 
-        CoordinatorHold.Result<CoordinatorHold.Paused> result = hold.pause(run, planned, () -> false, () -> false);
+        CoordinatorHold.Result<CoordinatorHold.Paused> result = hold.pause(run, planned, () -> false, () -> false,
+            () -> false);
 
         assertThat(result.value().skipped()).isEqualTo(CoordinatorHold.Skipped.COMMIT_REFUSED);
         verify(transport, never()).pause(eq(ONE), notNull());
@@ -206,7 +207,7 @@ class CoordinatorHoldWaitsTest {
         CoordinatorHold.Result<CoordinatorHold.Paused> result = hold.pause(run, planned, stopped::get, () -> {
             stopped.set(true);
             return true;
-        });
+        }, () -> false);
 
         assertThat(result.value().skipped()).isEqualTo(CoordinatorHold.Skipped.STOPPED);
         verify(transport, never()).pause(eq(ONE), notNull());
@@ -223,7 +224,7 @@ class CoordinatorHoldWaitsTest {
                     done.complete(hold.pause(run, planned, () -> false, () -> {
                         committed.set(true);
                         return true;
-                    }));
+                    }, () -> false));
                 } catch (InterruptedException | HouseholdLocks.LockWaitException | RuntimeException e) {
                     done.completeExceptionally(e);
                 }

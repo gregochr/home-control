@@ -1,8 +1,10 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.Optional;
+import java.util.OptionalLong;
 
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.command.ResourceReads;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -17,9 +19,10 @@ import org.gregochr.home.sonos.room.SonosKinds;
  * <p>The order under W is fixed, and it is the rule of this class: <strong>first everything that can block, then the
  * final checks, then the send, and nothing runs between the last check and the send.</strong>
  * <ol>
- *   <li>{@link Member#aim}: the caller's blocking step (a ramp tells its queue what the call aims at, which takes the
- *       queue's lock; an aim whose send a check then stops is taken back by the caller when no member of the point
- *       reached a speaker).</li>
+ *   <li>{@link Member#prepare}: the caller's blocking step for everything its final checks will read (finding a
+ *       queue and a command's sequence takes the queues' monitor). Then {@link Member#aim}, the other blocking step (a
+ *       ramp tells its queue what the call aims at, which takes the queue's lock; an aim whose send a check then
+ *       stops is taken back by the caller when no member of the point reached a speaker).</li>
  *   <li>The final checks, none of which takes a lock, a monitor or a queue turn: {@link Member#gone} (the ramp is no
  *       longer the installed one, or the point was fenced: a read of the ramp's published view and of a volatile
  *       flag); {@link Member#stale} (a newer command wrote the room: a read of the published view and of a
@@ -74,6 +77,14 @@ final class MemberWrite {
     interface Member {
 
         /**
+         * The caller's step that finds everything its final checks read (a queue's lock-free reads, a command's
+         * sequence), called first under W, always. It can block (those lookups take the queues' monitor), which is why
+         * it is here and not in {@link #gone} or {@link #stale}, which may not.
+         */
+        default void prepare() {
+        }
+
+        /**
          * The caller's step that can block, called first under W and only when a call is to be made. Nothing is
          * assumed to still hold afterwards: every check is made after it.
          */
@@ -107,10 +118,21 @@ final class MemberWrite {
      */
     static Member ofCommand(Run run, GroupTarget target, int volume) {
         return new Member() {
+            private ResourceReads reads;
+            private OptionalLong sequence = OptionalLong.empty();
+
+            @Override
+            public void prepare() {
+                target.resource().ifPresent(resource -> {
+                    reads = run.context().ledger().reads(resource);
+                    sequence = run.context().ledger().sequenceOf(run.command().id());
+                });
+            }
+
             @Override
             public boolean stale() {
-                return target.resource().map(resource -> run.context().ledger().newerApplied(resource,
-                    SonosKinds.VOLUME, run.command().id())).orElse(false);
+                return reads != null && sequence.isPresent()
+                    && reads.newerApplied(SonosKinds.VOLUME, sequence.getAsLong());
             }
 
             @Override
@@ -152,6 +174,7 @@ final class MemberWrite {
     Result write(Run run, Optional<Group> planned, GroupTarget target, Member member, boolean send)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         return locks.underVolumeWrite(target.player(), run.lockDeadline(), () -> {
+            member.prepare();
             if (send) {
                 member.aim();
             }
