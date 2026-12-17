@@ -18,4 +18,15 @@ public final class RunnerWakes {
     public static Runnable pass(RampRunner runner) {
         return runner::wake;
     }
+
+    /**
+     * Makes one pass of the runner, as its scheduled wake does, and says whether it left nothing undone.
+     *
+     * @param runner the runner
+     * @return false if the pass found a queue's lock busy, or could not give a due ramp its point, so that it armed a
+     *     retry on the clock; the caller repeats the pass at the same time until it is true
+     */
+    public static boolean passIsComplete(RampRunner runner) {
+        return runner.wakeFor() != RampRunner.RETRY;
+    }
 }

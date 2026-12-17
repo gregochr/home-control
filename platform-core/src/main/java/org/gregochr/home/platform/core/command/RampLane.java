@@ -338,9 +338,9 @@ final class RampLane {
     }
 
     /** Ends the installed ramp as cancelled, if it is the one named, unless it is past its commit point. */
-    CompletableFuture<Void> cancelInstalled(CommandId rampId, CancelReason reason) {
+    CompletableFuture<Void> cancelInstalled(CommandId rampId, CancelReason reason, CommandId by) {
         if (active != null && active.id().equals(rampId)) {
-            end(reason, null);
+            end(reason, by);
         }
         return points.done();
     }
@@ -365,6 +365,13 @@ final class RampLane {
     void pointAimed(CommandId rampId, double units) {
         if (active != null && active.id().equals(rampId)) {
             active.aimed(units);
+        }
+    }
+
+    /** Takes back the aims of the call in progress, which the device certainly did not apply. */
+    void pointRefused(CommandId rampId) {
+        if (active != null && active.id().equals(rampId)) {
+            active.aimRefused();
         }
     }
 

@@ -34,6 +34,21 @@ final class QueuesLedger implements CommandLedger {
     }
 
     @Override
+    public void recordApplied(ResourceId resource, CommandFamily family, long sequence) {
+        Objects.requireNonNull(family, "family");
+        ResourceQueue queue = queues.requireQueue(resource);
+        queues.appliedLog().record(resource, family, sequence);
+        queue.raiseAppliedSequence(sequence);
+    }
+
+    @Override
+    public boolean newerApplied(ResourceId resource, CommandFamily family, long sequence) {
+        Objects.requireNonNull(family, "family");
+        queues.requireQueue(resource);
+        return queues.appliedLog().newerApplied(resource, family, sequence);
+    }
+
+    @Override
     public void clearSettling(ResourceId resource) {
         queues.clearSettling(resource);
     }
@@ -63,7 +78,13 @@ final class QueuesLedger implements CommandLedger {
 
     @Override
     public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason) {
-        return new RampOps(queues.requireQueue(resource)).cancelInstalled(rampId, reason);
+        return cancelInstalledRamp(resource, rampId, reason, null);
+    }
+
+    @Override
+    public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason,
+            CommandId by) {
+        return new RampOps(queues.requireQueue(resource)).cancelInstalled(rampId, reason, by);
     }
 
     @Override
@@ -89,6 +110,11 @@ final class QueuesLedger implements CommandLedger {
     @Override
     public void pointAimed(ResourceId resource, CommandId rampId, double units) {
         new RampOps(queues.requireQueue(resource)).pointAimed(rampId, units);
+    }
+
+    @Override
+    public void pointRefused(ResourceId resource, CommandId rampId) {
+        new RampOps(queues.requireQueue(resource)).pointRefused(rampId);
     }
 
     @Override

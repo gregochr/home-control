@@ -36,7 +36,7 @@ public record QueueConfig(Duration maxRun, Duration settleTimeout) {
      *
      * @return {@code maxRun} plus 30 s
      */
-    Duration livenessLimit() {
+    public Duration livenessLimit() {
         return maxRun.plus(LIVENESS_MARGIN);
     }
 }

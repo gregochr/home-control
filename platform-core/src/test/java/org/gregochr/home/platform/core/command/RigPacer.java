@@ -10,6 +10,7 @@ final class RigPacer implements RampPacer {
 
     volatile Function<RampView, Optional<Long>> next = ramp -> Optional.empty();
     volatile int budget = Integer.MAX_VALUE;
+    final java.util.List<RampView> declined = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     @Override
     public Optional<Long> nextCall(RampView ramp, long nowTick) {
@@ -19,5 +20,10 @@ final class RigPacer implements RampPacer {
     @Override
     public List<RampView> choose(Collection<RampView> due, long nowTick) {
         return due.stream().limit(budget).toList();
+    }
+
+    @Override
+    public void declined(RampView ramp) {
+        declined.add(ramp);
     }
 }

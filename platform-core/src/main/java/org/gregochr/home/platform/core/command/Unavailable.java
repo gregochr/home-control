@@ -24,12 +24,27 @@ enum Unavailable implements CommandLedger {
     }
 
     @Override
+    public void pointRefused(ResourceId resource, CommandId rampId) {
+        throw unavailable();
+    }
+
+    @Override
     public void recordApplied(ResourceId resource, CommandFamily family, CommandId by) {
         throw unavailable();
     }
 
     @Override
     public boolean newerApplied(ResourceId resource, CommandFamily family, CommandId command) {
+        throw unavailable();
+    }
+
+    @Override
+    public void recordApplied(ResourceId resource, CommandFamily family, long sequence) {
+        throw unavailable();
+    }
+
+    @Override
+    public boolean newerApplied(ResourceId resource, CommandFamily family, long sequence) {
         throw unavailable();
     }
 

@@ -240,6 +240,11 @@ public final class CommandQueues {
         return sequenceOf(command).map(sequence -> applied.newerApplied(resource, family, sequence)).orElse(false);
     }
 
+    /** The log of what each family has applied, for the ledger's by-sequence calls (a ramp's member writes). */
+    AppliedLog appliedLog() {
+        return applied;
+    }
+
     /** The shared budget for taking queue locks at shutdown, starting now, on the shutdown clock. */
     Deadline abortDeadline() {
         return Deadline.after(nanoTime, ABORT_BUDGET);

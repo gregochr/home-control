@@ -215,6 +215,11 @@ final class ActiveRamp {
         return new Double[] {from, to};
     }
 
+    /** The call in progress certainly did not apply what it aimed at: its aims leave the band. */
+    void aimRefused() {
+        takeAimsBack();
+    }
+
     /** Takes a point's result. */
     Verdict pointDone(RampPoint.Kind kind, Outcome.Executed result, long nowTick) {
         pointInFlight = false;

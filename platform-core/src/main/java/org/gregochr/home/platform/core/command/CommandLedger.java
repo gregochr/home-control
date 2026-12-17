@@ -68,6 +68,31 @@ public interface CommandLedger {
     boolean newerApplied(ResourceId resource, CommandFamily family, CommandId command);
 
     /**
+     * As {@link #recordApplied(ResourceId, CommandFamily, CommandId)}, by an acceptance sequence instead of a command.
+     * A ramp records each member's writes by the member's own base sequence (STEP-9 2.4), which is not any command's
+     * sequence once a nudge has raised it. The same locking applies.
+     *
+     * @param resource the resource
+     * @param family the family
+     * @param sequence the acceptance sequence the write is recorded as; an older one never lowers the number
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    void recordApplied(ResourceId resource, CommandFamily family, long sequence);
+
+    /**
+     * As {@link #newerApplied(ResourceId, CommandFamily, CommandId)}, by an acceptance sequence instead of a command:
+     * whether a command accepted after {@code sequence} has already applied something of the family to the resource.
+     * The same locking applies.
+     *
+     * @param resource the resource
+     * @param family the family
+     * @param sequence the acceptance sequence the caller's own writes are compared against
+     * @return true if a newer command applied
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    boolean newerApplied(ResourceId resource, CommandFamily family, long sequence);
+
+    /**
      * Gives up a resource's settling values and recomputes its desired state. Call it after the device write.
      *
      * <p>Locking: it takes the resource's queue lock itself, then the state store's lock, as a device report does, so
@@ -171,6 +196,23 @@ public interface CommandLedger {
     CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason);
 
     /**
+     * As {@link #cancelInstalledRamp(ResourceId, CommandId, CancelReason)}, naming the command that cancels the ramp,
+     * which the cancelled outcome then carries as {@code byCommandId}. A cancel that no command made (a regroup, a
+     * change from outside) passes null. The default drops {@code by}, for a ledger that does not record it.
+     *
+     * @param resource the resource the ramp is on
+     * @param rampId the ramp the caller judged
+     * @param reason why
+     * @param by the command that cancels it, or null
+     * @return completes when the point that was running, if any, has finished
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    default CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason,
+            CommandId by) {
+        return cancelInstalledRamp(resource, rampId, reason);
+    }
+
+    /**
      * Notes that a nudge to a member of a ramp is about to run, so that when it finishes the ramp can move to the
      * level it left (R3, R4, R23). The worker calls it when it takes the nudge; a mark expires on its own.
      *
@@ -229,6 +271,19 @@ public interface CommandLedger {
      * @param units the level the call aims at, in the ramp's units
      */
     default void pointAimed(ResourceId resource, CommandId rampId, double units) {
+    }
+
+    /**
+     * Tells the ramp that the call it announced with {@link #pointAimed} was certainly not applied: the device refused
+     * it, or it never reached the device. The aims of the call in progress are taken back at once, so the band falls
+     * to the last aims that landed. A call that may have been applied (it timed out, or the connection was lost after
+     * it was sent) must not be reported here: its aim stays in the band until a later call lands. Nothing happens if
+     * the ramp is not the installed one. The default does nothing, for a ledger of a test that runs no ramp.
+     *
+     * @param resource the resource the ramp is on
+     * @param rampId the ramp
+     */
+    default void pointRefused(ResourceId resource, CommandId rampId) {
     }
 
     /**
