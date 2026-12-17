@@ -64,9 +64,15 @@ final class CoordinatorHold {
      * @param value what the speaker answered, or null if nothing was sent
      * @param failure why nothing was sent (the room is gone, has no coordinator, kept moving, or could not be read), or
      *     null
+     * @param sentTo the coordinator the run held when it ended, which is the one a call was sent to if one was (a hold
+     *     that followed the room is not on the coordinator it started with), or null when no coordinator was held
      * @param <R> what the call returns
      */
-    record Result<R>(R value, Outcome.Failed failure) {
+    record Result<R>(R value, Outcome.Failed failure, PlayerId sentTo) {
+
+        Result(R value, Outcome.Failed failure) {
+            this(value, failure, null);
+        }
     }
 
     /** What a ramp's pause came to: the answer, or why nothing was paused. */
@@ -242,7 +248,7 @@ final class CoordinatorHold {
             PlayerId held = on;
             Step<R> step = locks.underCoordinator(held, deadline, () -> recheck(run, source, held, body));
             if (step.moved() == null) {
-                return new Result<>(step.value(), step.failure());
+                return new Result<>(step.value(), step.failure(), held);
             }
             on = step.moved();
         }

@@ -67,3 +67,8 @@ the ramp is still the installed one and the point not fenced, so a ramp cancelle
 nothing; the aim is taken before those checks. A retried play-or-pause (after a refusal) now checks every time against a direct read, as its first check does,
 never against the cache a refusal proved stale. A play-or-pause checks the group again after reading the speaker's
 state. `RampStops.seen` no longer takes a monitor.
+
+The retry after a refusal (a transport command, a favourite or a stream) compares its fresh read of the room's group
+with the coordinator the hold actually sent to, not the one the command started with: a hold that followed the room to
+a new coordinator, which then refused, now retries on the coordinator a fresh read finds even when that is the one the
+command started with.

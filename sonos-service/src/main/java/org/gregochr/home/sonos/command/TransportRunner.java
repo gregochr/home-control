@@ -77,7 +77,7 @@ final class TransportRunner {
         if (held.failure() != null) {
             return held.failure();
         }
-        return held.value() instanceof CallResult.Refused<Void> ? afterRefusal(run, spec, coordinator, held.value(),
+        return held.value() instanceof CallResult.Refused<Void> ? afterRefusal(run, spec, held.sentTo(), held.value(),
             paused) : outcome(held.value());
     }
 

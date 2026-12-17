@@ -3,8 +3,10 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.notNull;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -153,6 +155,15 @@ class CoordinatorHoldWaitsTest {
         verify(transport).pause(eq(THREE), notNull());
         verify(transport, never()).pause(eq(ONE), notNull());
         verify(transport, never()).play(eq(ONE), notNull());
+        // The check before the state read and the check after it are both direct reads, and the pause follows the
+        // second at once: dropping either read, or putting the cache in its place, breaks this order.
+        var order = inOrder(transport);
+        order.verify(transport).readTopology(eq(ONE), notNull());
+        order.verify(transport).transportInfo(eq(THREE), notNull());
+        order.verify(transport).readTopology(eq(ONE), notNull());
+        order.verify(transport).pause(eq(THREE), notNull());
+        verify(transport, times(2)).readTopology(eq(ONE), notNull());
+        verify(transport, never()).topology();
     }
 
     @Test

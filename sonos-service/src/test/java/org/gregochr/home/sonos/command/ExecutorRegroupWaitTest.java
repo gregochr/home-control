@@ -285,6 +285,41 @@ class ExecutorRegroupWaitTest {
     }
 
     @Test
+    void aRefusalFromACoordinatorTheHoldFollowedTheRoomToIsRetriedOnTheOneAFreshReadFinds() throws Exception {
+        rig.sonos.failNext(Step.PLAY, 3, REFUSED);
+        coordinator(1);
+        CompletableFuture<Outcome.Executed> started = inBackground(play(2));
+        parkedAtCoordinator(1);
+
+        // The room moves to 3 while the command waits, so the hold sends to 3, which refuses; the fresh read then
+        // finds the room back on 1, which is the coordinator the command started with but not the one that refused.
+        publish(5, new int[] {3, 1, 2});
+        directReadAnswers(7, new int[] {1, 2, 3});
+        directReadAnswers(8, new int[] {1, 2, 3});
+        holds.forEach(Hold::close);
+
+        assertThat(result(started)).isEqualTo(DONE);
+        assertThat(rig.sonos.calls()).containsExactly("play(3)", "readTopology(2)", "readTopology(2)", "play(1)");
+    }
+
+    @Test
+    void aRefusedFavouriteFromACoordinatorTheHoldFollowedTheRoomToIsRetriedOnTheOneAFreshReadFinds()
+        throws Exception {
+        rig.sonos.failNext(Step.PLAY, 3, REFUSED);
+        coordinator(1);
+        CompletableFuture<Outcome.Executed> started = inBackground(favourite(2));
+        parkedAtCoordinator(1);
+
+        publish(5, new int[] {3, 1, 2});
+        directReadAnswers(7, new int[] {1, 2, 3});
+        directReadAnswers(8, new int[] {1, 2, 3});
+        holds.forEach(Hold::close);
+
+        assertThat(result(started)).isEqualTo(DONE);
+        assertThat(rig.sonos.calls()).contains("playFavourite(3)", "playFavourite(1)");
+    }
+
+    @Test
     void theRetryAfterARefusalEndsAsAGroupChangeWhenTheRoomKeepsMoving() throws Exception {
         rig.sonos.failNext(Step.PLAY, 1, REFUSED);
         directReadAnswers(7, new int[] {3, 1, 2});

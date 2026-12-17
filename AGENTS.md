@@ -385,7 +385,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
     a play-or-pause reads the speaker's state first, so it checks the group again after that read, **from the
     run's own source**: one decision never mixes the cache and a direct read, so a direct run's every check (the first,
     the one after a play-or-pause's state read, each hop's) is a direct read, which is a blocking step placed last, right
-    before the send; a ramp's pause is always from the cache). The helpers send
+    before the send; a ramp's pause is always from the cache; the retry after a refusal compares the fresh
+    read with the coordinator the hold **actually sent to** (`Result.sentTo`), which after a hop is not the one the
+    command started with). The helpers send
     only if the group is still the one the command read. `CoordinatorHold` follows a
     room that moved to its new coordinator (up to three coordinators for a first send from the cache, two for the retry
     after a refusal, read directly and never from the cache, since the refusal proved the cache stale), then ends

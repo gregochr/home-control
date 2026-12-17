@@ -69,7 +69,7 @@ final class PlayRunner {
             PlayerId coordinator = group.get().coordinator();
             CoordinatorHold.Result<CallResult<FavouritePlay>> first = hold.play(run, coordinator,
                 CoordinatorHold.Source.CACHE, run.lockDeadline(), spec, this::mark);
-            return first.failure() != null ? first.failure() : afterFirst(run, spec, coordinator, first.value());
+            return first.failure() != null ? first.failure() : afterFirst(run, spec, first.sentTo(), first.value());
         });
     }
 
