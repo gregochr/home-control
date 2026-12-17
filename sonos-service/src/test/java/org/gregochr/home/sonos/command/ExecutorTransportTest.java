@@ -76,12 +76,14 @@ class ExecutorTransportTest {
             rig.sonos.failNext(Step.PLAY, 1, new CallResult.Refused<>(Refusal.NOT_COORDINATOR_OR_UNPLAYABLE, 800,
                 Step.PLAY));
             Topology moved = Topologies.grouped(2, 2, 1);
+            // The read that finds the new coordinator, and the one made with its lock held.
+            rig.sonos.readsAnswer(new CallResult.Ok<>(moved));
             rig.sonos.readsAnswer(new CallResult.Ok<>(moved));
 
             Outcome outcome = rig.run(2, new TransportSpec(Action.PLAY));
 
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
-            assertThat(rig.sonos.calls()).containsExactly("play(1)", "readTopology(2)", "play(2)");
+            assertThat(rig.sonos.calls()).containsExactly("play(1)", "readTopology(2)", "readTopology(2)", "play(2)");
         }
     }
 
@@ -130,11 +132,12 @@ class ExecutorTransportTest {
                 Step.PLAY));
             rig.sonos.failNext(Step.PLAY, 2, new CallResult.Refused<>(Refusal.UNPLAYABLE, 714, Step.PLAY));
             rig.sonos.readsAnswer(new CallResult.Ok<>(Topologies.grouped(2, 2, 1)));
+            rig.sonos.readsAnswer(new CallResult.Ok<>(Topologies.grouped(2, 2, 1)));
 
             var problem = problem(rig.run(2, new TransportSpec(Action.PLAY)));
 
             assertThat(problem.extensions()).containsEntry("reason", "unplayable");
-            assertThat(rig.sonos.calls()).containsExactly("play(1)", "readTopology(2)", "play(2)");
+            assertThat(rig.sonos.calls()).containsExactly("play(1)", "readTopology(2)", "readTopology(2)", "play(2)");
         }
     }
 

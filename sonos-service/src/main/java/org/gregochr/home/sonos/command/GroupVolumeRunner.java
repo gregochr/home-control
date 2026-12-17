@@ -43,9 +43,11 @@ final class GroupVolumeRunner {
     private final RoomStates states;
     private final HouseholdLocks locks;
     private final SonosRamps ramps;
+    private final MemberWrite writes;
 
     GroupVolumeRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks, SonosRamps ramps) {
         this.ramps = ramps;
+        this.writes = new MemberWrite(locks, transport);
         this.transport = transport;
         this.states = states;
         this.locks = locks;
@@ -123,18 +125,36 @@ final class GroupVolumeRunner {
                 LOG.info("Group volume skipped a fixed-volume room room={}", target.label());
                 continue;
             }
-            Member member = writeMember(run, spec, group, target);
-            if (member.regrouped()) {
+            MemberWrite.Result written = writes.write(run, Optional.of(group), target, new MemberWrite.Member() {
+                @Override
+                public boolean stale() {
+                    return newerApplied(run, target);
+                }
+
+                @Override
+                public int volume() {
+                    return spec.requested();
+                }
+
+                @Override
+                public void written(CallResult<Void> result) {
+                    if (!(result instanceof CallResult.Failure<Void>)) {
+                        target.resource().ifPresent(resource -> run.context().ledger().recordApplied(resource,
+                            SonosKinds.VOLUME, run.command().id()));
+                    }
+                }
+            }, true);
+            if (written.kind() == MemberWrite.Kind.REGROUPED) {
                 LOG.info("Group volume stopped, the group changed while it waited room={}", target.label());
                 return DeviceOutcomes.groupChanged();
             }
-            if (member.result() == null) {
+            if (written.kind() == MemberWrite.Kind.SKIPPED) {
                 LOG.info("Group volume skipped a room a newer command already wrote room={}", target.label());
                 stale++;
                 continue;
             }
             wrote = true;
-            if (first == null && member.result() instanceof CallResult.Failure<Void> failure) {
+            if (first == null && written.call() instanceof CallResult.Failure<Void> failure) {
                 first = DeviceOutcomes.failed(failure, "volume/" + target.label());
             }
         }
@@ -145,39 +165,6 @@ final class GroupVolumeRunner {
             return stale > 0 ? new Outcome.DroppedStale() : DeviceOutcomes.fixedVolume();
         }
         return new Outcome.Succeeded(false, null);
-    }
-
-    /**
-     * What one member's write came to: the call's result, or null when a newer command had already written the
-     * member; or that the group is no longer the one planned for, so nothing was written.
-     */
-    private record Member(CallResult<Void> result, boolean regrouped) {
-    }
-
-    /**
-     * Writes one member under its own W. Empty-handed (a null result) when a newer command (a play's volume, say)
-     * already wrote this member, so this older one must not; that is judged first, so a member a newer command
-     * regrouped and wrote is skipped as stale and the rest of the group is still written (finding B8). Then the group
-     * is read again (a regroup is published without T, so the group read before the waits for V and for W may be
-     * stale), and a change writes nothing. Then the device call and the record, under the one lock.
-     */
-    private Member writeMember(Run run, GroupVolumeSpec spec, Group group, GroupTarget target)
-        throws InterruptedException, HouseholdLocks.LockWaitException {
-        return locks.underVolumeWrite(target.player(), run.lockDeadline(), () -> {
-            if (newerApplied(run, target)) {
-                return new Member(null, false);
-            }
-            if (!DeviceOutcomes.sameGroup(group, group(run))) {
-                return new Member(null, true);
-            }
-            CallResult<Void> result = transport.setVolume(target.player(), Math.min(spec.requested(), target.cap()),
-                run.callDeadline());
-            if (!(result instanceof CallResult.Failure<Void>)) {
-                target.resource().ifPresent(resource -> run.context().ledger().recordApplied(resource,
-                    SonosKinds.VOLUME, run.command().id()));
-            }
-            return new Member(result, false);
-        });
     }
 
     private boolean newerApplied(Run run, GroupTarget target) {

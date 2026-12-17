@@ -162,15 +162,17 @@ class VolumeRampPointsTest {
     }
 
     @Test
-    void aStepWhenEveryRoomIsFixedWritesNothingAndSucceedsWithoutApplying() throws Exception {
+    void aStepWhenEveryRoomIsFixedWritesNothingFailsAsGroupVolumeDoesAndEndsTheRamp() throws Exception {
         RampView view = install(LINEAR);
         rig.sonos.report(1, Bodies.fixed(true));
         rig.sonos.report(2, Bodies.fixed(true));
 
         Outcome.Executed outcome = run(step(view));
 
-        assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
+        assertThat(outcome).isEqualTo(DeviceOutcomes.fixedVolume());
         assertThat(volumeCalls()).isEmpty();
+        assertThat(rig.await(rampId).outcome()).isInstanceOfSatisfying(Outcome.Cancelled.class,
+            cancelled -> assertThat(cancelled.reason()).isEqualTo(CancelReason.EXTERNAL_CHANGE));
     }
 
     @Test
@@ -221,7 +223,7 @@ class VolumeRampPointsTest {
     }
 
     @Test
-    void anEndWhenEveryRoomIsFixedWritesNothingAndDoesNotPause() throws Exception {
+    void anEndWhenEveryRoomIsFixedWritesNothingDoesNotPauseAndEndsTheRamp() throws Exception {
         RampView view = install("""
             {"rampKey":"sleep-1","curve":"linear","from":40,"to":20,"durationMs":20000,"thenOff":true}""");
         rig.sonos.report(1, Bodies.fixed(true));
@@ -229,6 +231,8 @@ class VolumeRampPointsTest {
 
         assertThat(run(end(view))).isEqualTo(new Outcome.Succeeded(false, null));
         assertThat(pauses()).isZero();
+        assertThat(rig.await(rampId).outcome()).isInstanceOfSatisfying(Outcome.Cancelled.class,
+            cancelled -> assertThat(cancelled.reason()).isEqualTo(CancelReason.EXTERNAL_CHANGE));
     }
 
     @Test

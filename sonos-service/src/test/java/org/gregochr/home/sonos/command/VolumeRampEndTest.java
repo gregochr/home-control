@@ -2,14 +2,20 @@ package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Refusal;
 import org.gregochr.home.sonos.device.Step;
@@ -128,6 +134,43 @@ class VolumeRampEndTest {
 
         assertThat(pauses()).as("the room was seen stopped, so the user's play is left alone").isEqualTo(before);
         assertThat(rig.await(ramp).outcome()).isInstanceOf(Outcome.Succeeded.class);
+    }
+
+    @Test
+    void aRoomSeenStoppedWhileTheRetriedEndWaitsForTheCoordinatorsLockIsNotPaused() throws Exception {
+        CommandId ramp = toAPauseThatDidNotAnswer();
+        long before = pauses();
+        rig.sonos.healAll();
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread.ofVirtual().start(() -> {
+            try {
+                rig.locks.underCoordinator(FakeIds.player(1), Deadline.after(Ticker.system(), TestPatience.NETWORK),
+                    () -> {
+                        held.countDown();
+                        return release.await(TestPatience.PATIENCE.toSeconds(), TimeUnit.SECONDS);
+                    });
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (HouseholdLocks.LockWaitException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        assertThat(held.await(TestPatience.PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        try {
+            rig.scheduler.advance(Duration.ofSeconds(1));
+            Eventually.await("the retried end to wait for the coordinator's lock",
+                () -> rig.locks.probe().coordinatorQueueLength(FakeIds.player(1)) == 1);
+
+            // The user stops the room, and starts something else, while the retry waits.
+            rig.sonos.report(1, Bodies.transport(TransportState.PAUSED));
+        } finally {
+            release.countDown();
+        }
+
+        assertThat(rig.await(ramp).outcome()).isInstanceOf(Outcome.Succeeded.class);
+        assertThat(pauses()).as("the room was seen stopped, so the retry leaves the user's playback alone")
+            .isEqualTo(before);
     }
 
     @Test

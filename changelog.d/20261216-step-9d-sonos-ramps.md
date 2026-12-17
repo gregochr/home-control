@@ -46,3 +46,13 @@ with the same shape: a group volume checks under each member's write lock, and a
 members and no volume re-reads the room's coordinator once it holds the coordinator's lock, following a moved room
 (`CoordinatorHold`). A ramp now writes every member a group volume writes, including a member with no catalogue key
 (a name collision), at the same level under the global cap; before, such a member kept playing at its old volume.
+
+Review round 3b (PR #153): the group re-check is now one structure instead of one fix per path. `CoordinatorHold` makes
+every call aimed at a coordinator and `MemberWrite` every group member's volume write, each re-reading the room's group
+with its lock held and with nothing between the check and the send, and an ArchUnit rule keeps any other class in
+`command` from making those calls. The retry after a refusal now re-reads the group directly under the new
+coordinator's lock, and follows a room that moved once more. A ramp's retried end asks again, with the coordinator's
+lock held, whether the room was seen stopped. A room that left the topology, or whose group has no coordinator, ends
+`gone` or `no-coordinator` instead of `group-changed`. A ramp point whose members are all fixed-volume fails as a group
+volume does and ends the ramp. A play with a volume ends the ramp on its own room even when its group cannot be read,
+and ends at once with the unusable outcome.

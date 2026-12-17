@@ -4,6 +4,7 @@ import static com.tngtech.archunit.base.DescribedPredicate.and;
 import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
 import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nameMatching;
 import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
@@ -102,6 +103,36 @@ class SonosArchitectureTest {
     @ArchTest
     static final ArchRule NO_SERVICE_DEPENDS_ON_ANOTHER = ServiceRules.noSiblingServices(BASE);
 
+    /**
+     * Calls aimed at a group's coordinator, and the volume write of a group member, are made in two places, each of
+     * which re-reads the room's group after its last lock wait and immediately before the send (a regroup is published
+     * without any lock, so a group read before a wait can be stale). VolumeRunner is the exception for setVolume only:
+     * a set-volume or step command writes its own room's player, under that room's W, and the room it names is the
+     * room it writes whichever group it is in, so a regroup cannot send it to the wrong place.
+     */
+    private static final String COMMAND = BASE + ".command";
+    private static final String CALLS_ON_A_COORDINATOR =
+        "play|pause|next|previous|transportInfo|playFavourite|playStream";
+
+    @ArchTest
+    static final ArchRule ONLY_COORDINATOR_HOLD_CALLS_A_COORDINATOR = noClasses()
+        .that(resideInAPackage(COMMAND).and(areNotNamed(COMMAND + ".CoordinatorHold")))
+        .should().callMethodWhere(and(
+            target(nameMatching(CALLS_ON_A_COORDINATOR)),
+            target(owner(assignableTo(org.gregochr.home.sonos.device.SonosTransport.class)))))
+        .because("a coordinator call is made by CoordinatorHold, which re-reads the room's group after the last lock "
+            + "wait and just before the send");
+
+    @ArchTest
+    static final ArchRule ONLY_MEMBER_WRITE_AND_VOLUME_RUNNER_WRITE_A_VOLUME = noClasses()
+        .that(resideInAPackage(COMMAND).and(areNotNamed(COMMAND + ".MemberWrite"))
+            .and(areNotNamed(COMMAND + ".VolumeRunner")))
+        .should().callMethodWhere(and(
+            target(nameMatching("setVolume")),
+            target(owner(assignableTo(org.gregochr.home.sonos.device.SonosTransport.class)))))
+        .because("a member's volume is written by MemberWrite, which checks the group under the member's W; "
+            + "VolumeRunner writes only its own room's player");
+
     @ArchTest
     static final ArchRule XML_FACTORIES_ARE_NEVER_LOOKED_UP = noClasses()
         .should().callMethodWhere(and(
@@ -129,6 +160,12 @@ class SonosArchitectureTest {
         .that(areNot(SoapEnvelopeWriter.class).and(areNot(DidlWriter.class)))
         .should().dependOnClassesThat(equivalentTo(XMLOutputFactory.class).or(equivalentTo(XMLStreamWriter.class)))
         .because("XML is written only by the envelope and DIDL writers, which escape every value once");
+
+    /** Classes other than the named one and its nested and anonymous classes (the named ones may be package-private). */
+    private static DescribedPredicate<JavaClass> areNotNamed(String name) {
+        return DescribedPredicate.describe("are not " + name + " or its nested classes",
+            javaClass -> !javaClass.getName().equals(name) && !javaClass.getName().startsWith(name + "$"));
+    }
 
     private static DescribedPredicate<JavaClass> areNot(Class<?> type) {
         return DescribedPredicate.describe("are not " + type.getSimpleName() + " or its nested classes",

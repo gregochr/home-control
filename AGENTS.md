@@ -369,11 +369,25 @@ Where a decision has an architecture decision record, the entry links to it (`do
     group again and compares it (coordinator and members, `DeviceOutcomes.sameGroup`) with the one its targets were
     built from; a change writes nothing more and cancels `external-change`. The end's pause checks again once the
     coordinator's lock is held and before the commit point (`TransportRunner.pauseHeld`); past the commit point a
-    regroup ends the ramp as done with no pause. The same rule holds for the commands: `GroupVolumeRunner` checks under
-    each member's W (`group-changed`, rooms already written stay written), and a transport command or a play with no
-    `members` and no volume re-reads the room's coordinator once C is held and follows a moved room to its new
-    coordinator up to three times, then ends `group-changed` (`CoordinatorHold`). The retry after a refusal follows a
-    fresh direct read and is not re-checked. Caps, `fixedVolume` and `maxVolume` are not re-read after a wait: they come
+    regroup ends the ramp as done with no pause. **The rule is structural** (round 3b): every call aimed at a
+    coordinator (play, pause, next, previous, the play-or-pause read, a favourite or a stream, and a ramp's end pause)
+    is made only by `CoordinatorHold`, and every group member's volume write (a ramp step and end, a group volume, a
+    play's volume steps) only by `MemberWrite`, and an ArchUnit rule (`SonosArchitectureTest`) keeps every other class
+    in `command` from calling them; `VolumeRunner` alone may call `setVolume`, because it writes its own room's player
+    under that room's W, so a regroup cannot send it to another place. Both helpers take their lock (C, or the member's
+    W), and then, **with no wait of any kind between the final re-check and the send** (a held lock cannot stop
+    `TopologyCache` publishing, so this is the invariant, and a change that adds a lock or a call between them breaks
+    it), read the room's group again and send only if it is still the one the command read. `CoordinatorHold` follows a
+    room that moved to its new coordinator (up to three coordinators for a first send from the cache, two for the retry
+    after a refusal, read directly and never from the cache, since the refusal proved the cache stale), then ends
+    `group-changed`; a room gone from the topology or a group with no reachable coordinator ends `gone` or
+    `no-coordinator`. A ramp's pause is pinned to the group the end checked (no following), asks `RampStops` again with
+    C held, and takes the commit point last. `MemberWrite` judges the caller's staleness first (a newer command wrote
+    the room, so B8's skipped member stays a skip), then compares the group (`group-changed`; rooms already written stay
+    written). A play with a volume ends every ramp on its own room before anything else, and ends at once with the
+    unusable outcome when its room's group cannot be used. A ramp point whose targets are all fixed-volume fails as a
+    group volume does (`fixed-volume`) and ends the ramp `external-change` (a step returns the failure; an end returns
+    success, as the regroup path does, because the cancel is what ends it). Caps, `fixedVolume` and `maxVolume` are not re-read after a wait: they come
     from config and the speaker's output setting and change only when the catalogue is rebuilt, and a write to a
     fixed-output speaker is ignored by it. **A ramp writes every member a group volume writes**, a member with no key
     (a name collision) included: at the same sampled level, capped at the global maximum, under its own W, with no

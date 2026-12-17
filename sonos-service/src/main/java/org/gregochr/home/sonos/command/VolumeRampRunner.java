@@ -51,18 +51,20 @@ final class VolumeRampRunner {
     private final SonosTransport transport;
     private final RoomStates states;
     private final HouseholdLocks locks;
-    private final TransportRunner transports;
+    private final CoordinatorHold hold;
+    private final MemberWrite writes;
     private final long markLifeNanos;
     private final RampStops stops;
 
-    VolumeRampRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks, TransportRunner transports,
+    VolumeRampRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks,
                      SonosRampSettings settings) {
         this.markLifeNanos = settings.markLifeNanos();
         this.stops = settings.stops();
         this.transport = transport;
         this.states = states;
         this.locks = locks;
-        this.transports = transports;
+        this.hold = new CoordinatorHold(locks, transport);
+        this.writes = new MemberWrite(locks, transport);
     }
 
     /**
@@ -86,6 +88,14 @@ final class VolumeRampRunner {
 
         static Written groupChanged() {
             return new Written(0, List.of(), null, false, true, 0, 0);
+        }
+
+        /**
+         * Every member of the group has a fixed output, so nothing can be written: the failure a group volume gives
+         * there, and the ramp is ended as an outside change (the output setting changed under it).
+         */
+        static Written allFixed() {
+            return new Written(0, List.of(), DeviceOutcomes.fixedVolume(), false, true, 0, 0);
         }
 
         static Written skipped(List<ResourceId> overridden) {
@@ -165,7 +175,7 @@ final class VolumeRampRunner {
         Written written = locks.underVolume(group.coordinator(), run.lockDeadline(), () -> writeAll(run, point,
             group, GroupTarget.of(group, states.published(), states.maxVolume()), false, send));
         long now = run.context().ticker().getAsLong();
-        if (written.failure() != null) {
+        if (written.failure() != null && !written.regrouped()) {
             return new Ended(written, written.failure());
         }
         boolean stands = written.overridden().isEmpty() && !written.regrouped() && (!send || written.rooms() > 0);
@@ -185,10 +195,11 @@ final class VolumeRampRunner {
      * The commit point (already passed by a retried end), then the pause on the room's coordinator; a ramp cancelled
      * meanwhile is not paused, and a pause that is tried again is not made if the room was seen stopped since the
      * first try went out (it landed, or the user has stopped or played the room since, and either way a second pause
-     * is not the ramp's to make). Called under T. The wait for the coordinator's lock can outlast the group read, so
-     * the group is read again with the lock held, before the commit point is taken: a group that has changed is not
-     * paused and the ramp ends {@code external-change} (past the commit point, where the cancel is refused, it ends as
-     * done). A pause the speaker refuses is not sent anywhere else: the end is tried again, and the next try reads the
+     * is not the ramp's to make). Called under T. The wait for the coordinator's lock can outlast the group read and
+     * the stop check above, so with the lock held {@link CoordinatorHold#pause} reads the group again, asks the stop
+     * check again and only then takes the commit point: a group that has changed is not paused and the ramp ends
+     * {@code external-change} (past the commit point, where the cancel is refused, it ends as done), and a room seen
+     * stopped meanwhile is left alone. A pause the speaker refuses is not sent anywhere else: the end is tried again, and the next try reads the
      * group afresh and checks it against the rooms the ramp tracks.
      */
     private Ended pause(Run run, RampView view, double units, Group group, Written written)
@@ -197,17 +208,21 @@ final class VolumeRampRunner {
         if (retried && stops.seen(view.id())) {
             return new Ended(written, applied(units, run.context().ticker().getAsLong()));
         }
-        TransportRunner.HeldPause paused = transports.pauseHeld(run, group,
+        CoordinatorHold.Result<CoordinatorHold.Paused> result = hold.pause(run, group,
+            () -> retried && stops.seen(view.id()),
             () -> retried || run.context().ledger().commitPausing(run.context().resource(), view.id()));
-        if (paused.regrouped()) {
-            return new Ended(written.regroupedAfter(),
-                retried ? applied(units, run.context().ticker().getAsLong()) : new Outcome.Succeeded(false, null));
+        long now = run.context().ticker().getAsLong();
+        if (result.failure() != null) {
+            return new Ended(written.regroupedAfter(), retried ? applied(units, now)
+                : new Outcome.Succeeded(false, null));
         }
-        if (paused.outcome() == null) {
-            return new Ended(written, new Outcome.Succeeded(false, null));
-        }
-        return new Ended(written, paused.outcome() instanceof Outcome.Failed ? paused.outcome()
-            : applied(units, run.context().ticker().getAsLong()));
+        CoordinatorHold.Paused paused = result.value();
+        return switch (paused.skipped()) {
+            case STOPPED -> new Ended(written, applied(units, now));
+            case COMMIT_REFUSED -> new Ended(written, new Outcome.Succeeded(false, null));
+            case NONE -> new Ended(written, paused.call() instanceof CallResult.Failure<Void> failure
+                ? DeviceOutcomes.failed(failure) : applied(units, now));
+        };
     }
 
     private static Outcome.Executed applied(double units, long now) {
@@ -274,6 +289,7 @@ final class VolumeRampRunner {
             return Written.groupChanged();
         }
         int rooms = 0;
+        int fixed = 0;
         boolean reached = false;
         double units = 0;
         long at = 0;
@@ -281,10 +297,10 @@ final class VolumeRampRunner {
         Outcome.Failed failure = null;
         for (GroupTarget target : targets) {
             if (states.fixedVolume(target.player())) {
+                fixed++;
                 continue;
             }
-            Written one = locks.underVolumeWrite(target.player(), run.lockDeadline(),
-                () -> writeOne(run, point, group, target, sampled, send));
+            Written one = writeOne(run, point, group, target, sampled, send);
             if (one.regrouped()) {
                 return new Written(rooms, overridden, failure, reached, true, units, at);
             }
@@ -296,6 +312,9 @@ final class VolumeRampRunner {
                 units = one.units();
                 at = one.at();
             }
+        }
+        if (fixed == targets.size()) {
+            return Written.allFixed();
         }
         return new Written(rooms, overridden, failure, reached, false, units, at);
     }
@@ -313,45 +332,57 @@ final class VolumeRampRunner {
     }
 
     /**
-     * One member, under its W: skipped if the point was fenced or the ramp has gone, not written if the group is no
-     * longer the one planned for (a regroup is published without T, so the group read before the waits for V and W
-     * can be stale), left alone if overridden, else written and recorded. Everything the point judges and writes comes
-     * from the ramp's view read here, after every lock wait: the room's base and marks (a nudge that took the volume
-     * lock while this point waited has rebased the ramp, or announced that it will, and is no override), and the
-     * level, sampled now and not when the point was taken. The ramp is told what the call aims at as it is sent,
-     * before the speaker can report it (an event may reach the watch before the result is taken), and the aim is told
-     * to be taken back by the caller if no call reached a speaker. A member with no key has no queue and no ledger
-     * entry, so it has no base and no override to find: it is written at the same level, under its own cap.
+     * One member, through {@link MemberWrite}, under its W: skipped if the point was fenced or the ramp has gone, left
+     * alone if overridden, not written if the group is no longer the one planned for (a regroup is published without
+     * T, so the group read before the waits for V and W can be stale), else written and recorded. Everything the
+     * point judges and writes comes from the ramp's view read here, after every lock wait: the room's base and marks (a
+     * nudge that took the volume lock while this point waited has rebased the ramp, or announced that it will, and is
+     * no override), and the level, sampled now and not when the point was taken. The ramp is told what the call aims
+     * at as it is sent, before the speaker can report it (an event may reach the watch before the result is taken),
+     * and the aim is told to be taken back by the caller if no call reached a speaker. A member with no key has no
+     * queue and no ledger entry, so it has no base and no override to find: it is written at the same level, under its
+     * own cap.
      */
     private Written writeOne(Run run, RampPoint point, Group group, GroupTarget target, boolean sampled,
-                             boolean send) {
+                             boolean send) throws InterruptedException, HouseholdLocks.LockWaitException {
         CommandLedger ledger = run.context().ledger();
         Optional<RampView> latest = latest(run, point);
         if (point.fenced() || latest.isEmpty()) {
             return Written.nothingSent(null);
         }
         RampView view = latest.get();
-        if (!DeviceOutcomes.sameGroup(group, transport.topology()
-            .flatMap(topology -> topology.groupOf(run.room().player())))) {
-            return Written.groupChanged();
-        }
         Optional<ResourceId> resource = target.resource();
         long now = run.context().ticker().getAsLong();
-        if (resource.isPresent() && ledger.newerApplied(resource.get(), SonosKinds.VOLUME, view.base(resource.get()))) {
-            boolean rebasing = view.liveMark(resource.get(), now, markLifeNanos);
-            return Written.skipped(rebasing ? List.of() : resource.stream().toList());
-        }
-        double units = sampled ? view.unitsAt(now) : view.plan().toUnits();
-        if (!send) {
-            return Written.wrote(units, now);
-        }
-        ledger.pointAimed(run.context().resource(), view.id(), units);
-        CallResult<Void> call = transport.setVolume(target.player(), Math.min((int) Math.round(units), target.cap()),
-            run.callDeadline());
-        if (call instanceof CallResult.Failure<Void> failure) {
-            return Written.failed(DeviceOutcomes.failed(failure), !DeviceOutcomes.notDelivered(failure));
-        }
-        resource.ifPresent(room -> ledger.recordApplied(room, SonosKinds.VOLUME, view.base(room)));
-        return Written.wrote(units, now);
+        double[] level = new double[1];
+        MemberWrite.Result result = writes.write(run, Optional.of(group), target, new MemberWrite.Member() {
+            @Override
+            public boolean stale() {
+                return resource.isPresent()
+                    && ledger.newerApplied(resource.get(), SonosKinds.VOLUME, view.base(resource.get()));
+            }
+
+            @Override
+            public int volume() {
+                level[0] = sampled ? view.unitsAt(now) : view.plan().toUnits();
+                ledger.pointAimed(run.context().resource(), view.id(), level[0]);
+                return (int) Math.round(level[0]);
+            }
+
+            @Override
+            public void written(CallResult<Void> call) {
+                if (!(call instanceof CallResult.Failure<Void>)) {
+                    resource.ifPresent(room -> ledger.recordApplied(room, SonosKinds.VOLUME, view.base(room)));
+                }
+            }
+        }, send);
+        return switch (result.kind()) {
+            case REGROUPED -> Written.groupChanged();
+            case SKIPPED -> Written.skipped(view.liveMark(resource.orElseThrow(), now, markLifeNanos) ? List.of()
+                : List.of(resource.get()));
+            case CHECKED -> Written.wrote(sampled ? view.unitsAt(now) : view.plan().toUnits(), now);
+            case WROTE -> result.call() instanceof CallResult.Failure<Void> failure
+                ? Written.failed(DeviceOutcomes.failed(failure), !DeviceOutcomes.notDelivered(failure))
+                : Written.wrote(level[0], now);
+        };
     }
 }
