@@ -36,4 +36,9 @@ class SonosRampSettingsTest {
     void aMarkThatLivesNoTimeIsRefused() {
         assertThatIllegalArgumentException().isThrownBy(() -> new SonosRampSettings(1, 0L));
     }
+
+    @Test
+    void noMemoryOfStopsIsRefused() {
+        assertThatIllegalArgumentException().isThrownBy(() -> new SonosRampSettings(1, 1L, null));
+    }
 }

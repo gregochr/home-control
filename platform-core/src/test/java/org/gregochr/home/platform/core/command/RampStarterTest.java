@@ -255,7 +255,7 @@ class RampStarterTest {
     @Test
     void externalChangeEndsOnce() {
         endsOnce(r -> {
-            r.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
+            r.watch.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
             r.h.report("lounge", Map.of("online", true));
         }, CommandEventStatus.CANCELLED);
     }

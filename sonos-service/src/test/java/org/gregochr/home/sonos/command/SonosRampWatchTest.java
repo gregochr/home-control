@@ -224,4 +224,17 @@ class SonosRampWatchTest {
 
         assertThat(stops.seen(ramp.id())).isFalse();
     }
+
+    @Test
+    void aWatchThatHasSeenMoreRoomsThanItRemembersCarriesOn() {
+        for (int n = 0; n < 300; n++) {
+            anotherRamp();
+            assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), state(lounge, PLAYING, 38, "a"), ramp))
+                .isNotInstanceOf(WatchResult.Cancel.class);
+        }
+        anotherRamp();
+
+        assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), state(lounge, "STOPPED", 38, "a"), ramp))
+            .isEqualTo(new WatchResult.Cancel(CancelReason.PAUSED));
+    }
 }
