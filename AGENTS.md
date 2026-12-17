@@ -329,9 +329,23 @@ Where a decision has an architecture decision record, the entry links to it (`do
     volume lock, then each room's own write lock). The group is read at each point and must still be exactly the rooms
     the ramp tracked when it started; a room that joined or left ends the ramp `cancelled external-change` at that
     point, before it writes, so a room the ramp never read is never ramped (STEP-9 2.4 is silent on a regroup, so it is
-    treated as any change from outside; no new `cancelReason`). Any stop cancels (owner, 2026-12-16): a change of
-    reported `playback` from `PLAYING` to anything else, or of the loaded media while it keeps `PLAYING`, ends it
-    `cancelled paused`; a state alone never does, and the ramp's own pause at its end is not asked about. The watch
+    treated as any change from outside; no new `cancelReason`). Any stop cancels (owner, 2026-12-16), read as the
+    owner decided on 2026-12-17: a stop is the transport **settling** in `PAUSED`, `STOPPED` or `NO_MEDIA` after the
+    watch has seen the room play, so `PLAYING` to `TRANSITIONING` alone is not one (Sonos reports it at every track
+    change of a queue; a wind-down over a playlist must survive it), while `PLAYING`, `TRANSITIONING`, `STOPPED`
+    cancels; a source change is a change of the loaded media (`AVTransportURI`, or the source a queue was filled
+    from, `RoomState.mediaKey`), never the current track, so the next track of the same queue keeps the ramp and a new
+    source ends it `cancelled paused`, even through a `TRANSITIONING`. A state alone never cancels, and the ramp's own
+    pause at its end is not asked about by `onReport`. The watch keeps a bounded memory per (ramp, room) of having seen
+    the room play and from what. The end of a ramp that pauses checks the group and the override and pauses under one
+    hold of the topology lock, for the first try, a retried pause and a ramp that goes nowhere alike; a retried pause is
+    not made once the room was seen stopped since the first try (`RampWatch.onPausing`, which the platform calls for a
+    ramp in its `PAUSING` phase, and `RampStops`), and past the commit point a regroup or an override ends the ramp
+    succeeded with no pause, as the cancel is refused there. Every accepted command that writes volume on the ramp's
+    own room cancels it `overridden` at acceptance (`GroupVolumeSpec.onRamp`, `PlaySpec.onRamp` with a volume), as a
+    set-volume does; a `playpause` is resolved when it runs and cancels only if it pauses. After a stale-connection
+    reset of an idempotent call, a refused or unroutable repeat is in doubt, not undelivered (`ExchangeResults.resolve`
+    reports `RESET`), so its aim stays in the band. The watch
     reads the band from the platform (`prevAim`, `aim`), so every call tells its ramp the aim as it is sent
     (`CommandLedger.pointAimed`, in `VolumeRampRunner.writeOne` before `setVolume`). A call the speaker certainly did
     not apply (a UPnP fault, 401/403, a connection never made: `DeviceOutcomes.notDelivered`) takes its aim back
@@ -346,6 +360,14 @@ Where a decision has an architecture decision record, the entry links to it (`do
     regroup, a stop reported by the speaker). The wait for such a cancel is `SonosRamps.CANCEL_WAIT`, one device call's
     limit (5 s), after which the command goes on and the cancel completes by itself. The shared test pump for threaded
     ramp tests is `RampPump` (it repeats the runner's pass until `RunnerWakes.passIsComplete`, as `RigPump` does for Hue).
+    The pass that finds a ramp's queue lock busy hands the ramp nothing; so the pacer is told (`RampPacer.declined`,
+    called by `RampRunner` when `tryEnqueuePoint` finds the lock busy) and `SonosRampPacing` gives back the tick it
+    recorded when it chose the ramp, so the runner's retry finds the point still due. This is a production hook, not a
+    test one, because the pacer's record of what it chose is production state: without it the retry, a quarter of a
+    second later, found the ramp already served and the point was lost for good. The default does nothing, for a
+    pacer that keeps no record (Hue's). `RampLink.admit` does not count the ramps an install is about to replace on
+    other queues (its overlaps) against `max-active`, so a ramp on a group whose member is ramping is admitted at the
+    limit and replaces it.
 - `GET /v1/commands` is a debugging and admin view of the outcome buffer, never a source of state.
 - hue-service (STEP-3): a key is pinned to a resource's **hashed** `id` (from `GET /v1/catalogue`), never a raw Hue
   UUID. A resource that leaves the bridge is **never unregistered** (the platform can't): it reports `gone: true`

@@ -737,13 +737,16 @@ asked for, has landed), `failed` with `failedStep` `ramp/end` or `ramp/pause`, o
 
 **What ends a ramp.** A ramp ends `cancelled` when:
 
-- the room's playback changes from `PLAYING` to anything else (a pause, a stop, a lost stream, the queue running out),
-  or the room keeps playing but loads a different stream: `cancelReason: paused`. A state alone never cancels, so a
-  ramp started while the stream is still loading goes on when it starts playing. The ramp's own pause at its end does
-  not cancel it;
-- a `pause` or `playpause` is sent to the room or to a room of its group: `paused`;
-- a `PUT .../volume`, a `PUT .../group-volume` or a play with a volume writes any room the ramp is fading:
-  `overridden`;
+- the room, having played, settles paused, stopped or with no media (a pause, a stop, a lost stream, the queue running
+  out), or it keeps playing but loads a different source (a different stream or queue, not the next track of the
+  same one): `cancelReason: paused`. `PLAYING` to `TRANSITIONING` alone is not a stop, as a speaker reports it at every
+  track change of a queue, so a fade over a playlist goes on through them. A state alone never cancels, so a ramp
+  started while the stream is still loading goes on when it starts playing. The ramp's own pause at its end does not
+  cancel it;
+- a `pause` is sent to the room or to a room of its group: `paused`; so is a `playpause` that pauses (what it does is
+  decided when it runs), while one that resumes leaves the ramp, so a fade-in started while paused goes on;
+- a `PUT .../volume`, a `PUT .../group-volume` or a play with a volume writes any room the ramp is fading, the ramp's
+  own room included: `overridden`, as soon as the command is accepted;
 - a room joins or leaves the room's group while it runs: `external-change`, at the ramp's next point and before any
   room is written, so a room the ramp did not start with is never ramped;
 - a newer ramp is posted on the room: `replaced`; or the room goes offline: `device-offline`.
@@ -752,6 +755,10 @@ asked for, has landed), `failed` with `failedStep` `ramp/end` or `ramp/pause`, o
 volume, play or pause that wrote or paused a room the ramp covers. It is absent when the ramp was found overridden at one
 of its own points (a write is recorded by order, not by command), and for a `DELETE`, a regroup or a stop the speaker
 reported.
+
+A ramp's end that pauses the room checks, under one hold of the topology lock, that the group is still the rooms the
+ramp fades and that no command has overridden it, and a pause that is tried again is not made if the room was seen
+stopped since the first try: so a regroup or a play by the user after the fade's last level is not paused over.
 
 A volume **step** (`volume/up`, `volume/down`) does not end it: the ramp carries on from the level the step reached.
 So does a volume changed in the Sonos app. A ramp that is already pausing the room at its end can no longer be
