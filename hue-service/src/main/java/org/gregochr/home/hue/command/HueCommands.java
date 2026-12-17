@@ -10,6 +10,8 @@ import org.gregochr.home.platform.core.ResourceKind;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.CommandSpec;
+import org.gregochr.home.platform.core.command.RampCommands;
+import org.gregochr.home.platform.core.command.RampWindow;
 
 import tools.jackson.databind.JsonNode;
 
@@ -29,16 +31,19 @@ public final class HueCommands {
 
     private final CatalogueService catalogue;
     private final CommandQueues queues;
+    private final RampWindow window;
 
     /**
      * Creates the dispatcher.
      *
      * @param catalogue the current catalogue and whether the bridge is online
      * @param queues the service's command queues
+     * @param window what a ramp may ask of time
      */
-    public HueCommands(CatalogueService catalogue, CommandQueues queues) {
+    public HueCommands(CatalogueService catalogue, CommandQueues queues, RampWindow window) {
         this.catalogue = catalogue;
         this.queues = queues;
+        this.window = window;
     }
 
     /**
@@ -161,6 +166,42 @@ public final class HueCommands {
     public CommandId restore(String kind, String key, JsonNode body, String clientId) {
         ResourceId group = group(kind, key);
         return enqueue(group, new RestoreSpec(Validation.restore(body)), clientId);
+    }
+
+    /**
+     * Starts a ramp on a room or zone (STEP-9 2.1): a brightness, a colour temperature or both, moving along a named
+     * curve. The command is accepted at once; its starter resolves {@code from} when it runs, and the queue installs
+     * the ramp. A re-post of the same key and body while the ramp is queued or running is answered with the first
+     * command.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param body the body
+     * @param clientId the caller's label
+     * @return the command's ID
+     */
+    public CommandId ramp(String kind, String key, JsonNode body, String clientId) {
+        ResourceId group = group(kind, key);
+        return enqueue(group, new RampSpec(Validation.ramp(body, window)), clientId);
+    }
+
+    /**
+     * Deletes the ramp on a room or zone, or only the one with a key. The bridge being offline, or the queue being
+     * full, does not stop it: ending a ramp must always work.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param rampKey the ramp's key, or null for any
+     * @return what the delete did
+     */
+    public RampCommands.Cancellation deleteRamp(String kind, String key, String rampKey) {
+        Catalogue current = catalogue.catalogue().orElseThrow(HueProblems::unknownResource);
+        if (!ResourceKind.isValid(kind) || !ResourceKey.isValid(key)) {
+            throw HueProblems.unknownResource();
+        }
+        ResourceId group = HueKinds.group(ResourceKind.of(kind), ResourceKey.of(key));
+        current.group(group).orElseThrow(HueProblems::unknownResource);
+        return RampCommands.cancel(queues, group, rampKey);
     }
 
     private ResourceId group(String kind, String key) {

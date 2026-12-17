@@ -19,6 +19,11 @@ enum Unavailable implements CommandLedger {
     }
 
     @Override
+    public void pointAimed(ResourceId resource, CommandId rampId, double units) {
+        throw unavailable();
+    }
+
+    @Override
     public void recordApplied(ResourceId resource, CommandFamily family, CommandId by) {
         throw unavailable();
     }

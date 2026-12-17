@@ -352,7 +352,7 @@
           "transitionMs" : {
             "description" : "The fade, in milliseconds. A JSON integer: 30.0 is refused.",
             "format" : "int32",
-            "maximum" : 6553500,
+            "maximum" : 6000000,
             "minimum" : 0,
             "type" : [ "integer", "null" ]
           }
@@ -431,6 +431,66 @@
             "type" : "string"
           }
         },
+        "type" : "object"
+      },
+      "RampRequest" : {
+        "description" : "A brightness ramp, a colour temperature ramp, or both, along a curve. from equal to to is refused unless the colour temperature moves",
+        "properties" : {
+          "curve" : {
+            "description" : "The shape of the ramp",
+            "enum" : [ "cubic", "linear", "logarithmic", "wake" ],
+            "type" : "string"
+          },
+          "durationMs" : {
+            "description" : "The length of the ramp, at least 1000; the service's hue ramp limit (default 4 hours) is the most. A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 2147483647,
+            "minimum" : 1000,
+            "type" : "integer"
+          },
+          "from" : {
+            "description" : "The starting brightness in percent, 0 to 100 with at most two decimals; absent for the group's brightness when the ramp starts (0 if it is off)",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : [ "number", "null" ]
+          },
+          "mirekFrom" : {
+            "description" : "The starting colour temperature; only with mirekTo; absent for the group's reported one. A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 500,
+            "minimum" : 153,
+            "type" : [ "integer", "null" ]
+          },
+          "mirekTo" : {
+            "description" : "The end colour temperature. A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 500,
+            "minimum" : 153,
+            "type" : [ "integer", "null" ]
+          },
+          "rampKey" : {
+            "description" : "The caller's idempotency key, scoped to the room or zone: letters, digits, dot, underscore and hyphen. A re-post of the same key and body while the ramp is queued or running is answered with the first command; the same key with a different body is a new ramp, which replaces the old one",
+            "maxLength" : 64,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "startAt" : {
+            "description" : "When the ramp starts: at most an hour ahead, and a past start needs from (and mirekFrom with mirekTo); absent for now",
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "thenOff" : {
+            "description" : "true to turn the lights off at the end",
+            "type" : [ "boolean", "null" ]
+          },
+          "to" : {
+            "description" : "The end brightness in percent; 0 ends with the lights off",
+            "maximum" : 100,
+            "minimum" : 0,
+            "type" : "number"
+          }
+        },
+        "required" : [ "curve", "durationMs", "rampKey", "to" ],
         "type" : "object"
       },
       "RampWire" : {
@@ -557,7 +617,7 @@
           "transitionMs" : {
             "description" : "The fade, in milliseconds. A JSON integer: 30.0 is refused.",
             "format" : "int32",
-            "maximum" : 6553500,
+            "maximum" : 6000000,
             "minimum" : 0,
             "type" : [ "integer", "null" ]
           }
@@ -690,7 +750,7 @@
           "transitionMs" : {
             "description" : "The fade, in milliseconds. A JSON integer: 30.0 is refused.",
             "format" : "int32",
-            "maximum" : 6553500,
+            "maximum" : 6000000,
             "minimum" : 0,
             "type" : [ "integer", "null" ]
           }
@@ -768,7 +828,7 @@
             "description" : "A problem (RFC 9457)"
           }
         },
-        "summary" : "Turn every light in the home off, and cancel lighting commands queued before it",
+        "summary" : "Turn every light in the home off, and cancel lighting commands and ramps queued before it",
         "tags" : [ "hue-command-controller" ]
       }
     },
@@ -1229,6 +1289,177 @@
           }
         },
         "summary" : "Turn a room or zone on (kind is rooms or zones); optional transitionMs",
+        "tags" : [ "hue-command-controller" ]
+      }
+    },
+    "/v1/{kind}/{key}/ramp" : {
+      "delete" : {
+        "operationId" : "deleteRamp",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "kind",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "rampKey",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "The ramp was cancelled; the command of the ramp, with the outcome cancelled and the reason deleted"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "There is no ramp on the resource, or none with that rampKey (no-ramp)"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The ramp is already ending and can no longer be cancelled (ramp-ending)"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Cancel the ramp on a room or zone (optionally only the one with rampKey), leaving the lights where they are; works while the bridge is offline",
+        "tags" : [ "hue-command-controller" ]
+      },
+      "post" : {
+        "operationId" : "ramp",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "kind",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RampRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, if the ramp had already ended: its final status"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The ramp was accepted; its outcome is at the Location header. With Prefer: wait it answers once the ramp has started, with the status running and Preference-Applied: wait; it never waits for the fade to end",
+            "headers" : {
+              "Preference-Applied" : {
+                "description" : "wait, when Prefer: wait was honoured",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such room or zone"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A conflict, with a reason such as ramp-limit"
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The device is offline (device-offline)"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Move a room's or zone's brightness, colour temperature or both along a curve over durationMs; one ramp per group, a newer one replaces it",
         "tags" : [ "hue-command-controller" ]
       }
     },

@@ -12,7 +12,28 @@ import org.gregochr.home.platform.core.time.Ticker;
  */
 public final class RampClock {
 
+    /**
+     * When a ramp starts.
+     *
+     * @param startAt the instant, on the wall clock, for the ramp member of the state
+     * @param startTick the same moment as a reading of the ticker
+     */
+    public record Start(Instant startAt, long startTick) {
+    }
+
     private RampClock() {
+    }
+
+    /**
+     * Resolves when a ramp starts: at the instant the client asked for, or now if it asked for none.
+     *
+     * @param context the executing command's context, which holds the clock and the ticker
+     * @param requested the client's {@code startAt}, or null to start now
+     * @return the start, as an instant and as a ticker reading
+     */
+    public static Start start(ExecutionContext context, Instant requested) {
+        Instant startAt = requested != null ? requested : context.clock().instant();
+        return new Start(startAt, startTick(context, startAt));
     }
 
     /**

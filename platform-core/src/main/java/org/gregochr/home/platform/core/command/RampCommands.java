@@ -50,10 +50,14 @@ public final class RampCommands {
      * @param resource the resource
      * @param rampKey only the ramp with this key, or any ramp if null
      * @return what was done
-     * @throws org.gregochr.home.platform.core.problem.CommandRejectedException {@code unknown-resource} (404)
+     * @throws org.gregochr.home.platform.core.problem.CommandRejectedException {@code unknown-resource} (404), or
+     *     {@code shutting-down} (503)
      */
     public static Cancellation cancel(CommandQueues queues, ResourceId resource, String rampKey) {
         Objects.requireNonNull(queues, "queues");
+        if (!queues.accepting()) {
+            throw Problems.shuttingDown();
+        }
         ResourceQueue queue = queues.queueFor(resource).orElseThrow(() -> Problems.unknownResource(resource));
         return new RampOps(queue).delete(rampKey);
     }

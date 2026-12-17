@@ -39,8 +39,20 @@ public final class RampPoint implements CommandSpec {
      * @param units the level, in the ramp's units
      * @param mirek the colour temperature, or null
      * @param family the family of the ramp it came from, which a later command of that family beats
+     * @param sendsLevel whether the hold sets the level: false for a ramp that never changed it
      */
-    public record Hold(double units, Integer mirek, CommandFamily family) {
+    public record Hold(double units, Integer mirek, CommandFamily family, boolean sendsLevel) {
+
+        /**
+         * A hold that sets the level.
+         *
+         * @param units the level, in the ramp's units
+         * @param mirek the colour temperature, or null
+         * @param family the family of the ramp it came from
+         */
+        public Hold(double units, Integer mirek, CommandFamily family) {
+            this(units, mirek, family, true);
+        }
 
         /**
          * Checks the family.

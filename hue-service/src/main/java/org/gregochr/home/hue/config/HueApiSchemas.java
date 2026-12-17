@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.gregochr.home.hue.command.Validation;
+import org.gregochr.home.platform.core.ramp.Curve;
 import org.gregochr.home.platform.web.openapi.BodySpec;
 import org.gregochr.home.platform.web.openapi.FieldSpec;
 import org.gregochr.home.platform.web.openapi.ObjectSpec;
@@ -53,6 +54,28 @@ final class HueApiSchemas {
         .exactlyOneOf(List.of(Alternative.having(TRANSITION).without("positionMs", "durationMs"),
             Alternative.having("positionMs", "durationMs").without(TRANSITION)));
 
+    private static final ObjectSpec RAMP_REQUEST = ObjectSpec.of("RampRequest",
+        string("rampKey").required().minLength(1).maxLength(64).describe("The caller's idempotency key, scoped to the "
+            + "room or zone: letters, digits, dot, underscore and hyphen. A re-post of the same key and body while the "
+            + "ramp is queued or running is answered with the first command; the same key with a different body is a "
+            + "new ramp, which replaces the old one"),
+        string("curve").required().oneOf(curves())
+            .describe("The shape of the ramp"),
+        number("from").nullable().range(0, 100).describe("The starting brightness in percent, 0 to 100 with at most "
+            + "two decimals; absent for the group's brightness when the ramp starts (0 if it is off)"),
+        number("to").required().range(0, 100).describe("The end brightness in percent; 0 ends with the lights off"),
+        integer("mirekFrom").nullable().range(Validation.MIN_MIREK, Validation.MAX_MIREK).describe("The starting "
+            + "colour temperature; only with mirekTo; absent for the group's reported one"),
+        integer("mirekTo").nullable().range(Validation.MIN_MIREK, Validation.MAX_MIREK).describe("The end colour "
+            + "temperature"),
+        integer("durationMs").required().range(1000, Integer.MAX_VALUE).describe("The length of the ramp, at least "
+            + "1000; the service's hue ramp limit (default 4 hours) is the most"),
+        dateTime("startAt").nullable().describe("When the ramp starts: at most an hour ahead, and a past start needs "
+            + "from (and mirekFrom with mirekTo); absent for now"),
+        bool("thenOff").nullable().describe("true to turn the lights off at the end"))
+        .describe("A brightness ramp, a colour temperature ramp, or both, along a curve. from equal to to is refused "
+            + "unless the colour temperature moves");
+
     private HueApiSchemas() {
     }
 
@@ -69,7 +92,8 @@ final class HueApiSchemas {
             "POST /v1/bridge/home/all-off", transition,
             "PUT " + KEY + "/light", BodySpec.required(LIGHT_REQUEST),
             "POST /v1/scenes/{scene}/recall", BodySpec.optional(RECALL_REQUEST),
-            "POST " + KEY + "/snapshot/restore", BodySpec.required(RESTORE_REQUEST));
+            "POST " + KEY + "/snapshot/restore", BodySpec.required(RESTORE_REQUEST),
+            "POST " + KEY + "/ramp", BodySpec.required(RAMP_REQUEST));
     }
 
     /**
@@ -81,6 +105,10 @@ final class HueApiSchemas {
     static List<StateSpec> states() {
         return List.of(StateSpec.of(bridgeReported(), bridgeDesired()), StateSpec.of(groupReported(),
             groupDesired()));
+    }
+
+    private static String[] curves() {
+        return java.util.Arrays.stream(Curve.values()).map(Curve::wire).toArray(String[]::new);
     }
 
     private static FieldSpec transition() {

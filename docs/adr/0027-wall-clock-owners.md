@@ -82,3 +82,11 @@ member, so a client can re-post a ramp after a restart (ADR-0021). The schedule 
   step 9: the runner, the pacers and the services' ramp code use the ticker only.
 - The risk accepted: a client whose clock is skewed by more than `home.ramps.max-lead` gets 400 for a `startAt` it
   believes is near.
+
+### Second amendment, 2026-12-16 (step 9c): `RampWindow`
+
+The 400 above is a wall-clock judgement made at intake, before any ramp exists, so it cannot use `RampClock` (which
+converts a `startAt` once a ramp starts). `RampWindow`, in platform-core's `command` package, is added as an owner: it
+reads the wall clock for exactly that judgement (is a `startAt` at most `max-lead` ahead and at most `max-duration`
+behind, and is it already past), and for nothing else. The services pass it to their own validators, so a service
+never touches a `Clock` for a ramp. Every wait a ramp makes is still on the ticker.

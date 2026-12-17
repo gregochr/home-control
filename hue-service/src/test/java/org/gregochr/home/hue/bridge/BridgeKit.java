@@ -105,6 +105,15 @@ public final class BridgeKit implements AutoCloseable {
     }
 
     /**
+     * Returns how many waits have begun in all.
+     *
+     * @return the count
+     */
+    public int waits() {
+        return rig.waiter.entries();
+    }
+
+    /**
      * Blocks until some caller has begun to wait until exactly this moment.
      *
      * @param moment what the wait is for

@@ -18,6 +18,7 @@ import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.OutcomeStore;
+import org.gregochr.home.platform.core.command.RampCommands;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.state.CancelReason;
@@ -59,6 +60,40 @@ class CommandResponsesUnitTest {
         for (AsyncListener listener : context.getListeners()) {
             listener.onTimeout(new AsyncEvent(context));
         }
+    }
+
+    @Test
+    void aCancelledRampIsAnsweredWith200AndTheCommandsStatus() {
+        CommandStatus status = new CommandStatus(ID, "ramp", CommandStatus.Phase.FINAL,
+            new Outcome.Cancelled(CancelReason.DELETED, null));
+
+        ResponseEntity<?> response = responses.cancellation(new RampCommands.Cancellation.Cancelled(status));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getBody()).isEqualTo(EventCodec.CommandWire.of(status));
+    }
+
+    @Test
+    void aDeleteWithNoRampIs404NotFoundWithReasonNoRamp() {
+        ResponseEntity<?> response = responses.cancellation(new RampCommands.Cancellation.NoRamp());
+
+        assertThat(response.getStatusCode().value()).isEqualTo(404);
+        assertThat(response.getBody()).isInstanceOfSatisfying(EventCodec.ProblemWire.class, problem -> {
+            assertThat(problem.type()).isEqualTo("urn:home-control:problem:not-found");
+            assertThat(problem.extensions()).containsEntry("reason", "no-ramp");
+        });
+        assertThat(response.getHeaders().getContentType().toString()).isEqualTo("application/problem+json");
+    }
+
+    @Test
+    void aDeleteOfARampThatIsEndingIs409ConflictWithReasonRampEnding() {
+        ResponseEntity<?> response = responses.cancellation(new RampCommands.Cancellation.Ending(ID));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(409);
+        assertThat(response.getBody()).isInstanceOfSatisfying(EventCodec.ProblemWire.class, problem -> {
+            assertThat(problem.type()).isEqualTo("urn:home-control:problem:conflict");
+            assertThat(problem.extensions()).containsEntry("reason", "ramp-ending");
+        });
     }
 
     @Test

@@ -1021,7 +1021,7 @@ counts as absent, and nothing is coerced (`"50"` is not a number, and `33.333` b
 
 | Field | Rule |
 |---|---|
-| `transitionMs` | An integer from 0 to 6,553,500 (about 109 minutes), the fade in milliseconds. If absent, the bridge uses its own default. |
+| `transitionMs` | An integer from 0 to 6,000,000 (100 minutes), the fade in milliseconds. If absent, the bridge uses its own default. |
 | `brightness` | A number above 0 and at most 100: a percentage with at most **two decimal places**. The bridge treats 0 as its minimum, not off, so 0 is refused. |
 | `mirek` | An integer from 153 to 500, the colour temperature. Lights without colour temperature ignore it. |
 
@@ -1066,7 +1066,7 @@ three):
 | `on` | boolean | `true` to turn on; `false` to turn off. |
 | `brightness` | number, above 0 up to 100, two decimals | Brightness in percent. |
 | `mirek` | integer, 153 to 500 | Colour temperature. |
-| `transitionMs` | integer, 0 to 6,553,500 | The fade. |
+| `transitionMs` | integer, 0 to 6,000,000 | The fade. |
 
 An empty body is 400 (`Give at least one of on, brightness and mirek`), and `on:false` with `brightness` or `mirek` is
 400. Setting `brightness` or `mirek` on a group that is off turns it on. A body with `on:false` is an `off` command.
@@ -1084,7 +1084,7 @@ Recalls a scene. `{scene}` is the scene's key (`lounge_relax`). Body (optional):
 
 | Field | Type | Meaning |
 |---|---|---|
-| `transitionMs` | integer, 0 to 6,553,500 | The fade into the scene. |
+| `transitionMs` | integer, 0 to 6,000,000 | The fade into the scene. |
 | `brightness` | number, above 0 up to 100, two decimals | Override the scene's brightness. |
 | `mode` | `"active"`, `"static"` or `"dynamic"` | `active` (the default) lets the bridge decide, as the Hue app's scene button does; `static` stops a dynamic scene animating; `dynamic` starts its dynamics. Any other value is 400. |
 
@@ -1101,7 +1101,9 @@ curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' \
 Turns everything off, through the bridge's whole-home group. Body (optional): `{"transitionMs": n}`. Queued on
 `bridge/home`. When it **starts**, it replaces every lighting command still queued on every room and zone (each is
 recorded `superseded` into the all-off), and waits for any older lighting command already running (up to 10 seconds)
-before sending its own call. Lighting commands queued **after** the all-off run normally. Idempotent.
+before sending its own call. It also cancels every ramp accepted before it (`cancelReason: all-off`) and waits for the call
+each had in flight, so no ramp call lands after the off. Lighting commands queued **after** the all-off run normally.
+Idempotent.
 
 ```bash
 curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/bridge/home/all-off
@@ -1134,6 +1136,65 @@ curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' -H '
   -d '{"positionMs":5400000,"durationMs":5700000}' http://127.0.0.1:8782/v1/rooms/lounge/snapshot/restore
 ```
 
+### POST /v1/{kind}/{key}/ramp
+
+Moves a room's or zone's brightness, colour temperature or both along a curve over a length of time (`kind` is
+`rooms` or `zones`). The service runs the ramp itself, one `grouped_light` call about every second per ramp, shared
+across every running ramp, so a caller never polls or paces the lights. Body (required):
+
+| Field | Meaning |
+|---|---|
+| `rampKey` | Required. Your idempotency key for this ramp, scoped to the group: 1 to 64 of letters, digits, `.`, `_`, `-`. A re-post of the same key and body while the ramp is queued or running returns the first command; the same key with a different body is a new ramp, which replaces the old one. |
+| `curve` | Required. One of `cubic`, `linear`, `logarithmic` and `wake`. |
+| `from` | Optional brightness percent, 0 to 100 with at most two decimals. Absent: the brightness the group has when the ramp starts, or 0 if it is off. |
+| `to` | Required brightness percent, 0 to 100. `0` ends with the lights off. |
+| `mirekFrom`, `mirekTo` | Optional colour temperature (153 to 500). `mirekFrom` needs `mirekTo`. Absent `mirekFrom`: the group's reported colour temperature when the ramp starts. |
+| `durationMs` | Required, at least 1000, at most the service's ramp limit (`home.ramps.max-duration`, default 4 hours). |
+| `startAt` | Optional timestamp, at most an hour ahead. A start in the past needs `from` (and `mirekFrom` when `mirekTo` is given). Absent: when the command is accepted. |
+| `thenOff` | Optional boolean. `true` turns the lights off at the end. |
+
+`from` equal to `to` is 400 unless the colour temperature moves. The command is 202 at once. `Prefer: wait` answers 202
+`running` with `Preference-Applied` once the ramp has started, never when it ends; poll the group's `ramp` in
+`GET /v1/state` or follow `GET /v1/events`. The ramp's outcome is `running` while it runs, then `succeeded`,
+`cancelled` (with a `cancelReason`) or `failed`.
+
+- **One ramp per group.** A new ramp replaces the old one on the same group, and on any group that shares a light with
+  it (a room and the zone around it): the older, by the order the commands were accepted, ends `cancelled` with
+  `cancelReason: replaced`. This works in either order of installation.
+- **On.** If the group is off, the first call turns it on with no fade and then the lights follow the curve. The
+  lights are never left on at 0 percent: a ramp `to: 0`, or `thenOff`, ends with an off call (a 3 second fade).
+- **Cancelled by.** `DELETE` (below); an `all-off` (`cancelReason: all-off`); any other lighting command on the group or one
+  that overlaps it (`cancelReason: overridden`); a change made from outside, such as the Hue app (`cancelReason:
+  external-change`): the lights switched off, a scene made active, or the brightness moving outside the ramp's own
+  path. A cancelled ramp leaves the lights where the last call put them.
+- **Offline.** While the bridge is offline the ramp pauses and catches up on its curve once it is back. A ramp that
+  cannot land its end within a minute of its end time fails.
+- **Failures at start.** `conflict` with a `reason`: `ramp-limit` (as many ramps are running as `hue.ramps.max-active`
+  allows, default 8), `no-mirek` (`mirekTo` was given, with no `mirekFrom` and no reported colour temperature), or
+  `no-brightness` (no `from`, and the group is on but reports no brightness).
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' -H 'Prefer: wait=10' \
+  -d '{"rampKey":"wake-1","curve":"wake","from":1,"to":80,"mirekFrom":454,"mirekTo":250,"durationMs":1800000}' \
+  http://127.0.0.1:8782/v1/rooms/bedroom/ramp
+```
+
+### DELETE /v1/{kind}/{key}/ramp
+
+Cancels the ramp on the room or zone, leaving the lights where they are. Optional query `rampKey` cancels only the ramp
+with that key. It answers at once, makes no bridge call on the request thread, and works while the bridge is offline or
+the group's queue is full.
+
+| Status | Meaning |
+|---|---|
+| 200 | The ramp's command, now `cancelled` with `cancelReason: deleted`. |
+| 404 | `unknown-resource`, or `reason: no-ramp`: no ramp is running on the group (or none with that key). |
+| 409 | `reason: ramp-ending`: the ramp is landing its end call and cannot be cancelled now. |
+
+```bash
+curl -s -X DELETE -H 'X-Client-Id: myapp' 'http://127.0.0.1:8782/v1/rooms/bedroom/ramp?rampKey=wake-1'
+```
+
 ### Snapshot and restore
 
 This is for a caller that dims the room for a film and wants it back as it was.
@@ -1153,7 +1214,7 @@ This is for a caller that dims the room for a film and wants it back as it was.
   A light that is no longer in the group is skipped.
 - **Timing.** The end of the fade is fixed when the command is accepted (the time of acceptance plus the length), so
   time spent queued or waiting at the bridge's limiter shortens the fade instead of pushing its end later. A restore
-  that runs after its end time applies the snapshot at once. A fade longer than 6,553,500 ms per light ends early
+  that runs after its end time applies the snapshot at once. A fade longer than 6,000,000 ms per light ends early
   rather than being split.
 - **Failures.** With no snapshot when it runs, the outcome is `failed` with `conflict` and `reason: no-snapshot`
   (a 409 to a caller using `Prefer: wait`); fall back to a scene. If a light's call fails, the restore still sends
@@ -1167,7 +1228,7 @@ A failed Hue command's problem is one of these: `device-offline` (the bridge cou
 how), `rate-limited` (the bridge kept saying 429 for 5 seconds from the call's first attempt), `device-timeout`
 (`failedStep: limiter` if it waited too long for the bridge limiter), `device-error` (the bridge answered with an
 error, or refused the app key), `unknown-resource` (the bridge no longer has it), `invalid-request` (the bridge
-rejected what was sent) or `conflict` (`no-snapshot`).
+rejected what was sent) or `conflict` (`no-snapshot`, and for a ramp `ramp-limit`, `no-mirek`, `no-brightness`).
 
 ## What clients must know
 

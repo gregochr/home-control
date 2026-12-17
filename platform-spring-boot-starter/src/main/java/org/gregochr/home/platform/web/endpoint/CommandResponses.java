@@ -20,6 +20,7 @@ import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.OutcomeStore;
 import org.gregochr.home.platform.core.command.PreferWait;
+import org.gregochr.home.platform.core.command.RampCommands;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
@@ -141,6 +142,27 @@ public final class CommandResponses {
         EventCodec.CommandWire wire = EventCodec.CommandWire.of(status);
         return ResponseEntity.status(HttpStatus.ACCEPTED).location(URI.create(COMMANDS + wire.commandId()))
             .body(new AcceptedBody(wire.commandId(), wire.status(), wire.noop()));
+    }
+
+    /**
+     * Answers {@code DELETE .../ramp} (STEP-9 2.9): 200 with the cancelled ramp command's outcome, 404
+     * {@code not-found} with {@code reason: no-ramp} when there is no ramp, or 409 {@code conflict} with
+     * {@code reason: ramp-ending} when the ramp is past its commit point and can no longer be cancelled.
+     *
+     * @param result what the cancel did
+     * @return the response
+     */
+    public ResponseEntity<?> cancellation(RampCommands.Cancellation result) {
+        return switch (result) {
+            case RampCommands.Cancellation.Cancelled cancelled ->
+                ResponseEntity.ok(EventCodec.CommandWire.of(cancelled.status()));
+            case RampCommands.Cancellation.NoRamp _ -> ProblemResponses.entity(new Problem(ProblemType.NOT_FOUND,
+                "No ramp", "There is no ramp on this resource, or none with that rampKey",
+                Map.of("reason", "no-ramp")));
+            case RampCommands.Cancellation.Ending _ -> ProblemResponses.entity(new Problem(ProblemType.CONFLICT,
+                "Ramp ending", "The ramp is already ending and can no longer be cancelled",
+                Map.of("reason", "ramp-ending")));
+        };
     }
 
     /**

@@ -143,6 +143,29 @@ public final class BridgeClient implements AutoCloseable {
     }
 
     /**
+     * Sets a group of lights like {@link #putGroupedLight(String, JsonNode, Deadline)}, but builds the body only once
+     * the limiter has given the call its turn, at the moment it is sent (a ramp's call aims at the curve's value
+     * then). A supplier that returns null declines the call: nothing is sent, the result is {@code Declined}, and the
+     * turn it took at the limiter is given back, so a call that was never made costs no one a slot. A 429 retry asks
+     * the supplier again.
+     *
+     * @param id the grouped light's Hue id
+     * @param bodyAtSend builds the JSON body when the call is sent, or null to send nothing
+     * @param deadline the latest moment the call may end
+     * @return the typed result
+     * @throws InterruptedException if the thread is interrupted
+     */
+    public BridgeResult<JsonNode> putGroupedLight(String id, Supplier<JsonNode> bodyAtSend, Deadline deadline)
+            throws InterruptedException {
+        String path = RESOURCE + "/grouped_light/" + BridgeRequest.safe(id);
+        BridgeRequest request = new BridgeRequest("PUT", path, null, CallClass.GROUP, () -> {
+            JsonNode body = bodyAtSend.get();
+            return body == null ? null : BridgeJson.mapper().writeValueAsString(body);
+        });
+        return call(request, deadline);
+    }
+
+    /**
      * Reads every resource ({@code GET /clip/v2/resource}), a group call.
      *
      * @param deadline the latest moment the call may end
@@ -164,6 +187,15 @@ public final class BridgeClient implements AutoCloseable {
     public BridgeResult<JsonNode> getType(String type, Deadline deadline) throws InterruptedException {
         String path = RESOURCE + "/" + BridgeRequest.safe(type);
         return call(new BridgeRequest("GET", path, null, CallClass.GROUP), deadline);
+    }
+
+    /**
+     * Returns the bridge's one limiter, which a ramp's pacer asks whether its line is empty.
+     *
+     * @return the limiter
+     */
+    public BridgeLimiter limiter() {
+        return limiter;
     }
 
     /**
@@ -218,7 +250,9 @@ public final class BridgeClient implements AutoCloseable {
             // that keeps hitting 429 fail as rate-limited, and not late. The limiter's deadline is exclusive and a
             // retry exactly at the end of the budget is still made, hence the nanosecond.
             boolean budgetBinds = attempt > 0 && before(budgetEnd, deadline);
-            if (!limiter.acquire(request.callClass(), budgetBinds ? budgetEnd.plusNanos(1) : deadline)) {
+            var turn = limiter.acquireTurn(request.callClass(),
+                budgetBinds ? budgetEnd.plusNanos(1) : deadline);
+            if (turn.isEmpty()) {
                 return budgetBinds ? limited : new TimedOut<>(Stage.LIMITER, false);
             }
             long now = ticker.getAsLong();
@@ -227,11 +261,11 @@ public final class BridgeClient implements AutoCloseable {
             } else if (now - budgetEnd.tick() > 0) {
                 return limited;
             }
-            Deadline own = Deadline.at(ticker, now + Ticker.nanos(timings.request()));
-            boolean ownDeadlineBinds = !before(deadline, own);
-            BridgeResult<JsonNode> result = transport.send(request.atSend(), ownDeadlineBinds ? own : deadline,
-                ownDeadlineBinds);
+            BridgeResult<JsonNode> result = sendOnce(request, deadline, now);
             if (!(result instanceof RateLimited)) {
+                if (result.wasDeclined()) {
+                    turn.get().giveBack();
+                }
                 return result;
             }
             limited = result;
@@ -241,6 +275,14 @@ public final class BridgeClient implements AutoCloseable {
             }
             pauseUntil(retryAt);
         }
+    }
+
+    /** Builds the body (which may decline the call) and sends it, within the call's deadline or its own. */
+    private BridgeResult<JsonNode> sendOnce(BridgeRequest request, Deadline deadline, long now)
+            throws InterruptedException {
+        Deadline own = Deadline.at(ticker, now + Ticker.nanos(timings.request()));
+        boolean ownDeadlineBinds = !before(deadline, own);
+        return transport.send(request, ownDeadlineBinds ? own : deadline, ownDeadlineBinds);
     }
 
     private void requireOnTicker(Deadline deadline) {

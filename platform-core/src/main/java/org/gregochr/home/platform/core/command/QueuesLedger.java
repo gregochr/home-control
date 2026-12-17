@@ -87,6 +87,11 @@ final class QueuesLedger implements CommandLedger {
     }
 
     @Override
+    public void pointAimed(ResourceId resource, CommandId rampId, double units) {
+        new RampOps(queues.requireQueue(resource)).pointAimed(rampId, units);
+    }
+
+    @Override
     public boolean commitPausing(ResourceId resource, CommandId rampId) {
         return new RampOps(queues.requireQueue(resource)).commitPausing(rampId);
     }

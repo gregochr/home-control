@@ -70,8 +70,8 @@ class HueCommandsRulesTest {
             new OnSpec(400));
         assertQueued(commands.off("zones", "zone_a", json("{\"transitionMs\":0}"), CLIENT), Fx.ZONE_A,
             new OffSpec(0));
-        assertQueued(commands.toggle("rooms", "room_1", json("{\"transitionMs\":6553500}"), CLIENT), Fx.ROOM_1,
-            new ToggleSpec(6_553_500));
+        assertQueued(commands.toggle("rooms", "room_1", json("{\"transitionMs\":6000000}"), CLIENT), Fx.ROOM_1,
+            new ToggleSpec(6_000_000));
     }
 
     @Test

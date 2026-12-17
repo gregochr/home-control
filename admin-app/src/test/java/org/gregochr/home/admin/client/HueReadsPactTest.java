@@ -3,11 +3,13 @@ package org.gregochr.home.admin.client;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import au.com.dius.pact.consumer.MockServer;
 import au.com.dius.pact.consumer.dsl.LambdaDslObject;
+import au.com.dius.pact.consumer.dsl.PactDslResponse;
 import au.com.dius.pact.consumer.dsl.PactDslWithProvider;
 import au.com.dius.pact.consumer.junit.MockServerConfig;
 import au.com.dius.pact.consumer.junit5.PactConsumerTestExt;
@@ -20,6 +22,8 @@ import org.gregochr.home.admin.read.CatalogueEntry;
 import org.gregochr.home.admin.read.CatalogueReader;
 import org.gregochr.home.admin.read.HueGroup;
 import org.gregochr.home.admin.read.HueState;
+import org.gregochr.home.admin.read.Outcome;
+import org.gregochr.home.admin.read.OutcomeReader;
 import org.gregochr.home.admin.read.Read;
 import org.gregochr.home.admin.read.StateReader;
 import org.gregochr.home.admin.read.Unresolved;
@@ -43,13 +47,15 @@ class HueReadsPactTest {
         + "scene guest_room_relax and zone bed_zone has gone";
     static final String CATALOGUE_STATE = "the catalogue pins room lounge, a light makes no key, two scenes make the "
         + "same key, a scene has no group and a pin matches nothing";
+    static final String CANCELLED_STATE = "a cancelled ramp command is on record";
+    static final String CANCELLED_ID = "00000000-0000-4000-8000-0000000000b1";
     static final String ID = "[0-9a-f]{16}";
     static final String EXAMPLE_ID = "0123456789abcdef";
     static final String PENDING_ID = "00000000-0000-4000-8000-000000000001";
 
     @Pact(consumer = "admin-app", provider = PROVIDER)
     V4Pact readsPact(PactDslWithProvider builder) {
-        return ReadsPacts.commands(ReadsPacts.then(ReadsPacts.read(builder,
+        return cancelled(ReadsPacts.commands(ReadsPacts.then(ReadsPacts.read(builder,
             "a read of the state of the groups", GROUPS_STATE,
             "/v1/state", ReadsPacts.object(body -> body.object("resources", resources -> {
                 resources.object("bridge/home", home -> home.object("reported",
@@ -91,7 +97,22 @@ class HueReadsPactTest {
                     unresolved.object(entry -> unresolved(entry, "scenes", "collision", null));
                 });
             })), RESOURCE, ReadsPacts.LEDGER_STATE, ReadsPacts.FOUND_STATE,
-                ReadsPacts.UNKNOWN_STATE).toPact(V4Pact.class);
+                ReadsPacts.UNKNOWN_STATE)).toPact(V4Pact.class);
+    }
+
+    /**
+     * A command the service ended {@code cancelled}, as a ramp that was deleted does: the app reads its status, and
+     * every status it does not know is passed on as given.
+     */
+    private static PactDslResponse cancelled(PactDslResponse pact) {
+        return pact.given(CANCELLED_STATE).uponReceiving("a read of one cancelled outcome").method("GET")
+            .pathFromProviderState("/v1/commands/${" + ReadsPacts.ID_KEY + "}", "/v1/commands/" + CANCELLED_ID)
+            .headers("X-Client-Id", ReadsPacts.CLIENT, "Accept", "application/json")
+            .willRespondWith().status(200).headers(Map.of("Content-Type", "application/json"))
+            .body(ReadsPacts.object(body -> {
+                ReadsPacts.outcome(body, CANCELLED_ID, "cancelled");
+                body.stringType("finishedAt", "2026-12-12T10:00:02Z");
+            }));
     }
 
     private static void entry(LambdaDslObject entry, String key, String name) {
@@ -151,6 +172,11 @@ class HueReadsPactTest {
                 new Unresolved("scenes", EXAMPLE_ID, "collision", ""),
                 new Unresolved("scenes", EXAMPLE_ID, "collision", ""));
             ReadsPacts.assertCommandsRead(client, RESOURCE);
+            Outcome cancelled = ((Read.Got<Outcome>) client.get("/v1/commands/" + CANCELLED_ID, "command")
+                .flatMap(OutcomeReader::one)).value();
+            assertThat(cancelled.commandId()).isEqualTo(CANCELLED_ID);
+            assertThat(cancelled.status()).isEqualTo("cancelled");
+            assertThat(cancelled.finishedAt()).isEqualTo("2026-12-12T10:00:02Z");
         }
     }
 

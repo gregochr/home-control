@@ -39,7 +39,9 @@ final class BridgeTransport {
      * already answered and a repeated command could act twice.
      * The retry rebuilds a time-dependent body (one made by {@code bodyAt}) when it is sent, so a fade that was
      * waiting for the failed attempt does not run longer than it should; a fixed body is sent unchanged. The retry
-     * is bound by the same deadline, so it gets only the time that is left, not a fresh allowance.
+     * is bound by the same deadline, so it gets only the time that is left, not a fresh allowance. If the rebuilt body
+     * declines the retry, the call is not declined: the first attempt was sent, so its reset is the result and the
+     * call keeps its slot at the limiter.
      *
      * @param request what to send
      * @param limit the deadline by which the call must be over
@@ -49,9 +51,14 @@ final class BridgeTransport {
      */
     BridgeResult<JsonNode> send(BridgeRequest request, Deadline limit, boolean ownDeadline)
             throws InterruptedException {
-        BridgeResult<JsonNode> result = attempt(request, limit, ownDeadline);
+        BridgeRequest first = request.atSend();
+        if (first.declined()) {
+            return new BridgeResult.Declined<>();
+        }
+        BridgeResult<JsonNode> result = attempt(first, limit, ownDeadline);
         if (result instanceof Unreachable<JsonNode> unreachable && unreachable.reason() == Reason.RESET) {
-            return attempt(request.atSend(), limit, ownDeadline);
+            BridgeRequest again = request.atSend();
+            return again.declined() ? result : attempt(again, limit, ownDeadline);
         }
         return result;
     }

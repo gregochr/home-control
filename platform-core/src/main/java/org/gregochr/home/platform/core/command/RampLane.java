@@ -281,10 +281,26 @@ final class RampLane {
 
     /** Ends the ramp as cancelled: the slot is cleared, its points dropped, and the runner forgets it. */
     void end(CancelReason reason, CommandId by, ActiveRamp ramp) {
+        end(reason, by, ramp, false);
+    }
+
+    /**
+     * Ends the ramp that a newcomer replaces. The queue keeps its place in the ramp limit: the count must not drop
+     * while the queue is about to hold a ramp again, or another queue could take the slot in between.
+     */
+    void replace(CommandId by, ActiveRamp ramp) {
+        end(CancelReason.REPLACED, by, ramp, true);
+    }
+
+    private void end(CancelReason reason, CommandId by, ActiveRamp ramp, boolean keepSlot) {
         CommandId rampId = ramp.id();
         QueuedCommand command = ramp.command();
         var startedAt = ramp.startedAt();
-        put(null);
+        if (keepSlot) {
+            active = null;
+        } else {
+            put(null);
+        }
         points.dropRamp(rampId);
         settler.settle(command, new Outcome.Cancelled(reason, by), startedAt);
         after.add(() -> links.ramps().forget(rampId));
@@ -345,7 +361,13 @@ final class RampLane {
         return points.done();
     }
 
-    /** The commit point of a Sonos end: false if the ramp is not the installed one, or is not at its end. */
+    /** Tells the installed ramp what the call about to be sent aims at; a ramp that is not installed is ignored. */
+    void pointAimed(CommandId rampId, double units) {
+        if (active != null && active.id().equals(rampId)) {
+            active.aimed(units);
+        }
+    }
+
     boolean commitPausing(CommandId rampId) {
         return active != null && active.id().equals(rampId) && active.commitPausing();
     }

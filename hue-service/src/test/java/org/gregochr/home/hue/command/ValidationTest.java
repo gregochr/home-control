@@ -43,12 +43,12 @@ class ValidationTest {
     void aTransitionIsAnIntegerFromZeroToTheBridgesLimit() {
         assertThat(Validation.transition(json("{\"transitionMs\":0}"))).isZero();
         assertThat(Validation.transition(json("{\"transitionMs\":400}"))).isEqualTo(400);
-        assertThat(Validation.transition(json("{\"transitionMs\":6553500}"))).isEqualTo(6_553_500);
-        assertThat(Validation.MAX_TRANSITION_MS).isEqualTo(6_553_500);
+        assertThat(Validation.transition(json("{\"transitionMs\":6000000}"))).isEqualTo(6_000_000);
+        assertThat(Validation.MAX_TRANSITION_MS).isEqualTo(6_000_000);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"-1", "6553501", "1.5", "\"400\"", "true", "[]", "{}", "99999999999",
+    @ValueSource(strings = {"-1", "6000001", "1.5", "\"400\"", "true", "[]", "{}", "99999999999",
         "1e400", "-1e400", "99999999999999999999999"})
     void anyOtherTransitionIs400(String value) {
         rejected(() -> Validation.transition(json("{\"transitionMs\":" + value + "}")), "transitionMs");
@@ -159,7 +159,7 @@ class ValidationTest {
     void aRecallsBrightnessAndTransitionAreChecked() {
         rejected(() -> Validation.recall(json("{\"brightness\":0}")), "brightness");
         rejected(() -> Validation.recall(json("{\"brightness\":101}")), "brightness");
-        rejected(() -> Validation.recall(json("{\"transitionMs\":6553501}")), "transitionMs");
+        rejected(() -> Validation.recall(json("{\"transitionMs\":6000001}")), "transitionMs");
     }
 
     // ---- restore ----

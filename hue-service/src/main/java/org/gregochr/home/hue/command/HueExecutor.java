@@ -12,6 +12,7 @@ import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
+import org.gregochr.home.platform.core.command.RampPoint;
 
 import tools.jackson.databind.JsonNode;
 
@@ -36,9 +37,15 @@ public final class HueExecutor implements CommandExecutor {
     private final BridgeOutcomes outcomes;
     private final AllOffRunner allOff;
     private final SnapshotCommands snapshots;
+    private final HueRampStarter rampStarter;
+    private final HueRampPoints rampPoints;
+
+    /** The most Hue ramps that run at once when nothing says otherwise. */
+    public static final int DEFAULT_MAX_RAMPS = 8;
 
     /**
-     * Creates the executor.
+     * Creates the executor with the default ramp limit and a private ramp budget (for a service that never ramps, and
+     * for tests that do not look at ramps).
      *
      * @param client the bridge client
      * @param health told the result of every call
@@ -47,20 +54,40 @@ public final class HueExecutor implements CommandExecutor {
      */
     public HueExecutor(BridgeClient client, BridgeHealth health, CatalogueService catalogue,
             Runnable refreshCache) {
+        this(client, health, catalogue, refreshCache, new HueRampPacer(client.limiter()), DEFAULT_MAX_RAMPS);
+    }
+
+    /**
+     * Creates the executor.
+     *
+     * @param client the bridge client
+     * @param health told the result of every call
+     * @param catalogue the current catalogue
+     * @param refreshCache starts a reconciliation when the bridge says a resource the cache holds is gone
+     * @param pacer the bridge-wide budget of ramp calls, which the runner also reads
+     * @param maxRamps the most ramps that run at once
+     */
+    public HueExecutor(BridgeClient client, BridgeHealth health, CatalogueService catalogue,
+            Runnable refreshCache, HueRampPacer pacer, int maxRamps) {
         this.client = client;
         this.catalogue = catalogue;
         this.outcomes = new BridgeOutcomes(health, refreshCache);
         this.allOff = new AllOffRunner(client, outcomes);
         this.snapshots = new SnapshotCommands(client, outcomes, catalogue);
+        this.rampStarter = new HueRampStarter(maxRamps);
+        this.rampPoints = new HueRampPoints(client, outcomes, pacer);
     }
 
     @Override
     public Outcome.Executed execute(QueuedCommand command, ExecutionContext context) throws InterruptedException {
-        HueSpec spec = (HueSpec) command.spec();
         Optional<Catalogue> current = catalogue.catalogue();
         if (current.isEmpty()) {
             return gone();
         }
+        if (command.spec() instanceof RampPoint) {
+            return rampPoints.run(command, context, current.get());
+        }
+        HueSpec spec = (HueSpec) command.spec();
         if (spec instanceof AllOffSpec allOffSpec) {
             return allOff.run(command.id(), allOffSpec, context, current.get());
         }
@@ -68,18 +95,27 @@ public final class HueExecutor implements CommandExecutor {
         if (group.isEmpty()) {
             return gone();
         }
+        if (spec instanceof RampSpec ramp) {
+            return rampStarter.start(ramp, context, current.get());
+        }
+        return lighting(command, spec, group.get(), current.get(), context);
+    }
+
+    private Outcome.Executed lighting(QueuedCommand command, HueSpec spec, Catalogue.Group group, Catalogue current,
+            ExecutionContext context) throws InterruptedException {
+        RampOverrides.cancelOverlapping(command, context, current);
         if (spec instanceof RecallSpec recall) {
-            return recall(recall, group.get(), current.get(), context);
+            return recall(recall, group, current, context);
         }
         if (snapshots.handles(spec)) {
-            return snapshots.run(command, context, current.get(), group.get());
+            return snapshots.run(command, context, current, group);
         }
-        if (group.get().groupedLightId() == null) {
+        if (group.groupedLightId() == null) {
             return gone();
         }
         long since = outcomes.mark();
-        return finish(client.putGroupedLight(group.get().groupedLightId(), PutBodies.groupedLight(spec,
-            context.target()), context.runDeadline()), since, current.get(), context);
+        return finish(client.putGroupedLight(group.groupedLightId(), PutBodies.groupedLight(spec, context.target()),
+            context.runDeadline()), since, current, context);
     }
 
     private Outcome.Executed recall(RecallSpec spec, Catalogue.Group group, Catalogue current,

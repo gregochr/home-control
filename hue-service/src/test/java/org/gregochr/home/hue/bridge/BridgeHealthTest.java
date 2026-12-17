@@ -51,6 +51,16 @@ class BridgeHealthTest {
     }
 
     @Test
+    void aDeclinedCallSaysNothingAboutTheBridge() {
+        online();
+        health.record(new BridgeResult.Declined<>());
+        health.record(new BridgeResult.Declined<>());
+
+        assertThat(listener.log()).containsExactly("online:true");
+        assertThat(reconnects).hasValue(0);
+    }
+
+    @Test
     void aCatchUpIsTheOnlyWayOnline() {
         online();
 

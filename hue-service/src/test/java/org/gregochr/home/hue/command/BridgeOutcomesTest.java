@@ -146,4 +146,12 @@ class BridgeOutcomesTest {
         assertThat(request.type()).isEqualTo(ProblemType.DEVICE_TIMEOUT);
         assertThat(request.extensions()).isEmpty();
     }
+
+    @Test
+    void aDeclinedCallIsASkippedSuccessThatTouchesNeitherTheHealthNorTheCache() {
+        Outcome.Executed outcome = outcomes.settle(new BridgeResult.Declined<>(), outcomes.mark());
+
+        assertThat(outcome).isEqualTo(new Outcome.Succeeded(true, null));
+        assertThat(refreshes).hasValue(0);
+    }
 }

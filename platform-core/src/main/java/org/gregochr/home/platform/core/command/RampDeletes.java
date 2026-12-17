@@ -61,12 +61,14 @@ final class RampDeletes {
         return cancelled.stream().max(Comparator.comparingLong(QueuedCommand::sequence))
             .<RampCommands.Cancellation>map(newest -> new RampCommands.Cancellation.Cancelled(
                 new CommandStatus(newest.id(), newest.spec().name(), CommandStatus.Phase.FINAL,
-                    new Outcome.Cancelled(CancelReason.DELETED, null))))
+                    new Outcome.Cancelled(CancelReason.DELETED, null), newest.clientId(), newest.enqueuedAt(), null,
+                    null)))
             .orElse(new RampCommands.Cancellation.NoRamp());
     }
 
     private void holdAt(RampView ramp, long nowTick) {
-        RampPoint.Hold target = new RampPoint.Hold(ramp.unitsAt(nowTick), ramp.mirekAt(nowTick), ramp.family());
+        RampPoint.Hold target = new RampPoint.Hold(ramp.unitsAt(nowTick), ramp.mirekAt(nowTick), ramp.family(),
+            ramp.plan().changesBrightness());
         points.add(pointMaker.apply(RampPoint.hold(ramp.id(), nowTick, target)));
     }
 }

@@ -88,7 +88,7 @@ class SnapshotSpecsTest {
 
     @Test
     void aLengthOverTheBridgesMaximumIsAccepted() {
-        assertThat(Validation.restore(json("{\"transitionMs\":6553501}"))).isEqualTo(6_553_501);
+        assertThat(Validation.restore(json("{\"transitionMs\":6000001}"))).isEqualTo(6_000_001);
         assertThat(Validation.restore(json("{\"positionMs\":0,\"durationMs\":2147483647}")))
             .isEqualTo(Integer.MAX_VALUE);
     }

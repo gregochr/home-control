@@ -2,9 +2,7 @@ package org.gregochr.home.hue.command;
 
 import java.time.Duration;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -22,6 +20,8 @@ import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.command.CommandSpec;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.command.QueueDependencies;
+import org.gregochr.home.platform.core.command.RampRunner;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.TestPatience;
 
@@ -49,8 +49,16 @@ final class HueRig implements AutoCloseable {
     final AtomicInteger refreshes = new AtomicInteger();
     final CommandQueues queues;
     final HueExecutor executor;
+    final HueRampPacer pacer;
+    /** The ramp runner, or null in a rig built without ramps. */
+    final RampRunner runner;
 
     private HueRig(BridgeKit kit, Duration request, boolean startQueues, boolean realLimiter) {
+        this(kit, request, startQueues, realLimiter, false, HueExecutor.DEFAULT_MAX_RAMPS);
+    }
+
+    private HueRig(BridgeKit kit, Duration request, boolean startQueues, boolean realLimiter, boolean ramps,
+            int maxRamps) {
         this.kit = kit;
         this.client = realLimiter ? kit.patientClient(request, kit.standardLimiter()) : kit.patientClient(request);
         this.scheduler = new SignallingScheduler(kit.clock());
@@ -58,8 +66,12 @@ final class HueRig implements AutoCloseable {
         AtomicReference<CommandQueues> holder = new AtomicReference<>();
         this.service = new CatalogueService(Pins.NONE, DeviceReports.of(holder::get));
         this.health = new BridgeHealth(service);
-        this.executor = new HueExecutor(client, health, service, refreshes::incrementAndGet);
-        this.queues = HueRigQueues.of(kit, store, scheduler, executor, service);
+        this.pacer = new HueRampPacer(client.limiter());
+        this.executor = new HueExecutor(client, health, service, refreshes::incrementAndGet, pacer,
+            maxRamps);
+        QueueDependencies deps = HueRigQueues.dependencies(kit, store, scheduler, executor, service);
+        this.queues = new CommandQueues(deps);
+        this.runner = ramps ? new RampRunner(queues, deps, pacer, new HueRampWatch()) : null;
         holder.set(queues);
         service.start();
         BridgeKit.caughtUp(health);
@@ -95,6 +107,19 @@ final class HueRig implements AutoCloseable {
         return new HueRig(BridgeKit.startSteppable(), TestPatience.SOCKET, true, true);
     }
 
+    /**
+     * A rig whose workers run and whose ramp runner is attached, with the bridge's real limiter, on a manual clock
+     * whose ticker moves with it: a ramp's calls wait on the limiter and a test steps the clock to release them.
+     */
+    static HueRig ramping() throws Exception {
+        return ramping(HueExecutor.DEFAULT_MAX_RAMPS);
+    }
+
+    /** As {@link #ramping()}, with the service's limit on running ramps set to {@code maxRamps}. */
+    static HueRig ramping(int maxRamps) throws Exception {
+        return new HueRig(BridgeKit.startSteppable(), TestPatience.SOCKET, true, true, true, maxRamps);
+    }
+
     /** A rig whose queues have no workers, so commands stay queued and can be planned and inspected. */
     static HueRig planning() throws Exception {
         return new HueRig(BridgeKit.start(), Duration.ofSeconds(5), false, false);
@@ -105,7 +130,7 @@ final class HueRig implements AutoCloseable {
     }
 
     /** Waits for the command to be final. */
-    Outcome outcome(CommandId id) throws InterruptedException, ExecutionException, TimeoutException {
+    Outcome outcome(CommandId id) throws Exception {
         CommandStatus status = queues.outcomes().await(id, Duration.ofMinutes(5))
             .get(BridgeKit.patience().toSeconds(), TimeUnit.SECONDS);
         return status.outcome();
@@ -146,6 +171,9 @@ final class HueRig implements AutoCloseable {
 
     @Override
     public void close() {
+        if (runner != null) {
+            runner.stop();
+        }
         queues.shutdown(Duration.ofMillis(200));
         kit.close();
     }

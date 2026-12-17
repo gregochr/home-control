@@ -13,7 +13,8 @@ import org.gregochr.home.platform.core.command.Combination;
  * none ever goes stale, and nothing combines unless a spec says so. All hooks are pure.
  */
 public sealed interface HueSpec extends CommandSpec
-        permits OnSpec, OffSpec, ToggleSpec, LightSpec, RecallSpec, AllOffSpec, SnapshotSpec, RestoreSpec {
+        permits OnSpec, OffSpec, ToggleSpec, LightSpec, RecallSpec, AllOffSpec, SnapshotSpec, RestoreSpec,
+        RampSpec {
 
     /** What a transition adds to the time {@code desired} may wait for the bridge to report the result. */
     Duration SETTLE_MARGIN = Duration.ofSeconds(3);

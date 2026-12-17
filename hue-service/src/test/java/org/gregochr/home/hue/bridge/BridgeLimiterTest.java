@@ -336,4 +336,37 @@ class BridgeLimiterTest {
         clock.advance(Duration.ofMillis(30));
         assertThat(done(next)).isTrue();
     }
+
+    @Test
+    void anIdleLimiterIsQuiet() throws Exception {
+        assertThat(limiter.quiet()).isTrue();
+        assertThat(limiter.acquire(CallClass.GROUP, far)).isTrue();
+        assertThat(limiter.quiet()).as("a granted call is not waiting").isTrue();
+    }
+
+    @Test
+    void aLimiterWithACallerWaitingForItsTurnIsNotQuietUntilTheCallerHasItsTurn() throws Exception {
+        assertThat(limiter.acquire(CallClass.GROUP, far)).isTrue();
+        Future<Boolean> second = acquire(CallClass.GROUP, far);
+        waiter.awaitEntries(1);
+
+        assertThat(limiter.quiet()).isFalse();
+
+        clock.advance(SECOND);
+        assertThat(done(second)).isTrue();
+        assertThat(limiter.quiet()).isTrue();
+    }
+
+    @Test
+    void aCallerThatGivesUpAtItsDeadlineLeavesTheLimiterQuiet() throws Exception {
+        assertThat(limiter.acquire(CallClass.GROUP, far)).isTrue();
+        Future<Boolean> second = acquire(CallClass.GROUP, in(Duration.ofMillis(500)));
+        waiter.awaitEntries(1);
+        assertThat(limiter.quiet()).isFalse();
+
+        clock.advance(Duration.ofMillis(500));
+
+        assertThat(done(second)).isFalse();
+        assertThat(limiter.quiet()).isTrue();
+    }
 }

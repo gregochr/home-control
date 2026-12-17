@@ -13,9 +13,12 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
+import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
 import org.junit.jupiter.api.BeforeEach;
+import org.gregochr.home.platform.core.ramp.Curve;
+import org.gregochr.home.platform.core.ramp.RampPlan;
 import org.junit.jupiter.api.Test;
 
 /** {@code DELETE}: it cancels at once, holds a device that glides, and refuses past the commit point (STEP-9 2.9). */
@@ -56,8 +59,11 @@ class RampDeleteTest {
 
         RampCommands.Cancellation result = RampCommands.cancel(rig.h.queues, lounge, "dusk");
 
-        assertThat(result).isInstanceOfSatisfying(RampCommands.Cancellation.Cancelled.class, cancelled ->
-            assertThat(cancelled.status().outcome()).isEqualTo(new Outcome.Cancelled(CancelReason.DELETED, null)));
+        assertThat(result).isInstanceOfSatisfying(RampCommands.Cancellation.Cancelled.class, cancelled -> {
+            assertThat(cancelled.status().outcome()).isEqualTo(new Outcome.Cancelled(CancelReason.DELETED, null));
+            assertThat(cancelled.status().clientId()).isEqualTo("test-client");
+            assertThat(cancelled.status().enqueuedAt()).isNotNull();
+        });
         assertThat(rig.h.outcome(id)).isEqualTo(new Outcome.Cancelled(CancelReason.DELETED, null));
         assertThat(rig.ramp("lounge")).isEmpty();
         assertThat(rig.h.state("lounge").ramp()).isNull();
@@ -69,6 +75,26 @@ class RampDeleteTest {
         assertThat(hold.target().orElseThrow().family()).isEqualTo(CommandFamily.of(RampRig.LIGHTING));
         assertThat(hold.family()).isEmpty();
         assertThat(hold.onRamp(CommandFamily.of(RampRig.LIGHTING))).isSameAs(RampEffect.NONE);
+    }
+
+    @Test
+    void theHoldOfARampThatChangesTheLevelSetsTheLevelAndOneThatDoesNotLeavesItAlone() {
+        rig.install("lounge", rig.spec("dusk", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
+        landsFarAhead();
+        rig.tick("lounge");
+        rig.advance(Duration.ofSeconds(6));
+        RampCommands.cancel(rig.h.queues, lounge, "dusk");
+        rig.h.runNext("lounge");
+        assertThat(rig.points.getLast().target().orElseThrow().sendsLevel()).isTrue();
+
+        RampPlan colourOnly = RampPlan.ofValues(Curve.LINEAR, RampRig.GLIDING, 40, 40, 454, 250, 60_000);
+        rig.install("lounge", rig.spec("glow", colourOnly));
+        rig.tick("lounge");
+        rig.advance(Duration.ofSeconds(6));
+        RampCommands.cancel(rig.h.queues, lounge, "glow");
+        rig.h.runNext("lounge");
+
+        assertThat(rig.points.getLast().target().orElseThrow().sendsLevel()).isFalse();
     }
 
     @Test
@@ -109,6 +135,24 @@ class RampDeleteTest {
     }
 
     @Test
+    void shutdownDropsTheHoldSoItNeverRunsAndItsCommandIsSettled() {
+        installGliding();
+        landsFarAhead();
+        rig.tick("lounge");
+        RampCommands.cancel(rig.h.queues, lounge, null);
+        int before = rig.points.size();
+        ResourceQueue queue = rig.h.queues.requireQueue(lounge);
+        assertThat(queue.underLock(() -> queue.lane().noPoints())).as("the hold is queued").isFalse();
+
+        rig.h.queues.shutdown(Duration.ZERO);
+        rig.h.runNext("lounge");
+
+        assertThat(queue.underLock(() -> queue.lane().noPoints())).as("the hold was dropped").isTrue();
+        assertThat(rig.points).as("and it never ran").hasSize(before);
+        assertThat(rig.h.queues.ledger().ramp(lounge)).isEmpty();
+    }
+
+    @Test
     void aHoldRunningWhenSupersededIsFencedForItsExecutor() {
         installGliding();
         landsFarAhead();
@@ -125,6 +169,16 @@ class RampDeleteTest {
 
         assertThat(rig.points.getLast().kind()).isEqualTo(RampPoint.Kind.HOLD);
         assertThat(fencedWhileRunning).as("fenced while it runs").isTrue();
+    }
+
+    @Test
+    void aCancelOnceTheQueuesStopAcceptingIsRefusedAsShuttingDown() {
+        installGliding();
+        rig.h.queues.shutdown(Duration.ofMillis(10));
+
+        assertThatThrownBy(() -> RampCommands.cancel(rig.h.queues, lounge, null))
+            .isInstanceOfSatisfying(CommandRejectedException.class,
+                e -> assertThat(e.problem().type()).isEqualTo(ProblemType.SHUTTING_DOWN));
     }
 
     @Test

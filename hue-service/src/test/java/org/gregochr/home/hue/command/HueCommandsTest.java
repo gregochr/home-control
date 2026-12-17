@@ -5,11 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.gregochr.home.hue.catalogue.Fx;
 import org.gregochr.home.platform.core.command.CommandStatus;
+import org.gregochr.home.platform.core.command.RampCommands;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The dispatcher through a changing catalogue, on queues with no workers. */
 class HueCommandsTest {
@@ -20,7 +22,7 @@ class HueCommandsTest {
     @BeforeEach
     void start() throws Exception {
         rig = HueRig.planning();
-        commands = new HueCommands(rig.service, rig.queues);
+        commands = new HueCommands(rig.service, rig.queues, CapturingQueues.window(rig));
     }
 
     @AfterEach
@@ -51,5 +53,28 @@ class HueCommandsTest {
         rename(original);
         assertUnknown("den");
         assertThat(rig.phase(commands.on("rooms", "room_1", null, "c"))).isEqualTo(CommandStatus.Phase.QUEUED);
+    }
+
+    @Test
+    void deletingARampOnANameThatIsNotValidOrNotThereIs404() {
+        assertThatThrownBy(() -> commands.deleteRamp("zones-and-rooms", "room_1", null))
+            .isInstanceOf(CommandRejectedException.class);
+        assertThatThrownBy(() -> commands.deleteRamp("rooms", "Not A Key!", null))
+            .isInstanceOf(CommandRejectedException.class);
+        assertThatThrownBy(() -> commands.deleteRamp("rooms", "attic", null))
+            .isInstanceOfSatisfying(CommandRejectedException.class, e -> assertThat(e.problem().type())
+                .isEqualTo(ProblemType.UNKNOWN_RESOURCE));
+    }
+
+    @Test
+    void deletingWhereThereIsNoRampIsNoRampAndDeletingAQueuedRampCancelsIt() throws Exception {
+        assertThat(commands.deleteRamp("rooms", "room_1", null))
+            .isInstanceOf(RampCommands.Cancellation.NoRamp.class);
+
+        commands.ramp("rooms", "room_1", new JsonMapper().readTree("{\"rampKey\":\"k\",\"curve\":\"linear\",\"to\":50,"
+            + "\"durationMs\":60000}"), "c");
+
+        assertThat(commands.deleteRamp("rooms", "room_1", null))
+            .isInstanceOf(RampCommands.Cancellation.Cancelled.class);
     }
 }

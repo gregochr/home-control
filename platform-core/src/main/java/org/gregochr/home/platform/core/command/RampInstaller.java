@@ -61,8 +61,12 @@ final class RampInstaller {
             settler.settle(command, refusal.get(), finished.startedAt());
             return current;
         }
+        if (start.limit() != null && !links.ramps().admit(id, start.limit().max())) {
+            settler.settle(command, new Outcome.Failed(start.limit().problem()), finished.startedAt());
+            return current;
+        }
         if (current != null) {
-            lane.end(CancelReason.REPLACED, command.id(), current);
+            lane.replace(command.id(), current);
         }
         ActiveRamp next = new ActiveRamp(command, id, finished.startedAt(), finished.startedTick(), start);
         joinMembers(next, start, command);

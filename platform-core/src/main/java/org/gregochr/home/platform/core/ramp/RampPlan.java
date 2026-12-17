@@ -40,6 +40,16 @@ public record RampPlan(Curve curve, Scale scale, double fromUnits, double toUnit
     }
 
     /**
+     * Tells whether the ramp moves the level. It is the one decision every call built from a ramp asks: a ramp that
+     * does not change the level (a colour-only ramp) never sends a level and never records an aim at one.
+     *
+     * @return true if the target level differs from the starting level
+     */
+    public boolean changesBrightness() {
+        return Double.compare(fromUnits, toUnits) != 0;
+    }
+
+    /**
      * Makes a plan from device values: a Hue percentage, or a Sonos volume.
      *
      * @param curve the curve

@@ -17,6 +17,8 @@ import org.gregochr.home.hue.command.HueSpec;
 import org.gregochr.home.hue.command.LightSpec;
 import org.gregochr.home.hue.command.OffSpec;
 import org.gregochr.home.hue.command.OnSpec;
+import org.gregochr.home.hue.command.RampRequest;
+import org.gregochr.home.hue.command.RampSpec;
 import org.gregochr.home.hue.command.RecallMode;
 import org.gregochr.home.hue.command.RecallSpec;
 import org.gregochr.home.hue.command.RestoreSpec;
@@ -24,6 +26,7 @@ import org.gregochr.home.hue.command.SnapshotSpec;
 import org.gregochr.home.hue.command.ToggleSpec;
 import org.gregochr.home.hue.config.StubBeans;
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.ramp.Curve;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -47,6 +50,8 @@ class HueApiTest extends HueApiTestBase {
         return result.getResponse();
     }
 
+    private static final String RAMP = "\"rampKey\":\"k\",\"curve\":\"linear\",\"durationMs\":60000";
+
     static Stream<Arguments> accepted() {
         return Stream.of(
             Arguments.of("POST", "/v1/rooms/room_1/on", "{\"transitionMs\":400}", new OnSpec(400)),
@@ -66,6 +71,11 @@ class HueApiTest extends HueApiTestBase {
                 new RecallSpec(ResourceKey.of("zone_a_scene_8"), RecallMode.DYNAMIC, 60.0, 3000)),
             Arguments.of("POST", "/v1/bridge/home/all-off", "{\"transitionMs\":5000}", new AllOffSpec(5000)),
             Arguments.of("POST", "/v1/bridge/home/all-off", null, new AllOffSpec(null)),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{" + RAMP + ",\"to\":80}",
+                new RampSpec(new RampRequest("k", Curve.LINEAR, null, 80.0, null, null, 60_000, null, false))),
+            Arguments.of("POST", "/v1/zones/zone_a/ramp", "{" + RAMP + ",\"from\":0,\"to\":100,\"mirekFrom\":454,"
+                + "\"mirekTo\":250,\"thenOff\":true}",
+                new RampSpec(new RampRequest("k", Curve.LINEAR, 0.0, 100.0, 454, 250, 60_000, null, true))),
             Arguments.of("POST", "/v1/rooms/room_1/snapshot", null, new SnapshotSpec()),
             Arguments.of("POST", "/v1/zones/zone_a/snapshot", "", new SnapshotSpec()),
             Arguments.of("POST", "/v1/rooms/room_1/snapshot/restore", "{\"transitionMs\":120000}",
@@ -91,8 +101,20 @@ class HueApiTest extends HueApiTestBase {
     }
 
     private void awaitRun(HueSpec expected) throws InterruptedException {
-        StubBeans.awaitRun(expected);
-        assertThat(lastRun()).isEqualTo(expected);
+        while (StubBeans.RUN.stream().noneMatch(ran -> withoutAcceptance(ran).equals(expected))) {
+            StubBeans.awaitAnotherRun();
+        }
+        assertThat(withoutAcceptance(lastRun())).isEqualTo(expected);
+    }
+
+    /** A command as it was asked for, without the time a ramp was accepted, which a test cannot know beforehand. */
+    private static HueSpec withoutAcceptance(HueSpec spec) {
+        if (spec instanceof RampSpec ramp) {
+            RampRequest r = ramp.request();
+            return new RampSpec(new RampRequest(r.rampKey(), r.curve(), r.from(), r.to(), r.mirekFrom(), r.mirekTo(),
+                r.durationMs(), r.startAt(), r.thenOff()));
+        }
+        return spec;
     }
 
     @Test
@@ -101,6 +123,17 @@ class HueApiTest extends HueApiTestBase {
         assertThat(response.getStatus()).isEqualTo(200);
         assertThat((String) JsonPath.read(response.getContentAsString(), "$.status")).isEqualTo("succeeded");
         assertThat(response.getHeader("Preference-Applied")).isEqualTo("wait");
+    }
+
+    @Test
+    void preferWaitOnARampAnswers202RunningOnceItHasStartedWithPreferenceApplied() throws Exception {
+        MockHttpServletResponse response = performAndWait(post("/v1/rooms/room_1/ramp").header("Prefer", "wait=5")
+            .contentType("application/json").content("{" + RAMP + ",\"to\":80}"));
+
+        assertThat(response.getStatus()).isEqualTo(202);
+        assertThat((String) JsonPath.read(response.getContentAsString(), "$.status")).isEqualTo("running");
+        assertThat(response.getHeader("Preference-Applied")).isEqualTo("wait");
+        assertThat(response.getHeader("Location")).startsWith("/v1/commands/");
     }
 
     @Test

@@ -11,11 +11,13 @@ import org.gregochr.home.hue.catalogue.PinRules;
 import org.gregochr.home.hue.catalogue.Pins;
 import org.gregochr.home.hue.command.HueCommands;
 import org.gregochr.home.hue.command.HueExecutor;
+import org.gregochr.home.hue.command.HueRampPacer;
 import org.gregochr.home.platform.core.command.AvailabilityCheck;
 import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.command.FamilyProjection;
+import org.gregochr.home.platform.core.command.RampWindow;
 import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.gregochr.home.platform.web.openapi.ApiSummaries;
 import org.springframework.beans.factory.ObjectProvider;
@@ -120,8 +122,9 @@ public class HueBeans {
      */
     @Bean
     CommandExecutor commandExecutor(BridgeClient client, BridgeHealth health, CatalogueService service,
-            ObjectProvider<BridgeMonitor> monitor) {
-        return new HueExecutor(client, health, service, () -> monitor.getObject().reconcileNow());
+            ObjectProvider<BridgeMonitor> monitor, HueRampPacer pacer, HueProperties properties) {
+        return new HueExecutor(client, health, service, () -> monitor.getObject().reconcileNow(), pacer,
+            properties.ramps().maxActive());
     }
 
     /**
@@ -132,7 +135,7 @@ public class HueBeans {
      * @return the dispatcher
      */
     @Bean
-    HueCommands hueCommands(CatalogueService service, CommandQueues queues) {
-        return new HueCommands(service, queues);
+    HueCommands hueCommands(CatalogueService service, CommandQueues queues, RampWindow window) {
+        return new HueCommands(service, queues, window);
     }
 }

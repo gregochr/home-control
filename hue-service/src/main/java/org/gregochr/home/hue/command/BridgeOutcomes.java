@@ -69,6 +69,7 @@ final class BridgeOutcomes {
                 "Device offline", "The bridge could not be reached",
                 Map.of("reason", unreachable.reason().name().toLowerCase(Locale.ROOT).replace('_', '-'))));
             case BridgeResult.TimedOut<JsonNode> timedOut -> failed(timedOut(timedOut));
+            case BridgeResult.Declined<JsonNode> _ -> new Outcome.Succeeded(true, null);
         };
     }
 

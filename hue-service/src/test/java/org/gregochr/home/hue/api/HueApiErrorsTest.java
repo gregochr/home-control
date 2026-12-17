@@ -1,6 +1,7 @@
 package org.gregochr.home.hue.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -23,7 +24,7 @@ class HueApiErrorsTest extends HueApiTestBase {
     static Stream<Arguments> badBodies() {
         return Stream.of(
             Arguments.of("POST", "/v1/rooms/room_1/on", "{\"transitionMs\":-1}"),
-            Arguments.of("POST", "/v1/rooms/room_1/off", "{\"transitionMs\":6553501}"),
+            Arguments.of("POST", "/v1/rooms/room_1/off", "{\"transitionMs\":6000001}"),
             Arguments.of("POST", "/v1/rooms/room_1/toggle", "{\"transitionMs\":\"fast\"}"),
             Arguments.of("PUT", "/v1/rooms/room_1/light", "{}"),
             Arguments.of("PUT", "/v1/rooms/room_1/light", "{\"brightness\":0}"),
@@ -42,8 +43,32 @@ class HueApiErrorsTest extends HueApiTestBase {
             Arguments.of("POST", "/v1/zones/zone_a/snapshot/restore", "{\"durationMs\":1000}"),
             Arguments.of("POST", "/v1/zones/zone_a/snapshot/restore", "{\"positionMs\":2000,\"durationMs\":1000}"),
             Arguments.of("POST", "/v1/zones/zone_a/snapshot/restore", "{\"positionMs\":-1,\"durationMs\":1000}"),
-            Arguments.of("POST", "/v1/zones/zone_a/snapshot/restore", "[]"));
+            Arguments.of("POST", "/v1/zones/zone_a/snapshot/restore", "[]"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{" + RAMP + ",\"to\":101}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{" + RAMP + "}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{" + RAMP + ",\"from\":50,\"to\":50}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{" + RAMP + ",\"to\":50,\"mirekFrom\":300}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{" + RAMP + ",\"to\":50,\"mirekTo\":600}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{" + RAMP + ",\"to\":50,\"from\":1.234}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{\"curve\":\"linear\",\"durationMs\":60000,\"to\":5}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{\"rampKey\":\"a b\",\"curve\":\"linear\","
+                + "\"durationMs\":60000,\"to\":5}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{\"rampKey\":\"k\",\"curve\":\"ease\","
+                + "\"durationMs\":60000,\"to\":5}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{\"rampKey\":\"k\",\"curve\":\"linear\","
+                + "\"durationMs\":999,\"to\":5}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{\"rampKey\":\"k\",\"curve\":\"linear\","
+                + "\"durationMs\":99999999999,\"to\":5}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{" + RAMP + ",\"to\":5,\"thenOff\":\"yes\"}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{" + RAMP + ",\"to\":5,\"startAt\":\"soon\"}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{" + RAMP + ",\"to\":5,\"startAt\":"
+                + "\"2000-01-01T00:00:00Z\"}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "{" + RAMP + ",\"to\":5,\"startAt\":"
+                + "\"2999-01-01T00:00:00Z\"}"),
+            Arguments.of("POST", "/v1/rooms/room_1/ramp", "[]"));
     }
+
+    private static final String RAMP = "\"rampKey\":\"k\",\"curve\":\"linear\",\"durationMs\":60000";
 
     @ParameterizedTest
     @MethodSource("badBodies")
@@ -66,7 +91,7 @@ class HueApiErrorsTest extends HueApiTestBase {
     @ValueSource(strings = {"/v1/rooms/nowhere/on", "/v1/zones/room_1/off", "/v1/rooms/zone_a/toggle",
         "/v1/rooms/Room%201/on", "/v1/rooms/1room/off", "/v1/scenes/nowhere/recall", "/v1/scenes/Bad%20Key/recall",
         "/v1/rooms/nowhere/snapshot", "/v1/zones/room_1/snapshot", "/v1/rooms/nowhere/snapshot/restore",
-        "/v1/zones/Bad%20Key/snapshot/restore"})
+        "/v1/zones/Bad%20Key/snapshot/restore", "/v1/rooms/nowhere/ramp", "/v1/zones/room_1/ramp"})
     void anUnknownNameIs404UnknownResource(String path) throws Exception {
         mvc.perform(post(path)).andExpect(status().isNotFound())
             .andExpect(problem("unknown-resource"));
@@ -103,7 +128,38 @@ class HueApiErrorsTest extends HueApiTestBase {
         }
         mvc.perform(json(put("/v1/rooms/room_1/light"), "{\"on\":true}")).andExpect(status().isServiceUnavailable())
             .andExpect(problem("device-offline"));
+        mvc.perform(json(post("/v1/rooms/room_1/ramp"), "{" + RAMP + ",\"to\":50}"))
+            .andExpect(status().isServiceUnavailable()).andExpect(problem("device-offline"));
         assertThat(StubBeans.RUN).isEmpty();
+    }
+
+    @Test
+    void anUnknownNameIs404BeforeABadRampBodyIs400() throws Exception {
+        mvc.perform(json(post("/v1/rooms/nowhere/ramp"), "{}")).andExpect(status().isNotFound())
+            .andExpect(problem("unknown-resource"));
+    }
+
+    @Test
+    void deletingARampThatDoesNotExistIs404NoRamp() throws Exception {
+        mvc.perform(delete("/v1/rooms/room_1/ramp")).andExpect(status().isNotFound())
+            .andExpect(problem("not-found")).andExpect(jsonPath("$.reason").value("no-ramp"));
+        mvc.perform(delete("/v1/rooms/room_1/ramp").param("rampKey", "k")).andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.reason").value("no-ramp"));
+    }
+
+    @Test
+    void deletingTheRampOfAnUnknownGroupIs404UnknownResource() throws Exception {
+        mvc.perform(delete("/v1/rooms/nowhere/ramp")).andExpect(status().isNotFound())
+            .andExpect(problem("unknown-resource"));
+        mvc.perform(delete("/v1/zones/room_1/ramp")).andExpect(status().isNotFound())
+            .andExpect(problem("unknown-resource"));
+    }
+
+    @Test
+    void deletingARampWorksWhileTheBridgeIsOfflineSoItAnswersNoRampAndNeverDeviceOffline() throws Exception {
+        service.online(false);
+        mvc.perform(delete("/v1/rooms/room_1/ramp")).andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.reason").value("no-ramp"));
     }
 
     @Test

@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Set;
 
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.ramp.RampPlan;
 
 /**
@@ -29,10 +30,56 @@ import org.gregochr.home.platform.core.ramp.RampPlan;
  *     the members' levels: a write that lands between the two reads is then above the sequence, and is found; read
  *     after, it would be folded into the base and silently written over. A member with no entry is taken to have
  *     been seen up to the ramp command's own sequence
+ * @param limit how many ramps the service may hold at once, which the install enforces under the queue lock and a
+ *     link-wide lock so that no two installs on different resources both pass; null for no limit
  */
 public record RampStart(String rampKey, String fingerprint, RampPlan plan, Instant startAt, long startTick,
         double beforeUnits, boolean thenOff, boolean onPending, Set<ResourceId> members,
-        List<ResourceId> overlaps, Map<ResourceId, Long> memberSequences) {
+        List<ResourceId> overlaps, Map<ResourceId, Long> memberSequences, Limit limit) {
+
+    /**
+     * How many ramps the service may hold at once, and how an install that would exceed it fails.
+     *
+     * @param max the most ramps installed at once, across every resource; at least 1
+     * @param problem the failure of the ramp that would be one too many
+     */
+    public record Limit(int max, Problem problem) {
+
+        /**
+         * Checks the parts.
+         *
+         * @throws NullPointerException if the problem is null
+         * @throws IllegalArgumentException if max is below 1
+         */
+        public Limit {
+            Objects.requireNonNull(problem, "problem");
+            if (max < 1) {
+                throw new IllegalArgumentException("max must be at least 1");
+            }
+        }
+    }
+
+    /**
+     * Creates a ramp start with no limit on how many ramps run at once.
+     *
+     * @param rampKey the key
+     * @param fingerprint the fingerprint
+     * @param plan the plan
+     * @param startAt the start instant
+     * @param startTick the start tick
+     * @param beforeUnits the level before the ramp
+     * @param thenOff whether the device is switched off or paused at the end
+     * @param onPending whether the device is turned on by the first call
+     * @param members the members
+     * @param overlaps the overlapping resources
+     * @param memberSequences each member's newest applied sequence
+     */
+    public RampStart(String rampKey, String fingerprint, RampPlan plan, Instant startAt, long startTick,
+            double beforeUnits, boolean thenOff, boolean onPending, Set<ResourceId> members,
+            List<ResourceId> overlaps, Map<ResourceId, Long> memberSequences) {
+        this(rampKey, fingerprint, plan, startAt, startTick, beforeUnits, thenOff, onPending, members, overlaps,
+            memberSequences, null);
+    }
 
     /**
      * Creates a ramp start that recorded no member's applied sequence.
@@ -52,7 +99,7 @@ public record RampStart(String rampKey, String fingerprint, RampPlan plan, Insta
             double beforeUnits, boolean thenOff, boolean onPending, Set<ResourceId> members,
             List<ResourceId> overlaps) {
         this(rampKey, fingerprint, plan, startAt, startTick, beforeUnits, thenOff, onPending, members, overlaps,
-            Map.of());
+            Map.of(), null);
     }
 
     /**
@@ -68,6 +115,17 @@ public record RampStart(String rampKey, String fingerprint, RampPlan plan, Insta
         members = Set.copyOf(members);
         overlaps = List.copyOf(overlaps);
         memberSequences = Map.copyOf(memberSequences);
+    }
+
+    /**
+     * Returns this start with a limit on how many ramps the service may hold when it installs.
+     *
+     * @param cap the limit
+     * @return the start, limited
+     */
+    public RampStart limitedTo(Limit cap) {
+        return new RampStart(rampKey, fingerprint, plan, startAt, startTick, beforeUnits, thenOff, onPending, members,
+            overlaps, memberSequences, cap);
     }
 
     /**
