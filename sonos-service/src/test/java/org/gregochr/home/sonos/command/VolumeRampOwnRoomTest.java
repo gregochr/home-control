@@ -2,6 +2,8 @@ package org.gregochr.home.sonos.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Optional;
+
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.RampView;
@@ -50,7 +52,7 @@ class VolumeRampOwnRoomTest {
         return id;
     }
 
-    private java.util.Optional<RampView> view() {
+    private Optional<RampView> view() {
         return rig.queues.ledger().ramp(rig.room(1));
     }
 

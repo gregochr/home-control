@@ -52,6 +52,7 @@ class SonosReadsPactTest {
         + "room and a favourite make none, a pin and a room setting match nothing, and two households are found";
     static final String CANCELLED_STATE = "a cancelled ramp command is on record";
     static final String CANCELLED_ID = "00000000-0000-4000-8000-0000000000b1";
+    static final String CANCELLED_BY_ID = "00000000-0000-4000-8000-0000000000b2";
     static final String ID = "[0-9a-f]{16}";
     static final String EXAMPLE_ID = "0123456789abcdef";
 
@@ -106,8 +107,8 @@ class SonosReadsPactTest {
     }
 
     /**
-     * A command the service ended {@code cancelled}, as a ramp that was deleted does: the app reads its status, and
-     * every status it does not know is passed on as given.
+     * A command the service ended {@code cancelled}, as a ramp that a pause stopped does, with the reason and the
+     * command that did it: the app reads its status, and every status it does not know is passed on as given.
      */
     private static PactDslResponse cancelled(PactDslResponse pact) {
         return pact.given(CANCELLED_STATE).uponReceiving("a read of one cancelled outcome").method("GET")
@@ -117,6 +118,8 @@ class SonosReadsPactTest {
             .body(ReadsPacts.object(body -> {
                 ReadsPacts.outcome(body, CANCELLED_ID, "cancelled");
                 body.stringType("finishedAt", "2026-12-12T10:00:02Z");
+                body.stringValue("cancelReason", "paused");
+                body.uuid("byCommandId", java.util.UUID.fromString(CANCELLED_BY_ID));
             }));
     }
 

@@ -4,9 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
 
 import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.gregochr.home.platform.core.command.RampStart;
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.ramp.Curve;
@@ -47,7 +51,7 @@ class VolumeRampStartTest {
         return rig.commands.ramp(key, Bodies.json(body), SonosRig.CLIENT);
     }
 
-    private java.util.Optional<RampView> view(int room) {
+    private Optional<RampView> view(int room) {
         return rig.queues.ledger().ramp(rig.room(room));
     }
 
@@ -69,9 +73,9 @@ class VolumeRampStartTest {
         rig = SonosRig.rampingApart(3, 1, 2);
         levels(1, 2);
         RampRequest request = new RampRequest("k", Curve.LINEAR, 40, 20, 20_000, null, false, rig.clock.instant());
-        Run run = Run.of(new org.gregochr.home.platform.core.command.QueuedCommand(new RampSpec(request),
-            new CommandId(java.util.UUID.randomUUID()), rig.room(1), rig.clock.instant(), SonosRig.CLIENT),
-            org.gregochr.home.platform.core.command.ExecutionContext.of(new VolumeValue(40), null, rig.room(1),
+        Run run = Run.of(new QueuedCommand(new RampSpec(request),
+            new CommandId(UUID.randomUUID()), rig.room(1), rig.clock.instant(), SonosRig.CLIENT),
+            ExecutionContext.of(new VolumeValue(40), null, rig.room(1),
                 rig.clock, rig.time.ticker(), Duration.ofSeconds(30), rig.queues.ledger()),
             rig.states.catalogue().roomOf(FakeIds.player(1)).orElseThrow());
 

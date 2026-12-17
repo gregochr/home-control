@@ -19,6 +19,7 @@ import au.com.dius.pact.provider.junitsupport.State;
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder;
 import au.com.dius.pact.provider.spring.spring7.Spring7MockMvcTestTarget;
 import org.gregochr.home.platform.core.codec.EventCodec;
+import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.RampCommands;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
@@ -33,7 +34,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
+import com.jayway.jsonpath.JsonPath;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.MvcResult;
 
 /**
  * Verifies the pact liminal wrote for sonos-service (STEP-9, 9d) from the committed {@code pacts/external} folder: its
@@ -43,8 +46,9 @@ import org.springframework.beans.factory.annotation.Autowired;
  * <p>The calls are answered by the running service over MockMvc on its real queues, executor and ramp runner, against
  * the in-memory speakers. A ramp a state starts is real. The messages are made from the service's own types: a
  * {@code RampState} in the store for the state messages, and a {@link CommandEventData} the store publishes for the
- * command events, because the ends that need a minute of real time (a pause that keeps failing, a speaker that stays
- * offline) cannot be waited for. Every ramp is cancelled after each interaction.
+ * command events of the ends that need a minute of real time (a pause that keeps failing, a speaker that stays
+ * offline), which cannot be waited for; the event of a ramp cancelled by a pause is a real ramp's. Every ramp is
+ * cancelled after each interaction.
  */
 @Tag("pact")
 @Provider("sonos-service")
@@ -54,7 +58,6 @@ class SonosExternalPactTest extends SonosApiTestBase {
     private static final String LOUNGE = "rooms/lounge";
     private static final String LIMINAL = "liminal";
     private static final String RAMP_ID = PactHousehold.RAMP_ID;
-    private static final String PAUSE_ID = PactHousehold.PAUSE_ID;
     private static final Instant STARTS = Instant.parse("2026-12-14T22:00:00Z");
 
     @Autowired
@@ -175,9 +178,22 @@ class SonosExternalPactTest extends SonosApiTestBase {
     }
 
     @PactVerifyProvider("a cancelled ramp command event from a pause command")
-    String cancelledByPause() throws InterruptedException {
-        return finished(CommandEventData.cancelled(RAMP_ID, "ramp", CancelReason.PAUSED, PAUSE_ID),
-            CommandEventStatus.CANCELLED);
+    String cancelledByPause() throws Exception {
+        MvcResult accepted = mvc.perform(post("/v1/rooms/lounge/ramp").header("X-Client-Id", LIMINAL)
+            .contentType("application/json").content("{\"rampKey\":\"sleep-9f2c1e\",\"curve\":\"logarithmic\","
+                + "\"from\":40,\"to\":0,\"durationMs\":2100000,\"thenOff\":true}"))
+            .andExpect(status().isAccepted()).andReturn();
+        CommandId ramp = CommandId.parse(JsonPath.<String>read(accepted.getResponse().getContentAsString(),
+            "$.commandId")).orElseThrow();
+        return codec.encode(RampEvents.cancellation(store, queues, PactHousehold.room("lounge"), ramp,
+            CancelReason.PAUSED, LIMINAL, () -> {
+                try {
+                    mvc.perform(post("/v1/rooms/lounge/pause").header("X-Client-Id", "deck"))
+                        .andExpect(status().isAccepted());
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }));
     }
 
     @PactVerifyProvider("a cancelled ramp command event from a speaker that stayed offline")

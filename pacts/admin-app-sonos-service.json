@@ -40,6 +40,8 @@
       "response": {
         "body": {
           "content": {
+            "byCommandId": "00000000-0000-4000-8000-0000000000b2",
+            "cancelReason": "paused",
             "clientId": "deck",
             "command": "on",
             "commandId": "00000000-0000-4000-8000-0000000000b1",
@@ -57,6 +59,15 @@
         },
         "matchingRules": {
           "body": {
+            "$.byCommandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
             "$.clientId": {
               "combine": "AND",
               "matchers": [

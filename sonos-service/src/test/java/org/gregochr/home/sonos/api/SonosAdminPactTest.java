@@ -224,7 +224,7 @@ class SonosAdminPactTest extends SonosApiTestBase {
         String id = accept(post("/v1/rooms/lounge/ramp").contentType("application/json")
             .content("{\"rampKey\":\"admin-1\",\"curve\":\"linear\",\"durationMs\":60000,\"from\":10,"
                 + "\"to\":80}"));
-        PactRamps.deleteOnceInstalled(mvc, queues, id, "/v1/rooms/lounge/ramp");
+        PactRamps.pauseOnceInstalled(mvc, queues, id, "/v1/rooms/lounge/pause");
         Eventually.await("the ramp to end cancelled", () -> statusOf(id).equals("cancelled"));
         return Map.of("commandId", id);
     }

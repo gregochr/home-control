@@ -203,4 +203,25 @@ class SonosRampWatchTest {
             new RoomState("not-a-room", true, false, null, List.of(), PLAYING, 70, false, false, null, null, null,
                 null, null, null), ramp)).isEqualTo(WatchResult.NONE);
     }
+
+    @Test
+    void aRoomThatSettlesStoppedWhileItsRampIsBeingPausedIsNoted() {
+        for (String settled : List.of("PAUSED", "STOPPED", "NO_MEDIA")) {
+            anotherRamp();
+
+            watch.onPausing(state(lounge, settled, 38, "a"), ramp);
+
+            assertThat(stops.seen(ramp.id())).as(settled).isTrue();
+        }
+    }
+
+    @Test
+    void aRoomThatPlaysOrSaysNothingOfItsPlaybackWhileItsRampIsBeingPausedIsNotNoted() {
+        watch.onPausing(state(lounge, PLAYING, 38, "a"), ramp);
+        watch.onPausing(state(lounge, "TRANSITIONING", 38, "a"), ramp);
+        watch.onPausing(state(lounge, null, 38, "a"), ramp);
+        watch.onPausing("not a room state", ramp);
+
+        assertThat(stops.seen(ramp.id())).isFalse();
+    }
 }

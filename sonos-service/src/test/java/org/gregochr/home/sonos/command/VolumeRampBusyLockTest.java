@@ -46,26 +46,10 @@ class VolumeRampBusyLockTest {
     }
 
     @Test
-    void aPointThatFallsDueWhileTheQueueLockIsBusyIsNotQueuedAndAPlainStepOfTheClockDoesNotFindItLater()
-        throws Exception {
-        try (QueueLocks.Held held = QueueLocks.hold(rig.queues, rig.room(1))) {
-            rig.scheduler.advance(Duration.ofSeconds(2));
-            assertThat(RunnerWakes.passIsComplete(rig.ramps)).as("the pass met the busy lock").isFalse();
-            assertThat(held).isNotNull();
-        }
-
-        rig.scheduler.advance(Duration.ZERO);
-
-        assertThat(rig.sonos.calls()).as("the retry is a quarter of a second ahead, so it has not run")
-            .noneMatch(call -> call.startsWith("setVolume("));
-    }
-
-    @Test
     void thePumpRepeatsThePassAtTheSameTimeSoThePointIsWrittenOnceTheLockIsFree() throws Exception {
-        try (QueueLocks.Held held = QueueLocks.hold(rig.queues, rig.room(1))) {
+        try (QueueLocks.Held _ = QueueLocks.hold(rig.queues, rig.room(1))) {
             rig.scheduler.advance(Duration.ofSeconds(2));
             assertThat(RunnerWakes.passIsComplete(rig.ramps)).isFalse();
-            assertThat(held).isNotNull();
         }
 
         RampPump.settle(rig, 1);

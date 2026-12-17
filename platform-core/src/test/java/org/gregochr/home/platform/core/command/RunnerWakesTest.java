@@ -23,11 +23,10 @@ class RunnerWakesTest {
 
     @Test
     void aPassThatFindsTheQueueLockBusyIsNotCompleteAndIsCompleteOnceTheLockIsFree() throws InterruptedException {
-        try (QueueLocks.Held held = QueueLocks.hold(rig.h.queues, lounge)) {
+        try (QueueLocks.Held _ = QueueLocks.hold(rig.h.queues, lounge)) {
             rig.advance(Duration.ofSeconds(61));
             assertThat(RunnerWakes.passIsComplete(rig.runner)).as("the end is due and the lock is held").isFalse();
             assertThat(rig.points).as("so no point was queued").isEmpty();
-            assertThat(held).isNotNull();
         }
 
         assertThat(RunnerWakes.passIsComplete(rig.runner)).isTrue();
@@ -40,10 +39,9 @@ class RunnerWakesTest {
 
     @Test
     void aRampThePacerChoseButWhoseLockWasBusyIsHandedBackToThePacer() throws InterruptedException {
-        try (QueueLocks.Held held = QueueLocks.hold(rig.h.queues, lounge)) {
+        try (QueueLocks.Held _ = QueueLocks.hold(rig.h.queues, lounge)) {
             rig.advance(Duration.ofSeconds(61));
             assertThat(RunnerWakes.passIsComplete(rig.runner)).isFalse();
-            assertThat(held).isNotNull();
         }
 
         assertThat(rig.pacer.declined).isNotEmpty().allSatisfy(ramp -> assertThat(ramp.resource()).isEqualTo(lounge));

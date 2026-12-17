@@ -22,6 +22,7 @@ import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.RampPump;
 import org.gregochr.home.sonos.testing.SonosRig;
+import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.gregochr.home.platform.core.testing.Eventually;
@@ -256,6 +257,7 @@ class VolumeRampEdgesTest {
     void aRampIsRefusedWhenAsManyOtherRoomsAreAlreadyRamping() throws Exception {
         rig.close();
         rig = SonosRig.ramping(1, 2, 3);
+        rig.sonos.publish(Topologies.groups(2, new int[] {1, 2}, new int[] {3}));
         rig.sonos.report(1, Bodies.volume(40));
         String kitchen = rig.states.catalogue().roomOf(FakeIds.player(3)).orElseThrow().key().value();
         rig.commands.ramp(kitchen, Bodies.json(LINEAR), SonosRig.CLIENT);
