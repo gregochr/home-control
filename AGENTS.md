@@ -367,22 +367,31 @@ Where a decision has an architecture decision record, the entry links to it (`do
     `TopologyCache` publishes a regroup without any lock (T orders only our own topology writes), so the group read
     under T can be stale once the point has waited for V or a room's W. Under each room's W the point reads the room's
     group again and compares it (coordinator and members, `DeviceOutcomes.sameGroup`) with the one its targets were
-    built from; a change writes nothing more and cancels `external-change`. The end's pause checks again once the
-    coordinator's lock is held and before the commit point (`TransportRunner.pauseHeld`); past the commit point a
+    built from; a change writes nothing more and cancels `external-change`. The end's pause takes the commit point
+    first, with the coordinator's lock held, and only then checks the group and the stops; past the commit point a
     regroup ends the ramp as done with no pause. **The rule is structural** (round 3b): every call aimed at a
     coordinator (play, pause, next, previous, the play-or-pause read, a favourite or a stream, and a ramp's end pause)
     is made only by `CoordinatorHold`, and every group member's volume write (a ramp step and end, a group volume, a
     play's volume steps) only by `MemberWrite`, and an ArchUnit rule (`SonosArchitectureTest`) keeps every other class
     in `command` from calling them; `VolumeRunner` alone may call `setVolume`, because it writes its own room's player
-    under that room's W, so a regroup cannot send it to another place. Both helpers take their lock (C, or the member's
-    W), and then, **with no wait of any kind between the final re-check and the send** (a held lock cannot stop
-    `TopologyCache` publishing, so this is the invariant, and a change that adds a lock or a call between them breaks
-    it), read the room's group again and send only if it is still the one the command read. `CoordinatorHold` follows a
+    under that room's W, so a regroup cannot send it to another place. Both helpers keep one
+    order (round 3c): first every step that can block (the locks, a device read, and the ledger calls that take a
+    queue's lock: `commitPausing`, `pointAimed`, `pointRefused`); then the final checks, all lock-free (the room's group
+    from the link's volatile cache, `RampStops.seen` (a concurrent map), the point's volatile fence, the ramp's
+    published view, the applied log); then the send. **No wait of any kind, including a ledger queue lock, between the
+    final checks and the send** (a held lock cannot stop `TopologyCache` publishing, and a cancel lands without C or
+    W, so this is the invariant, and a change that adds a lock, a queue call or a device call between them breaks it;
+    a play-or-pause reads the speaker's state first, so it checks the group again after that read). The helpers send
+    only if the group is still the one the command read. `CoordinatorHold` follows a
     room that moved to its new coordinator (up to three coordinators for a first send from the cache, two for the retry
     after a refusal, read directly and never from the cache, since the refusal proved the cache stale), then ends
     `group-changed`; a room gone from the topology or a group with no reachable coordinator ends `gone` or
-    `no-coordinator`. A ramp's pause is pinned to the group the end checked (no following), asks `RampStops` again with
-    C held, and takes the commit point last. `MemberWrite` judges the caller's staleness first (a newer command wrote
+    `no-coordinator`. A ramp's pause is pinned to the group the end checked (no following): with C held it takes the
+    commit point first, then checks the group and `RampStops`, then pauses; a group change or a stop seen after the
+    commit point ends the ramp as done with no pause. `MemberWrite` takes the member's aim first (a ramp's
+    `pointAimed`; an aim a check then stops is taken back by the point's `pointRefused` when no member reached a
+    speaker, and otherwise stays in the band, which only widens it), then judges that the ramp is still the installed
+    one and the point not fenced (`gone`), then the caller's staleness (a newer command wrote
     the room, so B8's skipped member stays a skip), then compares the group (`group-changed`; rooms already written stay
     written). A play with a volume ends every ramp on its own room before anything else, and ends at once with the
     unusable outcome when its room's group cannot be used. A ramp point whose targets are all fixed-volume fails as a
@@ -396,7 +405,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
     as applied). The watch cannot see such a member (it has no state resource), so an outside change to its volume is
     overwritten and does not cancel the ramp; a no-key member that joins or leaves is written or left according to
     the group read under W, and does not end the ramp, as it is not tracked. A ramp's pause never goes through a command's refusal redirect:
-    `TransportRunner.pauseHeld` returns a refusal as it is, and the end, tried again, reads the group afresh and checks
+    `CoordinatorHold.pause` returns a refusal as it is, and the end, tried again, reads the group afresh and checks
     it against the tracked rooms, so a room regrouped in the Sonos app is not paused as another group's coordinator.
     The shared test pump for threaded
     ramp tests is `RampPump` (it repeats the runner's pass until `RunnerWakes.passIsComplete`, as `RigPump` does for Hue).

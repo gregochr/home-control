@@ -1,9 +1,10 @@
 package org.gregochr.home.sonos.command;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Set;
+import java.util.Optional;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.command.CommandId;
 
@@ -13,17 +14,17 @@ import org.gregochr.home.platform.core.command.CommandId;
  * resumed the room since, and either way a second pause is not the ramp's to make. The watch notes it from the reports
  * ({@code RampWatch.onPausing}); the end's executor asks. Bounded: the oldest ramp is forgotten first, and a forgotten
  * one is only paused again, as it would be without this memory.
+ *
+ * <p>Lock-free: {@link #seen} is a read of a concurrent map and takes no lock and no monitor, because the end asks it
+ * as one of the final checks before a pause is sent, where nothing may wait (see {@code CoordinatorHold}).
  */
 public final class RampStops {
 
     private static final int REMEMBERED = 256;
 
-    private final Set<CommandId> stopped = Collections.newSetFromMap(new LinkedHashMap<>(16, 0.75f, false) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<CommandId, Boolean> eldest) {
-            return size() > REMEMBERED;
-        }
-    });
+    private final ConcurrentHashMap<CommandId, Boolean> stopped = new ConcurrentHashMap<>();
+    private final Queue<CommandId> oldestFirst = new ConcurrentLinkedQueue<>();
+    private final AtomicInteger size = new AtomicInteger();
 
     /**
      * Notes that the room of a ramp that is being paused was seen stopped.
@@ -31,20 +32,24 @@ public final class RampStops {
      * @param ramp the ramp's command
      */
     public void note(CommandId ramp) {
-        synchronized (stopped) {
-            stopped.add(ramp);
+        if (stopped.putIfAbsent(ramp, Boolean.TRUE) == null) {
+            oldestFirst.add(ramp);
+            if (size.incrementAndGet() > REMEMBERED) {
+                Optional.ofNullable(oldestFirst.poll()).ifPresent(eldest -> {
+                    stopped.remove(eldest);
+                    size.decrementAndGet();
+                });
+            }
         }
     }
 
     /**
-     * Tells whether the room of the ramp was seen stopped while the pause was going out.
+     * Tells whether the room of the ramp was seen stopped while the pause was going out. Takes no lock.
      *
      * @param ramp the ramp's command
      * @return true if it was
      */
     public boolean seen(CommandId ramp) {
-        synchronized (stopped) {
-            return stopped.contains(ramp);
-        }
+        return stopped.containsKey(ramp);
     }
 }

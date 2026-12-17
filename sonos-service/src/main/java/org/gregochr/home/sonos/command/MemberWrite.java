@@ -14,13 +14,26 @@ import org.gregochr.home.sonos.room.SonosKinds;
  * {@code setVolume}, except a set-volume or step command writing its own room). It takes the member's own
  * volume-write lock W and, once it is held and after the last lock wait, judges and writes in one step.
  *
- * <p>In that step, in this order: the caller's {@link Member#stale} (a newer command wrote the room, or a ramp's
- * override), then, when the command planned for a group, a re-read of the room's group from the link's cache and a
- * comparison with it ({@code sameGroup}), then {@link Member#volume} (the level, and whatever the caller does as the
- * call is about to go out), the call, and {@link Member#written}. A regroup is published by the link without any lock,
- * so the group the command read before its waits for V and W may be stale; and a held lock cannot stop the topology
- * changing, so <strong>nothing waits between the group check and the call</strong>: no lock is taken and no other call
- * is made there.
+ * <p>The order under W is fixed, and it is the rule of this class: <strong>first everything that can block, then the
+ * final checks, then the send, and nothing runs between the last check and the send.</strong>
+ * <ol>
+ *   <li>{@link Member#aim}: the caller's blocking step (a ramp tells its queue what the call aims at, which takes the
+ *       queue's lock; an aim whose send a check then stops is taken back by the caller when no member of the point
+ *       reached a speaker).</li>
+ *   <li>The final checks, none of which takes a lock, a monitor or a queue turn: {@link Member#gone} (the ramp is no
+ *       longer the installed one, or the point was fenced: a read of the ramp's published view and of a volatile
+ *       flag); {@link Member#stale} (a newer command wrote the room: a read of the published view and of a
+ *       concurrent map); and, when the command planned for a group, a re-read of the room's group from the link's
+ *       cache (a volatile read) and a comparison with it ({@code sameGroup}). Stale is judged before the group, so a
+ *       member regrouped and written by a newer command is skipped as stale and the rest of the group is still
+ *       written.</li>
+ *   <li>The call, {@link Member#volume} being the level (a computation), and then {@link Member#written}, which only
+ *       records (lock-free reads and atomic updates of the applied log).</li>
+ * </ol>
+ * A regroup is published by the link without any lock, and a cancel lands without W, so what was read before a wait
+ * may be stale after it, and a held lock cannot stop either: the checks are therefore made after every wait there is,
+ * and <strong>nothing waits between the last check and the call</strong>: no lock is taken, no queue is entered and no
+ * other call is made there.
  */
 final class MemberWrite {
 
@@ -30,6 +43,8 @@ final class MemberWrite {
         SKIPPED,
         /** The group is no longer the planned one; nothing was written. */
         REGROUPED,
+        /** The caller's {@code gone} said so (a ramp no longer installed, or a fenced point); nothing was written. */
+        GONE,
         /** Every check passed and, as asked, no call was made. */
         CHECKED,
         /** A call was made; see the result. */
@@ -58,10 +73,22 @@ final class MemberWrite {
     /** What the caller judges and records, under the member's W. */
     interface Member {
 
-        /** True if the member must not be written (a newer command wrote it, or the ramp was overridden). */
+        /**
+         * The caller's step that can block, called first under W and only when a call is to be made. Nothing is
+         * assumed to still hold afterwards: every check is made after it.
+         */
+        default void aim() {
+        }
+
+        /** True if the whole command is over (a ramp no longer installed, a fenced point). Takes no lock. */
+        default boolean gone() {
+            return false;
+        }
+
+        /** True if the member must not be written (a newer command wrote it, or the ramp was overridden). No lock. */
         boolean stale();
 
-        /** The level to write, called after the group check and just before the call. */
+        /** The level to write: a computation that waits for nothing. */
         int volume();
 
         /** Called under W with the speaker's answer. */
@@ -125,6 +152,12 @@ final class MemberWrite {
     Result write(Run run, Optional<Group> planned, GroupTarget target, Member member, boolean send)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         return locks.underVolumeWrite(target.player(), run.lockDeadline(), () -> {
+            if (send) {
+                member.aim();
+            }
+            if (member.gone()) {
+                return new Result(Kind.GONE, null);
+            }
             if (member.stale()) {
                 return new Result(Kind.SKIPPED, null);
             }

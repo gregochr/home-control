@@ -191,11 +191,11 @@ final class VolumeRampRunner {
      * The commit point (already passed by a retried end), then the pause on the room's coordinator; a ramp cancelled
      * meanwhile is not paused, and a pause that is tried again is not made if the room was seen stopped since the
      * first try went out (it landed, or the user has stopped or played the room since, and either way a second pause
-     * is not the ramp's to make). Called under T. The wait for the coordinator's lock can outlast the group read and
-     * the stop check above, so with the lock held {@link CoordinatorHold#pause} reads the group again, asks the stop
-     * check again and only then takes the commit point: a group that has changed is not paused and the ramp ends
-     * {@code external-change} (past the commit point, where the cancel is refused, it ends as done), and a room seen
-     * stopped meanwhile is left alone. A pause the speaker refuses is not sent anywhere else: the end is tried again,
+     * is not the ramp's to make). Called under T. The wait for the coordinator's lock, and for the ramp's
+     * queue lock that the commit point takes, can outlast the group read and the stop check above, so with the
+     * coordinator's lock held {@link CoordinatorHold#pause} takes the commit point first and only then reads the group
+     * and asks the stop check again, with nothing between them and the pause: a group that has changed, or a room
+     * seen stopped, after the commit point is not paused and the ramp ends as done (the cancel is refused there). A pause the speaker refuses is not sent anywhere else: the end is tried again,
      * and the next try reads the group afresh and checks it against the rooms the ramp tracks.
      */
     private Ended pause(Run run, RampView view, double units, Group group, Written written)
@@ -208,14 +208,11 @@ final class VolumeRampRunner {
             () -> retried && stops.seen(view.id()),
             () -> retried || run.context().ledger().commitPausing(run.context().resource(), view.id()));
         long now = run.context().ticker().getAsLong();
-        if (result.failure() != null) {
-            return new Ended(written.regroupedAfter(), retried ? applied(units, now)
-                : new Outcome.Succeeded(false, null));
-        }
         CoordinatorHold.Paused paused = result.value();
         return switch (paused.skipped()) {
             case STOPPED -> new Ended(written, applied(units, now));
             case COMMIT_REFUSED -> new Ended(written, new Outcome.Succeeded(false, null));
+            case REGROUPED -> new Ended(written.regroupedAfter(), applied(units, now));
             case NONE -> new Ended(written, paused.failure() != null ? paused.failure() : applied(units, now));
         };
     }
@@ -345,11 +342,12 @@ final class VolumeRampRunner {
         RampView view = latest.get();
         Optional<ResourceId> resource = target.resource();
         long now = run.context().ticker().getAsLong();
-        RampMember member = new RampMember(run.context().ledger(), run.context().resource(), view, resource,
+        RampMember member = new RampMember(run.context().ledger(), point, run.context().resource(), view, resource,
             sampled ? view.unitsAt(now) : view.plan().toUnits());
         MemberWrite.Result result = writes.write(run, Optional.of(group), target, member, send);
         return switch (result.kind()) {
             case REGROUPED -> Written.groupChanged();
+            case GONE -> Written.nothingSent(null);
             case SKIPPED -> Written.skipped(view.liveMark(resource.orElseThrow(), now, markLifeNanos) ? List.of()
                 : List.of(resource.get()));
             case CHECKED -> Written.wrote(member.level(), now);

@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandLedger;
+import org.gregochr.home.platform.core.command.RampPoint;
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.room.SonosKinds;
@@ -13,11 +14,16 @@ import org.gregochr.home.sonos.room.SonosKinds;
  * comes from the ramp's view read after every lock wait: a member that has a key is stale if a command accepted after
  * the ramp's base for it has written it since (an override, or a nudge's rebase, which the caller tells apart); a
  * member with no key has no ledger entry and is never stale. The level is the curve's at the moment the call is about
- * to go out for a step, or the ramp's target for an end, and the ramp is told it as the aim before the call.
+ * to go out for a step, or the ramp's target for an end. The ramp is told the level as the aim first ({@link #aim},
+ * which takes the ramp's queue lock and so is the blocking step), and only then are the lock-free final checks made:
+ * the point was not fenced and the ramp is still the installed one ({@link #gone}, read from the queue's published
+ * view and a volatile flag), and no command has written the room since the ramp's base ({@link #stale}, read from the
+ * applied log, a concurrent map, and the published view).
  */
 final class RampMember implements MemberWrite.Member {
 
     private final CommandLedger ledger;
+    private final RampPoint point;
     private final ResourceId ramp;
     private final RampView view;
     private final Optional<ResourceId> resource;
@@ -27,13 +33,16 @@ final class RampMember implements MemberWrite.Member {
      * Creates the judgement of one member.
      *
      * @param ledger the command ledger
+     * @param point the point being written
      * @param ramp the ramp's own resource
      * @param view the ramp, read after every lock wait
      * @param resource the member's resource, empty for a member with no key
      * @param level the level to write: the curve's now for a step, the target for an end
      */
-    RampMember(CommandLedger ledger, ResourceId ramp, RampView view, Optional<ResourceId> resource, double level) {
+    RampMember(CommandLedger ledger, RampPoint point, ResourceId ramp, RampView view, Optional<ResourceId> resource,
+               double level) {
         this.ledger = ledger;
+        this.point = point;
         this.ramp = ramp;
         this.view = view;
         this.resource = resource;
@@ -46,6 +55,16 @@ final class RampMember implements MemberWrite.Member {
     }
 
     @Override
+    public void aim() {
+        ledger.pointAimed(ramp, view.id(), level);
+    }
+
+    @Override
+    public boolean gone() {
+        return point.fenced() || ledger.ramp(ramp).filter(installed -> installed.id().equals(view.id())).isEmpty();
+    }
+
+    @Override
     public boolean stale() {
         return resource.isPresent()
             && ledger.newerApplied(resource.get(), SonosKinds.VOLUME, view.base(resource.get()));
@@ -53,7 +72,6 @@ final class RampMember implements MemberWrite.Member {
 
     @Override
     public int volume() {
-        ledger.pointAimed(ramp, view.id(), level);
         return (int) Math.round(level);
     }
 

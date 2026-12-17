@@ -20,11 +20,15 @@ import org.gregochr.home.sonos.device.TransportState;
  * It takes the coordinator's lock C, and then, with C held and after the last lock wait, reads the room's group again
  * and makes the call only if the room is still in the group of the coordinator the lock was taken for.
  *
- * <p>A regroup is published by the link without any lock, so a held lock cannot stop the topology changing. What
- * keeps the call on the right group is that <strong>nothing waits between the final re-check and the send</strong>:
- * the check and the call are one step of this class, with no lock taken and no other call made between them (a play
- * or pause that follows a read of the speaker's state, as a play-or-pause does, is still one send). A command that
- * adds a wait between them breaks the rule.
+ * <p>The order under C is fixed, and it is the rule of this class: <strong>first everything that can block, then the
+ * final checks, then the send, and nothing runs between the last check and the send.</strong> A regroup is published
+ * by the link without any lock, and a cancel lands without C, so a held lock cannot stop the topology changing or a
+ * ramp ending. The blocking steps are the locks (T, C, and for a ramp's pause the ramp's queue lock taken by the
+ * commit point) and a device read; the final checks are the room's group from the link's cache (a volatile read), a
+ * stop the watch has seen ({@link RampStops#seen}, a concurrent map) and, for a direct source, the household read
+ * itself, whose answer is the check. None of the checks takes a lock, a monitor or a queue turn. A play-or-pause reads
+ * the speaker's state first (a blocking call), so the group is checked again after that read, and then the pause or
+ * play is the next thing that happens. A command that adds a wait between a check and the send breaks the rule.
  *
  * <p>When the room has moved to another coordinator the call is made on the new one, up to {@code hops} coordinators,
  * and a room that keeps moving ends the command {@code group-changed}; a room that has left the topology, or whose
@@ -61,7 +65,16 @@ final class CoordinatorHold {
     }
 
     /** What a ramp's pause came to: the answer, or why nothing was paused. */
-    enum Skipped { NONE, STOPPED, COMMIT_REFUSED }
+    enum Skipped {
+        /** A pause was sent. */
+        NONE,
+        /** The room was seen stopped since an earlier try. */
+        STOPPED,
+        /** The ramp was cancelled before the commit point, so it is not paused. */
+        COMMIT_REFUSED,
+        /** The commit point was taken (or already had been) and then the group was not the planned one. */
+        REGROUPED
+    }
 
     /**
      * What a ramp's pause came to.
@@ -88,11 +101,23 @@ final class CoordinatorHold {
     @FunctionalInterface
     private interface OnCoordinator<R> {
 
-        R run(PlayerId coordinator);
+        Step<R> run(PlayerId coordinator);
     }
 
-    /** One re-check: a way forward, or why there is none. */
+    /** One re-check: what was sent, or why nothing was, or the coordinator to try instead. */
     private record Step<R>(R value, Outcome.Failed failure, PlayerId moved) {
+
+        static <R> Step<R> sent(R value) {
+            return new Step<>(value, null, null);
+        }
+
+        static <R> Step<R> failed(Outcome.Failed failure) {
+            return new Step<>(null, failure, null);
+        }
+
+        static <R> Step<R> movedTo(PlayerId coordinator) {
+            return new Step<>(null, null, coordinator);
+        }
     }
 
     /** What the group read came to. */
@@ -143,7 +168,7 @@ final class CoordinatorHold {
     Result<CallResult<FavouritePlay>> play(Run run, PlayerId first, Source source, Deadline deadline, PlaySpec spec,
                                            PlayMark mark) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        return hold(run, first, source, deadline, coordinator -> sendPlay(run, spec, coordinator, mark));
+        return hold(run, first, source, deadline, coordinator -> Step.sent(sendPlay(run, spec, coordinator, mark)));
     }
 
     /**
@@ -161,18 +186,21 @@ final class CoordinatorHold {
     }
 
     /**
-     * A ramp's pause at its end, pinned to the group the end checked: with C held the group is read again, and a
-     * group that is not the one the end checked is not paused. Then, still with nothing between, a pause the user has
-     * made moot (the room was seen stopped since an earlier try went out) is not sent, and the commit point is taken;
-     * only then is the pause sent. A pause the speaker refuses is returned as it is and never followed to another
-     * coordinator.
+     * A ramp's pause at its end, pinned to the group the end checked. Under C, the blocking step comes first: the
+     * commit point (which takes the ramp's queue lock) is taken, so a ramp cancelled meanwhile is not paused. Then the
+     * final checks, which wait for nothing: the group is read again from the cache and a pause the user has made moot
+     * (the room was seen stopped since an earlier try went out) is not sent; and then the pause, with nothing between.
+     * A group that is not the planned one, or a room seen stopped, after the commit point was taken is past the point
+     * where the ramp can be cancelled, so the ramp ends as done with no pause. A pause the speaker refuses is returned
+     * as it is and never followed to another coordinator.
      *
      * @param run the ramp's queue command
      * @param planned the group the end checked
-     * @param stopped asked with C held: the room was seen stopped since the first try, so a second pause is not the
-     *     ramp's to make
-     * @param commit asked with C held, last: takes the commit point; false if the ramp was cancelled meanwhile
-     * @return what the pause came to, or a failure (as a regroup) if the group is no longer the planned one
+     * @param stopped asked with C held, after the commit, without waiting: the room was seen stopped since the first
+     *     try, so a second pause is not the ramp's to make
+     * @param commit asked with C held, first (it can block on the ramp's queue lock): takes the commit point; false if
+     *     the ramp was cancelled meanwhile
+     * @return what the pause came to
      * @throws InterruptedException if interrupted while waiting
      * @throws HouseholdLocks.LockWaitException if the lock is not free in time
      */
@@ -180,14 +208,14 @@ final class CoordinatorHold {
         throws InterruptedException, HouseholdLocks.LockWaitException {
         PlayerId coordinator = planned.coordinator();
         return locks.underCoordinator(coordinator, run.lockDeadline(), () -> {
+            if (!commit.getAsBoolean()) {
+                return new Result<>(new Paused(Skipped.COMMIT_REFUSED, null), null);
+            }
             if (!DeviceOutcomes.sameGroup(planned, cached(run))) {
-                return new Result<>(null, DeviceOutcomes.groupChanged());
+                return new Result<>(new Paused(Skipped.REGROUPED, null), null);
             }
             if (stopped.getAsBoolean()) {
                 return new Result<>(new Paused(Skipped.STOPPED, null), null);
-            }
-            if (!commit.getAsBoolean()) {
-                return new Result<>(new Paused(Skipped.COMMIT_REFUSED, null), null);
             }
             return new Result<>(new Paused(Skipped.NONE, transport.pause(coordinator, run.callDeadline())), null);
         });
@@ -211,14 +239,19 @@ final class CoordinatorHold {
     private <R> Step<R> recheck(Run run, Source source, PlayerId held, OnCoordinator<R> body) {
         Look look = source == Source.CACHE ? new Look(cached(run), null) : direct(run);
         if (look.failure() != null) {
-            return new Step<>(null, look.failure(), null);
+            return Step.failed(look.failure());
         }
-        Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(look.group());
+        return judge(look.group(), held, body);
+    }
+
+    /** The group as just read: a way to send on {@code held}, or the coordinator to go to, or why there is none. */
+    private static <R> Step<R> judge(Optional<Group> group, PlayerId held, OnCoordinator<R> body) {
+        Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
         if (unusable.isPresent()) {
-            return new Step<>(null, unusable.get(), null);
+            return Step.failed(unusable.get());
         }
-        PlayerId current = look.group().get().coordinator();
-        return current.equals(held) ? new Step<>(body.run(held), null, null) : new Step<>(null, null, current);
+        PlayerId current = group.get().coordinator();
+        return current.equals(held) ? body.run(held) : Step.movedTo(current);
     }
 
     private Optional<Group> cached(Run run) {
@@ -233,19 +266,31 @@ final class CoordinatorHold {
         };
     }
 
-    private CallResult<Void> sendTransport(Run run, TransportSpec.Action action, PlayerId coordinator,
-                                           AtomicBoolean paused) {
+    private Step<CallResult<Void>> sendTransport(Run run, TransportSpec.Action action, PlayerId coordinator,
+                                                 AtomicBoolean paused) {
         return switch (action) {
-            case PLAY -> transport.play(coordinator, run.callDeadline());
-            case PAUSE -> transport.pause(coordinator, run.callDeadline());
-            case NEXT -> transport.next(coordinator, run.callDeadline());
-            case PREVIOUS -> transport.previous(coordinator, run.callDeadline());
-            case PLAYPAUSE -> transport.transportInfo(coordinator, run.callDeadline()).flatMap(state -> {
-                paused.set(isPlaying(state));
-                return paused.get() ? transport.pause(coordinator, run.callDeadline())
-                    : transport.play(coordinator, run.callDeadline());
-            });
+            case PLAY -> Step.sent(transport.play(coordinator, run.callDeadline()));
+            case PAUSE -> Step.sent(transport.pause(coordinator, run.callDeadline()));
+            case NEXT -> Step.sent(transport.next(coordinator, run.callDeadline()));
+            case PREVIOUS -> Step.sent(transport.previous(coordinator, run.callDeadline()));
+            case PLAYPAUSE -> playOrPause(run, coordinator, paused);
         };
+    }
+
+    /**
+     * Reads the speaker's state, which is a blocking call, so the room's group is read from the cache again after it,
+     * and the pause or play follows at once: the check made before the read was not the final one.
+     */
+    private Step<CallResult<Void>> playOrPause(Run run, PlayerId coordinator, AtomicBoolean paused) {
+        CallResult<TransportState> state = transport.transportInfo(coordinator, run.callDeadline());
+        if (!(state instanceof CallResult.Ok<TransportState> ok)) {
+            return Step.sent(state.flatMap(read -> new CallResult.Ok<>(null)));
+        }
+        return judge(cached(run), coordinator, held -> {
+            paused.set(isPlaying(ok.value()));
+            return Step.sent(paused.get() ? transport.pause(held, run.callDeadline())
+                : transport.play(held, run.callDeadline()));
+        });
     }
 
     private CallResult<FavouritePlay> sendPlay(Run run, PlaySpec spec, PlayerId coordinator, PlayMark mark) {

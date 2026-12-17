@@ -123,6 +123,10 @@ class VolumeRampRegroupWaitTest {
             cancelled -> assertThat(cancelled.reason()).isEqualTo(CancelReason.EXTERNAL_CHANGE));
     }
 
+    private void assertEndedAsDoneWithoutAPause(CommandId ramp) throws Exception {
+        assertThat(rig.await(ramp).outcome()).isInstanceOf(Outcome.Succeeded.class);
+    }
+
     private void takeTheFirstPoint(Duration at) {
         rig.scheduler.advance(at);
         Eventually.await("the runner's pass to leave nothing undone", () -> RunnerWakes.passIsComplete(rig.ramps));
@@ -178,7 +182,8 @@ class VolumeRampRegroupWaitTest {
     }
 
     @Test
-    void anEndDoesNotPauseWhenTheGroupChangedWhileItWaitedForTheCoordinatorsLock() throws Exception {
+    void anEndPastItsCommitPointDoesNotPauseWhenTheGroupChangedWhileItWaitedForTheCoordinatorsLock()
+        throws Exception {
         CommandId ramp = post(SLEEP);
         try (Hold hold = coordinator(1)) {
             RampPump.advance(rig, 1, 19);
@@ -187,7 +192,62 @@ class VolumeRampRegroupWaitTest {
                 () -> rig.locks.probe().coordinatorQueueLength(FakeIds.player(1)) == 1);
             room3Leaves();
             hold.close();
-            assertCancelledAsAnExternalChange(ramp);
+            assertEndedAsDoneWithoutAPause(ramp);
+        }
+
+        assertThat(rig.sonos.calls()).noneMatch(call -> call.startsWith("pause("));
+    }
+
+    private void cancelWhileParked(CommandId ramp) {
+        rig.queues.ledger().cancelInstalledRamp(rig.room(1), ramp, CancelReason.PAUSED);
+    }
+
+    private void assertCancelled(CommandId ramp) throws Exception {
+        assertThat(rig.await(ramp).outcome()).isInstanceOf(Outcome.Cancelled.class);
+    }
+
+    @Test
+    void aStepWritesNothingWhenTheRampWasCancelledWhileItWaitedForTheVolumeLock() throws Exception {
+        CommandId ramp = post(LINEAR);
+        try (Hold hold = volumeOf(1)) {
+            takeTheFirstPoint(Duration.ofSeconds(2));
+            Eventually.await("the point to be waiting for the volume lock",
+                () -> rig.locks.probe().volumeQueueLength(FakeIds.player(1)) == 1);
+            cancelWhileParked(ramp);
+            hold.close();
+            assertCancelled(ramp);
+        }
+
+        assertThat(volumeCalls()).isEmpty();
+    }
+
+    @Test
+    void aStepWritesNothingWhenTheRampWasCancelledWhileItWaitedForARoomsWriteLock() throws Exception {
+        CommandId ramp = post(LINEAR);
+        try (Hold hold = writeOf(1)) {
+            takeTheFirstPoint(Duration.ofSeconds(2));
+            Eventually.await("the point to be waiting for room 1's write lock",
+                () -> rig.locks.probe().volumeWriteQueueLength(FakeIds.player(1)) == 1);
+            cancelWhileParked(ramp);
+            hold.close();
+            assertCancelled(ramp);
+        }
+
+        assertThat(volumeCalls()).as("the point had read the ramp before the wait, and must not write after it")
+            .isEmpty();
+    }
+
+    @Test
+    void anEndDoesNotPauseWhenTheRampWasCancelledWhileItWaitedForTheCoordinatorsLock() throws Exception {
+        CommandId ramp = post(SLEEP);
+        try (Hold hold = coordinator(1)) {
+            RampPump.advance(rig, 1, 19);
+            takeTheFirstPoint(Duration.ofSeconds(1));
+            Eventually.await("the end to be waiting for the coordinator's lock to pause",
+                () -> rig.locks.probe().coordinatorQueueLength(FakeIds.player(1)) == 1);
+            cancelWhileParked(ramp);
+            hold.close();
+            assertCancelled(ramp);
         }
 
         assertThat(rig.sonos.calls()).noneMatch(call -> call.startsWith("pause("));
