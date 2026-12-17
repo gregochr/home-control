@@ -195,8 +195,9 @@ final class VolumeRampRunner {
      * queue lock that the commit point takes, can outlast the group read and the stop check above, so with the
      * coordinator's lock held {@link CoordinatorHold#pause} takes the commit point first and only then reads the group
      * and asks the stop check again, with nothing between them and the pause: a group that has changed, or a room
-     * seen stopped, after the commit point is not paused and the ramp ends as done (the cancel is refused there). A pause the speaker refuses is not sent anywhere else: the end is tried again,
-     * and the next try reads the group afresh and checks it against the rooms the ramp tracks.
+     * seen stopped, after the commit point is not paused and the ramp ends as done (the cancel is refused there). A
+     * pause the speaker refuses is not sent anywhere else: the end is tried again, and the next try reads the group
+     * afresh and checks it against the rooms the ramp tracks.
      */
     private Ended pause(Run run, RampView view, double units, Group group, Written written)
         throws InterruptedException, HouseholdLocks.LockWaitException {
