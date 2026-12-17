@@ -37,3 +37,12 @@ to another coordinator (`TransportRunner.pauseHeld`); the retried end checks the
 compared by identity. The ramp tests wait for the runner to track a ramp before they move the manual clock: a ramp
 is published before the runner is told of it, so under load (PIT's coverage run in CI) the clock could pass the time of
 a point that no pass could see yet, and the point was never issued.
+
+Review round 3 (PR #153): a regroup is published without the topology lock, so a group read under T can be stale
+after a lock wait. A ramp point reads the room's group again under each room's write lock and compares it with the one
+its targets came from (a change writes nothing more and ends the ramp `external-change`), and a ramp's end does the
+same with the coordinator's lock held, before the commit point and the pause. The same fix is made for the commands
+with the same shape: a group volume checks under each member's write lock, and a transport command or a play with no
+members and no volume re-reads the room's coordinator once it holds the coordinator's lock, following a moved room
+(`CoordinatorHold`). A ramp now writes every member a group volume writes, including a member with no catalogue key
+(a name collision), at the same level under the global cap; before, such a member kept playing at its old volume.

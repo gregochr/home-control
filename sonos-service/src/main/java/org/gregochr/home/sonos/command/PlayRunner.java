@@ -20,7 +20,9 @@ import org.gregochr.home.sonos.room.RoomStates;
  * the write phase ({@link PlayWrites}), then takes the coordinator's lock <em>while still holding T write</em>, which
  * is always free then, and downgrades T to read: no reader can reach the coordinator between the regroup and the
  * play. A refused play is followed, under T read, by one direct topology read; if the room's coordinator changed
- * (someone regrouped in the Sonos app), the command takes the new coordinator's lock and plays once more.
+ * (someone regrouped in the Sonos app), the command takes the new coordinator's lock and plays once more. A play that
+ * takes T for reading checks, once it holds the coordinator's lock, that the coordinator is still the room's
+ * ({@link CoordinatorHold}), as a regroup is published without T.
  */
 final class PlayRunner {
 
@@ -62,10 +64,13 @@ final class PlayRunner {
             if (unusable.isPresent()) {
                 return unusable.get();
             }
-            PlayerId coordinator = group.get().coordinator();
-            CallResult<FavouritePlay> first = locks.underCoordinator(coordinator, run.lockDeadline(),
-                () -> sequence(run, spec, coordinator));
-            return afterFirst(run, spec, coordinator, first);
+            AtomicReference<PlayerId> used = new AtomicReference<>(group.get().coordinator());
+            Optional<CallResult<FavouritePlay>> first = CoordinatorHold.under(locks, transport, run, used.get(),
+                run.lockDeadline(), on -> {
+                    used.set(on);
+                    return sequence(run, spec, on);
+                });
+            return first.isEmpty() ? DeviceOutcomes.groupChanged() : afterFirst(run, spec, used.get(), first.get());
         });
     }
 

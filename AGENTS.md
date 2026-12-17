@@ -363,7 +363,25 @@ Where a decision has an architecture decision record, the entry links to it (`do
     waits for T and the coordinator's V, and again under each room's W, and judges (base, live marks, group) and
     writes from that, so a nudge that took the lock while the point waited is a rebase and no override, and a step's
     level is sampled from the curve at that moment, not when the point was taken; the applied value and tick it
-    reports are the ones sampled (STEP-9 2.3). A ramp's pause never goes through a command's refusal redirect:
+    reports are the ones sampled (STEP-9 2.3). **Nor does it carry the group across a lock wait** (Codex, PR #153):
+    `TopologyCache` publishes a regroup without any lock (T orders only our own topology writes), so the group read
+    under T can be stale once the point has waited for V or a room's W. Under each room's W the point reads the room's
+    group again and compares it (coordinator and members, `DeviceOutcomes.sameGroup`) with the one its targets were
+    built from; a change writes nothing more and cancels `external-change`. The end's pause checks again once the
+    coordinator's lock is held and before the commit point (`TransportRunner.pauseHeld`); past the commit point a
+    regroup ends the ramp as done with no pause. The same rule holds for the commands: `GroupVolumeRunner` checks under
+    each member's W (`group-changed`, rooms already written stay written), and a transport command or a play with no
+    `members` and no volume re-reads the room's coordinator once C is held and follows a moved room to its new
+    coordinator up to three times, then ends `group-changed` (`CoordinatorHold`). The retry after a refusal follows a
+    fresh direct read and is not re-checked. Caps, `fixedVolume` and `maxVolume` are not re-read after a wait: they come
+    from config and the speaker's output setting and change only when the catalogue is rebuilt, and a write to a
+    fixed-output speaker is ignored by it. **A ramp writes every member a group volume writes**, a member with no key
+    (a name collision) included: at the same sampled level, capped at the global maximum, under its own W, with no
+    override check (it has no ledger entry) and not counted in the ramp's tracked rooms (`bases` is keyed by
+    resource). A failure on it is a failure like any other (it fails an end; a step that wrote some room still counts
+    as applied). The watch cannot see such a member (it has no state resource), so an outside change to its volume is
+    overwritten and does not cancel the ramp; a no-key member that joins or leaves is written or left according to
+    the group read under W, and does not end the ramp, as it is not tracked. A ramp's pause never goes through a command's refusal redirect:
     `TransportRunner.pauseHeld` returns a refusal as it is, and the end, tried again, reads the group afresh and checks
     it against the tracked rooms, so a room regrouped in the Sonos app is not paused as another group's coordinator.
     The shared test pump for threaded

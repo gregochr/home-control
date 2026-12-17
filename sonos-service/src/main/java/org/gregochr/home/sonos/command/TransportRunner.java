@@ -2,6 +2,8 @@ package org.gregochr.home.sonos.command;
 
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.RampEffect;
@@ -18,6 +20,9 @@ import org.gregochr.home.sonos.device.TransportState;
  * Play, pause, playpause, next and previous. T for reading, then the coordinator's lock for the whole sequence. A
  * refusal may mean someone regrouped in the Sonos app since the topology was read, so any refusal is followed, still
  * under T, by one direct topology read; if the room's coordinator changed, the command retries once on the new one.
+ * The group is read before the wait for the coordinator's lock and again once it is held ({@link CoordinatorHold}),
+ * since a regroup is published without T. The retry after a refusal follows a fresh direct read taken just before its
+ * own wait and is not checked again: a refusal it gets is returned.
  */
 final class TransportRunner {
 
@@ -68,23 +73,54 @@ final class TransportRunner {
     }
 
     /**
-     * A pause on a coordinator, for a caller that already holds T for reading and has read the group: a ramp's end
-     * checks the group and pauses under the one hold, so the group it checked is the group it pauses. A refusal is
-     * returned as it is and never followed to another coordinator, as a command's own pause is
-     * ({@code afterRefusal}): the ramp's end is tried again, and each try reads the group and checks it against the
-     * rooms the ramp tracks, so a room regrouped in the Sonos app is not paused as another group's coordinator.
+     * What a pause under the lock held by a ramp's end came to.
+     *
+     * @param outcome the speaker's answer, or null if nothing was paused (the group changed, or the ramp was
+     *     cancelled before the commit point)
+     * @param regrouped true if nothing was paused because the group is no longer the one the end checked
      */
-    Outcome.Executed pauseHeld(Run run, PlayerId coordinator) throws InterruptedException,
+    record HeldPause(Outcome.Executed outcome, boolean regrouped) {
+    }
+
+    /**
+     * A pause on a coordinator, for a caller that already holds T for reading and has read the group: a ramp's end
+     * checks the group and pauses under the one hold, so the group it checked is the group it pauses. The lock wait
+     * for the coordinator can outlast that read (a regroup is published without T), so once the lock is held the
+     * group is read again, and a group that is no longer the one the end checked is not paused ({@code regrouped}).
+     * {@code commit} is asked last, with the lock held and the group confirmed, and a refusal means the ramp was
+     * cancelled meanwhile: nothing is paused. A refusal from the speaker is returned as it is and never followed to
+     * another coordinator, as a command's own pause is ({@code afterRefusal}): the ramp's end is tried again, and each
+     * try reads the group and checks it against the rooms the ramp tracks, so a room regrouped in the Sonos app is not
+     * paused as another group's coordinator.
+     */
+    HeldPause pauseHeld(Run run, Group group, BooleanSupplier commit) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        return outcome(locks.underCoordinator(coordinator, run.lockDeadline(),
-            () -> transport.pause(coordinator, run.callDeadline())));
+        PlayerId coordinator = group.coordinator();
+        return locks.underCoordinator(coordinator, run.lockDeadline(), () -> {
+            Optional<Group> now = transport.topology().flatMap(topology -> topology.groupOf(run.room().player()));
+            if (!DeviceOutcomes.sameGroup(group, now)) {
+                return new HeldPause(null, true);
+            }
+            if (!commit.getAsBoolean()) {
+                return new HeldPause(null, false);
+            }
+            return new HeldPause(outcome(transport.pause(coordinator, run.callDeadline())), false);
+        });
     }
 
     private Outcome.Executed onCoordinator(Run run, TransportSpec spec, PlayerId coordinator, AtomicBoolean paused)
         throws InterruptedException, HouseholdLocks.LockWaitException {
-        CallResult<Void> first = locks.underCoordinator(coordinator, run.lockDeadline(),
-            () -> sequence(spec.action(), coordinator, run, paused));
-        return first instanceof CallResult.Refused<Void> ? afterRefusal(run, spec, coordinator, first, paused)
+        AtomicReference<PlayerId> used = new AtomicReference<>(coordinator);
+        Optional<CallResult<Void>> held = CoordinatorHold.under(locks, transport, run, coordinator,
+            run.lockDeadline(), on -> {
+                used.set(on);
+                return sequence(spec.action(), on, run, paused);
+            });
+        if (held.isEmpty()) {
+            return DeviceOutcomes.groupChanged();
+        }
+        CallResult<Void> first = held.get();
+        return first instanceof CallResult.Refused<Void> ? afterRefusal(run, spec, used.get(), first, paused)
             : outcome(first);
     }
 

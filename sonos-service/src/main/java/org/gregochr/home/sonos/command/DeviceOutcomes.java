@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.problem.Problem;
@@ -122,6 +123,19 @@ final class DeviceOutcomes {
     static Usable usable(Optional<Group> group) {
         Optional<Outcome.Failed> failure = unusable(group);
         return new Usable(failure.isPresent() ? null : group.orElse(null), failure.orElse(null));
+    }
+
+    /**
+     * Whether the room's group, read again after a lock wait, is the group the command planned for: the same
+     * coordinator and the same members, whatever their order. A group that cannot be read is not the same.
+     *
+     * @param planned the group the command's targets were built from
+     * @param now the room's group as the link holds it now
+     * @return true if nothing was regrouped
+     */
+    static boolean sameGroup(Group planned, Optional<Group> now) {
+        return now.filter(current -> planned.coordinator().equals(current.coordinator())
+            && Set.copyOf(planned.members()).equals(Set.copyOf(current.members()))).isPresent();
     }
 
     /** The group was regrouped (in the Sonos app, say) while the command waited; nothing was written. */
