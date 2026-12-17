@@ -1,50 +1,94 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.command.RampEffect;
+import org.gregochr.home.platform.core.state.CancelReason;
+import org.gregochr.home.sonos.room.SonosKinds;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Topology;
-import org.gregochr.home.sonos.device.TransportState;
 
 /**
  * Play, pause, playpause, next and previous. T for reading, then the coordinator's lock for the whole sequence. A
  * refusal may mean someone regrouped in the Sonos app since the topology was read, so any refusal is followed, still
  * under T, by one direct topology read; if the room's coordinator changed, the command retries once on the new one.
+ * The call itself, and the check that the room is still on the coordinator once its lock is held (a regroup is
+ * published without T), are {@link CoordinatorHold}'s; the retry after a refusal is checked there with a direct read.
  */
 final class TransportRunner {
 
     private final SonosTransport transport;
     private final HouseholdLocks locks;
+    private final SonosRamps ramps;
+    private final CoordinatorHold hold;
 
-    TransportRunner(SonosTransport transport, HouseholdLocks locks) {
+    TransportRunner(SonosTransport transport, HouseholdLocks locks, SonosRamps ramps) {
+        this.ramps = ramps;
+        this.hold = new CoordinatorHold(locks, transport);
         this.transport = transport;
         this.locks = locks;
     }
 
+    /**
+     * Runs a transport command that a client sent. A pause, or a play-or-pause that may pause, first ends a ramp on
+     * another room that tracks this one; this room's own ramp ends in its queue.
+     */
+    Outcome.Executed commanded(Run run, TransportSpec spec) throws InterruptedException,
+        HouseholdLocks.LockWaitException {
+        if (spec.onRamp(SonosKinds.VOLUME) instanceof RampEffect.Cancel cancel) {
+            ramps.cancelCovering(run.context().ledger(), run.room().resource(), run, cancel.reason());
+        }
+        if (spec.action() != TransportSpec.Action.PLAYPAUSE) {
+            return run(run, spec);
+        }
+        AtomicBoolean paused = new AtomicBoolean();
+        Outcome.Executed outcome = run(run, spec, paused);
+        if (paused.get() && outcome instanceof Outcome.Succeeded) {
+            ramps.cancelAll(run.context().ledger(), run, CancelReason.PAUSED);
+        }
+        return outcome;
+    }
+
     Outcome.Executed run(Run run, TransportSpec spec) throws InterruptedException,
+        HouseholdLocks.LockWaitException {
+        return run(run, spec, new AtomicBoolean());
+    }
+
+    private Outcome.Executed run(Run run, TransportSpec spec, AtomicBoolean paused) throws InterruptedException,
         HouseholdLocks.LockWaitException {
         return locks.underTopologyRead(run.lockDeadline(), () -> {
             Optional<Group> group = transport.topology()
                 .flatMap(topology -> topology.groupOf(run.room().player()));
             Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
-            return unusable.isPresent() ? unusable.get() : onCoordinator(run, spec, group.get().coordinator());
+            return unusable.isPresent() ? unusable.get()
+                : onCoordinator(run, spec, group.get().coordinator(), paused);
         });
     }
 
-    private Outcome.Executed onCoordinator(Run run, TransportSpec spec, PlayerId coordinator)
+    private Outcome.Executed onCoordinator(Run run, TransportSpec spec, PlayerId coordinator, AtomicBoolean paused)
         throws InterruptedException, HouseholdLocks.LockWaitException {
-        CallResult<Void> first = locks.underCoordinator(coordinator, run.lockDeadline(),
-            () -> sequence(spec.action(), coordinator, run));
-        return first instanceof CallResult.Refused<Void> ? afterRefusal(run, spec, coordinator, first)
-            : outcome(first);
+        CoordinatorHold.Result<CallResult<Void>> held = hold.transport(run, coordinator,
+            CoordinatorHold.Source.CACHE, run.lockDeadline(), spec.action(), paused);
+        if (held.failure() != null) {
+            return held.failure();
+        }
+        return held.value() instanceof CallResult.Refused<Void> ? afterRefusal(run, spec, held.sentTo(), held.value(),
+            paused) : outcome(held.value());
     }
 
+    /**
+     * After a refusal the link's cache cannot be believed, so a direct read finds the room's coordinator, and if it
+     * moved the command is sent there once more; with that coordinator's lock held the group is read directly again
+     * (never from the cache), and a room that moved again is followed once more before the command ends
+     * {@code group-changed}.
+     */
     private Outcome.Executed afterRefusal(Run run, TransportSpec spec, PlayerId oldCoordinator,
-                                          CallResult<Void> refusal) throws InterruptedException,
+                                          CallResult<Void> refusal, AtomicBoolean paused) throws InterruptedException,
         HouseholdLocks.LockWaitException {
         CallResult<Topology> read = transport.readTopology(run.room().player(), run.callDeadline());
         Optional<PlayerId> current = read instanceof CallResult.Ok<Topology> ok
@@ -52,24 +96,9 @@ final class TransportRunner {
         if (current.isEmpty() || current.get().equals(oldCoordinator)) {
             return outcome(refusal);
         }
-        return outcome(locks.underCoordinator(current.get(), run.commandDeadline(),
-            () -> sequence(spec.action(), current.get(), run)));
-    }
-
-    private CallResult<Void> sequence(TransportSpec.Action action, PlayerId coordinator, Run run) {
-        return switch (action) {
-            case PLAY -> transport.play(coordinator, run.callDeadline());
-            case PAUSE -> transport.pause(coordinator, run.callDeadline());
-            case NEXT -> transport.next(coordinator, run.callDeadline());
-            case PREVIOUS -> transport.previous(coordinator, run.callDeadline());
-            case PLAYPAUSE -> transport.transportInfo(coordinator, run.callDeadline()).flatMap(state ->
-                isPlaying(state) ? transport.pause(coordinator, run.callDeadline())
-                    : transport.play(coordinator, run.callDeadline()));
-        };
-    }
-
-    private static boolean isPlaying(TransportState state) {
-        return state == TransportState.PLAYING || state == TransportState.TRANSITIONING;
+        CoordinatorHold.Result<CallResult<Void>> retry = hold.transport(run, current.get(),
+            CoordinatorHold.Source.DIRECT, run.commandDeadline(), spec.action(), paused);
+        return retry.failure() != null ? retry.failure() : outcome(retry.value());
     }
 
     private static Outcome.Executed outcome(CallResult<Void> result) {

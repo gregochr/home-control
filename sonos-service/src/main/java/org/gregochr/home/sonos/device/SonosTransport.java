@@ -13,7 +13,10 @@ import org.gregochr.home.platform.core.time.Deadline;
 public interface SonosTransport extends DeviceCalls {
 
     /**
-     * The last published topology. It never blocks.
+     * The last published topology. It never blocks. A successful {@link #readTopology} publishes its answer here,
+     * numbered when the read started, unless a read that started later is already held, so after a read this is never
+     * older than the read. A caller still takes each decision from one source: a check that follows a direct read
+     * reads directly again rather than comparing the read with this.
      *
      * @return the topology, or empty before the first read
      */

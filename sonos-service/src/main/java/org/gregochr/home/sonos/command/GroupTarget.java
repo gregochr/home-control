@@ -1,8 +1,10 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.sonos.device.Group;
@@ -26,6 +28,18 @@ record GroupTarget(PlayerId player, Catalogue.RoomEntry room, String label, int 
     /** Keyed members first, by key, then the rest, by hashed id. */
     private static final Comparator<GroupTarget> ORDER = Comparator.comparing((GroupTarget target) ->
         target.room() == null).thenComparing(GroupTarget::label);
+
+    /**
+     * The resources of the members that have a key, which is where a ramp's tracked rooms are keyed.
+     *
+     * @param targets the members
+     * @return their resources
+     */
+    static Set<ResourceId> resources(List<GroupTarget> targets) {
+        Set<ResourceId> found = new HashSet<>();
+        targets.forEach(target -> target.resource().ifPresent(found::add));
+        return found;
+    }
 
     /** The resource whose queue holds this member's commands, or empty if the member has no key. */
     Optional<ResourceId> resource() {

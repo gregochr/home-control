@@ -106,7 +106,7 @@ class RampQueueLockTest {
     @Test
     void theWatchIsAskedOnlyOfARampThatHasLandedACallAndIsNotAtItsEnd() {
         RampLink link = rig.h.queues.rampLink();
-        rig.watched = WatchResult.OBSERVED;
+        rig.watch.watched = WatchResult.OBSERVED;
         ActiveRamp unarmed = ActiveRampTest.ramp(0);
         assertThat(link.judge(null, null, unarmed.view())).as("no call has landed").isEqualTo(WatchResult.NONE);
 

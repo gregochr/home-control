@@ -149,7 +149,7 @@ class RampNudgeTest {
         CommandId id = rig.install("lounge", wide("wide"));
         rig.pacer.next = view -> Optional.of(view.startTick());
         rig.tick("lounge");
-        rig.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
+        rig.watch.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
 
         rig.h.report("kitchen", Map.of("online", true));
 
@@ -162,12 +162,12 @@ class RampNudgeTest {
         rig.install("lounge", wide("wide"));
         rig.pacer.next = view -> Optional.of(view.startTick());
         rig.tick("lounge");
-        rig.watched = new WatchResult.Rebase(120);
+        rig.watch.watched = new WatchResult.Rebase(120);
 
         rig.h.report("kitchen", Map.of("online", true));
 
         assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).isEqualTo(120.0);
-        rig.watched = WatchResult.OBSERVED;
+        rig.watch.watched = WatchResult.OBSERVED;
         rig.h.report("kitchen", Map.of("online", true));
         assertThat(rig.ramp("lounge")).isPresent();
     }
@@ -179,7 +179,7 @@ class RampNudgeTest {
 
         rig.h.report("kitchen", Map.of("online", true));
 
-        assertThat(rig.reportsWatched).isEmpty();
+        assertThat(rig.watch.reportsWatched).isEmpty();
     }
 
     @Test
@@ -190,8 +190,8 @@ class RampNudgeTest {
         ledger.cancelRamp(lounge, CancelReason.REPLACED, null, OptionalLong.of(1));
         assertThat(rig.ramp("lounge")).as("a ramp not older than the limit stays").isPresent();
 
-        ledger.cancelRamp(lounge, CancelReason.PAUSED, null);
-        ledger.cancelRamp(lounge, CancelReason.REPLACED, null);
+        ledger.cancelRamp(lounge, CancelReason.PAUSED, null, OptionalLong.empty());
+        ledger.cancelRamp(lounge, CancelReason.REPLACED, null, OptionalLong.empty());
 
         assertThat(rig.h.outcome(id)).isEqualTo(new Outcome.Cancelled(CancelReason.PAUSED, null));
         assertThat(rig.ramp("lounge")).isEmpty();

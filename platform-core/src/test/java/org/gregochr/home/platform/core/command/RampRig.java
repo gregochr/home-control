@@ -28,10 +28,8 @@ final class RampRig {
     final RigPacer pacer = new RigPacer();
     final RampRunner runner;
     final List<RampPoint> points = new CopyOnWriteArrayList<>();
-    volatile WatchResult watched = WatchResult.NONE;
-    volatile RuntimeException watchFailure;
+    final RigWatch watch = new RigWatch();
     volatile boolean onPending;
-    final List<Object> reportsWatched = new CopyOnWriteArrayList<>();
     volatile Function<RampPoint, Outcome.Executed> pointBehaviour;
     volatile CommandExecutor rampExecutor;
     volatile CommandExecutor other = (command, context) -> new Outcome.Succeeded(false, null);
@@ -52,13 +50,7 @@ final class RampRig {
         h = harness;
         pointBehaviour = this::landed;
         h.behaviour = this::execute;
-        runner = new RampRunner(h.queues, h.deps, pacer, (previous, reported, ramp) -> {
-            reportsWatched.add(reported);
-            if (watchFailure != null) {
-                throw watchFailure;
-            }
-            return watched;
-        });
+        runner = new RampRunner(h.queues, h.deps, pacer, watch);
     }
 
     private Outcome.Executed execute(QueuedCommand command, ExecutionContext context) throws InterruptedException {

@@ -7,7 +7,9 @@ import java.util.Set;
 import org.gregochr.home.platform.core.command.Combination;
 import org.gregochr.home.platform.core.command.CommandFamily;
 import org.gregochr.home.platform.core.command.CommandSpec;
+import org.gregochr.home.platform.core.command.RampEffect;
 import org.gregochr.home.sonos.room.SonosKinds;
+import org.gregochr.home.sonos.room.VolumeValue;
 
 /**
  * Volume up and down: a step relative to the volume the room has when the command runs. Steps in the same
@@ -69,6 +71,12 @@ public record VolumeStepSpec(Direction direction, int steps, int stepSize, int c
                 Math.min(MAX_STEPS, earlier.steps + steps), stepSize, cap)));
         }
         return Optional.empty();
+    }
+
+    /** A nudge does not end a ramp on its room: the ramp rebases to the level the nudge reached. */
+    @Override
+    public RampEffect onRamp(CommandFamily ramping) {
+        return new RampEffect.Rebase(applied -> ((VolumeValue) applied).volume());
     }
 
     /**

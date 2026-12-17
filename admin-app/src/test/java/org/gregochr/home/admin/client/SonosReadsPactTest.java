@@ -3,12 +3,14 @@ package org.gregochr.home.admin.client;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import au.com.dius.pact.consumer.MockServer;
 import au.com.dius.pact.consumer.dsl.DslPart;
 import au.com.dius.pact.consumer.dsl.LambdaDslObject;
+import au.com.dius.pact.consumer.dsl.PactDslResponse;
 import au.com.dius.pact.consumer.dsl.PactDslWithProvider;
 import au.com.dius.pact.consumer.junit.MockServerConfig;
 import au.com.dius.pact.consumer.junit5.PactConsumerTestExt;
@@ -20,6 +22,8 @@ import org.gregochr.home.admin.read.Catalogue;
 import org.gregochr.home.admin.read.CatalogueEntry;
 import org.gregochr.home.admin.read.CatalogueReader;
 import org.gregochr.home.admin.read.Household;
+import org.gregochr.home.admin.read.Outcome;
+import org.gregochr.home.admin.read.OutcomeReader;
 import org.gregochr.home.admin.read.Read;
 import org.gregochr.home.admin.read.SonosRoom;
 import org.gregochr.home.admin.read.SonosState;
@@ -46,12 +50,15 @@ class SonosReadsPactTest {
     static final String PENDING_ID = "00000000-0000-4000-8000-000000000001";
     static final String CATALOGUE_STATE = "the catalogue pins a room and a favourite, two rooms make the same key, a "
         + "room and a favourite make none, a pin and a room setting match nothing, and two households are found";
+    static final String CANCELLED_STATE = "a cancelled ramp command is on record";
+    static final String CANCELLED_ID = "00000000-0000-4000-8000-0000000000b1";
+    static final String CANCELLED_BY_ID = "00000000-0000-4000-8000-0000000000b2";
     static final String ID = "[0-9a-f]{16}";
     static final String EXAMPLE_ID = "0123456789abcdef";
 
     @Pact(consumer = "admin-app", provider = PROVIDER)
     V4Pact readsPact(PactDslWithProvider builder) {
-        return ArtPacts.add(ReadsPacts.commands(ReadsPacts.then(ReadsPacts.read(builder,
+        return cancelled(ArtPacts.add(ReadsPacts.commands(ReadsPacts.then(ReadsPacts.read(builder,
             "a read of the state of the rooms", ROOMS_STATE, "/v1/state",
             ReadsPacts.object(body -> body.object("resources", resources -> {
                 resources.object("household/home", home -> home.object("reported",
@@ -96,7 +103,24 @@ class SonosReadsPactTest {
                     reported.booleanValue("gone", true);
                 }));
             }))), "a read of the catalogue", CATALOGUE_STATE, "/v1/catalogue", catalogue()), RESOURCE,
-            ReadsPacts.LEDGER_STATE, ReadsPacts.FOUND_STATE, ReadsPacts.UNKNOWN_STATE)).toPact(V4Pact.class);
+            ReadsPacts.LEDGER_STATE, ReadsPacts.FOUND_STATE, ReadsPacts.UNKNOWN_STATE))).toPact(V4Pact.class);
+    }
+
+    /**
+     * A command the service ended {@code cancelled}, as a ramp that a pause stopped does, with the reason and the
+     * command that did it: the app reads its status, and every status it does not know is passed on as given.
+     */
+    private static PactDslResponse cancelled(PactDslResponse pact) {
+        return pact.given(CANCELLED_STATE).uponReceiving("a read of one cancelled outcome").method("GET")
+            .pathFromProviderState("/v1/commands/${" + ReadsPacts.ID_KEY + "}", "/v1/commands/" + CANCELLED_ID)
+            .headers("X-Client-Id", ReadsPacts.CLIENT, "Accept", "application/json")
+            .willRespondWith().status(200).headers(Map.of("Content-Type", "application/json"))
+            .body(ReadsPacts.object(body -> {
+                ReadsPacts.outcome(body, CANCELLED_ID, "cancelled");
+                body.stringType("finishedAt", "2026-12-12T10:00:02Z");
+                body.stringValue("cancelReason", "paused");
+                body.uuid("byCommandId", java.util.UUID.fromString(CANCELLED_BY_ID));
+            }));
     }
 
     private static DslPart catalogue() {
@@ -205,6 +229,11 @@ class SonosReadsPactTest {
             assertThat(names.households()).containsExactly(new Household(EXAMPLE_ID, 5, true),
                 new Household(EXAMPLE_ID, null, false));
             ReadsPacts.assertCommandsRead(client, RESOURCE);
+            Outcome cancelled = ((Read.Got<Outcome>) client.get("/v1/commands/" + CANCELLED_ID, "command")
+                .flatMap(OutcomeReader::one)).value();
+            assertThat(cancelled.commandId()).isEqualTo(CANCELLED_ID);
+            assertThat(cancelled.status()).isEqualTo("cancelled");
+            assertThat(cancelled.finishedAt()).isEqualTo("2026-12-12T10:00:02Z");
             ArtPacts.assertRead(server, executor);
         }
     }

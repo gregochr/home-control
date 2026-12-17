@@ -1,6 +1,8 @@
 package org.gregochr.home.sonos.testing;
 
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -47,6 +49,7 @@ public final class CheckedExecutor implements CommandExecutor {
     private final HouseholdLocks locks;
     private final List<String> violations = new CopyOnWriteArrayList<>();
     private volatile Parked parked;
+    private final Map<String, Parked> after = new ConcurrentHashMap<>();
 
     CheckedExecutor(CommandExecutor delegate, HouseholdLocks locks) {
         this.delegate = delegate;
@@ -65,14 +68,37 @@ public final class CheckedExecutor implements CommandExecutor {
         return next;
     }
 
+    /**
+     * Parks the next command run on a room's queue after its executor has answered and before the queue has taken
+     * the answer, until the returned handle is released: for a ramp command, after its starter ran and before it
+     * installs. Several rooms may be parked at once.
+     */
+    public Parked parkAfterNextOn(String resourcePath) {
+        Parked next = new Parked(resourcePath);
+        after.put(resourcePath, next);
+        return next;
+    }
+
     @Override
     public Outcome.Executed execute(QueuedCommand command, ExecutionContext context) throws InterruptedException {
         park(command);
         try {
-            return delegate.execute(command, context);
+            Outcome.Executed result = delegate.execute(command, context);
+            parkAfter(command);
+            return result;
         } finally {
             if (!locks.holdsNothing()) {
                 violations.add(command.spec().name() + " on " + command.resource().path());
+            }
+        }
+    }
+
+    private void parkAfter(QueuedCommand command) throws InterruptedException {
+        Parked current = after.remove(command.resource().path());
+        if (current != null) {
+            current.entered.countDown();
+            if (!current.released.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS)) {
+                throw new AssertionError("A parked command was never released");
             }
         }
     }

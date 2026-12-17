@@ -8,10 +8,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.gregochr.home.platform.core.command.RampWindow;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.sonos.command.FavouriteSpec;
+import org.gregochr.home.sonos.command.RampIntake;
 import org.gregochr.home.sonos.command.SonosCommands;
+import org.gregochr.home.sonos.command.SonosRampSettings;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.room.FavouritesCache;
@@ -43,7 +46,8 @@ class SonosBeansFavouritesTest {
     void twoUnknownAliasesInARowMakeOneRead() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
             SonosCommands commands = beans.sonosCommands(new RoomLookup(rig.states), rig.sonos, rig.queues,
-                rig.settings, cache);
+                rig.settings, cache,
+                new RampIntake(new RampWindow(rig.clock, Duration.ofHours(1), Duration.ofHours(4))));
             String room = rig.states.catalogue().roomOf(FakeIds.player(1)).orElseThrow().key().value();
 
             assertThatThrownBy(() -> commands.favourite(room, "nope", null, SonosRig.CLIENT))
@@ -60,7 +64,8 @@ class SonosBeansFavouritesTest {
     void twoFavouritesFoundGoneInARowMakeOneRead() throws Exception {
         try (SonosRig rig = SonosRig.of(1)) {
             rig.sonos.favouritePlayIs(new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.GONE, null)));
-            var executor = beans.commandExecutor(rig.sonos, rig.states, rig.locks, cache);
+            var executor = beans.commandExecutor(rig.sonos, rig.states, rig.locks, cache,
+                SonosRampSettings.DEFAULT);
             FavouriteSpec spec = new FavouriteSpec("fav_a", "FV:2/1", null, null);
 
             ExecutorRuns.run(rig, executor, 1, spec);

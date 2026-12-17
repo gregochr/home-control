@@ -10,13 +10,13 @@ import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.CommandSpec;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.command.RampRunner;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.SonosExecutor;
-import org.gregochr.home.sonos.room.RoomLookup;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.room.SonosKinds;
 import org.gregochr.home.sonos.room.SonosSettings;
@@ -42,6 +42,8 @@ public final class SonosRig implements AutoCloseable {
     public final RoomStates states;
     public final SonosExecutor executor;
     public final CommandQueues queues;
+    /** The ramp runner of a rig made by {@link #ramping}, else null. */
+    public RampRunner ramps;
     public final SonosCommands commands;
     public final SonosSettings settings;
     /** Watches every command a queue worker finishes, and can park one before it takes a lock. */
@@ -58,17 +60,24 @@ public final class SonosRig implements AutoCloseable {
 
     private SonosRig(SonosSettings settings, boolean working, Duration relativeLockWait, ManualClock clock,
                      RigTime time) {
+        this(settings, working, relativeLockWait, clock, time, 0);
+    }
+
+    private SonosRig(SonosSettings settings, boolean working, Duration relativeLockWait, ManualClock clock,
+                     RigTime time, int maxRamps) {
         this.clock = clock;
         this.time = time;
         this.scheduler = new ManualScheduler(clock);
         this.store = new StateStore(SonosKinds.SERVICE, clock, time.ticker(), scheduler, UUID.randomUUID());
         this.settings = settings;
         this.states = new RoomStates(sonos, wiring.sink(), settings, locks.stateLock());
-        this.executor = wiring.executor(sonos, states, locks, clock, relativeLockWait);
+        this.executor = wiring.executor(sonos, states, locks, clock, relativeLockWait, maxRamps);
         this.checks = new CheckedExecutor(executor, locks);
-        this.queues = RigQueues.of(store, clock, time.ticker(), scheduler, checks);
+        var deps = RigQueues.dependencies(store, clock, time.ticker(), scheduler, checks);
+        wiring.remember(deps);
+        this.queues = new CommandQueues(deps);
         wiring.bind(queues);
-        this.commands = new SonosCommands(new RoomLookup(states), sonos, queues, settings, wiring.refresh());
+        this.commands = wiring.commands(states, sonos, queues, settings, clock);
         sonos.addListener(states);
         if (working) {
             queues.start();
@@ -80,6 +89,50 @@ public final class SonosRig implements AutoCloseable {
     static SonosRig withTime(ManualClock clock, RigTime time, int... players) {
         SonosRig rig = new SonosRig(TestSettings.defaults(), true, Duration.ofSeconds(5), clock, time);
         rig.sonos.publish(Topologies.of(1, players));
+        return rig;
+    }
+
+    /**
+     * A rig whose queues run ramps, the numbered players in one group, the first coordinating. Time is manual: a test
+     * moves the clock with {@code scheduler.advance}, which wakes the ramp runner.
+     */
+    public static SonosRig ramping(int... players) {
+        return ramping(TestSettings.defaults(), players);
+    }
+
+    /** As {@link #ramping(int...)}, with the given settings. */
+    public static SonosRig ramping(SonosSettings settings, int... players) {
+        SonosRig rig = new SonosRig(settings, false, Duration.ofSeconds(5));
+        rig.sonos.publish(Topologies.grouped(1, players));
+        rig.ramps = RigRamps.runner(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker());
+        rig.queues.start();
+        return rig;
+    }
+
+    /**
+     * A rig whose queues run ramps, the numbered players each alone in its own group, and a service that allows
+     * {@code maxActive} ramps at once. The ramp runner's mark life is the default's.
+     */
+    public static SonosRig rampingApart(int maxActive, int... players) {
+        ManualClock manual = new ManualClock();
+        SonosRig rig = new SonosRig(TestSettings.defaults(), false, Duration.ofSeconds(5), manual,
+            RigTime.following(manual), maxActive);
+        rig.sonos.publish(Topologies.of(1, players));
+        rig.ramps = RigRamps.runner(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker());
+        rig.queues.start();
+        return rig;
+    }
+
+    /**
+     * As {@link #rampingApart}, with the numbered players in one group, the first coordinating.
+     */
+    public static SonosRig rampingGrouped(int maxActive, int... players) {
+        ManualClock manual = new ManualClock();
+        SonosRig rig = new SonosRig(TestSettings.defaults(), false, Duration.ofSeconds(5), manual,
+            RigTime.following(manual), maxActive);
+        rig.sonos.publish(Topologies.grouped(1, players));
+        rig.ramps = RigRamps.runner(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker());
+        rig.queues.start();
         return rig;
     }
 

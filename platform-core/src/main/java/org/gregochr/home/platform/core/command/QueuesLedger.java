@@ -34,6 +34,21 @@ final class QueuesLedger implements CommandLedger {
     }
 
     @Override
+    public void recordApplied(ResourceId resource, CommandFamily family, long sequence) {
+        Objects.requireNonNull(family, "family");
+        ResourceQueue queue = queues.requireQueue(resource);
+        queues.appliedLog().record(resource, family, sequence);
+        queue.raiseAppliedSequence(sequence);
+    }
+
+    @Override
+    public boolean newerApplied(ResourceId resource, CommandFamily family, long sequence) {
+        Objects.requireNonNull(family, "family");
+        queues.requireQueue(resource);
+        return queues.appliedLog().newerApplied(resource, family, sequence);
+    }
+
+    @Override
     public void clearSettling(ResourceId resource) {
         queues.clearSettling(resource);
     }
@@ -56,14 +71,13 @@ final class QueuesLedger implements CommandLedger {
     @Override
     public CompletableFuture<Void> cancelRamp(ResourceId resource, CancelReason reason, CommandId by,
             OptionalLong olderThan) {
-        OptionalLong limit = olderThan.isPresent() || by == null ? olderThan
-            : queues.sequenceOf(by).map(OptionalLong::of).orElse(OptionalLong.empty());
-        return new RampOps(queues.requireQueue(resource)).cancel(reason, by, limit, limit);
+        return new RampOps(queues.requireQueue(resource)).cancel(reason, by, olderThan, olderThan);
     }
 
     @Override
-    public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason) {
-        return new RampOps(queues.requireQueue(resource)).cancelInstalled(rampId, reason);
+    public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason,
+            CommandId by, OptionalLong olderThan) {
+        return new RampOps(queues.requireQueue(resource)).cancelInstalled(rampId, reason, by, olderThan);
     }
 
     @Override
@@ -82,6 +96,30 @@ final class QueuesLedger implements CommandLedger {
     }
 
     @Override
+    public ResourceReads reads(ResourceId resource) {
+        ResourceQueue queue = queues.requireQueue(resource);
+        AppliedLog log = queues.appliedLog();
+        return new ResourceReads() {
+            @Override
+            public Optional<RampView> ramp() {
+                return queue.ramp();
+            }
+
+            @Override
+            public boolean newerApplied(CommandFamily family, long sequence) {
+                Objects.requireNonNull(family, "family");
+                return log.newerApplied(resource, family, sequence);
+            }
+        };
+    }
+
+    @Override
+    public OptionalLong sequenceOf(CommandId command) {
+        Objects.requireNonNull(command, "command");
+        return queues.sequenceOf(command).map(OptionalLong::of).orElse(OptionalLong.empty());
+    }
+
+    @Override
     public Optional<RampView> ramp(ResourceId resource) {
         return queues.requireQueue(resource).ramp();
     }
@@ -89,6 +127,11 @@ final class QueuesLedger implements CommandLedger {
     @Override
     public void pointAimed(ResourceId resource, CommandId rampId, double units) {
         new RampOps(queues.requireQueue(resource)).pointAimed(rampId, units);
+    }
+
+    @Override
+    public void pointRefused(ResourceId resource, CommandId rampId) {
+        new RampOps(queues.requireQueue(resource)).pointRefused(rampId);
     }
 
     @Override

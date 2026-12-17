@@ -198,7 +198,8 @@ class RampRunnerFixesTest {
         CommandId allOff = rig.h.enqueue("kitchen", FakeCommandSpec.named("all-off").family("power").build());
         CommandId newer = rig.h.enqueue("lounge", rig.spec("newer", RampRig.plan(RampRig.GLIDING, 70, 10, 60_000)));
 
-        rig.h.queues.ledger().cancelRamp(lounge, CancelReason.ALL_OFF, allOff, OptionalLong.empty());
+        rig.h.queues.ledger().cancelRamp(lounge, CancelReason.ALL_OFF, allOff,
+            rig.h.queues.ledger().sequenceOf(allOff));
         rig.h.runNext("lounge");
         rig.h.runNext("lounge");
 
@@ -211,7 +212,8 @@ class RampRunnerFixesTest {
         CommandId judged = rig.install("lounge", dusk());
         CommandId stranger = new CommandId(new UUID(7, 7));
 
-        rig.h.queues.ledger().cancelInstalledRamp(lounge, stranger, CancelReason.EXTERNAL_CHANGE);
+        rig.h.queues.ledger().cancelInstalledRamp(lounge, stranger, CancelReason.EXTERNAL_CHANGE, null,
+            OptionalLong.empty());
         rig.h.queues.rampLink().rebaseRamp(lounge, stranger, QueueHarness.room("kitchen"), 150, null,
             rig.h.queues.rampLink().nextSettleStamp());
         assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).isEqualTo(80 * 2.54);
@@ -221,7 +223,8 @@ class RampRunnerFixesTest {
         assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).as("a nudge whose mark is gone")
             .isEqualTo(80 * 2.54);
 
-        rig.h.queues.ledger().cancelInstalledRamp(lounge, judged, CancelReason.EXTERNAL_CHANGE);
+        rig.h.queues.ledger().cancelInstalledRamp(lounge, judged, CancelReason.EXTERNAL_CHANGE, null,
+            OptionalLong.empty());
         assertThat(rig.h.outcome(judged)).isEqualTo(new Outcome.Cancelled(CancelReason.EXTERNAL_CHANGE, null));
     }
 

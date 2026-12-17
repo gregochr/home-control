@@ -11,6 +11,7 @@ import java.util.TreeMap;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandLedger;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Group;
@@ -52,12 +53,27 @@ final class PlayWrites {
         }
     }
 
+    /**
+     * What waiting for the older volume commands came to.
+     *
+     * @param waited the players of the room's group that the wait covered (checked again under T write), empty when
+     *     there is nothing to check (no volume, or named members)
+     * @param unusable why the room's group cannot be used, so the play ends at once, or null
+     */
+    record Older(Set<PlayerId> waited, Outcome.Failed unusable) {
+    }
+
     private final SonosTransport transport;
     private final RoomStates states;
     private final TopologyWork work;
     private final HouseholdLocks locks;
+    private final SonosRamps ramps;
+    private final MemberWrite memberWrites;
 
-    PlayWrites(SonosTransport transport, RoomStates states, TopologyWork work, HouseholdLocks locks) {
+    PlayWrites(SonosTransport transport, RoomStates states, TopologyWork work, HouseholdLocks locks,
+               SonosRamps ramps) {
+        this.ramps = ramps;
+        this.memberWrites = new MemberWrite(locks, transport);
         this.transport = transport;
         this.states = states;
         this.work = work;
@@ -73,18 +89,32 @@ final class PlayWrites {
      * A command a worker dequeues after the wait still orders behind T, so it cannot overwrite the play's volume
      * unless it was already past T read when the wait ended (the same window as a group volume's).
      */
-    Set<PlayerId> awaitOlderVolumes(Run run, PlaySpec spec) throws InterruptedException {
+    Older awaitOlderVolumes(Run run, PlaySpec spec) throws InterruptedException {
         if (spec.volume() == null) {
-            return Set.of();
+            return new Older(Set.of(), null);
         }
+        CommandLedger ledger = run.context().ledger();
+        // The ramp that tracks this room ends whatever the group looks like: the play writes this room's volume.
+        ramps.cancelCovering(ledger, run.room().resource(), run, CancelReason.OVERRIDDEN);
         RoomStates.Published published = states.published();
         Catalogue catalogue = published.catalogue();
-        Optional<Group> group = transport.topology().flatMap(topology -> topology.groupOf(run.room().player()))
-            .filter(seen -> seen.coordinator() != null);
+        Optional<Group> group = transport.topology().flatMap(topology -> topology.groupOf(run.room().player()));
+        if (spec.members() == null) {
+            // The group volume ends here too when the room's group cannot be used, before anything is swept or written.
+            Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
+            if (unusable.isPresent()) {
+                return new Older(Set.of(), unusable.get());
+            }
+        }
         List<GroupTarget> targets = spec.members() == null
-            ? group.map(seen -> GroupTarget.of(seen, published, states.maxVolume())).orElse(List.of())
+            ? GroupTarget.of(group.orElseThrow(), published, states.maxVolume())
             : named(run, spec, catalogue);
-        CommandLedger ledger = run.context().ledger();
+        // A play that sets a volume ends every ramp that tracks a room it will write, before any lock is taken.
+        for (GroupTarget target : targets) {
+            if (target.resource().isPresent()) {
+                ramps.cancelCovering(ledger, target.resource().get(), run, CancelReason.OVERRIDDEN);
+            }
+        }
         List<OlderCommands.Older> older = new ArrayList<>();
         for (GroupTarget target : targets) {
             target.resource().ifPresent(resource -> ledger
@@ -92,7 +122,7 @@ final class PlayWrites {
                 .ifPresent(command -> older.add(new OlderCommands.Older(resource, command))));
         }
         OlderCommands.await(ledger, older, OlderCommands.limit(run.lockDeadline()));
-        return spec.members() == null && group.isPresent() ? Set.copyOf(group.get().members()) : Set.of();
+        return new Older(spec.members() == null ? Set.copyOf(group.orElseThrow().members()) : Set.of(), null);
     }
 
     /** This room and each named member that has a key, which is where their commands queue. */
@@ -243,24 +273,15 @@ final class PlayWrites {
     }
 
     /**
-     * One room's volume under its own W (free here, since T is held for writing): the check for a newer write, the
-     * device call and the record are one step. Empty when a newer command already wrote the room.
+     * One room's volume through {@link MemberWrite} under its own W (free here, since T is held for writing): the check
+     * for a newer write, the device call and the record are one step. The group was read directly in this same hold,
+     * so there is no cached group to compare with. Empty when a newer command already wrote the room.
      */
     private Optional<CallResult<Void>> writeRoom(Run run, int volume, GroupTarget room) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        CommandLedger ledger = run.context().ledger();
-        return locks.underVolumeWrite(room.player(), run.lockDeadline(), () -> {
-            if (newerApplied(run, room)) {
-                return Optional.empty();
-            }
-            CallResult<Void> result = transport.setVolume(room.player(), Math.min(volume, room.cap()),
-                run.callDeadline());
-            if (!(result instanceof CallResult.Failure<Void>)) {
-                room.resource().ifPresent(resource ->
-                    ledger.recordApplied(resource, SonosKinds.VOLUME, run.command().id()));
-            }
-            return Optional.of(result);
-        });
+        MemberWrite.Result result = memberWrites.write(run, Optional.empty(), room,
+            MemberWrite.ofCommand(run, room, volume), true);
+        return result.kind() == MemberWrite.Kind.WROTE ? Optional.of(result.call()) : Optional.empty();
     }
 
     /**

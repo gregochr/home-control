@@ -185,6 +185,18 @@ class HueRampRunTest {
     }
 
     @Test
+    void aLightingCommandAcceptedBeforeTheRampOnAnOverlappingGroupCancelsNothing() throws Exception {
+        roomOneIs(true);
+        CommandId id = install(Fx.ROOM_1, linear(10, 60, 60_000));
+        rig.kit.fake().serveAlways(HueRig.groupedPath(21), FakeBridge.json(200, HueRig.OK));
+
+        DirectRuns.run(rig, Fx.ZONE_A, new OffSpec(null), null, null);
+
+        assertThat(rig.queues.ledger().ramp(Fx.ROOM_1)).as("the newer ramp stays").isPresent();
+        assertThat(rig.queues.status(id).orElseThrow().outcome()).isNull();
+    }
+
+    @Test
     void aCommandOnAGroupThatSharesNoLightLeavesTheRampAlone() throws Exception {
         roomOneIs(true);
         install(Fx.ROOM_1, linear(10, 60, 60_000));

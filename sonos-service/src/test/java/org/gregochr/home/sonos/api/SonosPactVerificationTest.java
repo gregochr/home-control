@@ -18,7 +18,6 @@ import au.com.dius.pact.provider.spring.spring7.Spring7MockMvcTestTarget;
 import com.jayway.jsonpath.JsonPath;
 import org.gregochr.home.platform.core.codec.EventCodec;
 import org.gregochr.home.platform.core.command.CommandId;
-import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.state.CommandEventStatus;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.EventProbe;
@@ -66,9 +65,6 @@ class SonosPactVerificationTest extends SonosApiTestBase {
 
     @Autowired
     private RoomStates states;
-
-    @Autowired
-    private CommandQueues queues;
 
     @BeforeEach
     void chooseTheTarget(PactVerificationContext context) {

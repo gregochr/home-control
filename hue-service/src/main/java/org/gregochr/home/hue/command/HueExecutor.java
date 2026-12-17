@@ -89,7 +89,7 @@ public final class HueExecutor implements CommandExecutor {
         }
         HueSpec spec = (HueSpec) command.spec();
         if (spec instanceof AllOffSpec allOffSpec) {
-            return allOff.run(command.id(), allOffSpec, context, current.get());
+            return allOff.run(command.id(), command.sequence(), allOffSpec, context, current.get());
         }
         Optional<Catalogue.Group> group = current.get().group(context.resource());
         if (group.isEmpty()) {

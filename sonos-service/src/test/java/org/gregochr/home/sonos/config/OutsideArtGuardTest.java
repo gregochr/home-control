@@ -87,7 +87,7 @@ class OutsideArtGuardTest {
     void theSettingsBeanTurnsOutsideArtOffAtStartUpWhenASwitchIsOnAndChangesNothingElse() {
         SonosProperties properties = new SonosProperties(8781, 3400, 1905, null, List.of(), null, 3, 60, Map.of(),
             null, Duration.ofMinutes(10), new SonosProperties.Pins(Map.of(), Map.of()), true, "224.0.0.251",
-            new SonosProperties.Art("any", List.of()));
+            new SonosProperties.Art("any", List.of()), new SonosProperties.Ramps(16));
         String before = System.getProperty(SWITCH);
         try (LogCapture logs = new LogCapture(OutsideArtGuard.class)) {
             SonosSettings normal = new SonosBeans().sonosSettings(properties);

@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.problem.Problem;
@@ -11,6 +12,7 @@ import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.sonos.device.BadReason;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
+import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.room.SonosProblems;
 
@@ -97,6 +99,45 @@ final class DeviceOutcomes {
         return group.get().coordinator() == null ? Optional.of(noCoordinator()) : Optional.empty();
     }
 
+    /**
+     * A room's group as a command can use it, or why it cannot.
+     *
+     * @param group the group, or null when the command cannot go on
+     * @param failure the outcome that ends the command, or null when it can go on
+     */
+    record Usable(Group group, Outcome.Failed failure) {
+
+        /** True if the command can go on with the group. */
+        boolean ok() {
+            return failure == null;
+        }
+    }
+
+    /**
+     * The same as {@link #unusable}, with the group in hand when there is one to use, so a caller reads it without
+     * unwrapping an optional.
+     *
+     * @param group the room's group, empty if the room is in none
+     * @return the group to use, or the outcome that ends the command
+     */
+    static Usable usable(Optional<Group> group) {
+        Optional<Outcome.Failed> failure = unusable(group);
+        return new Usable(failure.isPresent() ? null : group.orElse(null), failure.orElse(null));
+    }
+
+    /**
+     * Whether the room's group, read again after a lock wait, is the group the command planned for: the same
+     * coordinator and the same members, whatever their order. A group that cannot be read is not the same.
+     *
+     * @param planned the group the command's targets were built from
+     * @param now the room's group as the link holds it now
+     * @return true if nothing was regrouped
+     */
+    static boolean sameGroup(Group planned, Optional<Group> now) {
+        return now.filter(current -> planned.coordinator().equals(current.coordinator())
+            && Set.copyOf(planned.members()).equals(Set.copyOf(current.members()))).isPresent();
+    }
+
     /** The group was regrouped (in the Sonos app, say) while the command waited; nothing was written. */
     static Outcome.Failed groupChanged() {
         return new Outcome.Failed(SonosProblems.conflict("The room's group changed while the command waited",
@@ -110,6 +151,22 @@ final class DeviceOutcomes {
     static Outcome.Failed fixedVolume() {
         return new Outcome.Failed(SonosProblems.conflict("The room's volume is fixed and cannot be changed",
             "fixed-volume"));
+    }
+
+    /**
+     * Tells whether a failed call certainly changed nothing on the speaker: it answered with a UPnP fault or with
+     * 401 or 403, or the connection was never made. A timeout, a reset after the request went out, or an answer
+     * that could not be read may have been applied, so they are not.
+     *
+     * @param failure the failure
+     * @return true if the speaker did nothing
+     */
+    static boolean notDelivered(CallResult.Failure<?> failure) {
+        return switch (failure) {
+            case CallResult.Refused<?> _, CallResult.ApiDisabled<?> _ -> true;
+            case CallResult.Unreachable<?> unreachable -> unreachable.reason() != Reason.RESET;
+            case CallResult.TimedOut<?> _, CallResult.BadAnswer<?> _ -> false;
+        };
     }
 
     private static Problem problem(CallResult.Failure<?> failure) {

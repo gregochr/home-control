@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.room;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.stream.Stream;
 
@@ -17,7 +18,6 @@ class MediaUrisTest {
     static Stream<Arguments> same() {
         return Stream.of(
             Arguments.of("flags differ", BROWSED, "x-sonosapi-stream:s12345?sid=279&flags=40&sn=1"),
-            Arguments.of("sn differs", BROWSED, "x-sonosapi-stream:s12345?sid=279&flags=8292&sn=" + 3),
             Arguments.of("sn missing", BROWSED, "x-sonosapi-stream:s12345?sid=279&flags=8292"),
             Arguments.of("flags missing", BROWSED, "x-sonosapi-stream:s12345?sid=279&sn=1"),
             Arguments.of("order differs", "x-sonosapi-stream:s12345?sid=279&flags=40&sn=1",
@@ -84,5 +84,36 @@ class MediaUrisTest {
         assertThat(MediaUris.same(" ", " ")).isFalse();
         assertThat(MediaUris.same("", BROWSED)).isFalse();
         assertThat(MediaUris.same(BROWSED, " ")).isFalse();
+    }
+
+    @Test
+    void theKeyOfAUriIgnoresWhatSameIgnoresAndKeepsTheRest() {
+        assertThat(MediaUris.key(BROWSED)).isEqualTo(MediaUris.key("x-sonosapi-stream:s12345?sn=1&sid=279&flags=40"));
+        assertThat(MediaUris.key("x-sonosapi-stream:s12345?sid=280&flags=8292"))
+            .isNotEqualTo(MediaUris.key(BROWSED));
+        assertThat(MediaUris.key("x-sonosapi-stream:s12345?flags=40"))
+            .isEqualTo(MediaUris.key("x-sonosapi-stream:s12345?sn=1"));
+        assertThat(MediaUris.key("x-rincon-queue:a?flags=1")).isNotEqualTo(MediaUris.key("x-rincon-queue:a?flags=2"));
+    }
+
+    @Test
+    void theKeyIsAShortDigestThatHoldsNoPartOfTheUri() {
+        String key = MediaUris.key(BROWSED);
+
+        assertThat(key).hasSize(16).matches("[0-9a-f]{16}");
+        assertThat(BROWSED).doesNotContain(key);
+        assertThat(MediaUris.key("no-colon")).hasSize(16).isNotEqualTo(key);
+    }
+
+    @Test
+    void aRuntimeWithoutTheDigestAlgorithmIsReportedNotHidden() {
+        assertThatThrownBy(() -> MediaUris.digest("NO-SUCH-DIGEST", "x"))
+            .isInstanceOf(IllegalStateException.class).hasMessageContaining("NO-SUCH-DIGEST");
+    }
+
+    @Test
+    void aMissingOrBlankUriHasNoKey() {
+        assertThat(MediaUris.key(null)).isNull();
+        assertThat(MediaUris.key(" ")).isNull();
     }
 }

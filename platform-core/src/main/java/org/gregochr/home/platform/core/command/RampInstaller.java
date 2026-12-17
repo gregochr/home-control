@@ -61,7 +61,7 @@ final class RampInstaller {
             settler.settle(command, refusal.get(), finished.startedAt());
             return current;
         }
-        if (start.limit() != null && !links.ramps().admit(id, start.limit().max())) {
+        if (start.limit() != null && !links.ramps().admit(id, start.limit().max(), start.overlaps())) {
             settler.settle(command, new Outcome.Failed(start.limit().problem()), finished.startedAt());
             return current;
         }
@@ -71,10 +71,25 @@ final class RampInstaller {
         ActiveRamp next = new ActiveRamp(command, id, finished.startedAt(), finished.startedTick(), start);
         joinMembers(next, start, command);
         lane.defer(() -> links.ramps().track(id, command.id()));
-        start.overlaps().forEach(overlap -> lane.defer(() ->
-            links.ledger().cancelRamp(overlap, CancelReason.REPLACED, command.id(),
-                OptionalLong.of(command.sequence()))));
+        start.overlaps().forEach(overlap -> lane.defer(() -> replaceOverlap(overlap, command)));
         return next;
+    }
+
+    /**
+     * Cancels an overlapping ramp for the newcomer, which runs once the lock is gone. The refusal read the overlap's
+     * published view, and a ramp can commit between that read and this cancel, which a committed ramp refuses. So the
+     * overlap is read again after the cancel: one that is still installed, older and committed was not replaced, and
+     * the newcomer, which the limit and the lights counted it out for, fails as a ramp on a queue whose own ramp is
+     * committed does, with {@link Problems#rampEnding()}.
+     */
+    private void replaceOverlap(ResourceId overlap, QueuedCommand command) {
+        links.ledger().cancelRamp(overlap, CancelReason.REPLACED, command.id(), OptionalLong.of(command.sequence()));
+        boolean stillCommitted = links.ramps().view(overlap)
+            .filter(other -> other.phase() == RampView.Phase.PAUSING && other.sequence() < command.sequence())
+            .isPresent();
+        if (stillCommitted) {
+            links.ramps().giveWay(id, command.id());
+        }
     }
 
     /**
@@ -151,8 +166,16 @@ final class RampInstaller {
         if (current != null && current.ending()) {
             return Optional.of(new Outcome.Failed(Problems.rampEnding()));
         }
-        return start.overlaps().stream().flatMap(overlap -> links.ramps().view(overlap).stream())
-            .filter(other -> other.sequence() > command.sequence()).findFirst()
-            .map(newer -> new Outcome.Cancelled(CancelReason.REPLACED, newer.id()));
+        List<RampView> overlapping = start.overlaps().stream()
+            .flatMap(overlap -> links.ramps().view(overlap).stream()).toList();
+        Optional<Outcome> newer = overlapping.stream().filter(other -> other.sequence() > command.sequence())
+            .findFirst().map(other -> new Outcome.Cancelled(CancelReason.REPLACED, other.id()));
+        if (newer.isPresent()) {
+            return newer;
+        }
+        // An older overlap that is past its commit point cannot be cancelled, so it is not replaced: the newcomer
+        // fails, as it does on a queue whose own ramp is past it. Only the ramps a cancel can end are replaceable.
+        return overlapping.stream().anyMatch(other -> other.phase() == RampView.Phase.PAUSING)
+            ? Optional.of(new Outcome.Failed(Problems.rampEnding())) : Optional.empty();
     }
 }

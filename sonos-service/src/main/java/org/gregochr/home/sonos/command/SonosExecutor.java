@@ -7,6 +7,8 @@ import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
+import org.gregochr.home.platform.core.command.RampPoint;
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.ClockWaiter;
 import org.gregochr.home.platform.core.time.Waiter;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -42,7 +44,22 @@ public final class SonosExecutor implements CommandExecutor {
      */
     public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
                          Runnable refreshFavourites) {
-        this(transport, states, locks, refreshFavourites, new ClockWaiter(), Timing.DEFAULT);
+        this(transport, states, locks, refreshFavourites, new ClockWaiter(), Timing.DEFAULT,
+            SonosRampSettings.DEFAULT);
+    }
+
+    /**
+     * Creates the executor with the production timings and the ramp settings given.
+     *
+     * @param transport the speakers
+     * @param states the assembler, for the catalogue and reported fixed output
+     * @param locks the household's locks
+     * @param refreshFavourites asks the favourites cache for one coalesced read, for a favourite found gone
+     * @param ramp the ramp limits
+     */
+    public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
+                         Runnable refreshFavourites, SonosRampSettings ramp) {
+        this(transport, states, locks, refreshFavourites, new ClockWaiter(), Timing.DEFAULT, ramp);
     }
 
     /**
@@ -54,13 +71,14 @@ public final class SonosExecutor implements CommandExecutor {
      * @param refreshFavourites asks the favourites cache for one coalesced read
      * @param waiter how a regroup's verifying reads wait between polls
      * @param timing the longest a relative command waits for locks, and how long a regroup is verified for
+     * @param ramp the ramp limits
      */
     public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-                         Runnable refreshFavourites, Waiter waiter, Timing timing) {
+                         Runnable refreshFavourites, Waiter waiter, Timing timing, SonosRampSettings ramp) {
         this.relativeLockWait = timing.relativeLockWait();
         this.states = states;
         this.runners = new CommandRunners(transport, states, locks, refreshFavourites, waiter,
-            timing.verifyCap());
+            timing.verifyCap(), ramp);
     }
 
     @Override
@@ -72,11 +90,20 @@ public final class SonosExecutor implements CommandExecutor {
         if (room.get().sleeping()) {
             return DeviceOutcomes.asleep();
         }
-        Run run = Run.of(command, context, room.get(), relativeLockWait);
         try {
-            return runners.run(run, (SonosSpec) command.spec());
+            if (command.spec() instanceof RampPoint point) {
+                return runners.point(pointRun(command, context, room.get(), point), point);
+            }
+            return runners.run(Run.of(command, context, room.get(), relativeLockWait), (SonosSpec) command.spec());
         } catch (HouseholdLocks.LockWaitException e) {
             return DeviceOutcomes.lockWait();
         }
+    }
+
+    /** A step waits for locks no longer than a relative command does; the end, which must land, waits for its own. */
+    private Run pointRun(QueuedCommand command, ExecutionContext context, Catalogue.RoomEntry room, RampPoint point) {
+        Deadline limit = point.kind() == RampPoint.Kind.STEP
+            ? context.runDeadline().atMost(relativeLockWait) : context.runDeadline();
+        return new Run(command, context, room, limit);
     }
 }

@@ -6,6 +6,7 @@ import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -205,7 +206,8 @@ class RampEdgesTest {
         rig.runner.wake();
         CompletableFuture<Boolean> ran = CompletableFuture.supplyAsync(() -> rig.h.runNext("lounge"), threads);
         assertThat(entered.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
-        CompletableFuture<Void> cancelled = rig.h.queues.ledger().cancelRamp(lounge, CancelReason.DELETED, null);
+        CompletableFuture<Void> cancelled =
+            rig.h.queues.ledger().cancelRamp(lounge, CancelReason.DELETED, null, OptionalLong.empty());
         assertThat(cancelled).as("the cancel waits for the running point").isNotDone();
 
         rig.h.queues.shutdown(Duration.ZERO);

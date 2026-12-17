@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -65,11 +66,11 @@ final class AllOffRunner {
         this.futureSlack = futureSlack;
     }
 
-    Outcome.Executed run(CommandId id, AllOffSpec spec, ExecutionContext context, Catalogue catalogue)
+    Outcome.Executed run(CommandId id, long sequence, AllOffSpec spec, ExecutionContext context, Catalogue catalogue)
             throws InterruptedException {
         CommandLedger ledger = context.ledger();
         Deadline waitUntil = Deadline.after(context.ticker(), RUNNING_WAIT);
-        cancelRamps(ledger, catalogue, id, waitUntil);
+        cancelRamps(ledger, catalogue, id, sequence, waitUntil);
         awaitOlder(ledger, sweep(ledger, catalogue, id), waitUntil, context);
         if (catalogue.homeGroupedLightId() == null) {
             return new Outcome.Failed(new Problem(ProblemType.DEVICE_ERROR, "Device error",
@@ -90,10 +91,12 @@ final class AllOffRunner {
      * running, so no ramp point lands after the sweep's off call. It goes first: the sweep would otherwise supersede a
      * queued ramp command instead of cancelling it.
      */
-    private static void cancelRamps(CommandLedger ledger, Catalogue catalogue, CommandId id, Deadline waitUntil)
+    private static void cancelRamps(CommandLedger ledger, Catalogue catalogue, CommandId id, long sequence,
+            Deadline waitUntil)
             throws InterruptedException {
         List<CompletableFuture<Void>> running = catalogue.groups().stream()
-            .map(group -> ledger.cancelRamp(group.resource(), CancelReason.ALL_OFF, id)).toList();
+            .map(group -> ledger.cancelRamp(group.resource(), CancelReason.ALL_OFF, id,
+                OptionalLong.of(sequence))).toList();
         RampOverrides.await(running, waitUntil);
     }
 

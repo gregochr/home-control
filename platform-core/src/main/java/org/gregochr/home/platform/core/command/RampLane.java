@@ -182,7 +182,7 @@ final class RampLane {
     /** A point is about to run: it is the running point, and taking the end puts the ramp in its ending. */
     void started(QueuedCommand head) {
         if (head.spec() instanceof RampPoint point) {
-            points.begin(point);
+            points.begin(point, head.sequence());
             if (point.kind() == RampPoint.Kind.END) {
                 active.endTaken();
             }
@@ -337,10 +337,21 @@ final class RampLane {
         return true;
     }
 
-    /** Ends the installed ramp as cancelled, if it is the one named, unless it is past its commit point. */
-    CompletableFuture<Void> cancelInstalled(CommandId rampId, CancelReason reason) {
+    /** Fails the installed ramp as one that could not replace an overlap, if it is the one named; frees its slot. */
+    void giveWay(CommandId rampId) {
         if (active != null && active.id().equals(rampId)) {
-            end(reason, null);
+            complete(active, new Outcome.Failed(Problems.rampEnding()));
+        }
+    }
+
+    /**
+     * Ends the installed ramp as cancelled, if it is the one named and, when a limit is given, accepted before it;
+     * a ramp past its commit point is not cancelled.
+     */
+    CompletableFuture<Void> cancelInstalled(CommandId rampId, CancelReason reason, CommandId by,
+            OptionalLong olderThan) {
+        if (active != null && active.id().equals(rampId) && acceptedBefore(active.sequence(), olderThan)) {
+            end(reason, by);
         }
         return points.done();
     }
@@ -353,18 +364,29 @@ final class RampLane {
      * @return completes when the running point, if any, has finished
      */
     CompletableFuture<Void> cancel(CancelReason reason, CommandId by, OptionalLong before, OptionalLong olderThan) {
-        if (active != null && (olderThan.isEmpty() || active.sequence() < olderThan.getAsLong())) {
+        if (active != null && acceptedBefore(active.sequence(), olderThan)) {
             end(reason, by);
         }
         pending.cancel(reason, by, before, olderThan);
-        points.supersedeHolds(hold -> true);
+        points.supersedeHolds(hold -> true, olderThan);
         return points.done();
+    }
+
+    private static boolean acceptedBefore(long sequence, OptionalLong limit) {
+        return limit.isEmpty() || sequence < limit.getAsLong();
     }
 
     /** Tells the installed ramp what the call about to be sent aims at; a ramp that is not installed is ignored. */
     void pointAimed(CommandId rampId, double units) {
         if (active != null && active.id().equals(rampId)) {
             active.aimed(units);
+        }
+    }
+
+    /** Takes back the aims of the call in progress, which the device certainly did not apply. */
+    void pointRefused(CommandId rampId) {
+        if (active != null && active.id().equals(rampId)) {
+            active.aimRefused();
         }
     }
 

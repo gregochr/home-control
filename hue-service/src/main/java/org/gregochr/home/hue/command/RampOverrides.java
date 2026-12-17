@@ -2,6 +2,7 @@ package org.gregochr.home.hue.command;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -52,7 +53,8 @@ final class RampOverrides {
         CommandLedger ledger = context.ledger();
         List<CompletableFuture<Void>> running = current.overlap().of(context.resource()).stream()
             .filter(other -> !HueKinds.HOME.equals(other))
-            .map(other -> ledger.cancelRamp(other, CancelReason.OVERRIDDEN, command.id())).toList();
+            .map(other -> ledger.cancelRamp(other, CancelReason.OVERRIDDEN, command.id(),
+                OptionalLong.of(command.sequence()))).toList();
         await(running, context.runDeadline());
     }
 

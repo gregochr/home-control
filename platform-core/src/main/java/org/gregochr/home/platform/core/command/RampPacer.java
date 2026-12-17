@@ -31,4 +31,15 @@ public interface RampPacer {
      * @return the ramps that issue a point, in the order to issue them
      */
     List<RampView> choose(Collection<RampView> due, long nowTick);
+
+    /**
+     * Tells the pacer that a ramp it chose did not get its point, because the ramp's queue lock was busy when the
+     * runner tried it. A pacer that noted the choice (so as not to issue the same point twice) must forget it, or
+     * the point is lost: the runner looks again a quarter of a second later and would find the ramp already served.
+     * The default does nothing, for a pacer that keeps no note.
+     *
+     * @param ramp the ramp as published, which was chosen and not served
+     */
+    default void declined(RampView ramp) {
+    }
 }

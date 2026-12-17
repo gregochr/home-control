@@ -226,4 +226,23 @@ class ActiveRampTest {
 
         bandIs(ramp, 100, 102);
     }
+
+    @Test
+    void aCallTheCallerSaysWasCertainlyNotAppliedTakesItsAimsBackWithNoResultToJudge() {
+        ActiveRamp ramp = landedTwice();
+        ramp.aimed(110);
+
+        ramp.aimRefused();
+
+        bandIs(ramp, 100, 102);
+    }
+
+    @Test
+    void aRefusalWithNoCallInProgressChangesNothing() {
+        ActiveRamp ramp = landedTwice();
+
+        ramp.aimRefused();
+
+        bandIs(ramp, 100, 102);
+    }
 }

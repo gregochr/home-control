@@ -24,12 +24,27 @@ enum Unavailable implements CommandLedger {
     }
 
     @Override
+    public void pointRefused(ResourceId resource, CommandId rampId) {
+        throw unavailable();
+    }
+
+    @Override
     public void recordApplied(ResourceId resource, CommandFamily family, CommandId by) {
         throw unavailable();
     }
 
     @Override
     public boolean newerApplied(ResourceId resource, CommandFamily family, CommandId command) {
+        throw unavailable();
+    }
+
+    @Override
+    public void recordApplied(ResourceId resource, CommandFamily family, long sequence) {
+        throw unavailable();
+    }
+
+    @Override
+    public boolean newerApplied(ResourceId resource, CommandFamily family, long sequence) {
         throw unavailable();
     }
 
@@ -60,7 +75,8 @@ enum Unavailable implements CommandLedger {
     }
 
     @Override
-    public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason) {
+    public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason,
+            CommandId by, OptionalLong olderThan) {
         throw unavailable();
     }
 
@@ -76,6 +92,16 @@ enum Unavailable implements CommandLedger {
 
     @Override
     public void clearRebase(ResourceId rampResource, CommandId rampId, CommandId nudge) {
+        throw unavailable();
+    }
+
+    @Override
+    public ResourceReads reads(ResourceId resource) {
+        throw unavailable();
+    }
+
+    @Override
+    public OptionalLong sequenceOf(CommandId command) {
         throw unavailable();
     }
 

@@ -53,4 +53,37 @@ class RampAimedTest {
         Mockito.verify(plain).pointAimed(lounge, ramp, 1.0);
         Mockito.verifyNoMoreInteractions(plain);
     }
+
+    @Test
+    void aCallThatWasCertainlyNotAppliedTakesItsAimBackOutOfTheBand() {
+        CommandId id = rig.install("lounge", rig.spec("dusk", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
+        rig.h.queues.ledger().pointAimed(lounge, id, 55.0);
+
+        rig.h.queues.ledger().pointRefused(lounge, id);
+
+        RampView view = rig.ramp("lounge").orElseThrow();
+        assertThat(view.prevAim()).as("back to the level before the ramp").isEqualTo(view.beforeUnits());
+        assertThat(view.aim()).isEqualTo(view.beforeUnits());
+    }
+
+    @Test
+    void aRefusalOfARampThatIsNotTheInstalledOneIsIgnored() {
+        CommandId id = rig.install("lounge", rig.spec("dusk", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
+        rig.h.queues.ledger().pointAimed(lounge, id, 55.0);
+
+        rig.h.queues.ledger().pointRefused(lounge, new CommandId(UUID.randomUUID()));
+
+        assertThat(rig.ramp("lounge").orElseThrow().prevAim()).isEqualTo(55.0);
+    }
+
+    @Test
+    void aLedgerThatDoesNotOverrideRefusalDoesNothing() {
+        CommandLedger plain = Mockito.mock(CommandLedger.class, Mockito.CALLS_REAL_METHODS);
+        CommandId ramp = new CommandId(UUID.randomUUID());
+
+        plain.pointRefused(lounge, ramp);
+
+        Mockito.verify(plain).pointRefused(lounge, ramp);
+        Mockito.verifyNoMoreInteractions(plain);
+    }
 }

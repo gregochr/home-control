@@ -18,4 +18,27 @@ public final class RunnerWakes {
     public static Runnable pass(RampRunner runner) {
         return runner::wake;
     }
+
+    /**
+     * Makes one pass of the runner, as its scheduled wake does, and says whether it left nothing undone.
+     *
+     * @param runner the runner
+     * @return false if the pass found a queue's lock busy, or could not give a due ramp its point, so that it armed a
+     *     retry on the clock; the caller repeats the pass at the same time until it is true
+     */
+    public static boolean passIsComplete(RampRunner runner) {
+        return runner.wakeFor().complete();
+    }
+
+    /**
+     * Returns how many ramps the runner is tracking. A ramp is published before the runner is told of it (the queue
+     * lock is released first), so a test that moves its manual clock the moment the ramp can be read can move it
+     * past a due point that no pass can see yet.
+     *
+     * @param runner the runner
+     * @return the number of ramps it tracks
+     */
+    public static int tracking(RampRunner runner) {
+        return runner.tracking();
+    }
 }

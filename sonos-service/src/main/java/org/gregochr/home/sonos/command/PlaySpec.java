@@ -6,6 +6,8 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.gregochr.home.platform.core.command.CommandFamily;
+import org.gregochr.home.platform.core.command.RampEffect;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.room.SonosKinds;
 
 /**
@@ -36,6 +38,12 @@ public sealed interface PlaySpec extends SonosSpec permits FavouriteSpec, Stream
      */
     default boolean writesFirst() {
         return members() != null || volume() != null;
+    }
+
+    /** A play that sets a volume writes the room's, so it ends a ramp on the room when accepted; with none, no. */
+    @Override
+    default RampEffect onRamp(CommandFamily ramping) {
+        return volume() == null ? RampEffect.NONE : new RampEffect.Cancel(CancelReason.OVERRIDDEN);
     }
 
     @Override

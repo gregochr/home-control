@@ -15,7 +15,7 @@ import org.gregochr.home.platform.core.command.Combination;
  */
 public sealed interface SonosSpec extends CommandSpec
     permits TransportSpec, VolumeStepSpec, SetVolumeSpec, GroupVolumeSpec, GroupingSpec, PlaySpec,
-        MuteSpec {
+        MuteSpec, RampSpec {
 
     /** How long a relative command may wait before it is dropped as stale, and for the locks it takes first. */
     Duration RELATIVE_LIMIT = Duration.ofSeconds(5);

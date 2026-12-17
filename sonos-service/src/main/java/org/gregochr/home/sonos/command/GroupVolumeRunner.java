@@ -3,11 +3,11 @@ package org.gregochr.home.sonos.command;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandLedger;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.Group;
@@ -30,8 +30,10 @@ import org.slf4j.LoggerFactory;
  * without T. So V alone does not order this command against a newer set-volume on a member that moved to another
  * group. Each member is written under that member's own volume-write lock W: the check that no newer command wrote
  * it, the device write and the record are atomic under it, and the lock is let go before the next member. The group
- * is also compared with the one planned for under T for reading, and a change ends the command as
- * {@code group-changed} before any write (finding B8, docs/H5-REVIEW.md). Nothing here takes V or C while holding W.
+ * is also compared with the one planned for under T for reading, and again under each member's W (a regroup is
+ * published without T, so the waits for V and for W can outlast the read before them); a change ends the command as
+ * {@code group-changed} before the next write (finding B8, docs/H5-REVIEW.md). Nothing here takes V or C while
+ * holding W.
  */
 final class GroupVolumeRunner {
 
@@ -40,8 +42,12 @@ final class GroupVolumeRunner {
     private final SonosTransport transport;
     private final RoomStates states;
     private final HouseholdLocks locks;
+    private final SonosRamps ramps;
+    private final MemberWrite writes;
 
-    GroupVolumeRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks) {
+    GroupVolumeRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks, SonosRamps ramps) {
+        this.ramps = ramps;
+        this.writes = new MemberWrite(locks, transport);
         this.transport = transport;
         this.states = states;
         this.locks = locks;
@@ -49,26 +55,31 @@ final class GroupVolumeRunner {
 
     Outcome.Executed run(Run run, GroupVolumeSpec spec) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        Optional<Group> seen = group(run);
-        Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(seen);
-        if (unusable.isPresent()) {
-            return unusable.get();
+        DeviceOutcomes.Usable first = DeviceOutcomes.usable(group(run));
+        if (!first.ok()) {
+            return first.failure();
         }
-        List<GroupTarget> targets = GroupTarget.of(seen.get(), states.published(), states.maxVolume());
+        Group seen = first.group();
+        List<GroupTarget> targets = GroupTarget.of(seen, states.published(), states.maxVolume());
         CommandLedger ledger = run.context().ledger();
+        // Every ramp that tracks a member ends before anything is written (the ramp on this room ends in its queue).
+        for (GroupTarget target : targets) {
+            if (target.resource().isPresent()) {
+                ramps.cancelCovering(ledger, target.resource().get(), run, CancelReason.OVERRIDDEN);
+            }
+        }
         // No lock is held here. An older command that a worker already took needs T for reading, and T is fair: if
         // a writer queued meanwhile, that command would wait behind it, and a read hold taken here would keep the
         // writer waiting for us.
         OlderCommands.await(ledger, sweep(ledger, targets, run.command().id()),
             OlderCommands.limit(run.lockDeadline()));
         return locks.underTopologyRead(run.lockDeadline(), () -> {
-            Optional<Group> current = group(run);
-            Optional<Outcome.Failed> nowUnusable = DeviceOutcomes.unusable(current);
+            DeviceOutcomes.Usable current = DeviceOutcomes.usable(group(run));
             Outcome.Executed outcome;
-            if (nowUnusable.isPresent()) {
-                outcome = nowUnusable.get();
-            } else if (sameGroup(seen.get(), current.get())) {
-                outcome = write(run, spec, seen.get(), targets);
+            if (!current.ok()) {
+                outcome = current.failure();
+            } else if (DeviceOutcomes.sameGroup(seen, Optional.of(current.group()))) {
+                outcome = write(run, spec, seen, targets);
             } else {
                 outcome = DeviceOutcomes.groupChanged();
             }
@@ -80,17 +91,11 @@ final class GroupVolumeRunner {
         return transport.topology().flatMap(topology -> topology.groupOf(run.room().player()));
     }
 
-    /** The same coordinator and the same members, whatever their order. */
-    private static boolean sameGroup(Group before, Group now) {
-        return before.coordinator().equals(now.coordinator())
-            && Set.copyOf(before.members()).equals(Set.copyOf(now.members()));
-    }
-
     /** Writes every member under the volume lock, then clears settling and re-reads each member's state. */
     private Outcome.Executed write(Run run, GroupVolumeSpec spec, Group group, List<GroupTarget> targets)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         Outcome.Executed outcome = locks.underVolume(group.coordinator(), run.lockDeadline(),
-            () -> setAll(run, spec, targets));
+            () -> setAll(run, spec, group, targets));
         targets.forEach(target -> {
             target.resource().ifPresent(resource -> run.context().ledger()
                 .clearSettling(resource, SonosKinds.VOLUME_AND_GROUPING));
@@ -110,7 +115,7 @@ final class GroupVolumeRunner {
         return running;
     }
 
-    private Outcome.Executed setAll(Run run, GroupVolumeSpec spec, List<GroupTarget> targets)
+    private Outcome.Executed setAll(Run run, GroupVolumeSpec spec, Group group, List<GroupTarget> targets)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         Outcome.Executed first = null;
         boolean wrote = false;
@@ -120,14 +125,19 @@ final class GroupVolumeRunner {
                 LOG.info("Group volume skipped a fixed-volume room room={}", target.label());
                 continue;
             }
-            Optional<CallResult<Void>> result = writeMember(run, spec, target);
-            if (result.isEmpty()) {
+            MemberWrite.Result written = writes.write(run, Optional.of(group), target,
+                MemberWrite.ofCommand(run, target, spec.requested()), true);
+            if (written.kind() == MemberWrite.Kind.REGROUPED) {
+                LOG.info("Group volume stopped, the group changed while it waited room={}", target.label());
+                return DeviceOutcomes.groupChanged();
+            }
+            if (written.kind() == MemberWrite.Kind.SKIPPED) {
                 LOG.info("Group volume skipped a room a newer command already wrote room={}", target.label());
                 stale++;
                 continue;
             }
             wrote = true;
-            if (first == null && result.get() instanceof CallResult.Failure<Void> failure) {
+            if (first == null && written.call() instanceof CallResult.Failure<Void> failure) {
                 first = DeviceOutcomes.failed(failure, "volume/" + target.label());
             }
         }
@@ -138,26 +148,6 @@ final class GroupVolumeRunner {
             return stale > 0 ? new Outcome.DroppedStale() : DeviceOutcomes.fixedVolume();
         }
         return new Outcome.Succeeded(false, null);
-    }
-
-    /**
-     * Writes one member under its own W: the check for a newer write, the device call and the record are one step.
-     * Empty when a newer command (a play's volume, say) already wrote this member, so this older one must not.
-     */
-    private Optional<CallResult<Void>> writeMember(Run run, GroupVolumeSpec spec, GroupTarget target)
-        throws InterruptedException, HouseholdLocks.LockWaitException {
-        return locks.underVolumeWrite(target.player(), run.lockDeadline(), () -> {
-            if (newerApplied(run, target)) {
-                return Optional.empty();
-            }
-            CallResult<Void> result = transport.setVolume(target.player(), Math.min(spec.requested(), target.cap()),
-                run.callDeadline());
-            if (!(result instanceof CallResult.Failure<Void>)) {
-                target.resource().ifPresent(resource -> run.context().ledger().recordApplied(resource,
-                    SonosKinds.VOLUME, run.command().id()));
-            }
-            return Optional.of(result);
-        });
     }
 
     private boolean newerApplied(Run run, GroupTarget target) {

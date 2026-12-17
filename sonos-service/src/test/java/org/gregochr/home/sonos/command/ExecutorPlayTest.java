@@ -320,7 +320,8 @@ class ExecutorPlayTest {
             Outcome outcome = rig.run(2, favourite(null, null));
 
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
-            assertThat(rig.sonos.calls()).containsExactly("playFavourite(1)", "readTopology(2)", "playFavourite(2)");
+            assertThat(rig.sonos.calls()).containsExactly("playFavourite(1)", "readTopology(2)", "readTopology(2)",
+                "playFavourite(2)");
         }
     }
 
@@ -338,7 +339,8 @@ class ExecutorPlayTest {
                 null));
 
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
-            assertThat(rig.sonos.calls()).containsExactly("playStream(1,T)", "readTopology(2)", "playStream(2,T)");
+            assertThat(rig.sonos.calls()).containsExactly("playStream(1,T)", "readTopology(2)", "readTopology(2)",
+                "playStream(2,T)");
         }
     }
 

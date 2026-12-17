@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.Map;
 import java.util.Optional;
 
@@ -98,7 +99,7 @@ class RampPointsTest {
 
     @Test
     void aCarriedOnPointEndsThePendingTurnOn() {
-        rig.h.queues.ledger().cancelRamp(QueueHarness.room("lounge"), CancelReason.DELETED, null);
+        rig.h.queues.ledger().cancelRamp(QueueHarness.room("lounge"), CancelReason.DELETED, null, OptionalLong.empty());
         rig.onPending = true;
         rig.install("lounge", rig.spec("again", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
         assertThat(rig.ramp("lounge").orElseThrow().onPending()).isTrue();
@@ -146,7 +147,7 @@ class RampPointsTest {
 
     @Test
     void aRampThatStartsWhereItEndsSucceedsAsANoop() {
-        rig.h.queues.ledger().cancelRamp(QueueHarness.room("lounge"), CancelReason.DELETED, null);
+        rig.h.queues.ledger().cancelRamp(QueueHarness.room("lounge"), CancelReason.DELETED, null, OptionalLong.empty());
         CommandId flat = rig.install("lounge", rig.spec("flat", RampRig.plan(RampRig.GLIDING, 50, 50, 1_000)));
         rig.pacer.next = view -> Optional.empty();
 
@@ -170,10 +171,10 @@ class RampPointsTest {
 
     @Test
     void theWatchIsNotAskedBeforeTheFirstCallLandsOrDuringTheEnd() {
-        rig.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
+        rig.watch.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
 
         rig.h.report("lounge", Map.of("online", true));
-        assertThat(rig.reportsWatched).as("not armed yet").isEmpty();
+        assertThat(rig.watch.reportsWatched).as("not armed yet").isEmpty();
         assertThat(rig.ramp("lounge")).isPresent();
 
         rig.pointBehaviour = point -> {
@@ -186,14 +187,53 @@ class RampPointsTest {
         rig.advance(Duration.ofSeconds(61));
         rig.h.runNext("lounge");
 
-        assertThat(rig.reportsWatched).as("ending: not asked").isEmpty();
+        assertThat(rig.watch.reportsWatched).as("ending: not asked").isEmpty();
+        assertThat(rig.h.outcome(ramp)).isEqualTo(new Outcome.Succeeded(false, null));
+    }
+
+    @Test
+    void aReportWhileTheDeviceIsBeingPausedGoesToThePausingHookAndNotToTheWatch() {
+        rig.tick("lounge");
+        rig.watch.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
+        Map<String, Object> report = Map.of("online", false);
+        rig.pointBehaviour = point -> {
+            if (point.kind() == RampPoint.Kind.END) {
+                rig.h.queues.ledger().commitPausing(QueueHarness.room("lounge"), ramp);
+                rig.h.report("lounge", report);
+            }
+            return rig.landed(point);
+        };
+        rig.pacer.next = view -> Optional.empty();
+        rig.advance(Duration.ofSeconds(61));
+        rig.h.runNext("lounge");
+
+        assertThat(rig.watch.reportsPausing).containsExactly(report);
+        assertThat(rig.watch.reportsWatched).as("a ramp past its commit point is not judged").isEmpty();
+    }
+
+    @Test
+    void aPausingHookThatThrowsIsIgnoredAndTheRampStillEnds() {
+        rig.tick("lounge");
+        rig.watch.watchFailure = new IllegalStateException("broken");
+        rig.pointBehaviour = point -> {
+            if (point.kind() == RampPoint.Kind.END) {
+                rig.h.queues.ledger().commitPausing(QueueHarness.room("lounge"), ramp);
+                rig.h.report("lounge", Map.of("online", false));
+            }
+            return rig.landed(point);
+        };
+        rig.pacer.next = view -> Optional.empty();
+        rig.advance(Duration.ofSeconds(61));
+        rig.h.runNext("lounge");
+
+        assertThat(rig.watch.reportsPausing).hasSize(1);
         assertThat(rig.h.outcome(ramp)).isEqualTo(new Outcome.Succeeded(false, null));
     }
 
     @Test
     void aCancelFromTheWatchEndsTheRampWithItsReasonOnceArmed() {
         rig.tick("lounge");
-        rig.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
+        rig.watch.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
 
         rig.h.report("lounge", Map.of("online", true));
 
@@ -206,18 +246,18 @@ class RampPointsTest {
     @Test
     void aRebaseFromTheWatchCarriesTheRampOnFromTheNewLevelAndSeenIsRemembered() {
         rig.tick("lounge");
-        rig.watched = new WatchResult.Rebase(150);
+        rig.watch.watched = new WatchResult.Rebase(150);
         rig.h.report("lounge", Map.of("online", true));
 
         RampView rebased = rig.ramp("lounge").orElseThrow();
         assertThat(rebased.plan().fromUnits()).isEqualTo(150.0);
         assertThat(rebased.endAt()).isAfterOrEqualTo(rebased.startAt());
 
-        rig.watched = WatchResult.OBSERVED;
+        rig.watch.watched = WatchResult.OBSERVED;
         rig.h.report("lounge", Map.of("online", true));
         assertThat(rig.ramp("lounge").orElseThrow().observed()).isTrue();
 
-        rig.watched = WatchResult.NONE;
+        rig.watch.watched = WatchResult.NONE;
         rig.h.report("lounge", Map.of("online", true));
         assertThat(rig.ramp("lounge").orElseThrow().observed()).isTrue();
     }
@@ -225,7 +265,7 @@ class RampPointsTest {
     @Test
     void aWatchThatThrowsIsTakenToHaveSaidNothing() {
         rig.tick("lounge");
-        rig.watchFailure = new IllegalStateException("broken watch");
+        rig.watch.watchFailure = new IllegalStateException("broken watch");
 
         rig.h.report("lounge", Map.of("online", true));
 

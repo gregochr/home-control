@@ -65,4 +65,42 @@ class ExchangeResultsTest {
         assertThat(interpret(failed(FailureKind.RESET, true), true))
             .isEqualTo(new CallResult.BadAnswer<String>(Step.PLAY, BadReason.CONNECTION_RESET));
     }
+
+    private static CallResult<String> resolve(boolean idempotent, Exchange... attempts) throws InterruptedException {
+        java.util.Iterator<Exchange> next = java.util.List.of(attempts).iterator();
+        return ExchangeResults.resolve(next::next, Step.PLAY, idempotent, true,
+            (status, body) -> new CallResult.Ok<>(status + ":" + body));
+    }
+
+    @Test
+    void aRepeatAfterAStaleConnectionThatCannotReachTheSpeakerIsInDoubtNotUndelivered() throws Exception {
+        Exchange stale = failed(FailureKind.RESET, false);
+
+        assertThat(resolve(true, stale, failed(FailureKind.CONNECT_REFUSED, false)))
+            .isEqualTo(new CallResult.Unreachable<String>(Reason.RESET, Step.PLAY));
+        assertThat(resolve(true, stale, failed(FailureKind.NO_ROUTE, false)))
+            .isEqualTo(new CallResult.Unreachable<String>(Reason.RESET, Step.PLAY));
+    }
+
+    @Test
+    void aFirstAttemptThatCannotReachTheSpeakerIsStillUndelivered() throws Exception {
+        assertThat(resolve(true, failed(FailureKind.CONNECT_REFUSED, false)))
+            .isEqualTo(new CallResult.Unreachable<String>(Reason.CONNECT_REFUSED, Step.PLAY));
+        assertThat(resolve(true, failed(FailureKind.NO_ROUTE, false)))
+            .isEqualTo(new CallResult.Unreachable<String>(Reason.NO_ROUTE, Step.PLAY));
+    }
+
+    @Test
+    void aStaleConnectionIsNotRepeatedForACallThatIsNotIdempotent() throws Exception {
+        assertThat(resolve(false, failed(FailureKind.RESET, false)))
+            .isEqualTo(new CallResult.BadAnswer<String>(Step.PLAY, BadReason.CONNECTION_RESET));
+    }
+
+    @Test
+    void aRepeatThatAnswersIsTheAnswer() throws Exception {
+        java.net.http.HttpHeaders headers = java.net.http.HttpHeaders.of(java.util.Map.of(), (a, b) -> true);
+
+        assertThat(resolve(true, failed(FailureKind.RESET, false), new Exchange.Answered(200, headers, new byte[0])))
+            .isEqualTo(new CallResult.Ok<>("200:"));
+    }
 }

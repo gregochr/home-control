@@ -3,6 +3,8 @@ package org.gregochr.home.sonos.command;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.room.SonosProblems;
 import org.gregochr.home.sonos.room.SonosSettings;
 import tools.jackson.databind.JsonNode;
@@ -93,6 +95,26 @@ public final class Validation {
             throw SonosProblems.invalid("volume must be an integer from 0 to " + SonosSettings.VOLUME_MAX);
         }
         return volume.intValue();
+    }
+
+    /**
+     * Reads and checks the {@code url} and {@code title} of a play-a-stream body.
+     *
+     * @param body the parsed body
+     * @return the stream to play
+     */
+    public static StreamTarget stream(JsonNode body) {
+        return StreamUrls.target(text(body, "url"), text(body, "title"));
+    }
+
+    /**
+     * Names a room key in an error without repeating one that is not a valid key.
+     *
+     * @param key a member key from a body
+     * @return the key, or a placeholder if it could not be a key
+     */
+    public static String keyForError(String key) {
+        return ResourceKey.isValid(key) ? key : "<invalid>";
     }
 
     /**

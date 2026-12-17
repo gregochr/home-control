@@ -32,7 +32,7 @@ public final class RampRunner {
     private static final Logger LOG = LoggerFactory.getLogger(RampRunner.class);
 
     /** How soon to look again when a ramp is due but did not get a point, or a queue's lock was busy. */
-    private static final Duration RETRY = Duration.ofMillis(250);
+    static final Duration RETRY = Duration.ofMillis(250);
 
     /** The longest the runner sleeps with ramps installed, so a missed poke is never more than this late. */
     private static final Duration LONGEST_SLEEP = Duration.ofSeconds(5);
@@ -174,22 +174,39 @@ public final class RampRunner {
 
     /** One pass over the ramps, then the next wake. It must not throw: a failure is logged and the pass retried. */
     void wake() {
-        if (stopped) {
-            return;
-        }
-        fired();
-        Duration next = LONGEST_SLEEP;
-        try {
-            next = pass();
-        } catch (RuntimeException e) {
-            LOG.error("The ramp runner failed; it will look again", e);
-            next = RETRY;
-        } finally {
-            arm(next);
-        }
+        wakeFor();
     }
 
-    private Duration pass() {
+    /**
+     * What a pass came to.
+     *
+     * @param armedFor how long the next wake was armed for
+     * @param complete false if the pass left something undone, such as a busy queue lock, so that it armed
+     *     {@link #RETRY}: a test that moves time by hand repeats the pass instead of waiting for a retry the clock it
+     *     holds would never reach
+     */
+    record Wake(Duration armedFor, boolean complete) {
+    }
+
+    /** Makes the pass of {@link #wake()} and says what it came to. */
+    Wake wakeFor() {
+        if (stopped) {
+            return new Wake(LONGEST_SLEEP, true);
+        }
+        fired();
+        Wake made = new Wake(LONGEST_SLEEP, true);
+        try {
+            made = pass();
+        } catch (RuntimeException e) {
+            LOG.error("The ramp runner failed; it will look again", e);
+            made = new Wake(RETRY, false);
+        } finally {
+            arm(made.armedFor());
+        }
+        return made;
+    }
+
+    private Wake pass() {
         long now = deps.ticker().getAsLong();
         List<RampView> due = new ArrayList<>();
         long soonest = Long.MAX_VALUE;
@@ -213,7 +230,7 @@ public final class RampRunner {
         }
         retry |= !issue(due, now);
         long wait = Math.min(soonest, LONGEST_SLEEP.toNanos());
-        return retry ? RETRY : Duration.ofNanos(wait);
+        return retry ? new Wake(RETRY, false) : new Wake(Duration.ofNanos(wait), true);
     }
 
     /**
@@ -288,7 +305,11 @@ public final class RampRunner {
         for (RampView ramp : chosen) {
             RampPoint.Kind kind = now - ramp.endTick() >= 0 ? RampPoint.Kind.END : RampPoint.Kind.STEP;
             RampPoint point = RampPoint.of(ramp.id(), now, kind);
-            all &= new RampOps(queues.requireQueue(ramp.resource())).tryEnqueuePoint(point);
+            boolean queued = new RampOps(queues.requireQueue(ramp.resource())).tryEnqueuePoint(point);
+            if (!queued) {
+                pacer.declined(ramp);
+            }
+            all &= queued;
         }
         return all;
     }

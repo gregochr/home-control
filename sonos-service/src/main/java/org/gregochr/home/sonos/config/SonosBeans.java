@@ -1,6 +1,8 @@
 package org.gregochr.home.sonos.config;
 
+
 import org.gregochr.home.platform.core.command.AvailabilityCheck;
+import org.gregochr.home.sonos.command.SonosRampSettings;
 import org.gregochr.home.platform.core.command.ReportedOnlineAvailability;
 import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.CommandQueues;
@@ -9,6 +11,7 @@ import org.gregochr.home.platform.core.command.FamilyProjection;
 import org.gregochr.home.platform.web.spi.ServiceDescriptor;
 import org.gregochr.home.platform.web.openapi.ApiSummaries;
 import org.gregochr.home.sonos.command.HouseholdLocks;
+import org.gregochr.home.sonos.command.RampIntake;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.SonosExecutor;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -115,12 +118,13 @@ public class SonosBeans {
      * @param states the assembler
      * @param locks the household's locks
      * @param favourites the favourites cache, asked to read again when a favourite is found gone
+     * @param ramps the ramp limits
      * @return the executor
      */
     @Bean
     CommandExecutor commandExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-            FavouritesCache favourites) {
-        return new SonosExecutor(transport, states, locks, favourites::requestOnMiss);
+            FavouritesCache favourites, SonosRampSettings ramps) {
+        return new SonosExecutor(transport, states, locks, favourites::requestOnMiss, ramps);
     }
 
     /**
@@ -131,12 +135,13 @@ public class SonosBeans {
      * @param queues the command queues
      * @param settings the owner's configuration
      * @param favourites the favourites cache, asked to read again when an alias is not found
+     * @param intake turns a ramp body into its command
      * @return the dispatcher
      */
     @Bean
     SonosCommands sonosCommands(RoomLookup lookup, SonosTransport transport, CommandQueues queues,
-            SonosSettings settings, FavouritesCache favourites) {
-        return new SonosCommands(lookup, transport, queues, settings, favourites::requestOnMiss);
+            SonosSettings settings, FavouritesCache favourites, RampIntake intake) {
+        return new SonosCommands(lookup, transport, queues, settings, favourites::requestOnMiss, intake);
     }
 
     /**

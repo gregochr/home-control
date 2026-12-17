@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 
@@ -14,6 +15,7 @@ final class RampPoints {
 
     private final List<QueuedCommand> queued = new ArrayList<>();
     private RampPoint running;
+    private long runningSequence;
     private CompletableFuture<Void> done = CompletableFuture.completedFuture(null);
 
     void add(QueuedCommand point) {
@@ -38,8 +40,9 @@ final class RampPoints {
     }
 
     /** A point has been taken to run. */
-    void begin(RampPoint point) {
+    void begin(RampPoint point, long sequence) {
         running = point;
+        runningSequence = sequence;
         done = new CompletableFuture<>();
     }
 
@@ -71,18 +74,32 @@ final class RampPoints {
         }
     }
 
-    /** Fences and drops the holds a later command of the hold's family beats, and fences a running one. */
-    void supersedeHolds(Predicate<RampPoint.Hold> beaten) {
+    /**
+     * Fences and drops the holds a later command of the hold's family beats, and fences a running one. Only a hold
+     * accepted before {@code olderThan}, when it is present, is beaten: a hold a newer command accepted stays.
+     */
+    void supersedeHolds(Predicate<RampPoint.Hold> beaten, OptionalLong olderThan) {
         Predicate<RampPoint> test = point -> point.target().filter(beaten).isPresent();
-        drop(test);
-        if (running != null && test.test(running)) {
+        queued.removeIf(command -> {
+            RampPoint point = (RampPoint) command.spec();
+            boolean matched = test.test(point) && acceptedBefore(command.sequence(), olderThan);
+            if (matched) {
+                point.fence();
+            }
+            return matched;
+        });
+        if (running != null && test.test(running) && acceptedBefore(runningSequence, olderThan)) {
             running.fence();
         }
     }
 
+    private static boolean acceptedBefore(long sequence, OptionalLong limit) {
+        return limit.isEmpty() || sequence < limit.getAsLong();
+    }
+
     /** Fences and drops the holds that a command accepted now beats, and fences a running one. */
     void supersedeHoldsOverriddenBy(CommandSpec command) {
-        supersedeHolds(hold -> RampEffect.overriding(hold.family(), command).isPresent());
+        supersedeHolds(hold -> RampEffect.overriding(hold.family(), command).isPresent(), OptionalLong.empty());
     }
 
     /**

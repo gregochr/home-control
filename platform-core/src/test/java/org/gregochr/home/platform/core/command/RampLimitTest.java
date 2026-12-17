@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -94,7 +95,7 @@ class RampLimitTest {
         assertThat(rig.h.outcome(refused)).isEqualTo(new Outcome.Failed(FULL));
         assertThat(rig.ramp("kitchen")).as("a refused ramp holds no slot").isEmpty();
 
-        rig.h.queues.ledger().cancelRamp(QueueHarness.room("lounge"), CancelReason.DELETED, null)
+        rig.h.queues.ledger().cancelRamp(QueueHarness.room("lounge"), CancelReason.DELETED, null, OptionalLong.empty())
             .get(30, TimeUnit.SECONDS);
         CommandId again = rig.install("kitchen", dusk("c"));
 
@@ -154,9 +155,34 @@ class RampLimitTest {
         rig.install("kitchen", dusk("b"));
         rig.install("kitchen", dusk("c"));
         assertThat(rig.h.queues.rampLink().count()).as("replacements hold one slot").isEqualTo(1);
-        rig.h.queues.ledger().cancelRamp(QueueHarness.room("kitchen"), CancelReason.DELETED, null)
+        rig.h.queues.ledger().cancelRamp(QueueHarness.room("kitchen"), CancelReason.DELETED, null, OptionalLong.empty())
             .get(30, TimeUnit.SECONDS);
         assertThat(rig.h.queues.rampLink().count()).isZero();
+    }
+
+    @Test
+    void aRampThatReplacesARampOnAnotherQueueIsAdmittedAtTheLimitAndTheOldOneEnds() throws Exception {
+        CommandId old = rig.install("kitchen", dusk("a"));
+        RampSpec wide = new RampSpec("wide", "wide-body", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000), false,
+            java.util.Set.of(QueueHarness.room("kitchen")), List.of(QueueHarness.room("kitchen")));
+        CommandId newer = rig.h.enqueue("lounge", wide);
+
+        rig.h.runNext("lounge");
+
+        assertThat(rig.h.outcome(newer)).as("not refused: the slot it needs is the one it replaces").isNull();
+        assertThat(rig.ramp("lounge").orElseThrow().id()).isEqualTo(newer);
+        assertThat(rig.h.outcome(old)).isEqualTo(new Outcome.Cancelled(CancelReason.REPLACED, newer));
+        assertThat(rig.h.queues.rampLink().count()).as("the replaced ramp's slot is free again").isEqualTo(1);
+    }
+
+    @Test
+    void aRampThatReplacesNothingIsStillRefusedAtTheLimit() {
+        rig.install("kitchen", dusk("a"));
+        CommandId other = rig.h.enqueue("lounge", dusk("b"));
+
+        rig.h.runNext("lounge");
+
+        assertThat(rig.h.outcome(other)).isEqualTo(new Outcome.Failed(FULL));
     }
 
     @Test

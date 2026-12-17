@@ -33,9 +33,15 @@ final class RigQueues {
     /** The platform's real queues, with workers on virtual threads once started. */
     static CommandQueues of(StateStore store, ManualClock clock, LongSupplier ticker, ManualScheduler scheduler,
             CommandExecutor executor) {
-        return new CommandQueues(new QueueDependencies(store, clock, scheduler, executor,
-            new SonosFamilyProjection(), new ReportedOnlineAvailability(), new LivenessRegistry(),
-            Thread.ofVirtual().factory(), UUID::randomUUID, ticker));
+        return new CommandQueues(dependencies(store, clock, ticker, scheduler, executor));
+    }
+
+    /** What the queues, and a ramp runner on them, are built from. */
+    static QueueDependencies dependencies(StateStore store, ManualClock clock, LongSupplier ticker,
+            ManualScheduler scheduler, CommandExecutor executor) {
+        return new QueueDependencies(store, clock, scheduler, executor, new SonosFamilyProjection(),
+            new ReportedOnlineAvailability(), new LivenessRegistry(), Thread.ofVirtual().factory(), UUID::randomUUID,
+            ticker);
     }
 
     /** Runs a command accepted at {@code enqueuedAt} on the calling thread, with the given run time. */

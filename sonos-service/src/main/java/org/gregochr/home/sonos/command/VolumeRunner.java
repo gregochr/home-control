@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import java.util.Optional;
 
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -34,8 +35,10 @@ final class VolumeRunner {
     private final SonosTransport transport;
     private final RoomStates states;
     private final HouseholdLocks locks;
+    private final SonosRamps ramps;
 
-    VolumeRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks) {
+    VolumeRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks, SonosRamps ramps) {
+        this.ramps = ramps;
         this.transport = transport;
         this.states = states;
         this.locks = locks;
@@ -65,6 +68,8 @@ final class VolumeRunner {
         if (states.fixedVolume(run.room().player())) {
             return DeviceOutcomes.fixedVolume();
         }
+        // A ramp on another room that tracks this one ends before the write; this room's own ramp ends in its queue.
+        ramps.cancelCovering(run.context().ledger(), run.room().resource(), run, CancelReason.OVERRIDDEN);
         return underRoomVolume(run, () -> write(run, spec));
     }
 

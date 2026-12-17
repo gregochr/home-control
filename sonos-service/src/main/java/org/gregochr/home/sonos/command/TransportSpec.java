@@ -5,6 +5,8 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.gregochr.home.platform.core.command.CommandFamily;
+import org.gregochr.home.platform.core.command.RampEffect;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.room.SonosKinds;
 
 /**
@@ -48,6 +50,16 @@ public record TransportSpec(Action action) implements SonosSpec {
     @Override
     public String name() {
         return action.label();
+    }
+
+    /**
+     * A pause ends a ramp when it is accepted: any stop cancels it (owner, 2026-12-16). A play-or-pause does not: what
+     * it does depends on what the speaker is doing when it runs, so the runner ends the ramps if it pauses, and a
+     * play-or-pause that resumes leaves a fade-in that was installed while paused to go on.
+     */
+    @Override
+    public RampEffect onRamp(CommandFamily ramping) {
+        return action == Action.PAUSE ? new RampEffect.Cancel(CancelReason.PAUSED) : RampEffect.NONE;
     }
 
     @Override

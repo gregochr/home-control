@@ -28,6 +28,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param art what art may be fetched from outside hosts (ADR-0032)
  * @param mdnsGroup the mDNS group the search joins (its default is in {@code application.yaml}); read only when
  *     {@code mdns} is on
+ * @param ramps the limits of ramps
  */
 @ConfigurationProperties("sonos")
 public record SonosProperties(@DefaultValue("8781") int serverPort, @DefaultValue("3400") int eventPort,
@@ -35,7 +36,29 @@ public record SonosProperties(@DefaultValue("8781") int serverPort, @DefaultValu
         String household, @DefaultValue("3") int volumeStep, @DefaultValue("60") int maxVolume,
         @DefaultValue Map<String, Integer> maxVolumePerRoom, String defaultCoordinator,
         @DefaultValue("10m") Duration favouritesRefresh, @DefaultValue Pins pins,
-        @DefaultValue("true") boolean mdns, String mdnsGroup, @DefaultValue Art art) {
+        @DefaultValue("true") boolean mdns, String mdnsGroup, @DefaultValue Art art,
+        @DefaultValue Ramps ramps) {
+
+    /**
+     * Ramps.
+     *
+     * @param maxActive how many rooms may have a ramp installed at once; a further ramp fails with
+     *     {@code conflict}, {@code reason: ramp-limit}
+     */
+    public record Ramps(@DefaultValue("16") int maxActive) {
+
+        /**
+         * Checks the limit.
+         *
+         * @throws IllegalArgumentException if it is not positive
+         */
+        public Ramps {
+            if (maxActive < 1) {
+                throw new IllegalArgumentException("sonos.ramps.max-active must be at least 1");
+            }
+        }
+    }
+
 
     /**
      * Pins: for each kind, a key mapped to the {@code id} a resource shows in {@code GET /v1/catalogue}.

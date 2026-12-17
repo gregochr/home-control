@@ -68,6 +68,31 @@ public interface CommandLedger {
     boolean newerApplied(ResourceId resource, CommandFamily family, CommandId command);
 
     /**
+     * As {@link #recordApplied(ResourceId, CommandFamily, CommandId)}, by an acceptance sequence instead of a command.
+     * A ramp records each member's writes by the member's own base sequence (STEP-9 2.4), which is not any command's
+     * sequence once a nudge has raised it. The same locking applies.
+     *
+     * @param resource the resource
+     * @param family the family
+     * @param sequence the acceptance sequence the write is recorded as; an older one never lowers the number
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    void recordApplied(ResourceId resource, CommandFamily family, long sequence);
+
+    /**
+     * As {@link #newerApplied(ResourceId, CommandFamily, CommandId)}, by an acceptance sequence instead of a command:
+     * whether a command accepted after {@code sequence} has already applied something of the family to the resource.
+     * The same locking applies.
+     *
+     * @param resource the resource
+     * @param family the family
+     * @param sequence the acceptance sequence the caller's own writes are compared against
+     * @return true if a newer command applied
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    boolean newerApplied(ResourceId resource, CommandFamily family, long sequence);
+
+    /**
      * Gives up a resource's settling values and recomputes its desired state. Call it after the device write.
      *
      * <p>Locking: it takes the resource's queue lock itself, then the state store's lock, as a device report does, so
@@ -136,10 +161,14 @@ public interface CommandLedger {
      * Cancels the ramp installed on a resource, and the ramp commands waiting to start there, and drops the points
      * (STEP-9 2.8). It is idempotent. It takes that one queue's lock and no other.
      *
+     * <p>Order is the acceptance sequence, never the time a cancel runs: a command may cancel only what was accepted
+     * before it, so a caller states the limit, and an older command that runs late leaves a newer ramp (and its
+     * holds) alone. A cancel that is no command's passes {@code OptionalLong.empty()}, which it must justify.
+     *
      * @param resource the resource the ramp is on
      * @param reason why
      * @param by the command that cancels it, or null
-     * @param olderThan if present, only a ramp accepted before this acceptance sequence is cancelled
+     * @param olderThan if present, only a ramp (or hold) accepted before this acceptance sequence is cancelled
      * @return completes when the point that was running, if any, has finished
      * @throws IllegalArgumentException if the resource is not registered
      */
@@ -147,28 +176,24 @@ public interface CommandLedger {
             OptionalLong olderThan);
 
     /**
-     * As {@link #cancelRamp(ResourceId, CancelReason, CommandId, OptionalLong)}, whatever its age.
-     *
-     * @param resource the resource the ramp is on
-     * @param reason why
-     * @param by the command that cancels it, or null
-     * @return completes when the point that was running, if any, has finished
-     */
-    default CompletableFuture<Void> cancelRamp(ResourceId resource, CancelReason reason, CommandId by) {
-        return cancelRamp(resource, reason, by, OptionalLong.empty());
-    }
-
-    /**
      * Cancels one ramp, the installed one, if it is still the ramp the caller judged; a ramp that replaced it in the
-     * meantime is left alone (STEP-9 2.4). It takes that one queue's lock and no other.
+     * meantime is left alone (STEP-9 2.4). It takes that one queue's lock and no other. The cancelled outcome carries
+     * {@code by} as {@code byCommandId}.
+     *
+     * <p>A command cancels only a ramp accepted before it: {@code olderThan} is the command's own sequence. A cancel
+     * that no command made (a regroup the watch saw, a stop the speaker reported, a ramp point that found it was
+     * overridden by a command newer than the ramp) is ordered by the judgement it acted on and passes empty.
      *
      * @param resource the resource the ramp is on
      * @param rampId the ramp the caller judged
      * @param reason why
+     * @param by the command that cancels it, or null
+     * @param olderThan if present, the ramp is cancelled only if it was accepted before this sequence
      * @return completes when the point that was running, if any, has finished
      * @throws IllegalArgumentException if the resource is not registered
      */
-    CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason);
+    CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason,
+            CommandId by, OptionalLong olderThan);
 
     /**
      * Notes that a nudge to a member of a ramp is about to run, so that when it finishes the ramp can move to the
@@ -200,6 +225,27 @@ public interface CommandLedger {
     void clearRebase(ResourceId rampResource, CommandId rampId, CommandId nudge);
 
     /**
+     * Finds a resource's queue once and hands back its lock-free reads, for the final checks of a caller that must not
+     * wait between its last check and its send. <strong>This call is a blocking step</strong> (it takes the queues'
+     * registry monitor), so it is made before the final checks, never among them; {@link #newerApplied(ResourceId,
+     * CommandFamily, long)} and {@link #ramp(ResourceId)} look the queue up on every call and so are not final checks.
+     *
+     * @param resource the resource
+     * @return its reads, which wait for nothing
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    ResourceReads reads(ResourceId resource);
+
+    /**
+     * The acceptance sequence of a command, which may be queued or running anywhere, or finished. <strong>A blocking
+     * step</strong>: it looks through every queue, so it is made before the final checks, never among them.
+     *
+     * @param command the command
+     * @return its sequence, or empty if it is unknown or has expired
+     */
+    OptionalLong sequenceOf(CommandId command);
+
+    /**
      * The ramp installed on a resource, as last published; it takes no lock.
      *
      * @param resource the resource
@@ -229,6 +275,19 @@ public interface CommandLedger {
      * @param units the level the call aims at, in the ramp's units
      */
     default void pointAimed(ResourceId resource, CommandId rampId, double units) {
+    }
+
+    /**
+     * Tells the ramp that the call it announced with {@link #pointAimed} was certainly not applied: the device refused
+     * it, or it never reached the device. The aims of the call in progress are taken back at once, so the band falls
+     * to the last aims that landed. A call that may have been applied (it timed out, or the connection was lost after
+     * it was sent) must not be reported here: its aim stays in the band until a later call lands. Nothing happens if
+     * the ramp is not the installed one. The default does nothing, for a ledger of a test that runs no ramp.
+     *
+     * @param resource the resource the ramp is on
+     * @param rampId the ramp
+     */
+    default void pointRefused(ResourceId resource, CommandId rampId) {
     }
 
     /**

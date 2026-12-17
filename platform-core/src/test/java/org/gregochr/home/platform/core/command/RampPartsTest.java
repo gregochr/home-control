@@ -122,7 +122,7 @@ class RampPartsTest {
         CommandId mine = new CommandId(new UUID(1, 1));
         RampPoints running = new RampPoints();
         RampPoint step = (RampPoint) point(RampPoint.Kind.STEP, mine, 1).spec();
-        running.begin(step);
+        running.begin(step, 1L);
         running.dropRamp(new CommandId(new UUID(5, 5)));
         assertThat(step.fenced()).as("another ramp").isFalse();
         running.dropRamp(mine);
@@ -130,7 +130,7 @@ class RampPartsTest {
 
         RampPoints holding = new RampPoints();
         RampPoint hold = (RampPoint) point(RampPoint.Kind.HOLD, mine, 2).spec();
-        holding.begin(hold);
+        holding.begin(hold, 2L);
         holding.dropRamp(mine);
         assertThat(hold.fenced()).as("a hold outlives its ramp").isFalse();
         assertThat(holding.end()).isSameAs(holding.done());
@@ -141,16 +141,16 @@ class RampPartsTest {
         CommandId mine = new CommandId(new UUID(1, 1));
         RampPoints points = new RampPoints();
         RampPoint running = (RampPoint) point(RampPoint.Kind.HOLD, mine, 1).spec();
-        points.begin(running);
+        points.begin(running, 1L);
         QueuedCommand queuedHold = point(RampPoint.Kind.HOLD, mine, 2);
         QueuedCommand step = point(RampPoint.Kind.STEP, mine, 3);
         points.add(queuedHold);
         points.add(step);
 
-        points.supersedeHolds(hold -> false);
+        points.supersedeHolds(hold -> false, OptionalLong.empty());
         assertThat(points.snapshot()).as("nothing beats them").hasSize(2);
         assertThat(running.fenced()).isFalse();
-        points.supersedeHolds(hold -> true);
+        points.supersedeHolds(hold -> true, OptionalLong.empty());
         assertThat(points.snapshot()).containsExactly(step);
         assertThat(running.fenced()).isTrue();
 
@@ -158,6 +158,29 @@ class RampPartsTest {
         assertThat(points.isEmpty()).isTrue();
         assertThat(((RampPoint) step.spec()).fenced()).isTrue();
         new RampPoints().clear();
+    }
+
+    @Test
+    void aSweepSupersedesOnlyTheHoldsAcceptedBeforeItsOwnSequence() {
+        CommandId mine = new CommandId(new UUID(1, 1));
+        RampPoints points = new RampPoints();
+        RampPoint running = (RampPoint) point(RampPoint.Kind.HOLD, mine, 9).spec();
+        points.begin(running, 9L);
+        QueuedCommand older = point(RampPoint.Kind.HOLD, mine, 3);
+        QueuedCommand newer = point(RampPoint.Kind.HOLD, mine, 8);
+        points.add(older);
+        points.add(newer);
+
+        points.supersedeHolds(hold -> true, OptionalLong.of(5));
+
+        assertThat(points.snapshot()).as("the hold a newer command accepted stays").containsExactly(newer);
+        assertThat(((RampPoint) older.spec()).fenced()).isTrue();
+        assertThat(((RampPoint) newer.spec()).fenced()).isFalse();
+        assertThat(running.fenced()).as("a running hold of a newer command is not fenced").isFalse();
+
+        points.supersedeHolds(hold -> true, OptionalLong.of(10));
+        assertThat(points.snapshot()).isEmpty();
+        assertThat(running.fenced()).isTrue();
     }
 
     @Test
@@ -195,7 +218,8 @@ class RampPartsTest {
 
         assertThatThrownBy(() -> none.cancelRamp(LOUNGE, CancelReason.DELETED, id, OptionalLong.empty()))
             .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> none.cancelInstalledRamp(LOUNGE, id, CancelReason.DELETED))
+        assertThatThrownBy(() -> none.cancelInstalledRamp(LOUNGE, id, CancelReason.DELETED, null,
+            OptionalLong.empty()))
             .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> none.markRebase(LOUNGE, id, LOUNGE, id)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> none.appliedSequence(LOUNGE)).isInstanceOf(IllegalStateException.class);

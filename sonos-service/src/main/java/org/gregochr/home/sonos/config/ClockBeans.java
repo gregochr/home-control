@@ -3,7 +3,9 @@ package org.gregochr.home.sonos.config;
 import java.time.Clock;
 import java.util.function.LongSupplier;
 
+import org.gregochr.home.platform.core.command.RampWindow;
 import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
+import org.gregochr.home.sonos.command.RampIntake;
 import org.gregochr.home.sonos.upnp.link.LinkClocks;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
@@ -24,5 +26,16 @@ public class ClockBeans {
     @Bean
     LinkClocks linkClocks(Clock clock, @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker) {
         return new LinkClocks(clock, ticker);
+    }
+
+    /**
+     * The intake of ramp requests, against the platform's window for a ramp's {@code startAt} and length.
+     *
+     * @param window the starter's window
+     * @return the intake
+     */
+    @Bean
+    RampIntake rampIntake(RampWindow window) {
+        return new RampIntake(window);
     }
 }

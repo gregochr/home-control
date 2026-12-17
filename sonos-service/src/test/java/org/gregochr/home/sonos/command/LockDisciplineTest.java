@@ -182,7 +182,9 @@ class LockDisciplineTest {
         try (SonosRig rig = SonosRig.grouped(1, 2)) {
             rig.sonos.failNext(Step.PLAY, 1, new CallResult.Refused<>(Refusal.NOT_COORDINATOR_OR_UNPLAYABLE, 800,
                 Step.PLAY));
-            rig.sonos.readsAnswer(new CallResult.Ok<>(Topologies.grouped(2, 2, 1)));
+            for (int i = 0; i < 2; i++) {
+                rig.sonos.readsAnswer(new CallResult.Ok<>(Topologies.grouped(2, 2, 1)));
+            }
             rig.sonos.onCall(call -> {
                 if (call.equals("play(1)")) {
                     rig.clock.advance(Duration.ofSeconds(10));
@@ -217,7 +219,8 @@ class LockDisciplineTest {
 
             assertThat(run.get(TestPatience.SECONDS, TimeUnit.SECONDS)).isEqualTo(new Outcome.Succeeded(false,
                 null));
-            assertThat(rig.sonos.calls()).containsExactly("play(1)", "readTopology(2)", "play(2)");
+            assertThat(rig.sonos.calls()).containsExactly("play(1)", "readTopology(2)",
+                "readTopology(2)", "play(2)");
             Bounded.join(holder);
         }
     }

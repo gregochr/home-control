@@ -131,9 +131,9 @@ class RampBoundariesTest {
 
         assertThat(rig.h.queues.rampLink().anyRamp()).isTrue();
         assertThat(rig.h.queues.rampLink().covering(kitchen)).extracting(RampView::id).containsExactly(id);
-        rig.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
+        rig.watch.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
         rig.h.report("lounge", Map.of("online", true));
-        assertThat(rig.reportsWatched).as("the watch judged a report in the window").isNotEmpty();
+        assertThat(rig.watch.reportsWatched).as("the watch judged a report in the window").isNotEmpty();
         assertThat(rig.h.outcome(id)).isEqualTo(new Outcome.Cancelled(CancelReason.EXTERNAL_CHANGE, null));
     }
 

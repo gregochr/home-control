@@ -21,6 +21,7 @@ import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.gregochr.home.platform.core.command.RampView;
+import org.gregochr.home.platform.core.command.ResourceReads;
 import org.gregochr.home.platform.core.command.Sweep;
 import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.device.CallResult;
@@ -60,6 +61,16 @@ class VolumeWriteLedgerTest {
         @Override
         public boolean newerApplied(ResourceId resource, CommandFamily family, CommandId command) {
             return real.newerApplied(resource, family, command);
+        }
+
+        @Override
+        public void recordApplied(ResourceId resource, CommandFamily family, long sequence) {
+            real.recordApplied(resource, family, sequence);
+        }
+
+        @Override
+        public boolean newerApplied(ResourceId resource, CommandFamily family, long sequence) {
+            return real.newerApplied(resource, family, sequence);
         }
 
         @Override
@@ -107,13 +118,23 @@ class VolumeWriteLedgerTest {
 
         @Override
         public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId,
-                CancelReason reason) {
-            return real.cancelInstalledRamp(resource, rampId, reason);
+                CancelReason reason, CommandId by, OptionalLong olderThan) {
+            return real.cancelInstalledRamp(resource, rampId, reason, by, olderThan);
         }
 
         @Override
         public void clearRebase(ResourceId rampResource, CommandId rampId, CommandId nudge) {
             real.clearRebase(rampResource, rampId, nudge);
+        }
+
+        @Override
+        public ResourceReads reads(ResourceId resource) {
+            return real.reads(resource);
+        }
+
+        @Override
+        public OptionalLong sequenceOf(CommandId command) {
+            return real.sequenceOf(command);
         }
 
         @Override
