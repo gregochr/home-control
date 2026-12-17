@@ -5,7 +5,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.UUID;
 
+import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.command.WatchResult;
 import org.gregochr.home.platform.core.state.CancelReason;
@@ -26,6 +28,7 @@ class SonosRampWatchTest {
     private static final String PLAYING = TransportState.PLAYING.name();
 
     private SonosRig rig;
+    private final RampStops stops = new RampStops();
     private SonosRampWatch watch;
     private Catalogue.RoomEntry lounge;
     private Catalogue.RoomEntry kitchen;
@@ -34,11 +37,12 @@ class SonosRampWatchTest {
     @BeforeEach
     void start() {
         rig = SonosRig.grouped(1, 2);
-        watch = new SonosRampWatch(rig.states, () -> NOW, LIFE);
+        watch = new SonosRampWatch(rig.states, () -> NOW, LIFE, stops);
         lounge = rig.states.catalogue().roomOf(FakeIds.player(1)).orElseThrow();
         kitchen = rig.states.catalogue().roomOf(FakeIds.player(2)).orElseThrow();
         ramp = mock(RampView.class);
         when(ramp.resource()).thenReturn(lounge.resource());
+        when(ramp.id()).thenReturn(new CommandId(UUID.randomUUID()));
         when(ramp.prevAim()).thenReturn(40.0);
         when(ramp.aim()).thenReturn(38.0);
     }
@@ -48,28 +52,73 @@ class SonosRampWatchTest {
         rig.close();
     }
 
+    /** A report is judged by what the watch has seen of the ramp, so each case of a test starts on a new one. */
+    private void anotherRamp() {
+        when(ramp.id()).thenReturn(new CommandId(UUID.randomUUID()));
+    }
+
     private RoomState state(Catalogue.RoomEntry room, String playback, Integer volume, String mediaKey) {
         return new RoomState(room.id(), true, false, "lounge", List.of("lounge", "kitchen"), playback, volume, false,
             false, null, null, null, null, null, mediaKey);
     }
 
     @Test
-    void aChangeFromPlayingToAnythingElseCancelsPaused() {
-        for (TransportState to : List.of(TransportState.PAUSED, TransportState.STOPPED, TransportState.NO_MEDIA,
-            TransportState.TRANSITIONING)) {
+    void aChangeFromPlayingToASettledStateCancelsPaused() {
+        for (TransportState to : List.of(TransportState.PAUSED, TransportState.STOPPED, TransportState.NO_MEDIA)) {
             assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), state(lounge, to.name(), 38, "a"), ramp))
                 .as(to.name()).isEqualTo(new WatchResult.Cancel(CancelReason.PAUSED));
         }
     }
 
     @Test
+    void aTransitionBetweenTwoTracksOfAQueueKeepsTheRamp() {
+        assertThat(watch.onReport(state(lounge, PLAYING, 38, "queue"), state(lounge, "TRANSITIONING", 38, "queue"), ramp))
+            .isNotInstanceOf(WatchResult.Cancel.class);
+        assertThat(watch.onReport(state(lounge, "TRANSITIONING", 38, "queue"), state(lounge, PLAYING, 38, "queue"),
+            ramp)).isNotInstanceOf(WatchResult.Cancel.class);
+    }
+
+    @Test
+    void aTransitionThatSettlesInAStopCancelsPausedHoweverManyReportsCameBetween() {
+        watch.onReport(state(lounge, PLAYING, 38, "queue"), state(lounge, "TRANSITIONING", 38, "queue"), ramp);
+        watch.onReport(state(lounge, "TRANSITIONING", 38, "queue"), state(lounge, "TRANSITIONING", 38, "queue"), ramp);
+
+        assertThat(watch.onReport(state(lounge, "TRANSITIONING", 38, "queue"), state(lounge, "STOPPED", 38, "queue"),
+            ramp)).isEqualTo(new WatchResult.Cancel(CancelReason.PAUSED));
+    }
+
+    @Test
+    void aStopTheWatchNeverSawAPlayBeforeDoesNotCancelButOneAfterALaterPlayDoes() {
+        watch.onReport(state(lounge, "TRANSITIONING", 38, "a"), state(lounge, "STOPPED", 38, "a"), ramp);
+        watch.onReport(state(lounge, "STOPPED", 38, "a"), state(lounge, PLAYING, 38, "a"), ramp);
+
+        assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), state(lounge, "PAUSED", 38, "a"), ramp))
+            .isEqualTo(new WatchResult.Cancel(CancelReason.PAUSED));
+    }
+
+    @Test
+    void theNextTrackOfTheSameSourceKeepsTheRampAndANewSourceAfterATransitionCancels() {
+        assertThat(watch.onReport(state(lounge, PLAYING, 38, "queue"), state(lounge, PLAYING, 38, "queue"), ramp))
+            .as("the key is the source's, and a next track leaves it as it was")
+            .isNotInstanceOf(WatchResult.Cancel.class);
+        watch.onReport(state(lounge, PLAYING, 38, "queue"), state(lounge, "TRANSITIONING", 38, "other"), ramp);
+
+        assertThat(watch.onReport(state(lounge, "TRANSITIONING", 38, "other"), state(lounge, PLAYING, 38, "other"),
+            ramp)).isEqualTo(new WatchResult.Cancel(CancelReason.PAUSED));
+    }
+
+    @Test
     void aStateAloneNeverCancels() {
+        anotherRamp();
         assertThat(watch.onReport(state(lounge, "TRANSITIONING", 38, "a"), state(lounge, "STOPPED", 38, "a"), ramp))
             .isNotInstanceOf(WatchResult.Cancel.class);
+        anotherRamp();
         assertThat(watch.onReport(state(lounge, "STOPPED", 38, "a"), state(lounge, PLAYING, 38, "a"), ramp))
             .isNotInstanceOf(WatchResult.Cancel.class);
+        anotherRamp();
         assertThat(watch.onReport(state(lounge, "PAUSED", 38, "a"), state(lounge, "PAUSED", 38, "a"), ramp))
             .isNotInstanceOf(WatchResult.Cancel.class);
+        anotherRamp();
         assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), state(lounge, null, 38, "a"), ramp))
             .as("a report that does not carry the playback says nothing about it")
             .isNotInstanceOf(WatchResult.Cancel.class);
@@ -77,12 +126,16 @@ class SonosRampWatchTest {
 
     @Test
     void aNewStreamWhilePlayingCancelsAndTheSameStreamDoesNot() {
+        anotherRamp();
         assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), state(lounge, PLAYING, 38, "b"), ramp))
             .isEqualTo(new WatchResult.Cancel(CancelReason.PAUSED));
+        anotherRamp();
         assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), state(lounge, PLAYING, 38, "a"), ramp))
             .isNotInstanceOf(WatchResult.Cancel.class);
+        anotherRamp();
         assertThat(watch.onReport(state(lounge, PLAYING, 38, null), state(lounge, PLAYING, 38, "b"), ramp))
             .as("no earlier stream to compare with").isNotInstanceOf(WatchResult.Cancel.class);
+        anotherRamp();
         assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), state(lounge, PLAYING, 38, null), ramp))
             .as("no later stream to compare with").isNotInstanceOf(WatchResult.Cancel.class);
     }

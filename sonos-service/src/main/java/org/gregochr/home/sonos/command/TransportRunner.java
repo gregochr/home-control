@@ -51,6 +51,15 @@ final class TransportRunner {
         });
     }
 
+    /**
+     * A pause on a coordinator, for a caller that already holds T for reading and has read the group: a ramp's end
+     * checks the group and pauses under the one hold, so the group it checked is the group it pauses.
+     */
+    Outcome.Executed pauseHeld(Run run, PlayerId coordinator) throws InterruptedException,
+        HouseholdLocks.LockWaitException {
+        return onCoordinator(run, new TransportSpec(TransportSpec.Action.PAUSE), coordinator);
+    }
+
     private Outcome.Executed onCoordinator(Run run, TransportSpec spec, PlayerId coordinator)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         CallResult<Void> first = locks.underCoordinator(coordinator, run.lockDeadline(),

@@ -78,7 +78,8 @@ final class RigWiring {
     SonosExecutor executor(FakeSonos sonos, RoomStates states, HouseholdLocks locks, ManualClock clock,
                            Duration relativeLockWait, int maxRamps) {
         SonosRampSettings ramp = maxRamps > 0
-            ? new SonosRampSettings(maxRamps, SonosRampSettings.DEFAULT.markLifeNanos()) : SonosRampSettings.DEFAULT;
+            ? new SonosRampSettings(maxRamps, SonosRampSettings.DEFAULT.markLifeNanos(),
+                SonosRampSettings.DEFAULT.stops()) : SonosRampSettings.DEFAULT;
         return new SonosExecutor(sonos, states, locks, refresh(), wakingWaiter(clock),
             new SonosExecutor.Timing(relativeLockWait, Duration.ofSeconds(2)), ramp);
     }

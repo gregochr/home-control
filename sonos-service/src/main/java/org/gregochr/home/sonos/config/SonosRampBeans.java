@@ -9,6 +9,7 @@ import org.gregochr.home.platform.core.command.QueueConfig;
 import org.gregochr.home.platform.core.command.RampPacer;
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.command.RampWatch;
+import org.gregochr.home.platform.core.command.WatchResult;
 import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
 import org.gregochr.home.sonos.command.SonosRampPacing;
@@ -75,6 +76,17 @@ public class SonosRampBeans {
     @Bean
     RampWatch rampWatch(RoomStates states, @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker,
             SonosRampSettings ramps) {
-        return new SonosRampWatch(states, ticker, ramps.markLifeNanos())::onReport;
+        SonosRampWatch watch = new SonosRampWatch(states, ticker, ramps.markLifeNanos(), ramps.stops());
+        return new RampWatch() {
+            @Override
+            public WatchResult onReport(Object previous, Object reported, RampView ramp) {
+                return watch.onReport(previous, reported, ramp);
+            }
+
+            @Override
+            public void onPausing(Object previous, Object reported, RampView ramp) {
+                watch.onPausing(reported, ramp);
+            }
+        };
     }
 }

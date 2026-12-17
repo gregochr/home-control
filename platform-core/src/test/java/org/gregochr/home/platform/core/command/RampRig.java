@@ -32,6 +32,7 @@ final class RampRig {
     volatile RuntimeException watchFailure;
     volatile boolean onPending;
     final List<Object> reportsWatched = new CopyOnWriteArrayList<>();
+    final List<Object> reportsPausing = new CopyOnWriteArrayList<>();
     volatile Function<RampPoint, Outcome.Executed> pointBehaviour;
     volatile CommandExecutor rampExecutor;
     volatile CommandExecutor other = (command, context) -> new Outcome.Succeeded(false, null);
@@ -52,12 +53,23 @@ final class RampRig {
         h = harness;
         pointBehaviour = this::landed;
         h.behaviour = this::execute;
-        runner = new RampRunner(h.queues, h.deps, pacer, (previous, reported, ramp) -> {
-            reportsWatched.add(reported);
-            if (watchFailure != null) {
-                throw watchFailure;
+        runner = new RampRunner(h.queues, h.deps, pacer, new RampWatch() {
+            @Override
+            public WatchResult onReport(Object previous, Object reported, RampView ramp) {
+                reportsWatched.add(reported);
+                if (watchFailure != null) {
+                    throw watchFailure;
+                }
+                return watched;
             }
-            return watched;
+
+            @Override
+            public void onPausing(Object previous, Object reported, RampView ramp) {
+                reportsPausing.add(reported);
+                if (watchFailure != null) {
+                    throw watchFailure;
+                }
+            }
         });
     }
 

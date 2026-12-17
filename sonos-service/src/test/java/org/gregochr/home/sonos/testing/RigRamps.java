@@ -10,6 +10,8 @@ import org.gregochr.home.platform.core.command.QueueDependencies;
 import org.gregochr.home.platform.core.command.RampPacer;
 import org.gregochr.home.platform.core.command.RampRunner;
 import org.gregochr.home.platform.core.command.RampView;
+import org.gregochr.home.platform.core.command.RampWatch;
+import org.gregochr.home.platform.core.command.WatchResult;
 import org.gregochr.home.sonos.command.SonosRampPacing;
 import org.gregochr.home.sonos.command.SonosRampSettings;
 import org.gregochr.home.sonos.command.SonosRampWatch;
@@ -23,7 +25,8 @@ final class RigRamps {
 
     static RampRunner runner(CommandQueues queues, QueueDependencies deps, RoomStates states, LongSupplier ticker) {
         SonosRampPacing pacing = new SonosRampPacing();
-        SonosRampWatch watch = new SonosRampWatch(states, ticker, SonosRampSettings.DEFAULT.markLifeNanos());
+        SonosRampWatch watch = new SonosRampWatch(states, ticker, SonosRampSettings.DEFAULT.markLifeNanos(),
+            SonosRampSettings.DEFAULT.stops());
         return new RampRunner(queues, deps, new RampPacer() {
             @Override
             public Optional<Long> nextCall(RampView ramp, long nowTick) {
@@ -39,6 +42,16 @@ final class RigRamps {
             public void declined(RampView ramp) {
                 pacing.declined(ramp);
             }
-        }, watch::onReport);
+        }, new RampWatch() {
+            @Override
+            public WatchResult onReport(Object previous, Object reported, RampView ramp) {
+                return watch.onReport(previous, reported, ramp);
+            }
+
+            @Override
+            public void onPausing(Object previous, Object reported, RampView ramp) {
+                watch.onPausing(reported, ramp);
+            }
+        });
     }
 }

@@ -191,6 +191,45 @@ class RampPointsTest {
     }
 
     @Test
+    void aReportWhileTheDeviceIsBeingPausedGoesToThePausingHookAndNotToTheWatch() {
+        rig.tick("lounge");
+        rig.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
+        Map<String, Object> report = Map.of("online", false);
+        rig.pointBehaviour = point -> {
+            if (point.kind() == RampPoint.Kind.END) {
+                rig.h.queues.ledger().commitPausing(QueueHarness.room("lounge"), ramp);
+                rig.h.report("lounge", report);
+            }
+            return rig.landed(point);
+        };
+        rig.pacer.next = view -> Optional.empty();
+        rig.advance(Duration.ofSeconds(61));
+        rig.h.runNext("lounge");
+
+        assertThat(rig.reportsPausing).containsExactly(report);
+        assertThat(rig.reportsWatched).as("a ramp past its commit point is not judged").isEmpty();
+    }
+
+    @Test
+    void aPausingHookThatThrowsIsIgnoredAndTheRampStillEnds() {
+        rig.tick("lounge");
+        rig.watchFailure = new IllegalStateException("broken");
+        rig.pointBehaviour = point -> {
+            if (point.kind() == RampPoint.Kind.END) {
+                rig.h.queues.ledger().commitPausing(QueueHarness.room("lounge"), ramp);
+                rig.h.report("lounge", Map.of("online", false));
+            }
+            return rig.landed(point);
+        };
+        rig.pacer.next = view -> Optional.empty();
+        rig.advance(Duration.ofSeconds(61));
+        rig.h.runNext("lounge");
+
+        assertThat(rig.reportsPausing).hasSize(1);
+        assertThat(rig.h.outcome(ramp)).isEqualTo(new Outcome.Succeeded(false, null));
+    }
+
+    @Test
     void aCancelFromTheWatchEndsTheRampWithItsReasonOnceArmed() {
         rig.tick("lounge");
         rig.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);

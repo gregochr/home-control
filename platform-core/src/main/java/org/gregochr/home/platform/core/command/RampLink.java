@@ -116,6 +116,10 @@ final class RampLink {
      * its end, and a watch that throws is logged and taken to have said nothing.
      */
     WatchResult judge(Object previous, Object reported, RampView ramp) {
+        if (ramp.phase() == RampView.Phase.PAUSING) {
+            tellPausing(previous, reported, ramp);
+            return WatchResult.NONE;
+        }
         if (!ramp.armed() || ramp.phase().ending()) {
             return WatchResult.NONE;
         }
@@ -124,6 +128,14 @@ final class RampLink {
         } catch (RuntimeException e) {
             LOG.error("The ramp watch failed for {}; the report is ignored", ramp.resource().identity(), e);
             return WatchResult.NONE;
+        }
+    }
+
+    private void tellPausing(Object previous, Object reported, RampView ramp) {
+        try {
+            runner.watch().onPausing(previous, reported, ramp);
+        } catch (RuntimeException e) {
+            LOG.error("The ramp watch failed for {}; the report is ignored", ramp.resource().identity(), e);
         }
     }
 
