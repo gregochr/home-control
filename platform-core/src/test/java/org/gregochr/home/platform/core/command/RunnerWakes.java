@@ -27,6 +27,6 @@ public final class RunnerWakes {
      *     retry on the clock; the caller repeats the pass at the same time until it is true
      */
     public static boolean passIsComplete(RampRunner runner) {
-        return runner.wakeFor() != RampRunner.RETRY;
+        return runner.wakeFor().complete();
     }
 }

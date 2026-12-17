@@ -11,6 +11,7 @@ import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Refusal;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.Bodies;
@@ -90,6 +91,29 @@ class VolumeRampEndTest {
         assertThat(pauses()).as("the retry did not pause the group that room 3 now coordinates").isEqualTo(before);
         assertThat(rig.sonos.calls()).doesNotContain("pause(3)");
         assertThat(rig.await(ramp).outcome()).isNotNull();
+    }
+
+    @Test
+    void aPauseTheSpeakerRefusesIsNeverSentToTheCoordinatorAFreshReadFindsAndTheEndIsCheckedAgain()
+        throws Exception {
+        // A direct read of the household, which only a redirect after a refusal would make, finds room 3 coordinating
+        // the group; the link's cache, which the end reads, still has room 1 coordinating it.
+        rig.sonos.readsAnswer(new CallResult.Ok<>(Topologies.groups(3, new int[] {3, 1, 2})));
+        rig.sonos.failAlways(Step.PAUSE, 1, new CallResult.Refused<>(Refusal.NOT_AVAILABLE_NOW, 701, Step.PAUSE));
+        CommandId ramp = post(SLEEP);
+        installed();
+        RampPump.advance(rig, 1, 21);
+        Eventually.await("the pause to have been refused", () -> pauses() >= 1);
+        assertThat(rig.sonos.calls()).as("the refusal was not followed to another coordinator")
+            .doesNotContain("pause(3)");
+        long before = pauses();
+
+        rig.sonos.publish(Topologies.groups(3, new int[] {3, 1, 2}));
+        RampPump.advance(rig, 1, 3);
+
+        assertThat(pauses()).as("once the group changed the end pauses nothing").isEqualTo(before);
+        assertThat(rig.sonos.calls()).doesNotContain("pause(3)");
+        assertThat(rig.await(ramp).outcome()).isInstanceOf(Outcome.Succeeded.class);
     }
 
     @Test

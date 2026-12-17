@@ -69,11 +69,15 @@ final class TransportRunner {
 
     /**
      * A pause on a coordinator, for a caller that already holds T for reading and has read the group: a ramp's end
-     * checks the group and pauses under the one hold, so the group it checked is the group it pauses.
+     * checks the group and pauses under the one hold, so the group it checked is the group it pauses. A refusal is
+     * returned as it is and never followed to another coordinator, as a command's own pause is
+     * ({@code afterRefusal}): the ramp's end is tried again, and each try reads the group and checks it against the
+     * rooms the ramp tracks, so a room regrouped in the Sonos app is not paused as another group's coordinator.
      */
     Outcome.Executed pauseHeld(Run run, PlayerId coordinator) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        return onCoordinator(run, new TransportSpec(TransportSpec.Action.PAUSE), coordinator, new AtomicBoolean());
+        return outcome(locks.underCoordinator(coordinator, run.lockDeadline(),
+            () -> transport.pause(coordinator, run.callDeadline())));
     }
 
     private Outcome.Executed onCoordinator(Run run, TransportSpec spec, PlayerId coordinator, AtomicBoolean paused)

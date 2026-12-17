@@ -44,14 +44,14 @@ final class SonosRampStarter {
     }
 
     Outcome.Executed start(Run run, RampSpec spec) {
-        Optional<Group> group = transport.topology().flatMap(topology -> topology.groupOf(run.room().player()));
-        Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
-        if (unusable.isPresent()) {
-            return unusable.get();
+        DeviceOutcomes.Usable usable = DeviceOutcomes.usable(
+            transport.topology().flatMap(topology -> topology.groupOf(run.room().player())));
+        if (!usable.ok()) {
+            return usable.failure();
         }
         CommandLedger ledger = run.context().ledger();
         ResourceId own = run.room().resource();
-        Set<ResourceId> others = others(group.get(), own);
+        Set<ResourceId> others = others(usable.group(), own);
         Map<ResourceId, Long> sequences = new HashMap<>();
         others.forEach(member -> sequences.put(member, ledger.appliedSequence(member)));
         Optional<Outcome.Failed> refusal = refusal(run, ledger, own, others);

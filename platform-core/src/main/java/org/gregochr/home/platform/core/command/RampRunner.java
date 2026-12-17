@@ -178,28 +178,35 @@ public final class RampRunner {
     }
 
     /**
-     * Makes the pass of {@link #wake()} and says how long it armed the next wake for. {@link #RETRY} (the same
-     * instance) means the pass left something undone, such as a busy queue lock: a test that moves time by hand uses
-     * it to repeat the pass instead of waiting for a retry the clock it holds would never reach.
+     * What a pass came to.
+     *
+     * @param armedFor how long the next wake was armed for
+     * @param complete false if the pass left something undone, such as a busy queue lock, so that it armed
+     *     {@link #RETRY}: a test that moves time by hand repeats the pass instead of waiting for a retry the clock it
+     *     holds would never reach
      */
-    Duration wakeFor() {
-        if (stopped) {
-            return LONGEST_SLEEP;
-        }
-        fired();
-        Duration next = LONGEST_SLEEP;
-        try {
-            next = pass();
-        } catch (RuntimeException e) {
-            LOG.error("The ramp runner failed; it will look again", e);
-            next = RETRY;
-        } finally {
-            arm(next);
-        }
-        return next;
+    record Wake(Duration armedFor, boolean complete) {
     }
 
-    private Duration pass() {
+    /** Makes the pass of {@link #wake()} and says what it came to. */
+    Wake wakeFor() {
+        if (stopped) {
+            return new Wake(LONGEST_SLEEP, true);
+        }
+        fired();
+        Wake made = new Wake(LONGEST_SLEEP, true);
+        try {
+            made = pass();
+        } catch (RuntimeException e) {
+            LOG.error("The ramp runner failed; it will look again", e);
+            made = new Wake(RETRY, false);
+        } finally {
+            arm(made.armedFor());
+        }
+        return made;
+    }
+
+    private Wake pass() {
         long now = deps.ticker().getAsLong();
         List<RampView> due = new ArrayList<>();
         long soonest = Long.MAX_VALUE;
@@ -223,7 +230,7 @@ public final class RampRunner {
         }
         retry |= !issue(due, now);
         long wait = Math.min(soonest, LONGEST_SLEEP.toNanos());
-        return retry ? RETRY : Duration.ofNanos(wait);
+        return retry ? new Wake(RETRY, false) : new Wake(Duration.ofNanos(wait), true);
     }
 
     /**

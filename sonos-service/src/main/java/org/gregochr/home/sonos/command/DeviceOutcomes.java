@@ -98,6 +98,32 @@ final class DeviceOutcomes {
         return group.get().coordinator() == null ? Optional.of(noCoordinator()) : Optional.empty();
     }
 
+    /**
+     * A room's group as a command can use it, or why it cannot.
+     *
+     * @param group the group, or null when the command cannot go on
+     * @param failure the outcome that ends the command, or null when it can go on
+     */
+    record Usable(Group group, Outcome.Failed failure) {
+
+        /** True if the command can go on with the group. */
+        boolean ok() {
+            return failure == null;
+        }
+    }
+
+    /**
+     * The same as {@link #unusable}, with the group in hand when there is one to use, so a caller reads it without
+     * unwrapping an optional.
+     *
+     * @param group the room's group, empty if the room is in none
+     * @return the group to use, or the outcome that ends the command
+     */
+    static Usable usable(Optional<Group> group) {
+        Optional<Outcome.Failed> failure = unusable(group);
+        return new Usable(failure.isPresent() ? null : group.orElse(null), failure.orElse(null));
+    }
+
     /** The group was regrouped (in the Sonos app, say) while the command waited; nothing was written. */
     static Outcome.Failed groupChanged() {
         return new Outcome.Failed(SonosProblems.conflict("The room's group changed while the command waited",

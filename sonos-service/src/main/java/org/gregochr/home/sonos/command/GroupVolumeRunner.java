@@ -52,12 +52,12 @@ final class GroupVolumeRunner {
 
     Outcome.Executed run(Run run, GroupVolumeSpec spec) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        Optional<Group> seen = group(run);
-        Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(seen);
-        if (unusable.isPresent()) {
-            return unusable.get();
+        DeviceOutcomes.Usable first = DeviceOutcomes.usable(group(run));
+        if (!first.ok()) {
+            return first.failure();
         }
-        List<GroupTarget> targets = GroupTarget.of(seen.get(), states.published(), states.maxVolume());
+        Group seen = first.group();
+        List<GroupTarget> targets = GroupTarget.of(seen, states.published(), states.maxVolume());
         CommandLedger ledger = run.context().ledger();
         // Every ramp that tracks a member ends before anything is written (the ramp on this room ends in its queue).
         for (GroupTarget target : targets) {
@@ -71,13 +71,12 @@ final class GroupVolumeRunner {
         OlderCommands.await(ledger, sweep(ledger, targets, run.command().id()),
             OlderCommands.limit(run.lockDeadline()));
         return locks.underTopologyRead(run.lockDeadline(), () -> {
-            Optional<Group> current = group(run);
-            Optional<Outcome.Failed> nowUnusable = DeviceOutcomes.unusable(current);
+            DeviceOutcomes.Usable current = DeviceOutcomes.usable(group(run));
             Outcome.Executed outcome;
-            if (nowUnusable.isPresent()) {
-                outcome = nowUnusable.get();
-            } else if (sameGroup(seen.get(), current.get())) {
-                outcome = write(run, spec, seen.get(), targets);
+            if (!current.ok()) {
+                outcome = current.failure();
+            } else if (sameGroup(seen, current.group())) {
+                outcome = write(run, spec, seen, targets);
             } else {
                 outcome = DeviceOutcomes.groupChanged();
             }

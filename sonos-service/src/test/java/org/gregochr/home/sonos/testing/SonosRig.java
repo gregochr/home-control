@@ -106,6 +106,7 @@ public final class SonosRig implements AutoCloseable {
         rig.sonos.publish(Topologies.grouped(1, players));
         rig.ramps = RigRamps.runner(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker());
         rig.queues.start();
+        RigOnline.await(rig, players);
         return rig;
     }
 
@@ -120,6 +121,7 @@ public final class SonosRig implements AutoCloseable {
         rig.sonos.publish(Topologies.of(1, players));
         rig.ramps = RigRamps.runner(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker());
         rig.queues.start();
+        RigOnline.await(rig, players);
         return rig;
     }
 
@@ -133,6 +135,7 @@ public final class SonosRig implements AutoCloseable {
         rig.sonos.publish(Topologies.grouped(1, players));
         rig.ramps = RigRamps.runner(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker());
         rig.queues.start();
+        RigOnline.await(rig, players);
         return rig;
     }
 

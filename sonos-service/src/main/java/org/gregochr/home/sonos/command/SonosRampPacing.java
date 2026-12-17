@@ -77,11 +77,7 @@ public final class SonosRampPacing {
      * @param ramp the ramp that was chosen and not served
      */
     public void declined(RampView ramp) {
-        Optional<Long> before = beforeChoice.remove(ramp.id());
-        if (before == null || before.isEmpty()) {
-            issued.remove(ramp.id());
-        } else {
-            issued.put(ramp.id(), before.get());
-        }
+        Optional<Long> before = Optional.ofNullable(beforeChoice.remove(ramp.id())).flatMap(earlier -> earlier);
+        before.ifPresentOrElse(tick -> issued.put(ramp.id(), tick), () -> issued.remove(ramp.id()));
     }
 }

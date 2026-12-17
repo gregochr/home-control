@@ -21,17 +21,23 @@ import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.room.SonosKinds;
 
 /**
- * Executes the points of a volume ramp (docs/STEP-9.md 2.4, 2.5). A point writes the level the curve has at the moment
- * it is sent, which is resampled then (a point that ran late writes where the curve is, not where it was planned), to
- * every room of the group that the ramp tracks, each capped at its own maximum. The locks are the ones a group volume
- * takes: T for reading, the coordinator's volume lock, then each room's own W; nothing else is taken, and no queue
- * lock is taken while a device lock is held except through the ledger, which ranks last.
+ * Executes the points of a volume ramp (docs/STEP-9.md 2.3, 2.4, 2.5). A point writes the level the curve has at the
+ * moment it is sent, to every room of the group that the ramp tracks, each capped at its own maximum. The locks are
+ * the ones a group volume takes: T for reading, the coordinator's volume lock, then each room's own W; nothing else
+ * is taken, and no queue lock is taken while a device lock is held except through the ledger, which ranks last.
  *
- * <p>Under each room's W the point first asks whether a command accepted after the ramp's base for that room has
- * written the room since: that is an override and cancels the ramp {@code overridden}, unless a nudge that rebases
- * the ramp has announced itself on the room (a live mark), when the point leaves that room alone and the rebase
- * brings the ramp to the nudge's level. The cancel is made after every lock is released, and not waited for, because
- * it waits for this point.
+ * <p><strong>Nothing about the ramp is carried across a lock wait.</strong> The view the point is handed is read
+ * before the locks, and the waits for them can take seconds, during which a nudge can rebase the ramp (a new plan, a
+ * raised base, a mark), the ramp can be replaced or cancelled, and the clock moves on. So under each room's W the
+ * point reads the ramp's current view again and judges and writes from that: the level is the curve's at that moment
+ * (a point that ran late writes where the curve is, not where it was planned), and the level and the time it was
+ * sampled at are what the point reports as applied.
+ *
+ * <p>Under each room's W the point asks whether a command accepted after the ramp's base for that room has written
+ * the room since: that is an override and cancels the ramp {@code overridden}, unless a nudge that rebases the ramp
+ * has announced itself on the room (a live mark), when the point leaves that room alone and the rebase brings the
+ * ramp to the nudge's level. Both are read from the current view. The cancel is made after every lock is released,
+ * and not waited for, because it waits for this point.
  *
  * <p>The end writes the target and, for a ramp that pauses at the end, takes the commit point and pauses through the
  * transport runner. An end taken again after the commit point goes straight to the pause.
@@ -64,37 +70,55 @@ final class VolumeRampRunner {
      * @param reached true if a call may have reached a speaker (it landed, or it failed in a way that does not say
      *     the speaker did nothing): the point's aim then stays in the ramp's band until a call lands
      * @param regrouped true if the room's group is no longer the rooms the ramp tracks, so nothing was written
+     * @param units the level the last room that took one was given, as the curve had it when that call was made
+     * @param at the ticker's reading when that level was sampled
      */
     private record Written(int rooms, List<ResourceId> overridden, Outcome.Failed failure, boolean reached,
-                           boolean regrouped) {
-
-        Written(int rooms, List<ResourceId> overridden, Outcome.Failed failure, boolean reached) {
-            this(rooms, overridden, failure, reached, false);
-        }
+                           boolean regrouped, double units, long at) {
 
         static Written nothingSent(Outcome.Failed failure) {
-            return new Written(0, List.of(), failure, false);
+            return new Written(0, List.of(), failure, false, false, 0, 0);
+        }
+
+        static Written groupChanged() {
+            return new Written(0, List.of(), null, false, true, 0, 0);
+        }
+
+        static Written skipped(List<ResourceId> overridden) {
+            return new Written(0, overridden, null, false, false, 0, 0);
+        }
+
+        static Written failed(Outcome.Failed failure, boolean reached) {
+            return new Written(0, List.of(), failure, reached, false, 0, 0);
+        }
+
+        static Written wrote(double units, long at) {
+            return new Written(1, List.of(), null, true, false, units, at);
         }
     }
 
     Outcome.Executed point(Run run, RampPoint point) throws InterruptedException, HouseholdLocks.LockWaitException {
-        Optional<RampView> found = run.context().ledger().ramp(run.context().resource())
-            .filter(view -> view.id().equals(point.rampId()));
+        Optional<RampView> found = latest(run, point);
         if (found.isEmpty() || point.fenced() || point.kind() == RampPoint.Kind.HOLD) {
             return new Outcome.Succeeded(false, null);
         }
-        return point.kind() == RampPoint.Kind.END ? end(run, point, found.get()) : step(run, point, found.get());
+        return point.kind() == RampPoint.Kind.END ? end(run, point, found.get()) : step(run, point);
     }
 
-    private Outcome.Executed step(Run run, RampPoint point, RampView view) throws InterruptedException,
+    /** The ramp as it is published now, if it is still the one the point belongs to. */
+    private static Optional<RampView> latest(Run run, RampPoint point) {
+        return run.context().ledger().ramp(run.context().resource())
+            .filter(view -> view.id().equals(point.rampId()));
+    }
+
+    /** A step: the level is sampled from the curve under each room's W, when its call is about to go out. */
+    private Outcome.Executed step(Run run, RampPoint point) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        long now = run.context().ticker().getAsLong();
-        double units = view.unitsAt(now);
-        Written written = writeAndCancel(run, point, view, units);
+        Written written = writeAndCancel(run, point);
         if (written.failure() != null && written.rooms() == 0) {
             return written.failure();
         }
-        return written.rooms() == 0 ? new Outcome.Succeeded(false, null) : applied(units, now);
+        return written.rooms() == 0 ? new Outcome.Succeeded(false, null) : applied(written.units(), written.at());
     }
 
     private Outcome.Executed end(Run run, RampPoint point, RampView view) throws InterruptedException,
@@ -107,7 +131,7 @@ final class VolumeRampRunner {
         }
         boolean send = !retried && !view.noop();
         Ended ended = locks.underTopologyRead(run.lockDeadline(), () -> endUnderHold(run, point, view, units, send));
-        settle(run, view, ended.written());
+        settle(run, point, ended.written());
         return ended.outcome();
     }
 
@@ -123,13 +147,14 @@ final class VolumeRampRunner {
      */
     private Ended endUnderHold(Run run, RampPoint point, RampView view, double units, boolean send)
         throws InterruptedException, HouseholdLocks.LockWaitException {
-        Optional<Group> group = transport.topology().flatMap(topology -> topology.groupOf(run.room().player()));
-        Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
-        if (unusable.isPresent()) {
-            return new Ended(Written.nothingSent(unusable.get()), unusable.get());
+        var usable = DeviceOutcomes.usable(
+            transport.topology().flatMap(topology -> topology.groupOf(run.room().player())));
+        if (!usable.ok()) {
+            return new Ended(Written.nothingSent(usable.failure()), usable.failure());
         }
-        Written written = locks.underVolume(group.get().coordinator(), run.lockDeadline(), () -> writeAll(run, point,
-            view, units, GroupTarget.of(group.get(), states.published(), states.maxVolume()), send));
+        Group group = usable.group();
+        Written written = locks.underVolume(group.coordinator(), run.lockDeadline(), () -> writeAll(run, point,
+            GroupTarget.of(group, states.published(), states.maxVolume()), false, send));
         long now = run.context().ticker().getAsLong();
         if (written.failure() != null) {
             return new Ended(written, written.failure());
@@ -144,14 +169,15 @@ final class VolumeRampRunner {
         if (!view.thenOff()) {
             return new Ended(written, applied(units, now));
         }
-        return new Ended(written, pause(run, view, units, group.get().coordinator()));
+        return new Ended(written, pause(run, view, units, group.coordinator()));
     }
 
     /**
      * The commit point (already passed by a retried end), then the pause on the room's coordinator; a ramp cancelled
      * meanwhile is not paused, and a pause that is tried again is not made if the room was seen stopped since the
      * first try went out (it landed, or the user has stopped or played the room since, and either way a second pause
-     * is not the ramp's to make). Called under T.
+     * is not the ramp's to make). Called under T. A pause the speaker refuses is not sent anywhere else: the end is
+     * tried again, and the next try reads the group afresh and checks it against the rooms the ramp tracks.
      */
     private Outcome.Executed pause(Run run, RampView view, double units, PlayerId coordinator)
         throws InterruptedException, HouseholdLocks.LockWaitException {
@@ -171,66 +197,84 @@ final class VolumeRampRunner {
     }
 
     /** Writes the level, and cancels the ramp {@code overridden} (not waited for) if a room's write was overtaken. */
-    private Written writeAndCancel(Run run, RampPoint point, RampView view, double units) throws InterruptedException,
+    private Written writeAndCancel(Run run, RampPoint point) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        Written written = write(run, point, view, units);
-        settle(run, view, written);
+        Written written = write(run, point);
+        settle(run, point, written);
         return written;
     }
 
     /** What follows the writes of a point, with no lock held: an aim taken back, and the cancels a point calls for. */
-    private void settle(Run run, RampView view, Written written) {
+    private void settle(Run run, RampPoint point, Written written) {
         CommandLedger ledger = run.context().ledger();
         if (!written.reached()) {
             // Whatever was aimed at as a call went out did not reach a speaker (or none went out): its aim leaves the
             // band at once, and a call that may have reached one keeps it until a call lands.
-            ledger.pointRefused(run.context().resource(), view.id());
+            ledger.pointRefused(run.context().resource(), point.rampId());
         }
         if (!written.overridden().isEmpty()) {
-            ledger.cancelInstalledRamp(run.context().resource(), view.id(), CancelReason.OVERRIDDEN);
+            ledger.cancelInstalledRamp(run.context().resource(), point.rampId(), CancelReason.OVERRIDDEN);
         }
         if (written.regrouped()) {
-            ledger.cancelInstalledRamp(run.context().resource(), view.id(), CancelReason.EXTERNAL_CHANGE);
+            ledger.cancelInstalledRamp(run.context().resource(), point.rampId(), CancelReason.EXTERNAL_CHANGE);
         }
     }
 
-    private Written write(Run run, RampPoint point, RampView view, double units) throws InterruptedException,
-        HouseholdLocks.LockWaitException {
+    private Written write(Run run, RampPoint point) throws InterruptedException, HouseholdLocks.LockWaitException {
         return locks.underTopologyRead(run.lockDeadline(), () -> {
-            Optional<Group> group = transport.topology()
-                .flatMap(topology -> topology.groupOf(run.room().player()));
-            Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
-            if (unusable.isPresent()) {
-                return Written.nothingSent(unusable.get());
+            var usable = DeviceOutcomes.usable(
+                transport.topology().flatMap(topology -> topology.groupOf(run.room().player())));
+            if (!usable.ok()) {
+                return Written.nothingSent(usable.failure());
             }
-            return locks.underVolume(group.get().coordinator(), run.lockDeadline(),
-                () -> writeAll(run, point, view, units, GroupTarget.of(group.get(), states.published(),
-                    states.maxVolume()), true));
+            Group group = usable.group();
+            return locks.underVolume(group.coordinator(), run.lockDeadline(),
+                () -> writeAll(run, point, GroupTarget.of(group, states.published(), states.maxVolume()), true,
+                    true));
         });
     }
 
-    private Written writeAll(Run run, RampPoint point, RampView view, double units, List<GroupTarget> targets,
-                              boolean send) throws InterruptedException, HouseholdLocks.LockWaitException {
-        if (!tracked(view, targets)) {
-            return new Written(0, List.of(), null, false, true);
+    /**
+     * Writes every room the ramp tracks. Called with T and the coordinator's V held, so the ramp is read afresh here,
+     * after the waits for them, and again under each room's W.
+     *
+     * @param sampled true for a step, whose level is the curve's at the moment each call goes out; false for the end,
+     *     whose level is the ramp's target
+     * @param send false for an end that writes nothing (a ramp that goes nowhere, or an end tried again), which
+     *     still checks the group and each room for an override
+     */
+    private Written writeAll(Run run, RampPoint point, List<GroupTarget> targets, boolean sampled, boolean send)
+        throws InterruptedException, HouseholdLocks.LockWaitException {
+        Optional<RampView> current = latest(run, point);
+        if (current.isEmpty()) {
+            return Written.nothingSent(null);
+        }
+        if (!tracked(current.get(), targets)) {
+            return Written.groupChanged();
         }
         int rooms = 0;
         boolean reached = false;
+        double units = 0;
+        long at = 0;
         List<ResourceId> overridden = new ArrayList<>();
         Outcome.Failed failure = null;
         for (GroupTarget target : targets) {
-            Optional<ResourceId> resource = target.resource().filter(view.bases()::containsKey);
+            Optional<ResourceId> resource = target.resource().filter(current.get().bases()::containsKey);
             if (resource.isEmpty() || states.fixedVolume(target.player())) {
                 continue;
             }
             Written one = locks.underVolumeWrite(target.player(), run.lockDeadline(),
-                () -> writeOne(run, point, view, target, resource.get(), units, send));
+                () -> writeOne(run, point, target, resource.get(), sampled, send));
             rooms += one.rooms();
             reached |= one.reached();
             overridden.addAll(one.overridden());
             failure = failure == null ? one.failure() : failure;
+            if (one.rooms() > 0) {
+                units = one.units();
+                at = one.at();
+            }
         }
-        return new Written(rooms, overridden, failure, reached);
+        return new Written(rooms, overridden, failure, reached, false, units, at);
     }
 
     /**
@@ -246,33 +290,39 @@ final class VolumeRampRunner {
     }
 
     /**
-     * One room, under its W: skipped if the point was fenced, left alone if overridden, else written and recorded. The
-     * ramp is told what the call aims at as it is sent, before the speaker can report it (an event may reach the
-     * watch before the result is taken), and the aim is told to be taken back by the caller if no call reached a
-     * speaker.
+     * One room, under its W: skipped if the point was fenced or the ramp has gone, left alone if overridden, else
+     * written and recorded. Everything the point judges and writes comes from the ramp's view read here, after every
+     * lock wait: the room's base and marks (a nudge that took the volume lock while this point waited has rebased the
+     * ramp, or announced that it will, and is no override), and the level, sampled now and not when the point was
+     * taken. The ramp is told what the call aims at as it is sent, before the speaker can report it (an event may
+     * reach the watch before the result is taken), and the aim is told to be taken back by the caller if no call
+     * reached a speaker.
      */
-    private Written writeOne(Run run, RampPoint point, RampView view, GroupTarget target, ResourceId resource,
-                             double units, boolean send) {
+    private Written writeOne(Run run, RampPoint point, GroupTarget target, ResourceId resource, boolean sampled,
+                             boolean send) {
         CommandLedger ledger = run.context().ledger();
-        long base = view.base(resource);
-        if (point.fenced()) {
+        Optional<RampView> latest = latest(run, point);
+        if (point.fenced() || latest.isEmpty()) {
             return Written.nothingSent(null);
         }
+        RampView view = latest.get();
+        long now = run.context().ticker().getAsLong();
+        long base = view.base(resource);
         if (ledger.newerApplied(resource, SonosKinds.VOLUME, base)) {
-            long now = run.context().ticker().getAsLong();
             boolean rebasing = view.liveMark(resource, now, markLifeNanos);
-            return new Written(0, rebasing ? List.of() : List.of(resource), null, false);
+            return Written.skipped(rebasing ? List.of() : List.of(resource));
         }
+        double units = sampled ? view.unitsAt(now) : view.plan().toUnits();
         if (!send) {
-            return new Written(1, List.of(), null, true);
+            return Written.wrote(units, now);
         }
         ledger.pointAimed(run.context().resource(), view.id(), units);
         CallResult<Void> call = transport.setVolume(target.player(), Math.min((int) Math.round(units), target.cap()),
             run.callDeadline());
         if (call instanceof CallResult.Failure<Void> failure) {
-            return new Written(0, List.of(), DeviceOutcomes.failed(failure), !DeviceOutcomes.notDelivered(failure));
+            return Written.failed(DeviceOutcomes.failed(failure), !DeviceOutcomes.notDelivered(failure));
         }
         ledger.recordApplied(resource, SonosKinds.VOLUME, base);
-        return new Written(1, List.of(), null, true);
+        return Written.wrote(units, now);
     }
 }
