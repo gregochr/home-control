@@ -52,11 +52,14 @@ public record TransportSpec(Action action) implements SonosSpec {
         return action.label();
     }
 
-    /** A pause, or a play-or-pause that may pause, ends a ramp: any stop cancels it (owner, 2026-12-16). */
+    /**
+     * A pause ends a ramp when it is accepted: any stop cancels it (owner, 2026-12-16). A play-or-pause does not: what
+     * it does depends on what the speaker is doing when it runs, so the runner ends the ramps if it pauses, and a
+     * play-or-pause that resumes leaves a fade-in that was installed while paused to go on.
+     */
     @Override
     public RampEffect onRamp(CommandFamily ramping) {
-        return action == Action.PAUSE || action == Action.PLAYPAUSE
-            ? new RampEffect.Cancel(CancelReason.PAUSED) : RampEffect.NONE;
+        return action == Action.PAUSE ? new RampEffect.Cancel(CancelReason.PAUSED) : RampEffect.NONE;
     }
 
     @Override

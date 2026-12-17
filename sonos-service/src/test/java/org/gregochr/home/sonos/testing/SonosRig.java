@@ -123,6 +123,19 @@ public final class SonosRig implements AutoCloseable {
         return rig;
     }
 
+    /**
+     * As {@link #rampingApart}, with the numbered players in one group, the first coordinating.
+     */
+    public static SonosRig rampingGrouped(int maxActive, int... players) {
+        ManualClock manual = new ManualClock();
+        SonosRig rig = new SonosRig(TestSettings.defaults(), false, Duration.ofSeconds(5), manual,
+            RigTime.following(manual), maxActive);
+        rig.sonos.publish(Topologies.grouped(1, players));
+        rig.ramps = RigRamps.runner(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker());
+        rig.queues.start();
+        return rig;
+    }
+
     /** A rig with the default settings and no topology yet. */
     public static SonosRig empty() {
         return new SonosRig(TestSettings.defaults(), true, Duration.ofSeconds(5));

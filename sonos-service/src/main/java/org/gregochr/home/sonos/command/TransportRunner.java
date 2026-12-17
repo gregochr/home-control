@@ -1,9 +1,11 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.RampEffect;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.room.SonosKinds;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
@@ -38,16 +40,30 @@ final class TransportRunner {
         if (spec.onRamp(SonosKinds.VOLUME) instanceof RampEffect.Cancel cancel) {
             ramps.cancelCovering(run.context().ledger(), run.room().resource(), run, cancel.reason());
         }
-        return run(run, spec);
+        if (spec.action() != TransportSpec.Action.PLAYPAUSE) {
+            return run(run, spec);
+        }
+        AtomicBoolean paused = new AtomicBoolean();
+        Outcome.Executed outcome = run(run, spec, paused);
+        if (paused.get() && outcome instanceof Outcome.Succeeded) {
+            ramps.cancelAll(run.context().ledger(), run, CancelReason.PAUSED);
+        }
+        return outcome;
     }
 
     Outcome.Executed run(Run run, TransportSpec spec) throws InterruptedException,
+        HouseholdLocks.LockWaitException {
+        return run(run, spec, new AtomicBoolean());
+    }
+
+    private Outcome.Executed run(Run run, TransportSpec spec, AtomicBoolean paused) throws InterruptedException,
         HouseholdLocks.LockWaitException {
         return locks.underTopologyRead(run.lockDeadline(), () -> {
             Optional<Group> group = transport.topology()
                 .flatMap(topology -> topology.groupOf(run.room().player()));
             Optional<Outcome.Failed> unusable = DeviceOutcomes.unusable(group);
-            return unusable.isPresent() ? unusable.get() : onCoordinator(run, spec, group.get().coordinator());
+            return unusable.isPresent() ? unusable.get()
+                : onCoordinator(run, spec, group.get().coordinator(), paused);
         });
     }
 
@@ -57,19 +73,19 @@ final class TransportRunner {
      */
     Outcome.Executed pauseHeld(Run run, PlayerId coordinator) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        return onCoordinator(run, new TransportSpec(TransportSpec.Action.PAUSE), coordinator);
+        return onCoordinator(run, new TransportSpec(TransportSpec.Action.PAUSE), coordinator, new AtomicBoolean());
     }
 
-    private Outcome.Executed onCoordinator(Run run, TransportSpec spec, PlayerId coordinator)
+    private Outcome.Executed onCoordinator(Run run, TransportSpec spec, PlayerId coordinator, AtomicBoolean paused)
         throws InterruptedException, HouseholdLocks.LockWaitException {
         CallResult<Void> first = locks.underCoordinator(coordinator, run.lockDeadline(),
-            () -> sequence(spec.action(), coordinator, run));
-        return first instanceof CallResult.Refused<Void> ? afterRefusal(run, spec, coordinator, first)
+            () -> sequence(spec.action(), coordinator, run, paused));
+        return first instanceof CallResult.Refused<Void> ? afterRefusal(run, spec, coordinator, first, paused)
             : outcome(first);
     }
 
     private Outcome.Executed afterRefusal(Run run, TransportSpec spec, PlayerId oldCoordinator,
-                                          CallResult<Void> refusal) throws InterruptedException,
+                                          CallResult<Void> refusal, AtomicBoolean paused) throws InterruptedException,
         HouseholdLocks.LockWaitException {
         CallResult<Topology> read = transport.readTopology(run.room().player(), run.callDeadline());
         Optional<PlayerId> current = read instanceof CallResult.Ok<Topology> ok
@@ -78,18 +94,21 @@ final class TransportRunner {
             return outcome(refusal);
         }
         return outcome(locks.underCoordinator(current.get(), run.commandDeadline(),
-            () -> sequence(spec.action(), current.get(), run)));
+            () -> sequence(spec.action(), current.get(), run, paused)));
     }
 
-    private CallResult<Void> sequence(TransportSpec.Action action, PlayerId coordinator, Run run) {
+    private CallResult<Void> sequence(TransportSpec.Action action, PlayerId coordinator, Run run,
+                                      AtomicBoolean paused) {
         return switch (action) {
             case PLAY -> transport.play(coordinator, run.callDeadline());
             case PAUSE -> transport.pause(coordinator, run.callDeadline());
             case NEXT -> transport.next(coordinator, run.callDeadline());
             case PREVIOUS -> transport.previous(coordinator, run.callDeadline());
-            case PLAYPAUSE -> transport.transportInfo(coordinator, run.callDeadline()).flatMap(state ->
-                isPlaying(state) ? transport.pause(coordinator, run.callDeadline())
-                    : transport.play(coordinator, run.callDeadline()));
+            case PLAYPAUSE -> transport.transportInfo(coordinator, run.callDeadline()).flatMap(state -> {
+                paused.set(isPlaying(state));
+                return paused.get() ? transport.pause(coordinator, run.callDeadline())
+                    : transport.play(coordinator, run.callDeadline());
+            });
         };
     }
 

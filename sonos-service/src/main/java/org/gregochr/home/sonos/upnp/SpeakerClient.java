@@ -13,7 +13,6 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.http.DeadlineExchange;
-import org.gregochr.home.platform.core.http.Exchange;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.BadReason;
 import org.gregochr.home.sonos.device.CallResult;
@@ -128,11 +127,8 @@ public final class SpeakerClient implements AutoCloseable {
         boolean ownFirst = deadline.tick() - own.tick() >= 0;
         Deadline limit = ownFirst ? own : deadline;
         try {
-            Exchange result = exchange.send(request.get(), limit);
-            if (idempotent && ExchangeResults.isStaleConnection(result)) {
-                result = exchange.send(request.get(), limit);
-            }
-            return ExchangeResults.interpret(result, step, idempotent, ownFirst, reader);
+            return ExchangeResults.resolve(() -> exchange.send(request.get(), limit), step, idempotent, ownFirst,
+                reader);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new CallResult.TimedOut<>(step, false);

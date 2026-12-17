@@ -54,7 +54,7 @@ final class SonosRampStarter {
         Set<ResourceId> others = others(group.get(), own);
         Map<ResourceId, Long> sequences = new HashMap<>();
         others.forEach(member -> sequences.put(member, ledger.appliedSequence(member)));
-        Optional<Outcome.Failed> refusal = refusal(run, ledger, own);
+        Optional<Outcome.Failed> refusal = refusal(run, ledger, own, others);
         if (refusal.isPresent()) {
             return refusal.get();
         }
@@ -71,12 +71,17 @@ final class SonosRampStarter {
             sequences).limitedTo(new RampStart.Limit(maxActive, SonosProblems.rampLimit())));
     }
 
-    private Optional<Outcome.Failed> refusal(Run run, CommandLedger ledger, ResourceId own) {
+    /**
+     * Why the ramp cannot start, or empty. The ramps on the other rooms of the group are not counted against the
+     * limit: this ramp replaces them (they track rooms it tracks).
+     */
+    private Optional<Outcome.Failed> refusal(Run run, CommandLedger ledger, ResourceId own, Set<ResourceId> others) {
         if (states.fixedVolume(run.room().player())) {
             return Optional.of(DeviceOutcomes.fixedVolume());
         }
         long installed = states.catalogue().rooms().stream().map(Catalogue.RoomEntry::resource)
-            .filter(resource -> !resource.equals(own) && ledger.ramp(resource).isPresent()).count();
+            .filter(resource -> !resource.equals(own) && !others.contains(resource) && ledger.ramp(resource).isPresent())
+            .count();
         return installed >= maxActive
             ? Optional.of(new Outcome.Failed(SonosProblems.rampLimit()))
             : Optional.empty();

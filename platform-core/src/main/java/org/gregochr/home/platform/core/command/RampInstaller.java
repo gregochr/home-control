@@ -61,7 +61,7 @@ final class RampInstaller {
             settler.settle(command, refusal.get(), finished.startedAt());
             return current;
         }
-        if (start.limit() != null && !links.ramps().admit(id, start.limit().max())) {
+        if (start.limit() != null && !links.ramps().admit(id, start.limit().max(), start.overlaps())) {
             settler.settle(command, new Outcome.Failed(start.limit().problem()), finished.startedAt());
             return current;
         }

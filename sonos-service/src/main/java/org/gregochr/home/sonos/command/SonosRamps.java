@@ -90,6 +90,24 @@ final class SonosRamps {
         }
     }
 
+    /**
+     * Cancels the ramp on the command's own room, and every ramp on another room that tracks it, for a command that
+     * found out only when it ran that it writes the room from outside the ramp (a play-or-pause that paused).
+     *
+     * @param ledger the queues' ledger
+     * @param run the command, which is the one that cancels
+     * @param reason why the ramps end
+     * @throws InterruptedException if the thread is interrupted while it waits
+     */
+    void cancelAll(CommandLedger ledger, Run run, CancelReason reason) throws InterruptedException {
+        Optional<RampView> own = ledger.ramp(run.room().resource());
+        CompletableFuture<Void> mine = own.isPresent()
+            ? ledger.cancelInstalledRamp(run.room().resource(), own.get().id(), reason, run.command().id())
+            : CompletableFuture.completedFuture(null);
+        cancelCovering(ledger, run.room().resource(), run, reason);
+        await(mine, CANCEL_WAIT);
+    }
+
     static void await(CompletableFuture<Void> future, Duration patience) throws InterruptedException {
         try {
             future.get(patience.toNanos(), TimeUnit.NANOSECONDS);

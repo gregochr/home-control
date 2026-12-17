@@ -102,6 +102,44 @@ class VolumeRampStartTest {
         assertThat(view(2)).as("the refused ramp never installed").isEmpty();
     }
 
+    @Test
+    void aRampOnAGroupWhoseMemberHasARampIsAdmittedAtTheLimitAndReplacesIt() throws Exception {
+        rig = SonosRig.rampingGrouped(1, 1, 2);
+        levels(1, 2);
+        CommandId first = post(2, LINEAR);
+        installed(2);
+
+        CommandId second = post(1, LINEAR);
+        installed(1);
+
+        assertThat(rig.await(first).outcome()).isEqualTo(new Outcome.Cancelled(CancelReason.REPLACED, second));
+        Eventually.await("the replaced ramp to leave", () -> view(2).isEmpty());
+        assertThat(view(1).orElseThrow().id()).isEqualTo(second);
+    }
+
+    @Test
+    void twoRoomsThatStartTogetherAtTheLimitOfOneInstallExactlyOne() throws Exception {
+        rig = SonosRig.rampingApart(1, 1, 2);
+        levels(1, 2);
+        CheckedExecutor.Parked firstStarted = rig.checks.parkAfterNextOn(rig.room(1).path());
+        CheckedExecutor.Parked secondStarted = rig.checks.parkAfterNextOn(rig.room(2).path());
+        CommandId first = post(1, LINEAR);
+        CommandId second = post(2, LINEAR);
+        // Both starters have run, and both saw a free slot, before either ramp installs.
+        firstStarted.awaitEntered();
+        secondStarted.awaitEntered();
+
+        firstStarted.release();
+        secondStarted.release();
+        Eventually.await("one ramp to install", () -> view(1).isPresent() || view(2).isPresent());
+        CommandId refusedId = view(1).isPresent() ? second : first;
+        Outcome refused = rig.await(refusedId).outcome();
+
+        assertThat(view(1).isPresent() ^ view(2).isPresent()).as("exactly one ramp installs").isTrue();
+        assertThat(refused).isInstanceOfSatisfying(Outcome.Failed.class, failed ->
+            assertThat(failed.problem().extensions()).containsEntry("reason", "ramp-limit"));
+    }
+
     // Acceptance time (step 9c lesson: an absent startAt means when the request was accepted)
 
     @Test

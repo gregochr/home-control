@@ -21,7 +21,41 @@ final class ExchangeResults {
         CallResult<T> read(int status, String body);
     }
 
+    /** One attempt at an exchange. */
+    @FunctionalInterface
+    interface Attempt {
+        Exchange run() throws InterruptedException;
+    }
+
     private ExchangeResults() {
+    }
+
+    /**
+     * Makes the exchange, and once more after a stale connection if the call is idempotent, and turns the last
+     * attempt into a result. If a repeat could not reach the speaker (refused or no route), the call is in doubt, not
+     * undelivered: the attempt that went stale may have been written and applied, so the result says the connection
+     * was reset, as it would if the repeat had been reset too.
+     *
+     * @param attempt makes one attempt
+     * @param step the step the call is
+     * @param idempotent whether the action may be repeated
+     * @param ownFirst whether the call's own limit, and not the command's deadline, bounds it
+     * @param reader reads an answer
+     * @param <T> what a success carries
+     * @return the result
+     * @throws InterruptedException if an attempt is interrupted
+     */
+    static <T> CallResult<T> resolve(Attempt attempt, Step step, boolean idempotent, boolean ownFirst,
+                                     Reader<T> reader) throws InterruptedException {
+        Exchange result = attempt.run();
+        boolean repeated = false;
+        if (idempotent && isStaleConnection(result)) {
+            result = attempt.run();
+            repeated = true;
+        }
+        CallResult<T> interpreted = interpret(result, step, idempotent, ownFirst, reader);
+        return repeated && interpreted instanceof CallResult.Unreachable<T> unreachable
+            && unreachable.reason() != Reason.RESET ? new CallResult.Unreachable<>(Reason.RESET, step) : interpreted;
     }
 
     /**

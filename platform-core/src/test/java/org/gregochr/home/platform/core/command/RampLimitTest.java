@@ -160,6 +160,31 @@ class RampLimitTest {
     }
 
     @Test
+    void aRampThatReplacesARampOnAnotherQueueIsAdmittedAtTheLimitAndTheOldOneEnds() throws Exception {
+        CommandId old = rig.install("kitchen", dusk("a"));
+        RampSpec wide = new RampSpec("wide", "wide-body", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000), false,
+            java.util.Set.of(QueueHarness.room("kitchen")), List.of(QueueHarness.room("kitchen")));
+        CommandId newer = rig.h.enqueue("lounge", wide);
+
+        rig.h.runNext("lounge");
+
+        assertThat(rig.h.outcome(newer)).as("not refused: the slot it needs is the one it replaces").isNull();
+        assertThat(rig.ramp("lounge").orElseThrow().id()).isEqualTo(newer);
+        assertThat(rig.h.outcome(old)).isEqualTo(new Outcome.Cancelled(CancelReason.REPLACED, newer));
+        assertThat(rig.h.queues.rampLink().count()).as("the replaced ramp's slot is free again").isEqualTo(1);
+    }
+
+    @Test
+    void aRampThatReplacesNothingIsStillRefusedAtTheLimit() {
+        rig.install("kitchen", dusk("a"));
+        CommandId other = rig.h.enqueue("lounge", dusk("b"));
+
+        rig.h.runNext("lounge");
+
+        assertThat(rig.h.outcome(other)).isEqualTo(new Outcome.Failed(FULL));
+    }
+
+    @Test
     void aLimitNeedsAProblemAndAtLeastOneRamp() {
         assertThatNullPointerException().isThrownBy(() -> new RampStart.Limit(1, null));
         assertThatIllegalArgumentException().isThrownBy(() -> new RampStart.Limit(0, FULL));
