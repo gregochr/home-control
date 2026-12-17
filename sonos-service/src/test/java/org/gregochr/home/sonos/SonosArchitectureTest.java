@@ -161,7 +161,7 @@ class SonosArchitectureTest {
         .should().dependOnClassesThat(equivalentTo(XMLOutputFactory.class).or(equivalentTo(XMLStreamWriter.class)))
         .because("XML is written only by the envelope and DIDL writers, which escape every value once");
 
-    /** Classes other than the named one and its nested and anonymous classes (the named ones may be package-private). */
+    /** Classes other than the named one and its nested and anonymous classes (it may be package-private). */
     private static DescribedPredicate<JavaClass> areNotNamed(String name) {
         return DescribedPredicate.describe("are not " + name + " or its nested classes",
             javaClass -> !javaClass.getName().equals(name) && !javaClass.getName().startsWith(name + "$"));

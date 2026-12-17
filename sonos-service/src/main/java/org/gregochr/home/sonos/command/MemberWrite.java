@@ -2,9 +2,11 @@ package org.gregochr.home.sonos.command;
 
 import java.util.Optional;
 
+import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.SonosTransport;
+import org.gregochr.home.sonos.room.SonosKinds;
 
 /**
  * The one place a group member's volume is written on behalf of a command that writes a whole group: a ramp's step and
@@ -41,6 +43,16 @@ final class MemberWrite {
      * @param call the speaker's answer when a call was made, else null
      */
     record Result(Kind kind, CallResult<Void> call) {
+
+        /** The failure the call came to, or null if no call was made or it did not fail. */
+        Outcome.Failed failure() {
+            return call instanceof CallResult.Failure<Void> failure ? DeviceOutcomes.failed(failure) : null;
+        }
+
+        /** True if a failed call may have reached the speaker, so what it aimed at may yet land. */
+        boolean mayHaveReached() {
+            return !(call instanceof CallResult.Failure<Void> failure) || !DeviceOutcomes.notDelivered(failure);
+        }
     }
 
     /** What the caller judges and records, under the member's W. */
@@ -54,6 +66,39 @@ final class MemberWrite {
 
         /** Called under W with the speaker's answer. */
         void written(CallResult<Void> result);
+    }
+
+    /**
+     * A member written by a command that is not a ramp: stale if a command accepted after this one has written the
+     * room, written at the volume asked, and recorded as this command's write (a member with no key has no ledger
+     * entry, so is never stale and records nothing).
+     *
+     * @param run the command
+     * @param target the member
+     * @param volume the volume asked, before the member's cap
+     * @return what the helper judges and records
+     */
+    static Member ofCommand(Run run, GroupTarget target, int volume) {
+        return new Member() {
+            @Override
+            public boolean stale() {
+                return target.resource().map(resource -> run.context().ledger().newerApplied(resource,
+                    SonosKinds.VOLUME, run.command().id())).orElse(false);
+            }
+
+            @Override
+            public int volume() {
+                return volume;
+            }
+
+            @Override
+            public void written(CallResult<Void> call) {
+                if (!(call instanceof CallResult.Failure<Void>)) {
+                    target.resource().ifPresent(resource -> run.context().ledger().recordApplied(resource,
+                        SonosKinds.VOLUME, run.command().id()));
+                }
+            }
+        };
     }
 
     private final HouseholdLocks locks;

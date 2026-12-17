@@ -70,6 +70,11 @@ final class CoordinatorHold {
      * @param call the speaker's answer when one was sent, else null
      */
     record Paused(Skipped skipped, CallResult<Void> call) {
+
+        /** The failure the pause came to, or null. */
+        Outcome.Failed failure() {
+            return call instanceof CallResult.Failure<Void> failure ? DeviceOutcomes.failed(failure) : null;
+        }
     }
 
     /** What marks a played favourite or stream in the state, called with C held after a play that started. */

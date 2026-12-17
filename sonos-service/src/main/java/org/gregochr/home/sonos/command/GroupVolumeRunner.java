@@ -125,25 +125,8 @@ final class GroupVolumeRunner {
                 LOG.info("Group volume skipped a fixed-volume room room={}", target.label());
                 continue;
             }
-            MemberWrite.Result written = writes.write(run, Optional.of(group), target, new MemberWrite.Member() {
-                @Override
-                public boolean stale() {
-                    return newerApplied(run, target);
-                }
-
-                @Override
-                public int volume() {
-                    return spec.requested();
-                }
-
-                @Override
-                public void written(CallResult<Void> result) {
-                    if (!(result instanceof CallResult.Failure<Void>)) {
-                        target.resource().ifPresent(resource -> run.context().ledger().recordApplied(resource,
-                            SonosKinds.VOLUME, run.command().id()));
-                    }
-                }
-            }, true);
+            MemberWrite.Result written = writes.write(run, Optional.of(group), target,
+                MemberWrite.ofCommand(run, target, spec.requested()), true);
             if (written.kind() == MemberWrite.Kind.REGROUPED) {
                 LOG.info("Group volume stopped, the group changed while it waited room={}", target.label());
                 return DeviceOutcomes.groupChanged();

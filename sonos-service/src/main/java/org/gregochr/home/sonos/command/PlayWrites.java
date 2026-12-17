@@ -279,26 +279,8 @@ final class PlayWrites {
      */
     private Optional<CallResult<Void>> writeRoom(Run run, int volume, GroupTarget room) throws InterruptedException,
         HouseholdLocks.LockWaitException {
-        CommandLedger ledger = run.context().ledger();
-        MemberWrite.Result result = memberWrites.write(run, Optional.empty(), room, new MemberWrite.Member() {
-            @Override
-            public boolean stale() {
-                return newerApplied(run, room);
-            }
-
-            @Override
-            public int volume() {
-                return volume;
-            }
-
-            @Override
-            public void written(CallResult<Void> call) {
-                if (!(call instanceof CallResult.Failure<Void>)) {
-                    room.resource().ifPresent(resource ->
-                        ledger.recordApplied(resource, SonosKinds.VOLUME, run.command().id()));
-                }
-            }
-        }, true);
+        MemberWrite.Result result = memberWrites.write(run, Optional.empty(), room,
+            MemberWrite.ofCommand(run, room, volume), true);
         return result.kind() == MemberWrite.Kind.WROTE ? Optional.of(result.call()) : Optional.empty();
     }
 

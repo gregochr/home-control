@@ -1,10 +1,8 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandLedger;
@@ -13,11 +11,9 @@ import org.gregochr.home.platform.core.command.PointApplied;
 import org.gregochr.home.platform.core.command.RampPoint;
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.state.CancelReason;
-import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.room.RoomStates;
-import org.gregochr.home.sonos.room.SonosKinds;
 
 /**
  * Executes the points of a volume ramp (docs/STEP-9.md 2.3, 2.4, 2.5). A point writes the level the curve has at the
@@ -199,8 +195,8 @@ final class VolumeRampRunner {
      * the stop check above, so with the lock held {@link CoordinatorHold#pause} reads the group again, asks the stop
      * check again and only then takes the commit point: a group that has changed is not paused and the ramp ends
      * {@code external-change} (past the commit point, where the cancel is refused, it ends as done), and a room seen
-     * stopped meanwhile is left alone. A pause the speaker refuses is not sent anywhere else: the end is tried again, and the next try reads the
-     * group afresh and checks it against the rooms the ramp tracks.
+     * stopped meanwhile is left alone. A pause the speaker refuses is not sent anywhere else: the end is tried again,
+     * and the next try reads the group afresh and checks it against the rooms the ramp tracks.
      */
     private Ended pause(Run run, RampView view, double units, Group group, Written written)
         throws InterruptedException, HouseholdLocks.LockWaitException {
@@ -220,8 +216,7 @@ final class VolumeRampRunner {
         return switch (paused.skipped()) {
             case STOPPED -> new Ended(written, applied(units, now));
             case COMMIT_REFUSED -> new Ended(written, new Outcome.Succeeded(false, null));
-            case NONE -> new Ended(written, paused.call() instanceof CallResult.Failure<Void> failure
-                ? DeviceOutcomes.failed(failure) : applied(units, now));
+            case NONE -> new Ended(written, paused.failure() != null ? paused.failure() : applied(units, now));
         };
     }
 
@@ -326,9 +321,7 @@ final class VolumeRampRunner {
      * nothing of a regroup, so it is treated as any change made from outside).
      */
     private static boolean tracked(RampView view, List<GroupTarget> targets) {
-        Set<ResourceId> current = new HashSet<>();
-        targets.forEach(target -> target.resource().ifPresent(current::add));
-        return current.equals(view.bases().keySet());
+        return GroupTarget.resources(targets).equals(view.bases().keySet());
     }
 
     /**
@@ -345,7 +338,6 @@ final class VolumeRampRunner {
      */
     private Written writeOne(Run run, RampPoint point, Group group, GroupTarget target, boolean sampled,
                              boolean send) throws InterruptedException, HouseholdLocks.LockWaitException {
-        CommandLedger ledger = run.context().ledger();
         Optional<RampView> latest = latest(run, point);
         if (point.fenced() || latest.isEmpty()) {
             return Written.nothingSent(null);
@@ -353,36 +345,16 @@ final class VolumeRampRunner {
         RampView view = latest.get();
         Optional<ResourceId> resource = target.resource();
         long now = run.context().ticker().getAsLong();
-        double[] level = new double[1];
-        MemberWrite.Result result = writes.write(run, Optional.of(group), target, new MemberWrite.Member() {
-            @Override
-            public boolean stale() {
-                return resource.isPresent()
-                    && ledger.newerApplied(resource.get(), SonosKinds.VOLUME, view.base(resource.get()));
-            }
-
-            @Override
-            public int volume() {
-                level[0] = sampled ? view.unitsAt(now) : view.plan().toUnits();
-                ledger.pointAimed(run.context().resource(), view.id(), level[0]);
-                return (int) Math.round(level[0]);
-            }
-
-            @Override
-            public void written(CallResult<Void> call) {
-                if (!(call instanceof CallResult.Failure<Void>)) {
-                    resource.ifPresent(room -> ledger.recordApplied(room, SonosKinds.VOLUME, view.base(room)));
-                }
-            }
-        }, send);
+        RampMember member = new RampMember(run.context().ledger(), run.context().resource(), view, resource,
+            sampled ? view.unitsAt(now) : view.plan().toUnits());
+        MemberWrite.Result result = writes.write(run, Optional.of(group), target, member, send);
         return switch (result.kind()) {
             case REGROUPED -> Written.groupChanged();
             case SKIPPED -> Written.skipped(view.liveMark(resource.orElseThrow(), now, markLifeNanos) ? List.of()
                 : List.of(resource.get()));
-            case CHECKED -> Written.wrote(sampled ? view.unitsAt(now) : view.plan().toUnits(), now);
-            case WROTE -> result.call() instanceof CallResult.Failure<Void> failure
-                ? Written.failed(DeviceOutcomes.failed(failure), !DeviceOutcomes.notDelivered(failure))
-                : Written.wrote(level[0], now);
+            case CHECKED -> Written.wrote(member.level(), now);
+            case WROTE -> result.failure() != null ? Written.failed(result.failure(), result.mayHaveReached())
+                : Written.wrote(member.level(), now);
         };
     }
 }
