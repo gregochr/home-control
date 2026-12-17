@@ -86,3 +86,7 @@ really wait for nothing. Looking a queue up in the ledger takes the queues' regi
 read only the `ResourceReads` they found (the published view and the applied log). A ramp's pause also asks, as its last
 final check under the coordinator's lock, whether a tracked member has been written since the ramp's base: a set-volume
 that lands while a retried end waits for the lock cannot cancel a committed ramp, so it ends done with no pause.
+
+A command cancels, holds or replaces a ramp only if it was accepted after the ramp: an older command that runs late
+(a set-volume that waited in another room's queue) leaves a newer ramp alone and still writes. Every ramp cancel in
+the services now states its acceptance sequence.

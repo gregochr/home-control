@@ -26,8 +26,9 @@ final class RampOps {
     }
 
     /** Cancels the installed ramp if it is the one named; the lock is waited for, so never from the scheduler. */
-    CompletableFuture<Void> cancelInstalled(CommandId rampId, CancelReason reason, CommandId by) {
-        return queue.underLock(() -> lane.cancelInstalled(rampId, reason, by));
+    CompletableFuture<Void> cancelInstalled(CommandId rampId, CancelReason reason, CommandId by,
+            OptionalLong olderThan) {
+        return queue.underLock(() -> lane.cancelInstalled(rampId, reason, by, olderThan));
     }
 
     /** Fails the installed ramp if it is the one named, whatever its phase; the lock is waited for. */

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.Map;
 import java.util.Optional;
 
@@ -98,7 +99,7 @@ class RampPointsTest {
 
     @Test
     void aCarriedOnPointEndsThePendingTurnOn() {
-        rig.h.queues.ledger().cancelRamp(QueueHarness.room("lounge"), CancelReason.DELETED, null);
+        rig.h.queues.ledger().cancelRamp(QueueHarness.room("lounge"), CancelReason.DELETED, null, OptionalLong.empty());
         rig.onPending = true;
         rig.install("lounge", rig.spec("again", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
         assertThat(rig.ramp("lounge").orElseThrow().onPending()).isTrue();
@@ -146,7 +147,7 @@ class RampPointsTest {
 
     @Test
     void aRampThatStartsWhereItEndsSucceedsAsANoop() {
-        rig.h.queues.ledger().cancelRamp(QueueHarness.room("lounge"), CancelReason.DELETED, null);
+        rig.h.queues.ledger().cancelRamp(QueueHarness.room("lounge"), CancelReason.DELETED, null, OptionalLong.empty());
         CommandId flat = rig.install("lounge", rig.spec("flat", RampRig.plan(RampRig.GLIDING, 50, 50, 1_000)));
         rig.pacer.next = view -> Optional.empty();
 

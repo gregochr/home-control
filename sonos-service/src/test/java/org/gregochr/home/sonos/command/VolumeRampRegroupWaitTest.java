@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -196,7 +197,8 @@ class VolumeRampRegroupWaitTest {
 
     /** Cancels the ramp; what is returned completes once the point that was running has finished. */
     private CompletableFuture<Void> cancelWhileParked(CommandId ramp) {
-        return rig.queues.ledger().cancelInstalledRamp(rig.room(1), ramp, CancelReason.PAUSED);
+        return rig.queues.ledger().cancelInstalledRamp(rig.room(1), ramp, CancelReason.PAUSED, null,
+            OptionalLong.empty());
     }
 
     /**

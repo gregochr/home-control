@@ -68,7 +68,7 @@ class AllOffRunnerTest {
         CommandLedger ledger = spy(queues.ledger());
         for (Catalogue.Group group : catalogue.groups()) {
             doReturn(CompletableFuture.completedFuture(null)).when(ledger).cancelRamp(group.resource(),
-                CancelReason.ALL_OFF, allOff, OptionalLong.empty());
+                CancelReason.ALL_OFF, allOff, OptionalLong.of(1L));
         }
         return ledger;
     }
@@ -95,7 +95,7 @@ class AllOffRunnerTest {
             id -> Optional.empty()));
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
-            Outcome outcome = runner(Duration.ofSeconds(2)).run(allOff, new AllOffSpec(null),
+            Outcome outcome = runner(Duration.ofSeconds(2)).run(allOff, 1L, new AllOffSpec(null),
                 context(withNoRamps(queues, catalogue, allOff)), catalogue);
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
             assertThat(log.everything()).noneMatch(line -> line.contains("still running"));
@@ -114,7 +114,7 @@ class AllOffRunnerTest {
         Duration slack = AllOffRunner.RUNNING_WAIT.negated().plusMillis(50);
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
-            Outcome outcome = runner(slack).run(known, new AllOffSpec(null), context(rig.queues),
+            Outcome outcome = runner(slack).run(known, 1L, new AllOffSpec(null), context(rig.queues),
                 Fx.catalogue());
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
             assertThat(log.everything()).anySatisfy(line -> assertThat(line).contains("rooms/room_1")
@@ -151,7 +151,7 @@ class AllOffRunnerTest {
         when(queues.outcomes()).thenReturn(store);
 
         try (LogCapture log = LogCapture.of(AllOffRunner.class)) {
-            Outcome outcome = runner(Duration.ofSeconds(2)).run(allOff, new AllOffSpec(null),
+            Outcome outcome = runner(Duration.ofSeconds(2)).run(allOff, 1L, new AllOffSpec(null),
                 context(withNoRamps(queues, catalogue, allOff)), catalogue);
             assertThat(outcome).isEqualTo(new Outcome.Succeeded(false, null));
             assertThat(log.everything().stream().filter(line -> line.contains("still running")))

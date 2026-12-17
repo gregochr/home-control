@@ -75,7 +75,8 @@ enum Unavailable implements CommandLedger {
     }
 
     @Override
-    public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason) {
+    public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason,
+            CommandId by, OptionalLong olderThan) {
         throw unavailable();
     }
 

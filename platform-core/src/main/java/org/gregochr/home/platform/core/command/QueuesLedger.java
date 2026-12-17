@@ -71,20 +71,13 @@ final class QueuesLedger implements CommandLedger {
     @Override
     public CompletableFuture<Void> cancelRamp(ResourceId resource, CancelReason reason, CommandId by,
             OptionalLong olderThan) {
-        OptionalLong limit = olderThan.isPresent() || by == null ? olderThan
-            : queues.sequenceOf(by).map(OptionalLong::of).orElse(OptionalLong.empty());
-        return new RampOps(queues.requireQueue(resource)).cancel(reason, by, limit, limit);
-    }
-
-    @Override
-    public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason) {
-        return cancelInstalledRamp(resource, rampId, reason, null);
+        return new RampOps(queues.requireQueue(resource)).cancel(reason, by, olderThan, olderThan);
     }
 
     @Override
     public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason,
-            CommandId by) {
-        return new RampOps(queues.requireQueue(resource)).cancelInstalled(rampId, reason, by);
+            CommandId by, OptionalLong olderThan) {
+        return new RampOps(queues.requireQueue(resource)).cancelInstalled(rampId, reason, by, olderThan);
     }
 
     @Override

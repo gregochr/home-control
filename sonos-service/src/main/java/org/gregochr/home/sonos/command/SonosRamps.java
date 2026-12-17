@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -69,6 +70,9 @@ final class SonosRamps {
      * holding no lock: the queue's lock ranks last, but a device lock held across this wait would be held for a
      * worker that may itself be waiting for it.
      *
+     * <p>Only a ramp accepted before the command is cancelled (the acceptance sequence, never the time the command
+     * runs): an older command that runs after a newer ramp has started leaves it alone, and so does a write it makes.
+     *
      * <p>The cancelled outcome's {@code byCommandId} is the running command: every cancel made here is made by a
      * command (a set-volume, a group volume, a play or a pause). A cancel made by no command, such as a regroup
      * noticed at a point, leaves it null.
@@ -83,7 +87,8 @@ final class SonosRamps {
         throws InterruptedException {
         List<CompletableFuture<Void>> pending = new ArrayList<>();
         for (RampView view : covering(ledger, member, run.room().resource())) {
-            pending.add(ledger.cancelInstalledRamp(view.resource(), view.id(), reason, run.command().id()));
+            pending.add(ledger.cancelInstalledRamp(view.resource(), view.id(), reason, run.command().id(),
+                OptionalLong.of(run.command().sequence())));
         }
         for (CompletableFuture<Void> future : pending) {
             await(future, CANCEL_WAIT);
@@ -102,7 +107,8 @@ final class SonosRamps {
     void cancelAll(CommandLedger ledger, Run run, CancelReason reason) throws InterruptedException {
         Optional<RampView> own = ledger.ramp(run.room().resource());
         CompletableFuture<Void> mine = own.isPresent()
-            ? ledger.cancelInstalledRamp(run.room().resource(), own.get().id(), reason, run.command().id())
+            ? ledger.cancelInstalledRamp(run.room().resource(), own.get().id(), reason, run.command().id(),
+                OptionalLong.of(run.command().sequence()))
             : CompletableFuture.completedFuture(null);
         cancelCovering(ledger, run.room().resource(), run, reason);
         await(mine, CANCEL_WAIT);

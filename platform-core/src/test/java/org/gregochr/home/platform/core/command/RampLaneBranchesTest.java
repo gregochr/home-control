@@ -160,11 +160,12 @@ class RampLaneBranchesTest {
         locked(queue, () -> queue.lane().cancel(CancelReason.REPLACED, null, OptionalLong.empty(),
             OptionalLong.of(0)));
         assertThat(rig.ramp("lounge")).as("accepted at or after the limit").isPresent();
-        assertThat(queue.lane().noPoints()).as("the hold is superseded either way").isTrue();
+        assertThat(queue.lane().noPoints()).as("a hold accepted at or after the limit is not superseded").isFalse();
 
         locked(queue, () -> queue.lane().cancel(CancelReason.REPLACED, null, OptionalLong.empty(),
             OptionalLong.empty()));
         assertThat(rig.ramp("lounge")).isEmpty();
+        assertThat(queue.lane().noPoints()).as("a cancel with no limit supersedes it").isTrue();
     }
 
     @Test

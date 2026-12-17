@@ -118,8 +118,8 @@ class VolumeWriteLedgerTest {
 
         @Override
         public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId,
-                CancelReason reason) {
-            return real.cancelInstalledRamp(resource, rampId, reason);
+                CancelReason reason, CommandId by, OptionalLong olderThan) {
+            return real.cancelInstalledRamp(resource, rampId, reason, by, olderThan);
         }
 
         @Override

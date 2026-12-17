@@ -68,7 +68,8 @@ class RampOverridesTest {
 
     @Test
     void aRampThatIsNoLongerInstalledIsJudgedByTheViewTheEndTook() {
-        rig.queues.ledger().cancelInstalledRamp(rig.room(1), view.id(), CancelReason.OVERRIDDEN);
+        rig.queues.ledger().cancelInstalledRamp(rig.room(1), view.id(), CancelReason.OVERRIDDEN, null,
+            OptionalLong.empty());
         assertThat(rig.queues.ledger().ramp(rig.room(1))).isEmpty();
         rig.queues.ledger().recordApplied(rig.room(2), SonosKinds.VOLUME, Long.MAX_VALUE / 2);
 

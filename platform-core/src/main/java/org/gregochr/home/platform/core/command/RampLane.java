@@ -182,7 +182,7 @@ final class RampLane {
     /** A point is about to run: it is the running point, and taking the end puts the ramp in its ending. */
     void started(QueuedCommand head) {
         if (head.spec() instanceof RampPoint point) {
-            points.begin(point);
+            points.begin(point, head.sequence());
             if (point.kind() == RampPoint.Kind.END) {
                 active.endTaken();
             }
@@ -344,9 +344,13 @@ final class RampLane {
         }
     }
 
-    /** Ends the installed ramp as cancelled, if it is the one named, unless it is past its commit point. */
-    CompletableFuture<Void> cancelInstalled(CommandId rampId, CancelReason reason, CommandId by) {
-        if (active != null && active.id().equals(rampId)) {
+    /**
+     * Ends the installed ramp as cancelled, if it is the one named and, when a limit is given, accepted before it;
+     * a ramp past its commit point is not cancelled.
+     */
+    CompletableFuture<Void> cancelInstalled(CommandId rampId, CancelReason reason, CommandId by,
+            OptionalLong olderThan) {
+        if (active != null && active.id().equals(rampId) && acceptedBefore(active.sequence(), olderThan)) {
             end(reason, by);
         }
         return points.done();
@@ -360,12 +364,16 @@ final class RampLane {
      * @return completes when the running point, if any, has finished
      */
     CompletableFuture<Void> cancel(CancelReason reason, CommandId by, OptionalLong before, OptionalLong olderThan) {
-        if (active != null && (olderThan.isEmpty() || active.sequence() < olderThan.getAsLong())) {
+        if (active != null && acceptedBefore(active.sequence(), olderThan)) {
             end(reason, by);
         }
         pending.cancel(reason, by, before, olderThan);
-        points.supersedeHolds(hold -> true);
+        points.supersedeHolds(hold -> true, olderThan);
         return points.done();
+    }
+
+    private static boolean acceptedBefore(long sequence, OptionalLong limit) {
+        return limit.isEmpty() || sequence < limit.getAsLong();
     }
 
     /** Tells the installed ramp what the call about to be sent aims at; a ramp that is not installed is ignored. */

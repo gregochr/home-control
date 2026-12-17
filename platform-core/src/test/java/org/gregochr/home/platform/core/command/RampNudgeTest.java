@@ -190,8 +190,8 @@ class RampNudgeTest {
         ledger.cancelRamp(lounge, CancelReason.REPLACED, null, OptionalLong.of(1));
         assertThat(rig.ramp("lounge")).as("a ramp not older than the limit stays").isPresent();
 
-        ledger.cancelRamp(lounge, CancelReason.PAUSED, null);
-        ledger.cancelRamp(lounge, CancelReason.REPLACED, null);
+        ledger.cancelRamp(lounge, CancelReason.PAUSED, null, OptionalLong.empty());
+        ledger.cancelRamp(lounge, CancelReason.REPLACED, null, OptionalLong.empty());
 
         assertThat(rig.h.outcome(id)).isEqualTo(new Outcome.Cancelled(CancelReason.PAUSED, null));
         assertThat(rig.ramp("lounge")).isEmpty();

@@ -6,6 +6,7 @@ import static org.gregochr.home.platform.core.testing.TestPatience.PATIENCE;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -146,7 +147,7 @@ class RampStarterTest {
     void aLedgerCancelWhileTheStarterRunsEndsTheRampCancelledAndItNeverInstalls() throws Exception {
         CommandId id = parkedStarter();
 
-        rig.h.queues.ledger().cancelRamp(lounge, CancelReason.PAUSED, null);
+        rig.h.queues.ledger().cancelRamp(lounge, CancelReason.PAUSED, null, OptionalLong.empty());
         starterRelease.countDown();
         await().atMost(PATIENCE).untilAsserted(() ->
             assertThat(rig.h.queues.status(id).orElseThrow().terminal()).isTrue());
@@ -279,7 +280,8 @@ class RampStarterTest {
 
     @Test
     void pausedEndsOnce() {
-        endsOnce(r -> r.h.queues.ledger().cancelRamp(lounge, CancelReason.PAUSED, null), CommandEventStatus.CANCELLED);
+        endsOnce(r -> r.h.queues.ledger().cancelRamp(lounge, CancelReason.PAUSED, null, OptionalLong.empty()),
+            CommandEventStatus.CANCELLED);
     }
 
     @Test

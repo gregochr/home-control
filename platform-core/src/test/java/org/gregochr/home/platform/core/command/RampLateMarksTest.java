@@ -3,6 +3,7 @@ package org.gregochr.home.platform.core.command;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -49,7 +50,7 @@ class RampLateMarksTest {
     @Test
     void aQueuedRampCancelledBeforeTheSweepKeepsItsCancelOutcome() {
         CommandId first = rig.h.enqueue("lounge", dusk());
-        rig.h.queues.ledger().cancelRamp(lounge, CancelReason.DELETED, null);
+        rig.h.queues.ledger().cancelRamp(lounge, CancelReason.DELETED, null, OptionalLong.empty());
 
         rig.h.enqueue("lounge", coverAll());
 
@@ -76,7 +77,7 @@ class RampLateMarksTest {
         CommandId first = rig.h.enqueue("lounge", dusk());
         CommandId newer = rig.h.enqueue("lounge", FakeCommandSpec.named("later").family(RampRig.LIGHTING)
             .onRamp(family -> RampEffect.NONE).build());
-        rig.h.queues.ledger().cancelRamp(lounge, CancelReason.DELETED, null);
+        rig.h.queues.ledger().cancelRamp(lounge, CancelReason.DELETED, null, OptionalLong.empty());
 
         rig.h.queues.ledger().supersedeQueued(lounge, new CommandFamily(RampRig.LIGHTING), newer);
 

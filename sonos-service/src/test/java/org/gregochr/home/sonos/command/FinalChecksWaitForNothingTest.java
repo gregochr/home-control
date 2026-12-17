@@ -122,7 +122,8 @@ class FinalChecksWaitForNothingTest {
             switch (lands) {
                 case OVERRIDE -> rig.queues.ledger().recordApplied(rig.room(2), SonosKinds.VOLUME, Long.MAX_VALUE / 2);
                 case CANCEL -> {
-                    rig.queues.ledger().cancelInstalledRamp(rig.room(1), view.id(), CancelReason.OVERRIDDEN);
+                    rig.queues.ledger().cancelInstalledRamp(rig.room(1), view.id(), CancelReason.OVERRIDDEN, null,
+                        OptionalLong.empty());
                     assertThat(rig.queues.ledger().ramp(rig.room(1))).as("the cancel has landed").isEmpty();
                 }
             }

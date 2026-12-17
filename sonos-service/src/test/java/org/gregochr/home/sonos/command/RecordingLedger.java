@@ -120,14 +120,9 @@ final class RecordingLedger implements CommandLedger {
     }
 
     @Override
-    public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason) {
-        return real.cancelInstalledRamp(resource, rampId, reason);
-    }
-
-    @Override
     public CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason,
-                                                       CommandId by) {
-        return real.cancelInstalledRamp(resource, rampId, reason, by);
+                                                       CommandId by, OptionalLong olderThan) {
+        return real.cancelInstalledRamp(resource, rampId, reason, by, olderThan);
     }
 
     @Override

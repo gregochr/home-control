@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.CommandLedger;
@@ -244,11 +245,15 @@ final class VolumeRampRunner {
             // band at once, and a call that may have reached one keeps it until a call lands.
             ledger.pointRefused(run.context().resource(), point.rampId());
         }
+        // Not a command's cancel: the point itself judged the ramp overridden by a command newer than the ramp's base
+        // (applied-by-sequence, see RampOverrides) or regrouped, and names no sequence of its own.
         if (!written.overridden().isEmpty()) {
-            ledger.cancelInstalledRamp(run.context().resource(), point.rampId(), CancelReason.OVERRIDDEN);
+            ledger.cancelInstalledRamp(run.context().resource(), point.rampId(), CancelReason.OVERRIDDEN, null,
+                OptionalLong.empty());
         }
         if (written.regrouped()) {
-            ledger.cancelInstalledRamp(run.context().resource(), point.rampId(), CancelReason.EXTERNAL_CHANGE);
+            ledger.cancelInstalledRamp(run.context().resource(), point.rampId(), CancelReason.EXTERNAL_CHANGE, null,
+                OptionalLong.empty());
         }
     }
 

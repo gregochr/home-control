@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -275,7 +276,8 @@ class RampDeleteTest {
         AtomicBoolean fencedWhileRunning = new AtomicBoolean();
         AtomicBoolean cancelDoneWhileRunning = new AtomicBoolean(true);
         rig.pointBehaviour = point -> {
-            CompletableFuture<Void> done = rig.h.queues.ledger().cancelRamp(lounge, CancelReason.PAUSED, null);
+            CompletableFuture<Void> done =
+                rig.h.queues.ledger().cancelRamp(lounge, CancelReason.PAUSED, null, OptionalLong.empty());
             fencedWhileRunning.set(point.fenced());
             cancelDoneWhileRunning.set(done.isDone());
             return new Outcome.Succeeded(false, null);
@@ -286,7 +288,7 @@ class RampDeleteTest {
         assertThat(fencedWhileRunning).isTrue();
         assertThat(cancelDoneWhileRunning).as("the cancel waits for the point").isFalse();
         assertThat(rig.ramp("lounge")).isEmpty();
-        assertThat(rig.h.queues.ledger().cancelRamp(lounge, CancelReason.PAUSED, null)).isDone();
+        assertThat(rig.h.queues.ledger().cancelRamp(lounge, CancelReason.PAUSED, null, OptionalLong.empty())).isDone();
     }
 
     @Test

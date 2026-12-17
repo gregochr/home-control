@@ -430,6 +430,18 @@ Where a decision has an architecture decision record, the entry links to it (`do
     pacer that keeps no record (Hue's). `RampLink.admit` does not count the ramps an install is about to replace on
     other queues (its overlaps) against `max-active`, so a ramp on a group whose member is ramping is admitted at the
     limit and replaces it.
+  - **Supersession is by acceptance sequence (9d, round 3g).** A command, a ramp, a hold and a point each carry the
+    platform's acceptance sequence, and a cancel, hold or replace applies only when the canceller's sequence is greater
+    than the ramp's, never by when it runs. `CommandLedger.cancelRamp` and `cancelInstalledRamp` both take an
+    `olderThan` limit (no overload without one), so a caller must state its sequence: a command passes its own
+    (`SonosRamps.cancelCovering` / `cancelAll` for set-volume, group volume, play-with-volume, pause and play-pause;
+    Hue all-off and overlap replacement), and a late, older command leaves the newer ramp, its holds and its points
+    alone (a set-volume that waited in room B's queue no longer cancels a ramp installed later on grouped room A, nor
+    loses its own write to it). A cancel that no command made passes `OptionalLong.empty()` and names why: the
+    watch's regroup or stop verdict (`RampReactions.applyCovering`), the ramp's own point finding itself overridden
+    (by `newerApplied`, which is by sequence) or regrouped (`VolumeRampRunner`), and `DELETE` (arrival, no sequence;
+    it holds the device with a hold accepted after it). `RampLane.cancel` supersedes holds only if accepted before the
+    limit. Time (the ticker) is used only for marks' and holds' expiry and the end grace, never to order a cancel.
 - `GET /v1/commands` is a debugging and admin view of the outcome buffer, never a source of state.
 - hue-service (STEP-3): a key is pinned to a resource's **hashed** `id` (from `GET /v1/catalogue`), never a raw Hue
   UUID. A resource that leaves the bridge is **never unregistered** (the platform can't): it reports `gone: true`

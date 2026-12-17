@@ -149,7 +149,9 @@ final class RampReactions {
 
     private void applyCovering(RampView ramp, WatchResult verdict, long stamp) {
         if (verdict instanceof WatchResult.Cancel cancel) {
-            links.ledger().cancelInstalledRamp(ramp.resource(), ramp.id(), cancel.reason());
+            // Not a command's cancel: the verdict is the watch's, on a report of the room (a regroup, a stop) read
+            // against this very ramp, so it names no sequence and has no byCommandId.
+            links.ledger().cancelInstalledRamp(ramp.resource(), ramp.id(), cancel.reason(), null, OptionalLong.empty());
         } else if (verdict instanceof WatchResult.Rebase rebase) {
             links.ramps().rebaseRamp(ramp.resource(), ramp.id(), id, rebase.units(), null, stamp);
         }

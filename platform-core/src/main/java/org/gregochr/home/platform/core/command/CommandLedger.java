@@ -161,10 +161,14 @@ public interface CommandLedger {
      * Cancels the ramp installed on a resource, and the ramp commands waiting to start there, and drops the points
      * (STEP-9 2.8). It is idempotent. It takes that one queue's lock and no other.
      *
+     * <p>Order is the acceptance sequence, never the time a cancel runs: a command may cancel only what was accepted
+     * before it, so a caller states the limit, and an older command that runs late leaves a newer ramp (and its
+     * holds) alone. A cancel that is no command's passes {@code OptionalLong.empty()}, which it must justify.
+     *
      * @param resource the resource the ramp is on
      * @param reason why
      * @param by the command that cancels it, or null
-     * @param olderThan if present, only a ramp accepted before this acceptance sequence is cancelled
+     * @param olderThan if present, only a ramp (or hold) accepted before this acceptance sequence is cancelled
      * @return completes when the point that was running, if any, has finished
      * @throws IllegalArgumentException if the resource is not registered
      */
@@ -172,45 +176,24 @@ public interface CommandLedger {
             OptionalLong olderThan);
 
     /**
-     * As {@link #cancelRamp(ResourceId, CancelReason, CommandId, OptionalLong)}, whatever its age.
-     *
-     * @param resource the resource the ramp is on
-     * @param reason why
-     * @param by the command that cancels it, or null
-     * @return completes when the point that was running, if any, has finished
-     */
-    default CompletableFuture<Void> cancelRamp(ResourceId resource, CancelReason reason, CommandId by) {
-        return cancelRamp(resource, reason, by, OptionalLong.empty());
-    }
-
-    /**
      * Cancels one ramp, the installed one, if it is still the ramp the caller judged; a ramp that replaced it in the
-     * meantime is left alone (STEP-9 2.4). It takes that one queue's lock and no other.
+     * meantime is left alone (STEP-9 2.4). It takes that one queue's lock and no other. The cancelled outcome carries
+     * {@code by} as {@code byCommandId}.
      *
-     * @param resource the resource the ramp is on
-     * @param rampId the ramp the caller judged
-     * @param reason why
-     * @return completes when the point that was running, if any, has finished
-     * @throws IllegalArgumentException if the resource is not registered
-     */
-    CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason);
-
-    /**
-     * As {@link #cancelInstalledRamp(ResourceId, CommandId, CancelReason)}, naming the command that cancels the ramp,
-     * which the cancelled outcome then carries as {@code byCommandId}. A cancel that no command made (a regroup, a
-     * change from outside) passes null. The default drops {@code by}, for a ledger that does not record it.
+     * <p>A command cancels only a ramp accepted before it: {@code olderThan} is the command's own sequence. A cancel
+     * that no command made (a regroup the watch saw, a stop the speaker reported, a ramp point that found it was
+     * overridden by a command newer than the ramp) is ordered by the judgement it acted on and passes empty.
      *
      * @param resource the resource the ramp is on
      * @param rampId the ramp the caller judged
      * @param reason why
      * @param by the command that cancels it, or null
+     * @param olderThan if present, the ramp is cancelled only if it was accepted before this sequence
      * @return completes when the point that was running, if any, has finished
      * @throws IllegalArgumentException if the resource is not registered
      */
-    default CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason,
-            CommandId by) {
-        return cancelInstalledRamp(resource, rampId, reason);
-    }
+    CompletableFuture<Void> cancelInstalledRamp(ResourceId resource, CommandId rampId, CancelReason reason,
+            CommandId by, OptionalLong olderThan);
 
     /**
      * Notes that a nudge to a member of a ramp is about to run, so that when it finishes the ramp can move to the

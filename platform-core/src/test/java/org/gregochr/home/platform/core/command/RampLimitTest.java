@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -94,7 +95,7 @@ class RampLimitTest {
         assertThat(rig.h.outcome(refused)).isEqualTo(new Outcome.Failed(FULL));
         assertThat(rig.ramp("kitchen")).as("a refused ramp holds no slot").isEmpty();
 
-        rig.h.queues.ledger().cancelRamp(QueueHarness.room("lounge"), CancelReason.DELETED, null)
+        rig.h.queues.ledger().cancelRamp(QueueHarness.room("lounge"), CancelReason.DELETED, null, OptionalLong.empty())
             .get(30, TimeUnit.SECONDS);
         CommandId again = rig.install("kitchen", dusk("c"));
 
@@ -154,7 +155,7 @@ class RampLimitTest {
         rig.install("kitchen", dusk("b"));
         rig.install("kitchen", dusk("c"));
         assertThat(rig.h.queues.rampLink().count()).as("replacements hold one slot").isEqualTo(1);
-        rig.h.queues.ledger().cancelRamp(QueueHarness.room("kitchen"), CancelReason.DELETED, null)
+        rig.h.queues.ledger().cancelRamp(QueueHarness.room("kitchen"), CancelReason.DELETED, null, OptionalLong.empty())
             .get(30, TimeUnit.SECONDS);
         assertThat(rig.h.queues.rampLink().count()).isZero();
     }
