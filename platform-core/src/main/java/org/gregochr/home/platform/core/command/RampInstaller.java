@@ -66,7 +66,7 @@ final class RampInstaller {
             return current;
         }
         if (current != null) {
-            lane.end(CancelReason.REPLACED, command.id(), current);
+            lane.replace(command.id(), current);
         }
         ActiveRamp next = new ActiveRamp(command, id, finished.startedAt(), finished.startedTick(), start);
         joinMembers(next, start, command);

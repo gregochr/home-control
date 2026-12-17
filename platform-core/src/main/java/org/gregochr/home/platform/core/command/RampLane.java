@@ -281,10 +281,26 @@ final class RampLane {
 
     /** Ends the ramp as cancelled: the slot is cleared, its points dropped, and the runner forgets it. */
     void end(CancelReason reason, CommandId by, ActiveRamp ramp) {
+        end(reason, by, ramp, false);
+    }
+
+    /**
+     * Ends the ramp that a newcomer replaces. The queue keeps its place in the ramp limit: the count must not drop
+     * while the queue is about to hold a ramp again, or another queue could take the slot in between.
+     */
+    void replace(CommandId by, ActiveRamp ramp) {
+        end(CancelReason.REPLACED, by, ramp, true);
+    }
+
+    private void end(CancelReason reason, CommandId by, ActiveRamp ramp, boolean keepSlot) {
         CommandId rampId = ramp.id();
         QueuedCommand command = ramp.command();
         var startedAt = ramp.startedAt();
-        put(null);
+        if (keepSlot) {
+            active = null;
+        } else {
+            put(null);
+        }
         points.dropRamp(rampId);
         settler.settle(command, new Outcome.Cancelled(reason, by), startedAt);
         after.add(() -> links.ramps().forget(rampId));

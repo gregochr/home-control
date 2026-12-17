@@ -64,8 +64,8 @@ final class HueRampPoints {
         if (point.kind() == RampPoint.Kind.END && ramp.noop() && !RampCalls.offAtEnd(ramp)) {
             long now = context.ticker().getAsLong();
             pacer.release(ramp.id());
-            return new Outcome.Succeeded(false, new PointApplied(ramp.plan().toUnits(), ramp.plan().mirekTo(),
-                false, now));
+            return new Outcome.Succeeded(false, new PointApplied(RampCalls.aimAt(ramp, ramp.plan().toUnits()),
+                ramp.plan().mirekTo(), false, now));
         }
         return step(point, ramp, groupedLight, context, current);
     }
@@ -110,8 +110,9 @@ final class HueRampPoints {
         RampPoint.Hold target = point.target().orElseThrow();
         long since = outcomes.mark();
         BridgeResult<JsonNode> result = client.putGroupedLight(groupedLight,
-            () -> point.fenced() ? null : RampBodies.call(false, HueScales.BRIGHTNESS.toValue(target.units()),
-                target.mirek(), 0), context.runDeadline());
+            () -> point.fenced() ? null : RampBodies.call(false,
+                target.sendsLevel() ? HueScales.BRIGHTNESS.toValue(target.units()) : null, target.mirek(), 0),
+            context.runDeadline());
         return outcomes.settle(result, since);
     }
 }

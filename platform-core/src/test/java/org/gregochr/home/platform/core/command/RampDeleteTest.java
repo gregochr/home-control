@@ -17,6 +17,8 @@ import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
 import org.junit.jupiter.api.BeforeEach;
+import org.gregochr.home.platform.core.ramp.Curve;
+import org.gregochr.home.platform.core.ramp.RampPlan;
 import org.junit.jupiter.api.Test;
 
 /** {@code DELETE}: it cancels at once, holds a device that glides, and refuses past the commit point (STEP-9 2.9). */
@@ -73,6 +75,26 @@ class RampDeleteTest {
         assertThat(hold.target().orElseThrow().family()).isEqualTo(CommandFamily.of(RampRig.LIGHTING));
         assertThat(hold.family()).isEmpty();
         assertThat(hold.onRamp(CommandFamily.of(RampRig.LIGHTING))).isSameAs(RampEffect.NONE);
+    }
+
+    @Test
+    void theHoldOfARampThatChangesTheLevelSetsTheLevelAndOneThatDoesNotLeavesItAlone() {
+        rig.install("lounge", rig.spec("dusk", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
+        landsFarAhead();
+        rig.tick("lounge");
+        rig.advance(Duration.ofSeconds(6));
+        RampCommands.cancel(rig.h.queues, lounge, "dusk");
+        rig.h.runNext("lounge");
+        assertThat(rig.points.getLast().target().orElseThrow().sendsLevel()).isTrue();
+
+        RampPlan colourOnly = RampPlan.ofValues(Curve.LINEAR, RampRig.GLIDING, 40, 40, 454, 250, 60_000);
+        rig.install("lounge", rig.spec("glow", colourOnly));
+        rig.tick("lounge");
+        rig.advance(Duration.ofSeconds(6));
+        RampCommands.cancel(rig.h.queues, lounge, "glow");
+        rig.h.runNext("lounge");
+
+        assertThat(rig.points.getLast().target().orElseThrow().sendsLevel()).isFalse();
     }
 
     @Test

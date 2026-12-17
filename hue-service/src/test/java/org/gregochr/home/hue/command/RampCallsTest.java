@@ -240,4 +240,38 @@ class RampCallsTest {
         assertThat(body.path("dimming").path("brightness").asDouble()).isEqualTo(40.0);
         assertThat(ramp.onPending()).isFalse();
     }
+
+    @Test
+    void aBrightnessOnlyRampNeverSendsAColourTemperatureInAStepOrTheEnd() {
+        RampView ramp = RampViews.linear().armed(10, 20).landsAt(START + 10 * SECOND).build();
+
+        JsonNode mid = step(ramp, START + 10 * SECOND, 1, OptionalLong.empty()).body();
+        JsonNode end = RampCalls.plan(ramp, RampPoint.Kind.END, ramp.endTick(), 1, OptionalLong.empty()).body();
+
+        assertThat(mid.has("color_temperature")).isFalse();
+        assertThat(end.has("color_temperature")).isFalse();
+        assertThat(end.has("dimming")).isTrue();
+    }
+
+    @Test
+    void theEndOfAColourOnlyRampSendsNoBrightnessAndAimsWhereTheWatchExpects() {
+        RampPlan plan = RampPlan.ofValues(Curve.LINEAR, HueScales.BRIGHTNESS, 40, 40, 454, 250, 60_000);
+        RampView ramp = new RampViews.Builder(plan).beforeUnits(HueScales.BRIGHTNESS.toUnits(80)).build();
+
+        RampCalls.Call end = RampCalls.plan(ramp, RampPoint.Kind.END, ramp.endTick(), 1, OptionalLong.empty());
+
+        assertThat(end.body().has("dimming")).isFalse();
+        assertThat(end.applied().units()).isEqualTo(HueScales.BRIGHTNESS.toUnits(80));
+    }
+
+    @Test
+    void theOffEndOfAColourOnlyRampRecordsNoBrightnessItDidNotSend() {
+        RampPlan plan = RampPlan.ofValues(Curve.LINEAR, HueScales.BRIGHTNESS, 40, 40, 454, 250, 60_000);
+        RampView ramp = new RampViews.Builder(plan).thenOff().beforeUnits(HueScales.BRIGHTNESS.toUnits(80)).build();
+
+        RampCalls.Call end = RampCalls.plan(ramp, RampPoint.Kind.END, ramp.endTick(), 1, OptionalLong.empty());
+
+        assertThat(end.body().has("dimming")).isFalse();
+        assertThat(end.applied().units()).isEqualTo(HueScales.BRIGHTNESS.toUnits(80));
+    }
 }

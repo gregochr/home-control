@@ -103,6 +103,63 @@ class RampLimitTest {
     }
 
     @Test
+    void aReplacementKeepsItsSlotSoAnotherRoomCannotTakeItWhileTheReplacementInstalls() throws Exception {
+        rig.install("lounge", dusk("a"));
+        CommandId replacement = rig.h.enqueue("lounge", dusk("b"));
+        CommandId other = rig.h.enqueue("kitchen", dusk("c"));
+        CountDownLatch inWindow = new CountDownLatch(1);
+        CountDownLatch otherDone = new CountDownLatch(1);
+        long frozen = rig.h.clock.ticker().getAsLong();
+        Thread test = Thread.currentThread();
+        // The replacement reads the time in joinMembers, after the old ramp has ended and before the new one is held.
+        rig.h.clock.tickWith(() -> {
+            boolean installing = Thread.currentThread() != test && StackWalker.getInstance().walk(frames ->
+                frames.anyMatch(frame -> "joinMembers".equals(frame.getMethodName())));
+            if (installing) {
+                inWindow.countDown();
+                try {
+                    if (!otherDone.await(30, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("the other install never finished");
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return frozen;
+        });
+
+        Future<Boolean> replacing = threads.submit(() -> rig.h.runNext("lounge"));
+        assertThat(inWindow.await(30, TimeUnit.SECONDS)).isTrue();
+        rig.h.runNext("kitchen");
+        otherDone.countDown();
+        replacing.get(30, TimeUnit.SECONDS);
+
+        assertThat(rig.h.outcome(other)).isEqualTo(new Outcome.Failed(FULL));
+        assertThat(rig.ramp("kitchen")).isEmpty();
+        assertThat(rig.ramp("lounge").orElseThrow().id()).isEqualTo(replacement);
+        assertThat(rig.h.queues.rampLink().count()).isEqualTo(1);
+    }
+
+    @Test
+    void aRefusedRampLeavesTheCountAsItWasAndAReplacementChainHoldsOneSlot() throws Exception {
+        RampSpec wide = new RampSpec("wide", "wide-body", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000), false,
+            java.util.Set.of(QueueHarness.room("kitchen")), List.of(QueueHarness.room("kitchen")));
+        CommandId refused = rig.h.enqueue("lounge", wide);
+        CommandId newer = rig.install("kitchen", dusk("a"));
+
+        rig.h.runNext("lounge");
+
+        assertThat(rig.h.outcome(refused)).isEqualTo(new Outcome.Cancelled(CancelReason.REPLACED, newer));
+        assertThat(rig.h.queues.rampLink().count()).as("the refused ramp took no slot").isEqualTo(1);
+        rig.install("kitchen", dusk("b"));
+        rig.install("kitchen", dusk("c"));
+        assertThat(rig.h.queues.rampLink().count()).as("replacements hold one slot").isEqualTo(1);
+        rig.h.queues.ledger().cancelRamp(QueueHarness.room("kitchen"), CancelReason.DELETED, null)
+            .get(30, TimeUnit.SECONDS);
+        assertThat(rig.h.queues.rampLink().count()).isZero();
+    }
+
+    @Test
     void aLimitNeedsAProblemAndAtLeastOneRamp() {
         assertThatNullPointerException().isThrownBy(() -> new RampStart.Limit(1, null));
         assertThatIllegalArgumentException().isThrownBy(() -> new RampStart.Limit(0, FULL));

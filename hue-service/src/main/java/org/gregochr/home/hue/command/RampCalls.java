@@ -71,13 +71,26 @@ final class RampCalls {
     static Call plan(RampView ramp, RampPoint.Kind kind, long now, int activeRamps, OptionalLong lastSent) {
         RampPlan plan = ramp.plan();
         if (kind == RampPoint.Kind.END && offAtEnd(ramp)) {
-            return new Call(RampBodies.off(), new PointApplied(plan.toUnits(), plan.mirekTo(), false, now + OFF_NANOS));
+            return new Call(RampBodies.off(), new PointApplied(aimAt(ramp, plan.toUnits()), plan.mirekTo(), false,
+                now + OFF_NANOS));
         }
         boolean onCall = ramp.onPending();
         long next = kind == RampPoint.Kind.END || onCall ? now : next(ramp, now, activeRamps, lastSent);
         double units = kind == RampPoint.Kind.END ? plan.toUnits() : ramp.unitsAt(next);
         Integer mirek = kind == RampPoint.Kind.END ? plan.mirekTo() : ramp.mirekAt(next);
         return call(ramp, onCall, new Aim(units, mirek), now, next);
+    }
+
+    /**
+     * The level a call is taken to aim at: the level it sends, or, for a ramp that never sends one, the level the
+     * watch last expected, which the call leaves alone.
+     *
+     * @param ramp the ramp
+     * @param units the level the call would send if the ramp moved it
+     * @return the aim, in units
+     */
+    static double aimAt(RampView ramp, double units) {
+        return ramp.plan().changesBrightness() ? units : ramp.aim();
     }
 
     /** What a call aims at: a brightness in units and a colour temperature, if the ramp moves one. */
@@ -87,10 +100,10 @@ final class RampCalls {
     private static Call call(RampView ramp, boolean onCall, Aim aim, long now, long next) {
         RampPlan plan = ramp.plan();
         long transitionMs = onCall ? 0 : Math.max(TRANSITION_FLOOR_MS, (next - now) / NANOS_PER_MILLI);
-        boolean levelMoves = Double.compare(plan.fromUnits(), plan.toUnits()) != 0;
-        Double brightness = levelMoves || onCall ? plan.scale().toValue(aim.units()) : null;
-        // The aim is what the call sends: a call with no brightness leaves it where the watch last expected it.
-        double aimedUnits = brightness != null ? aim.units() : ramp.aim();
+        // The call that turns the lights on carries the ramp's own level: the lights are off, and there is no other.
+        boolean sendsLevel = ramp.plan().changesBrightness() || onCall;
+        Double brightness = sendsLevel ? plan.scale().toValue(aim.units()) : null;
+        double aimedUnits = sendsLevel ? aim.units() : ramp.aim();
         return new Call(RampBodies.call(onCall, brightness, aim.mirek(), transitionMs),
             new PointApplied(aimedUnits, aim.mirek(), onCall, now + transitionMs * NANOS_PER_MILLI));
     }

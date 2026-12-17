@@ -67,7 +67,8 @@ final class RampDeletes {
     }
 
     private void holdAt(RampView ramp, long nowTick) {
-        RampPoint.Hold target = new RampPoint.Hold(ramp.unitsAt(nowTick), ramp.mirekAt(nowTick), ramp.family());
+        RampPoint.Hold target = new RampPoint.Hold(ramp.unitsAt(nowTick), ramp.mirekAt(nowTick), ramp.family(),
+            ramp.plan().changesBrightness());
         points.add(pointMaker.apply(RampPoint.hold(ramp.id(), nowTick, target)));
     }
 }

@@ -319,6 +319,11 @@ Where a decision has an architecture decision record, the entry links to it (`do
     window is judged by `RampWindow`, a second named wall-clock owner beside `RampClock`
     ([ADR-0027](docs/adr/0027-wall-clock-owners.md), amended). The bridge's
     largest transition is 6,000,000 ms, measured (not provisional).
+    A queue's ramp-limit slot is held from `admit` until it has no ramp and none being installed: a replacement
+    ends the old ramp with `RampLane.replace`, which keeps the slot, so the count never drops inside the install. A
+    ramp that does not change the level (`RampPlan.changesBrightness()`, the one decision) sends no `dimming` in any
+    call (step, end, hold on delete) and records the watch's last aim, not its plan's constant; only the call that
+    turns the lights on carries the ramp's own level. A ramp with no colour never sends `color_temperature`.
 - `GET /v1/commands` is a debugging and admin view of the outcome buffer, never a source of state.
 - hue-service (STEP-3): a key is pinned to a resource's **hashed** `id` (from `GET /v1/catalogue`), never a raw Hue
   UUID. A resource that leaves the bridge is **never unregistered** (the platform can't): it reports `gone: true`

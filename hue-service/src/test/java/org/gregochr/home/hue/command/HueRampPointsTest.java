@@ -79,6 +79,32 @@ class HueRampPointsTest extends ExecutorTestBase {
     }
 
     @Test
+    void aHoldOfARampThatDoesNotChangeTheLevelSendsNoBrightness() throws Exception {
+        putAnswers(FakeBridge.json(200, HueRig.OK));
+
+        runPoint(RampPoint.hold(new CommandId(UUID.randomUUID()), 0L,
+            new RampPoint.Hold(HueScales.BRIGHTNESS.toUnits(40.0), 300, HueFamilyProjection.LIGHTING, false)),
+            Fx.ROOM_1);
+
+        var body = MAPPER.readTree(onlyRequest().body());
+        assertThat(body.has("dimming")).isFalse();
+        assertThat(body.path("color_temperature").path("mirek").asInt()).isEqualTo(300);
+        assertThat(body.path("dynamics").path("duration").asInt()).isZero();
+    }
+
+    @Test
+    void aHoldOfARampThatDoesNotChangeTheColourSendsNoColourTemperature() throws Exception {
+        putAnswers(FakeBridge.json(200, HueRig.OK));
+
+        runPoint(RampPoint.hold(new CommandId(UUID.randomUUID()), 0L,
+            new RampPoint.Hold(HueScales.BRIGHTNESS.toUnits(40.0), null, HueFamilyProjection.LIGHTING)), Fx.ROOM_1);
+
+        var body = MAPPER.readTree(onlyRequest().body());
+        assertThat(body.path("dimming").path("brightness").asDouble()).isEqualTo(40.0);
+        assertThat(body.has("color_temperature")).isFalse();
+    }
+
+    @Test
     void aFencedHoldSendsNothingAndIsSkipped() throws Exception {
         Outcome.Executed outcome = runPoint(fenced(hold()), Fx.ROOM_1);
 

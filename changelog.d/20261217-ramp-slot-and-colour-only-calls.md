@@ -1,0 +1,1 @@
+Fixed two Hue ramp bugs: a replacement keeps its ramp-limit slot through the install, so another room cannot take it, and a ramp that does not change the brightness (a colour-only ramp) never sends or aims at a brightness, including in the hold after a delete.
