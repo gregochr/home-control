@@ -40,7 +40,7 @@ public sealed interface PlaySpec extends SonosSpec permits FavouriteSpec, Stream
         return members() != null || volume() != null;
     }
 
-    /** A play that sets a volume writes the room's, so it ends a ramp on the room when accepted; one with none does not. */
+    /** A play that sets a volume writes the room's, so it ends a ramp on the room when accepted; with none, no. */
     @Override
     default RampEffect onRamp(CommandFamily ramping) {
         return volume() == null ? RampEffect.NONE : new RampEffect.Cancel(CancelReason.OVERRIDDEN);

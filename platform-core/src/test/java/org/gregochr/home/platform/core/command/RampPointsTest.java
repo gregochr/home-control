@@ -170,10 +170,10 @@ class RampPointsTest {
 
     @Test
     void theWatchIsNotAskedBeforeTheFirstCallLandsOrDuringTheEnd() {
-        rig.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
+        rig.watch.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
 
         rig.h.report("lounge", Map.of("online", true));
-        assertThat(rig.reportsWatched).as("not armed yet").isEmpty();
+        assertThat(rig.watch.reportsWatched).as("not armed yet").isEmpty();
         assertThat(rig.ramp("lounge")).isPresent();
 
         rig.pointBehaviour = point -> {
@@ -186,14 +186,14 @@ class RampPointsTest {
         rig.advance(Duration.ofSeconds(61));
         rig.h.runNext("lounge");
 
-        assertThat(rig.reportsWatched).as("ending: not asked").isEmpty();
+        assertThat(rig.watch.reportsWatched).as("ending: not asked").isEmpty();
         assertThat(rig.h.outcome(ramp)).isEqualTo(new Outcome.Succeeded(false, null));
     }
 
     @Test
     void aReportWhileTheDeviceIsBeingPausedGoesToThePausingHookAndNotToTheWatch() {
         rig.tick("lounge");
-        rig.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
+        rig.watch.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
         Map<String, Object> report = Map.of("online", false);
         rig.pointBehaviour = point -> {
             if (point.kind() == RampPoint.Kind.END) {
@@ -206,14 +206,14 @@ class RampPointsTest {
         rig.advance(Duration.ofSeconds(61));
         rig.h.runNext("lounge");
 
-        assertThat(rig.reportsPausing).containsExactly(report);
-        assertThat(rig.reportsWatched).as("a ramp past its commit point is not judged").isEmpty();
+        assertThat(rig.watch.reportsPausing).containsExactly(report);
+        assertThat(rig.watch.reportsWatched).as("a ramp past its commit point is not judged").isEmpty();
     }
 
     @Test
     void aPausingHookThatThrowsIsIgnoredAndTheRampStillEnds() {
         rig.tick("lounge");
-        rig.watchFailure = new IllegalStateException("broken");
+        rig.watch.watchFailure = new IllegalStateException("broken");
         rig.pointBehaviour = point -> {
             if (point.kind() == RampPoint.Kind.END) {
                 rig.h.queues.ledger().commitPausing(QueueHarness.room("lounge"), ramp);
@@ -225,14 +225,14 @@ class RampPointsTest {
         rig.advance(Duration.ofSeconds(61));
         rig.h.runNext("lounge");
 
-        assertThat(rig.reportsPausing).hasSize(1);
+        assertThat(rig.watch.reportsPausing).hasSize(1);
         assertThat(rig.h.outcome(ramp)).isEqualTo(new Outcome.Succeeded(false, null));
     }
 
     @Test
     void aCancelFromTheWatchEndsTheRampWithItsReasonOnceArmed() {
         rig.tick("lounge");
-        rig.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
+        rig.watch.watched = new WatchResult.Cancel(CancelReason.EXTERNAL_CHANGE);
 
         rig.h.report("lounge", Map.of("online", true));
 
@@ -245,18 +245,18 @@ class RampPointsTest {
     @Test
     void aRebaseFromTheWatchCarriesTheRampOnFromTheNewLevelAndSeenIsRemembered() {
         rig.tick("lounge");
-        rig.watched = new WatchResult.Rebase(150);
+        rig.watch.watched = new WatchResult.Rebase(150);
         rig.h.report("lounge", Map.of("online", true));
 
         RampView rebased = rig.ramp("lounge").orElseThrow();
         assertThat(rebased.plan().fromUnits()).isEqualTo(150.0);
         assertThat(rebased.endAt()).isAfterOrEqualTo(rebased.startAt());
 
-        rig.watched = WatchResult.OBSERVED;
+        rig.watch.watched = WatchResult.OBSERVED;
         rig.h.report("lounge", Map.of("online", true));
         assertThat(rig.ramp("lounge").orElseThrow().observed()).isTrue();
 
-        rig.watched = WatchResult.NONE;
+        rig.watch.watched = WatchResult.NONE;
         rig.h.report("lounge", Map.of("online", true));
         assertThat(rig.ramp("lounge").orElseThrow().observed()).isTrue();
     }
@@ -264,7 +264,7 @@ class RampPointsTest {
     @Test
     void aWatchThatThrowsIsTakenToHaveSaidNothing() {
         rig.tick("lounge");
-        rig.watchFailure = new IllegalStateException("broken watch");
+        rig.watch.watchFailure = new IllegalStateException("broken watch");
 
         rig.h.report("lounge", Map.of("online", true));
 

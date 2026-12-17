@@ -19,7 +19,6 @@ import au.com.dius.pact.provider.junitsupport.State;
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder;
 import au.com.dius.pact.provider.spring.spring7.Spring7MockMvcTestTarget;
 import org.gregochr.home.platform.core.codec.EventCodec;
-import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.RampCommands;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
@@ -34,9 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
-import com.jayway.jsonpath.JsonPath;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.web.servlet.MvcResult;
 
 /**
  * Verifies the pact liminal wrote for sonos-service (STEP-9, 9d) from the committed {@code pacts/external} folder: its
@@ -179,21 +176,7 @@ class SonosExternalPactTest extends SonosApiTestBase {
 
     @PactVerifyProvider("a cancelled ramp command event from a pause command")
     String cancelledByPause() throws Exception {
-        MvcResult accepted = mvc.perform(post("/v1/rooms/lounge/ramp").header("X-Client-Id", LIMINAL)
-            .contentType("application/json").content("{\"rampKey\":\"sleep-9f2c1e\",\"curve\":\"logarithmic\","
-                + "\"from\":40,\"to\":0,\"durationMs\":2100000,\"thenOff\":true}"))
-            .andExpect(status().isAccepted()).andReturn();
-        CommandId ramp = CommandId.parse(JsonPath.<String>read(accepted.getResponse().getContentAsString(),
-            "$.commandId")).orElseThrow();
-        return codec.encode(RampEvents.cancellation(store, queues, PactHousehold.room("lounge"), ramp,
-            CancelReason.PAUSED, LIMINAL, () -> {
-                try {
-                    mvc.perform(post("/v1/rooms/lounge/pause").header("X-Client-Id", "deck"))
-                        .andExpect(status().isAccepted());
-                } catch (Exception e) {
-                    throw new IllegalStateException(e);
-                }
-            }));
+        return codec.encode(RampEvents.cancelledByPause(mvc, store, queues, PactHousehold.room("lounge"), LIMINAL));
     }
 
     @PactVerifyProvider("a cancelled ramp command event from a speaker that stayed offline")

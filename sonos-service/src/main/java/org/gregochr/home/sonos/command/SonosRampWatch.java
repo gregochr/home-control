@@ -18,8 +18,9 @@ import org.gregochr.home.sonos.room.RoomStates;
  * Judges what a room reports while a volume ramp runs (docs/STEP-9.md 2.4). The service wires {@link #onReport} in as
  * the platform's watch; this class is not that interface itself, because only the wiring package may name it.
  *
- * <p>Any stop cancels the ramp {@code paused} (owner, 2026-12-16), once the transport <em>settles</em> in {@code PAUSED},
- * {@code STOPPED} or {@code NO_MEDIA} after the watch has seen the room play (a pause, a stop, a lost stream or the
+ * <p>Any stop cancels the ramp {@code paused} (owner, 2026-12-16), once the transport <em>settles</em> in
+ * {@code PAUSED}, {@code STOPPED} or {@code NO_MEDIA} after the watch has seen the room play (a pause, a stop, a lost
+ * stream or the
  * queue running out). {@code TRANSITIONING} alone is not a stop: a speaker reports it at every track change of a queue,
  * and a wind-down over a playlist must survive them. The other case is a different <em>source</em>: the coordinator's
  * loaded media (its {@code AVTransportURI}, or the source a queue was filled from, never the current track) changes
@@ -40,7 +41,7 @@ public final class SonosRampWatch {
     private static final String TRANSITIONING = TransportState.TRANSITIONING.name();
     private static final Set<String> SETTLED = Set.of(TransportState.PAUSED.name(), TransportState.STOPPED.name(),
         TransportState.NO_MEDIA.name());
-    /** How many (ramp, room) pairs the watch remembers having seen play; an older one is forgotten, which is lenient. */
+    /** How many (ramp, room) pairs the watch remembers having seen play; forgetting one is lenient. */
     private static final int REMEMBERED = 256;
     private static final String NO_KEY = "";
 

@@ -79,7 +79,7 @@ class VolumeRampEndTest {
     }
 
     @Test
-    void aGroupThatChangesAfterTheEndWroteAndBeforeThePauseIsTriedAgainIsNotPausedOnItsNewCoordinator() throws Exception {
+    void aGroupThatChangesAfterTheEndWroteAndBeforeTheRetriedPauseIsNotPausedOnItsNewCoordinator() throws Exception {
         CommandId ramp = toAPauseThatDidNotAnswer();
         long before = pauses();
         rig.sonos.healAll();

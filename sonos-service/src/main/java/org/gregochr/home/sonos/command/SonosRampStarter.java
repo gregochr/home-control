@@ -80,8 +80,8 @@ final class SonosRampStarter {
             return Optional.of(DeviceOutcomes.fixedVolume());
         }
         long installed = states.catalogue().rooms().stream().map(Catalogue.RoomEntry::resource)
-            .filter(resource -> !resource.equals(own) && !others.contains(resource) && ledger.ramp(resource).isPresent())
-            .count();
+            .filter(resource -> !resource.equals(own) && !others.contains(resource))
+            .filter(resource -> ledger.ramp(resource).isPresent()).count();
         return installed >= maxActive
             ? Optional.of(new Outcome.Failed(SonosProblems.rampLimit()))
             : Optional.empty();

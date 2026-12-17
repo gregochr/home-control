@@ -72,8 +72,8 @@ class SonosRampWatchTest {
 
     @Test
     void aTransitionBetweenTwoTracksOfAQueueKeepsTheRamp() {
-        assertThat(watch.onReport(state(lounge, PLAYING, 38, "queue"), state(lounge, "TRANSITIONING", 38, "queue"), ramp))
-            .isNotInstanceOf(WatchResult.Cancel.class);
+        assertThat(watch.onReport(state(lounge, PLAYING, 38, "queue"), state(lounge, "TRANSITIONING", 38, "queue"),
+            ramp)).isNotInstanceOf(WatchResult.Cancel.class);
         assertThat(watch.onReport(state(lounge, "TRANSITIONING", 38, "queue"), state(lounge, PLAYING, 38, "queue"),
             ramp)).isNotInstanceOf(WatchResult.Cancel.class);
     }

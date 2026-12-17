@@ -312,7 +312,7 @@ class RampStaleRebaseTest {
         rig.h.enqueue("kitchen", nudged.spec("bump"));
         nudged.land();
 
-        rig.watched = new WatchResult.Rebase(150);
+        rig.watch.watched = new WatchResult.Rebase(150);
         rig.h.report("bedroom", java.util.Map.of("online", true));
         assertThat(rig.ramp("lounge").orElseThrow().plan().fromUnits()).isEqualTo(150.0);
         nudged.finish();

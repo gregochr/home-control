@@ -157,14 +157,13 @@ final class VolumeRampRunner {
         throws InterruptedException, HouseholdLocks.LockWaitException {
         boolean retried = view.phase() == RampView.Phase.PAUSING;
         if (retried && stops.seen(view.id())) {
-            return new Outcome.Succeeded(false, new PointApplied(units, null, false, run.context().ticker().getAsLong()));
+            return applied(units, run.context().ticker().getAsLong());
         }
         if (!retried && !run.context().ledger().commitPausing(run.context().resource(), view.id())) {
             return new Outcome.Succeeded(false, null);
         }
         Outcome.Executed paused = transports.pauseHeld(run, coordinator);
-        return paused instanceof Outcome.Failed ? paused
-            : new Outcome.Succeeded(false, new PointApplied(units, null, false, run.context().ticker().getAsLong()));
+        return paused instanceof Outcome.Failed ? paused : applied(units, run.context().ticker().getAsLong());
     }
 
     private static Outcome.Executed applied(double units, long now) {
