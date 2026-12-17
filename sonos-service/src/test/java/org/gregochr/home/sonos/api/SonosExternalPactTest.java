@@ -22,7 +22,6 @@ import org.gregochr.home.platform.core.codec.EventCodec;
 import org.gregochr.home.platform.core.command.RampCommands;
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
-import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.state.CommandEventData;
 import org.gregochr.home.platform.core.state.CommandEventStatus;
 import org.gregochr.home.platform.core.state.RampState;
@@ -43,8 +42,9 @@ import org.springframework.beans.factory.annotation.Autowired;
  * <p>The calls are answered by the running service over MockMvc on its real queues, executor and ramp runner, against
  * the in-memory speakers. A ramp a state starts is real. The messages are made from the service's own types: a
  * {@code RampState} in the store for the state messages, and a {@link CommandEventData} the store publishes for the
- * command events of the ends that need a minute of real time (a pause that keeps failing, a speaker that stays
- * offline), which cannot be waited for; the event of a ramp cancelled by a pause is a real ramp's. Every ramp is
+ * command event of a pause that keeps failing, which needs a minute of real time and cannot be waited for. The events
+ * of a ramp cancelled by a pause and of one cancelled because its speaker stayed offline are a real ramp's, the second
+ * run on a manual clock in its own rig. Every ramp is
  * cancelled after each interaction.
  */
 @Tag("pact")
@@ -181,8 +181,7 @@ class SonosExternalPactTest extends SonosApiTestBase {
 
     @PactVerifyProvider("a cancelled ramp command event from a speaker that stayed offline")
     String cancelledOffline() throws InterruptedException {
-        return finished(CommandEventData.cancelled(RAMP_ID, "ramp", CancelReason.DEVICE_OFFLINE, null),
-            CommandEventStatus.CANCELLED);
+        return codec.encode(RampEvents.cancelledOffline(LIMINAL));
     }
 
     private void playing() {
