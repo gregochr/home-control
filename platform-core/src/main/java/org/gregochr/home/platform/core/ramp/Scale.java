@@ -66,6 +66,16 @@ public record Scale(double unitsPerValue, double lowestUnit, double highestUnit,
     }
 
     /**
+     * Tells whether the device glides between calls ({@link Stepping#GLIDING}), so a long transition goes on after
+     * its call.
+     *
+     * @return true for a gliding device
+     */
+    public boolean gliding() {
+        return stepping == Stepping.GLIDING;
+    }
+
+    /**
      * Tells whether a unit count is on the device's range.
      *
      * @param units a unit count

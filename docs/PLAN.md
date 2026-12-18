@@ -1862,6 +1862,14 @@ and cover everything:
    - **Hardware checks (step 9, after the release):** the curves against liminal's calculators on the real devices;
      the wake glide; the shared Hue ramp budget with several bedrooms ramping together (smooth enough at ~3 s steps);
      the Hue and Sonos watch bands; the `thenOff` pause; a restart mid-ramp and a re-post.
+   - **Hardware check 2 (9f, 2026-12-18): the Hue watch cancelled a wake ramp on in-flight reports; fixed.** The bridge
+     reports a long transition's target at once and then values from along it, which lag by most of a glide, and the
+     watch judged a report by the last two aims only, so a wake ramp (a call and a minute-long glide every minute)
+     cancelled itself as `external-change` when its third call landed. The watch rule is now a window in time: a
+     brightness is the ramp's own if it lies within the band of the aims still reportable (each aim stays reportable for
+     its own transition, at least 3 s, after it lands), the aim before each of them, the last aim landed and every
+     aim in doubt (STEP-9 2.6). A value two glides stale
+     is still an outside change. Sonos is unchanged.
    - liminal fixes to make as it moves: its sleep fade cancels the final "off" step, so the lights stay at about
      1% (owner: a bug, they should turn off); one speaker plays into its existing group (fixed by `members`, 5.4a);
      pausing in the Sonos app during a sleep ramp is undone as if it were a drop (fixed by O4 above).

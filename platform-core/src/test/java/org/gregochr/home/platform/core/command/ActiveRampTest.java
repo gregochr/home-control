@@ -1,6 +1,7 @@
 package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -151,6 +152,27 @@ class ActiveRampTest {
     private void bandIs(ActiveRamp ramp, double low, double high) {
         assertThat(ramp.view().prevAim()).as("low end").isEqualTo(low);
         assertThat(ramp.view().aim()).as("high end").isEqualTo(high);
+    }
+
+    @Test
+    void theViewIsRepublishedAfterTheDeviceRefusedTheCallInProgress() {
+        ActiveRamp ramp = landedTwice();
+        ramp.aimed(130);
+        RampView widened = ramp.view();
+        assertThat(widened.watching().history().doubts()).containsExactly(130.0);
+
+        ramp.aimRefused();
+
+        RampView after = ramp.view();
+        assertThat(after).isNotSameAs(widened);
+        assertThat(after.watching().history().doubts()).isEmpty();
+        bandIs(ramp, 100, 102);
+    }
+
+    @Test
+    void aPointCannotCarryANegativeTransition() {
+        assertThatThrownBy(() -> new PointApplied(1, null, false, 0, -1)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(new PointApplied(1, null, false, 5).transitionNanos()).isZero();
     }
 
     @Test

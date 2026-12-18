@@ -47,6 +47,8 @@ final class HueRig implements AutoCloseable {
     final BridgeHealth health;
     final BridgeClient client;
     final AtomicInteger refreshes = new AtomicInteger();
+    /** How many reports the ramp watch has judged: a test that sends a report waits on it, not on the clock. */
+    final AtomicInteger judged = new AtomicInteger();
     final CommandQueues queues;
     final HueExecutor executor;
     final HueRampPacer pacer;
@@ -71,7 +73,11 @@ final class HueRig implements AutoCloseable {
             maxRamps);
         QueueDependencies deps = HueRigQueues.dependencies(kit, store, scheduler, executor, service);
         this.queues = new CommandQueues(deps);
-        this.runner = ramps ? new RampRunner(queues, deps, pacer, new HueRampWatch()) : null;
+        HueRampWatch watch = new HueRampWatch(deps.ticker());
+        this.runner = ramps ? new RampRunner(queues, deps, pacer, (previous, reported, ramp) -> {
+            judged.incrementAndGet();
+            return watch.onReport(previous, reported, ramp);
+        }) : null;
         holder.set(queues);
         service.start();
         BridgeKit.caughtUp(health);

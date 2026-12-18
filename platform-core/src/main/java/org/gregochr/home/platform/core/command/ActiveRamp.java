@@ -2,18 +2,14 @@ package org.gregochr.home.platform.core.command;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.problem.Problem;
-import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.ramp.RampPlan;
 import org.gregochr.home.platform.core.ramp.Schedule;
-import org.gregochr.home.platform.core.ramp.Stepping;
 import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.platform.core.time.Ticker;
 
@@ -58,11 +54,7 @@ final class ActiveRamp {
     private boolean armed;
     private boolean observed;
     private boolean onPending;
-    private Double aimPrev;
-    private Double aimLast;
-    /** Aims of calls that may have reached the device and have not landed: the band covers them until one lands. */
-    private final List<Double> aimsInDoubt = new ArrayList<>();
-    private int callAimsFrom = -1;
+    private final WatchedAims aims;
     private int failures;
     private Problem lastProblem;
     private boolean pointInFlight;
@@ -82,6 +74,7 @@ final class ActiveRamp {
         this.startTick = start.startTick();
         this.endTick = start.startTick() + Ticker.nanos(Duration.ofMillis(plan.durationMs()));
         this.onPending = start.onPending();
+        this.aims = new WatchedAims(start.beforeUnits());
         this.landsAtTick = startedTick;
         bases.put(resource, command.sequence());
         start.members().forEach(member -> bases.put(member, command.sequence()));
@@ -139,7 +132,7 @@ final class ActiveRamp {
 
     /** Whether the device glides between calls, so a long transition goes on after the ramp is gone. */
     boolean glides() {
-        return plan.scale().stepping() == Stepping.GLIDING;
+        return plan.scale().gliding();
     }
 
     /** Takes the first point of a run: from now the ramp is running, once its start has come. */
@@ -189,49 +182,24 @@ final class ActiveRamp {
      * stays anchored on the last aim that landed, however many attempts of one call are sent.
      */
     void aimed(double units) {
-        if (callAimsFrom < 0) {
-            callAimsFrom = aimsInDoubt.size();
-        }
-        aimsInDoubt.add(units);
+        aims.aimed(units);
         cached = null;
-    }
-
-    /**
-     * The band's two ends: the last two landed aims, or with some aims in doubt the lowest and the highest of them and
-     * of the level before the ramp, where no two have landed.
-     */
-    private Double[] watchedAims() {
-        if (aimsInDoubt.isEmpty()) {
-            return new Double[] {aimPrev, aimLast};
-        }
-        double low = aimPrev != null ? aimPrev : start.beforeUnits();
-        double high = aimLast != null ? aimLast : start.beforeUnits();
-        double from = Math.min(low, high);
-        double to = Math.max(low, high);
-        for (double doubt : aimsInDoubt) {
-            from = Math.min(from, doubt);
-            to = Math.max(to, doubt);
-        }
-        return new Double[] {from, to};
     }
 
     /** The call in progress certainly did not apply what it aimed at: its aims leave the band. */
     void aimRefused() {
-        takeAimsBack();
+        aims.takeBack();
+        cached = null;
     }
 
     /** Takes a point's result. */
     Verdict pointDone(RampPoint.Kind kind, Outcome.Executed result, long nowTick) {
         pointInFlight = false;
         cached = null;
-        boolean landed = false;
-        if (result instanceof Outcome.Succeeded succeeded && succeeded.applied() instanceof PointApplied applied) {
-            landed(applied);
-            landed = true;
-        } else if (refused(result)) {
-            takeAimsBack();
-        }
-        callAimsFrom = -1;
+        Optional<PointApplied> applied = PointApplied.of(result);
+        applied.ifPresentOrElse(point -> landed(point, nowTick), () -> aims.takeBackIfRefused(result));
+        boolean landed = applied.isPresent();
+        aims.callOver();
         if (result instanceof Outcome.Failed failed) {
             failures++;
             lastProblem = failed.problem();
@@ -259,29 +227,11 @@ final class ActiveRamp {
         return lastProblem;
     }
 
-    /** The device refused the call (it is rate limited), so it certainly did not apply what the call aimed at. */
-    private static boolean refused(Outcome.Executed result) {
-        return result instanceof Outcome.Failed failed && failed.problem().type() == ProblemType.RATE_LIMITED;
-    }
-
-    /**
-     * Takes back the aims of a call the device refused. A call that timed out or lost its connection may have been
-     * applied, so its aim stays in the band until a call lands.
-     */
-    private void takeAimsBack() {
-        if (callAimsFrom >= 0) {
-            aimsInDoubt.subList(callAimsFrom, aimsInDoubt.size()).clear();
-            cached = null;
-        }
-    }
-
-    private void landed(PointApplied applied) {
+    private void landed(PointApplied applied, long nowTick) {
         failures = 0;
         lastProblem = null;
         armed = true;
-        aimPrev = aimLast;
-        aimsInDoubt.clear();
-        aimLast = applied.units();
+        aims.landed(applied.units(), applied.landsAtTick(), applied.transitionNanos(), nowTick);
         landsAtTick = applied.landsAtTick();
         if (applied.carriedOn()) {
             onPending = false;
@@ -349,10 +299,11 @@ final class ActiveRamp {
 
     RampView view() {
         if (cached == null) {
-            Double[] aims = watchedAims();
+            Double[] watched = aims.watched();
             cached = new RampView(new RampView.Slot(command, resource, startedAt, start.rampKey(), start.fingerprint()),
                 new RampView.Course(plan, schedule, startAt, startTick, endTick, start.thenOff(), start.noop()),
-                new RampView.Watching(phase, armed, observed, onPending, start.beforeUnits(), aims[0], aims[1]),
+                new RampView.Watching(phase, armed, observed, onPending, start.beforeUnits(), watched[0], watched[1],
+                    aims.history()),
                 new RampView.Calls(failures, Problems.lastProblemOf(lastProblem), pointInFlight, landsAtTick,
                     retryAfterTick),
                 new RampView.Nudges(bases, marks));
