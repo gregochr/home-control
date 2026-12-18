@@ -87,10 +87,15 @@ final class RampViews {
 
         /** A call aimed at a level and its glide ends at a tick; calls are added oldest first. */
         Builder landed(double units, long landsAt) {
+            return landed(units, landsAt, SECOND);
+        }
+
+        /** As {@link #landed(double, long)}, for a call whose transition lasts {@code transition} nanoseconds. */
+        Builder landed(double units, long landsAt, long transition) {
             this.armed = true;
             this.aimPrev = aimLast;
             this.aimLast = units;
-            landed.add(new AimHistory.Landed(units, landsAt));
+            landed.add(new AimHistory.Landed(units, landsAt, transition));
             return this;
         }
 

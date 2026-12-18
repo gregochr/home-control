@@ -8,17 +8,22 @@ import java.util.List;
  * a glide of a minute is reported at its target at once and then at values from along it, which can lag by most of
  * the glide). An immutable copy, published in the ramp's view.
  *
- * @param landed the aims that landed, oldest first, as far back as {@link #RETAINED} reaches and the one before that,
- *     at most {@link #MAX_LANDED}
+ * @param landed the aims that landed, oldest first, as far back as the reach goes and the one before that, at most
+ *     {@link #MAX_LANDED}
  * @param doubts the aims of calls that may have reached the device and have not landed
  */
 public record AimHistory(List<Landed> landed, List<Double> doubts) {
 
-    /** How far back a landed aim is kept: a watch can reach back at most this far. */
-    public static final Duration RETAINED = Duration.ofSeconds(10);
+    /** The least a report may lag, whatever the transition: it covers merged events and a slow report. */
+    public static final Duration MIN_REACH = Duration.ofSeconds(3);
 
-    /** The most landed aims kept. */
-    public static final int MAX_LANDED = 16;
+    /**
+     * The most landed aims kept. A reach is about one glide and the calls of a glide are about one glide apart, so a
+     * reach holds a few aims; the cap only bounds a ramp that follows short steps with one long glide.
+     */
+    public static final int MAX_LANDED = 64;
+
+    private static final long MIN_REACH_NANOS = MIN_REACH.toNanos();
 
     /** Copies the lists. */
     public AimHistory {
@@ -31,8 +36,9 @@ public record AimHistory(List<Landed> landed, List<Double> doubts) {
      *
      * @param units the level the call aimed at, in the ramp's units
      * @param landsAtTick when the device finishes the call's transition, on the ticker
+     * @param transitionNanos how long the call's transition lasts, as far as it was known when the call landed
      */
-    public record Landed(double units, long landsAtTick) {
+    public record Landed(double units, long landsAtTick, long transitionNanos) {
     }
 
     /**
@@ -45,18 +51,27 @@ public record AimHistory(List<Landed> landed, List<Double> doubts) {
     }
 
     /**
-     * Returns the levels a report may show at a tick: the aims whose transition ends no more than {@code reachNanos}
-     * before the tick, or later; the one landed just before them (where the oldest of those transitions began), or
-     * the level before the ramp if none landed before them; and every aim in doubt. With no call landed, it is the
-     * level before the ramp and the aims in doubt.
+     * Returns how long after its transition ends an aim may still be reported, at a report: a report may lag by up to
+     * one glide, so the latest call's transition, and by at least {@link #MIN_REACH}.
+     *
+     * @return the reach in nanoseconds
+     */
+    public long reachNanos() {
+        return Math.max(MIN_REACH_NANOS, landed.isEmpty() ? 0L : landed.get(landed.size() - 1).transitionNanos());
+    }
+
+    /**
+     * Returns the levels a report may show at a tick: the aims whose transition ends no more than the
+     * {@linkplain #reachNanos() reach} before the tick, or later; the one landed just before them (where the oldest of
+     * those transitions began), or the level before the ramp if none landed before them; and every aim in doubt. With
+     * no call landed, it is the level before the ramp and the aims in doubt.
      *
      * @param beforeUnits the level before the ramp
      * @param nowTick the ticker's reading
-     * @param reachNanos how long after its transition ends an aim may still be reported
      * @return the span, from the lowest to the highest level
      */
-    public Span reach(double beforeUnits, long nowTick, long reachNanos) {
-        long cutoff = nowTick - reachNanos;
+    public Span reach(double beforeUnits, long nowTick) {
+        long cutoff = nowTick - reachNanos();
         int first = 0;
         while (first < landed.size() && landed.get(first).landsAtTick() - cutoff < 0) {
             first++;

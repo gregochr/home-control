@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.gregochr.home.platform.core.problem.ProblemType;
-import org.gregochr.home.platform.core.time.Ticker;
 
 /**
  * The aims of a ramp's calls that its watch judges reports by (STEP-9 2.3): the last two that landed, the ones in
@@ -59,13 +58,21 @@ final class WatchedAims {
         return new AimHistory(landed, doubts);
     }
 
-    /** A call landed: its aim joins the history, and the doubt is over. */
+    /**
+     * A call landed: its aim joins the history, and the doubt is over. The history keeps the aims a report may still
+     * lag to (the longest transition kept, and at least {@link AimHistory#MIN_REACH}, back from now) and the one
+     * before them, so no aim a later report can be judged against is dropped.
+     */
     void landed(double units, long landsAtTick, long nowTick) {
         prev = last;
         doubts.clear();
         last = units;
-        landed.add(new AimHistory.Landed(units, landsAtTick));
-        long cutoff = nowTick - Ticker.nanos(AimHistory.RETAINED);
+        landed.add(new AimHistory.Landed(units, landsAtTick, Math.max(0L, landsAtTick - nowTick)));
+        long reach = AimHistory.MIN_REACH.toNanos();
+        for (AimHistory.Landed aim : landed) {
+            reach = Math.max(reach, aim.transitionNanos());
+        }
+        long cutoff = nowTick - reach;
         int stale = 0;
         while (stale < landed.size() && landed.get(stale).landsAtTick() - cutoff < 0) {
             stale++;

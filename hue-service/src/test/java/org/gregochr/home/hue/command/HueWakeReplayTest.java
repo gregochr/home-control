@@ -63,7 +63,11 @@ class HueWakeReplayTest {
 
     /** Moves the clock, and takes the call of the ramp that falls due if there is one. */
     private void advance(int seconds, int calls) {
-        RigPump.advanceUntilRequests(rig, Duration.ofSeconds(seconds), ROOM_PATH, calls);
+        advance(Duration.ofSeconds(seconds), calls);
+    }
+
+    private void advance(Duration step, int calls) {
+        RigPump.advanceUntilRequests(rig, step, ROOM_PATH, calls);
         Eventually.await("call " + calls + " to land", () -> ramp().armed() && !ramp().pointInFlight());
     }
 
@@ -97,10 +101,21 @@ class HueWakeReplayTest {
 
         assertRampIsRunning("the report is still part of the glide before the one that has just begun");
 
-        advance(60, 4);
+        advance(5, 3);
+        roomOneReports(lagging);
+        assertRampIsRunning("125 s: the glide before the one under way may still be reported");
+        advance(25, 3);
+        roomOneReports(lagging);
+        assertRampIsRunning("150 s");
+        advance(28, 3);
+        roomOneReports(lagging);
+        assertRampIsRunning("178 s: a whole glide after the call that began it");
+
+        advance(2, 4);
+        advance(Duration.ofMillis(500), 4);
         roomOneReports(lagging);
 
-        assertThat(rig.outcome(id)).as("two glides on, the same value is somebody else's")
+        assertThat(rig.outcome(id)).as("180.5 s: glide 2 ended 60.5 s ago, so the same value is somebody else's")
             .isInstanceOfSatisfying(Outcome.Cancelled.class,
                 cancelled -> assertThat(cancelled.reason()).isEqualTo(CancelReason.EXTERNAL_CHANGE));
     }

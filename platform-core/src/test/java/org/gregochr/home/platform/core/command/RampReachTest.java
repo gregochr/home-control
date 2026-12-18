@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Test;
 class RampReachTest {
 
     private static final long SECOND = Duration.ofSeconds(1).toNanos();
-    private static final long REACH = 3 * SECOND;
 
     private final ActiveRamp ramp = ActiveRampTest.ramp(0);
 
@@ -36,7 +35,7 @@ class RampReachTest {
     }
 
     private AimHistory.Span reach(long nowTick) {
-        return ramp.view().watching().history().reach(ramp.view().beforeUnits(), nowTick, REACH);
+        return ramp.view().watching().history().reach(ramp.view().beforeUnits(), nowTick);
     }
 
     private List<Double> kept() {
@@ -72,7 +71,9 @@ class RampReachTest {
         threeGlides();
         glide(41, 180);
 
-        assertThat(reach(180 * SECOND + SECOND / 10)).isEqualTo(new AimHistory.Span(21, 41));
+        assertThat(reach(180 * SECOND + SECOND / 10)).as("glide 2 ended 60.1 s ago").isEqualTo(
+            new AimHistory.Span(21, 41));
+        assertThat(reach(125 * SECOND)).as("a report may lag by a whole glide").isEqualTo(new AimHistory.Span(11, 41));
     }
 
     @Test
@@ -83,12 +84,38 @@ class RampReachTest {
     }
 
     @Test
-    void anAimWhoseGlideEndsExactlyAtTheEdgeOfTheReachIsInIt() {
+    void anAimWhoseGlideEndedExactlyAGlideAgoIsInReachAndOneNanosecondMoreIsNot() {
         threeGlides();
 
-        assertThat(reach(123 * SECOND).low()).as("the glide of 21 ended 3 s before").isEqualTo(11);
-        assertThat(reach(123 * SECOND + 1).low()).as("a nanosecond later it is out, and 21 is the one before")
+        assertThat(reach(180 * SECOND).low()).as("the glide of 21 ended 60 s before").isEqualTo(11);
+        assertThat(reach(180 * SECOND + 1).low()).as("a nanosecond later it is out, and 21 is the one before")
             .isEqualTo(21);
+    }
+
+    @Test
+    void theReachFollowsTheLatestCallsTransitionAndIsAtLeastThreeSeconds() {
+        for (int call = 0; call < 10; call++) {
+            ramp.pointDone(RampPoint.Kind.STEP, new Outcome.Succeeded(false,
+                ActiveRampTest.landed(call, false, (call + 1) * SECOND)), call * SECOND);
+        }
+
+        assertThat(ramp.view().watching().history().reachNanos()).as("1 s glides").isEqualTo(3 * SECOND);
+        assertThat(reach(10 * SECOND)).as("the glides ending in the last 3 s and the one before them")
+            .isEqualTo(new AimHistory.Span(5, 9));
+        glide(50, 10);
+        assertThat(ramp.view().watching().history().reachNanos()).as("a 60 s glide").isEqualTo(60 * SECOND);
+    }
+
+    @Test
+    void theHistoryKeepsTheAimBeforeTheOldestInReachAtTheEndOfItsReachAndDropsOlderOnes() {
+        for (int step = 1; step <= 10; step++) {
+            glide(step, 60L * (step - 1));
+        }
+
+        assertThat(kept()).as("reach is 60 s: glides ending at 480 s or later, and the one before").containsExactly(
+            7.0, 8.0, 9.0, 10.0);
+        assertThat(reach(600 * SECOND).low()).as("9 is the oldest in reach at 600 s, and 8 the one before it is held")
+            .isEqualTo(8.0);
     }
 
     @Test
@@ -119,7 +146,7 @@ class RampReachTest {
 
         assertThat(ramp.view().watching().history().doubts()).containsExactly(41.0);
         assertThat(reach(190 * SECOND)).as("a report of its aim is the ramp's own")
-            .isEqualTo(new AimHistory.Span(31, 41));
+            .isEqualTo(new AimHistory.Span(21, 41));
 
         glide(41, 190);
 
@@ -130,12 +157,13 @@ class RampReachTest {
     @Test
     void theHistoryDropsAimsOlderThanTheRetentionExceptTheOneBefore() {
         threeGlides();
-        assertThat(kept()).as("the first call's glide ended 60 s ago, and it is the only one that old").containsExactly(
-            11.0, 21.0, 31.0);
+        assertThat(kept()).containsExactly(11.0, 21.0, 31.0);
 
         glide(41, 180);
-
-        assertThat(kept()).containsExactly(21.0, 31.0, 41.0);
+        assertThat(kept()).as("a glide is 60 s, so 11 is the one before 21, the oldest in reach").containsExactly(
+            11.0, 21.0, 31.0, 41.0);
+        glide(51, 240);
+        assertThat(kept()).containsExactly(21.0, 31.0, 41.0, 51.0);
     }
 
     @Test

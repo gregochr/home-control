@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.gregochr.home.hue.catalogue.GroupState;
-import org.gregochr.home.platform.core.command.AimHistory;
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.command.WatchResult;
 import org.gregochr.home.platform.core.ramp.Curve;
@@ -125,7 +124,7 @@ class HueRampWatchTest {
     private static RampViews.Builder wake(double... aims) {
         RampViews.Builder builder = RampViews.linear();
         for (int call = 0; call < aims.length; call++) {
-            builder.landed(units(aims[call]), START + (call + 1) * 60 * SECOND);
+            builder.landed(units(aims[call]), START + (call + 1) * 60 * SECOND, 60 * SECOND);
         }
         return builder.observed();
     }
@@ -220,14 +219,43 @@ class HueRampWatchTest {
     }
 
     @Test
-    void anAimWhoseGlideEndedExactlyTheReachAgoIsStillInReachAndOneNanosecondMoreIsNot() {
+    void anAimWhoseGlideEndedExactlyOneGlideAgoIsStillInReachAndOneNanosecondMoreIsNot() {
         RampView ramp = wake(11, 21, 31).build();
 
-        now.set(START + 123 * SECOND);
-        assertThat(watch(ramp, report(true, 12.0, null))).as("the glide of 21 ended 3 s ago: 11 is the one before")
+        now.set(START + 180 * SECOND);
+        assertThat(watch(ramp, report(true, 12.0, null))).as("the glide of 21 ended a glide ago: 11 is the one before")
             .isEqualTo(WatchResult.NONE);
-        now.set(START + 123 * SECOND + 1);
+        now.set(START + 180 * SECOND + 1);
         assertThat(watch(ramp, report(true, 12.0, null))).as("a nanosecond later it is out, and 21 is the one before")
+            .isEqualTo(EXTERNAL);
+    }
+
+    @Test
+    void aReportMayLagByAWholeGlideSoTheSameValueStaysTheRampsOwnToTheEndOfTheNextGlide() {
+        RampView ramp = wake(11, 21, 31).build();
+
+        assertThat(at(125, ramp, 17.0)).isEqualTo(WatchResult.NONE);
+        assertThat(at(150, ramp, 17.0)).isEqualTo(WatchResult.NONE);
+        assertThat(at(178, ramp, 17.0)).isEqualTo(WatchResult.NONE);
+    }
+
+    @Test
+    void afterTheFourthCallTheGlideBeforeLastIsOutOfReachAndTheOneBeforeIsStillIn() {
+        RampView ramp = wake(11, 21, 31, 41).build();
+
+        assertThat(at(180.5, ramp, 17.0)).as("glide 2 ended 60.5 s ago").isEqualTo(EXTERNAL);
+        assertThat(at(200, ramp, 25.0)).as("inside glide 3, 21 to 31").isEqualTo(WatchResult.NONE);
+    }
+
+    @Test
+    void onShortStepsTheReachStaysThreeSecondsSoAFivePercentChangeIsStillOutside() {
+        long tick = RampViews.NOW_TICK;
+        RampView ramp = RampViews.linear().landed(units(40), tick - 20 * SECOND).landed(units(41), tick - 2 * SECOND)
+            .landed(units(42), tick - SECOND).landed(units(43), tick).landed(units(44), tick + SECOND).observed()
+            .build();
+
+        assertThat(watch(ramp, report(true, 49.0, null))).isEqualTo(EXTERNAL);
+        assertThat(watch(ramp, report(true, 37.0, null))).as("40 is the one before 41, the oldest in reach")
             .isEqualTo(EXTERNAL);
     }
 
@@ -250,10 +278,5 @@ class HueRampWatchTest {
         now.set(START + 130 * SECOND);
         assertThat(watch(ramp, report(false, 17.0, null))).as("the bridge never reports off mid-glide, so it is one")
             .isEqualTo(EXTERNAL);
-    }
-
-    @Test
-    void theReachIsNoLongerThanWhatTheRampKeeps() {
-        assertThat(HueRampWatch.REACH).isLessThanOrEqualTo(AimHistory.RETAINED);
     }
 }
