@@ -61,13 +61,15 @@ final class WatchedAims {
     /**
      * A call landed: its aim joins the history, and the doubt is over. The history keeps the aims a report may still
      * lag to (the longest transition kept, and at least {@link AimHistory#MIN_REACH}, back from now) and the one
-     * before them, so no aim a later report can be judged against is dropped.
+     * before them, so no aim a later report can be judged against is dropped. Nothing within the reach is ever dropped,
+     * so the history is as long as the calls that fit in one reach: at most one a second per bridge (the limiter's
+     * spacing), so at most the longest transition in seconds.
      */
-    void landed(double units, long landsAtTick, long nowTick) {
+    void landed(double units, long landsAtTick, long transitionNanos, long nowTick) {
         prev = last;
         doubts.clear();
         last = units;
-        landed.add(new AimHistory.Landed(units, landsAtTick, Math.max(0L, landsAtTick - nowTick)));
+        landed.add(new AimHistory.Landed(units, landsAtTick, transitionNanos));
         long reach = AimHistory.MIN_REACH.toNanos();
         for (AimHistory.Landed aim : landed) {
             reach = Math.max(reach, aim.transitionNanos());
@@ -79,9 +81,6 @@ final class WatchedAims {
         }
         if (stale > 1) {
             landed.subList(0, stale - 1).clear();
-        }
-        if (landed.size() > AimHistory.MAX_LANDED) {
-            landed.subList(0, landed.size() - AimHistory.MAX_LANDED).clear();
         }
     }
 

@@ -2,29 +2,40 @@ package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 import org.gregochr.home.platform.core.problem.Problem;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The aims a ramp keeps for a watch of long transitions (a Hue glide is reported part-way through, so a report can lag
- * by most of a step): the history of landed aims, the window of them a report is judged against, and the bound on it.
- * The ramp started at 80 and glides for 60 s a step, a call every 60 s, as a wake ramp does.
+ * by up to a whole glide): the history of landed aims, the window of them a report is judged against, and what is kept.
+ * The ramp started at 80 and glides for 60 s a step, a call every 60 s, as a wake ramp does, unless a test says
+ * otherwise. The parameterised tests also run with ticks that wrap past {@code Long.MAX_VALUE}, since the ticker's
+ * readings are compared as differences.
  */
 class RampReachTest {
 
-    private static final long SECOND = Duration.ofSeconds(1).toNanos();
+    private static final long SECOND = 1_000_000_000L;
+    private static final long WRAPPING = Long.MAX_VALUE - 100 * SECOND;
 
     private final ActiveRamp ramp = ActiveRampTest.ramp(0);
+    private long base;
+    private long glide = 60 * SECOND;
+    private long latency;
 
-    /** A call made at {@code callSecond} that glides for a minute and lands. */
-    private void glide(double units, long callSecond) {
+    private long tick(double second) {
+        return base + (long) (second * SECOND);
+    }
+
+    /** A call made at {@code callSecond} that glides for {@link #glide}; its result is taken {@link #latency} on. */
+    private void glide(double units, double callSecond) {
         ramp.pointDone(RampPoint.Kind.STEP, new Outcome.Succeeded(false,
-            ActiveRampTest.landed(units, false, (callSecond + 60) * SECOND)), callSecond * SECOND);
+            new PointApplied(units, null, false, tick(callSecond) + glide, glide)), tick(callSecond) + latency);
     }
 
     /** The first three calls of a wake ramp, at 0, 60 and 120 s. */
@@ -58,64 +69,101 @@ class RampReachTest {
         assertThat(reach(SECOND)).isEqualTo(new AimHistory.Span(11, 80));
     }
 
-    @Test
-    void justAfterTheThirdCallTheReachIsTheTwoGlidesThatMayStillBeReportedAndTheOneBefore() {
+    @ParameterizedTest
+    @ValueSource(longs = {0, WRAPPING})
+    void justAfterTheThirdCallTheReachIsTheTwoGlidesThatMayStillBeReportedAndTheOneBefore(long start) {
+        base = start;
         threeGlides();
 
-        assertThat(reach(120 * SECOND + SECOND / 10)).as("the second glide ended a moment ago").isEqualTo(
+        assertThat(reach(tick(120.1))).as("the second glide ended a moment ago").isEqualTo(
             new AimHistory.Span(11, 31));
     }
 
-    @Test
-    void justAfterTheFourthCallTheSecondGlideIsOutOfReach() {
+    @ParameterizedTest
+    @ValueSource(longs = {0, WRAPPING})
+    void justAfterTheFourthCallTheSecondGlideIsOutOfReach(long start) {
+        base = start;
         threeGlides();
         glide(41, 180);
 
-        assertThat(reach(180 * SECOND + SECOND / 10)).as("glide 2 ended 60.1 s ago").isEqualTo(
-            new AimHistory.Span(21, 41));
-        assertThat(reach(125 * SECOND)).as("a report may lag by a whole glide").isEqualTo(new AimHistory.Span(11, 41));
+        assertThat(reach(tick(180.1))).as("glide 2 ended 60.1 s ago").isEqualTo(new AimHistory.Span(21, 41));
+        assertThat(reach(tick(125))).as("a report may lag by a whole glide").isEqualTo(new AimHistory.Span(11, 41));
     }
 
-    @Test
-    void aLongWhileAfterTheLastGlideOnlyTheLastAimIsInReach() {
+    @ParameterizedTest
+    @ValueSource(longs = {0, WRAPPING})
+    void aLongWhileAfterTheLastGlideOnlyTheLastAimIsInReach(long start) {
+        base = start;
         threeGlides();
 
-        assertThat(reach(400 * SECOND)).isEqualTo(new AimHistory.Span(31, 31));
+        assertThat(reach(tick(400))).isEqualTo(new AimHistory.Span(31, 31));
     }
 
-    @Test
-    void anAimWhoseGlideEndedExactlyAGlideAgoIsInReachAndOneNanosecondMoreIsNot() {
+    @ParameterizedTest
+    @ValueSource(longs = {0, WRAPPING})
+    void anAimWhoseGlideEndedExactlyAGlideAgoIsInReachAndOneNanosecondMoreIsNot(long start) {
+        base = start;
         threeGlides();
 
-        assertThat(reach(180 * SECOND).low()).as("the glide of 21 ended 60 s before").isEqualTo(11);
-        assertThat(reach(180 * SECOND + 1).low()).as("a nanosecond later it is out, and 21 is the one before")
+        assertThat(reach(tick(180)).low()).as("the glide of 21 ended 60 s before").isEqualTo(11);
+        assertThat(reach(tick(180) + 1).low()).as("a nanosecond later it is out, and 21 is the one before")
             .isEqualTo(21);
+        assertThat(reach(tick(180)).high()).isEqualTo(31);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, WRAPPING})
+    void aCallWhoseResultCameLateStillHasItsWholeTransitionAsReach(long start) {
+        base = start;
+        latency = 2 * SECOND;
+
+        threeGlides();
+
+        assertThat(ramp.view().watching().history().reachNanos()).as("the call's transition, not what is left of it")
+            .isEqualTo(60 * SECOND);
+        assertThat(reach(tick(180)).low()).as("a report 59 s after the glide of 21 began to end is still in").isEqualTo(
+            11);
+        assertThat(reach(tick(180) + 1).low()).isEqualTo(21);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, WRAPPING})
+    void theReachOfShortStepsIsAtLeastThreeSecondsToTheNanosecond(long start) {
+        base = start;
+        glide = SECOND;
+        glide(1, 9);
+        glide(2, 19);
+
+        assertThat(ramp.view().watching().history().reachNanos()).isEqualTo(3 * SECOND);
+        assertThat(reach(tick(23))).as("the glide of 2 ended exactly 3 s before: 1 is the one before").isEqualTo(
+            new AimHistory.Span(1, 2));
+        assertThat(reach(tick(23) + 1)).as("a nanosecond later only the last aim").isEqualTo(
+            new AimHistory.Span(2, 2));
     }
 
     @Test
-    void theReachFollowsTheLatestCallsTransitionAndIsAtLeastThreeSeconds() {
+    void aCallThatHadNoTransitionOfItsOwnHasTheLeastReachWhateverWhenItLanded() {
+        ramp.pointDone(RampPoint.Kind.STEP, new Outcome.Succeeded(false,
+            ActiveRampTest.landed(50, false, -5 * SECOND)), 0);
+
+        assertThat(ramp.view().watching().history().reachNanos()).isEqualTo(3 * SECOND);
+    }
+
+    @Test
+    void onShortStepsTheReachStaysThreeSecondsAndTheHistoryIsShort() {
+        glide = SECOND;
         for (int call = 0; call < 10; call++) {
-            ramp.pointDone(RampPoint.Kind.STEP, new Outcome.Succeeded(false,
-                ActiveRampTest.landed(call, false, (call + 1) * SECOND)), call * SECOND);
+            glide(call, call);
         }
 
         assertThat(ramp.view().watching().history().reachNanos()).as("1 s glides").isEqualTo(3 * SECOND);
-        assertThat(reach(10 * SECOND)).as("the glides ending in the last 3 s and the one before them")
+        assertThat(reach(tick(10))).as("the glides ending in the last 3 s and the one before them")
             .isEqualTo(new AimHistory.Span(5, 9));
+        assertThat(kept()).as("glides ending from 6 s on at the last landing, and the one before")
+            .containsExactly(4.0, 5.0, 6.0, 7.0, 8.0, 9.0);
+        glide = 60 * SECOND;
         glide(50, 10);
         assertThat(ramp.view().watching().history().reachNanos()).as("a 60 s glide").isEqualTo(60 * SECOND);
-    }
-
-    @Test
-    void theHistoryKeepsTheAimBeforeTheOldestInReachAtTheEndOfItsReachAndDropsOlderOnes() {
-        for (int step = 1; step <= 10; step++) {
-            glide(step, 60L * (step - 1));
-        }
-
-        assertThat(kept()).as("reach is 60 s: glides ending at 480 s or later, and the one before").containsExactly(
-            7.0, 8.0, 9.0, 10.0);
-        assertThat(reach(600 * SECOND).low()).as("9 is the oldest in reach at 600 s, and 8 the one before it is held")
-            .isEqualTo(8.0);
     }
 
     @Test
@@ -123,7 +171,7 @@ class RampReachTest {
         threeGlides();
         ramp.aimed(70);
 
-        assertThat(reach(400 * SECOND)).isEqualTo(new AimHistory.Span(31, 70));
+        assertThat(reach(tick(400))).isEqualTo(new AimHistory.Span(31, 70));
     }
 
     @Test
@@ -131,10 +179,10 @@ class RampReachTest {
         threeGlides();
         ramp.aimed(70);
 
-        ramp.pointDone(RampPoint.Kind.STEP, failed(ProblemType.RATE_LIMITED), 121 * SECOND);
+        ramp.pointDone(RampPoint.Kind.STEP, failed(ProblemType.RATE_LIMITED), tick(121));
 
         assertThat(ramp.view().watching().history().doubts()).isEmpty();
-        assertThat(reach(400 * SECOND)).isEqualTo(new AimHistory.Span(31, 31));
+        assertThat(reach(tick(400))).isEqualTo(new AimHistory.Span(31, 31));
     }
 
     @Test
@@ -142,11 +190,11 @@ class RampReachTest {
         threeGlides();
         ramp.aimed(41);
 
-        ramp.pointDone(RampPoint.Kind.STEP, failed(ProblemType.DEVICE_OFFLINE), 180 * SECOND);
+        ramp.pointDone(RampPoint.Kind.STEP, failed(ProblemType.DEVICE_OFFLINE), tick(180));
 
         assertThat(ramp.view().watching().history().doubts()).containsExactly(41.0);
-        assertThat(reach(190 * SECOND)).as("a report of its aim is the ramp's own")
-            .isEqualTo(new AimHistory.Span(21, 41));
+        assertThat(reach(tick(190))).as("a report of its aim is the ramp's own").isEqualTo(
+            new AimHistory.Span(21, 41));
 
         glide(41, 190);
 
@@ -154,8 +202,10 @@ class RampReachTest {
         assertThat(kept()).contains(41.0);
     }
 
-    @Test
-    void theHistoryDropsAimsOlderThanTheRetentionExceptTheOneBefore() {
+    @ParameterizedTest
+    @ValueSource(longs = {0, WRAPPING})
+    void theHistoryDropsAimsOlderThanTheReachExceptTheOneBefore(long start) {
+        base = start;
         threeGlides();
         assertThat(kept()).containsExactly(11.0, 21.0, 31.0);
 
@@ -166,14 +216,28 @@ class RampReachTest {
         assertThat(kept()).containsExactly(21.0, 31.0, 41.0, 51.0);
     }
 
-    @Test
-    void theHistoryIsBoundedWhateverTheTimesAreAndKeepsTheNewest() {
-        for (int call = 1; call <= AimHistory.MAX_LANDED + 4; call++) {
-            ramp.pointDone(RampPoint.Kind.STEP, new Outcome.Succeeded(false,
-                ActiveRampTest.landed(call, false, 1_000 * SECOND)), SECOND);
+    @ParameterizedTest
+    @ValueSource(longs = {0, WRAPPING})
+    void theHistoryKeepsTheAimBeforeTheOldestInReachAtTheEndOfItsReachAndDropsOlderOnes(long start) {
+        base = start;
+        for (int step = 1; step <= 10; step++) {
+            glide(step, 60L * (step - 1));
         }
 
-        assertThat(kept()).hasSize(AimHistory.MAX_LANDED).startsWith(5.0).endsWith((double) AimHistory.MAX_LANDED + 4);
+        assertThat(kept()).as("reach is 60 s: glides ending at 480 s or later, and the one before").containsExactly(
+            7.0, 8.0, 9.0, 10.0);
+        assertThat(reach(tick(600)).low()).as("9 is the oldest in reach at 600 s, and 8 the one before it is held")
+            .isEqualTo(8.0);
+    }
+
+    @Test
+    void noAimWithinTheReachIsEverDroppedHoweverManyShortStepsAreMadeInALongTransition() {
+        for (int call = 0; call < 100; call++) {
+            glide(call, call);
+        }
+
+        assertThat(kept()).as("a hundred calls within one 60 s reach").hasSize(100);
+        assertThat(reach(tick(99)).low()).isZero();
     }
 
     @Test

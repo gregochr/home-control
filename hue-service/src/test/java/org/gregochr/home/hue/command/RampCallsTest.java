@@ -47,6 +47,7 @@ class RampCallsTest {
             .isEqualTo(HueScales.BRIGHTNESS.toValue(aim));
         assertThat(call.body().has("on")).as("the lights are already on").isFalse();
         assertThat(call.applied().landsAtTick()).isEqualTo(now + SECOND);
+        assertThat(call.applied().transitionNanos()).as("the glide the call asked for").isEqualTo(SECOND);
     }
 
     @Test
@@ -124,6 +125,7 @@ class RampCallsTest {
         assertThat(call.applied().units()).isEqualTo(ramp.unitsAt(now));
         assertThat(call.applied().carriedOn()).isTrue();
         assertThat(call.applied().landsAtTick()).isEqualTo(now);
+        assertThat(call.applied().transitionNanos()).isZero();
     }
 
     @Test

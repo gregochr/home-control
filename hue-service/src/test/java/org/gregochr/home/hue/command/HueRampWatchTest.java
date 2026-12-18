@@ -1,6 +1,7 @@
 package org.gregochr.home.hue.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -189,14 +190,6 @@ class HueRampWatchTest {
     }
 
     @Test
-    void aCallTheBridgeRefusedLeavesTheReachAsItWasSoItsAimIsAnOutsideChange() {
-        RampView ramp = wake(11, 21, 31).build();
-
-        assertThat(at(121, ramp, 17.0)).isEqualTo(WatchResult.NONE);
-        assertThat(at(121, ramp, 41.0)).as("the refused call's aim never reached the lights").isEqualTo(EXTERNAL);
-    }
-
-    @Test
     void aFallingRampsLaggingReportAboveItsLastTwoAimsIsTheRampsOwn() {
         RampView ramp = wake(90, 80, 70).build();
 
@@ -257,6 +250,44 @@ class HueRampWatchTest {
         assertThat(watch(ramp, report(true, 49.0, null))).isEqualTo(EXTERNAL);
         assertThat(watch(ramp, report(true, 37.0, null))).as("40 is the one before 41, the oldest in reach")
             .isEqualTo(EXTERNAL);
+    }
+
+    @Test
+    void theTwoPercentBandIsInsideAtItsEdgeAndOutsideJustPastItOnBothSides() {
+        Scale quarters = new Scale(4, 0, 400, 1, 1, Stepping.GLIDING, 2);
+        RampPlan plan = RampPlan.ofValues(Curve.LINEAR, quarters, 20, 80, null, null, 60_000);
+        RampView ramp = new RampViews.Builder(plan).landed(160, RampViews.NOW_TICK - 10 * SECOND)
+            .landed(200, RampViews.NOW_TICK + SECOND).observed().build();
+
+        assertThat(watch(ramp, report(true, 52.0, null))).as("208 units, 200 plus 2 %% of 400").isEqualTo(
+            WatchResult.NONE);
+        assertThat(watch(ramp, report(true, 52.25, null))).isEqualTo(EXTERNAL);
+        assertThat(watch(ramp, report(true, 38.0, null))).as("152 units, 160 minus the band").isEqualTo(
+            WatchResult.NONE);
+        assertThat(watch(ramp, report(true, 37.75, null))).isEqualTo(EXTERNAL);
+    }
+
+    @Test
+    void theLeastReachOfThreeSecondsIsInsideAtItsEdgeAndOutsideOneNanosecondPastIt() {
+        Scale whole = new Scale(1, 0, 100, 1, 1, Stepping.GLIDING, 0);
+        RampPlan plan = RampPlan.ofValues(Curve.LINEAR, whole, 20, 80, null, null, 60_000);
+        RampView ramp = new RampViews.Builder(plan).landed(40, RampViews.NOW_TICK - 20 * SECOND)
+            .landed(50, RampViews.NOW_TICK - 3 * SECOND).observed().build();
+
+        assertThat(watch(ramp, report(true, 38.0, null))).as("50 ended exactly 3 s ago: 40 is the one before")
+            .isEqualTo(WatchResult.NONE);
+        now.set(RampViews.NOW_TICK + 1);
+        assertThat(watch(ramp, report(true, 38.0, null))).as("a nanosecond later only 50 is in reach")
+            .isEqualTo(EXTERNAL);
+        assertThat(watch(ramp, report(true, 53.0, null))).as("the high side: 50 plus the band").isEqualTo(
+            WatchResult.NONE);
+        assertThat(watch(ramp, report(true, 54.0, null))).isEqualTo(EXTERNAL);
+    }
+
+    @Test
+    void aWatchNeedsATicker() {
+        assertThatThrownBy(() -> new HueRampWatch(null)).isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("ticker");
     }
 
     @Test

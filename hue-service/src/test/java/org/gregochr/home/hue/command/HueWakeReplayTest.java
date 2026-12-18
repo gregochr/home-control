@@ -52,6 +52,17 @@ class HueWakeReplayTest {
         }));
     }
 
+    /**
+     * A report the ramp's watch has judged by the time this returns: a report is delivered on the caller's thread,
+     * under the queue's lock, so the verdict has been taken (and the ramp ended, if it is to end) when it returns. The
+     * judged counter proves the watch ran, so no assertion that follows can pass before the evaluation.
+     */
+    private void reportJudged(double brightness) {
+        int before = rig.judged.get();
+        roomOneReports(brightness);
+        assertThat(rig.judged.get()).as("the watch judged the report").isGreaterThan(before);
+    }
+
     private RampView ramp() {
         return rig.queues.ledger().ramp(Fx.ROOM_1).orElseThrow();
     }
@@ -85,35 +96,34 @@ class HueWakeReplayTest {
 
         advance(0, 1);
         double first = aimOf(0);
-        roomOneReports(first);
+        reportJudged(first);
         advance(58, 1);
-        roomOneReports(8.9);
+        reportJudged(8.9);
+        assertRampIsRunning("58 s: a value between the level before the ramp and the first aim");
         advance(2, 2);
         double second = aimOf(1);
-        roomOneReports(second);
+        reportJudged(second);
         advance(58, 2);
         double lagging = first + 0.62 * (second - first);
-        roomOneReports(lagging);
+        reportJudged(lagging);
         assertRampIsRunning("a report from the glide that is about to end");
 
         advance(2, 3);
-        roomOneReports(lagging);
-
+        reportJudged(lagging);
         assertRampIsRunning("the report is still part of the glide before the one that has just begun");
-
         advance(5, 3);
-        roomOneReports(lagging);
+        reportJudged(lagging);
         assertRampIsRunning("125 s: the glide before the one under way may still be reported");
         advance(25, 3);
-        roomOneReports(lagging);
+        reportJudged(lagging);
         assertRampIsRunning("150 s");
         advance(28, 3);
-        roomOneReports(lagging);
+        reportJudged(lagging);
         assertRampIsRunning("178 s: a whole glide after the call that began it");
 
         advance(2, 4);
         advance(Duration.ofMillis(500), 4);
-        roomOneReports(lagging);
+        reportJudged(lagging);
 
         assertThat(rig.outcome(id)).as("180.5 s: glide 2 ended 60.5 s ago, so the same value is somebody else's")
             .isInstanceOfSatisfying(Outcome.Cancelled.class,

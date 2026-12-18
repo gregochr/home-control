@@ -29,6 +29,11 @@ final class RampViews {
     private RampViews() {
     }
 
+    /** A brightness in percent, in the ramp's units. */
+    static double units(double percent) {
+        return HueScales.BRIGHTNESS.toUnits(percent);
+    }
+
     /** A linear ramp over a minute from 20 to 80 percent on room 1, started at {@link #START_TICK}. */
     static Builder linear() {
         return new Builder(RampPlan.ofValues(Curve.LINEAR, HueScales.BRIGHTNESS, 20, 80, null, null, 60_000));

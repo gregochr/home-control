@@ -752,8 +752,10 @@ held.
   ramp if none landed before them, and every aim in doubt (sent and not yet landed, as before). For a wake ramp that
   is the glide in progress, the one before it and the one before that (at a glide's end), so a value from two glides
   ago is an outside change; for steps of about a second the reach is 3 s, so a Hue-app change away from the curve is
-  as visible as before. The history is kept as far back as the longest transition it holds (at least 3 s), plus the
-  one before, and at most 64 aims. The watch reads the ticker as the report arrives. Sonos is unchanged:
+  as visible as before. Each call's transition is the one it asked for (`PointApplied.transitionNanos`), not what is left
+  of it when the result arrives. The history is kept as far back as the longest transition it holds (at least 3 s),
+  plus the one before; nothing within the reach is dropped, so it holds at most one aim per call that fits in a reach
+  (the bridge limiter spaces calls at least a second apart). The watch reads the ticker as the report arrives. Sonos is unchanged:
   `SonosRampWatch` still judges by `prevAim` and `aim`, the last two values sent (a stepping device has no
   transitions).
 

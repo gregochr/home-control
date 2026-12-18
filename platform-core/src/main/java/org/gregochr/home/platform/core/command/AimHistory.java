@@ -8,20 +8,13 @@ import java.util.List;
  * a glide of a minute is reported at its target at once and then at values from along it, which can lag by most of
  * the glide). An immutable copy, published in the ramp's view.
  *
- * @param landed the aims that landed, oldest first, as far back as the reach goes and the one before that, at most
- *     {@link #MAX_LANDED}
+ * @param landed the aims that landed, oldest first, as far back as the reach goes and the one before that
  * @param doubts the aims of calls that may have reached the device and have not landed
  */
 public record AimHistory(List<Landed> landed, List<Double> doubts) {
 
     /** The least a report may lag, whatever the transition: it covers merged events and a slow report. */
     public static final Duration MIN_REACH = Duration.ofSeconds(3);
-
-    /**
-     * The most landed aims kept. A reach is about one glide and the calls of a glide are about one glide apart, so a
-     * reach holds a few aims; the cap only bounds a ramp that follows short steps with one long glide.
-     */
-    public static final int MAX_LANDED = 64;
 
     private static final long MIN_REACH_NANOS = MIN_REACH.toNanos();
 
@@ -36,7 +29,7 @@ public record AimHistory(List<Landed> landed, List<Double> doubts) {
      *
      * @param units the level the call aimed at, in the ramp's units
      * @param landsAtTick when the device finishes the call's transition, on the ticker
-     * @param transitionNanos how long the call's transition lasts, as far as it was known when the call landed
+     * @param transitionNanos how long the call's transition lasts, as the call asked for it
      */
     public record Landed(double units, long landsAtTick, long transitionNanos) {
     }

@@ -231,7 +231,7 @@ final class ActiveRamp {
         failures = 0;
         lastProblem = null;
         armed = true;
-        aims.landed(applied.units(), applied.landsAtTick(), nowTick);
+        aims.landed(applied.units(), applied.landsAtTick(), applied.transitionNanos(), nowTick);
         landsAtTick = applied.landsAtTick();
         if (applied.carriedOn()) {
             onPending = false;

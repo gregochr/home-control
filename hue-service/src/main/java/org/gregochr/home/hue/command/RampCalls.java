@@ -72,7 +72,7 @@ final class RampCalls {
         RampPlan plan = ramp.plan();
         if (kind == RampPoint.Kind.END && offAtEnd(ramp)) {
             return new Call(RampBodies.off(), new PointApplied(aimAt(ramp, plan.toUnits()), plan.mirekTo(), false,
-                now + OFF_NANOS));
+                now + OFF_NANOS, OFF_NANOS));
         }
         boolean onCall = ramp.onPending();
         long next = kind == RampPoint.Kind.END || onCall ? now : next(ramp, now, activeRamps, lastSent);
@@ -105,7 +105,8 @@ final class RampCalls {
         Double brightness = sendsLevel ? plan.scale().toValue(aim.units()) : null;
         double aimedUnits = sendsLevel ? aim.units() : ramp.aim();
         return new Call(RampBodies.call(onCall, brightness, aim.mirek(), transitionMs),
-            new PointApplied(aimedUnits, aim.mirek(), onCall, now + transitionMs * NANOS_PER_MILLI));
+            new PointApplied(aimedUnits, aim.mirek(), onCall, now + transitionMs * NANOS_PER_MILLI,
+                transitionMs * NANOS_PER_MILLI));
     }
 
     private static long next(RampView ramp, long now, int activeRamps, OptionalLong lastSent) {
