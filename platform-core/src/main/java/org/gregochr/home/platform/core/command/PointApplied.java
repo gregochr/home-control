@@ -1,5 +1,7 @@
 package org.gregochr.home.platform.core.command;
 
+import java.util.Optional;
+
 /**
  * What a point's executor returns, as the {@code applied} value of its {@code Succeeded}, when the call reached the
  * device. A {@code Succeeded} without it is a point that was skipped (fenced, or given no slot), and the ramp
@@ -15,4 +17,15 @@ package org.gregochr.home.platform.core.command;
  *     already finished, so it is the tick the call was made
  */
 public record PointApplied(double units, Integer mirek, boolean carriedOn, long landsAtTick) {
+
+    /**
+     * Returns what a point's result applied, if it reached the device.
+     *
+     * @param result the point's result
+     * @return the applied value of a {@code Succeeded}, or empty for a skipped point or any other result
+     */
+    static Optional<PointApplied> of(Outcome.Executed result) {
+        return result instanceof Outcome.Succeeded succeeded && succeeded.applied() instanceof PointApplied applied
+            ? Optional.of(applied) : Optional.empty();
+    }
 }

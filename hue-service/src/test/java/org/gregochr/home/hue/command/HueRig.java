@@ -71,7 +71,7 @@ final class HueRig implements AutoCloseable {
             maxRamps);
         QueueDependencies deps = HueRigQueues.dependencies(kit, store, scheduler, executor, service);
         this.queues = new CommandQueues(deps);
-        this.runner = ramps ? new RampRunner(queues, deps, pacer, new HueRampWatch()) : null;
+        this.runner = ramps ? new RampRunner(queues, deps, pacer, new HueRampWatch(deps.ticker())) : null;
         holder.set(queues);
         service.start();
         BridgeKit.caughtUp(health);

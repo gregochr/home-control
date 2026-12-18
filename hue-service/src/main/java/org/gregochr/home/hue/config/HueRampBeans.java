@@ -1,9 +1,13 @@
 package org.gregochr.home.hue.config;
 
+import java.util.function.LongSupplier;
+
 import org.gregochr.home.hue.bridge.BridgeLimiter;
 import org.gregochr.home.hue.command.HueRampPacer;
 import org.gregochr.home.hue.command.HueRampWatch;
 import org.gregochr.home.platform.core.command.RampWatch;
+import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -26,10 +30,11 @@ public class HueRampBeans {
     /**
      * Tells a ramp's own reports from a change made from outside.
      *
+     * @param ticker the service's monotonic ticker
      * @return the watch
      */
     @Bean
-    RampWatch hueRampWatch() {
-        return new HueRampWatch();
+    RampWatch hueRampWatch(@Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker) {
+        return new HueRampWatch(ticker);
     }
 }

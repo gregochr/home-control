@@ -16,9 +16,8 @@ import org.gregochr.home.platform.core.state.RampState;
  * point's executor, {@code status}) sees one consistent ramp and never a slot half-changed. A view read before a
  * rebase keeps its old plan and bases.
  *
- * <p>{@code startAt} and {@code endAt} are wall instants for clients. Everything the service waits on is on the
- * ticker: {@code startTick} and {@code endTick}. {@code endAt} is always derived as {@code startAt} plus the duration,
- * so it is never before {@code startAt}.
+ * <p>{@code startAt} and {@code endAt} are wall instants for clients; everything the service waits on is on the ticker
+ * ({@code startTick}, {@code endTick}). {@code endAt} is {@code startAt} plus the duration, so never before it.
  *
  * @param slot which ramp it is
  * @param course the plan and when it runs
@@ -66,9 +65,10 @@ public record RampView(Slot slot, Course course, Watching watching, Calls calls,
      * @param beforeUnits the level before the ramp
      * @param aimPrev the call before last's aim, or null if fewer than two have landed
      * @param aimLast the last call's aim, or null if none has landed
+     * @param history the aims that landed and the aims in doubt, for a watch of long transitions
      */
     public record Watching(Phase phase, boolean armed, boolean observed, boolean onPending, double beforeUnits,
-            Double aimPrev, Double aimLast) {
+            Double aimPrev, Double aimLast, AimHistory history) {
     }
 
     /**

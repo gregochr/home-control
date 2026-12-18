@@ -45,6 +45,12 @@ class ScaleTest {
     }
 
     @Test
+    void aDeviceGlidesOnlyIfItsSteppingSaysSo() {
+        assertThat(RampScales.GLIDING.gliding()).isTrue();
+        assertThat(RampScales.STEPPED.gliding()).isFalse();
+    }
+
+    @Test
     void theRangeIncludesItsBothEnds() {
         assertThat(RampScales.STEPPED.contains(0.0)).isTrue();
         assertThat(RampScales.STEPPED.contains(100.0)).isTrue();

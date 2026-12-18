@@ -2,11 +2,14 @@ package org.gregochr.home.hue.command;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import org.gregochr.home.hue.catalogue.Fx;
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.command.AimHistory;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.gregochr.home.platform.core.command.RampView;
@@ -19,6 +22,9 @@ final class RampViews {
 
     static final Instant START = Instant.parse("2026-12-05T10:00:00Z");
     static final long START_TICK = 1_000_000_000_000L;
+    static final long SECOND = 1_000_000_000L;
+    /** The tick the watch reads in a test unless it moves it: a minute and a half into the ramp. */
+    static final long NOW_TICK = START_TICK + 90 * SECOND;
 
     private RampViews() {
     }
@@ -41,6 +47,8 @@ final class RampViews {
         private double beforeUnits = 50;
         private Double aimPrev;
         private Double aimLast;
+        private final List<AimHistory.Landed> landed = new ArrayList<>();
+        private final List<Double> doubts = new ArrayList<>();
         private long landsAtTick = START_TICK;
         private RampView.Phase phase = RampView.Phase.RUNNING;
         private final CommandId id = new CommandId(UUID.randomUUID());
@@ -69,10 +77,26 @@ final class RampViews {
             return this;
         }
 
+        /**
+         * The last two calls aimed at these levels, the earlier one long landed and the last one gliding at
+         * {@link #NOW_TICK}, so exactly these two are in reach.
+         */
         Builder armed(double previousAim, double lastAim) {
+            return landed(previousAim, NOW_TICK - 10 * SECOND).landed(lastAim, NOW_TICK + SECOND);
+        }
+
+        /** A call aimed at a level and its glide ends at a tick; calls are added oldest first. */
+        Builder landed(double units, long landsAt) {
             this.armed = true;
-            this.aimPrev = previousAim;
-            this.aimLast = lastAim;
+            this.aimPrev = aimLast;
+            this.aimLast = units;
+            landed.add(new AimHistory.Landed(units, landsAt));
+            return this;
+        }
+
+        /** A call that may have reached the bridge and has not landed. */
+        Builder doubt(double units) {
+            doubts.add(units);
             return this;
         }
 
@@ -111,7 +135,8 @@ final class RampViews {
             long endTick = START_TICK + Ticker.nanos(Duration.ofMillis(plan.durationMs()));
             return new RampView(new RampView.Slot(command, resource, START, "key", "fingerprint"),
                 new RampView.Course(plan, plan.schedule(), START, START_TICK, endTick, thenOff, noop),
-                new RampView.Watching(phase, armed, observed, onPending, beforeUnits, aimPrev, aimLast),
+                new RampView.Watching(phase, armed, observed, onPending, beforeUnits, aimPrev, aimLast,
+                    new AimHistory(landed, doubts)),
                 new RampView.Calls(0, null, false, landsAtTick, null),
                 new RampView.Nudges(Map.of(), Map.of()));
         }

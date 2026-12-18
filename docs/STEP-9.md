@@ -520,7 +520,8 @@ amendment. No other owner is added.
 - the runner does not ask the watch at all (the built behaviour of "silent in `ENDING`"), so the watches don't
   cancel for the end the ramp itself makes: Hue `on: false` (the off call) and a Sonos change to
   `PAUSED` or `STOPPED` (the `thenOff` pause) are expected, not outside changes;
-- a Hue brightness or a Sonos volume inside the band of the last two values sent is still the ramp's own;
+- a Hue brightness inside the window of aims that may still be reported (2.6), or a Sonos volume inside the band
+  of the last two values sent, is still the ramp's own;
 - a nudge does not rebase: there is nothing left to rebase. It is applied as usual, and the ramp still pauses.
 
 **Rebase without a false `overridden`.** A point checks `newerApplied(member, VOLUME, base(member))` before it
@@ -736,13 +737,25 @@ held.
   - cancels on `on: false` before `ENDING`, but only once a report has shown `on: true` since the ramp armed
     (`seenOn`). A stale merged event from before the first call landed can then never cancel the ramp;
   - cancels on an `activeScene` appearing;
-  - cancels on a brightness outside `[min(prevAim, aim) − band, max(prevAim, aim) + band]`, where `band` is 2 % or 3
-    units, whichever is larger (was question 25, default, accepted by the owner 2026-12-15; tuned by hardware check 4).
-    `prevAim` and `aim` are the last two values sent; until two have been sent, `prevAim` is **the value before the
-    ramp** (0 when the group was off), so a report still on the way from the old level is inside the band.
+  - cancels on a brightness outside `[low − band, high + band]`, where `band` is 2 % or 3 units, whichever is larger
+    (was question 25, default, accepted by the owner 2026-12-15), and `low` and `high` are the lowest and highest of
+    the aims that may still be reported (`AimHistory.reach`, changed 2026-12-18, below).
 
-  The band absorbs the bridge's one-second event merging, and either answer to the mid-transition read probe: a
-  read returns the target or the current value.
+  **The window is in time, not in calls** (hardware check 2 of step 9f, 2026-12-18). The bridge reports a transition's
+  target at once, and then, while a long transition runs, in-flight values from part-way through it, which can lag by
+  most of a glide: a wake ramp (a call a minute, each gliding a minute) was cancelled as `external-change` when the
+  third call landed, by a report of the second glide still near its start, which the old pair of the last two aims
+  no longer covered. The ramp keeps the aims that landed, each with the tick its glide ends (`landsAtTick`), as far
+  back as ten seconds and at most 16 (`AimHistory`). At a report, the window is every aim whose glide ends no more than
+  3 s (`HueRampWatch.REACH`) before the report or later, the one landed just before them (where the oldest of those
+  glides began), or the level before the ramp if none landed before them, and every aim in doubt (sent and not yet
+  landed, as before). For a wake ramp that is the glide in progress and the one before it, so a value from two glides
+  ago is an outside change; for steps of about a second it spans about three seconds of the curve, so a Hue-app
+  change away from the curve is as visible as before. The watch reads the ticker as the report arrives. Sonos is
+  unchanged: `SonosRampWatch` still judges by `prevAim` and `aim`, the last two values sent (a stepping device has no
+  transitions).
+
+  The window also absorbs the bridge's one-second event merging.
 - **D23** (lands early, in 9s):
   - `GroupState` and `Lighting` gain `mirek` (Integer): the rounded mean of `color_temperature.mirek` over the
     group's lit lights whose `mirek_valid` is true, from the bridge cache, else null.
