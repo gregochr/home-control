@@ -54,6 +54,7 @@ final class RampViews {
         private Double aimLast;
         private final List<AimHistory.Landed> landed = new ArrayList<>();
         private final List<Double> doubts = new ArrayList<>();
+        private boolean pruned;
         private long landsAtTick = START_TICK;
         private RampView.Phase phase = RampView.Phase.RUNNING;
         private final CommandId id = new CommandId(UUID.randomUUID());
@@ -104,6 +105,12 @@ final class RampViews {
             return this;
         }
 
+        /** An older aim has been dropped from the history. */
+        Builder pruned() {
+            this.pruned = true;
+            return this;
+        }
+
         /** A call that may have reached the bridge and has not landed. */
         Builder doubt(double units) {
             doubts.add(units);
@@ -146,7 +153,7 @@ final class RampViews {
             return new RampView(new RampView.Slot(command, resource, START, "key", "fingerprint"),
                 new RampView.Course(plan, plan.schedule(), START, START_TICK, endTick, thenOff, noop),
                 new RampView.Watching(phase, armed, observed, onPending, beforeUnits, aimPrev, aimLast,
-                    new AimHistory(landed, doubts)),
+                    new AimHistory(landed, doubts, pruned)),
                 new RampView.Calls(0, null, false, landsAtTick, null),
                 new RampView.Nudges(Map.of(), Map.of()));
         }

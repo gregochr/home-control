@@ -119,10 +119,7 @@ class RampReachTest {
 
         threeGlides();
 
-        assertThat(ramp.view().watching().history().reachNanos()).as("the call's transition, not what is left of it")
-            .isEqualTo(60 * SECOND);
-        assertThat(reach(tick(180)).low()).as("a report 59 s after the glide of 21 began to end is still in").isEqualTo(
-            11);
+        assertThat(reach(tick(180)).low()).as("the call's transition, not what is left of it").isEqualTo(11);
         assertThat(reach(tick(180) + 1).low()).isEqualTo(21);
     }
 
@@ -134,7 +131,6 @@ class RampReachTest {
         glide(1, 9);
         glide(2, 19);
 
-        assertThat(ramp.view().watching().history().reachNanos()).isEqualTo(3 * SECOND);
         assertThat(reach(tick(23))).as("the glide of 2 ended exactly 3 s before: 1 is the one before").isEqualTo(
             new AimHistory.Span(1, 2));
         assertThat(reach(tick(23) + 1)).as("a nanosecond later only the last aim").isEqualTo(
@@ -142,28 +138,76 @@ class RampReachTest {
     }
 
     @Test
-    void aCallThatHadNoTransitionOfItsOwnHasTheLeastReachWhateverWhenItLanded() {
+    void aCallThatHadNoTransitionOfItsOwnIsReportableForTheLeastReachWhateverWhenItLanded() {
         ramp.pointDone(RampPoint.Kind.STEP, new Outcome.Succeeded(false,
             ActiveRampTest.landed(50, false, -5 * SECOND)), 0);
 
-        assertThat(ramp.view().watching().history().reachNanos()).isEqualTo(3 * SECOND);
+        assertThat(reach(-2 * SECOND)).as("exactly 3 s after its glide ended, with nothing before it").isEqualTo(
+            new AimHistory.Span(50, 80));
+        assertThat(reach(-2 * SECOND + 1)).as("a nanosecond later it only rests").isEqualTo(
+            new AimHistory.Span(50, 50));
     }
 
     @Test
-    void onShortStepsTheReachStaysThreeSecondsAndTheHistoryIsShort() {
+    void onShortStepsTheHistoryIsShort() {
         glide = SECOND;
         for (int call = 0; call < 10; call++) {
             glide(call, call);
         }
 
-        assertThat(ramp.view().watching().history().reachNanos()).as("1 s glides").isEqualTo(3 * SECOND);
         assertThat(reach(tick(10))).as("the glides ending in the last 3 s and the one before them")
             .isEqualTo(new AimHistory.Span(5, 9));
         assertThat(kept()).as("glides ending from 6 s on at the last landing, and the one before")
             .containsExactly(4.0, 5.0, 6.0, 7.0, 8.0, 9.0);
+    }
+
+    @Test
+    void aLongGlideAfterShortStepsDoesNotWidenTheWindowBackToTheLevelBeforeTheRamp() {
+        glide = SECOND;
+        for (int call = 0; call < 10; call++) {
+            glide(40 + call, call);
+        }
+        glide = 8 * SECOND;
+        glide(57, 10);
+
+        assertThat(reach(tick(10))).as("each short aim is reportable for 3 s after it ended, whatever comes after")
+            .isEqualTo(new AimHistory.Span(45, 57));
+        assertThat(ramp.view().watching().history().pruned()).isTrue();
+        assertThat(kept()).containsExactly(45.0, 46.0, 47.0, 48.0, 49.0, 57.0);
+    }
+
+    @Test
+    void anAimThatStoppedBeingReportableIsNotBroughtBackByALaterLongerTransition() {
+        glide = SECOND;
+        glide(10, 0);
+        glide(20, 1);
         glide = 60 * SECOND;
-        glide(50, 10);
-        assertThat(ramp.view().watching().history().reachNanos()).as("a 60 s glide").isEqualTo(60 * SECOND);
+        glide(30, 10);
+
+        assertThat(reach(tick(10))).as("10 ended 9 s ago and its reach was 3 s: 20 is the one before 30")
+            .isEqualTo(new AimHistory.Span(20, 30));
+    }
+
+    @Test
+    void theLevelBeforeTheRampIsOnlyTheAimBeforeTheFirstAimUntilAnAimHasBeenDropped() {
+        AimHistory.Landed only = new AimHistory.Landed(50, 100 * SECOND, SECOND);
+        AimHistory kept = new AimHistory(List.of(only), List.of(), false);
+        AimHistory dropped = new AimHistory(List.of(only), List.of(), true);
+
+        assertThat(kept.reach(80, 100 * SECOND)).isEqualTo(new AimHistory.Span(50, 80));
+        assertThat(dropped.reach(80, 100 * SECOND)).as("something older was dropped, so it is not the start")
+            .isEqualTo(new AimHistory.Span(50, 50));
+    }
+
+    @Test
+    void theAimTheDeviceRestsAtIsAlwaysInReachEvenWhenAnOlderLongGlideIsStillReportable() {
+        glide = 100 * SECOND;
+        glide(10, 0);
+        glide = SECOND;
+        glide(95, 50);
+
+        assertThat(reach(tick(60))).as("95 ended at 51 s and rests there; 10 may still be reported until 103 s")
+            .isEqualTo(new AimHistory.Span(10, 95));
     }
 
     @Test
@@ -204,21 +248,23 @@ class RampReachTest {
 
     @ParameterizedTest
     @ValueSource(longs = {0, WRAPPING})
-    void theHistoryDropsAimsOlderThanTheReachExceptTheOneBefore(long start) {
+    void theHistoryDropsAimsOlderThanTheirReachExceptTheOneBefore(long start) {
         base = start;
         threeGlides();
         assertThat(kept()).containsExactly(11.0, 21.0, 31.0);
+        assertThat(ramp.view().watching().history().pruned()).isFalse();
 
         glide(41, 180);
-        assertThat(kept()).as("a glide is 60 s, so 11 is the one before 21, the oldest in reach").containsExactly(
+        assertThat(kept()).as("a glide is 60 s, so 11 is the one before 21, the oldest reportable").containsExactly(
             11.0, 21.0, 31.0, 41.0);
         glide(51, 240);
         assertThat(kept()).containsExactly(21.0, 31.0, 41.0, 51.0);
+        assertThat(ramp.view().watching().history().pruned()).isTrue();
     }
 
     @ParameterizedTest
     @ValueSource(longs = {0, WRAPPING})
-    void theHistoryKeepsTheAimBeforeTheOldestInReachAtTheEndOfItsReachAndDropsOlderOnes(long start) {
+    void theHistoryKeepsTheAimBeforeTheOldestReportableAtTheEndOfItsReachAndDropsOlderOnes(long start) {
         base = start;
         for (int step = 1; step <= 10; step++) {
             glide(step, 60L * (step - 1));
@@ -226,7 +272,7 @@ class RampReachTest {
 
         assertThat(kept()).as("reach is 60 s: glides ending at 480 s or later, and the one before").containsExactly(
             7.0, 8.0, 9.0, 10.0);
-        assertThat(reach(tick(600)).low()).as("9 is the oldest in reach at 600 s, and 8 the one before it is held")
+        assertThat(reach(tick(600)).low()).as("9 is the oldest reportable at 600 s, and 8 the one before it is held")
             .isEqualTo(8.0);
     }
 

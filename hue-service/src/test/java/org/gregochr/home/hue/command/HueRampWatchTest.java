@@ -291,6 +291,19 @@ class HueRampWatchTest {
     }
 
     @Test
+    void aLongGlideAfterShortStepsDoesNotWidenTheWindowToTheLevelBeforeTheRamp() {
+        long tick = RampViews.NOW_TICK;
+        RampView ramp = RampViews.linear().beforeUnits(units(10)).pruned().landed(units(45), tick - 5 * SECOND)
+            .landed(units(46), tick - 3 * SECOND).landed(units(47), tick - 2 * SECOND)
+            .landed(units(48), tick - SECOND).landed(units(49), tick).landed(units(57), tick + 8 * SECOND, 8 * SECOND)
+            .observed().build();
+
+        assertThat(watch(ramp, report(true, 20.0, null))).as("somebody set 20 %%: not the level before the ramp")
+            .isEqualTo(EXTERNAL);
+        assertThat(watch(ramp, report(true, 44.0, null))).isEqualTo(WatchResult.NONE);
+    }
+
+    @Test
     void aHueAppChangeFivePercentAwayFromAOneSecondStepCurveIsStillAnOutsideChange() {
         long tick = RampViews.NOW_TICK;
         RampView ramp = RampViews.linear().landed(units(40), tick - 6 * SECOND).landed(units(41), tick - 2 * SECOND)

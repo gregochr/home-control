@@ -19,6 +19,7 @@ final class WatchedAims {
     /** Aims of calls that may have reached the device and have not landed: the band covers them until one lands. */
     private final List<Double> doubts = new ArrayList<>();
     private int callFrom = -1;
+    private boolean pruned;
 
     WatchedAims(double beforeUnits) {
         this.beforeUnits = beforeUnits;
@@ -55,32 +56,25 @@ final class WatchedAims {
     }
 
     AimHistory history() {
-        return new AimHistory(landed, doubts);
+        return new AimHistory(landed, doubts, pruned);
     }
 
     /**
-     * A call landed: its aim joins the history, and the doubt is over. The history keeps the aims a report may still
-     * lag to (the longest transition kept, and at least {@link AimHistory#MIN_REACH}, back from now) and the one
-     * before them, so no aim a later report can be judged against is dropped. Nothing within the reach is ever dropped,
-     * so the history is as long as the calls that fit in one reach: at most one a second per bridge (the limiter's
-     * spacing), so at most the longest transition in seconds.
+     * A call landed: its aim joins the history, and the doubt is over. Each aim stays reportable for its own transition
+     * (at least {@link AimHistory#MIN_REACH}) after it lands, which never grows, so what is dropped here is never
+     * needed again: everything before the aim landed just before the oldest reportable one. Nothing reportable is ever
+     * dropped, so the history is as long as the calls that fit in one transition: at most one a second per bridge (the
+     * limiter's spacing).
      */
     void landed(double units, long landsAtTick, long transitionNanos, long nowTick) {
         prev = last;
         doubts.clear();
         last = units;
         landed.add(new AimHistory.Landed(units, landsAtTick, transitionNanos));
-        long reach = AimHistory.MIN_REACH.toNanos();
-        for (AimHistory.Landed aim : landed) {
-            reach = Math.max(reach, aim.transitionNanos());
-        }
-        long cutoff = nowTick - reach;
-        int stale = 0;
-        while (stale < landed.size() && landed.get(stale).landsAtTick() - cutoff < 0) {
-            stale++;
-        }
-        if (stale > 1) {
-            landed.subList(0, stale - 1).clear();
+        int first = AimHistory.oldestReportable(landed, nowTick);
+        if (first > 1) {
+            landed.subList(0, first - 1).clear();
+            pruned = true;
         }
     }
 

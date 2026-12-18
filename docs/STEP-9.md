@@ -746,18 +746,21 @@ held.
   up to a whole glide: a wake ramp (a call a minute, each gliding a minute) was cancelled as `external-change` when the
   third call landed, by a report of the second glide still near its start, which the old pair of the last two aims no
   longer covered. The ramp keeps the aims that landed, each with the tick its glide ends and the length of its
-  transition (`AimHistory`). **A report may lag by up to one glide (the latest call's transition), and by at least 3 s**
-  (`AimHistory.MIN_REACH`). At a report the window is every aim whose glide ends no more than that reach before the
-  report or later, the one landed just before them (where the oldest of those glides began), or the level before the
-  ramp if none landed before them, and every aim in doubt (sent and not yet landed, as before). For a wake ramp that
-  is the glide in progress, the one before it and the one before that (at a glide's end), so a value from two glides
-  ago is an outside change; for steps of about a second the reach is 3 s, so a Hue-app change away from the curve is
-  as visible as before. Each call's transition is the one it asked for (`PointApplied.transitionNanos`), not what is left
-  of it when the result arrives. The history is kept as far back as the longest transition it holds (at least 3 s),
-  plus the one before; nothing within the reach is dropped, so it holds at most one aim per call that fits in a reach
-  (the bridge limiter spaces calls at least a second apart). The watch reads the ticker as the report arrives. Sonos is unchanged:
-  `SonosRampWatch` still judges by `prevAim` and `aim`, the last two values sent (a stepping device has no
-  transitions).
+  transition (`AimHistory`). **Each aim stays reportable for its own transition (at least 3 s,
+  `AimHistory.MIN_REACH`) after its glide ends**: a report may lag by up to one glide. That time is fixed when the aim
+  lands, so an aim that is no longer reportable never becomes so again, whatever calls follow (a later, longer glide
+  does not widen the window back). At a report the window is every reportable aim, the aim landed just before the
+  oldest of them (where its glide began), the last aim landed (where the lights rest), the level before the ramp if the
+  oldest reportable aim is the first the ramp ever made, and every aim in doubt (sent and not yet landed, as before).
+  For a wake ramp that is the glide in progress, the one before it and the one before that (at a glide's end), so a
+  value from two glides ago is an outside change; for steps of about a second each aim is reportable for 3 s, so a
+  Hue-app change away from the curve is as visible as before. Each call's transition is the one it asked for
+  (`PointApplied.transitionNanos`), not what is left of it when the result arrives. The history drops what is before
+  the aim landed just before the oldest reportable one, which is never needed again, and notes that it has dropped
+  something so the level before the ramp is not mistaken for the aim before the first one kept. Nothing reportable is
+  dropped, so it holds at most one aim per call that fits in a transition (the bridge limiter spaces calls at least a
+  second apart). The watch reads the ticker as the report arrives. Sonos is unchanged: `SonosRampWatch` still judges by
+  `prevAim` and `aim`, the last two values sent (a stepping device has no transitions).
 
   The window also absorbs the bridge's one-second event merging.
 - **D23** (lands early, in 9s):
