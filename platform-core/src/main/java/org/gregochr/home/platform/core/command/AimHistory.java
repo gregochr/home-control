@@ -75,33 +75,41 @@ public record AimHistory(List<Landed> landed, List<Double> doubts, boolean prune
     }
 
     /**
-     * Returns the levels a report may show at a tick: every aim that is still reportable, the aim landed just before
-     * the oldest of them (where its glide began), the last aim landed (where the device rests, however long ago), the
-     * level before the ramp if the oldest reportable aim is the first the ramp ever made, and every aim in doubt.
+     * Returns the levels a report may show at a tick: every aim that is still reportable and the aim before each (where
+     * its glide began: a reportable aim's predecessor may itself be reportable no longer), the last aim landed (where
+     * the device rests, however long ago), the level before the ramp if no aim has landed, or the first aim the
+     * ramp ever made is reportable and nothing has been dropped, and every aim in doubt.
      *
      * @param beforeUnits the level before the ramp
      * @param nowTick the ticker's reading
      * @return the span, from the lowest to the highest level
      */
     public Span reach(double beforeUnits, long nowTick) {
-        int first = oldestReportable(landed, nowTick);
-        double low = Double.POSITIVE_INFINITY;
-        double high = Double.NEGATIVE_INFINITY;
-        if (first == 0 && !pruned) {
-            low = beforeUnits;
-            high = beforeUnits;
+        double[] span = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        int last = landed.size() - 1;
+        if (landed.isEmpty()) {
+            widen(span, beforeUnits);
         }
-        for (int i = Math.max(0, first - 1); i < landed.size(); i++) {
+        for (int i = 0; i <= last; i++) {
             Landed aim = landed.get(i);
-            if (i == first - 1 || i == landed.size() - 1 || aim.reportableAt(nowTick)) {
-                low = Math.min(low, aim.units());
-                high = Math.max(high, aim.units());
+            boolean reportable = aim.reportableAt(nowTick);
+            if (reportable || i == last) {
+                widen(span, aim.units());
+            }
+            if (reportable && i > 0) {
+                widen(span, landed.get(i - 1).units());
+            } else if (reportable && !pruned) {
+                widen(span, beforeUnits);
             }
         }
         for (double doubt : doubts) {
-            low = Math.min(low, doubt);
-            high = Math.max(high, doubt);
+            widen(span, doubt);
         }
-        return new Span(low, high);
+        return new Span(span[0], span[1]);
+    }
+
+    private static void widen(double[] span, double units) {
+        span[0] = Math.min(span[0], units);
+        span[1] = Math.max(span[1], units);
     }
 }

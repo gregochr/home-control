@@ -1867,7 +1867,7 @@ and cover everything:
      watch judged a report by the last two aims only, so a wake ramp (a call and a minute-long glide every minute)
      cancelled itself as `external-change` when its third call landed. The watch rule is now a window in time: a
      brightness is the ramp's own if it lies within the band of the aims still reportable (each aim stays reportable for
-     its own transition, at least 3 s, after it lands), the aim landed just before them, the last aim landed and every
+     its own transition, at least 3 s, after it lands), the aim before each of them, the last aim landed and every
      aim in doubt (STEP-9 2.6). A value two glides stale
      is still an outside change. Sonos is unchanged.
    - liminal fixes to make as it moves: its sleep fade cancels the final "off" step, so the lights stay at about

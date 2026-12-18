@@ -298,4 +298,28 @@ class RampReachTest {
         assertThat(ramp.view().prevAim()).as("the doubt widens the pair, as it always did").isEqualTo(21);
         assertThat(ramp.view().aim()).isEqualTo(70);
     }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, WRAPPING})
+    void aReportableAimInTheMiddleKeepsTheAimBeforeItEvenWhenThatAimIsNoLongerReportable(long start) {
+        base = start;
+        glide = 60 * SECOND;
+        glide(85, 0);
+        glide = SECOND;
+        glide(60, 1);
+        glide(10, 2);
+        glide = 30 * SECOND;
+        glide(20, 3);
+
+        assertThat(reach(tick(20))).as("85 and 20 are reportable; 10 is where the glide of 20 began").isEqualTo(
+            new AimHistory.Span(10, 85));
+        assertThat(reach(tick(20)).low()).isEqualTo(10);
+    }
+
+    @Test
+    void aReportableFirstAimOfTheRampKeepsTheLevelBeforeTheRampOnlyIfNothingWasDropped() {
+        glide(85, 0);
+
+        assertThat(reach(tick(30))).isEqualTo(new AimHistory.Span(80, 85));
+    }
 }

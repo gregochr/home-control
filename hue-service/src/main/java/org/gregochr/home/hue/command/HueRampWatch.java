@@ -26,7 +26,7 @@ import org.gregochr.home.platform.core.state.CancelReason;
  * in-flight values from part-way through it (check 2 of step 9f: a 60 s glide of a wake ramp was still reported near
  * its start a minute in). Those can lag by most of a glide, so a report is judged against a window of time, not a
  * count of calls. Each aim stays reportable for its own transition (at least 3 s) after its glide ends, since a report
- * may lag by up to one glide. The window is every reportable aim, the aim landed just before the oldest of them (where
+ * may lag by up to one glide. The window is every reportable aim and the aim before each (where
  * its glide began), the last aim, and every aim in doubt (the platform's {@code AimHistory}). A value two glides
  * stale is outside it. On a ramp of one-second steps it spans about three seconds of the curve, so an outside
  * change is as visible as before. The band absorbs the bridge's merging of events.

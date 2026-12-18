@@ -749,9 +749,9 @@ held.
   transition (`AimHistory`). **Each aim stays reportable for its own transition (at least 3 s,
   `AimHistory.MIN_REACH`) after its glide ends**: a report may lag by up to one glide. That time is fixed when the aim
   lands, so an aim that is no longer reportable never becomes so again, whatever calls follow (a later, longer glide
-  does not widen the window back). At a report the window is every reportable aim, the aim landed just before the
-  oldest of them (where its glide began), the last aim landed (where the lights rest), the level before the ramp if the
-  oldest reportable aim is the first the ramp ever made, and every aim in doubt (sent and not yet landed, as before).
+  does not widen the window back). At a report the window is every reportable aim and the aim before each (where
+  its glide began, though that aim may itself be reportable no longer), the last aim landed (where the lights rest), the
+  level before the ramp if the first aim the ramp ever made is reportable and nothing was dropped, and every aim in doubt (sent and not yet landed, as before).
   For a wake ramp that is the glide in progress, the one before it and the one before that (at a glide's end), so a
   value from two glides ago is an outside change; for steps of about a second each aim is reportable for 3 s, so a
   Hue-app change away from the curve is as visible as before. Each call's transition is the one it asked for

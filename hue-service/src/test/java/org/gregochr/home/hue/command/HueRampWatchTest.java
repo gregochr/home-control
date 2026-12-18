@@ -291,6 +291,18 @@ class HueRampWatchTest {
     }
 
     @Test
+    void aReportableAimKeepsTheAimBeforeItEvenWhenThatAimIsNoLongerReportable() {
+        long tick = RampViews.NOW_TICK;
+        RampView ramp = RampViews.linear().beforeUnits(units(80)).landed(units(85), tick + 40 * SECOND, 60 * SECOND)
+            .landed(units(60), tick - 18 * SECOND).landed(units(10), tick - 17 * SECOND)
+            .landed(units(20), tick + 13 * SECOND, 30 * SECOND).observed().build();
+
+        assertThat(watch(ramp, report(true, 12.0, null))).as("a report from the glide of 20 that began at 10")
+            .isEqualTo(WatchResult.NONE);
+        assertThat(watch(ramp, report(true, 5.0, null))).as("below every glide").isEqualTo(EXTERNAL);
+    }
+
+    @Test
     void aLongGlideAfterShortStepsDoesNotWidenTheWindowToTheLevelBeforeTheRamp() {
         long tick = RampViews.NOW_TICK;
         RampView ramp = RampViews.linear().beforeUnits(units(10)).pruned().landed(units(45), tick - 5 * SECOND)

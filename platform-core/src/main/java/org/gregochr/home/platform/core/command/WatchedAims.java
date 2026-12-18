@@ -71,6 +71,8 @@ final class WatchedAims {
         doubts.clear();
         last = units;
         landed.add(new AimHistory.Landed(units, landsAtTick, transitionNanos));
+        // Drops only what is before the aim ahead of the oldest reportable one, so the aim before every reportable aim
+        // is kept (an aim later in the list is never dropped).
         int first = AimHistory.oldestReportable(landed, nowTick);
         if (first > 1) {
             landed.subList(0, first - 1).clear();
