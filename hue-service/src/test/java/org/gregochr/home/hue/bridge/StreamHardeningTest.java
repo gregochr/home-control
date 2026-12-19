@@ -25,15 +25,6 @@ class StreamHardeningTest {
         }
     }
 
-    /**
-     * Settings whose probe never falls due inside a test's clock steps: these tests are about reconciliation, and a
-     * probe running on its own thread at the same tick as a forced reconnect can meet a connection the reconnect is
-     * tearing down, take the bridge offline, and change the listener's log by the luck of the schedule.
-     */
-    private static MonitorSettings reconciliationOnly() {
-        return new MonitorSettings(MonitorRig.stream(1_000), Duration.ofDays(1), Duration.ofMinutes(5));
-    }
-
     // ---- a dead stream goes unnoticed (H1) ----
 
     @Test
@@ -55,9 +46,10 @@ class StreamHardeningTest {
 
     @Test
     void aDifferenceThatPersistsForTwoReconciliationsForcesTheStreamToReconnectAndResync() throws Exception {
-        m = MonitorRig.create(reconciliationOnly());
+        m = MonitorRig.create(1_000);
         FakeStream second = new FakeStream();
         FakeStream first = m.startOnline(MonitorRig.snapshot(), second);
+        m.rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
         m.rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT,
             FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)),
             FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 20.0)));
@@ -80,8 +72,9 @@ class StreamHardeningTest {
 
     @Test
     void aSingleReconciliationDifferenceLeavesTheStreamAloneAndTheNextCleanRunForgetsIt() throws Exception {
-        m = MonitorRig.create(reconciliationOnly());
+        m = MonitorRig.create(1_000);
         m.startOnline(MonitorRig.snapshot());
+        m.rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
         m.rig.fake.enqueueAt(MonitorRig.GROUPED_LIGHT,
             FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)),
             FakeBridge.json(200, MonitorRig.groupedLights(FakeIds.GROUPED_ROOM_1, 10.0)),
@@ -98,8 +91,9 @@ class StreamHardeningTest {
 
     @Test
     void aReconciliationThatFindsNothingLeavesTheStreamAlone() throws Exception {
-        m = MonitorRig.create(reconciliationOnly());
+        m = MonitorRig.create(1_000);
         m.startOnline(MonitorRig.snapshot());
+        m.rig.fake.serveAlways(MonitorRig.BRIDGE, FakeBridge.json(200, MonitorRig.OK));
         m.rig.fake.serveAlways(MonitorRig.GROUPED_LIGHT, FakeBridge.json(200, MonitorRig.read("grouped_light")));
         m.rig.fake.serveAlways(MonitorRig.SCENE, FakeBridge.json(200, MonitorRig.read("scene")));
 
