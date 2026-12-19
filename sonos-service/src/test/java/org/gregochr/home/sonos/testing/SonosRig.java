@@ -230,6 +230,11 @@ public final class SonosRig implements AutoCloseable {
         return RigQueues.run(this, room(number), spec, clock.instant(), runTime);
     }
 
+    /** How many reports the ramp watch has judged: a test that sends a report waits on it, not on the clock. */
+    public int judged() {
+        return RigRamps.judged(ramps);
+    }
+
     /** Queues a command on a numbered player's room through the real queues and waits for its outcome. */
     public Outcome runQueued(int number, CommandSpec spec) throws Exception {
         return await(queues.enqueue(room(number), spec, CLIENT)).outcome();

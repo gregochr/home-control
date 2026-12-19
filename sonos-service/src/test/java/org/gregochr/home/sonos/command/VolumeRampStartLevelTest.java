@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.sonos.testing.CheckedExecutor;
 import org.gregochr.home.sonos.testing.FakeIds;
@@ -63,7 +66,8 @@ class VolumeRampStartLevelTest {
 
         RampPump.advance(rig, 1, 30);
 
-        assertThat(rig.sonos.volumeNow(1)).isBetween(24, 28);
+        double expected = view().orElseThrow().schedule().unitsAt(30_000);
+        assertThat(rig.sonos.volumeNow(1)).as("the last level the curve crossed by 30 s").isEqualTo((int) expected);
         assertThat(rig.sonos.calls().stream().filter(call -> call.startsWith("setVolume(1,")).findFirst())
             .contains("setVolume(1,11)");
     }
@@ -76,7 +80,10 @@ class VolumeRampStartLevelTest {
         RampPump.settle(rig, 1);
         Eventually.await("the start write to arm the ramp", () -> view().filter(RampView::armed).isPresent());
 
+        int judged = rig.judged();
         rig.sonos.report(1, Bodies.volume(40));
+        Eventually.await("the watch to judge both rooms the report republished",
+            () -> rig.judged() >= judged + 2);
         RampPump.settle(rig, 1);
 
         assertThat(rig.queues.status(ramp).orElseThrow().outcome()).isNull();
@@ -91,7 +98,10 @@ class VolumeRampStartLevelTest {
         RampPump.settle(rig, 1);
         Eventually.await("the start write to arm the ramp", () -> view().filter(RampView::armed).isPresent());
 
+        int judged = rig.judged();
         rig.sonos.report(1, Bodies.volume(5));
+        Eventually.await("the watch to judge both rooms the report republished",
+            () -> rig.judged() >= judged + 2);
         RampPump.settle(rig, 1);
 
         Eventually.await("the ramp to be rebased to the level reported",
@@ -155,6 +165,50 @@ class VolumeRampStartLevelTest {
         RampPump.settle(rig, 1);
 
         assertThat(rig.sonos.calls()).contains("setVolume(1,35)", "setVolume(2,35)");
+    }
+
+    @Test
+    void aStartWriteThatFailsIsNotRepeatedAtOnceAndTheNextCallIsTheFirstPoint() throws Exception {
+        rig.sonos.failAlways(Step.SET_VOLUME, 1, new CallResult.TimedOut<>(Step.SET_VOLUME, true));
+        post("""
+            {"rampKey":"sleep","curve":"linear","from":40,"to":20,"durationMs":20000}""");
+        installed();
+
+        RampPump.settle(rig, 1);
+        rig.sonos.healAll();
+        RampPump.advance(rig, 1, 1);
+
+        assertThat(setVolumes(1)).as("one attempt at the start, nothing before the first point")
+            .containsExactly("setVolume(1,40)");
+
+        RampPump.advance(rig, 1, 1);
+
+        assertThat(setVolumes(1)).containsExactly("setVolume(1,40)", "setVolume(1,38)");
+    }
+
+    @Test
+    void aNudgeBeforeAFutureStartDoesNotRebaseTheRampSoItsStartWritesItsOwnFromAtTheStartTick() throws Exception {
+        Instant startAt = rig.clock.instant().plusSeconds(30);
+        post("{\"rampKey\":\"sleep\",\"curve\":\"linear\",\"from\":25,\"to\":10,\"durationMs\":60000,"
+            + "\"startAt\":\"" + startAt + "\"}");
+        installed();
+        RampPump.settle(rig, 1);
+
+        rig.runQueued(1, new VolumeStepSpec(VolumeStepSpec.Direction.DOWN, 1, 3, 60));
+        RampPump.settle(rig, 1);
+
+        assertThat(view().orElseThrow().plan().fromUnits()).as("a ramp that has not started is not rebased")
+            .isEqualTo(25.0);
+        assertThat(setVolumes(1)).as("only the nudge's own write so far").containsExactly("setVolume(1,37)");
+
+        RampPump.advance(rig, 1, 30);
+
+        assertThat(setVolumes(1)).as("at the start tick, the ramp's own from").containsExactly("setVolume(1,37)",
+            "setVolume(1,25)");
+    }
+
+    private List<String> setVolumes(int room) {
+        return rig.sonos.calls().stream().filter(call -> call.startsWith("setVolume(" + room + ",")).toList();
     }
 
     private CommandId post(String body) {
