@@ -87,7 +87,8 @@ class VolumeRampStartLevelTest {
         reported(1, 40);
 
         assertThat(rig.queues.status(ramp).orElseThrow().outcome()).isNull();
-        assertThat(view().orElseThrow().plan().fromUnits()).as("not rebased from the old level").isEqualTo(11.0);
+        assertThat(view().orElseThrow().plan().fromUnits())
+            .as("not rebased from the old level").isEqualTo(11.0);
     }
 
     @Test
@@ -100,8 +101,8 @@ class VolumeRampStartLevelTest {
 
         reported(1, 5);
 
-        Eventually.await("the ramp to be rebased to the level reported",
-            () -> view().filter(ramp -> ramp.plan().fromUnits() == 5.0).isPresent());
+        assertThat(view().orElseThrow().plan().fromUnits())
+            .as("rebased to the level reported").isEqualTo(5.0);
     }
 
     @Test
@@ -193,7 +194,8 @@ class VolumeRampStartLevelTest {
         rig.runQueued(1, new VolumeStepSpec(VolumeStepSpec.Direction.DOWN, 1, 3, 60));
         RampPump.settle(rig, 1);
 
-        assertThat(view().orElseThrow().plan().fromUnits()).as("a ramp that has not started is not rebased")
+        assertThat(view().orElseThrow().plan().fromUnits())
+            .as("a ramp that has not started is not rebased")
             .isEqualTo(25.0);
         assertThat(setVolumes(1)).as("only the nudge's own write so far").containsExactly("setVolume(1,37)");
 
@@ -212,7 +214,8 @@ class VolumeRampStartLevelTest {
         reportOldLevelOfRoomTwo(60);
 
         assertThat(rig.queues.status(ramp).orElseThrow().outcome()).isNull();
-        assertThat(view().orElseThrow().plan().fromUnits()).as("not rebased up to the member's old level")
+        assertThat(view().orElseThrow().plan().fromUnits())
+            .as("not rebased up to the member's old level")
             .isEqualTo(11.0);
     }
 
@@ -225,7 +228,8 @@ class VolumeRampStartLevelTest {
         reported(1, 40);
 
         assertThat(rig.queues.status(ramp).orElseThrow().outcome()).isNull();
-        assertThat(view().orElseThrow().plan().fromUnits()).as("neither old level rebased the ramp").isEqualTo(11.0);
+        assertThat(view().orElseThrow().plan().fromUnits())
+            .as("neither old level rebased the ramp").isEqualTo(11.0);
     }
 
     @Test
@@ -238,8 +242,9 @@ class VolumeRampStartLevelTest {
 
         reportOldLevelOfRoomTwo(5);
 
-        Eventually.await("the ramp to be rebased from the old levels (both rooms' are now out of the band)",
-            () -> view().filter(ramp -> ramp.plan().fromUnits() != 11.0).isPresent());
+        assertThat(view().orElseThrow().plan().fromUnits())
+            .as("the ramp rebased from the old levels (both rooms' are now out of the band)")
+            .isNotEqualTo(11.0);
     }
 
     @Test
@@ -255,14 +260,16 @@ class VolumeRampStartLevelTest {
         RampPump.advance(rig, 1, 1);
         reported(2, 60);
 
-        assertThat(view().orElseThrow().plan().fromUnits()).as("1 s after the start landed: tolerated")
+        assertThat(view().orElseThrow().plan().fromUnits())
+            .as("1 s after the start landed: tolerated")
             .isEqualTo(11.0);
 
         RampPump.advance(rig, 1, 3);
         reported(2, 60);
 
-        Eventually.await("the same level 4 s after, with no second aim yet, to rebase the ramp",
-            () -> view().filter(ramp -> ramp.plan().fromUnits() != 11.0).isPresent());
+        assertThat(view().orElseThrow().plan().fromUnits())
+            .as("the same level 4 s after, with no second aim yet, rebased the ramp")
+            .isNotEqualTo(11.0);
     }
 
     @Test
@@ -288,14 +295,16 @@ class VolumeRampStartLevelTest {
         assertThat(view().orElseThrow().watching().history().landed()).as("one aim, the first point").hasSize(1);
         reported(2, 60);
 
-        assertThat(view().orElseThrow().plan().fromUnits()).as("just after the first aim landed: tolerated")
+        assertThat(view().orElseThrow().plan().fromUnits())
+            .as("just after the first aim landed: tolerated")
             .isEqualTo(11.0);
 
         RampPump.advance(rig, 1, 4);
         reported(2, 60);
 
-        Eventually.await("the old level, 4 s after the first aim and with no second, to rebase the ramp",
-            () -> view().filter(ramp -> ramp.plan().fromUnits() != 11.0).isPresent());
+        assertThat(view().orElseThrow().plan().fromUnits())
+            .as("the old level, 4 s after the first aim and with no second, rebased the ramp")
+            .isNotEqualTo(11.0);
     }
 
     private void roomTwoAt(int level) {
