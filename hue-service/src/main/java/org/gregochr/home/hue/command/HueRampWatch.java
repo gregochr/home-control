@@ -80,7 +80,8 @@ public final class HueRampWatch implements RampWatch {
         Scale scale = ramp.plan().scale();
         double band = bandUnits(scale);
         double units = scale.toUnits(brightness);
-        AimHistory.Span span = ramp.watching().history().reach(ramp.beforeUnits(), nowTick);
+        AimHistory.Span span = ramp.watching().history().reach(ramp.beforeUnits(), ramp.watching().beforeHigh(),
+            nowTick);
         return units < span.low() - band || units > span.high() + band;
     }
 

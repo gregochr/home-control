@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -161,6 +162,18 @@ public final class RoomStates implements DeviceListener {
      */
     public boolean fixedVolume(PlayerId player) {
         return Boolean.TRUE.equals(parts.getOrDefault(player, PlayerParts.EMPTY).fixedVolume());
+    }
+
+    /**
+     * A player's volume as last reported, which may lag the speaker: a level to tolerate in a report, never a base to
+     * ramp from.
+     *
+     * @param player the player
+     * @return the level, or empty if none has been reported
+     */
+    public OptionalInt volumeOf(PlayerId player) {
+        Integer volume = parts.getOrDefault(player, PlayerParts.EMPTY).volume();
+        return volume == null ? OptionalInt.empty() : OptionalInt.of(volume);
     }
 
     /**

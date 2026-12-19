@@ -207,6 +207,70 @@ class VolumeRampStartLevelTest {
             "setVolume(1,25)");
     }
 
+    @Test
+    void aMembersOwnOlderLevelReportedAfterTheStartWriteDoesNotRebaseOrEndTheRampWhenItIsAboveTheBand()
+        throws Exception {
+        roomTwoAt(60);
+        CommandId ramp = startedRamp();
+
+        reportOldLevelOfRoomTwo(60);
+
+        assertThat(rig.queues.status(ramp).orElseThrow().outcome()).isNull();
+        assertThat(view().orElseThrow().plan().fromUnits()).as("not rebased up to the member's old level")
+            .isEqualTo(11.0);
+    }
+
+    @Test
+    void membersOnBothSidesOfTheFromAreNeitherOfThemTakenForAChange() throws Exception {
+        roomTwoAt(5);
+        CommandId ramp = startedRamp();
+
+        reportOldLevelOfRoomTwo(5);
+        int judged = rig.judged();
+        rig.sonos.report(1, Bodies.volume(40));
+        Eventually.await("the watch to judge both rooms again", () -> rig.judged() >= judged + 2);
+
+        assertThat(rig.queues.status(ramp).orElseThrow().outcome()).isNull();
+        assertThat(view().orElseThrow().plan().fromUnits()).as("neither old level rebased the ramp").isEqualTo(11.0);
+    }
+
+    @Test
+    void onceTwoAimsHaveLandedAMembersOldLevelIsNoLongerToleratedAndRebasesTheRamp() throws Exception {
+        roomTwoAt(5);
+        startedRamp();
+        RampPump.advance(rig, 1, 5);
+        assertThat(view().orElseThrow().aim()).as("two aims have landed, so the before span is out of the band")
+            .isGreaterThan(11.0);
+
+        reportOldLevelOfRoomTwo(5);
+
+        Eventually.await("the ramp to be rebased from the old levels (both rooms' are now out of the band)",
+            () -> view().filter(ramp -> ramp.plan().fromUnits() != 11.0).isPresent());
+    }
+
+    private void roomTwoAt(int level) {
+        rig.sonos.volumeOf(2, level);
+        rig.sonos.report(2, Bodies.volume(level));
+    }
+
+    /** Posts a rising ramp from 11 and waits until its start write has landed and armed it. */
+    private CommandId startedRamp() throws Exception {
+        CommandId ramp = post("""
+            {"rampKey":"wake","curve":"linear","from":11,"to":40,"durationMs":60000}""");
+        installed();
+        RampPump.settle(rig, 1);
+        Eventually.await("the start write to arm the ramp", () -> view().filter(RampView::armed).isPresent());
+        return ramp;
+    }
+
+    private void reportOldLevelOfRoomTwo(int level) {
+        int judged = rig.judged();
+        rig.sonos.report(2, Bodies.volume(level));
+        Eventually.await("the watch to judge both rooms the report republished",
+            () -> rig.judged() >= judged + 2);
+        RampPump.settle(rig, 1);
+    }
+
     private List<String> setVolumes(int room) {
         return rig.sonos.calls().stream().filter(call -> call.startsWith("setVolume(" + room + ",")).toList();
     }

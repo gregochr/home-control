@@ -1875,8 +1875,8 @@ and cover everything:
      crossed (seconds into the ramp), and then the room dropped or jumped to the curve. `SonosRampPacing` now makes a
      ramp that has not been called due at its origin, which writes the start level (`from`) at once to the room and
      every tracked member, unless the first point is within the 500 ms floor of the origin (that point is then the
-     first call). The room's real pre-ramp level is the watch's before-level, so a late report of the old level after
-     the start write is not taken for an outside change. The platform schedule and Hue are unchanged.
+     first call). The watch's before span covers the level every tracked room had before the ramp, so a late report of
+     any room's old level after the start write is not taken for an outside change. The platform schedule and Hue are unchanged.
    - liminal fixes to make as it moves: its sleep fade cancels the final "off" step, so the lights stay at about
      1% (owner: a bug, they should turn off); one speaker plays into its existing group (fixed by `members`, 5.4a);
      pausing in the Sonos app during a sleep ramp is undone as if it were a drop (fixed by O4 above).

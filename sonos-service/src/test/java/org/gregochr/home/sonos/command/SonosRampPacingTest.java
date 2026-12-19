@@ -140,7 +140,7 @@ class SonosRampPacingTest {
         return new RampView(new RampView.Slot(command, ROOM, Instant.EPOCH, "k", "fp"),
             new RampView.Course(plan, schedule, Instant.EPOCH, startTick, endTick, false, false),
             new RampView.Watching(phase, armed, false, false, 40, null, null,
-                new AimHistory(List.of(), List.of(), false)),
+                new AimHistory(List.of(), List.of(), false), 40),
             new RampView.Calls(0, null, false, landsAtTick, null),
             new RampView.Nudges(Map.of(), Map.of()));
     }

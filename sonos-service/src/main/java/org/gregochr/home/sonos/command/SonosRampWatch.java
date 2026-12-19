@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.command.RampView;
+import org.gregochr.home.platform.core.command.WatchBand;
 import org.gregochr.home.platform.core.command.WatchResult;
 import org.gregochr.home.platform.core.state.CancelReason;
 import org.gregochr.home.sonos.device.TransportState;
@@ -163,8 +164,8 @@ public final class SonosRampWatch {
 
     private WatchResult judgeVolume(int volume, Catalogue.RoomEntry room, RampView ramp) {
         int cap = room.volumeCap();
-        double low = Math.min(Math.min(ramp.prevAim(), ramp.aim()), cap);
-        double high = Math.min(Math.max(ramp.prevAim(), ramp.aim()), cap);
+        double low = Math.min(WatchBand.low(ramp.watching()), cap);
+        double high = Math.min(WatchBand.high(ramp.watching()), cap);
         if (volume >= Math.floor(low) && volume <= Math.ceil(high)) {
             return WatchResult.OBSERVED;
         }

@@ -74,7 +74,7 @@ final class ActiveRamp {
         this.startTick = start.startTick();
         this.endTick = start.startTick() + Ticker.nanos(Duration.ofMillis(plan.durationMs()));
         this.onPending = start.onPending();
-        this.aims = new WatchedAims(start.beforeUnits());
+        this.aims = new WatchedAims(start.beforeUnits(), start.beforeHigh());
         this.landsAtTick = startedTick;
         bases.put(resource, command.sequence());
         start.members().forEach(member -> bases.put(member, command.sequence()));
@@ -303,7 +303,7 @@ final class ActiveRamp {
             cached = new RampView(new RampView.Slot(command, resource, startedAt, start.rampKey(), start.fingerprint()),
                 new RampView.Course(plan, schedule, startAt, startTick, endTick, start.thenOff(), start.noop()),
                 new RampView.Watching(phase, armed, observed, onPending, start.beforeUnits(), watched[0], watched[1],
-                    aims.history()),
+                    aims.history(), start.beforeHigh()),
                 new RampView.Calls(failures, Problems.lastProblemOf(lastProblem), pointInFlight, landsAtTick,
                     retryAfterTick),
                 new RampView.Nudges(bases, marks));

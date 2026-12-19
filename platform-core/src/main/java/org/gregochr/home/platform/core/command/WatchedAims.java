@@ -13,6 +13,7 @@ import org.gregochr.home.platform.core.problem.ProblemType;
 final class WatchedAims {
 
     private final double beforeUnits;
+    private final double beforeHigh;
     private Double prev;
     private Double last;
     private final List<AimHistory.Landed> landed = new ArrayList<>();
@@ -22,7 +23,13 @@ final class WatchedAims {
     private boolean pruned;
 
     WatchedAims(double beforeUnits) {
+        this(beforeUnits, beforeUnits);
+    }
+
+    /** The levels the rooms had before the ramp run from {@code beforeUnits} (lowest) to {@code beforeHigh}. */
+    WatchedAims(double beforeUnits, double beforeHigh) {
         this.beforeUnits = beforeUnits;
+        this.beforeHigh = beforeHigh;
     }
 
     /**
@@ -38,16 +45,14 @@ final class WatchedAims {
 
     /**
      * The band's two ends: the last two landed aims, or with some aims in doubt the lowest and the highest of them and
-     * of the level before the ramp, where no two have landed.
+     * of the levels before the ramp (the lowest and highest of any tracked room's), where no two have landed.
      */
     Double[] watched() {
         if (doubts.isEmpty()) {
             return new Double[] {prev, last};
         }
-        double low = prev != null ? prev : beforeUnits;
-        double high = last != null ? last : beforeUnits;
-        double from = Math.min(low, high);
-        double to = Math.max(low, high);
+        double from = Math.min(prev != null ? prev : beforeUnits, last != null ? last : beforeUnits);
+        double to = Math.max(prev != null ? prev : beforeHigh, last != null ? last : beforeHigh);
         for (double doubt : doubts) {
             from = Math.min(from, doubt);
             to = Math.max(to, doubt);
