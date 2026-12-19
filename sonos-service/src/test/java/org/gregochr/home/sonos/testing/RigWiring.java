@@ -31,6 +31,7 @@ final class RigWiring {
     private final AtomicReference<CommandQueues> queues = new AtomicReference<>();
     private final AtomicInteger refreshes = new AtomicInteger();
     private QueueDependencies deps;
+    private RigRamps ramps;
     private volatile Runnable reportHook = () -> { };
 
     /** The sink of the rig's room states; it runs the report hook, on the publishing thread, for every report. */
@@ -56,6 +57,17 @@ final class RigWiring {
 
     QueueDependencies dependencies() {
         return deps;
+    }
+
+    /** Keeps the ramp runner's wiring, whose watch counts the reports it has judged. */
+    RigRamps keep(RigRamps made) {
+        this.ramps = made;
+        return made;
+    }
+
+    /** How many reports the ramp watch has finished judging. */
+    int judged() {
+        return ramps.judged();
     }
 
     Supplier<CommandQueues> queues() {

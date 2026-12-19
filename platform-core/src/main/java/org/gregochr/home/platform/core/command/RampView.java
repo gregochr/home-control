@@ -444,7 +444,8 @@ public record RampView(Slot slot, Course course, Watching watching, Calls calls,
     }
 
     /**
-     * Returns the aim before the last, for judging a report: the level before the ramp until two calls have landed.
+     * Returns the aim before the last, for judging a report: the lowest level before the ramp until two calls have
+     * landed. It ignores the before span (see {@link WatchBand}).
      *
      * @return the aim, in units
      */
@@ -453,7 +454,8 @@ public record RampView(Slot slot, Course course, Watching watching, Calls calls,
     }
 
     /**
-     * Returns the last aim, for judging a report: the level before the ramp until a call has landed.
+     * Returns the last aim, for judging a report: the lowest level before the ramp until a call has landed. It
+     * ignores the before span (see {@link WatchBand}).
      *
      * @return the aim, in units
      */

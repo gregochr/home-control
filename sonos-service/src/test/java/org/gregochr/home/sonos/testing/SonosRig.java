@@ -104,7 +104,8 @@ public final class SonosRig implements AutoCloseable {
     public static SonosRig ramping(SonosSettings settings, int... players) {
         SonosRig rig = new SonosRig(settings, false, Duration.ofSeconds(5));
         rig.sonos.publish(Topologies.grouped(1, players));
-        rig.ramps = RigRamps.runner(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker());
+        rig.ramps = rig.wiring.keep(RigRamps.of(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker()))
+            .runner();
         rig.queues.start();
         return rig;
     }
@@ -118,7 +119,8 @@ public final class SonosRig implements AutoCloseable {
         SonosRig rig = new SonosRig(TestSettings.defaults(), false, Duration.ofSeconds(5), manual,
             RigTime.following(manual), maxActive);
         rig.sonos.publish(Topologies.of(1, players));
-        rig.ramps = RigRamps.runner(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker());
+        rig.ramps = rig.wiring.keep(RigRamps.of(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker()))
+            .runner();
         rig.queues.start();
         return rig;
     }
@@ -131,7 +133,8 @@ public final class SonosRig implements AutoCloseable {
         SonosRig rig = new SonosRig(TestSettings.defaults(), false, Duration.ofSeconds(5), manual,
             RigTime.following(manual), maxActive);
         rig.sonos.publish(Topologies.grouped(1, players));
-        rig.ramps = RigRamps.runner(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker());
+        rig.ramps = rig.wiring.keep(RigRamps.of(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker()))
+            .runner();
         rig.queues.start();
         return rig;
     }
@@ -232,7 +235,7 @@ public final class SonosRig implements AutoCloseable {
 
     /** How many reports the ramp watch has judged: a test that sends a report waits on it, not on the clock. */
     public int judged() {
-        return RigRamps.judged(ramps);
+        return wiring.judged();
     }
 
     /** Queues a command on a numbered player's room through the real queues and waits for its outcome. */

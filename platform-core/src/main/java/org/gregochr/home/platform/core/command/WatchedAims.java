@@ -45,14 +45,16 @@ final class WatchedAims {
 
     /**
      * The band's two ends: the last two landed aims, or with some aims in doubt the lowest and the highest of them and
-     * of the levels before the ramp (the lowest and highest of any tracked room's), where no two have landed.
+     * of the levels before the ramp (the lowest and highest of any tracked room's), where none has landed.
      */
     Double[] watched() {
         if (doubts.isEmpty()) {
             return new Double[] {prev, last};
         }
-        double from = Math.min(prev != null ? prev : beforeUnits, last != null ? last : beforeUnits);
-        double to = Math.max(prev != null ? prev : beforeHigh, last != null ? last : beforeHigh);
+        // With no aim landed the levels before the ramp are in the band; once one has, they are the watch's to bound in
+        // time (WatchBand), since a call in doubt may be long.
+        double from = last == null ? beforeUnits : Math.min(prev != null ? prev : last, last);
+        double to = last == null ? beforeHigh : Math.max(prev != null ? prev : last, last);
         for (double doubt : doubts) {
             from = Math.min(from, doubt);
             to = Math.max(to, doubt);

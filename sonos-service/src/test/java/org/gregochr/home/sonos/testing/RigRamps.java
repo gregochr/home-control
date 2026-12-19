@@ -1,11 +1,8 @@
 package org.gregochr.home.sonos.testing;
 
 import java.util.Collection;
-import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 
@@ -24,22 +21,19 @@ import org.gregochr.home.sonos.room.RoomStates;
 /** The ramp runner of a ramping rig: the service's own pacing and watch, on the rig's manual time. */
 final class RigRamps {
 
-    private static final Map<RampRunner, AtomicInteger> JUDGED = Collections.synchronizedMap(new WeakHashMap<>());
+    private final AtomicInteger judged = new AtomicInteger();
+    private final RampRunner runner;
 
-    private RigRamps() {
+    /** The runner wiring of a rig. */
+    static RigRamps of(CommandQueues queues, QueueDependencies deps, RoomStates states, LongSupplier ticker) {
+        return new RigRamps(queues, deps, states, ticker);
     }
 
-    /** How many reports the runner's watch has judged. */
-    static int judged(RampRunner runner) {
-        return JUDGED.get(runner).get();
-    }
-
-    static RampRunner runner(CommandQueues queues, QueueDependencies deps, RoomStates states, LongSupplier ticker) {
-        AtomicInteger judged = new AtomicInteger();
+    private RigRamps(CommandQueues queues, QueueDependencies deps, RoomStates states, LongSupplier ticker) {
         SonosRampPacing pacing = new SonosRampPacing();
         SonosRampWatch watch = new SonosRampWatch(states, ticker, SonosRampSettings.DEFAULT.markLifeNanos(),
             SonosRampSettings.DEFAULT.stops());
-        RampRunner runner = new RampRunner(queues, deps, new RampPacer() {
+        this.runner = new RampRunner(queues, deps, new RampPacer() {
             @Override
             public Optional<Long> nextCall(RampView ramp, long nowTick) {
                 return pacing.nextCall(ramp, nowTick);
@@ -57,8 +51,9 @@ final class RigRamps {
         }, new RampWatch() {
             @Override
             public WatchResult onReport(Object previous, Object reported, RampView ramp) {
+                WatchResult result = watch.onReport(previous, reported, ramp);
                 judged.incrementAndGet();
-                return watch.onReport(previous, reported, ramp);
+                return result;
             }
 
             @Override
@@ -66,7 +61,15 @@ final class RigRamps {
                 watch.onPausing(reported, ramp);
             }
         });
-        JUDGED.put(runner, judged);
+    }
+
+    /** The runner, which pairs the service's own pacing and watch. */
+    RampRunner runner() {
         return runner;
+    }
+
+    /** How many reports the watch has finished judging (not counting a verdict still being applied). */
+    int judged() {
+        return judged.get();
     }
 }

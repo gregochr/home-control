@@ -11,6 +11,7 @@ import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Refusal;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.sonos.testing.CheckedExecutor;
@@ -26,6 +27,9 @@ import org.junit.jupiter.api.Test;
  * the room's old level reported after that is not mistaken for someone else's change.
  */
 class VolumeRampStartLevelTest {
+
+    private static final String SLOW = """
+        {"rampKey":"wake","curve":"linear","from":11,"to":14,"durationMs":60000}""";
 
     private SonosRig rig;
 
@@ -80,11 +84,7 @@ class VolumeRampStartLevelTest {
         RampPump.settle(rig, 1);
         Eventually.await("the start write to arm the ramp", () -> view().filter(RampView::armed).isPresent());
 
-        int judged = rig.judged();
-        rig.sonos.report(1, Bodies.volume(40));
-        Eventually.await("the watch to judge both rooms the report republished",
-            () -> rig.judged() >= judged + 2);
-        RampPump.settle(rig, 1);
+        reported(1, 40);
 
         assertThat(rig.queues.status(ramp).orElseThrow().outcome()).isNull();
         assertThat(view().orElseThrow().plan().fromUnits()).as("not rebased from the old level").isEqualTo(11.0);
@@ -98,11 +98,7 @@ class VolumeRampStartLevelTest {
         RampPump.settle(rig, 1);
         Eventually.await("the start write to arm the ramp", () -> view().filter(RampView::armed).isPresent());
 
-        int judged = rig.judged();
-        rig.sonos.report(1, Bodies.volume(5));
-        Eventually.await("the watch to judge both rooms the report republished",
-            () -> rig.judged() >= judged + 2);
-        RampPump.settle(rig, 1);
+        reported(1, 5);
 
         Eventually.await("the ramp to be rebased to the level reported",
             () -> view().filter(ramp -> ramp.plan().fromUnits() == 5.0).isPresent());
@@ -226,9 +222,7 @@ class VolumeRampStartLevelTest {
         CommandId ramp = startedRamp();
 
         reportOldLevelOfRoomTwo(5);
-        int judged = rig.judged();
-        rig.sonos.report(1, Bodies.volume(40));
-        Eventually.await("the watch to judge both rooms again", () -> rig.judged() >= judged + 2);
+        reported(1, 40);
 
         assertThat(rig.queues.status(ramp).orElseThrow().outcome()).isNull();
         assertThat(view().orElseThrow().plan().fromUnits()).as("neither old level rebased the ramp").isEqualTo(11.0);
@@ -248,6 +242,62 @@ class VolumeRampStartLevelTest {
             () -> view().filter(ramp -> ramp.plan().fromUnits() != 11.0).isPresent());
     }
 
+    @Test
+    void aLaggingLevelIsToleratedJustAfterTheStartLandsButNotOnceTheFirstAimsReachHasLapsed() throws Exception {
+        roomTwoAt(60);
+        post(SLOW);
+        installed();
+        RampPump.settle(rig, 1);
+        Eventually.await("the start write to arm the ramp", () -> view().filter(RampView::armed).isPresent());
+        assertThat(view().orElseThrow().schedule().points().get(0).offsetMs()).as("no second aim for a while")
+            .isGreaterThan(5_000);
+
+        RampPump.advance(rig, 1, 1);
+        reported(2, 60);
+
+        assertThat(view().orElseThrow().plan().fromUnits()).as("1 s after the start landed: tolerated")
+            .isEqualTo(11.0);
+
+        RampPump.advance(rig, 1, 3);
+        reported(2, 60);
+
+        Eventually.await("the same level 4 s after, with no second aim yet, to rebase the ramp",
+            () -> view().filter(ramp -> ramp.plan().fromUnits() != 11.0).isPresent());
+    }
+
+    @Test
+    void aStartWriteRefusedWithoutReachingTheSpeakerLeavesNothingStaleAndTheReachRunsFromTheFirstAimThatLands()
+        throws Exception {
+        roomTwoAt(60);
+        rig.sonos.failAlways(Step.SET_VOLUME, new CallResult.Refused<>(Refusal.INVALID_ARGS, 402, Step.SET_VOLUME));
+        post(SLOW);
+        installed();
+        RampPump.settle(rig, 1);
+
+        RampView refused = view().orElseThrow();
+        assertThat(refused.armed()).as("nothing landed").isFalse();
+        assertThat(refused.watching().aimLast()).as("the refused aim was taken back").isNull();
+        assertThat(refused.watching().aimPrev()).isNull();
+        assertThat(rig.sonos.volumeNow(1)).as("the speaker never saw it").isEqualTo(40);
+        assertThat(setVolumes(1)).as("the start is not repeated at once").hasSize(1);
+
+        rig.sonos.healAll();
+        long first = refused.schedule().points().get(0).offsetMs();
+        RampPump.advance(rig, 1, (int) (first / 1000) + 1);
+        Eventually.await("the first point to land and arm the ramp", () -> view().filter(RampView::armed).isPresent());
+        assertThat(view().orElseThrow().watching().history().landed()).as("one aim, the first point").hasSize(1);
+        reported(2, 60);
+
+        assertThat(view().orElseThrow().plan().fromUnits()).as("just after the first aim landed: tolerated")
+            .isEqualTo(11.0);
+
+        RampPump.advance(rig, 1, 4);
+        reported(2, 60);
+
+        Eventually.await("the old level, 4 s after the first aim and with no second, to rebase the ramp",
+            () -> view().filter(ramp -> ramp.plan().fromUnits() != 11.0).isPresent());
+    }
+
     private void roomTwoAt(int level) {
         rig.sonos.volumeOf(2, level);
         rig.sonos.report(2, Bodies.volume(level));
@@ -264,10 +314,19 @@ class VolumeRampStartLevelTest {
     }
 
     private void reportOldLevelOfRoomTwo(int level) {
+        reported(2, level);
+    }
+
+    /**
+     * A room reports a volume, which republishes every room: the watch has judged each tracked room (its own and the
+     * ramp's members) and the verdicts are applied before this returns.
+     */
+    private void reported(int player, int level) {
+        int tracked = view().orElseThrow().bases().size();
         int judged = rig.judged();
-        rig.sonos.report(2, Bodies.volume(level));
-        Eventually.await("the watch to judge both rooms the report republished",
-            () -> rig.judged() >= judged + 2);
+        rig.sonos.report(player, Bodies.volume(level));
+        Eventually.await("the watch to finish judging each tracked room",
+            () -> rig.judged() >= judged + tracked);
         RampPump.settle(rig, 1);
     }
 

@@ -164,8 +164,8 @@ public final class SonosRampWatch {
 
     private WatchResult judgeVolume(int volume, Catalogue.RoomEntry room, RampView ramp) {
         int cap = room.volumeCap();
-        double low = Math.min(WatchBand.low(ramp.watching()), cap);
-        double high = Math.min(WatchBand.high(ramp.watching()), cap);
+        double low = Math.min(WatchBand.low(ramp.watching(), ticker.getAsLong()), cap);
+        double high = Math.min(WatchBand.high(ramp.watching(), ticker.getAsLong()), cap);
         if (volume >= Math.floor(low) && volume <= Math.ceil(high)) {
             return WatchResult.OBSERVED;
         }

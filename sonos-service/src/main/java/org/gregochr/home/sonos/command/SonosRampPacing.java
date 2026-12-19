@@ -21,7 +21,8 @@ import org.gregochr.home.platform.core.ramp.Schedule;
  * <p>A ramp that has not been called yet (not armed, no tick noted) is first due at its origin, so its start level is
  * written at once and the room does not wait at its old volume for the first point; unless the first point is within
  * the transition floor of the origin, which is then the first call. A start whose call failed and never armed the
- * ramp is forgotten after five minutes (see {@link #choose}) and is then called again: a benign retry.
+ * ramp is forgotten after five minutes (see {@link #choose}) and is then called again: a benign retry, which writes
+ * the curve's level at that moment (as any late call does), not {@code from}.
  *
  * <p>It holds, for each ramp, the tick it last chose the ramp at: a point that has been taken but has not landed yet
  * must not be issued twice.

@@ -91,6 +91,17 @@ class BeforeSpanTest {
     }
 
     @Test
+    void anAimInDoubtAfterOneAimHasLandedDoesNotBringTheSpanBack() {
+        WatchedAims aims = new WatchedAims(10, 60);
+        aims.landed(30, 5 * SECOND, 0, 5 * SECOND);
+        aims.callOver();
+        aims.aimed(28);
+
+        assertThat(aims.watched()).as("the watch bounds the span in time, so the doubt does not carry it")
+            .containsExactly(28.0, 30.0);
+    }
+
+    @Test
     void aSpanOfOneLevelWatchesAsTheSingleLevelDid() {
         WatchedAims one = new WatchedAims(40);
         one.aimed(36);
@@ -114,24 +125,65 @@ class BeforeSpanTest {
     }
 
     @Test
-    void theTwoAimBandReachesBothEndsOfTheSpanUntilTwoAimsHaveLanded() {
-        assertThat(WatchBand.low(watching(null, null, 10, 60))).isEqualTo(10.0);
-        assertThat(WatchBand.high(watching(null, null, 10, 60))).isEqualTo(60.0);
-        assertThat(WatchBand.low(watching(null, 30.0, 10, 60))).as("one aim landed").isEqualTo(10.0);
-        assertThat(WatchBand.high(watching(null, 30.0, 10, 60))).isEqualTo(60.0);
-        assertThat(WatchBand.low(watching(30.0, 28.0, 10, 60))).as("two aims: the span is out of the band")
-            .isEqualTo(28.0);
-        assertThat(WatchBand.high(watching(30.0, 28.0, 10, 60))).isEqualTo(30.0);
+    void theTwoAimBandReachesBothEndsOfTheSpanBeforeAnyAimHasLanded() {
+        RampView.Watching none = watching(null, null, history(false), 10, 60);
+
+        assertThat(WatchBand.low(none, 0)).isEqualTo(10.0);
+        assertThat(WatchBand.high(none, 0)).isEqualTo(60.0);
+        assertThat(WatchBand.low(none, 1_000 * SECOND)).as("no aim has landed, so nothing has started to lapse")
+            .isEqualTo(10.0);
+    }
+
+    @Test
+    void whileTheOnlyAimIsReportableTheBandReachesBothEndsOfTheSpan() {
+        RampView.Watching one = watching(null, 30.0, history(false, aim(30, 100)), 10, 60);
+
+        assertThat(WatchBand.low(one, 101 * SECOND)).isEqualTo(10.0);
+        assertThat(WatchBand.high(one, 101 * SECOND)).isEqualTo(60.0);
+        assertThat(WatchBand.low(one, 103 * SECOND)).as("exactly the reach (3 s) after it landed").isEqualTo(10.0);
+    }
+
+    @Test
+    void onceTheOnlyAimIsNoLongerReportableTheSpanIsOutOfTheBand() {
+        RampView.Watching one = watching(null, 30.0, history(false, aim(30, 100)), 10, 60);
+
+        assertThat(WatchBand.low(one, 104 * SECOND)).isEqualTo(30.0);
+        assertThat(WatchBand.high(one, 104 * SECOND)).isEqualTo(30.0);
+    }
+
+    @Test
+    void aSlowTransitionKeepsTheSpanForItsOwnLongerReach() {
+        AimHistory.Landed slow = new AimHistory.Landed(30, 100 * SECOND, 60 * SECOND);
+        RampView.Watching one = watching(null, 30.0, new AimHistory(List.of(slow), List.of(), false), 10, 60);
+
+        assertThat(WatchBand.low(one, 150 * SECOND)).isEqualTo(10.0);
+        assertThat(WatchBand.low(one, 161 * SECOND)).isEqualTo(30.0);
+    }
+
+    @Test
+    void onceTwoAimsHaveLandedTheSpanIsOutOfTheBandHoweverRecently() {
+        RampView.Watching two = watching(30.0, 28.0, history(false, aim(30, 100), aim(28, 100)), 10, 60);
+
+        assertThat(WatchBand.low(two, 100 * SECOND)).isEqualTo(28.0);
+        assertThat(WatchBand.high(two, 100 * SECOND)).isEqualTo(30.0);
+    }
+
+    @Test
+    void anAimThatWasDroppedTakesTheSpanOutOfTheBand() {
+        RampView.Watching pruned = watching(30.0, 28.0, history(true, aim(28, 100)), 10, 60);
+
+        assertThat(WatchBand.low(pruned, 100 * SECOND)).isEqualTo(28.0);
+        assertThat(WatchBand.high(pruned, 100 * SECOND)).isEqualTo(30.0);
     }
 
     @Test
     void theTwoAimBandOfOneLevelIsTheLastTwoAimsAndThatLevelAsBefore() {
-        assertThat(WatchBand.low(watching(null, null, 40, 40))).isEqualTo(40.0);
-        assertThat(WatchBand.high(watching(null, null, 40, 40))).isEqualTo(40.0);
-        assertThat(WatchBand.low(watching(null, 36.0, 40, 40))).isEqualTo(36.0);
-        assertThat(WatchBand.high(watching(null, 36.0, 40, 40))).isEqualTo(40.0);
-        assertThat(WatchBand.low(watching(40.0, 36.0, 40, 40))).isEqualTo(36.0);
-        assertThat(WatchBand.high(watching(40.0, 36.0, 40, 40))).isEqualTo(40.0);
+        assertThat(WatchBand.low(watching(null, null, history(false), 40, 40), 0)).isEqualTo(40.0);
+        assertThat(WatchBand.high(watching(null, null, history(false), 40, 40), 0)).isEqualTo(40.0);
+        RampView.Watching one = watching(null, 36.0, history(false, aim(36, 100)), 40, 40);
+        assertThat(WatchBand.low(one, 101 * SECOND)).isEqualTo(36.0);
+        assertThat(WatchBand.high(one, 101 * SECOND)).as("the level before, while reportable").isEqualTo(40.0);
+        assertThat(WatchBand.high(one, 110 * SECOND)).isEqualTo(36.0);
     }
 
     @Test
@@ -143,8 +195,16 @@ class BeforeSpanTest {
         assertThat(one.beforeUnits()).isEqualTo(40.0);
     }
 
-    private static RampView.Watching watching(Double prev, Double last, double low, double high) {
-        return new RampView.Watching(RampView.Phase.RUNNING, true, false, false, low, prev, last,
-            new AimHistory(List.of(), List.of(), false), high);
+    private static AimHistory.Landed aim(double units, long landedAtSeconds) {
+        return new AimHistory.Landed(units, landedAtSeconds * SECOND, 0);
+    }
+
+    private static AimHistory history(boolean pruned, AimHistory.Landed... landed) {
+        return new AimHistory(List.of(landed), List.of(), pruned);
+    }
+
+    private static RampView.Watching watching(Double prev, Double last, AimHistory history, double low,
+                                              double high) {
+        return new RampView.Watching(RampView.Phase.RUNNING, true, false, false, low, prev, last, history, high);
     }
 }
