@@ -1870,6 +1870,13 @@ and cover everything:
      its own transition, at least 3 s, after it lands), the aim before each of them, the last aim landed and every
      aim in doubt (STEP-9 2.6). A value two glides stale
      is still an outside change. Sonos is unchanged.
+   - **F9-1 (9f, 2026-12-19): a Sonos ramp with an explicit `from` left the room at its old volume until the curve's
+     first level; fixed.** A stepped schedule has no point at its origin, so nothing was written until the first level
+     crossed (seconds into the ramp), and then the room dropped or jumped to the curve. `SonosRampPacing` now makes a
+     ramp that has not been called due at its origin, which writes the start level (`from`) at once to the room and
+     every tracked member, unless the first point is within the 500 ms floor of the origin (that point is then the
+     first call). The watch's before span covers the level every tracked room had before the ramp, so a late report of
+     any room's old level after the start write is not taken for an outside change. The platform schedule and Hue are unchanged.
    - liminal fixes to make as it moves: its sleep fade cancels the final "off" step, so the lights stay at about
      1% (owner: a bug, they should turn off); one speaker plays into its existing group (fixed by `members`, 5.4a);
      pausing in the Sonos app during a sleep ramp is undone as if it were a drop (fixed by O4 above).

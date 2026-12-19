@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import java.util.List;
 import java.util.UUID;
 
+import org.gregochr.home.platform.core.command.AimHistory;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.command.WatchResult;
@@ -43,8 +44,13 @@ class SonosRampWatchTest {
         ramp = mock(RampView.class);
         when(ramp.resource()).thenReturn(lounge.resource());
         when(ramp.id()).thenReturn(new CommandId(UUID.randomUUID()));
-        when(ramp.prevAim()).thenReturn(40.0);
-        when(ramp.aim()).thenReturn(38.0);
+        when(ramp.watching()).thenReturn(aims(40.0, 38.0));
+    }
+
+    /** What the watch has seen of a ramp whose last two aims were these. */
+    private static RampView.Watching aims(double prev, double last) {
+        return new RampView.Watching(RampView.Phase.RUNNING, true, false, false, prev, prev, last,
+            new AimHistory(List.of(), List.of(), false), prev);
     }
 
     @AfterEach
@@ -154,8 +160,7 @@ class SonosRampWatchTest {
 
     @Test
     void theBandIsCappedAtTheRoomsOwnMaximum() {
-        when(ramp.prevAim()).thenReturn(90.0);
-        when(ramp.aim()).thenReturn(88.0);
+        when(ramp.watching()).thenReturn(aims(90.0, 88.0));
         int cap = lounge.volumeCap();
 
         assertThat(watch.onReport(state(lounge, PLAYING, cap, "a"), state(lounge, PLAYING, cap, "a"), ramp))

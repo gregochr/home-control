@@ -19,7 +19,8 @@ import org.gregochr.home.platform.core.ramp.RampPlan;
  * @param plan the curve, from the resolved start to the end, in units
  * @param startAt when the ramp starts, on the wall clock, for the {@code ramp} member of the state
  * @param startTick when it starts, on the ticker, from {@link RampClock#startTick}
- * @param beforeUnits the level before the ramp, which a watch judges the first reports by
+ * @param beforeUnits the lowest level the rooms had before the ramp, which a watch judges the first reports by (with
+ *     {@code beforeHigh}, the before span; the one level of a ramp that has a single resource)
  * @param thenOff true if the device is switched off or paused at the end
  * @param onPending true if the ramp's calls must carry "turn on" until one lands
  * @param members the other resources the ramp writes, whose own writes it tells from an override by a sequence each
@@ -32,10 +33,13 @@ import org.gregochr.home.platform.core.ramp.RampPlan;
  *     been seen up to the ramp command's own sequence
  * @param limit how many ramps the service may hold at once, which the install enforces under the queue lock and a
  *     link-wide lock so that no two installs on different resources both pass; null for no limit
+ * @param beforeHigh the highest level the rooms had before the ramp: a ramp over a group is judged against the
+ *     span from {@code beforeUnits} to this, as every tracked room may still report its own old level; equal to
+ *     {@code beforeUnits} for one level (the compact constructor puts the lower in {@code beforeUnits})
  */
 public record RampStart(String rampKey, String fingerprint, RampPlan plan, Instant startAt, long startTick,
         double beforeUnits, boolean thenOff, boolean onPending, Set<ResourceId> members,
-        List<ResourceId> overlaps, Map<ResourceId, Long> memberSequences, Limit limit) {
+        List<ResourceId> overlaps, Map<ResourceId, Long> memberSequences, Limit limit, double beforeHigh) {
 
     /**
      * How many ramps the service may hold at once, and how an install that would exceed it fails.
@@ -57,6 +61,29 @@ public record RampStart(String rampKey, String fingerprint, RampPlan plan, Insta
                 throw new IllegalArgumentException("max must be at least 1");
             }
         }
+    }
+
+    /**
+     * Creates a ramp start whose rooms all had one level before it.
+     *
+     * @param rampKey the key
+     * @param fingerprint the fingerprint
+     * @param plan the plan
+     * @param startAt the start instant
+     * @param startTick the start tick
+     * @param beforeUnits the level before the ramp
+     * @param thenOff whether the device is switched off or paused at the end
+     * @param onPending whether the device is turned on by the first call
+     * @param members the members
+     * @param overlaps the overlapping resources
+     * @param memberSequences each member's newest applied sequence
+     * @param limit the limit on ramps, or null
+     */
+    public RampStart(String rampKey, String fingerprint, RampPlan plan, Instant startAt, long startTick,
+            double beforeUnits, boolean thenOff, boolean onPending, Set<ResourceId> members,
+            List<ResourceId> overlaps, Map<ResourceId, Long> memberSequences, Limit limit) {
+        this(rampKey, fingerprint, plan, startAt, startTick, beforeUnits, thenOff, onPending, members, overlaps,
+            memberSequences, limit, beforeUnits);
     }
 
     /**
@@ -112,6 +139,9 @@ public record RampStart(String rampKey, String fingerprint, RampPlan plan, Insta
         Objects.requireNonNull(fingerprint, "fingerprint");
         Objects.requireNonNull(plan, "plan");
         Objects.requireNonNull(startAt, "startAt");
+        double low = Math.min(beforeUnits, beforeHigh);
+        beforeHigh = Math.max(beforeUnits, beforeHigh);
+        beforeUnits = low;
         members = Set.copyOf(members);
         overlaps = List.copyOf(overlaps);
         memberSequences = Map.copyOf(memberSequences);
@@ -125,7 +155,7 @@ public record RampStart(String rampKey, String fingerprint, RampPlan plan, Insta
      */
     public RampStart limitedTo(Limit cap) {
         return new RampStart(rampKey, fingerprint, plan, startAt, startTick, beforeUnits, thenOff, onPending, members,
-            overlaps, memberSequences, cap);
+            overlaps, memberSequences, cap, beforeHigh);
     }
 
     /**

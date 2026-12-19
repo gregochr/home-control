@@ -380,7 +380,9 @@ lock (PLAN). The new types are below.
 
 `finish()` never calls `Settler` for the installed ramp command: it stays unsettled, and `running` in `status(id)`,
 until its final outcome. The first device call is the ramp's first point, enqueued by the runner at once when it is
-due now (the Hue `on: true`, or the Sonos first level). So there is no window in which a ramp has touched a device
+due now (the Hue `on: true`, or the Sonos start level: a Sonos ramp is first due at its origin, so the room is written at
+the ramp's start level at once and does not wait at its old volume for the first point, unless the first point is
+within the 500 ms floor of the origin, which is then the first call). So there is no window in which a ramp has touched a device
 but is not in the slot, and no second lock scope to race with.
 
 **`CommandSpec` gains two default hooks, both pure:**
@@ -759,8 +761,24 @@ held.
   the aim landed just before the oldest reportable one, which is never needed again, and notes that it has dropped
   something so the level before the ramp is not mistaken for the aim before the first one kept. Nothing reportable is
   dropped, so it holds at most one aim per call that fits in a transition (the bridge limiter spaces calls at least a
-  second apart). The watch reads the ticker as the report arrives. Sonos is unchanged: `SonosRampWatch` still judges by
-  `prevAim` and `aim`, the last two values sent (a stepping device has no transitions).
+  second apart). The watch reads the ticker as the report arrives.
+
+  Sonos judges a report by a two-aim band (`WatchBand.low` and `WatchBand.high`; a stepping device has no
+  transitions): the last two aims that landed, with one addition (F9-1), **the before span covers every tracked
+  room.** A ramp has a before span, the lowest and highest level any tracked room had before it
+  (`RampStart.beforeUnits` and `beforeHigh`; one level, as for Hue, when there is one resource). A speaker's report
+  can lag the start write, and every report republishes every room, so each tracked room may still show its old level
+  after the start lands. The Sonos starter takes the span over the room's own frozen level, each other tracked
+  room's last published level (read after the applied sequences; tolerance only, never a base to ramp from) and the
+  ramp's `from`. The span is in the band before any aim has landed and while the only aim that has landed is still
+  reportable (`AimHistory.Landed.reportableAt`, the rule above: at least 3 s, and a Sonos transition is 0, so 3 s
+  after the start write lands). It ends when a second aim lands or that reach lapses, whichever comes first, so a
+  slow ramp (a point every twenty minutes) does not tolerate an outside change for the whole wait. After that a level
+  outside the last two aims rebases the ramp. `WatchedAims` and `AimHistory.reach` widen by both ends of the span in
+  the same places they widened by the one level.
+
+  A scheduled ramp's `from` is fixed when it is accepted; a volume change before its start is overwritten by the start
+  write (the ramp does not rebase before it has called the device).
 
   The window also absorbs the bridge's one-second event merging.
 - **D23** (lands early, in 9s):

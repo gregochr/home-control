@@ -85,10 +85,25 @@ public record AimHistory(List<Landed> landed, List<Double> doubts, boolean prune
      * @return the span, from the lowest to the highest level
      */
     public Span reach(double beforeUnits, long nowTick) {
+        return reach(beforeUnits, beforeUnits, nowTick);
+    }
+
+    /**
+     * As {@link #reach(double, long)}, for rooms that had different levels before the ramp: the span from the lowest
+     * to the highest of them counts wherever the single level did (until the first aim is no longer reportable, or
+     * an aim has been dropped).
+     *
+     * @param beforeLow the lowest level any tracked room had before the ramp
+     * @param beforeHigh the highest level any tracked room had before the ramp
+     * @param nowTick the ticker's reading
+     * @return the span, from the lowest to the highest level
+     */
+    public Span reach(double beforeLow, double beforeHigh, long nowTick) {
         double[] span = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
         int last = landed.size() - 1;
         if (landed.isEmpty()) {
-            widen(span, beforeUnits);
+            widen(span, beforeLow);
+            widen(span, beforeHigh);
         }
         for (int i = 0; i <= last; i++) {
             Landed aim = landed.get(i);
@@ -99,7 +114,8 @@ public record AimHistory(List<Landed> landed, List<Double> doubts, boolean prune
             if (reportable && i > 0) {
                 widen(span, landed.get(i - 1).units());
             } else if (reportable && !pruned) {
-                widen(span, beforeUnits);
+                widen(span, beforeLow);
+                widen(span, beforeHigh);
             }
         }
         for (double doubt : doubts) {

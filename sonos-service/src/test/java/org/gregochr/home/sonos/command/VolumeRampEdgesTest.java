@@ -60,7 +60,10 @@ class VolumeRampEdgesTest {
         RampView ramp = view().orElseThrow();
         long first = ramp.startTick() + 2_000_000_000L;
 
-        assertThat(pacing.nextCall(ramp, ramp.startTick())).contains(first);
+        assertThat(pacing.nextCall(ramp, ramp.startTick())).as("a ramp not yet called is due at its start")
+            .contains(ramp.startTick());
+        assertThat(pacing.choose(List.of(ramp), ramp.startTick())).containsExactly(ramp);
+        assertThat(pacing.nextCall(ramp, ramp.startTick())).as("the start call is not due again").contains(first);
         assertThat(pacing.choose(List.of(ramp), first)).containsExactly(ramp);
         assertThat(pacing.nextCall(ramp, first)).as("the point chosen is not due again")
             .contains(first + 2_000_000_000L);
@@ -77,7 +80,8 @@ class VolumeRampEdgesTest {
 
         pacing.declined(ramp);
 
-        assertThat(pacing.nextCall(ramp, first)).contains(first);
+        assertThat(pacing.nextCall(ramp, first)).as("nothing was called, so the start call is still due")
+            .contains(ramp.startTick());
     }
 
     @Test
@@ -105,7 +109,7 @@ class VolumeRampEdgesTest {
 
         pacing.declined(ramp);
 
-        assertThat(pacing.nextCall(ramp, ramp.startTick())).contains(ramp.startTick() + 2_000_000_000L);
+        assertThat(pacing.nextCall(ramp, ramp.startTick())).contains(ramp.startTick());
     }
 
     @Test
@@ -130,8 +134,8 @@ class VolumeRampEdgesTest {
 
         pacing.choose(List.of(), 1_000L + 5L * 60 * 1_000_000_000L + 1);
 
-        assertThat(pacing.nextCall(ramp, 0)).as("its choice was forgotten, so its first point is due again")
-            .contains(ramp.startTick() + 2_000_000_000L);
+        assertThat(pacing.nextCall(ramp, 0)).as("its choice was forgotten, so its start call is due again")
+            .contains(ramp.startTick());
     }
 
     @Test

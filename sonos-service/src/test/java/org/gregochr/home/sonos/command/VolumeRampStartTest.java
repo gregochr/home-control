@@ -198,13 +198,16 @@ class VolumeRampStartTest {
         levels(1, 2, 3);
         CommandId ramp = post(1, LINEAR);
         installed(1);
+        RampPump.settle(rig, 1);
+        int written = setVolumeCalls();
 
         rig.sonos.publish(Topologies.groups(3, new int[] {1, 2, 3}));
         RampPump.advance(rig, 1, 2);
 
         assertThat(rig.await(ramp).outcome()).isInstanceOfSatisfying(Outcome.Cancelled.class,
             cancelled -> assertThat(cancelled.reason()).isEqualTo(CancelReason.EXTERNAL_CHANGE));
-        assertThat(rig.sonos.calls()).noneMatch(call -> call.startsWith("setVolume("));
+        assertThat(setVolumeCalls()).as("nothing written after the group changed")
+            .isEqualTo(written);
     }
 
     @Test
@@ -214,13 +217,16 @@ class VolumeRampStartTest {
         levels(1, 2, 3);
         CommandId ramp = post(1, LINEAR);
         installed(1);
+        RampPump.settle(rig, 1);
+        int written = setVolumeCalls();
 
         rig.sonos.publish(Topologies.groups(3, new int[] {1}, new int[] {2}, new int[] {3}));
         RampPump.advance(rig, 1, 2);
 
         assertThat(rig.await(ramp).outcome()).isInstanceOfSatisfying(Outcome.Cancelled.class,
             cancelled -> assertThat(cancelled.reason()).isEqualTo(CancelReason.EXTERNAL_CHANGE));
-        assertThat(rig.sonos.calls()).noneMatch(call -> call.startsWith("setVolume("));
+        assertThat(setVolumeCalls()).as("nothing written after the group changed")
+            .isEqualTo(written);
     }
 
     @Test
@@ -233,7 +239,12 @@ class VolumeRampStartTest {
 
         RampPump.advance(rig, 1, 2);
 
-        assertThat(rig.sonos.calls()).contains("setVolume(1,38)", "setVolume(2,38)").doesNotContain("setVolume(3,38)");
+        assertThat(rig.sonos.calls()).contains("setVolume(1,38)", "setVolume(2,38)").doesNotContain("setVolume(3,38)",
+            "setVolume(3,40)");
         assertThat(view(1)).isPresent();
+    }
+
+    private int setVolumeCalls() {
+        return (int) rig.sonos.calls().stream().filter(call -> call.startsWith("setVolume(")).count();
     }
 }

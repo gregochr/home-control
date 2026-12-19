@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -27,9 +28,10 @@ import org.gregochr.home.sonos.room.VolumeValue;
  *
  * <p>It reads each other room's {@code appliedSequence} <strong>before</strong> it reads any level, so a write that
  * lands between the two is above the recorded sequence and is found; read after, it would be folded into the base and
- * written over. This service reads no member's level here (the ramp writes absolute levels, and a member that
- * differs is only found when it writes), so the order holds for the one level it does read, the room's own, which
- * the queue froze after the sequence was taken.
+ * written over. The levels it reads are the room's own, which the queue froze after the sequence was taken, and each
+ * other tracked room's last published level; the second kind is read after the sequences too, and, like the first,
+ * is used only to widen the watch's before span (tolerance for a report that lags the start write), never as a base
+ * the ramp writes from: the ramp writes absolute levels, and a member that differs is only found when it writes.
  */
 final class SonosRampStarter {
 
@@ -66,9 +68,36 @@ final class SonosRampStarter {
         RampPlan plan = RampPlan.ofValues(request.curve(), SonosScales.VOLUME, from, request.to(), null, null,
             request.durationMs());
         RampClock.Start start = RampClock.start(run.context(), request.requestedStart());
+        // The ramp writes its start level at once, so a report of any tracked room's real pre-ramp level may still
+        // arrive after that write lands: the watch's before span covers them all (the ramp's own start level too), so
+        // such a report is not mistaken for a change. Read after the sequences, as above; tolerance only.
+        double[] span = beforeSpan(level(run.context().before()), plan.fromUnits(), usable.group(), own);
         return new Outcome.Ongoing(new RampStart(request.rampKey(), request.fingerprint(), plan, start.startAt(),
-            start.startTick(), plan.fromUnits(), request.thenOff(), false, others, new ArrayList<>(others),
-            sequences).limitedTo(new RampStart.Limit(maxActive, SonosProblems.rampLimit())));
+            start.startTick(), span[0], request.thenOff(), false, others, new ArrayList<>(others),
+            sequences, null, span[1]).limitedTo(new RampStart.Limit(maxActive, SonosProblems.rampLimit())));
+    }
+
+    /**
+     * The levels the watch tolerates before the first aims land: the room's own frozen level (when known), each other
+     * tracked room's level as last published, and the ramp's start level. Any of these may still be reported after
+     * the start write lands. They are tolerance only, never a base.
+     */
+    private double[] beforeSpan(Integer own, double from, Group group, ResourceId ownResource) {
+        double low = from;
+        double high = from;
+        if (own != null) {
+            low = Math.min(low, own);
+            high = Math.max(high, own);
+        }
+        for (GroupTarget target : GroupTarget.of(group, states.published(), states.maxVolume())) {
+            Optional<ResourceId> resource = target.resource().filter(found -> !found.equals(ownResource));
+            OptionalInt level = resource.isPresent() ? states.volumeOf(target.player()) : OptionalInt.empty();
+            if (level.isPresent()) {
+                low = Math.min(low, level.getAsInt());
+                high = Math.max(high, level.getAsInt());
+            }
+        }
+        return new double[] {low, high};
     }
 
     /**

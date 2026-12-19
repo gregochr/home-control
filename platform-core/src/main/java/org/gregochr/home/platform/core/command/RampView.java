@@ -1,7 +1,5 @@
 package org.gregochr.home.platform.core.command;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.Map;
 
@@ -62,13 +60,21 @@ public record RampView(Slot slot, Course course, Watching watching, Calls calls,
      * @param armed true once a call has landed: before that, nothing the device reports is an outside change
      * @param observed true once the watch has seen the device in the state the ramp drives it to
      * @param onPending true while the calls must still carry "turn on"
-     * @param beforeUnits the level before the ramp
+     * @param beforeUnits the lowest level the rooms had before the ramp
      * @param aimPrev the call before last's aim, or null if fewer than two have landed
      * @param aimLast the last call's aim, or null if none has landed
      * @param history the aims that landed and the aims in doubt, for a watch of long transitions
+     * @param beforeHigh the highest level the rooms had before the ramp: with {@code beforeUnits}, the span a report
+     *     of any tracked room's old level is judged against
      */
     public record Watching(Phase phase, boolean armed, boolean observed, boolean onPending, double beforeUnits,
-            Double aimPrev, Double aimLast, AimHistory history) {
+            Double aimPrev, Double aimLast, AimHistory history, double beforeHigh) {
+
+        /** Creates the state of a ramp whose rooms all had one level before it (the {@code beforeUnits}). */
+        public Watching(Phase phase, boolean armed, boolean observed, boolean onPending, double beforeUnits,
+                Double aimPrev, Double aimLast, AimHistory history) {
+            this(phase, armed, observed, onPending, beforeUnits, aimPrev, aimLast, history, beforeUnits);
+        }
     }
 
     /**
@@ -276,7 +282,7 @@ public record RampView(Slot slot, Course course, Watching watching, Calls calls,
     }
 
     /**
-     * Returns the beforeUnits.
+     * Returns the lowest level the rooms had before the ramp.
      *
      * @return the beforeUnits
      */
@@ -438,7 +444,8 @@ public record RampView(Slot slot, Course course, Watching watching, Calls calls,
     }
 
     /**
-     * Returns the aim before the last, for judging a report: the level before the ramp until two calls have landed.
+     * Returns the aim before the last, for judging a report: the lowest level before the ramp until two calls have
+     * landed. It ignores the before span (see {@link WatchBand}).
      *
      * @return the aim, in units
      */
@@ -447,7 +454,8 @@ public record RampView(Slot slot, Course course, Watching watching, Calls calls,
     }
 
     /**
-     * Returns the last aim, for judging a report: the level before the ramp until a call has landed.
+     * Returns the last aim, for judging a report: the lowest level before the ramp until a call has landed. It
+     * ignores the before span (see {@link WatchBand}).
      *
      * @return the aim, in units
      */
@@ -470,9 +478,7 @@ public record RampView(Slot slot, Course course, Watching watching, Calls calls,
      * @return the state
      */
     public RampState state() {
-        return new RampState(id().toString(), rampKey(), plan().curve().wire(), value(plan().fromUnits()),
-            value(plan().toUnits()), plan().mirekFrom(), plan().mirekTo(), plan().durationMs(), startAt(), endAt(),
-            thenOff(), stateOf(phase()), failures(), lastProblem());
+        return RampViewState.of(this);
     }
 
     /**
@@ -483,18 +489,5 @@ public record RampView(Slot slot, Course course, Watching watching, Calls calls,
     public CommandStatus status() {
         return new CommandStatus(id(), command().spec().name(), CommandStatus.Phase.RUNNING, null,
             command().clientId(), command().enqueuedAt(), startedAt(), null);
-    }
-
-    private BigDecimal value(double units) {
-        int decimals = plan().scale().valueDecimals();
-        return BigDecimal.valueOf(plan().scale().toValue(units)).setScale(decimals, RoundingMode.HALF_UP);
-    }
-
-    private static RampState.Phase stateOf(Phase phase) {
-        return switch (phase) {
-            case SCHEDULED -> RampState.Phase.SCHEDULED;
-            case RUNNING -> RampState.Phase.RUNNING;
-            case ENDING, PAUSING -> RampState.Phase.ENDING;
-        };
     }
 }
