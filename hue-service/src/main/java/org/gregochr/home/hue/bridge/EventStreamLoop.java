@@ -150,6 +150,9 @@ public final class EventStreamLoop implements AutoCloseable {
             LOG.warn("The Hue event stream connection failed unexpectedly: {}", e.getClass().getSimpleName());
             end = StreamSession.End.RETRY;
         }
+        if (end == StreamSession.End.RECONNECT_NOW) {
+            health.teardownEnded();
+        }
         if (end != StreamSession.End.STOPPED) {
             long generation = health.generation();
             control.armStale(() -> environment.scheduler().schedule(() -> health.streamStale(generation),

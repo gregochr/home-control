@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.gregochr.home.hue.bridge.BridgeResult.BridgeErrors;
 import org.gregochr.home.hue.bridge.BridgeResult.Reason;
@@ -92,5 +93,32 @@ class BridgeHealthReconnectTest {
         health.record(new BridgeErrors<>(401, List.of()), since);
 
         assertThat(listener.log()).containsExactly("online:true", "key:true");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Reason.class, names = {"CONNECT_REFUSED", "NO_ROUTE", "TLS"})
+    void aHardFailureFromACallThatBeganDuringTheTeardownIsIgnoredOnceTheTeardownHasEnded(Reason reason) {
+        AtomicLong duringTeardown = new AtomicLong();
+        health.onForcedReconnect(() -> duringTeardown.set(health.mark()));
+        health.caughtUp();
+        health.forceReconnect();
+        health.teardownEnded();
+
+        health.record(unreachable(reason), duringTeardown.get());
+
+        assertThat(listener.log()).as("the call began while the service was closing its own connection")
+            .containsExactly("online:true");
+    }
+
+    /** Guard: a call that begins after the teardown has ended is judged as normal. */
+    @Test
+    void aHardFailureFromACallThatBeganAfterTheTeardownEndedStillTakesTheBridgeOffline() {
+        online();
+        health.forceReconnect();
+        health.teardownEnded();
+
+        health.record(unreachable(Reason.CONNECT_REFUSED), health.mark());
+
+        assertThat(listener.log()).containsExactly("online:true", "online:false");
     }
 }

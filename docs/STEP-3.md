@@ -355,7 +355,9 @@ was in flight; if the service has forced a reconnect since (reconciliation, or a
 connections down while the call was in flight. Either way a result that would take the bridge offline or force a
 reconnect (a 503, `CONNECT_REFUSED`, `NO_ROUTE`, `TLS`, `RESET` or a timeout) is dropped: it describes the bridge as it
 was before, and acting on it would abort a healthy stream and make commands 503 until the next catch-up. A call that
-begins after the forced reconnect is judged as normal, so a dead bridge is still found. An answer the bridge did give (a success or an
+begins after the forced reconnect is judged as normal, so a dead bridge is still found. The mark moves on twice per
+forced reconnect: when it is forced, and again when the loop has finished ending the old session (the abort is
+asynchronous), so a call that began during that teardown is stale too. An answer the bridge did give (a success or an
 HTTP error) is still recorded. The stream's own calls are sequential with its catch-up and need no check.
 
 **Any hard failure, whatever its source** (a command, the probe or the stream), reports `online(false)` and forces

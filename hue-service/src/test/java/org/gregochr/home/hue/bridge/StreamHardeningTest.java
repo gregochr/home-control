@@ -40,6 +40,8 @@ class StreamHardeningTest {
         second.awaitConnected();
         m.listener.awaitCount("online:true", 2);
         assertThat(m.listener.log()).containsExactly("cache", "online:true", "online:false", "cache", "online:true");
+        assertThat(m.health.mark() - m.health.generation()).as("the forced reconnect and the end of its teardown")
+            .isGreaterThanOrEqualTo(2);
         assertThat(m.rig.fake.requestsTo(FakeStream.PATH)).as("the next connection came with no backoff")
             .hasSize(2);
     }

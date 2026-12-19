@@ -232,6 +232,15 @@ public final class BridgeHealth {
         }
     }
 
+    /**
+     * The loop has finished ending a connection that was forced to reconnect: the abort is asynchronous, so the old
+     * session is gone only now. Moves {@link #mark()} on again, so a call that began while the connection was being
+     * torn down, and failed because of it, says nothing about the bridge either.
+     */
+    void teardownEnded() {
+        noteForced();
+    }
+
     /** Moves {@link #mark()} on, before the reconnect is forced, so calls already in flight become stale. */
     private synchronized void noteForced() {
         forced++;
