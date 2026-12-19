@@ -613,3 +613,25 @@ An empty answer means all are `ok`. And the sync variable advances every `deck.s
 ```bash
 curl -s http://127.0.0.1:8000/api/custom-variable/deck_sync_ts/value
 ```
+
+## 11. Fan control (a Mac mini only)
+
+`dockermacmini` is a Mac mini. Left alone, Ubuntu did not raise its fan: on 2026-12-11 the CPU sat at 85 to 96 °C
+with the fan at about 2000 rpm (range 1800 to 5500). Installing `mbpfan` fixed it: 67 to 69 °C afterwards, with the
+fan at 2500 to 3000 rpm, including after nearly two days of uptime.
+
+```bash
+sudo apt install mbpfan
+sudo systemctl enable --now mbpfan
+```
+
+Check it any time. The package should report `active`, the CPU temperature is in thousandths of a degree (69000 is
+69 °C) and the fan speed is in rpm:
+
+```bash
+systemctl is-active mbpfan
+cat /sys/class/thermal/thermal_zone*/temp /sys/devices/platform/applesmc.768/fan1_input
+```
+
+Anything in the 50s to low 70s at idle is healthy. To undo it, run `sudo apt remove mbpfan` and reboot. Skip this
+section on any host that is not a Mac.
