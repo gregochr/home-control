@@ -53,6 +53,7 @@ public final class BridgeHealth {
     private int resets;
     private int timeouts;
     private long generation;
+    private long forced;
 
     /**
      * Creates the status component. The bridge starts offline and nothing is reported until something changes.
@@ -91,27 +92,39 @@ public final class BridgeHealth {
     }
 
     /**
-     * Feeds the rules with the result of a bridge call that began when {@link #generation()} was
-     * {@code sinceGeneration}. If a catch-up has happened since, the stream has recovered while the call was in
-     * flight, so a result that would take the bridge offline or force a reconnect (an unreachable bridge, a 503, a
-     * timeout) describes the bridge as it was before the recovery and is ignored. An answer the bridge did give (a
+     * Feeds the rules with the result of a bridge call that began when {@link #mark()} was {@code since}. If a
+     * catch-up has happened since, the stream has recovered while the call was in flight; if the service has forced
+     * a reconnect since, it tore its own connections down while the call was in flight. Either way a result that
+     * would take the bridge offline or force a reconnect (an unreachable bridge, a 503, a timeout) describes the
+     * bridge as it was before, or the service's own teardown, and is ignored. An answer the bridge did give (a
      * success or an HTTP error) is still recorded.
      *
      * @param result what the call came to
-     * @param sinceGeneration {@link #generation()} as it was before the call began
+     * @param since {@link #mark()} as it was before the call began
      */
-    public void record(BridgeResult<?> result, long sinceGeneration) {
-        accept(result, true, sinceGeneration);
+    public void record(BridgeResult<?> result, long since) {
+        accept(result, true, since);
     }
 
-    private void accept(BridgeResult<?> result, boolean checkGeneration, long sinceGeneration) {
+    /**
+     * Notes the state of the connection before a bridge call, to pass to {@link #record(BridgeResult, long)} with
+     * its result. It moves on at every catch-up and at every forced reconnect, so a result from a call that began
+     * before either cannot take the bridge offline.
+     *
+     * @return a token that changes whenever the connection has been recovered or torn down by this service
+     */
+    public synchronized long mark() {
+        return generation + forced;
+    }
+
+    private void accept(BridgeResult<?> result, boolean checkMark, long since) {
         if (closed) {
             return;
         }
         boolean force;
         synchronized (this) {
-            if (checkGeneration && generation != sinceGeneration && canTakeOffline(result)) {
-                LOG.debug("A late {} result was ignored: the stream has caught up since the call began",
+            if (checkMark && generation + forced != since && canTakeOffline(result)) {
+                LOG.debug("A late {} result was ignored: the stream caught up or was reconnected since the call began",
                     result.getClass().getSimpleName());
                 return;
             }
@@ -206,6 +219,7 @@ public final class BridgeHealth {
      */
     void forceReconnect() {
         if (!closed) {
+            noteForced();
             reconnect.run();
         }
     }
@@ -213,8 +227,23 @@ public final class BridgeHealth {
     private void finish(boolean force) {
         deliver();
         if (force && !closed) {
+            noteForced();
             reconnect.run();
         }
+    }
+
+    /**
+     * The loop has finished ending a connection that was forced to reconnect: the abort is asynchronous, so the old
+     * session is gone only now. Moves {@link #mark()} on again, so a call that began while the connection was being
+     * torn down, and failed because of it, says nothing about the bridge either.
+     */
+    void teardownEnded() {
+        noteForced();
+    }
+
+    /** Moves {@link #mark()} on, before the reconnect is forced, so calls already in flight become stale. */
+    private synchronized void noteForced() {
+        forced++;
     }
 
     /** Delivers everything queued, in order, on one thread at a time. */

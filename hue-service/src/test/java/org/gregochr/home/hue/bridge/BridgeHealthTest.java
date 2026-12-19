@@ -157,7 +157,7 @@ class BridgeHealthTest {
     @Test
     void a503RecordedInTheGenerationItBeganInStillTakesTheBridgeOfflineAndForcesAReconnect() {
         online();
-        long since = health.generation();
+        long since = health.mark();
 
         health.record(unreachable(Reason.BOOTING), since);
 
@@ -168,7 +168,7 @@ class BridgeHealthTest {
     @Test
     void a503RecordedAfterAReplacementStreamHasCaughtUpIsIgnored() {
         online();
-        long since = health.generation();
+        long since = health.mark();
         health.caughtUp();
 
         health.record(unreachable(Reason.BOOTING), since);
@@ -181,7 +181,7 @@ class BridgeHealthTest {
     @EnumSource(value = Reason.class, names = {"CONNECT_REFUSED", "NO_ROUTE", "TLS"})
     void aLateHardFailureRecordedAfterACatchUpIsIgnoredToo(Reason reason) {
         online();
-        long since = health.generation();
+        long since = health.mark();
         health.caughtUp();
 
         health.record(unreachable(reason), since);
@@ -193,7 +193,7 @@ class BridgeHealthTest {
     @Test
     void lateResetsAndTimeoutsAfterACatchUpDoNotCountTowardsAHardFailure() {
         online();
-        long since = health.generation();
+        long since = health.mark();
         health.caughtUp();
 
         health.record(unreachable(Reason.RESET), since);
@@ -209,7 +209,7 @@ class BridgeHealthTest {
     @Test
     void anAnswerThatArrivesLateIsStillRecorded() {
         online();
-        long since = health.generation();
+        long since = health.mark();
         health.caughtUp();
 
         health.record(new BridgeErrors<>(401, List.of()), since);

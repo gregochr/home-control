@@ -79,7 +79,7 @@ final class Reconciler implements Runnable {
         boolean force = false;
         for (String type : types) {
             long version = cache.version();
-            long since = health.generation();
+            long since = health.mark();
             BridgeResult<JsonNode> read = client.getType(type, client.backgroundDeadline());
             health.record(read, since);
             if (read instanceof Ok<JsonNode> ok) {

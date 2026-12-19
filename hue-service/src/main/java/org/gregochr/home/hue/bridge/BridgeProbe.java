@@ -30,7 +30,7 @@ final class BridgeProbe implements Runnable {
             return;
         }
         try {
-            long since = health.generation();
+            long since = health.mark();
             health.record(client.getType(ResourceTypes.BRIDGE, client.backgroundDeadline()), since);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

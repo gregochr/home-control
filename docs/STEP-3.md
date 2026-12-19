@@ -349,11 +349,15 @@ or a missing snapshot light starts forces at once, because something has already
 forced reconnect resyncs with a full read.
 
 **A late result is ignored.** Every call that can feed the rules (the probe, a reconciliation read and a command's
-call) notes `BridgeHealth.generation()` (the catch-up count) before it starts and passes it with its result to
-`record(result, since)`. If a catch-up has happened since, the stream has recovered while the call was in flight,
-so a result that would take the bridge offline or force a reconnect (a 503, `CONNECT_REFUSED`, `NO_ROUTE`, `TLS`,
-`RESET` or a timeout) is dropped: it describes the bridge as it was before the recovery, and acting on it would
-abort a healthy stream and make commands 503 until the next catch-up. An answer the bridge did give (a success or an
+call) notes `BridgeHealth.mark()` (the catch-up count plus the forced-reconnect count) before it starts and passes it
+with its result to `record(result, since)`. If a catch-up has happened since, the stream has recovered while the call
+was in flight; if the service has forced a reconnect since (reconciliation, or a hard failure), it tore its own
+connections down while the call was in flight. Either way a result that would take the bridge offline or force a
+reconnect (a 503, `CONNECT_REFUSED`, `NO_ROUTE`, `TLS`, `RESET` or a timeout) is dropped: it describes the bridge as it
+was before, and acting on it would abort a healthy stream and make commands 503 until the next catch-up. A call that
+begins after the forced reconnect is judged as normal, so a dead bridge is still found. The mark moves on twice per
+forced reconnect: when it is forced, and again when the loop has finished ending the old session (the abort is
+asynchronous), so a call that began during that teardown is stale too. An answer the bridge did give (a success or an
 HTTP error) is still recorded. The stream's own calls are sequential with its catch-up and need no check.
 
 **Any hard failure, whatever its source** (a command, the probe or the stream), reports `online(false)` and forces
