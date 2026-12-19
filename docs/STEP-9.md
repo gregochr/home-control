@@ -380,7 +380,9 @@ lock (PLAN). The new types are below.
 
 `finish()` never calls `Settler` for the installed ramp command: it stays unsettled, and `running` in `status(id)`,
 until its final outcome. The first device call is the ramp's first point, enqueued by the runner at once when it is
-due now (the Hue `on: true`, or the Sonos first level). So there is no window in which a ramp has touched a device
+due now (the Hue `on: true`, or the Sonos start level: a Sonos ramp is first due at its origin, so the room is written at
+the ramp's start level at once and does not wait at its old volume for the first point, unless the first point is
+within the 500 ms floor of the origin, which is then the first call). So there is no window in which a ramp has touched a device
 but is not in the slot, and no second lock scope to race with.
 
 **`CommandSpec` gains two default hooks, both pure:**

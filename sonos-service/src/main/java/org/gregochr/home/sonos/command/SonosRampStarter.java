@@ -66,8 +66,12 @@ final class SonosRampStarter {
         RampPlan plan = RampPlan.ofValues(request.curve(), SonosScales.VOLUME, from, request.to(), null, null,
             request.durationMs());
         RampClock.Start start = RampClock.start(run.context(), request.requestedStart());
+        // The ramp writes its start level at once, so a report of the room's real pre-ramp level may still arrive
+        // after that write lands: it is the watch's "before" level, so such a report is not mistaken for a change.
+        Integer before = level(run.context().before());
+        double beforeUnits = before != null ? before : plan.fromUnits();
         return new Outcome.Ongoing(new RampStart(request.rampKey(), request.fingerprint(), plan, start.startAt(),
-            start.startTick(), plan.fromUnits(), request.thenOff(), false, others, new ArrayList<>(others),
+            start.startTick(), beforeUnits, request.thenOff(), false, others, new ArrayList<>(others),
             sequences).limitedTo(new RampStart.Limit(maxActive, SonosProblems.rampLimit())));
     }
 

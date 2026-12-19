@@ -735,6 +735,10 @@ The answer is 202 with a `commandId`. With `Prefer: wait` it is 202 with `status
 member of the room's state, and its outcome arrives as one `command` event: `succeeded` when it ends (and the pause, if
 asked for, has landed), `failed` with `failedStep` `ramp/end` or `ramp/pause`, or `cancelled` with a `cancelReason`.
 
+A Sonos ramp writes its start level (`from`, or the curve's level at that moment for a ramp that starts late) to the
+room and every room of its group at once, and its points follow along the curve, so the room does not wait at its old
+volume for the first point.
+
 **What ends a ramp.** A ramp ends `cancelled` when:
 
 - the room, having played, settles paused, stopped or with no media (a pause, a stop, a lost stream, the queue running

@@ -1,0 +1,172 @@
+package org.gregochr.home.sonos.command;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+
+import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.command.RampView;
+import org.gregochr.home.platform.core.testing.Eventually;
+import org.gregochr.home.sonos.testing.Bodies;
+import org.gregochr.home.sonos.testing.CheckedExecutor;
+import org.gregochr.home.sonos.testing.FakeIds;
+import org.gregochr.home.sonos.testing.RampPump;
+import org.gregochr.home.sonos.testing.SonosRig;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * A volume ramp writes its start level at once (docs/STEP-9.md 2.2, 2.3; F9-1), however far the room is from it, and
+ * the room's old level reported after that is not mistaken for someone else's change.
+ */
+class VolumeRampStartLevelTest {
+
+    private SonosRig rig;
+
+    @BeforeEach
+    void start() {
+        rig = SonosRig.ramping(1, 2);
+        rig.sonos.volumeOf(1, 40);
+        rig.sonos.volumeOf(2, 40);
+        rig.sonos.report(1, Bodies.volume(40));
+        rig.sonos.report(2, Bodies.volume(40));
+    }
+
+    @AfterEach
+    void stop() {
+        rig.close();
+    }
+
+    @Test
+    void aRisingRampWithAFromWritesItsFromToEveryTrackedRoomAtOnceAndBeforeAnyPoint() throws Exception {
+        post("""
+            {"rampKey":"wake","curve":"linear","from":11,"to":40,"durationMs":60000}""");
+        installed();
+
+        RampPump.settle(rig, 1);
+
+        assertThat(rig.sonos.calls().stream().filter(call -> call.startsWith("setVolume(")).toList())
+            .as("the start level, once for each room, and nothing else yet")
+            .containsExactlyInAnyOrder("setVolume(1,11)", "setVolume(2,11)");
+        assertThat(rig.sonos.volumeNow(1)).isEqualTo(11);
+    }
+
+    @Test
+    void thePointsFollowTheStartWriteAlongTheCurve() throws Exception {
+        post("""
+            {"rampKey":"wake","curve":"linear","from":11,"to":40,"durationMs":60000}""");
+        installed();
+        RampPump.settle(rig, 1);
+
+        RampPump.advance(rig, 1, 30);
+
+        assertThat(rig.sonos.volumeNow(1)).isBetween(24, 28);
+        assertThat(rig.sonos.calls().stream().filter(call -> call.startsWith("setVolume(1,")).findFirst())
+            .contains("setVolume(1,11)");
+    }
+
+    @Test
+    void theRoomsOldLevelReportedAfterTheStartWriteDoesNotRebaseOrEndTheRamp() throws Exception {
+        CommandId ramp = post("""
+            {"rampKey":"wake","curve":"linear","from":11,"to":40,"durationMs":60000}""");
+        installed();
+        RampPump.settle(rig, 1);
+        Eventually.await("the start write to arm the ramp", () -> view().filter(RampView::armed).isPresent());
+
+        rig.sonos.report(1, Bodies.volume(40));
+        RampPump.settle(rig, 1);
+
+        assertThat(rig.queues.status(ramp).orElseThrow().outcome()).isNull();
+        assertThat(view().orElseThrow().plan().fromUnits()).as("not rebased from the old level").isEqualTo(11.0);
+    }
+
+    @Test
+    void aLevelOutsideTheOldAndTheStartLevelsStillRebasesTheRamp() throws Exception {
+        post("""
+            {"rampKey":"wake","curve":"linear","from":11,"to":40,"durationMs":60000}""");
+        installed();
+        RampPump.settle(rig, 1);
+        Eventually.await("the start write to arm the ramp", () -> view().filter(RampView::armed).isPresent());
+
+        rig.sonos.report(1, Bodies.volume(5));
+        RampPump.settle(rig, 1);
+
+        Eventually.await("the ramp to be rebased to the level reported",
+            () -> view().filter(ramp -> ramp.plan().fromUnits() == 5.0).isPresent());
+    }
+
+    @Test
+    void aFallingRampWithAFromWritesItAtOnceWhileTheRoomIsAtAnotherLevel() throws Exception {
+        rig.sonos.volumeOf(1, 30);
+        rig.sonos.report(1, Bodies.volume(30));
+        post("""
+            {"rampKey":"sleep","curve":"linear","from":25,"to":10,"durationMs":60000}""");
+        installed();
+
+        RampPump.settle(rig, 1);
+
+        assertThat(rig.sonos.calls()).contains("setVolume(1,25)");
+        assertThat(rig.sonos.volumeNow(1)).isEqualTo(25);
+    }
+
+    @Test
+    void aRampWithAFutureStartWritesItsStartLevelAtItsStartAndNotWhenItIsInstalled() throws Exception {
+        Instant startAt = rig.clock.instant().plusSeconds(30);
+        post("{\"rampKey\":\"wake\",\"curve\":\"linear\",\"from\":11,\"to\":40,\"durationMs\":60000,"
+            + "\"startAt\":\"" + startAt + "\"}");
+        installed();
+
+        RampPump.settle(rig, 1);
+        assertThat(rig.sonos.calls()).noneMatch(call -> call.startsWith("setVolume("));
+        RampPump.advance(rig, 1, 30);
+
+        assertThat(rig.sonos.calls()).contains("setVolume(1,11)");
+    }
+
+    @Test
+    void aRampThatStartsLateWritesTheCurvesLevelAtThatMomentNotItsFrom() throws Exception {
+        CheckedExecutor.Parked parked = rig.checks.parkNextOn(rig.room(1).path());
+        post("""
+            {"rampKey":"wake","curve":"linear","from":10,"to":40,"durationMs":60000}""");
+        parked.awaitEntered();
+        rig.clock.advance(Duration.ofSeconds(30));
+        parked.release();
+        installed();
+
+        RampPump.settle(rig, 1);
+
+        assertThat(rig.sonos.calls()).contains("setVolume(1,24)").doesNotContain("setVolume(1,10)");
+    }
+
+    @Test
+    void aReplacingRampWritesItsOwnStartLevelAtOnce() throws Exception {
+        post("""
+            {"rampKey":"first","curve":"linear","from":11,"to":40,"durationMs":60000}""");
+        installed();
+        RampPump.settle(rig, 1);
+
+        CommandId second = post("""
+            {"rampKey":"second","curve":"linear","from":35,"to":10,"durationMs":60000}""");
+        Eventually.await("the replacement to be installed",
+            () -> view().filter(ramp -> ramp.id().equals(second)).isPresent());
+        RampPump.settle(rig, 1);
+
+        assertThat(rig.sonos.calls()).contains("setVolume(1,35)", "setVolume(2,35)");
+    }
+
+    private CommandId post(String body) {
+        String key = rig.states.catalogue().roomOf(FakeIds.player(1)).orElseThrow().key().value();
+        return rig.commands.ramp(key, Bodies.json(body), SonosRig.CLIENT);
+    }
+
+    private Optional<RampView> view() {
+        return rig.queues.ledger().ramp(rig.room(1));
+    }
+
+    private void installed() {
+        Eventually.await("the ramp to be installed", () -> view().isPresent());
+    }
+}
