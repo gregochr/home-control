@@ -39,7 +39,7 @@
         <archunit.version>1.5.1</archunit.version>
         <pact.version>4.7.7</pact.version>
         <guava.version>33.8.0-jre</guava.version>
-        <springdoc.version>3.2.1</springdoc.version>
+        <springdoc.version>3.3.0</springdoc.version>
         <!-- The OpenAPI model classes the starter's customiser uses; springdoc brings this version in. -->
         <swagger.version>3.0.0</swagger.version>
         <json-schema-validator.version>3.0.9</json-schema-validator.version>
