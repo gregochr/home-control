@@ -562,46 +562,54 @@ result that contradicts STEP-9 becomes a plan change before 9c or 9d is briefed,
 
 ## 11. Step 10 probes (owner, before the build)
 
-Added 2026-12-21 (`docs/STEP-10.md` section 6). They ask what the bridge does with `dimming_delta` on a group. Same
-scope, placeholders, helper and rules as section 10: the **Desk zone only**, direct to the bridge, public-safe results.
-Paste section 10's helper block first (`hue`, `BRIDGE`, `GL`, `LIGHTS`), then this one:
+Added 2026-12-21 (`docs/STEP-10.md` section 6). They ask what the bridge does with `dimming_delta` on a group: probes 5 to
+9, about two minutes. **Desk zone only**, direct to the bridge, at least a second between calls. Use no other Hue control
+meanwhile. The block needs no editing: it reads the bridge's address and id from the box's `config.yaml` and the key under
+`sudo` (never in an argument or in the output), prints no id, stops before changing anything unless the zone has two
+dimmable lights, and turns the zone off when it ends or is interrupted. Run it in **bash** on the box, after `sudo -v`:
 
 ```bash
-put() { hue -X PUT -H 'Content-Type: application/json' -d "$1" "$BRIDGE/grouped_light/$GL" | jq -c '{errors}'; sleep 2; }
-levels() { printf 'group '; hue "$BRIDGE/grouped_light/$GL" | jq -c '.data[0] | {on: .on.on, brightness: .dimming.brightness}'; for l in $LIGHTS; do sleep 0.2; printf 'light '; hue "$BRIDGE/light/$l" | jq -c '.data[0] | {on: .on.on, brightness: .dimming.brightness}'; done; }
+(
+C=/opt/home-control; CA=$(mktemp)
+curl -fsSL -o "$CA" https://raw.githubusercontent.com/gregochr/home-control/main/hue-service/src/main/resources/hue/ca/root-bridge.pem || exit 1
+cfg() { sudo awk -v k="$1:" '/^hue:/{h=1;next} /^[^ #]/{h=0} h&&$1==k{gsub(/"/,"",$2);print $2;exit}' "$C/config.yaml"; }
+IP=$(cfg bridge-ip); ID=$(cfg bridge-id | tr 'A-F' 'a-f'); B="https://$ID/clip/v2/resource"
+hue() { curl -s -m 10 --cacert "$CA" --resolve "$ID:443:$IP" -H @<(sudo sh -c 'printf "hue-application-key: %s\n" "$(cat "$1")"' _ "$C/secrets/hue.app-key") "$@"; }
+Z=$(hue "$B/zone" | jq -c '.data[] | select(.metadata.name == "Desk")')
+GL=$(jq -r '.services[] | select(.rtype == "grouped_light") | .rid' <<<"$Z"); sleep 1
+IDS=$(jq -r '.children[] | select(.rtype == "light") | .rid' <<<"$Z")
+L=(); while read -r i; do [ -n "$i" ] && hue "$B/light/$i" | jq -e '.data[0].dimming' >/dev/null && L+=("$i"); sleep 1; done <<<"$IDS"
+echo "dimmable lights: ${#L[@]}"
+if [ -z "$GL" ] || [ "${#L[@]}" -lt 2 ]; then echo "STOP: needs the Desk zone with two dimmable lights"; rm -f "$CA"; exit 1; fi
+send() { printf '  errors '; hue -X PUT -H 'Content-Type: application/json' -d "$2" "$B/$1" | jq -c '[.errors[]?.description | gsub("[0-9a-f]{8}-[0-9a-f-]{27}";"<id>")]'; sleep 1; }
+g() { send "grouped_light/$GL" "$1"; }
+trap 'g "{\"on\":{\"on\":false}}"; rm -f "$CA"' EXIT; trap 'exit 1' INT TERM
+levels() { sleep 2; printf '  group '; hue "$B/grouped_light/$GL" | jq -c '.data[0] | [.on.on, .dimming.brightness]'; n=0; for i in "${L[@]}"; do sleep 1; n=$((n+1)); printf '  light %s ' "$n"; hue "$B/light/$i" | jq -c '.data[0] | [.on.on, .dimming.brightness]'; done; printf '  service '; curl -s http://127.0.0.1:8782/v1/state | jq -c '.resources["zones/desk"].reported | [.on, .brightness]'; sleep 1; }
+up() { g "{\"dimming_delta\":{\"action\":\"up\",\"brightness_delta\":$1},\"dynamics\":{\"duration\":$2}}"; }
+echo "5 differences kept: first light 60, others 30, then up 10"
+g '{"on":{"on":true},"dimming":{"brightness":30}}'; send "light/${L[0]}" '{"dimming":{"brightness":60}}'; levels; up 10 1000; levels
+echo "6 limits: down 100, then up 100"
+g '{"dimming_delta":{"action":"down","brightness_delta":100}}'; levels; up 100 400; levels
+echo "7 partly lit: first light off, others 40, then up 10"
+g '{"dimming":{"brightness":40}}'; send "light/${L[0]}" '{"on":{"on":false}}'; levels; up 10 400; levels
+echo "8 steps during a fade: from 20, three ups of 10, each a 4 s fade, a second apart"
+g '{"on":{"on":true},"dimming":{"brightness":20},"dynamics":{"duration":0}}'; sleep 2; up 10 4000; up 10 4000; up 10 4000; levels; sleep 10; levels
+echo "9 off: up 10 while off, then on at 5 with a fade and an up 10 a second later"
+g '{"on":{"on":false}}'; sleep 1; up 10 400; levels; g '{"on":{"on":false}}'; sleep 1
+g '{"on":{"on":true},"dimming":{"brightness":5},"dynamics":{"duration":1000}}'; up 10 1000; levels
+echo "done; turning Desk off"
+)
 ```
 
-5. **A delta keeps the lights' differences.** Two lights are set apart first, 30 and 60 (with one light in the zone, only
-   the plain step can be checked):
+What decides what:
+- **5:** 70 and 40 means the design holds. One common level means the fallback (STEP-10 section 6).
+- **6:** after the down, every light must still be on.
+- **7:** the first light must stay off. Any error text here sets the rule for a partly lit group.
+- **8:** about 50 means each step starts from the fade's target. Clearly less means it starts from the level in between.
+- **9:** what a step does to a dark zone, and that the first second of a turn from off ends near 15.
+- **service** should match **group** each time, which shows that the bridge reports a delta.
 
-   ```bash
-   put '{"on":{"on":true},"dimming":{"brightness":30}}'
-   hue -X PUT -H 'Content-Type: application/json' -d '{"dimming":{"brightness":60}}' "$BRIDGE/light/$(echo "$LIGHTS" | head -1)" | jq -c '{errors}'; sleep 2; levels
-   put '{"dimming_delta":{"action":"up","brightness_delta":10},"dynamics":{"duration":1000}}'; levels
-   ```
-
-6. **The limits.** Down past the bottom must leave the lights on:
-
-   ```bash
-   put '{"dimming_delta":{"action":"down","brightness_delta":100}}'; levels
-   put '{"dimming_delta":{"action":"up","brightness_delta":100}}'; levels
-   ```
-
-7. **Steps during a fade.** Three quick steps from 20 should end at 50:
-
-   ```bash
-   put '{"dimming":{"brightness":20}}'
-   for i in 1 2 3; do hue -X PUT -H 'Content-Type: application/json' -d '{"dimming_delta":{"action":"up","brightness_delta":10},"dynamics":{"duration":1000}}' "$BRIDGE/grouped_light/$GL" | jq -c '{errors}'; sleep 1; done; sleep 2; levels
-   ```
-
-8. **A delta while off,** then leave the zone off:
-
-   ```bash
-   put '{"on":{"on":false}}'; put '{"dimming_delta":{"action":"up","brightness_delta":10}}'; levels
-   put '{"on":{"on":false}}'
-   ```
-
-Record each printed line. The results go into PLAN 6.1 and decide STEP-10 section 4.
+The results go into PLAN 6.1, and settle STEP-10 section 4 before the build.
 
 ## Afterwards
 

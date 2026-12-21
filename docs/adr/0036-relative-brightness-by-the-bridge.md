@@ -27,5 +27,7 @@ Down never turns the lights off.
 
 ## Consequences
 
-- `desired.brightness` after a step is a prediction, and may differ from what the bridge reports when a light clips.
+- `desired` carries no brightness after a step on a lit group; clients show the reported level.
+- A PUT resent after a connection reset can, very rarely, apply a step twice. Accepted.
+- A no-op command no longer touches its family's settling value (platform-core).
 - The one-call-a-second limit still applies, so a dial moves the lights in merged steps joined by a fade.
