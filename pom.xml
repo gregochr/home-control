@@ -54,7 +54,7 @@
         <spotbugs-plugin.version>4.10.5.0</spotbugs-plugin.version>
         <findsecbugs.version>1.14.0</findsecbugs.version>
         <jacoco.version>0.8.16</jacoco.version>
-        <pitest.version>1.30.2</pitest.version>
+        <pitest.version>1.31.0</pitest.version>
         <pitest-junit5.version>1.2.3</pitest-junit5.version>
         <dependency-check.version>13.0.0</dependency-check.version>
         <sonar-plugin.version>5.9.0.7382</sonar-plugin.version>
