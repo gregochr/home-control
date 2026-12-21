@@ -560,6 +560,49 @@ results in PLAN 5.6 and 6.1 and STEP-9 section 6. **The results go into PLAN in 
 step 9 (the watch band, the settle timeout, and how a ramp sets mirek), and probe 4 in 5.6 (the drop check). A
 result that contradicts STEP-9 becomes a plan change before 9c or 9d is briefed, never a silent code change.
 
+## 11. Step 10 probes (owner, before the build)
+
+Added 2026-12-21 (`docs/STEP-10.md` section 6). They ask what the bridge does with `dimming_delta` on a group. Same
+scope, placeholders, helper and rules as section 10: the **Desk zone only**, direct to the bridge, public-safe results.
+Paste section 10's helper block first (`hue`, `BRIDGE`, `GL`, `LIGHTS`), then this one:
+
+```bash
+put() { hue -X PUT -H 'Content-Type: application/json' -d "$1" "$BRIDGE/grouped_light/$GL" | jq -c '{errors}'; sleep 2; }
+levels() { printf 'group '; hue "$BRIDGE/grouped_light/$GL" | jq -c '.data[0] | {on: .on.on, brightness: .dimming.brightness}'; for l in $LIGHTS; do sleep 0.2; printf 'light '; hue "$BRIDGE/light/$l" | jq -c '.data[0] | {on: .on.on, brightness: .dimming.brightness}'; done; }
+```
+
+5. **A delta keeps the lights' differences.** Two lights are set apart first, 30 and 60 (with one light in the zone, only
+   the plain step can be checked):
+
+   ```bash
+   put '{"on":{"on":true},"dimming":{"brightness":30}}'
+   hue -X PUT -H 'Content-Type: application/json' -d '{"dimming":{"brightness":60}}' "$BRIDGE/light/$(echo "$LIGHTS" | head -1)" | jq -c '{errors}'; sleep 2; levels
+   put '{"dimming_delta":{"action":"up","brightness_delta":10},"dynamics":{"duration":1000}}'; levels
+   ```
+
+6. **The limits.** Down past the bottom must leave the lights on:
+
+   ```bash
+   put '{"dimming_delta":{"action":"down","brightness_delta":100}}'; levels
+   put '{"dimming_delta":{"action":"up","brightness_delta":100}}'; levels
+   ```
+
+7. **Steps during a fade.** Three quick steps from 20 should end at 50:
+
+   ```bash
+   put '{"dimming":{"brightness":20}}'
+   for i in 1 2 3; do hue -X PUT -H 'Content-Type: application/json' -d '{"dimming_delta":{"action":"up","brightness_delta":10},"dynamics":{"duration":1000}}' "$BRIDGE/grouped_light/$GL" | jq -c '{errors}'; sleep 1; done; sleep 2; levels
+   ```
+
+8. **A delta while off,** then leave the zone off:
+
+   ```bash
+   put '{"on":{"on":false}}'; put '{"dimming_delta":{"action":"up","brightness_delta":10}}'; levels
+   put '{"on":{"on":false}}'
+   ```
+
+Record each printed line. The results go into PLAN 6.1 and decide STEP-10 section 4.
+
 ## Afterwards
 
 Put the results where they belong, in public-safe terms: the Sonos checks in PLAN section 5, the Companion ones in
