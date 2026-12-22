@@ -62,8 +62,8 @@ The detailed plan (endpoints, config, events, layout) is in `docs/PLAN.md`. Keep
 - A `GET /v1/catalogue` on both services listing rooms, zones, scenes, lights and favourites, each entry saying
   whether its key is pinned (`pinned`, step 8), and a `GET /v1/commands` listing recent outcomes (admin and
   debugging).
-- Hue: on/off/toggle a room, set brightness and colour temperature with a transition (for CineLight later), recall
-  a named scene, all-off (`POST /v1/bridge/home/all-off`), and snapshot a room's lights then fade back to that
+- Hue: on/off/toggle a room, set brightness and colour temperature with a transition (for CineLight later), step
+  brightness up or down relatively (for dials, `docs/STEP-10.md`), recall a named scene, all-off (`POST /v1/bridge/home/all-off`), and snapshot a room's lights then fade back to that
   snapshot over a long transition (for CineLight's closing credits later; the snapshot lives in memory).
 - `GET /v1/state`, `GET /v1/events`, `GET /v1/commands/{id}` and `/actuator/health` on both services;
   `/actuator/health` and a loopback-only `GET /v1/variables` (variable names and push status, never values) on the
