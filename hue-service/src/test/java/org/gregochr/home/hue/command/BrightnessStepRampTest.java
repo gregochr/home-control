@@ -58,6 +58,20 @@ class BrightnessStepRampTest {
     }
 
     @Test
+    void aRampWithoutFromStraightAfterAStepStartsFromTheReportedLevel() throws Exception {
+        rig.service.cacheChanged(Fx.changed(data -> ((ObjectNode) Fx.find(data, 20).path("dimming"))
+            .put("brightness", 40.0)));
+        run(Fx.ROOM_1, new BrightnessStepSpec(UP, 5, null));
+
+        CommandId id = rig.enqueue(Fx.ROOM_1, new RampSpec(new RampRequest("k", Curve.LINEAR, null, 80.0, null,
+            null, 60_000, null, false)));
+
+        assertThat(rig.queues.outcomes().awaitStarted(id, Duration.ofMinutes(5)).get().installed()).isTrue();
+        assertThat(rig.queues.ledger().ramp(Fx.ROOM_1).orElseThrow().plan().fromUnits())
+            .isEqualTo(HueScales.BRIGHTNESS.toUnits(40.0));
+    }
+
+    @Test
     void aStepCancelsItsOwnGroupsRamp() throws Exception {
         CommandId ramp = rampOnRoomOne();
         assertThat(run(Fx.ROOM_1, new BrightnessStepSpec(UP, 5, null))).isEqualTo(new Outcome.Succeeded(false, null));

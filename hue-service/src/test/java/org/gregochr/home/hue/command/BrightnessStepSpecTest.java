@@ -88,6 +88,16 @@ class BrightnessStepSpecTest {
     }
 
     @Test
+    void onlyUpFromOffEstablishesItsTargetAndEveryOtherStepCarriesTheStateOver() {
+        assertThat(up(5).carriesOver(DARK)).isFalse();
+        assertThat(down(5).carriesOver(DARK)).isTrue();
+        for (Object before : new Object[] {LIT, null, new Lighting(null, 60.0, null, null)}) {
+            assertThat(up(5).carriesOver(before)).isTrue();
+            assertThat(down(5).carriesOver(before)).isTrue();
+        }
+    }
+
+    @Test
     void theSettleTimeoutFollowsTheFade() {
         assertThat(up(5).settleTimeout()).isEmpty();
         assertThat(new BrightnessStepSpec(UP, 5, 800).settleTimeout()).contains(Duration.ofMillis(3800));

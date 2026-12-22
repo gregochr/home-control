@@ -32,7 +32,6 @@ public final class HueCommands {
     private final CatalogueService catalogue;
     private final CommandQueues queues;
     private final RampWindow window;
-
     private final int brightnessStep;
 
     /**
@@ -44,10 +43,10 @@ public final class HueCommands {
      * @param brightnessStep the step of a brightness command that names none, in percentage points
      */
     public HueCommands(CatalogueService catalogue, CommandQueues queues, RampWindow window, int brightnessStep) {
-        this.brightnessStep = brightnessStep;
         this.catalogue = catalogue;
         this.queues = queues;
         this.window = window;
+        this.brightnessStep = brightnessStep;
     }
 
     /**

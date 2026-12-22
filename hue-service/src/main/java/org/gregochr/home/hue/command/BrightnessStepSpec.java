@@ -78,6 +78,17 @@ public record BrightnessStepSpec(Direction direction, int amount, Integer transi
         return Optional.of(RELATIVE_LIMIT);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Only up from off establishes its target: it sends {@code on}. A delta does nothing to an off group and says
+     * nothing about a lit one, and down from off sends nothing.
+     */
+    @Override
+    public boolean carriesOver(Object before) {
+        return direction == Direction.DOWN || !Boolean.FALSE.equals(Lighting.from(before).on());
+    }
+
     @Override
     public boolean covers(CommandSpec earlier) {
         return false;

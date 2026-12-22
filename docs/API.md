@@ -87,7 +87,8 @@ A resource's state has four members, and all four are always present:
 `desired` is for responsive displays: show it ahead of `reported` while it is present, then fall back. It can be
 present while `pendingCommandId` is `null`, because a succeeded command's result stays in `desired` until the device
 reports the same value, or 3 seconds pass, or a later dependent command succeeds (see "What clients must know"). Sonos volume and Hue
-lighting settle like this; a Sonos `grouping` value is cleared as soon as its command succeeds.
+lighting settle like this; a Sonos `grouping` value is cleared as soon as its command succeeds. A Hue brightness step
+is the exception unless it turns the group on: it starts no new window (see its endpoint).
 
 **The `ramp` member.** A ramp is one value moving along a curve between two times. Every member is always present,
 and is `null` where it does not apply:
@@ -1159,6 +1160,12 @@ of an unfinished fade, so fades that overlap lose part of a step and leave equal
 - On or off is judged when the command starts (from `desired` if there is one, else `reported`).
 - `up` on a group at 100 is `succeeded` without `noop`: the service does not know the lights' limits.
 - `desired` carries no brightness after a step on a lit group; read `reported` for the level.
+- A step that does not turn the group on leaves no new settling value. A value still settling from an earlier command
+  (an `on`, a scene recall) loses its brightness and keeps that command's time limit, not a new one; if there is none,
+  `desired` is empty once the step succeeds. A step up from off settles like an `on`.
+- A ramp without `from` sent straight after a step on a lit group starts from the last reported level, which can be
+  that step behind. While an earlier `on` or recall is still settling, it fails `conflict` with
+  `reason: no-brightness` instead, as it does straight after a recall. Send `from` to avoid both.
 - Steps the same way that are queued together merge into one (`merged`): the amounts add, at most 100, and the later
   command's `transitionMs` wins. An up and a down never merge. A queued step is replaced by a later `off`, `all-off`,
   scene recall or `PUT …/light` that sets `brightness`.
@@ -1300,7 +1307,10 @@ across every running ramp, so a caller never polls or paces the lights. Body (re
   cannot land its end within a minute of its end time fails.
 - **Failures at start.** `conflict` with a `reason`: `ramp-limit` (as many ramps are running as `hue.ramps.max-active`
   allows, default 8), `no-mirek` (`mirekTo` was given, with no `mirekFrom` and no reported colour temperature), or
-  `no-brightness` (no `from`, and the group is on but reports no brightness).
+  `no-brightness` (no `from`, and the group is on but reports no brightness). Without `from`, a ramp starts
+  from `desired` if there is one, else `reported`. Straight after a scene recall that has not been reported yet there is
+  no brightness, so it fails; straight after a brightness step on a lit group it starts from the last reported level,
+  which can be that step behind (or fails, if the step came behind a value still settling). Send `from`.
 
 ```bash
 curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' -H 'Prefer: wait=10' \
@@ -1388,8 +1398,9 @@ rejected what was sent) or `conflict` (`no-snapshot`; for a brightness step `no-
    Sonos or Hue app) is hidden from `desired` for up to 3 seconds (a Sonos `grouping` value is cleared as soon as the
    command succeeds): a device reports a change a moment after the
    command succeeds, so the service keeps the commanded value in `desired` until the report matches it, 3 seconds
-   pass, or a later dependent command succeeds. A Hue command that carries a `transitionMs` (`light`, `on`, `off`, `toggle`, `recall`, `all-off`, brightness up and down, where it is at most 800) keeps its value in
-   `desired` for the transition plus 3 seconds instead, at most 60 seconds. A snapshot restore keeps nothing once it has sent its calls. `reported` is always the truth; if you need to see an outside change
+   pass, or a later dependent command succeeds. A Hue command that carries a `transitionMs` (`light`, `on`, `off`, `toggle`, `recall`, `all-off`, a brightness up that turns a group on) keeps its value in
+   `desired` for the transition plus 3 seconds instead, at most 60 seconds. Any other brightness step starts no window of
+   its own: it keeps only what was already settling, for the time it had left. A snapshot restore keeps nothing once it has sent its calls. `reported` is always the truth; if you need to see an outside change
    within that window, read `reported`.
 
 Other things worth knowing:

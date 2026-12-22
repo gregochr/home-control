@@ -7,14 +7,18 @@ import static org.gregochr.home.hue.command.BrightnessStepSpec.Direction.UP;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 
 import org.gregochr.home.hue.bridge.FakeBridge;
 import org.gregochr.home.hue.catalogue.Fx;
+import org.gregochr.home.hue.catalogue.HueKinds;
 import org.gregochr.home.hue.catalogue.Lighting;
 import org.gregochr.home.platform.core.ResourceId;
+import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.ramp.Curve;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +35,8 @@ class BrightnessStepRunTest {
     private static final String DELTA_UP = "{\"dimming_delta\":{\"action\":\"up\",\"brightness_delta\":5}}";
     private static final String ON_AT_FIVE = "{\"on\":{\"on\":true},\"dimming\":{\"brightness\":5}}";
 
+    private final CountDownLatch release = new CountDownLatch(1);
+
     private HueRig rig;
 
     @BeforeEach
@@ -41,6 +47,7 @@ class BrightnessStepRunTest {
 
     @AfterEach
     void stop() {
+        release.countDown();
         rig.close();
     }
 
@@ -52,11 +59,26 @@ class BrightnessStepRunTest {
     }
 
     private Outcome run(ResourceId group, HueSpec spec) throws Exception {
-        return rig.outcome(rig.enqueue(group, spec));
+        return finished(group, rig.enqueue(group, spec));
+    }
+
+    /**
+     * Waits for the command's outcome and then for the state published after it: a queue records the outcome before
+     * it publishes, and until then the state still shows the command as pending.
+     */
+    private Outcome finished(ResourceId group, CommandId id) throws Exception {
+        Outcome outcome = rig.outcome(id);
+        Eventually.await("the state after the command to be published",
+            () -> rig.store.get(group).pendingCommandId() == null);
+        return outcome;
     }
 
     private static BrightnessStepSpec step(BrightnessStepSpec.Direction direction) {
         return new BrightnessStepSpec(direction, 5, null);
+    }
+
+    private static RecallSpec recall() {
+        return new RecallSpec(ResourceKey.of("room_1_scene_1"), RecallMode.ACTIVE, null, null);
     }
 
     private List<String> roomBodies() {
@@ -125,12 +147,75 @@ class BrightnessStepRunTest {
     }
 
     @Test
-    void aRampWithoutFromStraightAfterAStepFailsForWantOfABrightness() throws Exception {
+    void aStepHeldAtTheBridgeWhileTheRoomGoesOffLeavesTheNextUpReadingItAsOff() throws Exception {
+        rig.kit.fake().enqueueAt(ROOM_PATH, FakeBridge.holdUntil(release, FakeBridge.json(200, HueRig.OK)));
+        CommandId held = rig.enqueue(Fx.ROOM_1, step(UP));
+        rig.awaitRequestFor(held, ROOM_PATH);
+        roomIs(false, 60);
+        release.countDown();
+        assertThat(finished(Fx.ROOM_1, held)).isEqualTo(new Outcome.Succeeded(false, null));
+        assertThat(desired(Fx.ROOM_1)).isNull();
+
+        run(Fx.ROOM_1, step(UP));
+
+        assertThat(roomBodies()).containsExactly(DELTA_UP, ON_AT_FIVE);
+    }
+
+    @Test
+    void stepsInQuickSuccessionDoNotHoldAnOnPastItsOwnLimit() throws Exception {
+        run(Fx.ROOM_1, new OnSpec(null));
+        roomIs(false, 60);
+        rig.scheduler.advance(Duration.ofSeconds(1));
+        run(Fx.ROOM_1, step(UP));
+        rig.scheduler.advance(Duration.ofSeconds(1));
+        run(Fx.ROOM_1, step(UP));
+        rig.scheduler.advance(Duration.ofSeconds(1));
+
+        run(Fx.ROOM_1, step(UP));
+
+        assertThat(roomBodies()).containsExactly("{\"on\":{\"on\":true}}", DELTA_UP, DELTA_UP, ON_AT_FIVE);
+    }
+
+    @Test
+    void anUpAfterARecallWithNoReportYetSendsADelta() throws Exception {
+        rig.kit.fake().serveAlways(HueRig.scenePath(301), FakeBridge.json(200, HueRig.OK));
+        roomIs(false, 60);
+        run(Fx.ROOM_1, recall());
+
+        run(Fx.ROOM_1, step(UP));
+        run(Fx.ROOM_1, step(UP));
+
+        assertThat(roomBodies()).containsExactly(DELTA_UP, DELTA_UP);
+    }
+
+    @Test
+    void aRampWithoutFromAfterAStepBehindARecallFailsForWantOfABrightness() throws Exception {
+        rig.kit.fake().serveAlways(HueRig.scenePath(301), FakeBridge.json(200, HueRig.OK));
+        run(Fx.ROOM_1, recall());
         run(Fx.ROOM_1, step(UP));
 
         CommandId ramp = rig.enqueue(Fx.ROOM_1, new RampSpec(new RampRequest("k", Curve.LINEAR, null, 80.0, null,
             null, 60_000, null, false)));
 
         assertThat(rig.failed(ramp).problem().extensions()).containsEntry("reason", "no-brightness");
+    }
+
+    @Test
+    void allOffSweepsAStepQueuedBeforeIt() throws Exception {
+        String home = HueRig.groupedPath(24);
+        rig.kit.fake().enqueueAt(ROOM_PATH, FakeBridge.holdUntil(release, FakeBridge.json(200, HueRig.OK)));
+        rig.kit.fake().serveAlways(home, FakeBridge.json(200, HueRig.OK));
+        CommandId running = rig.enqueue(Fx.ROOM_1, new OnSpec(null));
+        rig.awaitRequestFor(running, ROOM_PATH);
+        CommandId queued = rig.enqueue(Fx.ROOM_1, step(UP));
+        int before = rig.scheduler.pendingTasks();
+
+        CommandId allOff = rig.enqueue(HueKinds.HOME, new AllOffSpec(null));
+        rig.scheduler.awaitPendingAbove(before);
+        assertThat(rig.status(queued)).isEqualTo(new Outcome.Superseded(allOff));
+        release.countDown();
+
+        assertThat(rig.outcome(allOff)).isEqualTo(new Outcome.Succeeded(false, null));
+        assertThat(roomBodies()).containsExactly("{\"on\":{\"on\":true}}");
     }
 }

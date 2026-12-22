@@ -78,12 +78,29 @@ public interface CommandSpec {
      * Tells whether the command applies its result to {@code reported} itself, before it succeeds, so that no
      * settling value should follow it. A command that re-reads the device and publishes what it read before it
      * returns (a Sonos regroup) has nothing left to wait for, and a settling window set after its locks are released
-     * could be undone by another command's regroup in between and then outlive it. Hue's commands settle, so the
-     * default is false.
+     * could be undone by another command's regroup in between and then outlive it. The same is true of a command
+     * with no target of its own to wait for (a Hue restore, whose {@link #desired} is the value before it). Most
+     * commands settle, so the default is false.
      *
-     * @return true if the command's own result is already in the reported state when it succeeds
+     * @return true if the command's own result is already in the reported state when it succeeds, or if it has no
+     *     target of its own to wait for
      */
     default boolean settlesOnApply() {
+        return false;
+    }
+
+    /**
+     * Tells whether this command's target only carries forward the state before it, and so is no evidence of its
+     * own (a brightness step, which the device applies to what it finds, assumes that a group is on). When such a
+     * command succeeds, a settling value of its family that still exists takes the command's target and keeps its
+     * own timer; if there is none, none is created, and the report decides what comes next. It does not clear its
+     * own family through {@link #dependsOn()} either. Asked only for a command with a family, with the state it
+     * started from.
+     *
+     * @param before the family's state just before the command, or null if unknown
+     * @return true if success must not hold the family's state any longer than it was held already
+     */
+    default boolean carriesOver(Object before) {
         return false;
     }
 

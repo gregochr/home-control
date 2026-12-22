@@ -13,6 +13,8 @@ import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.ramp.Curve;
+import org.gregochr.home.platform.core.state.CancelReason;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -72,6 +74,35 @@ class BrightnessStepPlannerTest {
         }
         assertQueued(ids[9]);
         assertThat(desired()).as("on at the summed step, from off").isEqualTo(new Lighting(true, 50.0, null, null));
+    }
+
+    @Test
+    void aMergedStepKeepsTheFirstStepsFiveSeconds() throws Exception {
+        CommandId first = step(UP, 5);
+        rig.kit.clock().advance(Duration.ofSeconds(3));
+        CommandId second = step(UP, 5);
+        rig.kit.clock().advance(Duration.ofMillis(2001));
+        rig.queues.start();
+
+        assertThat(rig.status(first)).isEqualTo(new Outcome.Merged(second));
+        assertThat(rig.outcome(second)).isEqualTo(new Outcome.DroppedStale());
+        assertThat(rig.kit.fake().requests()).isEmpty();
+    }
+
+    @Test
+    void aStepBehindARampStillQueuedOverridesItSoItNeverStarts() throws Exception {
+        rig.kit.fake().enqueue(FakeBridge.json(200, HueRig.OK));
+        CommandId ramp = rig.enqueue(Fx.ROOM_1, new RampSpec(new RampRequest("k", Curve.LINEAR, 10.0, 60.0, null,
+            null, 60_000, null, false)));
+        CommandId step = step(UP, 5);
+        assertQueued(ramp, step);
+
+        rig.queues.start();
+
+        assertThat(rig.outcome(ramp)).isInstanceOfSatisfying(Outcome.Cancelled.class,
+            cancelled -> assertThat(cancelled.reason()).isEqualTo(CancelReason.OVERRIDDEN));
+        assertThat(rig.outcome(step)).isEqualTo(new Outcome.Succeeded(false, null));
+        assertThat(rig.kit.fake().requests()).as("only the step's call").hasSize(1);
     }
 
     @Test

@@ -783,8 +783,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - `mirek` is reported as an approximate mean and excluded from settle matching (STEP-9 §2.6, D23). A group's `mirek`
   is the rounded mean over its lit lights whose `mirek_valid` is true; each light clamps a request to its own range,
   so it may differ from the one asked for. Every Hue command with a transition (`light`, `on`, `off`, `toggle`,
-  `recall`, `all-off`, a brightness step) settles after the transition plus 3 s, at most 60 s; a `restore` leaves no
-  settling value once it has succeeded (step 10). `desired.lighting.mirek` shows what was asked, but `HueFamilyProjection`
+  `recall`, `all-off`, a brightness step up from off) settles after the transition plus 3 s, at most 60 s; any other
+  brightness step starts no window of its own (`carriesOver`), and a `restore` leaves no settling value once it has
+  succeeded (step 10). `desired.lighting.mirek` shows what was asked, but `HueFamilyProjection`
   settles `lighting` on `on` and `brightness` only (and on the settle timeout), so a mirek never holds `desired`
   open and never counts as a mismatch. Do not add it to settle matching.
 - Every production JVM runs with `-XX:+UseCompactObjectHeaders` (JEP 519, owner 2026-12-16), set in the Dockerfile's

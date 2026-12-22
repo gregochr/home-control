@@ -402,9 +402,10 @@ not new conventions.
   succeeded command's result stays in `desired` until the service says the report matches it (allowing for
   rounding), or 3 s pass, or a later dependent command succeeds. `desired` can therefore be non-null while
   `pendingCommandId` is null. The cost, accepted: an outside change (from the Hue app) is hidden for up to 3 s
-  after one of ours. A failed command never settles. **A no-op leaves settling alone (step 10):** a success with
-  `noop` and no applied value, from a command with a family, keeps that family's settling value and its timer: its
-  target is only what was there already. A command with no family (a Sonos volume step at its cap) behaves as before.
+  after one of ours. A failed command never settles. **A command that only carries state over (step 10):**
+  `CommandSpec.carriesOver(before)`, true for a Hue brightness step except up from off. On success, a settling value of
+  its family that still exists takes the command's target and keeps its own timer; none is created where there was
+  none, and the step's own `dependsOn` does not clear it.
   **Per-spec settle (H5 D13, step 9):** a command may give its
   own settle timeout (`CommandSpec.settleTimeout()`, empty meaning the queue's 3 s); a Hue command that carries a
   transition waits `min(transitionMs + 3 s, 60 s)`, so a long transition doesn't drop `desired` after 3 s (the value
@@ -588,6 +589,9 @@ hue:
   tls:
     pin-sha256: ""             # optional SPKI SHA-256 pin, for a bridge the bundled CA can't verify
   app-key-file: /run/secrets/hue.app-key   # the compose secret; never in this file or the environment
+  brightness-step: 5           # optional: the step of a brightness up/down that names none (1 to 100)
+  ramps:
+    max-active: 8              # the most ramps that run at once, across every room and zone
   pins:                        # optional: pin (or rename) a key to a resource's hashed id from GET /v1/catalogue
     rooms: {}                  # e.g. guest_room: "0123456789abcdef"
     zones: {}
@@ -1895,7 +1899,7 @@ and cover everything:
 
 10. **Relative Hue brightness for dials** (owner, 2026-12-21), planned in `docs/STEP-10.md` and decided in ADR-0036:
     `POST …/brightness/up` and `/brightness/down` on rooms and zones, sent to the bridge as a `dimming_delta`. It also
-    makes a no-op leave settling alone (3.4) and a restore settle on apply (6.6). One PR, then a hardware check with a
+    adds `carriesOver`, so a step holds no state it only assumed (3.4), and makes a restore settle on apply (6.6). One PR, then a hardware check with a
     real dial.
 
 **After v1.** Ideas kept for later, lowest priority last, are in `docs/BACKLOG.md` (adaptive lighting, 2026-12-09).
