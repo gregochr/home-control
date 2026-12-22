@@ -90,6 +90,22 @@ Companion's own feedbacks read the variables; nothing polls.
   `sonos_online`, `hue_online`, `sonos_link` and `hue_link` values; it goes red when
   `$(internal:time_unix) - $(custom:deck_sync_ts) > 90`, which means the adapter itself has stopped.
 
+## Dials (Stream Deck +)
+
+A Stream Deck + has push-and-turn dials. On a dial's button turn on Companion's rotary actions, then give it a
+rotate-left, a rotate-right and a press action, with the shape in "Buttons" above (the `lounge` keys are
+placeholders).
+
+| Dial | Rotate left | Rotate right | Press | Shows |
+|---|---|---|---|---|
+| Sonos volume | `sonos` POST `/v1/rooms/lounge/volume/down` | `sonos` POST `/v1/rooms/lounge/volume/up` | `sonos` POST `/v1/rooms/lounge/mute/toggle` | `sonos_room_lounge_volume` |
+| Hue brightness | `hue` POST `/v1/zones/lounge/brightness/down` | `hue` POST `/v1/zones/lounge/brightness/up` | `hue` POST `/v1/zones/lounge/toggle` | `hue_zone_lounge_brightness` |
+
+For the two brightness actions send the body `{"transitionMs":800}`. 800 ms is the longest the service takes and is
+the recommendation, **untested on hardware until the dial check** (`docs/STEP-10.md` section 6). Add `"step"` to the
+body for a coarser or finer turn (1 to 100; the service's default is 5). Quick turns merge in the service, and the
+bridge takes one call a second, so the lights move in steps. Turning down never switches them off; press for that.
+
 ## Proposed layout (for the owner to confirm)
 
 A Stream Deck Mini has six keys (2 by 3). This is a proposal only; it is confirmed or changed on the hardware (5d),
@@ -142,7 +158,7 @@ Questions for the owner:
 - **The status key** has no free key on these pages. The proposal is that the two page keys on the home page double
   as the status display (the link state as text, red when `deck_sync_ts` is stale); the alternative is to give up
   a key for a separate one.
-- **Brightness keys** are not proposed: there is no bodyless brightness step endpoint. Adding one would be an API
-  change, to be asked for separately.
+- **Brightness keys** are not proposed for the Mini. `hue` POST `/v1/zones/lounge/brightness/up` and `/down` need
+  no body, so two keys could use them if the owner wants them.
 - Scene 2 and any further scene need their own `hue_scene_<key>_active` variable, so it must be in
   `deck.variables.hue-scenes`.

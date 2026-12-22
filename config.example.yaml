@@ -44,6 +44,7 @@ hue:
   tls:
     pin-sha256: ""             # optional SPKI SHA-256 pin, for a bridge the bundled CA can't verify
   app-key-file: /run/secrets/hue.app-key   # the compose secret; never in this file or the environment
+  brightness-step: 5           # optional: the step of a brightness up/down that names none (1 to 100)
   ramps:
     max-active: 8              # the most ramps that run at once, across every room and zone
   pins:                        # optional: pin (or rename) a key to a resource's hashed id from GET /v1/catalogue

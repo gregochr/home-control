@@ -116,9 +116,9 @@ what the person turning the dial sees. That is accepted.
 ## 6. Order
 
 1. Plan review (two lenses), folded in here.
-2. **Probes (owner; FIRST-DEPLOY section 11): done 2026-12-22**, results below. They decided section 4. If the bridge refuses `dimming_delta` on a group
-   or does not keep the lights' differences, the fallback is an absolute level computed by the service, and this plan
-   changes before any code.
+2. **Probes (owner; FIRST-DEPLOY section 11): done 2026-12-22**, results below. They decided section 4: the bridge
+   took `dimming_delta` on a group and kept the lights' differences, so the fallback (an absolute level computed by
+   the service) was not needed.
 3. Build (Sonnet), one PR. 4. Hardware check after the release: a real dial on a lit scene,
    turned without a break for several seconds at 800 ms: every step counts and equal lights stay equal.
 
