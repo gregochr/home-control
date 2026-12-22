@@ -3,7 +3,7 @@
 Owner decision, 2026-12-21: the owner is moving to a Stream Deck + (8 keys, 4 push-and-turn dials) and asked for the
 API it needs. Sonos already has what a dial calls (`volume/up`, `volume/down`, `mute/toggle`). Hue has only an absolute
 `PUT …/light`. The decision is recorded in [ADR-0036](adr/0036-relative-brightness-by-the-bridge.md).
-**Reviewed through two lenses (2026-12-21), not built. The probes in FIRST-DEPLOY section 11 come first (section 6).**
+**Reviewed through two lenses (2026-12-21) and probed on the bridge (2026-12-22, section 6).**
 
 ## 1. Why the client can't do it
 
@@ -20,7 +20,9 @@ API it needs. Sonos already has what a dial calls (`volume/up`, `volume/down`, `
 
 - `step`: an integer from 1 to 100, in percentage points. Absent: `hue.brightness-step` (new optional key, default 5,
   1 to 100, checked at start-up).
-- `transitionMs`: as everywhere else, 0 to 6,000,000. Absent: the bridge's own default.
+- `transitionMs`: **0 to 800**, unlike the other Hue commands, and 400 `invalid-request` above it. Steps on one bridge are
+  at least a second apart, and a step during an unfinished fade is partly lost (section 4). The limit can be raised later
+  without breaking a client; lowering it could not. Absent: the bridge's own default.
 - Checks run in the usual Hue order (503, 404, 400, 429). Answers 202; `Prefer: wait` works as for any command.
 - Command names: `brightness-up` and `brightness-down`.
 - Not idempotent, so not safe to retry blindly.
@@ -77,9 +79,8 @@ One `PUT grouped_light/{id}`, taking one group slot at the limiter:
 
 `PutBodies` chooses the form from `before`, not `target`, which says `on: true` in both cases.
 
-**Errors on a partly lit group.** The client treats any `errors[]` as a failure. If the bridge moves the lit lights but
-also reports an unlit one as "soft off" (probe 7), a failure would invite a retry that doubles the step. If the probe shows
-that, exactly that case counts as success; the rule is written here from the probe before the build.
+**Errors on a partly lit group.** None: the bridge moved the lit light, left the unlit one off and answered `errors: []`
+(probe 7). So any `errors[]` stays a failure, as for every Hue command, with no special case.
 
 **Accepted, and recorded in AGENTS.md**
 - `BridgeTransport` resends a PUT once after a connection reset with no answer, so a step can very rarely apply twice. The
@@ -91,9 +92,13 @@ that, exactly that case counts as success; the rule is written here from the pro
 On or off is `context.before()`, frozen when the head is taken, which is the accepted rule for Hue commands (AGENTS.md).
 
 **What a dial feels like.** The limiter sends at most one group call a second for the whole bridge. A turning dial
-sends its first step at once (if the bridge is idle), then one merged step about every second. A `transitionMs` near
-1000 joins those into one glide, provided the bridge steps from a fade's target (probe 8); if it steps from the level in
-between, the advice changes to a shorter fade. The limit is not raised here.
+sends its first step at once (if the bridge is idle), then one merged step about every second. A step's fade must have ended
+before the next step lands: the bridge steps from the level **in between**, not from the fade's target. Probe 8 sent three
+ups of 10 from 20, each a 4 s fade, a second apart, and the two lights ended at 29 and 36 instead of 50, no longer equal.
+Hence the 800 ms limit on a step's `transitionMs` (section 2). The limiter's rate is not raised here.
+
+A step that lands during somebody else's long fade (a slow scene) starts from the level the lights have then, which is
+what the person turning the dial sees. That is accepted.
 
 ## 5. What else changes
 
@@ -111,10 +116,22 @@ between, the advice changes to a shorter fade. The limit is not raised here.
 ## 6. Order
 
 1. Plan review (two lenses), folded in here.
-2. **Probes (owner; FIRST-DEPLOY section 11).** They decide section 4. If the bridge refuses `dimming_delta` on a group
+2. **Probes (owner; FIRST-DEPLOY section 11): done 2026-12-22**, results below. They decided section 4. If the bridge refuses `dimming_delta` on a group
    or does not keep the lights' differences, the fallback is an absolute level computed by the service, and this plan
    changes before any code.
-3. Build (Sonnet), one PR. 4. Hardware check after the release: a real dial on a lit scene.
+3. Build (Sonnet), one PR. 4. Hardware check after the release: a real dial on a lit scene,
+   turned without a break for several seconds at 800 ms: every step counts and equal lights stay equal.
+
+**Probe results (two dimmable lights)**
+
+| Probe | Result |
+|---|---|
+| 5 differences | 60 and 30, up 10: 70 and 40. The design holds; no fallback |
+| 6 limits | down 100: both lights report `on: true` at 0.0; up 100: both 100. Down never turns off |
+| 7 partly lit | the unlit light stayed off, the lit one went from 40 to 50, no errors |
+| 8 during a 4 s fade | 29 and 36 instead of 50, and uneven: a step starts from the level in between |
+| 9 off | a delta to an off group does nothing and returns no error; on at 5 with a 1 s fade, then up 10 about a second later, gave 15 |
+| service | `reported` equalled the bridge's group level at every read |
 
 ## 7. Tests
 
@@ -126,7 +143,7 @@ between, the advice changes to a shorter fade. The limit is not raised here.
   limiter slot; a step just after a recall sends a delta; a step cancels its own and an overlapping group's ramp.
 - Regressions from the review: off, down, lit from outside at 80, up sends a delta; off sent, down before the report keeps
   the settling "off"; restore from off, up mid-fade sends a delta; a no-op down leaves an overlapping zone's ramp running;
-  a step then a ramp without `from`; no dimmable lights; a partly lit group's errors, by the rule the probe sets.
+  a step then a ramp without `from`; no dimmable lights; `transitionMs` 800 accepted and 801 refused.
 - `platform-core`: a no-op keeps the settling value and its timer; a real success still replaces them; a Sonos volume
   no-op behaves as before.
 - `RequestSchemaAgreementTest`, `OpenApiDocumentTest` and `HueApiErrorsTest` gain the endpoints.

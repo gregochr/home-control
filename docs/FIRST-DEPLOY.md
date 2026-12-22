@@ -609,7 +609,7 @@ What decides what:
 - **9:** what a step does to a dark zone, and that the first second of a turn from off ends near 15.
 - **service** should match **group** each time, which shows that the bridge reports a delta.
 
-The results go into PLAN 6.1, and settle STEP-10 section 4 before the build.
+**Run on 2026-12-22:** results in STEP-10 section 6.
 
 ## Afterwards
 

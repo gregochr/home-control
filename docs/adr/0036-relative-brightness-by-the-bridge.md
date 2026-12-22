@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-21. It is accepted once the probes in `docs/FIRST-DEPLOY.md` section 11 confirm it. Plan:
+Accepted, 2026-12-22, after the probes in `docs/FIRST-DEPLOY.md` section 11 confirmed it on the bridge. Plan and results:
 `docs/STEP-10.md`.
 
 ## Context
@@ -30,4 +30,6 @@ Down never turns the lights off.
 - `desired` carries no brightness after a step on a lit group; clients show the reported level.
 - A PUT resent after a connection reset can, very rarely, apply a step twice. Accepted.
 - A no-op command no longer touches its family's settling value (platform-core).
-- The one-call-a-second limit still applies, so a dial moves the lights in merged steps joined by a fade.
+- The one-call-a-second limit still applies, so a dial moves the lights in merged steps, each with a short fade.
+- A step's `transitionMs` is at most 800 ms, because the bridge applies a delta to the level in the middle of a fade, so
+  overlapping fades lose steps and leave equal lights unequal.
