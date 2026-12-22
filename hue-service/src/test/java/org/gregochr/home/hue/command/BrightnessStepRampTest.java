@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.hue.command.BrightnessStepSpec.Direction.DOWN;
 import static org.gregochr.home.hue.command.BrightnessStepSpec.Direction.UP;
 
-import java.time.Duration;
 
 import org.gregochr.home.hue.bridge.FakeBridge;
 import org.gregochr.home.hue.catalogue.Fx;
@@ -39,7 +38,7 @@ class BrightnessStepRampTest {
     private CommandId rampOnRoomOne() throws Exception {
         CommandId id = rig.enqueue(Fx.ROOM_1, new RampSpec(new RampRequest("k", Curve.LINEAR, 10.0, 60.0, null,
             null, 60_000, null, false)));
-        assertThat(rig.queues.outcomes().awaitStarted(id, Duration.ofMinutes(5)).get().installed()).isTrue();
+        assertThat(rig.installed(id)).isTrue();
         return id;
     }
 
@@ -66,7 +65,7 @@ class BrightnessStepRampTest {
         CommandId id = rig.enqueue(Fx.ROOM_1, new RampSpec(new RampRequest("k", Curve.LINEAR, null, 80.0, null,
             null, 60_000, null, false)));
 
-        assertThat(rig.queues.outcomes().awaitStarted(id, Duration.ofMinutes(5)).get().installed()).isTrue();
+        assertThat(rig.installed(id)).isTrue();
         assertThat(rig.queues.ledger().ramp(Fx.ROOM_1).orElseThrow().plan().fromUnits())
             .isEqualTo(HueScales.BRIGHTNESS.toUnits(40.0));
     }

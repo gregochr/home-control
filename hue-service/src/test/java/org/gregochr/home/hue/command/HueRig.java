@@ -142,6 +142,12 @@ final class HueRig implements AutoCloseable {
         return status.outcome();
     }
 
+    /** Waits for the command to have started, or to be final without starting; true if it installed a ramp. */
+    boolean installed(CommandId id) throws Exception {
+        return queues.outcomes().awaitStarted(id, Duration.ofMinutes(5))
+            .get(BridgeKit.patience().toSeconds(), TimeUnit.SECONDS).installed();
+    }
+
     Outcome.Failed failed(CommandId id) throws Exception {
         return (Outcome.Failed) outcome(id);
     }
