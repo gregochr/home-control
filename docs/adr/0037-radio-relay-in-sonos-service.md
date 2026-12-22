@@ -1,0 +1,39 @@
+# ADR-0037: sonos-service relays radio to hide cut connections
+
+## Status
+
+Proposed, 2026-12-22, by planning (`docs/STEP-11.md`). Not built.
+
+## Context
+
+Long-lived connections from the house are silently cut several times a day, outside this project's control. A speaker
+notices about 19 s later and goes silent for about 2 s, and sometimes stops. Speakers offer no setting for it. Stations
+replay about 14 s of identical audio to each new connection, so something that notices sooner can join the two without a
+gap. A prototype hid 7 of 7 real cuts. The owner wants it to apply by itself to any station added later.
+
+## Decision
+
+- sonos-service pulls a station's stream itself and serves it to the speakers from its own port, joining a new connection
+  to the old one inside the speaker's buffer.
+- It learns a station's address from what the speaker reports while playing it. No station is configured.
+- Anything that is not one continuous MP3 or AAC stream, or cannot be relayed for any reason, plays directly as before.
+- This makes the service a fetcher of outside audio, under ADR-0032's address rules, for addresses
+  learned from a speaker only, never for a URL a caller sends.
+
+## Options considered
+
+- **A list of stations in config.** Simplest, but every new favourite would need a config change. The owner refused it.
+- **A separate relay service.** It would outlive a sonos-service restart, but a release restarts every app anyway
+  (ADR-0023), services do not call each other, and sonos-service would still have to know the relay address to keep the
+  favourite's name, fall back and resume.
+- **Only restart a room that stopped.** Does not hide the pause.
+- **Fix the network only.** Worth doing too, but it is the provider's equipment and may come back.
+- **The relay inside sonos-service** (chosen).
+
+## Consequences
+
+- Cuts are inaudible for the stations it covers, and song titles still show.
+- Radio now depends on this service while it plays. A clean stop hands rooms back to the station first, with a short gap;
+  a crash can leave a room stopped.
+- One more port is open to the speakers, and it needs a firewall rule. Without the rule, radio plays directly.
+- The Sonos app shows a relayed station as a plain stream with its name, not as the favourite.
