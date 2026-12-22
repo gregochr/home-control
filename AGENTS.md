@@ -453,14 +453,17 @@ Where a decision has an architecture decision record, the entry links to it (`do
   the fade reads what the bridge reports.
 - Hue brightness steps (`docs/STEP-10.md`) are done by the bridge: a `dimming_delta`, never a level computed by the
   service, and `desired` carries no brightness after one on a lit group (no level is predicted). Down never turns
-  lights off. A step's `transitionMs` is at most 800 ms. A no-op (`succeeded`, `noop`, nothing applied) from a command
-  with a family leaves that family's settling value and timer alone. Accepted:
+  lights off. A step's `transitionMs` is at most 800 ms. A step never
+  starts or renews a settling value unless it turns the group on (`CommandSpec.carriesOver`): a delta doesn't establish
+  that the group is on, so renewing it would hide an outside "off" for as long as the dial turns. Accepted:
   - `BridgeTransport` resends a PUT once after a connection reset with no answer, so a step can very rarely apply
     twice; not resending would lose the first click after an idle connection closed;
   - if the group goes off from outside just before a step, the delta may do nothing until the service hears of it (it
     never carries `on: true`, which would light the unlit lights of a partly lit group);
   - a step frozen as "off" while an overlapping zone's scene is ahead at the limiter lands after it, at `step` percent;
   - a step during somebody else's long fade starts from the level the lights have then.
+  - an up queued before an all-off that merges with one accepted after it outlives the all-off's sweep (as for `light`);
+  - a ramp without `from` straight after a step may start from the last reported level, that step behind.
   [ADR-0036](docs/adr/0036-relative-brightness-by-the-bridge.md)
 - A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
   accepted, since the later `light` turns the room on anyway.

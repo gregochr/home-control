@@ -57,13 +57,26 @@ API it needs. Sonos already has what a dial calls (`volume/up`, `volume/down`, `
   - off, up: `{on: true, brightness: amount}`; off, down: `before` unchanged;
   - otherwise `{on: true, brightness: null, mirek: before.mirek}`, as after a recall. **No level is predicted:** the group's
     brightness is a mean, so a clipped light makes a prediction wrong, it would never settle by report, it would compound
-    over a turn, and a ramp without `from` would start from it. Clients show the reported level meanwhile. A ramp without
-    `from` straight after a step fails `no-brightness` until the next report, exactly as after a recall today.
+    over a turn, and a ramp without `from` would start from it. Clients show the reported level meanwhile.
 
-**A no-op must leave settling alone (a small `platform-core` change).** `DesiredTracker.succeeded` replaces the family's
-settling value after every success. A down on an off group would then hold "off" for seconds, and if the group were lit
-from outside meanwhile the next `up` would send "on at 5 %" to a room at 80 %. New rule: a `Succeeded` with `noop` and no
-`applied`, from a command that has a family, leaves that family's settling value and its timer untouched.
+**A step must not hold a state it only assumed (a small `platform-core` change).** `DesiredTracker.succeeded` replaces
+the family's settling value, with a new timer, after every success. That is right for a command that makes its target
+true. A delta doesn't establish that the group is on (to an off group it does nothing, probe 9), and a down on an off
+group does nothing at all. Holding either for a new 3 s is wrong: a turning dial would renew a false "on" about once a
+second, so a room switched off from outside mid-turn would stay dark until the turning stopped; and a no-op's "off" would
+make the next `up` send "on at 5 %" to a room lit meanwhile at 80 %.
+
+New hook `CommandSpec.carriesOver(before)`, default false: the target only carries forward the state before it. When such
+a command succeeds,
+- a settling value of its family that still exists takes the command's target and **keeps its own timer** (so an `on` or
+  a recall not yet reported still reads as on, its brightness is forgotten, and the limit is the first command's);
+- if there is none (never was, settled or expired while the command ran), none is created: `reported` decides next.
+
+`BrightnessStepSpec` returns true except for up from off, which does establish its target and settles as usual. The hook
+applies to the family's own `dependsOn` clear too. It replaces the narrower no-op rule of the first build.
+
+A consequence, accepted: a ramp without `from` run straight after a step on a lit group starts from the last reported
+level, which can be that step behind; behind a settling value it fails `no-brightness`, as after a recall. Send `from`.
 
 **A restore must not hold the old value.** `RestoreSpec.desired` is the value before it, held for up to 60 s, so an `up`
 during a restore from off would read "off" and cut the fade to 5 %. `RestoreSpec.settlesOnApply()` becomes true: it has no
@@ -87,6 +100,8 @@ One `PUT grouped_light/{id}`, taking one group slot at the limiter:
   usual cause is an idle connection the bridge had closed, where not resending would lose the first click.
 - If the group goes off from outside just before a step, the delta may do nothing until the service hears of it. The delta
   never carries `on: true`, because that would light the unlit lights of a partly lit group.
+- An up queued before an all-off that merges with one accepted after it outlives the all-off's sweep, so the group comes
+  on at the sum. The later up turns it on anyway, as for `light`.
 - A step frozen as "off" while an overlapping zone's scene is ahead at the limiter lands after it, at `step` percent.
 
 On or off is `context.before()`, frozen when the head is taken, which is the accepted rule for Hue commands (AGENTS.md).
@@ -110,7 +125,7 @@ what the person turning the dial sees. That is accepted.
   `AGENTS.md` (section 4's list, and its entry on restore's settle time); the `CLAUDE.md` v1 Hue scope line; ADR-0036 to
   Accepted; a `changelog.d/` entry.
 - `companion/README.md`: a dial table for a Stream Deck +, and its "no bodyless brightness step endpoint" line goes. No new variable: `hue_zone_<zone>_brightness` exists.
-- `platform-core`: only the no-op rule of section 3. No change to `deck-adapter` or `sonos-service`, and no pact change. If the build
+- `platform-core`: only the `carriesOver` hook of section 3. No change to `deck-adapter` or `sonos-service`, and no pact change. If the build
   finds one is needed, it stops and comes back to the plan.
 
 ## 6. Order
@@ -144,8 +159,13 @@ what the person turning the dial sees. That is accepted.
 - Regressions from the review: off, down, lit from outside at 80, up sends a delta; off sent, down before the report keeps
   the settling "off"; restore from off, up mid-fade sends a delta; a no-op down leaves an overlapping zone's ramp running;
   a step then a ramp without `from`; no dimmable lights; `transitionMs` 800 accepted and 801 refused.
-- `platform-core`: a no-op keeps the settling value and its timer; a real success still replaces them; a Sonos volume
-  no-op behaves as before.
+- `platform-core`, `carriesOver`: an existing settling value takes the target and keeps its timer; none is created when
+  there was none, or when it settled or expired while the command ran; other commands still replace value and timer.
+- Regressions from the code review, through the real queue: a step held at the bridge, the room reported off, the step
+  released, then `up`: on at 5; steps repeated inside 3 s of each other after an `on`, with the room reported off: on at 5
+  no later than the `on`'s own limit; a recall with no report yet, then `up`: a delta.
+- An all-off sweeps a step queued before it; a merged step keeps the first one's 5 s; a step behind a ramp that is still
+  queued.
 - `RequestSchemaAgreementTest`, `OpenApiDocumentTest` and `HueApiErrorsTest` gain the endpoints.
 - MockMvc: both kinds, both directions, no body, each invalid field, 404, 503, 429. `HueButtonBodylessTest` gains both.
 - Configuration: default, override, 0 and 101 refused at start-up.
@@ -164,3 +184,8 @@ Relative colour temperature, relative group volume (O8 stands), hold-to-dim (the
   zones; ids in the output), 5 should-fix (off probes, the service's view, no dimmable lights, forgotten files, call
   spacing), 3 nits. All folded in. CLIP v2 documents `dimming_delta` with `dynamics` on `grouped_light`, clipping at the
   minimum or maximum; that each light moves separately is an inference, which probe 5 settles.
+
+2026-12-22, the code, two lenses.
+- **Queue and state:** 1 behaviour finding (a turning dial renewed a false "on"), fixed at the root by `carriesOver`; test
+  gaps, added to section 7; 2 nits.
+- **API, tests and docs:** no behaviour finding; documentation gaps and 2 nits, folded in.
