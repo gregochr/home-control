@@ -73,12 +73,18 @@ final class DesiredTracker {
      * Records what a succeeded command leaves behind: dependents' settling clears, and its own family's settling
      * value is replaced by the applied value or the frozen target, or cleared if there is none, or if a report that
      * arrived while the command ran already shows it. A command whose spec {@linkplain CommandSpec#settlesOnApply()
-     * settles on apply} leaves no settling value at all: it published its result before it succeeded.
+     * settles on apply} leaves no settling value at all: it published its result before it succeeded. A command with
+     * a family that did nothing (a no-op with no applied value) leaves that family's settling value and its timer
+     * untouched, even when it depends on the family: its target is only what was there already, so replacing the
+     * value would hold it for longer than the command that set it.
      */
     void succeeded(RunningCommand running, Outcome.Succeeded result, Object reported) {
-        running.command().spec().dependsOn().forEach(this::clear);
         Optional<CommandFamily> family = running.family();
-        if (family.isPresent()) {
+        Optional<CommandFamily> untouched = result.noop() && result.applied() == null ? family : Optional.empty();
+        running.command().spec().dependsOn().stream()
+            .filter(dependency -> !untouched.equals(Optional.of(dependency)))
+            .forEach(this::clear);
+        if (family.isPresent() && untouched.isEmpty()) {
             Object value = result.applied() != null ? result.applied() : running.target();
             clear(family.get());
             if (!running.command().spec().settlesOnApply() && value != null
