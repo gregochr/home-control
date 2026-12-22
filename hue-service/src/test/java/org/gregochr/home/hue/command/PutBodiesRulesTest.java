@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 
 import org.gregochr.home.hue.catalogue.Lighting;
 import org.gregochr.home.platform.core.ResourceKey;
+import org.gregochr.home.platform.core.ramp.Curve;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -23,6 +24,12 @@ class PutBodiesRulesTest {
             .withMessage("snapshot is not a grouped light call");
         assertThatIllegalArgumentException().isThrownBy(() -> PutBodies.groupedLight(new RestoreSpec(5), null))
             .withMessage("restore is not a grouped light call");
+        assertThatIllegalArgumentException()
+            .isThrownBy(() -> PutBodies.groupedLight(new BrightnessStepSpec(BrightnessStepSpec.Direction.UP, 5, null),
+                null)).withMessage("brightness-up is not a grouped light call");
+        assertThatIllegalArgumentException().isThrownBy(() -> PutBodies.groupedLight(new RampSpec(
+            new RampRequest("evening", Curve.LINEAR, null, 80.0, null, null, 60_000, null, false)), null))
+            .withMessage("ramp is not a grouped light call");
     }
 
     @Test
