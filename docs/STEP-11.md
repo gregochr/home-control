@@ -58,7 +58,7 @@ station directly. It is queued on the coordinator's queue like any command and h
 The address is kept in memory by favourite id, with the favourite's own URI; when that URI changes it is learned again. After
 a restart each station is learned again on its first play. An unsuitable station is not tried again for 24 hours.
 
-A favourite started in the Sonos app is learned from but not reloaded (owner question 1).
+A favourite started in the Sonos app is learned from but not reloaded (section 9).
 
 ### 3.3 Playing a known station
 The favourites are browsed on every play, as today, so a removed favourite still fails with `unknown-resource`. Before the
@@ -142,8 +142,8 @@ A new Spring-free package `relay` in `sonos-service`, which knows nothing of roo
   and 5.5, `openapi.json` and `docs/API.md` (`reported.relay`, the `reload` command, ramps), SETUP section 5 (firewall),
   `config.example.yaml`.
 
-## 6. Probes before code
-With the prototype, on the office pair, by the planning session. They are audible, so the owner is asked first.
+## 6. Probes before 11b
+11a does not depend on them. With the prototype, on the office pair, by the planning session. They are audible, so the owner is asked first.
 
 | | Question |
 |---|---|
@@ -178,10 +178,11 @@ promises it works (seen 2026-12-22). Find the form the speaker accepts, or corre
 - No address reaches a log, state or problem, with a tokenised address.
 - Fake clock and scripted upstreams, no sleeps.
 
-## 9. Owner questions
-1. Should a station started **in the Sonos app** be moved to the relay too? Recommended: not at first. The app would show it
-   as a plain stream instead of the favourite.
-2. Before or after liminal (9g)? Recommended: before.
+## 9. Owner decisions (2026-12-22)
+1. A station started **in the Sonos app** is not moved to the relay for now: the app would show it as a plain stream instead
+   of the favourite. It is still learned from.
+2. This step comes before liminal (9g).
+3. Rooms that stop by themselves are not resumed yet (3.7).
 
 ## 10. What the review changed
 - One guarded `reload` command replaces four separate ways of switching. The first draft had no way to know that nothing had

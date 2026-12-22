@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-22, by planning (`docs/STEP-11.md`). Not built.
+Accepted, 2026-12-22, by the owner (`docs/STEP-11.md`, section 9). Not built yet.
 
 ## Context
 
