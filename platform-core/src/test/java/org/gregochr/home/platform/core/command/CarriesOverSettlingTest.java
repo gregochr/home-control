@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
@@ -41,6 +42,12 @@ class CarriesOverSettlingTest {
         assertThat(h.desired("lounge", "lighting")).isEqualTo(value);
         h.scheduler.advance(Duration.ofMillis(1));
         assertThat(h.state("lounge").desired()).as("the first command's time ran out, not a new one").isNull();
+    }
+
+    @Test
+    void aSpecCarriesNothingOverUnlessItSaysSo() {
+        assertThat(new ExplodingSpec(new AtomicBoolean()).carriesOver("on")).isFalse();
+        assertThat(new ExplodingSpec(new AtomicBoolean()).carriesOver(null)).isFalse();
     }
 
     @Test
