@@ -87,7 +87,8 @@ A resource's state has four members, and all four are always present:
 `desired` is for responsive displays: show it ahead of `reported` while it is present, then fall back. It can be
 present while `pendingCommandId` is `null`, because a succeeded command's result stays in `desired` until the device
 reports the same value, or 3 seconds pass, or a later dependent command succeeds (see "What clients must know"). Sonos volume and Hue
-lighting settle like this; a Sonos `grouping` value is cleared as soon as its command succeeds.
+lighting settle like this; a Sonos `grouping` value is cleared as soon as its command succeeds. A Hue brightness step
+is the exception unless it turns the group on: it starts no new window (see its endpoint).
 
 **The `ramp` member.** A ramp is one value moving along a curve between two times. Every member is always present,
 and is `null` where it does not apply:
@@ -221,9 +222,9 @@ lowercase UUID.
 | `running` | Being carried out now. |
 | `succeeded` | The device did what was asked. A clamped volume still succeeds; `reported` shows the truth. |
 | `failed` | It failed; the outcome carries a `problem`. |
-| `dropped_stale` | The command was dropped without being applied: a relative command (transport, volume up or down, mute/toggle, favourite, stream) that did not start within 5 seconds (so a recovered speaker does not replay a burst of old button presses); a volume set (`set-volume` or `group-volume`) overtaken by a newer volume write to the same room; or any command still queued when the service stopped. |
+| `dropped_stale` | The command was dropped without being applied: a relative command (transport, volume up or down, mute/toggle, favourite, stream, Hue brightness up or down) that did not start within 5 seconds (so a recovered speaker does not replay a burst of old button presses); a volume set (`set-volume` or `group-volume`) overtaken by a newer volume write to the same room; or any command still queued when the service stopped. |
 | `superseded` | A later command of the same family for the same resource replaced it before it ran. `intoCommandId` names the later one. |
-| `merged` | It was folded into an adjacent command (volume steps merge into one). `intoCommandId` names the survivor. |
+| `merged` | It was folded into an adjacent command (volume steps merge into one, and so do Hue brightness steps the same way). `intoCommandId` names the survivor. |
 | `cancelled` | A long-running command (a ramp) was stopped before its end. `cancelReason` says why, and `byCommandId` names the command that did it, where one did. Being cancelled is an answer, not a failure of the request. |
 | `abandoned` | It was running when the service shut down, so it may or may not have been applied. |
 
@@ -254,12 +255,12 @@ The body of an outcome (the same shape in `GET /v1/commands/{id}`, in each item 
 | Field | Meaning |
 |---|---|
 | `commandId` | The command's id. |
-| `command` | The command's name: `play`, `pause`, `playpause`, `next`, `previous`, `volume-up`, `volume-down`, `set-volume`, `group-volume`, `mute`, `unmute`, `mute-toggle`, `group`, `ungroup`, `group-toggle`, `favourite`, `stream` (Sonos); `on`, `off`, `toggle`, `light`, `recall`, `all-off`, `snapshot`, `restore` (Hue). |
+| `command` | The command's name: `play`, `pause`, `playpause`, `next`, `previous`, `volume-up`, `volume-down`, `set-volume`, `group-volume`, `mute`, `unmute`, `mute-toggle`, `group`, `ungroup`, `group-toggle`, `favourite`, `stream` (Sonos); `on`, `off`, `toggle`, `brightness-up`, `brightness-down`, `light`, `recall`, `all-off`, `snapshot`, `restore` (Hue). |
 | `status` | One of the statuses above. |
 | `intoCommandId` | For `superseded` and `merged`. |
 | `cancelReason` | For `cancelled`: why, from the list above. Present exactly when `status` is `cancelled`. |
 | `byCommandId` | For `cancelled`, where another command caused it: that command's id. Left out when none did (a delete, a device going offline). |
-| `noop` | `true` when a pair of commands cancelled out, or a Sonos volume step found the room already at its cap or at 0. |
+| `noop` | `true` when a pair of commands cancelled out, a Sonos volume step found the room already at its cap or at 0, or a Hue brightness down found the group off. |
 | `problem` | The problem, for `failed`. |
 | `clientId` | The caller's `X-Client-Id` label, so a client can pick out its own commands. |
 | `enqueuedAt`, `startedAt`, `finishedAt` | When it was accepted, started and ended. |
@@ -1099,9 +1100,10 @@ counts as absent, and nothing is coerced (`"50"` is not a number, and `33.333` b
 
 | Field | Rule |
 |---|---|
-| `transitionMs` | An integer from 0 to 6,000,000 (100 minutes), the fade in milliseconds. If absent, the bridge uses its own default. |
+| `transitionMs` | An integer from 0 to 6,000,000 (100 minutes), the fade in milliseconds (brightness up and down: 0 to 800). If absent, the bridge uses its own default. |
 | `brightness` | A number above 0 and at most 100: a percentage with at most **two decimal places**. The bridge treats 0 as its minimum, not off, so 0 is refused. |
 | `mirek` | An integer from 153 to 500, the colour temperature. Lights without colour temperature ignore it. |
+| `step` | Brightness up and down only: an integer from 1 to 100, in percentage points. |
 
 ### POST /v1/{kind}/{key}/on
 
@@ -1134,6 +1136,61 @@ cancels, which is accepted.
 curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/rooms/lounge/toggle
 ```
 
+### POST /v1/{kind}/{key}/brightness/up
+
+Makes the room or zone brighter by a step, for a dial or a button. `brightness/down`, below, is its pair and takes the
+same body; the rules here cover both. The bridge applies the step to **each lit light**, so a scene keeps its
+differences. Body (optional):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `step` | integer, 1 to 100 | The step in percentage points. Absent: the service's `hue.brightness-step` (default 5). |
+| `transitionMs` | integer, 0 to 800 | The fade. Absent: the bridge's own default. |
+
+`transitionMs` is at most 800, unlike the other Hue commands: the bridge applies a step to the level in the **middle**
+of an unfinished fade, so fades that overlap lose part of a step and leave equal lights unequal.
+
+| The group is | `up` | `down` |
+|---|---|---|
+| on (or unknown) | every lit light rises by the step, up to its maximum | every lit light falls by the step, down to its minimum; it **never turns off** |
+| off | turns on at `step` percent | nothing: `succeeded` with `"noop":true`, and no bridge call |
+| without dimmable lights | `failed`, `conflict` with `reason: no-brightness`, no bridge call | the same |
+
+- On a partly lit group only the lit lights change; an unlit one stays off.
+- On or off is judged when the command starts (from `desired` if there is one, else `reported`).
+- `up` on a group at 100 is `succeeded` without `noop`: the service does not know the lights' limits.
+- `desired` carries no brightness after a step on a lit group; read `reported` for the level.
+- A step that does not turn the group on leaves no new settling value. A value still settling from an earlier command
+  (an `on`, a scene recall) loses its brightness and keeps that command's time limit, not a new one; if there is none,
+  `desired` is empty once the step succeeds. A step up from off settles like an `on`.
+- A ramp without `from` sent straight after a step on a lit group starts from the last reported level, which can be
+  that step behind. While an earlier `on` or recall is still settling, it fails `conflict` with
+  `reason: no-brightness` instead, as it does straight after a recall. Send `from` to avoid both.
+- Steps the same way that are queued together merge into one (`merged`): the amounts add, at most 100, and the later
+  command's `transitionMs` wins. An up and a down never merge. A queued step is replaced by a later `off`, `all-off`,
+  scene recall or `PUT …/light` that sets `brightness`.
+- A step is relative. It is `dropped_stale` if it does not start within 5 seconds; a merged step keeps the first one's
+  5 seconds. The limit covers the wait to start, not the wait at the bridge's limiter. **Not safe to retry blindly.**
+- The bridge takes one group call a second, so a turning dial sends its first step at once (if the bridge is idle) and
+  then one merged step about every second.
+- A step cancels the group's ramp (`overridden`), and, when it calls the bridge, the ramps of overlapping groups.
+- A connection reset with no answer is retried once by the service, so very rarely a step is applied twice. If the
+  group is switched off from outside just before a step, the step may do nothing until the service hears of it.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' -d '{"step":10,"transitionMs":800}' \
+  http://127.0.0.1:8782/v1/zones/guest_room/brightness/up
+```
+
+### POST /v1/{kind}/{key}/brightness/down
+
+Makes the room or zone dimmer by a step. The body, the rules and the outcomes are those of `brightness/up` above; it
+never turns the lights off.
+
+```bash
+curl -s -X POST -H 'X-Client-Id: myapp' http://127.0.0.1:8782/v1/zones/guest_room/brightness/down
+```
+
 ### PUT /v1/{kind}/{key}/light
 
 Sets any of `on`, `brightness` and `mirek` together, in one bridge call. Body (required, at least one of the first
@@ -1148,7 +1205,8 @@ three):
 
 An empty body is 400 (`Give at least one of on, brightness and mirek`), and `on:false` with `brightness` or `mirek` is
 400. Setting `brightness` or `mirek` on a group that is off turns it on. A body with `on:false` is an `off` command.
-Idempotent. A partial update covers only earlier `light` commands whose fields it fully includes, and never a scene
+Idempotent. A partial update covers only earlier `light` commands whose fields it fully includes (and, when it sets
+`brightness`, queued brightness steps), and never a scene
 recall: brightness sent after a scene runs after it, so the scene's colours stay.
 
 ```bash
@@ -1167,7 +1225,7 @@ Recalls a scene. `{scene}` is the scene's key (`lounge_relax`). Body (optional):
 | `mode` | `"active"`, `"static"` or `"dynamic"` | `active` (the default) lets the bridge decide, as the Hue app's scene button does; `static` stops a dynamic scene animating; `dynamic` starts its dynamics. Any other value is 400. |
 
 The command is queued on the scene's group, so it runs in order with that group's other commands. It replaces
-queued `on`, `light`, recall and restore commands for the group. Idempotent.
+queued `on`, `light`, brightness step, recall and restore commands for the group. Idempotent.
 
 ```bash
 curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' \
@@ -1249,7 +1307,10 @@ across every running ramp, so a caller never polls or paces the lights. Body (re
   cannot land its end within a minute of its end time fails.
 - **Failures at start.** `conflict` with a `reason`: `ramp-limit` (as many ramps are running as `hue.ramps.max-active`
   allows, default 8), `no-mirek` (`mirekTo` was given, with no `mirekFrom` and no reported colour temperature), or
-  `no-brightness` (no `from`, and the group is on but reports no brightness).
+  `no-brightness` (no `from`, and the group is on but reports no brightness). Without `from`, a ramp starts
+  from `desired` if there is one, else `reported`. Straight after a scene recall that has not been reported yet there is
+  no brightness, so it fails; straight after a brightness step on a lit group it starts from the last reported level,
+  which can be that step behind (or fails, if the step came behind a value still settling). Send `from`.
 
 ```bash
 curl -s -X POST -H 'X-Client-Id: myapp' -H 'Content-Type: application/json' -H 'Prefer: wait=10' \
@@ -1299,6 +1360,8 @@ This is for a caller that dims the room for a film and wants it back as it was.
   the rest, and the outcome is `failed` with the first problem and `failedStep: light/<key>`.
 - `off`, `all-off` and a scene recall queued after a restore replace it (the user's later choice wins). A restore
   never replaces another command.
+- Once a restore has sent its calls it leaves nothing in `desired`; `reported` shows what the bridge says during the
+  fade, and a `toggle` or a brightness step then acts on that.
 
 ### Hue failures in outcomes
 
@@ -1306,7 +1369,8 @@ A failed Hue command's problem is one of these: `device-offline` (the bridge cou
 how), `rate-limited` (the bridge kept saying 429 for 5 seconds from the call's first attempt), `device-timeout`
 (`failedStep: limiter` if it waited too long for the bridge limiter), `device-error` (the bridge answered with an
 error, or refused the app key), `unknown-resource` (the bridge no longer has it), `invalid-request` (the bridge
-rejected what was sent) or `conflict` (`no-snapshot`, and for a ramp `ramp-limit`, `no-mirek`, `no-brightness`).
+rejected what was sent) or `conflict` (`no-snapshot`; for a brightness step `no-brightness`; and for a ramp
+`ramp-limit`, `no-mirek`, `no-brightness`).
 
 ## What clients must know
 
@@ -1321,7 +1385,7 @@ rejected what was sent) or `conflict` (`no-snapshot`, and for a ramp `ramp-limit
    safely. Even these can end `dropped_stale` (a volume set overtaken by a newer volume write, or a command still
    queued when the service stopped), which a caller using `Prefer: wait` sees as 409 `stale`: that means it was not
    applied, so send it again if it still matters. Do not blindly retry `volume/up`, `volume/down`, `next`, `previous`, `playpause`, `mute/toggle`, `group/toggle`, a Hue
-   `toggle`, or a play that you cannot tell has not already started.
+   `toggle`, a Hue brightness up or down, or a play that you cannot tell has not already started.
 4. **Topology commands for different rooms run in the order they reach the household's topology lock, which is not
    the order you sent them. The last to run wins.** Two callers regrouping different rooms at once may therefore
    see the later regroup undo the earlier. If order matters, send one `members` play, or wait for one outcome
@@ -1334,8 +1398,9 @@ rejected what was sent) or `conflict` (`no-snapshot`, and for a ramp `ramp-limit
    Sonos or Hue app) is hidden from `desired` for up to 3 seconds (a Sonos `grouping` value is cleared as soon as the
    command succeeds): a device reports a change a moment after the
    command succeeds, so the service keeps the commanded value in `desired` until the report matches it, 3 seconds
-   pass, or a later dependent command succeeds. A Hue command that carries a `transitionMs` (`light`, `on`, `off`, `toggle`, `recall`, `all-off`) or a restore fade keeps its value in
-   `desired` for the transition plus 3 seconds instead, at most 60 seconds. `reported` is always the truth; if you need to see an outside change
+   pass, or a later dependent command succeeds. A Hue command that carries a `transitionMs` (`light`, `on`, `off`, `toggle`, `recall`, `all-off`, a brightness up that turns a group on) keeps its value in
+   `desired` for the transition plus 3 seconds instead, at most 60 seconds. Any other brightness step starts no window of
+   its own: it keeps only what was already settling, for the time it had left. A snapshot restore keeps nothing once it has sent its calls. `reported` is always the truth; if you need to see an outside change
    within that window, read `reported`.
 
 Other things worth knowing:

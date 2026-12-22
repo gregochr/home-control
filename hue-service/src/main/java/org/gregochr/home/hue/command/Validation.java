@@ -24,6 +24,11 @@ public final class Validation {
      * 2026-12-16 (6,000,000 ms, 100 minutes, is accepted and 6,000,001 is refused).
      */
     public static final int MAX_TRANSITION_MS = 6_000_000;
+    /**
+     * The longest {@code transitionMs} of a brightness step (STEP-10 2): steps on one bridge are at least a second
+     * apart, and the bridge applies a step to the level in the middle of an unfinished fade, losing part of it.
+     */
+    public static final int MAX_STEP_TRANSITION_MS = 800;
     /** The lowest {@code mirek} the bridge takes. */
     public static final int MIN_MIREK = 153;
     /** The highest {@code mirek} the bridge takes. */
@@ -54,6 +59,15 @@ public final class Validation {
      * @param transitionMs the fade, or null
      */
     public record RecallRequest(Double brightness, RecallMode mode, Integer transitionMs) {
+    }
+
+    /**
+     * A checked {@code POST …/brightness/up} or {@code down} body.
+     *
+     * @param step the step in percentage points, or null if absent
+     * @param transitionMs the fade, or null
+     */
+    public record StepRequest(Integer step, Integer transitionMs) {
     }
 
     private Validation() {
@@ -89,6 +103,18 @@ public final class Validation {
             throw HueProblems.invalid("brightness and mirek cannot be set with on:false");
         }
         return new LightRequest(on, brightness, mirek, transition);
+    }
+
+    /**
+     * Checks a brightness step body.
+     *
+     * @param body the body, or null
+     * @return the request
+     */
+    public static StepRequest brightnessStep(JsonNode body) {
+        JsonNode object = object(body);
+        return new StepRequest(integer(object, "step", 1, BrightnessStepSpec.MAX_AMOUNT),
+            integer(object, TRANSITION, 0, MAX_STEP_TRANSITION_MS));
     }
 
     /**

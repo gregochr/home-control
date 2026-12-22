@@ -28,6 +28,7 @@ public final class FakeCommandSpec implements CommandSpec {
     private final Duration staleAfter;
     private final boolean settlesOnApply;
     private final Duration settleTimeout;
+    private final Predicate<Object> carriesOver;
     private final Predicate<CommandSpec> covers;
     private final Function<CommandSpec, Optional<Combination>> combine;
     private final UnaryOperator<Object> desired;
@@ -42,6 +43,7 @@ public final class FakeCommandSpec implements CommandSpec {
         this.staleAfter = builder.staleAfter;
         this.settlesOnApply = builder.settlesOnApply;
         this.settleTimeout = builder.settleTimeout;
+        this.carriesOver = builder.carriesOver;
         this.covers = builder.covers;
         this.combine = builder.combine;
         this.desired = builder.desired;
@@ -109,6 +111,11 @@ public final class FakeCommandSpec implements CommandSpec {
     }
 
     @Override
+    public boolean carriesOver(Object before) {
+        return carriesOver.test(before);
+    }
+
+    @Override
     public boolean covers(CommandSpec earlier) {
         return covers.test(earlier);
     }
@@ -137,6 +144,7 @@ public final class FakeCommandSpec implements CommandSpec {
         private Duration staleAfter;
         private boolean settlesOnApply;
         private Duration settleTimeout;
+        private Predicate<Object> carriesOver = before -> false;
         private Predicate<CommandSpec> covers = earlier -> false;
         private Function<CommandSpec, Optional<Combination>> combine = earlier -> Optional.empty();
         private UnaryOperator<Object> desired = before -> before;
@@ -208,6 +216,17 @@ public final class FakeCommandSpec implements CommandSpec {
          */
         public Builder settleTimeout(Duration limit) {
             this.settleTimeout = limit;
+            return this;
+        }
+
+        /**
+         * Sets from which states before it the command only carries the state over.
+         *
+         * @param test the predicate on the state before
+         * @return this
+         */
+        public Builder carriesOver(Predicate<Object> test) {
+            this.carriesOver = test;
             return this;
         }
 

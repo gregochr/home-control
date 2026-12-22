@@ -13,7 +13,7 @@ import org.gregochr.home.platform.core.command.FamilyProjection;
  */
 public final class HueFamilyProjection implements FamilyProjection {
 
-    /** Lighting on a room or zone: on, off, toggle, light and scene recall. */
+    /** Lighting on a room or zone: on, off, toggle, light, scene recall and brightness steps. */
     public static final CommandFamily LIGHTING = CommandFamily.of("lighting");
     /** All-off on {@code bridge/home}. */
     public static final CommandFamily ALL_OFF = CommandFamily.of("all-off");

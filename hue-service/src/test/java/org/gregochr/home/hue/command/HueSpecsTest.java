@@ -13,6 +13,7 @@ import org.gregochr.home.hue.catalogue.HueFamilyProjection;
 import org.gregochr.home.hue.catalogue.Lighting;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.Combination;
+import org.gregochr.home.platform.core.ramp.Curve;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -77,7 +78,13 @@ class HueSpecsTest {
     private static List<IntFunction<HueSpec>> transitionSpecs() {
         return List.of(ms -> new LightSpec(null, 50.0, null, ms), ms -> new OnSpec(ms), ms -> new OffSpec(ms),
             ms -> new RecallSpec(SCENE, RecallMode.ACTIVE, null, ms), ms -> new AllOffSpec(ms),
-            ms -> new ToggleSpec(ms), ms -> new RestoreSpec(ms));
+            ms -> new ToggleSpec(ms), ms -> new BrightnessStepSpec(BrightnessStepSpec.Direction.UP, 5, ms));
+    }
+
+    @Test
+    void aRestoreSettlesOnApplySoItHoldsNothingAfterItSucceeds() {
+        assertThat(new RestoreSpec(10_000).settlesOnApply()).isTrue();
+        assertThat(new RestoreSpec(10_000).settleTimeout()).isEmpty();
     }
 
     @Test
@@ -164,6 +171,13 @@ class HueSpecsTest {
         assertThat(RECALL.covers(RECALL)).isTrue();
         assertThat(RECALL.covers(OFF)).isFalse();
         assertThat(RECALL.covers(TOGGLE)).isFalse();
+    }
+
+    @Test
+    void aRecallCoversAnEarlierRampButNotASnapshot() {
+        assertThat(RECALL.covers(new RampSpec(new RampRequest("k", Curve.LINEAR, null, 80.0, null, null, 60_000,
+            null, false)))).isTrue();
+        assertThat(RECALL.covers(new SnapshotSpec())).isFalse();
     }
 
     @Test

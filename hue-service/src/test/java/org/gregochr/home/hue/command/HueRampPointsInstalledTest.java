@@ -47,7 +47,7 @@ class HueRampPointsInstalledTest {
 
     private void install(RampRequest request) throws Exception {
         ramp = rig.enqueue(Fx.ROOM_1, new RampSpec(request));
-        assertThat(rig.queues.outcomes().awaitStarted(ramp, Duration.ofMinutes(5)).get().installed()).isTrue();
+        assertThat(rig.installed(ramp)).isTrue();
     }
 
     private static RampRequest linear(double from, double to) {

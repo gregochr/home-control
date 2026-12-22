@@ -32,6 +32,7 @@ public final class HueCommands {
     private final CatalogueService catalogue;
     private final CommandQueues queues;
     private final RampWindow window;
+    private final int brightnessStep;
 
     /**
      * Creates the dispatcher.
@@ -39,11 +40,13 @@ public final class HueCommands {
      * @param catalogue the current catalogue and whether the bridge is online
      * @param queues the service's command queues
      * @param window what a ramp may ask of time
+     * @param brightnessStep the step of a brightness command that names none, in percentage points
      */
-    public HueCommands(CatalogueService catalogue, CommandQueues queues, RampWindow window) {
+    public HueCommands(CatalogueService catalogue, CommandQueues queues, RampWindow window, int brightnessStep) {
         this.catalogue = catalogue;
         this.queues = queues;
         this.window = window;
+        this.brightnessStep = brightnessStep;
     }
 
     /**
@@ -86,6 +89,24 @@ public final class HueCommands {
     public CommandId toggle(String kind, String key, JsonNode body, String clientId) {
         ResourceId group = group(kind, key);
         return enqueue(group, new ToggleSpec(Validation.transition(body)), clientId);
+    }
+
+    /**
+     * Steps a room's or zone's brightness up or down (STEP-10).
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param direction up or down
+     * @param body the optional body {@code {step, transitionMs}}
+     * @param clientId the caller's label
+     * @return the command's ID
+     */
+    public CommandId brightness(String kind, String key, BrightnessStepSpec.Direction direction, JsonNode body,
+            String clientId) {
+        ResourceId group = group(kind, key);
+        Validation.StepRequest request = Validation.brightnessStep(body);
+        int amount = request.step() == null ? brightnessStep : request.step();
+        return enqueue(group, new BrightnessStepSpec(direction, amount, request.transitionMs()), clientId);
     }
 
     /**

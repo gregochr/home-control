@@ -3,6 +3,7 @@ package org.gregochr.home.hue.config;
 import java.nio.file.Path;
 import java.util.Map;
 
+import org.gregochr.home.hue.command.BrightnessStepSpec;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
@@ -21,11 +22,26 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param pins keys pinned to resource ids
  * @param appKeyFile the file that holds the app key, a compose secret
  * @param ramps what the service allows of ramps
+ * @param brightnessStep the step of a brightness up or down that names none, in percentage points, 1 to 100;
+ *     default 5. Optional, so a rollback still starts on the new file
  */
 @ConfigurationProperties("hue")
 public record HueProperties(@DefaultValue("8782") int serverPort, String bridgeIp, String bridgeId,
         @DefaultValue Tls tls, @DefaultValue Pins pins,
-        @DefaultValue("/run/secrets/hue.app-key") Path appKeyFile, @DefaultValue Ramps ramps) {
+        @DefaultValue("/run/secrets/hue.app-key") Path appKeyFile, @DefaultValue Ramps ramps,
+        @DefaultValue("5") int brightnessStep) {
+
+    /**
+     * Checks the brightness step, so a bad one fails start-up.
+     *
+     * @throws IllegalArgumentException if it is not from 1 to 100
+     */
+    public HueProperties {
+        if (brightnessStep < 1 || brightnessStep > BrightnessStepSpec.MAX_AMOUNT) {
+            throw new IllegalArgumentException("hue.brightness-step must be from 1 to "
+                + BrightnessStepSpec.MAX_AMOUNT);
+        }
+    }
 
     /**
      * What the service allows of ramps. The key is optional, so a rollback still starts on the new file.

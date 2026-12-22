@@ -63,7 +63,7 @@ class HueRampRunTest {
     /** Posts a ramp and waits until the queue has installed it. */
     private CommandId install(ResourceId group, RampRequest request) throws Exception {
         CommandId id = rig.enqueue(group, new RampSpec(request));
-        assertThat(rig.queues.outcomes().awaitStarted(id, Duration.ofMinutes(5)).get().installed()).isTrue();
+        assertThat(rig.installed(id)).isTrue();
         return id;
     }
 
@@ -321,7 +321,7 @@ class HueRampRunTest {
 
         rig.kit.clock().advance(Duration.ofSeconds(20));
         release.countDown();
-        assertThat(rig.queues.outcomes().awaitStarted(id, Duration.ofMinutes(5)).get().installed()).isTrue();
+        assertThat(rig.installed(id)).isTrue();
 
         assertThat(ramp(Fx.ROOM_1).startTick()).as("the curve began at acceptance").isEqualTo(acceptedTick);
         assertThat(ramp(Fx.ROOM_1).startAt()).isEqualTo(acceptedAt);

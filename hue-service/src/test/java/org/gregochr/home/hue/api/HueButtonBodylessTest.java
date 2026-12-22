@@ -30,7 +30,11 @@ class HueButtonBodylessTest extends HueApiTestBase {
         "/v1/rooms/room_1/on",
         "/v1/rooms/room_1/off",
         "/v1/zones/zone_a/on",
-        "/v1/zones/zone_a/off");
+        "/v1/zones/zone_a/off",
+        "/v1/rooms/room_1/brightness/up",
+        "/v1/rooms/room_1/brightness/down",
+        "/v1/zones/zone_a/brightness/up",
+        "/v1/zones/zone_a/brightness/down");
 
     private static final List<String> SHAPES = List.of("none", "empty-json", "empty-text", "empty-object");
 

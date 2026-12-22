@@ -29,7 +29,7 @@ final class DesiredTracker {
 
     /** One family's settling value and the timer that gives it up. */
     static final class Entry {
-        private final Object value;
+        private Object value;
         private ScheduledHandle timer;
 
         private Entry(Object value) {
@@ -73,18 +73,45 @@ final class DesiredTracker {
      * Records what a succeeded command leaves behind: dependents' settling clears, and its own family's settling
      * value is replaced by the applied value or the frozen target, or cleared if there is none, or if a report that
      * arrived while the command ran already shows it. A command whose spec {@linkplain CommandSpec#settlesOnApply()
-     * settles on apply} leaves no settling value at all: it published its result before it succeeded.
+     * settles on apply} leaves no settling value at all: it published its result before it succeeded, or it has no
+     * target of its own to wait for. A command whose spec {@linkplain CommandSpec#carriesOver(Object) carries over}
+     * the state before it only rewrites a settling value of its family that still exists, and does not clear that
+     * family even when it depends on it.
      */
     void succeeded(RunningCommand running, Outcome.Succeeded result, Object reported) {
-        running.command().spec().dependsOn().forEach(this::clear);
         Optional<CommandFamily> family = running.family();
-        if (family.isPresent()) {
+        Optional<CommandFamily> carried = family.filter(
+            ignored -> running.command().spec().carriesOver(running.before()));
+        running.command().spec().dependsOn().stream()
+            .filter(dependency -> !carried.equals(Optional.of(dependency)))
+            .forEach(this::clear);
+        if (carried.isPresent()) {
+            carryOver(running, carried.get(), reported);
+        } else if (family.isPresent()) {
             Object value = result.applied() != null ? result.applied() : running.target();
             clear(family.get());
             if (!running.command().spec().settlesOnApply() && value != null
                 && !reportedWhileRunning(running, family.get(), value, reported)) {
                 set(family.get(), value, running.command().spec().settleTimeout().orElse(settleTimeout));
             }
+        }
+    }
+
+    /**
+     * Gives a family's settling value, if it still has one, the command's target, on the same entry so that the
+     * timer keeps its time. It is dropped instead if the target is unknown, or if a report that arrived while the
+     * command ran already shows it.
+     */
+    private void carryOver(RunningCommand running, CommandFamily family, Object reported) {
+        Entry entry = settling.get(family);
+        if (entry == null) {
+            return;
+        }
+        Object target = running.target();
+        if (target == null || reportedWhileRunning(running, family, target, reported)) {
+            clear(family);
+        } else {
+            entry.value = target;
         }
     }
 

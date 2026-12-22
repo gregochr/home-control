@@ -9,7 +9,8 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The JSON each command sends to the bridge (PLAN 6.1). One command is exactly one call, and what it sends is what
  * the table in STEP-3 says: a {@code light} sets {@code on:true} when it sets brightness or mirek; a recall sends
- * {@code dimming} only when it was given a brightness, and a duration only when it was given a transition.
+ * {@code dimming} only when it was given a brightness, and a duration only when it was given a transition. A
+ * brightness step sends a {@code dimming_delta}, or an absolute level when it turns the group on.
  */
 final class PutBodies {
 
@@ -26,9 +27,28 @@ final class PutBodies {
             case AllOffSpec allOff -> onOff(false, allOff.transitionMs());
             case ToggleSpec toggle -> onOff(Boolean.TRUE.equals(Lighting.from(target).on()), toggle.transitionMs());
             case LightSpec light -> light(light);
-            case RecallSpec _, SnapshotSpec _, RestoreSpec _, RampSpec _ -> throw new IllegalArgumentException(
-                spec.name() + " is not a grouped light call");
+            case BrightnessStepSpec _, RecallSpec _, SnapshotSpec _, RestoreSpec _, RampSpec _ ->
+                throw new IllegalArgumentException(spec.name() + " is not a grouped light call");
         };
+    }
+
+    /**
+     * The body for a brightness step (STEP-10 4). The form comes from the state {@code before} the command, not from
+     * its target, which says on in both cases: off means on at the step (only up gets here), anything else the
+     * bridge's own relative change, which never carries {@code on}, so an unlit light of a lit group stays off.
+     */
+    static JsonNode step(BrightnessStepSpec spec, Object before) {
+        ObjectNode body = MAPPER.createObjectNode();
+        if (Boolean.FALSE.equals(Lighting.from(before).on())) {
+            body.putObject("on").put("on", true);
+            body.putObject("dimming").put("brightness", spec.amount());
+        } else {
+            ObjectNode delta = body.putObject("dimming_delta");
+            delta.put("action", spec.direction() == BrightnessStepSpec.Direction.UP ? "up" : "down");
+            delta.put("brightness_delta", spec.amount());
+        }
+        duration(body, spec.transitionMs());
+        return body;
     }
 
     static JsonNode recall(RecallSpec spec) {

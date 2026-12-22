@@ -448,7 +448,23 @@ Where a decision has an architecture decision record, the entry links to it (`do
   and its commands get 404 until restart. Scenes are catalogue entries with no state of their own; a recall is
   recorded on its group. Lights are catalogue entries only in v1.
   [ADR-0015](docs/adr/0015-discovered-keys-pinned-by-hashed-id.md)
-- A restore's `desired` is the value before it (spec hooks are pure), not a guess from the snapshot.
+- A restore's `desired` is the value before it (spec hooks are pure), not a guess from the snapshot. It settles on
+  apply (step 10): after it succeeds nothing holds the value before it, so a toggle or a brightness step pressed during
+  the fade reads what the bridge reports.
+- Hue brightness steps (`docs/STEP-10.md`) are done by the bridge: a `dimming_delta`, never a level computed by the
+  service, and `desired` carries no brightness after one on a lit group (no level is predicted). Down never turns
+  lights off. A step's `transitionMs` is at most 800 ms. A step never
+  starts or renews a settling value unless it turns the group on (`CommandSpec.carriesOver`): a delta doesn't establish
+  that the group is on, so renewing it would hide an outside "off" for as long as the dial turns. Accepted:
+  - `BridgeTransport` resends a PUT once after a connection reset with no answer, so a step can very rarely apply
+    twice; not resending would lose the first click after an idle connection closed;
+  - if the group goes off from outside just before a step, the delta may do nothing until the service hears of it (it
+    never carries `on: true`, which would light the unlit lights of a partly lit group);
+  - a step frozen as "off" while an overlapping zone's scene is ahead at the limiter lands after it, at `step` percent;
+  - a step during somebody else's long fade starts from the level the lights have then.
+  - an up queued before an all-off that merges with one accepted after it outlives the all-off's sweep (as for `light`);
+  - a ramp without `from` straight after a step may start from the last reported level, that step behind.
+  [ADR-0036](docs/adr/0036-relative-brightness-by-the-bridge.md)
 - A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
   accepted, since the later `light` turns the room on anyway.
 - Only the legacy `root-bridge` Hue CA ships; the newer Hue root needs an unpublished intermediate. Recovery is an
@@ -510,7 +526,8 @@ Where a decision has an architecture decision record, the entry links to it (`do
   `sonos-service`'s `application.yaml`: a NOTIFY request line carries the callback token, and no log level may
   write it.
 - Grouping commands (`group`, `ungroup`, `group-toggle`) return `settlesOnApply() == true`: they publish their
-  re-read before success, so they set no settling window (STEP-4, 4d). Hue's specs keep the default.
+  re-read before success, so they set no settling window (STEP-4, 4d). Hue's specs keep the default, except
+  `restore` (step 10).
 - The Sonos NOTIFY callback carries a random token per SUBSCRIBE, and NOTIFYs are matched by token and SID. A
   NOTIFY to a token whose SUBSCRIBE is still in flight is held, not refused: refusing it would make the speaker drop
   the new subscription. NOTIFY content never marks a player online and never drives a command.
@@ -766,7 +783,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
 - `mirek` is reported as an approximate mean and excluded from settle matching (STEP-9 §2.6, D23). A group's `mirek`
   is the rounded mean over its lit lights whose `mirek_valid` is true; each light clamps a request to its own range,
   so it may differ from the one asked for. Every Hue command with a transition (`light`, `on`, `off`, `toggle`,
-  `recall`, `all-off`, `restore`) settles after the transition plus 3 s, at most 60 s. `desired.lighting.mirek` shows what was asked, but `HueFamilyProjection`
+  `recall`, `all-off`, a brightness step up from off) settles after the transition plus 3 s, at most 60 s; any other
+  brightness step starts no window of its own (`carriesOver`), and a `restore` leaves no settling value once it has
+  succeeded (step 10). `desired.lighting.mirek` shows what was asked, but `HueFamilyProjection`
   settles `lighting` on `on` and `brightness` only (and on the settle timeout), so a mirek never holds `desired`
   open and never counts as a mismatch. Do not add it to settle matching.
 - Every production JVM runs with `-XX:+UseCompactObjectHeaders` (JEP 519, owner 2026-12-16), set in the Dockerfile's

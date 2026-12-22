@@ -260,11 +260,11 @@ not new conventions.
 
   | Class | Commands | Rule |
   |---|---|---|
-  | Relative | transport (play, pause, next, previous), volume up/down, mute toggle, favourite, stream | `dropped_stale`
+  | Relative | transport (play, pause, next, previous), volume up/down, Hue brightness up/down, mute toggle, favourite, stream | `dropped_stale`
   if not started within 5 s, so a recovered speaker doesn't replay a burst |
   | Desired state | on, off, light, scene recall, snapshot restore, set volume, mute, unmute, group, ungroup, all-off |
   never stale; `superseded` only by a later command of the **same family** for the same resource |
-  | Read at run time | Hue toggle, `group/toggle` | reads `desired`, else `reported`, when it starts |
+  | Read at run time | Hue toggle, Hue brightness up/down, `group/toggle` | reads `desired`, else `reported`, when it starts |
   | Read from the device | `playpause`, `mute/toggle` | `playpause` calls `GetTransportInfo` on the coordinator under
   the coordinator lock; `PLAYING` and `TRANSITIONING` count as playing, so a press mid-start pauses. `mute/toggle` calls
   `GetMute` on the room's own player (no household lock) and sets the opposite |
@@ -277,7 +277,7 @@ not new conventions.
   | Sonos `volume` | set volume | `rooms/{room}` |
   | Sonos `grouping` | group, ungroup, `group/toggle` | `rooms/{room}` |
   | Sonos `mute` | mute, unmute, `mute/toggle` | `rooms/{room}` |
-  | Hue `lighting` | on, off, toggle, light, scene recall | the room or zone |
+  | Hue `lighting` | on, off, toggle, brightness up/down, light, scene recall | the room or zone |
   | Hue `all-off` | all-off | `bridge/home` |
 
   A queued command is superseded only by a later command of the same family on the same resource that **covers**
@@ -289,7 +289,8 @@ not new conventions.
   `group/toggle`, `ungroup` leaves only the `ungroup`.
 
   **Combining** happens only with the adjacent queued command: volume steps merge into one, which keeps the later
-  ID and the earlier enqueue time; a pair whose net effect is exactly nothing (a Hue toggle pair) cancels, and both
+  ID and the earlier enqueue time (Hue brightness steps the same way merge likewise, to at most 100 points; an up and a
+  down never do); a pair whose net effect is exactly nothing (a Hue toggle pair) cancels, and both
   are recorded `succeeded` with `noop`. `group/toggle`, `playpause` and mute toggle pairs never cancel: the first two
   because their end state
   can differ from the start, a mute pair because a stale first toggle must not take the second press with it. A Hue
@@ -312,10 +313,11 @@ not new conventions.
   a partial light update replaces its family's state wholesale. A partial light update, `PUT …/light` with only
   some of `on`, `brightness`, `mirek`, sets only those fields:
   - `off` and all-off cover everything in their family, since nothing else matters once the lights are off;
-  - a scene recall covers on, `light` and earlier recalls;
+  - a scene recall covers on, `light`, brightness steps and earlier recalls;
   - `on` covers only `on` and `off`;
   - a snapshot restore (6.6) covers nothing; off, all-off and a scene recall cover a restore;
-  - a partial `light` covers only earlier `light` commands whose fields it fully includes. It never covers a scene
+  - a partial `light` covers only earlier `light` commands whose fields it fully includes, and, when it sets
+    `brightness`, brightness steps (10). It never covers a scene
     recall: brightness after a scene runs after the scene, so the scene's colours stay.
   - Sonos set volume, group and ungroup replace their family's state wholesale, so each covers its own family.
     `mute` and `unmute` cover every earlier mute, unmute or mute toggle of the room; a mute toggle covers nothing. These
@@ -327,7 +329,7 @@ not new conventions.
   | Sonos `grouping` | every coordinator command: transport, `playpause`, favourite, stream, and `group/toggle` |
   | Sonos `volume` | volume up and down (relative to the current volume) |
   | Sonos `mute` | `mute/toggle` (it flips the mute it reads) |
-  | Hue `lighting` | toggle (reads the current on state); snapshot (6.6) |
+  | Hue `lighting` | toggle and brightness up/down (read the current on state); snapshot (6.6) |
   | Hue `all-off` | nothing |
 
   So `group(to=kitchen)`, favourite, `ungroup` all run in that order, and the favourite plays on the kitchen
@@ -400,7 +402,11 @@ not new conventions.
   succeeded command's result stays in `desired` until the service says the report matches it (allowing for
   rounding), or 3 s pass, or a later dependent command succeeds. `desired` can therefore be non-null while
   `pendingCommandId` is null. The cost, accepted: an outside change (from the Hue app) is hidden for up to 3 s
-  after one of ours. A failed command never settles. **Per-spec settle (H5 D13, step 9):** a command may give its
+  after one of ours. A failed command never settles. **A command that only carries state over (step 10):**
+  `CommandSpec.carriesOver(before)`, true for a Hue brightness step except up from off. On success, a settling value of
+  its family that still exists takes the command's target and keeps its own timer; none is created where there was
+  none, and the step's own `dependsOn` does not clear it.
+  **Per-spec settle (H5 D13, step 9):** a command may give its
   own settle timeout (`CommandSpec.settleTimeout()`, empty meaning the queue's 3 s); a Hue command that carries a
   transition waits `min(transitionMs + 3 s, 60 s)`, so a long transition doesn't drop `desired` after 3 s (the value
   is final only after the step 9 mid-transition read probe).
@@ -583,6 +589,9 @@ hue:
   tls:
     pin-sha256: ""             # optional SPKI SHA-256 pin, for a bridge the bundled CA can't verify
   app-key-file: /run/secrets/hue.app-key   # the compose secret; never in this file or the environment
+  brightness-step: 5           # optional: the step of a brightness up/down that names none (1 to 100)
+  ramps:
+    max-active: 8              # the most ramps that run at once, across every room and zone
   pins:                        # optional: pin (or rename) a key to a resource's hashed id from GET /v1/catalogue
     rooms: {}                  # e.g. guest_room: "0123456789abcdef"
     zones: {}
@@ -956,6 +965,7 @@ replaces it without touching `room`, `command` or `api`.
 | Method and path | Action |
 |---|---|
 | `POST /v1/rooms/{room}/on`, `/off`, `/toggle`; the same under `/v1/zones/{zone}/…` | Optional body `{"transitionMs"}` |
+| `POST /v1/rooms/{room}/brightness/up`, `/brightness/down`; the same under `/v1/zones/{zone}/…` `{"step"?,"transitionMs"?}` | A relative step the bridge applies to each lit light (step 10, `docs/STEP-10.md`): `step` 1 to 100 (default `hue.brightness-step`, 5), `transitionMs` at most 800; from off, up turns on at the step and down does nothing; a group with no dimmable lights fails 409 `conflict` (`reason: no-brightness`) |
 | `PUT /v1/rooms/{room}/light`, `/v1/zones/{zone}/light` `{"on","brightness","mirek","transitionMs"}` | Any of these together, in one bridge call |
 | `POST /v1/scenes/{scene}/recall` `{"transitionMs","brightness","mode":"active|static|dynamic"}` | Recall, queued on the scene's group; body optional; `static` stops a dynamic scene animating, `dynamic` starts its dynamics (`dynamic_palette`) |
 | `POST /v1/rooms/{room}/snapshot`, `/v1/zones/{zone}/snapshot` | Remember every light of the group as it is now (6.6); queued on the group, after the commands before it; replaces the group's previous snapshot |
@@ -1123,6 +1133,9 @@ fixed stop scene.
   supersedes a queued command: earlier commands simply run first. Off, all-off and a scene recall queued after a
   restore cover it (the user's later choice wins). Its `desired.lighting` is the value before it, unchanged
   (revised in STEP-3: a spec's hooks must be pure, and a value read from the replaceable snapshot would go stale). It
+  leaves no settling value once it has succeeded (`settlesOnApply`, step 10): it has no target of its own to wait
+  for, and holding the value before it would make a toggle or a brightness step act on the room as it was before
+  the fade. It
   sends one `PUT /resource/light/{id}` per light of the snapshot that
   is still in the group, taking the limiter's light class **one call at a time**, so other groups' commands
   interleave between its calls. A light that was off fades down and ends `on:false`; one that was on gets
@@ -1884,6 +1897,10 @@ and cover everything:
      by CineFilm's Plex-format webhooks, and restores on `media.scrobble` (11, question 9; STEP-9 section 4). Its
      recall or restore cancels a liminal ramp in the same room (`overridden`), which is the intent.
 
+10. **Relative Hue brightness for dials** (owner, 2026-12-21), planned in `docs/STEP-10.md` and decided in ADR-0036:
+    `POST …/brightness/up` and `/brightness/down` on rooms and zones, sent to the bridge as a `dimming_delta`. It also
+    adds `carriesOver`, so a step holds no state it only assumed (3.4), and makes a restore settle on apply (6.6). One PR, then a hardware check with a
+    real dial.
 
 **After v1.** Ideas kept for later, lowest priority last, are in `docs/BACKLOG.md` (adaptive lighting, 2026-12-09).
 A post-v1 idea from step 8, not built: a service-side `durationMs` on each command outcome, so a client such as the

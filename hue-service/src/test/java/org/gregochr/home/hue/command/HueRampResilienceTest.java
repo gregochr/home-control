@@ -52,7 +52,7 @@ class HueRampResilienceTest {
 
     private CommandId install(ResourceId group, RampRequest request) throws Exception {
         CommandId id = rig.enqueue(group, new RampSpec(request));
-        assertThat(rig.queues.outcomes().awaitStarted(id, Duration.ofMinutes(5)).get().installed()).isTrue();
+        assertThat(rig.installed(id)).isTrue();
         return id;
     }
 

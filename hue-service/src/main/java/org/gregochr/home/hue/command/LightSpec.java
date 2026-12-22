@@ -12,7 +12,8 @@ import org.gregochr.home.platform.core.command.CommandSpec;
 /**
  * A partial update of a room or zone: any of {@code on}, {@code brightness} and {@code mirek}, sent in one bridge
  * call. It sets only the fields it names, so it covers only earlier {@code light} commands whose fields it
- * includes, and never a scene recall: brightness after a scene runs after the scene, so its colours stay.
+ * includes, and, when it sets the brightness, earlier brightness steps. It never covers a scene recall: brightness
+ * after a scene runs after the scene, so its colours stay.
  *
  * <p>It combines with an adjacent queued {@code light} or {@code on}; the later command's fields win, and so does
  * its transition (absent if it gave none). {@code on} is only ever null or true: a {@code light} that says
@@ -48,6 +49,9 @@ public record LightSpec(Boolean on, Double brightness, Integer mirek, Integer tr
 
     @Override
     public boolean covers(CommandSpec earlier) {
+        if (earlier instanceof BrightnessStepSpec) {
+            return brightness != null;
+        }
         return earlier instanceof LightSpec before
             && (before.on == null || on != null)
             && (before.brightness == null || brightness != null)

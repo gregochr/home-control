@@ -53,6 +53,10 @@ class RequestSchemaAgreementTest {
         return new Case("TransitionRequest", body, valid, Validation::transition);
     }
 
+    private static Case step(String body, boolean valid) {
+        return new Case("BrightnessStepRequest", body, valid, Validation::brightnessStep);
+    }
+
     private static Case light(String body, boolean valid) {
         return new Case("LightRequest", body, valid, Validation::light);
     }
@@ -72,6 +76,13 @@ class RequestSchemaAgreementTest {
             transition("{\"transitionMs\":-1}", false), transition("{\"transitionMs\":\"1\"}", false),
             transition("{\"transitionMs\":null}", true), transition("{\"other\":1}", true),
             transition("[]", false), transition("\"x\"", false),
+
+            step("{}", true), step("{\"step\":1}", true), step("{\"step\":100}", true),
+            step("{\"step\":0}", false), step("{\"step\":101}", false), step("{\"step\":2.5}", false),
+            step("{\"step\":\"5\"}", false), step("{\"step\":null}", true), step("{\"other\":1}", true),
+            step("{\"transitionMs\":0}", true), step("{\"transitionMs\":800}", true),
+            step("{\"transitionMs\":801}", false), step("{\"transitionMs\":-1}", false),
+            step("{\"transitionMs\":null}", true), step("[]", false),
 
             light("{\"on\":true}", true), light("{\"on\":false}", true), light("{\"on\":null}", false),
             light("{}", false), light("{\"transitionMs\":10}", false), light("[]", false),
@@ -137,6 +148,6 @@ class RequestSchemaAgreementTest {
     void everyBodyOfEachSchemaIsCovered() {
         List<String> covered = bodies().map(Case::schema).distinct().toList();
         assertThat(covered).containsExactlyInAnyOrder("TransitionRequest", "LightRequest", "SceneRecallRequest",
-            "SnapshotRestoreRequest");
+            "SnapshotRestoreRequest", "BrightnessStepRequest");
     }
 }

@@ -44,7 +44,7 @@ final class CapturingQueues implements AutoCloseable {
             queues.register(HueKinds.group(group.kind(), group.key()));
         }
         queues.start();
-        this.commands = new HueCommands(rig.service, queues, window(rig));
+        this.commands = new HueCommands(rig.service, queues, window(rig), 5);
     }
 
     /** The ramp window the tests use: a start up to an hour ahead, a ramp up to four hours long. */

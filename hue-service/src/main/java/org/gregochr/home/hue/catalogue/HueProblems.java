@@ -91,6 +91,16 @@ public final class HueProblems {
     }
 
     /**
+     * A brightness step on a group with no dimmable lights: a 409 under {@code Prefer: wait}.
+     *
+     * @return the problem, with {@code reason: no-brightness}
+     */
+    public static Problem noDimmableLights() {
+        return new Problem(ProblemType.CONFLICT, "Conflict", "The room or zone has no dimmable lights",
+            Map.of("reason", "no-brightness"));
+    }
+
+    /**
      * A ramp with no {@code from} on a group that is on and reports no brightness.
      *
      * @return the problem, with {@code reason: no-brightness} and {@code failedStep: ramp/start}

@@ -132,10 +132,12 @@ public class HueBeans {
      *
      * @param service the catalogue service
      * @param queues the command queues
+     * @param properties the {@code hue} section, for the default brightness step
      * @return the dispatcher
      */
     @Bean
-    HueCommands hueCommands(CatalogueService service, CommandQueues queues, RampWindow window) {
-        return new HueCommands(service, queues, window);
+    HueCommands hueCommands(CatalogueService service, CommandQueues queues, RampWindow window,
+            HueProperties properties) {
+        return new HueCommands(service, queues, window, properties.brightnessStep());
     }
 }

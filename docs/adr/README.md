@@ -94,6 +94,7 @@ RINCON, household or bridge ids, serials, tokens or real names).
 | [0033](0033-long-running-commands.md) | Long-running commands | Accepted | 2026-12-15 |
 | [0034](0034-one-checked-redirect-for-outside-art.md) | One checked redirect for outside art | Accepted | 2026-12-16 |
 | [0035](0035-event-history-and-kafka-sandbox.md) | Event history is a table fed from SSE; Kafka is a learning sandbox outside the platform | Accepted (not built) | 2026-12-16 |
+| [0036](0036-relative-brightness-by-the-bridge.md) | Relative brightness is done by the bridge | Accepted | 2026-12-22 |
 
 ## Adding an ADR
 

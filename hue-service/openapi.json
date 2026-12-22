@@ -66,6 +66,25 @@
         "required" : [ "keyRejected", "online", "tlsFailed", "unresolved" ],
         "type" : "object"
       },
+      "BrightnessStepRequest" : {
+        "properties" : {
+          "step" : {
+            "description" : "The step in percentage points; absent for the service's hue.brightness-step (default 5). A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : [ "integer", "null" ]
+          },
+          "transitionMs" : {
+            "description" : "The fade, in milliseconds; at most 800, unlike the other commands; absent for the bridge's own. A JSON integer: 30.0 is refused.",
+            "format" : "int32",
+            "maximum" : 800,
+            "minimum" : 0,
+            "type" : [ "integer", "null" ]
+          }
+        },
+        "type" : "object"
+      },
       "CatalogueBody" : {
         "properties" : {
           "lights" : {
@@ -1098,6 +1117,134 @@
         },
         "summary" : "The state of every resource",
         "tags" : [ "state-controller" ]
+      }
+    },
+    "/v1/{kind}/{key}/brightness/down" : {
+      "post" : {
+        "operationId" : "brightnessDown",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "kind",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BrightnessStepRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Lower the brightness of a room or zone by a step; it never turns the lights off, and does nothing when they are",
+        "tags" : [ "hue-command-controller" ]
+      }
+    },
+    "/v1/{kind}/{key}/brightness/up" : {
+      "post" : {
+        "operationId" : "brightnessUp",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "kind",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BrightnessStepRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandWire"
+                }
+              }
+            },
+            "description" : "With Prefer: wait, the command's final outcome, if it finished in time"
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description" : "The command was accepted; its outcome is at the Location header"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A problem (RFC 9457)"
+          }
+        },
+        "summary" : "Raise the brightness of a room or zone by a step; from off, turn it on at the step",
+        "tags" : [ "hue-command-controller" ]
       }
     },
     "/v1/{kind}/{key}/light" : {

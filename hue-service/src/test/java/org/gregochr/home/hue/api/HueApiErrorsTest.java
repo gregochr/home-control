@@ -26,6 +26,13 @@ class HueApiErrorsTest extends HueApiTestBase {
             Arguments.of("POST", "/v1/rooms/room_1/on", "{\"transitionMs\":-1}"),
             Arguments.of("POST", "/v1/rooms/room_1/off", "{\"transitionMs\":6000001}"),
             Arguments.of("POST", "/v1/rooms/room_1/toggle", "{\"transitionMs\":\"fast\"}"),
+            Arguments.of("POST", "/v1/rooms/room_1/brightness/up", "{\"step\":0}"),
+            Arguments.of("POST", "/v1/rooms/room_1/brightness/up", "{\"step\":101}"),
+            Arguments.of("POST", "/v1/rooms/room_1/brightness/down", "{\"step\":2.5}"),
+            Arguments.of("POST", "/v1/rooms/room_1/brightness/down", "{\"step\":\"5\"}"),
+            Arguments.of("POST", "/v1/zones/zone_a/brightness/up", "{\"transitionMs\":801}"),
+            Arguments.of("POST", "/v1/zones/zone_a/brightness/down", "{\"transitionMs\":-1}"),
+            Arguments.of("POST", "/v1/zones/zone_a/brightness/down", "[]"),
             Arguments.of("PUT", "/v1/rooms/room_1/light", "{}"),
             Arguments.of("PUT", "/v1/rooms/room_1/light", "{\"brightness\":0}"),
             Arguments.of("PUT", "/v1/rooms/room_1/light", "{\"brightness\":100.5}"),
@@ -91,7 +98,8 @@ class HueApiErrorsTest extends HueApiTestBase {
     @ValueSource(strings = {"/v1/rooms/nowhere/on", "/v1/zones/room_1/off", "/v1/rooms/zone_a/toggle",
         "/v1/rooms/Room%201/on", "/v1/rooms/1room/off", "/v1/scenes/nowhere/recall", "/v1/scenes/Bad%20Key/recall",
         "/v1/rooms/nowhere/snapshot", "/v1/zones/room_1/snapshot", "/v1/rooms/nowhere/snapshot/restore",
-        "/v1/zones/Bad%20Key/snapshot/restore", "/v1/rooms/nowhere/ramp", "/v1/zones/room_1/ramp"})
+        "/v1/zones/Bad%20Key/snapshot/restore", "/v1/rooms/nowhere/ramp", "/v1/zones/room_1/ramp",
+        "/v1/rooms/nowhere/brightness/up", "/v1/zones/room_1/brightness/down"})
     void anUnknownNameIs404UnknownResource(String path) throws Exception {
         mvc.perform(post(path)).andExpect(status().isNotFound())
             .andExpect(problem("unknown-resource"));
@@ -121,7 +129,8 @@ class HueApiErrorsTest extends HueApiTestBase {
         service.online(false);
         for (String path : new String[] {"/v1/rooms/room_1/on", "/v1/zones/zone_a/off", "/v1/rooms/room_1/toggle",
             "/v1/scenes/room_1_scene_1/recall", "/v1/bridge/home/all-off", "/v1/rooms/room_1/snapshot",
-            "/v1/zones/zone_a/snapshot/restore"}) {
+            "/v1/zones/zone_a/snapshot/restore", "/v1/rooms/room_1/brightness/up",
+            "/v1/zones/zone_a/brightness/down"}) {
             mvc.perform(post(path)).andExpect(status().isServiceUnavailable())
                 .andExpect(problem("device-offline"))
                 .andExpect(header().exists("Retry-After"));
