@@ -55,11 +55,19 @@ class VolumeRampRegroupWaitTest {
         rig.close();
     }
 
+    /**
+     * Installs the ramp and lets its start point, due at once, write every room and finish before a lock is held or the
+     * clock moves: left queued, it would race the test's clock step and write whatever level the curve had by then.
+     * Its calls are then forgotten, so that each test sees only those of the point it parks.
+     */
     private CommandId post(String body) {
         String key = rig.states.catalogue().roomOf(FakeIds.player(1)).orElseThrow().key().value();
         CommandId ramp = rig.commands.ramp(key, Bodies.json(body), SonosRig.CLIENT);
         Eventually.await("the ramp to be installed", () -> rig.queues.ledger().ramp(rig.room(1)).isPresent());
-        RampPump.awaitTracked(rig, 1);
+        RampPump.settle(rig, 1);
+        assertThat(volumeCalls()).as("the start point")
+            .containsExactlyInAnyOrder("setVolume(1,40)", "setVolume(2,40)", "setVolume(3,40)");
+        rig.sonos.clearCalls();
         return ramp;
     }
 
@@ -125,7 +133,7 @@ class VolumeRampRegroupWaitTest {
             cancelled -> assertThat(cancelled.reason()).isEqualTo(CancelReason.EXTERNAL_CHANGE));
     }
 
-    private void takeTheFirstPoint(Duration at) {
+    private void takeTheNextPoint(Duration at) {
         rig.scheduler.advance(at);
         Eventually.await("the runner's pass to leave nothing undone", () -> RunnerWakes.passIsComplete(rig.ramps));
     }
@@ -134,7 +142,7 @@ class VolumeRampRegroupWaitTest {
     void aStepWritesNothingWhenTheGroupChangedWhileItWaitedForTheVolumeLock() throws Exception {
         CommandId ramp = post(LINEAR);
         try (Hold hold = volumeOf(1)) {
-            takeTheFirstPoint(Duration.ofSeconds(2));
+            takeTheNextPoint(Duration.ofSeconds(2));
             Eventually.await("the point to be waiting for the volume lock",
                 () -> rig.locks.probe().volumeQueueLength(FakeIds.player(1)) == 1);
             room3Leaves();
@@ -149,7 +157,7 @@ class VolumeRampRegroupWaitTest {
     void aStepStopsWhenTheGroupChangedWhileItWaitedForARoomsWriteLock() throws Exception {
         CommandId ramp = post(LINEAR);
         try (Hold hold = writeOf(2)) {
-            takeTheFirstPoint(Duration.ofSeconds(2));
+            takeTheNextPoint(Duration.ofSeconds(2));
             Eventually.await("the point to be waiting for room 2's write lock",
                 () -> rig.locks.probe().volumeWriteQueueLength(FakeIds.player(2)) == 1);
             room3Leaves();
@@ -167,7 +175,7 @@ class VolumeRampRegroupWaitTest {
         RampPump.advance(rig, 1, 19);
         int before = volumeCalls().size();
         try (Hold hold = volumeOf(1)) {
-            takeTheFirstPoint(Duration.ofSeconds(1));
+            takeTheNextPoint(Duration.ofSeconds(1));
             Eventually.await("the end to be waiting for the volume lock",
                 () -> rig.locks.probe().volumeQueueLength(FakeIds.player(1)) == 1);
             room3Leaves();
@@ -184,7 +192,7 @@ class VolumeRampRegroupWaitTest {
         CommandId ramp = post(SLEEP);
         try (Hold hold = coordinator(1)) {
             RampPump.advance(rig, 1, 19);
-            takeTheFirstPoint(Duration.ofSeconds(1));
+            takeTheNextPoint(Duration.ofSeconds(1));
             Eventually.await("the end to be waiting for the coordinator's lock to pause",
                 () -> rig.locks.probe().coordinatorQueueLength(FakeIds.player(1)) == 1);
             room3Leaves();
@@ -215,7 +223,7 @@ class VolumeRampRegroupWaitTest {
     void aStepWritesNothingWhenTheRampWasCancelledWhileItWaitedForTheVolumeLock() throws Exception {
         CommandId ramp = post(LINEAR);
         try (Hold hold = volumeOf(1)) {
-            takeTheFirstPoint(Duration.ofSeconds(2));
+            takeTheNextPoint(Duration.ofSeconds(2));
             Eventually.await("the point to be waiting for the volume lock",
                 () -> rig.locks.probe().volumeQueueLength(FakeIds.player(1)) == 1);
             CompletableFuture<Void> cancel = cancelWhileParked(ramp);
@@ -230,7 +238,7 @@ class VolumeRampRegroupWaitTest {
     void aStepWritesNothingWhenTheRampWasCancelledWhileItWaitedForARoomsWriteLock() throws Exception {
         CommandId ramp = post(LINEAR);
         try (Hold hold = writeOf(1)) {
-            takeTheFirstPoint(Duration.ofSeconds(2));
+            takeTheNextPoint(Duration.ofSeconds(2));
             Eventually.await("the point to be waiting for room 1's write lock",
                 () -> rig.locks.probe().volumeWriteQueueLength(FakeIds.player(1)) == 1);
             CompletableFuture<Void> cancel = cancelWhileParked(ramp);
@@ -247,7 +255,7 @@ class VolumeRampRegroupWaitTest {
         CommandId ramp = post(SLEEP);
         try (Hold hold = coordinator(1)) {
             RampPump.advance(rig, 1, 19);
-            takeTheFirstPoint(Duration.ofSeconds(1));
+            takeTheNextPoint(Duration.ofSeconds(1));
             Eventually.await("the end to be waiting for the coordinator's lock to pause",
                 () -> rig.locks.probe().coordinatorQueueLength(FakeIds.player(1)) == 1);
             CompletableFuture<Void> cancel = cancelWhileParked(ramp);
