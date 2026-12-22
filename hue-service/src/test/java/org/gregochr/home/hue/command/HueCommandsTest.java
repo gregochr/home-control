@@ -22,7 +22,7 @@ class HueCommandsTest {
     @BeforeEach
     void start() throws Exception {
         rig = HueRig.planning();
-        commands = new HueCommands(rig.service, rig.queues, CapturingQueues.window(rig));
+        commands = new HueCommands(rig.service, rig.queues, CapturingQueues.window(rig), 5);
     }
 
     @AfterEach

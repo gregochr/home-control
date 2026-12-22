@@ -43,7 +43,7 @@ public final class CatalogueService implements BridgeStatusListener {
     private final Map<ResourceId, String> lastIds = new HashMap<>();
     private final Set<String> warned = new HashSet<>();
     private final Snapshots snapshots = new Snapshots();
-    private CacheView view = CacheView.empty();
+    private volatile CacheView view = CacheView.empty();
     private volatile boolean tlsFailed;
     private volatile boolean keyRejected;
     private volatile Catalogue catalogue;
@@ -143,6 +143,20 @@ public final class CatalogueService implements BridgeStatusListener {
      */
     public Optional<Snapshot> snapshot(Catalogue.Group group) {
         return snapshots.get(group.hueId());
+    }
+
+    /**
+     * Tells whether the bridge reports this group on or off but with no brightness, as it does for a group with no
+     * dimmable lights. A group it reports nothing about is not one. Reads only volatile fields.
+     *
+     * @param group the room or zone
+     * @return true if it has no dimmable lights
+     */
+    public boolean noDimmableLights(Catalogue.Group group) {
+        return view.groupedLight(group.hueId())
+            .filter(grouped -> grouped.on() != null)
+            .filter(grouped -> grouped.dimming() == null || grouped.dimming().brightness() == null)
+            .isPresent();
     }
 
     /**

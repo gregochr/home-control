@@ -2,6 +2,7 @@ package org.gregochr.home.hue.api;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import org.gregochr.home.hue.command.BrightnessStepSpec;
 import org.gregochr.home.hue.command.HueCommands;
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.web.endpoint.CommandResponses;
@@ -82,6 +83,38 @@ public class HueCommandController {
     public Object toggle(@PathVariable String kind, @PathVariable String key,
             @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
         return answer(request, commands.toggle(kind, key, body, ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Steps the brightness of a room or zone up (STEP-10); from off it turns on at the step.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param body the optional body, {@code {step, transitionMs}}
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/{kind:rooms|zones}/{key}/brightness/up")
+    public Object brightnessUp(@PathVariable String kind, @PathVariable String key,
+            @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return answer(request, commands.brightness(kind, key, BrightnessStepSpec.Direction.UP, body,
+            ClientIdFilter.clientId(request)));
+    }
+
+    /**
+     * Steps the brightness of a room or zone down (STEP-10); it never turns the lights off.
+     *
+     * @param kind {@code rooms} or {@code zones}
+     * @param key the group's key
+     * @param body the optional body, {@code {step, transitionMs}}
+     * @param request the request
+     * @return 202, or the waited-for outcome
+     */
+    @PostMapping("/v1/{kind:rooms|zones}/{key}/brightness/down")
+    public Object brightnessDown(@PathVariable String kind, @PathVariable String key,
+            @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return answer(request, commands.brightness(kind, key, BrightnessStepSpec.Direction.DOWN, body,
+            ClientIdFilter.clientId(request)));
     }
 
     /**

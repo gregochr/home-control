@@ -18,6 +18,10 @@ final class HueApiSummaries {
             Map.entry("POST " + KEY + "/off", "Turn a room or zone off; optional transitionMs"),
             Map.entry("POST " + KEY + "/toggle",
                 "Switch a room or zone to the opposite of its state when the command runs"),
+            Map.entry("POST " + KEY + "/brightness/up", "Raise the brightness of a room or zone by a step; "
+                + "from off, turn it on at the step"),
+            Map.entry("POST " + KEY + "/brightness/down", "Lower the brightness of a room or zone by a step; it "
+                + "never turns the lights off, and does nothing when they are"),
             Map.entry("PUT " + KEY + "/light",
                 "Set on, brightness (percent) and colour temperature (mirek) of a room or zone"),
             Map.entry("POST /v1/scenes/{scene}/recall", "Recall a scene in the group it belongs to"),

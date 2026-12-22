@@ -13,6 +13,7 @@ import java.util.stream.Stream;
 
 import com.jayway.jsonpath.JsonPath;
 import org.gregochr.home.hue.command.AllOffSpec;
+import org.gregochr.home.hue.command.BrightnessStepSpec;
 import org.gregochr.home.hue.command.HueSpec;
 import org.gregochr.home.hue.command.LightSpec;
 import org.gregochr.home.hue.command.OffSpec;
@@ -56,6 +57,14 @@ class HueApiTest extends HueApiTestBase {
         return Stream.of(
             Arguments.of("POST", "/v1/rooms/room_1/on", "{\"transitionMs\":400}", new OnSpec(400)),
             Arguments.of("POST", "/v1/zones/zone_a/on", null, new OnSpec(null)),
+            Arguments.of("POST", "/v1/rooms/room_1/brightness/up", null,
+                new BrightnessStepSpec(BrightnessStepSpec.Direction.UP, 5, null)),
+            Arguments.of("POST", "/v1/zones/zone_a/brightness/up", "{\"step\":100,\"transitionMs\":0}",
+                new BrightnessStepSpec(BrightnessStepSpec.Direction.UP, 100, 0)),
+            Arguments.of("POST", "/v1/rooms/room_1/brightness/down", "{\"step\":1,\"transitionMs\":800}",
+                new BrightnessStepSpec(BrightnessStepSpec.Direction.DOWN, 1, 800)),
+            Arguments.of("POST", "/v1/zones/zone_b/brightness/down", "{}",
+                new BrightnessStepSpec(BrightnessStepSpec.Direction.DOWN, 5, null)),
             Arguments.of("POST", "/v1/rooms/room_1/off", "{\"transitionMs\":0}", new OffSpec(0)),
             Arguments.of("POST", "/v1/zones/zone_b/off", "", new OffSpec(null)),
             Arguments.of("POST", "/v1/rooms/room_1/toggle", "{}", new ToggleSpec(null)),

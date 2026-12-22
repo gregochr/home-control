@@ -4,23 +4,20 @@ import java.util.Optional;
 
 import org.gregochr.home.hue.bridge.BridgeClient;
 import org.gregochr.home.hue.bridge.BridgeHealth;
-import org.gregochr.home.hue.bridge.BridgeResult;
 import org.gregochr.home.hue.catalogue.Catalogue;
 import org.gregochr.home.hue.catalogue.CatalogueService;
-import org.gregochr.home.hue.catalogue.HueProblems;
 import org.gregochr.home.platform.core.command.CommandExecutor;
 import org.gregochr.home.platform.core.command.ExecutionContext;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.QueuedCommand;
 import org.gregochr.home.platform.core.command.RampPoint;
 
-import tools.jackson.databind.JsonNode;
-
 /**
  * Runs a command against the bridge (STEP-3, "Commands and controllers"). Each command is exactly one bridge call,
  * which takes one group-class slot at the limiter inside {@link BridgeClient}; only all-off does anything first
  * (see {@link AllOffRunner}), and a snapshot restore makes one light-class call per light
- * (see {@link SnapshotCommands}).
+ * (see {@link SnapshotCommands}). A brightness step may make none: down on a group that is off does nothing, and a
+ * group with no dimmable lights refuses it (STEP-10).
  *
  * <p>When a command runs it checks that its group, and a recalled scene, are still in the current catalogue: if the
  * group was deleted or renamed away after the command was accepted, it fails {@code unknown-resource}. After a
@@ -32,9 +29,8 @@ import tools.jackson.databind.JsonNode;
  */
 public final class HueExecutor implements CommandExecutor {
 
-    private final BridgeClient client;
     private final CatalogueService catalogue;
-    private final BridgeOutcomes outcomes;
+    private final GroupCalls calls;
     private final AllOffRunner allOff;
     private final SnapshotCommands snapshots;
     private final HueRampStarter rampStarter;
@@ -69,9 +65,9 @@ public final class HueExecutor implements CommandExecutor {
      */
     public HueExecutor(BridgeClient client, BridgeHealth health, CatalogueService catalogue,
             Runnable refreshCache, HueRampPacer pacer, int maxRamps) {
-        this.client = client;
         this.catalogue = catalogue;
-        this.outcomes = new BridgeOutcomes(health, refreshCache);
+        BridgeOutcomes outcomes = new BridgeOutcomes(health, refreshCache);
+        this.calls = new GroupCalls(client, outcomes, catalogue);
         this.allOff = new AllOffRunner(client, outcomes);
         this.snapshots = new SnapshotCommands(client, outcomes, catalogue);
         this.rampStarter = new HueRampStarter(maxRamps);
@@ -82,7 +78,7 @@ public final class HueExecutor implements CommandExecutor {
     public Outcome.Executed execute(QueuedCommand command, ExecutionContext context) throws InterruptedException {
         Optional<Catalogue> current = catalogue.catalogue();
         if (current.isEmpty()) {
-            return gone();
+            return GroupCalls.gone();
         }
         if (command.spec() instanceof RampPoint) {
             return rampPoints.run(command, context, current.get());
@@ -93,7 +89,7 @@ public final class HueExecutor implements CommandExecutor {
         }
         Optional<Catalogue.Group> group = current.get().group(context.resource());
         if (group.isEmpty()) {
-            return gone();
+            return GroupCalls.gone();
         }
         if (spec instanceof RampSpec ramp) {
             return rampStarter.start(ramp, context, current.get());
@@ -103,42 +99,14 @@ public final class HueExecutor implements CommandExecutor {
 
     private Outcome.Executed lighting(QueuedCommand command, HueSpec spec, Catalogue.Group group, Catalogue current,
             ExecutionContext context) throws InterruptedException {
-        RampOverrides.cancelOverlapping(command, context, current);
-        if (spec instanceof RecallSpec recall) {
-            return recall(recall, group, current, context);
+        Optional<Outcome.Executed> nothing = calls.withoutCall(spec, group, context);
+        if (nothing.isPresent()) {
+            return nothing.get();
         }
+        RampOverrides.cancelOverlapping(command, context, current);
         if (snapshots.handles(spec)) {
             return snapshots.run(command, context, current, group);
         }
-        if (group.groupedLightId() == null) {
-            return gone();
-        }
-        long since = outcomes.mark();
-        return finish(client.putGroupedLight(group.groupedLightId(), PutBodies.groupedLight(spec, context.target()),
-            context.runDeadline()), since, current, context);
-    }
-
-    private Outcome.Executed recall(RecallSpec spec, Catalogue.Group group, Catalogue current,
-            ExecutionContext context) throws InterruptedException {
-        Optional<Catalogue.SceneEntry> scene = current.scene(spec.scene());
-        if (scene.isEmpty() || !scene.get().group().equals(group.resource())) {
-            return gone();
-        }
-        long since = outcomes.mark();
-        return finish(client.recallScene(scene.get().hueId(), PutBodies.recall(spec), context.runDeadline()), since,
-            current, context);
-    }
-
-    private Outcome.Executed finish(BridgeResult<JsonNode> result, long since, Catalogue current,
-            ExecutionContext context) {
-        Outcome.Executed outcome = outcomes.settle(result, since);
-        if (outcome instanceof Outcome.Succeeded) {
-            current.overlap().of(context.resource()).forEach(context.ledger()::clearSettling);
-        }
-        return outcome;
-    }
-
-    private static Outcome.Executed gone() {
-        return new Outcome.Failed(HueProblems.unknown("The group or scene is no longer on the bridge"));
+        return calls.run(spec, group, current, context);
     }
 }

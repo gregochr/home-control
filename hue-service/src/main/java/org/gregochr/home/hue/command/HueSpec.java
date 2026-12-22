@@ -9,12 +9,13 @@ import org.gregochr.home.platform.core.command.CommandSpec;
 import org.gregochr.home.platform.core.command.Combination;
 
 /**
- * The commands hue-service takes, as {@link CommandSpec}s (PLAN 3.3, 6.2). Every one is a desired-state command:
- * none ever goes stale, and nothing combines unless a spec says so. All hooks are pure.
+ * The commands hue-service takes, as {@link CommandSpec}s (PLAN 3.3, 6.2). All but one are desired-state commands,
+ * which never go stale; {@link BrightnessStepSpec} is relative, so it does (STEP-10). Nothing combines unless a spec
+ * says so. All hooks are pure.
  */
 public sealed interface HueSpec extends CommandSpec
-        permits OnSpec, OffSpec, ToggleSpec, LightSpec, RecallSpec, AllOffSpec, SnapshotSpec, RestoreSpec,
-        RampSpec {
+        permits OnSpec, OffSpec, ToggleSpec, BrightnessStepSpec, LightSpec, RecallSpec, AllOffSpec, SnapshotSpec,
+        RestoreSpec, RampSpec {
 
     /** What a transition adds to the time {@code desired} may wait for the bridge to report the result. */
     Duration SETTLE_MARGIN = Duration.ofSeconds(3);

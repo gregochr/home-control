@@ -54,6 +54,23 @@ class HuePropertiesTest {
     }
 
     @Test
+    void theBrightnessStepDefaultsToFiveIsBoundAndMustBeFromOneToAHundred() {
+        Map<String, String> base = Map.of("hue.bridge-ip", "192.0.2.1", "hue.bridge-id", "0000000000000000");
+        assertThat(bind(base).brightnessStep()).isEqualTo(5);
+        assertThat(bindStep("1").brightnessStep()).isEqualTo(1);
+        assertThat(bindStep("100").brightnessStep()).isEqualTo(100);
+        for (String bad : new String[] {"0", "101"}) {
+            assertThatThrownBy(() -> bindStep(bad)).rootCause().isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("hue.brightness-step");
+        }
+    }
+
+    private static HueProperties bindStep(String step) {
+        return bind(Map.of("hue.bridge-ip", "192.0.2.1", "hue.bridge-id", "0000000000000000",
+            "hue.brightness-step", step));
+    }
+
+    @Test
     void theRampLimitDefaultsToEightIsBoundAndMustBeAtLeastOne() {
         Map<String, String> base = Map.of("hue.bridge-ip", "192.0.2.1", "hue.bridge-id", "0000000000000000");
         assertThat(bind(base).ramps().maxActive()).isEqualTo(8);

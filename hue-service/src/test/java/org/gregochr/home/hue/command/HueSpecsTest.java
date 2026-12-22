@@ -77,7 +77,13 @@ class HueSpecsTest {
     private static List<IntFunction<HueSpec>> transitionSpecs() {
         return List.of(ms -> new LightSpec(null, 50.0, null, ms), ms -> new OnSpec(ms), ms -> new OffSpec(ms),
             ms -> new RecallSpec(SCENE, RecallMode.ACTIVE, null, ms), ms -> new AllOffSpec(ms),
-            ms -> new ToggleSpec(ms), ms -> new RestoreSpec(ms));
+            ms -> new ToggleSpec(ms), ms -> new BrightnessStepSpec(BrightnessStepSpec.Direction.UP, 5, ms));
+    }
+
+    @Test
+    void aRestoreSettlesOnApplySoItHoldsNothingAfterItSucceeds() {
+        assertThat(new RestoreSpec(10_000).settlesOnApply()).isTrue();
+        assertThat(new RestoreSpec(10_000).settleTimeout()).isEmpty();
     }
 
     @Test

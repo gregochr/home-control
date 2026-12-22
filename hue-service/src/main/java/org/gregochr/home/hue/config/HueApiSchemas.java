@@ -11,6 +11,7 @@ import static org.gregochr.home.platform.web.openapi.FieldSpec.strings;
 import java.util.List;
 import java.util.Map;
 
+import org.gregochr.home.hue.command.BrightnessStepSpec;
 import org.gregochr.home.hue.command.Validation;
 import org.gregochr.home.platform.core.ramp.Curve;
 import org.gregochr.home.platform.web.openapi.BodySpec;
@@ -32,6 +33,12 @@ final class HueApiSchemas {
     private static final String UNRESOLVED = "unresolved";
 
     private static final ObjectSpec TRANSITION_REQUEST = ObjectSpec.of("TransitionRequest", transition());
+    private static final ObjectSpec BRIGHTNESS_STEP_REQUEST = ObjectSpec.of("BrightnessStepRequest",
+        integer("step").nullable().range(1, BrightnessStepSpec.MAX_AMOUNT).describe("The step in percentage points; "
+            + "absent for the service's hue.brightness-step (default 5)"),
+        integer(TRANSITION).nullable().range(0, Validation.MAX_STEP_TRANSITION_MS)
+            .describe("The fade, in milliseconds; at most 800, unlike the other commands; absent for the "
+                + "bridge's own"));
     private static final ObjectSpec LIGHT_REQUEST = ObjectSpec.of("LightRequest",
         bool("on").nullable().describe("true to turn on, false to turn off"),
         brightness(), mirek().describe("The colour temperature"), transition())
@@ -86,7 +93,10 @@ final class HueApiSchemas {
      */
     static Map<String, BodySpec> bodies() {
         BodySpec transition = BodySpec.optional(TRANSITION_REQUEST);
-        return Map.of("POST " + KEY + "/on", transition,
+        BodySpec step = BodySpec.optional(BRIGHTNESS_STEP_REQUEST);
+        return Map.of("POST " + KEY + "/brightness/up", step,
+            "POST " + KEY + "/brightness/down", step,
+            "POST " + KEY + "/on", transition,
             "POST " + KEY + "/off", transition,
             "POST " + KEY + "/toggle", transition,
             "POST /v1/bridge/home/all-off", transition,
