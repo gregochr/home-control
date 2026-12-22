@@ -162,6 +162,36 @@ class ValidationTest {
         rejected(() -> Validation.recall(json("{\"transitionMs\":6000001}")), "transitionMs");
     }
 
+    // ---- brightness step ----
+
+    @Test
+    void aBrightnessStepWithNothingGivenHasNeitherAStepNorATransition() {
+        Validation.StepRequest nothing = new Validation.StepRequest(null, null);
+        assertThat(Validation.brightnessStep(null)).isEqualTo(nothing);
+        assertThat(Validation.brightnessStep(json("{}"))).isEqualTo(nothing);
+        assertThat(Validation.brightnessStep(json("{\"step\":null,\"transitionMs\":null}"))).isEqualTo(nothing);
+    }
+
+    @Test
+    void aBrightnessStepCarriesWhatItIsGivenUpToBothBounds() {
+        assertThat(Validation.brightnessStep(json("{\"step\":1,\"transitionMs\":0}")))
+            .isEqualTo(new Validation.StepRequest(1, 0));
+        assertThat(Validation.brightnessStep(json("{\"step\":100,\"transitionMs\":800}")))
+            .isEqualTo(new Validation.StepRequest(100, 800));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "101", "1.5", "\"5\""})
+    void aStepOutsideOneToOneHundredIs400(String value) {
+        rejected(() -> Validation.brightnessStep(json("{\"step\":" + value + "}")), "step");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-1", "801", "1.5", "\"5\""})
+    void aStepsTransitionOutsideZeroToEightHundredIs400(String value) {
+        rejected(() -> Validation.brightnessStep(json("{\"transitionMs\":" + value + "}")), "transitionMs");
+    }
+
     // ---- restore ----
 
     @Test

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.gregochr.home.hue.catalogue.Fx;
+import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandStatus;
 import org.gregochr.home.platform.core.command.RampCommands;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
@@ -53,6 +54,26 @@ class HueCommandsTest {
         rename(original);
         assertUnknown("den");
         assertThat(rig.phase(commands.on("rooms", "room_1", null, "c"))).isEqualTo(CommandStatus.Phase.QUEUED);
+    }
+
+    @Test
+    void aBrightnessStepTakesTheConfiguredStepUnlessTheBodyGivesOneAndCarriesItsDirectionAndFade()
+            throws Exception {
+        try (CapturingQueues capture = new CapturingQueues(rig)) {
+            HueCommands configured = new HueCommands(rig.service, capture.queues, CapturingQueues.window(rig), 12);
+
+            CommandId defaulted = configured.brightness("rooms", "room_1", BrightnessStepSpec.Direction.UP, null,
+                "c");
+            assertThat(capture.run(defaulted).spec())
+                .isEqualTo(new BrightnessStepSpec(BrightnessStepSpec.Direction.UP, 12, null));
+            assertThat(capture.run(defaulted).resource()).isEqualTo(Fx.ROOM_1);
+
+            CommandId given = configured.brightness("zones", "zone_b", BrightnessStepSpec.Direction.DOWN,
+                new JsonMapper().readTree("{\"step\":30,\"transitionMs\":400}"), "c");
+            assertThat(capture.run(given).spec())
+                .isEqualTo(new BrightnessStepSpec(BrightnessStepSpec.Direction.DOWN, 30, 400));
+            assertThat(capture.run(given).resource()).isEqualTo(Fx.ZONE_B);
+        }
     }
 
     @Test

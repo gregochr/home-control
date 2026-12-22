@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.gregochr.home.hue.command.BrightnessStepSpec.Direction.DOWN;
 import static org.gregochr.home.hue.command.BrightnessStepSpec.Direction.UP;
 
-
 import org.gregochr.home.hue.bridge.FakeBridge;
 import org.gregochr.home.hue.catalogue.Fx;
 import org.gregochr.home.platform.core.ResourceId;

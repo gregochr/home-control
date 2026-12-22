@@ -13,6 +13,7 @@ import org.gregochr.home.hue.catalogue.HueFamilyProjection;
 import org.gregochr.home.hue.catalogue.Lighting;
 import org.gregochr.home.platform.core.ResourceKey;
 import org.gregochr.home.platform.core.command.Combination;
+import org.gregochr.home.platform.core.ramp.Curve;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -170,6 +171,13 @@ class HueSpecsTest {
         assertThat(RECALL.covers(RECALL)).isTrue();
         assertThat(RECALL.covers(OFF)).isFalse();
         assertThat(RECALL.covers(TOGGLE)).isFalse();
+    }
+
+    @Test
+    void aRecallCoversAnEarlierRampButNotASnapshot() {
+        assertThat(RECALL.covers(new RampSpec(new RampRequest("k", Curve.LINEAR, null, 80.0, null, null, 60_000,
+            null, false)))).isTrue();
+        assertThat(RECALL.covers(new SnapshotSpec())).isFalse();
     }
 
     @Test
