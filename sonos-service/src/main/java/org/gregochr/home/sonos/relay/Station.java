@@ -2,13 +2,16 @@ package org.gregochr.home.sonos.relay;
 
 import java.net.InetAddress;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Waiter;
@@ -18,7 +21,7 @@ import org.gregochr.home.platform.core.time.Waiter;
  * thread that owns the upstream connection (docs/STEP-11.md 3.4). That thread runs only while someone listens or has
  * asked in the last {@link #LINGER}. The lock guards the fields and is never held across any input or output.
  */
-public final class Station {
+public final class Station implements RelayStation {
 
     /** How long the upstream stays open after the last listener or request. */
     public static final Duration LINGER = Duration.ofSeconds(60);
@@ -43,7 +46,10 @@ public final class Station {
     private Thread owner;
     private boolean running;
     private boolean closed;
+    private boolean refused;
     private int listeners;
+    /** The connections open now, by the address they came from. */
+    private final Map<InetAddress, Integer> serving = new HashMap<>();
     private long idleSince;
     private long startedAt;
     private long lastAudioAt;
@@ -66,6 +72,7 @@ public final class Station {
      * @param deadline when to give up
      * @return true if valid audio is flowing
      */
+    @Override
     public boolean awaitAudio(Deadline deadline) {
         return openAndAwait(deadline, this::flowingLocked);
     }
@@ -76,6 +83,7 @@ public final class Station {
      * @param deadline when to give up
      * @return the verdict so far
      */
+    @Override
     public Verdict awaitVerdict(Deadline deadline) {
         openAndAwait(deadline, () -> verdict != Verdict.PENDING);
         return verdict();
@@ -91,9 +99,11 @@ public final class Station {
         lock.lock();
         try {
             if (!ensureRunning()) {
+                refused = !closed && verdict != Verdict.UNSUITABLE;
                 return Optional.empty();
             }
             listeners++;
+            serving.merge(from, 1, Integer::sum);
             history.connected(from, ticker.getAsLong());
             return Optional.of(new Listener(this, from));
         } finally {
@@ -101,17 +111,28 @@ public final class Station {
         }
     }
 
+    @Override
+    public boolean listening() {
+        return locked(() -> listeners > 0);
+    }
+
+    @Override
+    public Set<InetAddress> listeningFrom() {
+        return locked(() -> Set.copyOf(serving.keySet()));
+    }
+
+    @Override
+    public boolean refused() {
+        return locked(() -> refused);
+    }
+
     /** Whether valid audio has arrived within the silence that would count as a cut. */
     public boolean flowing() {
-        lock.lock();
-        try {
-            return flowingLocked();
-        } finally {
-            lock.unlock();
-        }
+        return locked(this::flowingLocked);
     }
 
     /** How long there has been no audio: since the last of it, or since opening. Zero when not open. */
+    @Override
     public Duration silence() {
         lock.lock();
         try {
@@ -125,33 +146,20 @@ public final class Station {
     }
 
     /** The joins that found no match in the last ten minutes. */
+    @Override
     public int failedJoins() {
-        lock.lock();
-        try {
-            return history.failedJoins(ticker.getAsLong());
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> history.failedJoins(ticker.getAsLong()));
     }
 
     /** The verdict so far. */
+    @Override
     public Verdict verdict() {
-        lock.lock();
-        try {
-            return verdict;
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> verdict);
     }
 
     /** The upstream's content type, once it has answered. */
     public Optional<String> contentType() {
-        lock.lock();
-        try {
-            return Optional.ofNullable(contentType);
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> Optional.ofNullable(contentType));
     }
 
     /**
@@ -161,23 +169,15 @@ public final class Station {
      * @param since a ticker reading; only a connection at or after it counts
      * @return true if one has
      */
+    @Override
     public boolean connectedSince(InetAddress from, long since) {
-        lock.lock();
-        try {
-            return history.connectedSince(from, since);
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> history.connectedSince(from, since));
     }
 
     /** The latest connections that ended, oldest first. */
+    @Override
     public List<Ending> endings() {
-        lock.lock();
-        try {
-            return history.endings();
-        } finally {
-            lock.unlock();
-        }
+        return locked(history::endings);
     }
 
     /** Stops the station for good: its upstream is closed and its listeners end. */
@@ -197,6 +197,16 @@ public final class Station {
             stream.close();
         }
         Stations.stop(thread);
+    }
+
+    /** Reads with the lock held. */
+    private <T> T locked(Supplier<T> read) {
+        lock.lock();
+        try {
+            return read.get();
+        } finally {
+            lock.unlock();
+        }
     }
 
     private boolean openAndAwait(Deadline deadline, BooleanSupplier ready) {
@@ -229,6 +239,7 @@ public final class Station {
             return false;
         }
         running = true;
+        refused = false;
         heardAudio = false;
         silenceLimit = Puller.SILENCE_LEAST;
         startedAt = ticker.getAsLong();
@@ -289,12 +300,7 @@ public final class Station {
     }
 
     boolean wanted() {
-        lock.lock();
-        try {
-            return wantedLocked();
-        } finally {
-            lock.unlock();
-        }
+        return locked(this::wantedLocked);
     }
 
     /** Publishes the open stream so that closing can end it; false if the station closed meanwhile. */
@@ -337,30 +343,15 @@ public final class Station {
     }
 
     boolean holdsAudio() {
-        lock.lock();
-        try {
-            return ring.end() > ring.base();
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> ring.end() > ring.base());
     }
 
     byte[] held() {
-        lock.lock();
-        try {
-            return ring.held();
-        } finally {
-            lock.unlock();
-        }
+        return locked(ring::held);
     }
 
     long audioNanos() {
-        lock.lock();
-        try {
-            return ring.audioNanos();
-        } finally {
-            lock.unlock();
-        }
+        return locked(ring::audioNanos);
     }
 
     void append(byte[] data, int from, int length) {
@@ -379,12 +370,7 @@ public final class Station {
     }
 
     Set<String> titlesReplaced(long overlap) {
-        lock.lock();
-        try {
-            return ring.titlesReplaced(overlap);
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> ring.titlesReplaced(overlap));
     }
 
     void title(String title) {
@@ -475,6 +461,7 @@ public final class Station {
         try {
             long now = ticker.getAsLong();
             listeners--;
+            serving.computeIfPresent(from, (address, open) -> open == 1 ? null : open - 1);
             // The linger counts from here once nobody listens; until then this is not looked at.
             idleSince = now;
             history.ended(new Ending(from, reason, now));

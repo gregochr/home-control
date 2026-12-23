@@ -164,6 +164,12 @@ A third, separate kind of target, under its own rules. Nothing the speaker rules
   `2130706433` and `0x7f.0x1`, an explicit named list, because the refusal tests for outside art must name the forms an
   attacker would use. Near misses are still found.
 
+## Note, 2026-12-23: the radio relay
+
+The radio relay (ADR-0037) is a second fetcher of outside content. It uses these address rules and pins the address it
+checked, for addresses learned from a speaker only. With a JDK setting that lets a certificate cause a fetch switched
+on, the relay stays off with one warning, as outside art does.
+
 ## Related
 
 - `docs/STEP-8F.md` (the reviewed plan); [ADR-0030](0030-artwork-proxy.md), [ADR-0014](0014-lan-boundary-no-auth.md),

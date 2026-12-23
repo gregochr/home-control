@@ -10,6 +10,7 @@ import org.gregochr.home.platform.core.command.RampPacer;
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.command.RampWatch;
 import org.gregochr.home.platform.core.command.WatchResult;
+import org.gregochr.home.sonos.command.ReloadWindows;
 import org.gregochr.home.sonos.command.SonosRampSettings;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.junit.jupiter.api.Test;
@@ -33,7 +34,7 @@ class SonosRampBeansTest {
     @Test
     void theBeansWatchAnswersForReportsOfNoRoomAndIgnoresThemWhileAPauseIsTried() {
         RampWatch watch = new SonosRampBeans().rampWatch(Mockito.mock(RoomStates.class), () -> 0L,
-            SonosRampSettings.DEFAULT);
+            SonosRampSettings.DEFAULT, new ReloadWindows(() -> 0L));
         RampView ramp = Mockito.mock(RampView.class);
 
         assertThat(watch.onReport("a", "b", ramp)).isEqualTo(WatchResult.NONE);

@@ -379,10 +379,15 @@ Where a decision has an architecture decision record, the entry links to it (`do
     order (round 3c): first every step that can block (the locks, a device read, and the ledger calls that take a
     queue's lock or the queues' registry monitor: `commitPausing`, `pointAimed`, `pointRefused`, and, round 3f,
     `CommandLedger.reads` and `sequenceOf`, which a member makes in `Member.prepare` and a ramp's pause makes before it
-    takes C); then the final checks, all lock-free (the room's group from the link's volatile cache, `RampStops.seen`
+    takes C, and a reload to the relay makes for every room before it reads the speaker); then the final checks, all
+    lock-free (the room's group from the link's volatile cache, `RampStops.seen`
     (a concurrent map), the point's volatile fence, and what `ResourceReads` found: the ramp's published view and the
     applied log, a concurrent map; `CommandLedger.ramp(resource)` and `newerApplied` look the queue up under a monitor
-    on every call and are never final checks, which two ArchUnit rules keep); then the send. A ramp's pause also asks,
+    on every call and are never final checks, which ArchUnit rules keep; `ReloadRunner` asks
+    `ResourceReads.ramp` and `rampAccepted` only, and sends nothing to the relay for a group with a member it has no
+    reads for. A read of what a speaker is playing is not noted in the link's player health at all, success or failure: its
+    monitor would otherwise lie between a reload's last read and its send, and noting failures alone would let two
+    timeouts add up across successes); then the send. A ramp's pause also asks,
     as its last final check under C, whether a tracked member was written since the ramp's base (a set-volume that
     landed while the end waited for C cannot cancel a committed ramp, so it ends done with no pause). **No wait of any kind, including a ledger queue lock, between the
     final checks and the send** (a held lock cannot stop `TopologyCache` publishing, and a cancel lands without C or
@@ -465,9 +470,20 @@ Where a decision has an architecture decision record, the entry links to it (`do
   - an up queued before an all-off that merges with one accepted after it outlives the all-off's sweep (as for `light`);
   - a ramp without `from` straight after a step may start from the last reported level, that step behind.
   [ADR-0036](docs/adr/0036-relative-brightness-by-the-bridge.md)
-- Radio favourites may be relayed by sonos-service to hide cut connections (step 11, not built yet). It learns a station's
+- Radio favourites may be relayed by sonos-service to hide cut connections (step 11). It learns a station's
   address from the speaker, never from a caller or config; anything it cannot relay plays directly. A room that stops by
-  itself is not resumed, and a station started in the Sonos app is not moved to the relay.
+  itself is not resumed, and a station started in the Sonos app is not moved to the relay. The service moves rooms with
+  its own `reload` command, guarded by a direct read and a per-room count of accepted transport, play, ramp and grouping
+  commands (volume and mute do not count; "accepted" is by the queue, so a refused command ends no claim); the station address is never in state, events, problems or logs; all relay
+  knowledge is in memory, so it is learned again after a restart. A room is started by the service only if a command of
+  its own stopped it (a failed load), or it was playing when a crashed run left it, and never after a later command (a
+  load and its first `Play` are one unit that a waiting command follows; every send after that pair first checks for a
+  later command or a regroup); a room
+  left on a relay address whose favourite is no longer known is cleared, not played. The relay address names the
+  favourite and its version (a hash of its URI); copies are kept and looked up by both, never by the favourite alone, and
+  only the version now known is served (STEP-11 3.5, 3.6). A room is judged by the
+  station its own group's speakers are connected to, not by whether anyone hears the favourite's station; known speakers
+  include bonded players (a stereo pair's other speaker, a sub, surrounds), which the relay admits. The eight versions taken last are kept per favourite.
   [ADR-0037](docs/adr/0037-radio-relay-in-sonos-service.md)
 - A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
   accepted, since the later `light` turns the room on anyway.

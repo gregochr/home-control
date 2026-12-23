@@ -576,7 +576,9 @@ fake (tests).
 included (as hue's `BridgeHealth`):
 - **Hard failures**, which mark the player offline at once: `CONNECT_REFUSED`, `NO_ROUTE`, a second `RESET`, a
   SUBSCRIBE or renewal that fails to connect, and **two consecutive** `TimedOut` results that each ran their own full
-  deadline. A call cut short by a command's deadline, or a lock-wait failure, never counts.
+  deadline. A call cut short by a command's deadline, or a lock-wait failure, never counts. One exception (step 11): a
+  read of what a speaker is playing is not noted at all, success or failure, because a reload sends on that answer at
+  once and noting it takes the health monitor (noting failures alone would let two timeouts add up across successes).
 - **Back online** only on our own successful call to that player (a SOAP answer, or a SUBSCRIBE or renewal accepted).
   **Never from a NOTIFY**: NOTIFY content is a display hint only (PLAN §5.8), and a spoofed one must not bring a
   player back.

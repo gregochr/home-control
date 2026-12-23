@@ -6,6 +6,7 @@ import java.util.Map;
 
 import org.gregochr.home.sonos.room.SonosSettings;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
@@ -29,6 +30,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param mdnsGroup the mDNS group the search joins (its default is in {@code application.yaml}); read only when
  *     {@code mdns} is on
  * @param ramps the limits of ramps
+ * @param relay the radio relay (ADR-0037)
  */
 @ConfigurationProperties("sonos")
 public record SonosProperties(@DefaultValue("8781") int serverPort, @DefaultValue("3400") int eventPort,
@@ -37,7 +39,31 @@ public record SonosProperties(@DefaultValue("8781") int serverPort, @DefaultValu
         @DefaultValue Map<String, Integer> maxVolumePerRoom, String defaultCoordinator,
         @DefaultValue("10m") Duration favouritesRefresh, @DefaultValue Pins pins,
         @DefaultValue("true") boolean mdns, String mdnsGroup, @DefaultValue Art art,
-        @DefaultValue Ramps ramps) {
+        @DefaultValue Ramps ramps, @DefaultValue Relay relay) {
+
+    /** Marks the canonical constructor as the one that binds. */
+    @ConstructorBinding
+    public SonosProperties {
+    }
+
+    /** The properties with the relay as it is by default. */
+    public SonosProperties(int serverPort, int eventPort, int ssdpPort, String advertiseIp, List<String> seedIps,
+            String household, int volumeStep, int maxVolume, Map<String, Integer> maxVolumePerRoom,
+            String defaultCoordinator, Duration favouritesRefresh, Pins pins, boolean mdns, String mdnsGroup,
+            Art art, Ramps ramps) {
+        this(serverPort, eventPort, ssdpPort, advertiseIp, seedIps, household, volumeStep, maxVolume,
+            maxVolumePerRoom, defaultCoordinator, favouritesRefresh, pins, mdns, mdnsGroup, art, ramps,
+            new Relay(true, 8791));
+    }
+
+    /**
+     * The radio relay: {@code sonos.relay.enabled} and {@code sonos.relay.port}.
+     *
+     * @param enabled whether radio is relayed
+     * @param port the port speakers play from
+     */
+    public record Relay(@DefaultValue("true") boolean enabled, @DefaultValue("8791") int port) {
+    }
 
     /**
      * Ramps.
@@ -88,6 +114,7 @@ public record SonosProperties(@DefaultValue("8781") int serverPort, @DefaultValu
         return SonosSettings.parse(new SonosSettings.Raw(serverPort, eventPort, ssdpPort, advertiseIp, seedIps,
             household, volumeStep, maxVolume, maxVolumePerRoom, defaultCoordinator, favouritesRefresh, pins.rooms(),
             pins.favourites(), mdns, mdnsGroup,
-            new SonosSettings.Raw.Art(art.outside(), art.outsideHosts())));
+            new SonosSettings.Raw.Art(art.outside(), art.outsideHosts()),
+            new SonosSettings.Raw.Relay(relay.enabled(), relay.port())));
     }
 }

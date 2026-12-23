@@ -105,7 +105,8 @@ final class RelayConnection {
         boolean started = false;
         try {
             while (ended.get() == null) {
-                Optional<Chunk> chunk = listener.next(Deadline.after(ticker, SLICE));
+                // Never past the first audio's time: a wait dated after that time had gone by would not end for it.
+                Optional<Chunk> chunk = listener.next(started ? Deadline.after(ticker, SLICE) : first.atMost(SLICE));
                 if (chunk.isPresent()) {
                     if (!started) {
                         write(out, headers(station, titles != null));

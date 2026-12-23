@@ -246,7 +246,8 @@ public interface CommandLedger {
     OptionalLong sequenceOf(CommandId command);
 
     /**
-     * The ramp installed on a resource, as last published; it takes no lock.
+     * The ramp installed on a resource, as last published. It takes no queue lock, but looking the queue up takes the
+     * queues' registry monitor, so it is not a final check: those use {@link #reads(ResourceId)}.
      *
      * @param resource the resource
      * @return the ramp, or empty

@@ -127,9 +127,11 @@ final class ResourceQueue extends LockedQueue {
      * Plans and commits a command. Everything that can fail runs before anything is changed, so a rejection or a
      * failing hook leaves the queue as it was. Its sequence and tick are taken in the inserting critical section.
      *
+     * @param accepted run once, under the lock, when nothing can reject the command any more and before it is in the
+     *     queue; not run for a re-post. If it throws, the command is not accepted and the queue is as it was
      * @return the command's ID, or the ID of the ramp it re-posts
      */
-    CommandId enqueue(QueuedCommand command) {
+    CommandId enqueue(QueuedCommand command, Runnable accepted) {
         lock.lock();
         try {
             if (closed) {
@@ -140,10 +142,11 @@ final class ResourceQueue extends LockedQueue {
                 return existing.get();
             }
             QueuedCommand numbered = command.accepted(links.sequence().getAsLong(), deps.ticker().getAsLong());
-            PlanResult.Plan plan = planned(numbered);
+            var plan = QueuePlanner.admit(queued, numbered, id);
             if (closed) {
                 throw Problems.shuttingDown();
             }
+            accepted.run();
             queued = new ArrayList<>(plan.queue());
             plan.settled().forEach(settled ->
                 settle(settled.command(), lane.unstarted(settled.command(), settled.outcome())));
@@ -157,15 +160,6 @@ final class ResourceQueue extends LockedQueue {
             release();
             outcomes.wake();
         }
-    }
-
-    private PlanResult.Plan planned(QueuedCommand command) {
-        if (!(QueuePlanner.plan(queued, command) instanceof PlanResult.Plan plan)) {
-            throw Problems.queueFull(id);
-        }
-        plan.settled().forEach(settled ->
-            settled.outcome().event(settled.command().id(), settled.command().spec().name()));
-        return plan;
     }
 
     /**

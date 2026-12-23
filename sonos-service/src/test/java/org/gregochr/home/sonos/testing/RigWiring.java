@@ -9,15 +9,10 @@ import java.util.function.Supplier;
 import org.gregochr.home.platform.core.command.CommandQueues;
 import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.command.QueueDependencies;
+import org.gregochr.home.platform.core.command.RampRunner;
 import org.gregochr.home.platform.core.command.RampWindow;
-import org.gregochr.home.platform.core.testing.AdvancingWaiter;
-import org.gregochr.home.platform.core.testing.ManualClock;
-import org.gregochr.home.platform.core.time.Waiter;
-import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.command.RampIntake;
 import org.gregochr.home.sonos.command.SonosCommands;
-import org.gregochr.home.sonos.command.SonosExecutor;
-import org.gregochr.home.sonos.command.SonosRampSettings;
 import org.gregochr.home.sonos.room.RoomLookup;
 import org.gregochr.home.sonos.room.RoomStates;
 import org.gregochr.home.sonos.room.SonosSettings;
@@ -55,14 +50,10 @@ final class RigWiring {
         this.deps = built;
     }
 
-    QueueDependencies dependencies() {
-        return deps;
-    }
-
-    /** Keeps the ramp runner's wiring, whose watch counts the reports it has judged. */
-    RigRamps keep(RigRamps made) {
-        this.ramps = made;
-        return made;
+    /** Makes the rig's ramp runner, keeping its wiring, whose watch counts the reports it has judged. */
+    RampRunner ramps(SonosRig rig) {
+        this.ramps = RigRamps.of(rig.queues, deps, rig.states, rig.time.ticker(), rig.relayHook.windows);
+        return ramps.runner();
     }
 
     /** How many reports the ramp watch has finished judging. */
@@ -84,30 +75,5 @@ final class RigWiring {
 
     int refreshCount() {
         return refreshes.get();
-    }
-
-    /** The executor, with manual time for the waits between a regroup's reads. */
-    SonosExecutor executor(FakeSonos sonos, RoomStates states, HouseholdLocks locks, ManualClock clock,
-                           Duration relativeLockWait, int maxRamps) {
-        SonosRampSettings ramp = maxRamps > 0
-            ? new SonosRampSettings(maxRamps, SonosRampSettings.DEFAULT.markLifeNanos(),
-                SonosRampSettings.DEFAULT.stops()) : SonosRampSettings.DEFAULT;
-        return new SonosExecutor(sonos, states, locks, refresh(), wakingWaiter(clock),
-            new SonosExecutor.Timing(relativeLockWait, Duration.ofSeconds(2)), ramp);
-    }
-
-    /**
-     * A waiter that advances manual time, and now and then wakes early without any time passing, as a real condition
-     * can, so a wait has to check the clock again. It is deterministic: every third wait wakes early, every third
-     * advances time and still reports a wake-up, the rest advance time and report the deadline.
-     */
-    private static Waiter wakingWaiter(ManualClock clock) {
-        Waiter advancing = new AdvancingWaiter(clock);
-        AtomicInteger waits = new AtomicInteger();
-        return (condition, deadline) -> switch (waits.getAndIncrement() % 3) {
-            case 0 -> true;
-            case 1 -> advancing.awaitUntil(condition, deadline) || true;
-            default -> advancing.awaitUntil(condition, deadline);
-        };
     }
 }

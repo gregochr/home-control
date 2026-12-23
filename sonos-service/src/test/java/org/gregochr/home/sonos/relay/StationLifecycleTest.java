@@ -52,6 +52,20 @@ class StationLifecycleTest {
     }
 
     @Test
+    void aStationIsListeningOnlyWhileASpeakerIsBeingServed() {
+        ScriptedUpstream.Connection connection = rig.upstream.connection().data(SOME);
+        Station station = rig.station();
+        assertThat(station.listening()).isFalse();
+        Listener listener = station.listen(Rig.SPEAKER).orElseThrow();
+        connection.awaitParked();
+
+        assertThat(station.listening()).isTrue();
+        listener.close();
+
+        assertThat(station.listening()).isFalse();
+    }
+
+    @Test
     void aListenerJoiningAsTheLingerRunsOutKeepsTheSameConnection() {
         ScriptedUpstream.Gate gate = new ScriptedUpstream.Gate();
         ScriptedUpstream.Connection connection = rig.upstream.connection().data(SOME).gate(gate).data(SOME);
@@ -190,13 +204,16 @@ class StationLifecycleTest {
         gate.awaitReached();
         four.stream().skip(1).forEach(station -> station.listen(Rig.SPEAKER).orElseThrow());
         Station fifth = rig.station();
+        assertThat(fifth.refused()).isFalse();
         assertThat(fifth.listen(Rig.SPEAKER)).isEmpty();
+        assertThat(fifth.refused()).isTrue();
         assertThat(fifth.awaitAudio(rig.soon())).isFalse();
         first.close();
         rig.ticker.advance(Duration.ofSeconds(61));
         gate.release();
         rig.awaitStopped(four.getFirst());
         assertThat(fifth.listen(Rig.SPEAKER)).isPresent();
+        assertThat(fifth.refused()).isFalse();
     }
 
     @Test
@@ -212,6 +229,8 @@ class StationLifecycleTest {
         assertThat(listener.ended()).isTrue();
         assertThat(station.listen(Rig.SPEAKER)).isEmpty();
         assertThat(rig.station().listen(Rig.SPEAKER)).isEmpty();
+        // Closed is not the same as turned away for want of a place.
+        assertThat(station.refused()).isFalse();
         assertThat(rig.upstream.opens()).isEqualTo(1);
     }
 
@@ -392,5 +411,72 @@ class StationLifecycleTest {
             .containsExactly(Duration.ofMillis(2_500), Duration.ofMillis(2_500));
         rig.ticker.advance(Duration.ofMillis(2_500));
         assertThat(station.flowing()).isFalse();
+    }
+
+    @Test
+    void theAddressesServedAreThoseWithAConnectionStillOpen() {
+        Station station = rig.station();
+        InetAddress other = InetAddress.ofLiteral("192.0.2.9");
+        Listener first = station.listen(Rig.SPEAKER).orElseThrow();
+        Listener again = station.listen(Rig.SPEAKER).orElseThrow();
+        Listener partner = station.listen(other).orElseThrow();
+        assertThat(station.listeningFrom()).containsExactlyInAnyOrder(Rig.SPEAKER, other);
+
+        first.close();
+        partner.close();
+        assertThat(station.listeningFrom()).containsExactly(Rig.SPEAKER);
+
+        again.close();
+        assertThat(station.listeningFrom()).isEmpty();
+        assertThat(station.listening()).isFalse();
+    }
+
+    @Test
+    void aListenerTurnedAwayByAStationJudgedUnsuitableOrClosedIsNotOneForWantOfAPlace() {
+        rig.upstream.connection().withLength();
+        Station unsuitable = rig.station();
+        assertThat(unsuitable.awaitVerdict(rig.soon())).isEqualTo(Verdict.UNSUITABLE);
+        Station closed = rig.station();
+        closed.close();
+
+        assertThat(unsuitable.listen(Rig.SPEAKER)).isEmpty();
+        assertThat(closed.listen(Rig.SPEAKER)).isEmpty();
+
+        assertThat(unsuitable.refused()).isFalse();
+        assertThat(closed.refused()).isFalse();
+    }
+
+    @Test
+    void aStationWithoutAListenerGoesOnOnlyWhileItIsWithinItsLinger() {
+        Station station = rig.station();
+        assertThat(station.carryOn()).isTrue();
+
+        rig.ticker.advance(Station.LINGER);
+
+        assertThat(station.carryOn()).isFalse();
+    }
+
+    @Test
+    void anInterruptedWaitForAudioSaysNoAndKeepsTheInterrupt() {
+        rig.upstream.connection();
+        Station station = rig.station();
+        rig.signalsOnly = true;
+        Thread.currentThread().interrupt();
+
+        assertThat(station.awaitAudio(rig.soon())).isFalse();
+
+        assertThat(Thread.interrupted()).isTrue();
+    }
+
+    @Test
+    void anInterruptedDelayClosesTheStationAndKeepsTheInterrupt() {
+        Station station = rig.station();
+        rig.signalsOnly = true;
+        Thread.currentThread().interrupt();
+
+        station.pause(Duration.ofSeconds(1));
+
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(station.listen(Rig.SPEAKER)).isEmpty();
     }
 }

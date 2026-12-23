@@ -9,15 +9,12 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Ticker;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Every resource's command queue for one service, and the entry point for commands.
@@ -41,9 +38,6 @@ public final class CommandQueues {
      */
     public static final Duration ABORT_BUDGET = Duration.ofSeconds(1);
 
-    private static final Logger LOG = LoggerFactory.getLogger(CommandQueues.class);
-    private static final long DRAIN_SLICE_NANOS = 50_000_000L;
-    private static final long JOIN_SLICE_NANOS = 1_000_000L;
     private static final String UNKNOWN_CLIENT = "unknown";
 
     private final QueueDependencies deps;
@@ -137,7 +131,26 @@ public final class CommandQueues {
      * @throws IllegalStateException if the spec breaks one of its invariants (a bug in the service)
      */
     public CommandId enqueue(ResourceId resource, CommandSpec spec, String clientId) {
+        return enqueue(resource, spec, clientId, () -> { });
+    }
+
+    /**
+     * As {@link #enqueue(ResourceId, CommandSpec, String)}, and tells the caller at the moment the command is
+     * accepted, for a service that keeps its own account of accepted commands. {@code accepted} is run once, on the
+     * calling thread, under the queue's lock: after the last thing that can reject the command, and before the command
+     * is in the queue, so before anyone can see it or run it. It is not run for a rejected command, nor for a re-post
+     * answered with a ramp that is already there. It must be brief, take no lock of its own and not throw; if it does
+     * throw, the command is not accepted, the queue is as it was and the exception reaches the caller.
+     *
+     * @param resource the resource the command acts on
+     * @param spec the command
+     * @param clientId the caller's ID, or null if unknown
+     * @param accepted told that the command is accepted
+     * @return the new command's ID
+     */
+    public CommandId enqueue(ResourceId resource, CommandSpec spec, String clientId, Runnable accepted) {
         Objects.requireNonNull(spec, "spec");
+        Objects.requireNonNull(accepted, "accepted");
         if (!accepting) {
             throw Problems.shuttingDown();
         }
@@ -156,7 +169,7 @@ public final class CommandQueues {
         if (deps.availability().offline(resource, deps.store().get(resource))) {
             throw Problems.deviceOffline(resource);
         }
-        return queue.enqueue(command);
+        return queue.enqueue(command, accepted);
     }
 
     /**
@@ -371,97 +384,12 @@ public final class CommandQueues {
      * @param drain how long to let the queues drain
      */
     public void shutdown(Duration drain) {
-        boolean interrupted = false;
-        try {
-            accepting = false;
-            drain(Deadline.after(nanoTime, drain));
-            interrupted = Thread.interrupted();
-            List<ResourceQueue> all = allQueues();
-            Deadline abortBy = Deadline.after(nanoTime, ABORT_BUDGET);
-            eachQueue(all, queue -> queue.abort(abortBy), "abort");
-            eachQueue(all, ResourceQueue::interruptWorker, "interrupt the worker of");
-            join(all, Deadline.after(nanoTime, JOIN_BUDGET));
-        } catch (RuntimeException e) {
-            LOG.error("Queue shutdown failed", e);
-        } finally {
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        accepting = false;
+        QueueStop.stop(this::allQueues, drain, nanoTime, this::abandon);
     }
 
-    /** One queue failing must not stop the others from being shut down. */
-    private static void eachQueue(List<ResourceQueue> all, Consumer<ResourceQueue> action, String what) {
-        for (ResourceQueue queue : all) {
-            try {
-                action.accept(queue);
-            } catch (RuntimeException e) {
-                LOG.error("Queue shutdown failed: could not {} {}", what, queue.id().identity(), e);
-            }
-        }
-    }
-
-    private void drain(Deadline deadline) {
-        try {
-            for (ResourceQueue queue : allQueues()) {
-                if (!drained(queue, deadline)) {
-                    return;
-                }
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            LOG.warn("Interrupted while draining the queues");
-        }
-    }
-
-    /** Waits in short slices, so the deadline is re-read from the time source each time. */
-    private boolean drained(ResourceQueue queue, Deadline deadline) throws InterruptedException {
-        while (true) {
-            long remaining = deadline.remainingNanos();
-            if (remaining <= 0) {
-                return false;
-            }
-            if (queue.awaitIdle(Math.min(remaining, DRAIN_SLICE_NANOS))) {
-                return true;
-            }
-        }
-    }
-
-    /**
-     * Joins the workers before the deadline, through any interrupt, and restores the interrupt flag at the end. A
-     * join goes round in slices of {@value #JOIN_SLICE_NANOS} ns of real time and reads the deadline's ticker
-     * between them, so what ends it is that ticker.
-     */
-    private void join(List<ResourceQueue> all, Deadline deadline) {
-        boolean interrupted = false;
-        try {
-            for (ResourceQueue queue : all) {
-                Thread worker = queue.workerThread();
-                long remaining = deadline.remainingNanos();
-                while (worker != null && worker.isAlive() && remaining > 0) {
-                    try {
-                        worker.join(Duration.ofNanos(Math.min(remaining, JOIN_SLICE_NANOS)));
-                    } catch (InterruptedException e) {
-                        interrupted = true;
-                    }
-                    remaining = deadline.remainingNanos();
-                }
-            }
-        } finally {
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
-        for (ResourceQueue queue : all) {
-            Thread worker = queue.workerThread();
-            if (worker != null && worker.isAlive()) {
-                LOG.warn("The worker for {} did not stop within the shutdown budget and is abandoned",
-                    queue.id().identity());
-                synchronized (this) {
-                    abandoned.add(queue.id());
-                }
-            }
-        }
+    private synchronized void abandon(ResourceId resource) {
+        abandoned.add(resource);
     }
 
     synchronized List<ResourceQueue> allQueues() {

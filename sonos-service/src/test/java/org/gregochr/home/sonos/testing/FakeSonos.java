@@ -21,17 +21,16 @@ import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.PlayerStatus;
-import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.device.TransportState;
 
 /**
- * An in-memory {@link SonosTransport}: speakers with a volume and a transport state, a log of every call, calls that
+ * An in-memory {@code SonosTransport}: speakers with a volume and a transport state, a log of every call, calls that
  * fail on demand, and calls that wait at a gate a test opens. It never sleeps and never uses the network.
  */
-public final class FakeSonos implements SonosTransport {
+public final class FakeSonos extends FakeRelayCalls {
 
     /** One call the fake received. */
     public record Call(String text, Deadline deadline) {
@@ -39,14 +38,13 @@ public final class FakeSonos implements SonosTransport {
 
     /** The kinds of call that only read a device, whatever caused them. Every other kind is a command. */
     private static final Set<String> READ_ONLY = Set.of("readTopology", "transportInfo", "volume", "mute",
-        "favourites", "model", "refresh");
+        "favourites", "model", "refresh", "playing");
 
     private final FakeArt art = new FakeArt(this);
     private final List<DeviceListener> listeners = new CopyOnWriteArrayList<>();
     private final List<Call> calls = new CopyOnWriteArrayList<>();
     private final Map<PlayerId, Integer> volumes = new ConcurrentHashMap<>();
     private final Map<PlayerId, Boolean> mutes = new ConcurrentHashMap<>();
-    private final Map<PlayerId, TransportState> transports = new ConcurrentHashMap<>();
     private final Map<PlayerId, String> models = new ConcurrentHashMap<>();
     private final Map<PlayerId, PlayerStatus> statuses = new ConcurrentHashMap<>();
     private final Map<String, ArrayDeque<CallResult.Failure<?>>> failures = new ConcurrentHashMap<>();
@@ -103,12 +101,12 @@ public final class FakeSonos implements SonosTransport {
         statuses.put(FakeIds.player(player), new PlayerStatus(online, apiDisabled));
     }
 
-    /** Sets whether a join or a leave changes the topology the fake reads out (default true). */
     /** What a favourite or stream play does with its deadlines once it has the first, as a later call of it would. */
     public void onCompoundPlay(Consumer<Deadlines> action) {
         this.compound = action;
     }
 
+    /** Sets whether a join or a leave changes the topology the fake reads out (default true). */
     public void regroupsApply(boolean applies) {
         this.regroupsApply = applies;
     }
@@ -242,8 +240,20 @@ public final class FakeSonos implements SonosTransport {
         listeners.forEach(DeviceListener::favouritesChanged);
     }
 
-    private <T> CallResult<T> run(Step step, PlayerId player, Deadline deadline, String text,
-                                  Supplier<CallResult<T>> work) {
+    @Override
+    CallResult<List<Favourite>> favouritesRead() {
+        return favourites;
+    }
+
+    @Override
+    CallResult<FavouritePlay> playedFavourite(String favouriteId, Deadlines deadlines) {
+        favouriteIds.add(favouriteId);
+        compound.accept(deadlines);
+        return favouritePlay;
+    }
+
+    @Override
+    <T> CallResult<T> run(Step step, PlayerId player, Deadline deadline, String text, Supplier<CallResult<T>> work) {
         int number = number(player);
         calls.add(new Call(text, deadline));
         afterLogging.accept(text);
@@ -292,8 +302,10 @@ public final class FakeSonos implements SonosTransport {
 
     @Override
     public CallResult<Void> play(PlayerId coordinator, Deadline deadline) {
-        return run(Step.PLAY, coordinator, deadline, "play(" + number(coordinator) + ")",
-            () -> new CallResult.Ok<>(null));
+        return run(Step.PLAY, coordinator, deadline, "play(" + number(coordinator) + ")", () -> {
+            started(coordinator);
+            return new CallResult.Ok<>(null);
+        });
     }
 
     @Override

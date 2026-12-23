@@ -220,6 +220,15 @@ abstract class LockedQueue {
         return all;
     }
 
+    /**
+     * Whether a ramp is installed here, or its command waits or runs, as last published. Lock-free. A command is
+     * published before its enqueue returns, and each move of a ramp's command (queued, running, installed) is one
+     * publication, so it is never missing in between.
+     */
+    final boolean rampAccepted() {
+        return view.read().rampAccepted();
+    }
+
     /** The ramp installed here, as last published. Lock-free. */
     final Optional<RampView> ramp() {
         return Optional.ofNullable(view.read().ramp());

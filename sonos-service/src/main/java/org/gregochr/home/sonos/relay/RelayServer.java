@@ -23,7 +23,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The socket server speakers play from: {@code GET} and {@code HEAD} of {@code /radio/<id>} only, to allowed
+ * The socket server speakers play from: {@code GET} and {@code HEAD} of {@code /radio/<id>-<version>} only, to allowed
  * addresses only, at most {@link #CONNECTIONS_MOST} at once (docs/STEP-11.md, section 4). An answer has no length
  * and ends with the connection, which the JDK's {@code HttpServer} cannot send; a sweep closes a connection whose
  * request head is late or one of whose writes takes too long.

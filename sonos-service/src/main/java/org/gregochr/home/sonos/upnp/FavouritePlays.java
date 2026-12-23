@@ -10,6 +10,7 @@ import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.FavouriteRouting;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.StreamTarget;
 
 /**
@@ -28,6 +29,10 @@ final class FavouritePlays {
     }
 
     CallResult<FavouritePlay> play(PlayerId coordinator, String favouriteId, Deadlines deadlines) {
+        return play(coordinator, favouriteId, null, deadlines);
+    }
+
+    CallResult<FavouritePlay> play(PlayerId coordinator, String favouriteId, RelaySource relay, Deadlines deadlines) {
         CallResult<List<Favourite>> browse = calls.favourites(coordinator, deadlines);
         if (!(browse instanceof CallResult.Ok<List<Favourite>> ok)) {
             return ((CallResult.Failure<List<Favourite>>) browse).retype();
@@ -38,11 +43,35 @@ final class FavouritePlays {
             return new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.GONE, null));
         }
         return switch (FavouriteRouting.of(found.get())) {
-            case FavouriteRouting.Route.Direct direct -> direct(coordinator, direct, deadlines);
+            case FavouriteRouting.Route.Direct direct -> relay != null && relay.favouriteUri().equals(direct.uri())
+                ? relayed(coordinator, found.get(), direct, relay, deadlines) : direct(coordinator, direct, deadlines);
             case FavouriteRouting.Route.Queued queued -> queued(coordinator, queued, deadlines);
             case FavouriteRouting.Route.None _ ->
                 new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.NO_PLAYABLE_URI, null));
         };
+    }
+
+    CallResult<Void> load(PlayerId coordinator, Favourite favourite, String relayUri, boolean play,
+                          Deadlines deadlines) {
+        if (!(FavouriteRouting.of(favourite) instanceof FavouriteRouting.Route.Direct direct)) {
+            throw new IllegalArgumentException("Only a favourite that is played directly is loaded");
+        }
+        String uri = relayUri == null ? direct.uri() : relayUri;
+        String metadata = relayUri == null ? metadataOf(direct.metadata())
+            : DidlWriter.relay(favourite.title(), favourite.artUri(), relayUri);
+        CallResult<Void> loaded = calls.setUri(coordinator, uri, metadata, deadlines.next());
+        return play ? loaded.flatMap(done -> calls.play(coordinator, deadlines.next())) : loaded;
+    }
+
+    /** A play through the relay that fails at either call is played directly once, in the same command. */
+    private CallResult<FavouritePlay> relayed(PlayerId coordinator, Favourite favourite,
+                                              FavouriteRouting.Route.Direct direct, RelaySource relay,
+                                              Deadlines deadlines) {
+        CallResult<Void> started = load(coordinator, favourite, relay.relayUri(), true, deadlines);
+        return started instanceof CallResult.Ok<Void>
+            ? new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.PLAYED, relay.favouriteUri(), favourite, false))
+            : direct(coordinator, direct, deadlines).map(played -> new FavouritePlay(played.kind(), played.uri(), null,
+                true));
     }
 
     CallResult<Void> stream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines) {

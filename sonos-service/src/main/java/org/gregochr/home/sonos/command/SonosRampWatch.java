@@ -42,6 +42,8 @@ public final class SonosRampWatch {
     private static final String TRANSITIONING = TransportState.TRANSITIONING.name();
     private static final Set<String> SETTLED = Set.of(TransportState.PAUSED.name(), TransportState.STOPPED.name(),
         TransportState.NO_MEDIA.name());
+    private static final Set<String> STOPPED_BY_RELOAD =
+        Set.of(TransportState.STOPPED.name(), TransportState.NO_MEDIA.name());
     /** How many (ramp, room) pairs the watch remembers having seen play; forgetting one is lenient. */
     private static final int REMEMBERED = 256;
     private static final String NO_KEY = "";
@@ -50,6 +52,7 @@ public final class SonosRampWatch {
     private final LongSupplier ticker;
     private final long markLifeNanos;
     private final RampStops stops;
+    private final ReloadWindows reloads;
     private final Map<Key, String> played = new LinkedHashMap<>(16, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Key, String> eldest) {
@@ -70,6 +73,21 @@ public final class SonosRampWatch {
      * @param stops where a room seen stopped while its ramp is being paused is noted
      */
     public SonosRampWatch(RoomStates states, LongSupplier ticker, long markLifeNanos, RampStops stops) {
+        this(states, ticker, markLifeNanos, stops, new ReloadWindows(ticker));
+    }
+
+    /**
+     * Creates the watch, which ignores the stop a reload makes.
+     *
+     * @param states the assembler
+     * @param ticker the monotonic ticker
+     * @param markLifeNanos how long a nudge's mark lives
+     * @param stops where a room seen stopped while its ramp is being paused is noted
+     * @param reloads the rooms being reloaded just now
+     */
+    public SonosRampWatch(RoomStates states, LongSupplier ticker, long markLifeNanos, RampStops stops,
+                          ReloadWindows reloads) {
+        this.reloads = reloads;
         this.stops = stops;
         this.states = states;
         this.ticker = ticker;
@@ -100,10 +118,6 @@ public final class SonosRampWatch {
     }
 
     /**
-     * Tells whether the room has stopped or changed source, and remembers whether and from what it has played. The
-     * state is touched by the reports of one room at a time, but a pair of rooms may report together.
-     */
-    /**
      * Sees a report while the ramp's device is being paused at its end: a room that settles stopped is noted, so a
      * pause that is tried again leaves it be.
      *
@@ -111,15 +125,27 @@ public final class SonosRampWatch {
      * @param ramp the ramp, as published
      */
     public void onPausing(Object reported, RampView ramp) {
-        if (reported instanceof RoomState after && after.playback() != null && SETTLED.contains(after.playback())) {
+        if (reported instanceof RoomState after && after.playback() != null && SETTLED.contains(after.playback())
+                && !reloading(after)) {
             stops.note(ramp.id());
         }
     }
 
+    /**
+     * Tells whether the room has stopped or changed source, and remembers whether and from what it has played. The
+     * state is touched by the reports of one room at a time, but a pair of rooms may report together.
+     */
     private boolean stopped(RoomState before, RoomState after, Key key) {
         String now = after.playback();
         if (now == null) {
             return false;
+        }
+        if (reloading(after)) {
+            // The reload's own stop: what the room has played stays remembered.
+            return false;
+        }
+        if (PLAYING.equals(now)) {
+            reloads.playing(after.id());
         }
         synchronized (played) {
             String seen = remembered(before, key);
@@ -136,6 +162,11 @@ public final class SonosRampWatch {
             }
             return false;
         }
+    }
+
+    /** Whether the report is the stop of a reload under way; a pause is someone's own. */
+    private boolean reloading(RoomState after) {
+        return STOPPED_BY_RELOAD.contains(after.playback()) && reloads.stopping(after.id());
     }
 
     /** What the room last played from as the watch knows it ({@link #NO_KEY} if it played, from nothing known). */

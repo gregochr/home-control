@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.device;
 
+import java.net.InetSocketAddress;
 import java.util.Objects;
 
 /**
@@ -7,8 +8,11 @@ import java.util.Objects;
  *
  * @param id the player's id
  * @param kind why it is not a room
+ * @param address its host and port, or null if it gave none that is accepted: a bonded player fetches a relayed
+ *     stream itself
+ * @param coordinator the coordinator of the group it was listed in, or null if not known
  */
-public record NonRoom(PlayerId id, Kind kind) {
+public record NonRoom(PlayerId id, Kind kind, InetSocketAddress address, PlayerId coordinator) {
 
     /** Why a player is not a room. */
     public enum Kind {
@@ -31,5 +35,20 @@ public record NonRoom(PlayerId id, Kind kind) {
     public NonRoom {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(kind, "kind");
+    }
+
+    /**
+     * A player of which only the id is known.
+     *
+     * @param id the player's id
+     * @param kind why it is not a room
+     */
+    public NonRoom(PlayerId id, Kind kind) {
+        this(id, kind, null, null);
+    }
+
+    @Override
+    public String toString() {
+        return "NonRoom[kind=" + kind + "]";
     }
 }

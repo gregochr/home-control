@@ -1,15 +1,8 @@
 package org.gregochr.home.sonos.testing;
 
 import java.time.Duration;
-import java.time.Instant;
-import java.util.UUID;
 
-import org.gregochr.home.platform.core.ResourceId;
-import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.CommandQueues;
-import org.gregochr.home.platform.core.command.CommandSpec;
-import org.gregochr.home.platform.core.command.CommandStatus;
-import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.RampRunner;
 import org.gregochr.home.platform.core.state.StateStore;
 import org.gregochr.home.platform.core.testing.ManualClock;
@@ -18,7 +11,6 @@ import org.gregochr.home.sonos.command.HouseholdLocks;
 import org.gregochr.home.sonos.command.SonosCommands;
 import org.gregochr.home.sonos.command.SonosExecutor;
 import org.gregochr.home.sonos.room.RoomStates;
-import org.gregochr.home.sonos.room.SonosKinds;
 import org.gregochr.home.sonos.room.SonosSettings;
 
 /**
@@ -27,7 +19,7 @@ import org.gregochr.home.sonos.room.SonosSettings;
  * executor with {@link #run}, or enqueues through {@link SonosCommands} and waits for the outcome, which is a future
  * and never a sleep.
  */
-public final class SonosRig implements AutoCloseable {
+public final class SonosRig extends RigCommands implements AutoCloseable {
 
     /** The client every command comes from. */
     public static final String CLIENT = "rig";
@@ -39,6 +31,8 @@ public final class SonosRig implements AutoCloseable {
     public final ManualScheduler scheduler;
     public final StateStore store;
     public final HouseholdLocks locks = new HouseholdLocks();
+    /** The relay a play asks, none until a test gives one, and the windows of its reloads. */
+    public final SwitchedRelayHook relayHook;
     public final RoomStates states;
     public final SonosExecutor executor;
     public final CommandQueues queues;
@@ -48,7 +42,7 @@ public final class SonosRig implements AutoCloseable {
     public final SonosSettings settings;
     /** Watches every command a queue worker finishes, and can park one before it takes a lock. */
     public final CheckedExecutor checks;
-    private final RigWiring wiring = new RigWiring();
+    final RigWiring wiring = new RigWiring();
 
     private SonosRig(SonosSettings settings, boolean working, Duration relativeLockWait) {
         this(settings, working, relativeLockWait, new ManualClock());
@@ -67,11 +61,12 @@ public final class SonosRig implements AutoCloseable {
                      RigTime time, int maxRamps) {
         this.clock = clock;
         this.time = time;
+        this.relayHook = new SwitchedRelayHook(time);
         this.scheduler = new ManualScheduler(clock);
-        this.store = new StateStore(SonosKinds.SERVICE, clock, time.ticker(), scheduler, UUID.randomUUID());
+        this.store = RigQueues.store(clock, time.ticker(), scheduler);
         this.settings = settings;
         this.states = new RoomStates(sonos, wiring.sink(), settings, locks.stateLock());
-        this.executor = wiring.executor(sonos, states, locks, clock, relativeLockWait, maxRamps);
+        this.executor = SwitchedRelayHook.executor(wiring, this, clock, relativeLockWait, maxRamps);
         this.checks = new CheckedExecutor(executor, locks);
         var deps = RigQueues.dependencies(store, clock, time.ticker(), scheduler, checks);
         wiring.remember(deps);
@@ -104,8 +99,7 @@ public final class SonosRig implements AutoCloseable {
     public static SonosRig ramping(SonosSettings settings, int... players) {
         SonosRig rig = new SonosRig(settings, false, Duration.ofSeconds(5));
         rig.sonos.publish(Topologies.grouped(1, players));
-        rig.ramps = rig.wiring.keep(RigRamps.of(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker()))
-            .runner();
+        rig.ramps = rig.wiring.ramps(rig);
         rig.queues.start();
         return rig;
     }
@@ -119,8 +113,7 @@ public final class SonosRig implements AutoCloseable {
         SonosRig rig = new SonosRig(TestSettings.defaults(), false, Duration.ofSeconds(5), manual,
             RigTime.following(manual), maxActive);
         rig.sonos.publish(Topologies.of(1, players));
-        rig.ramps = rig.wiring.keep(RigRamps.of(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker()))
-            .runner();
+        rig.ramps = rig.wiring.ramps(rig);
         rig.queues.start();
         return rig;
     }
@@ -133,8 +126,7 @@ public final class SonosRig implements AutoCloseable {
         SonosRig rig = new SonosRig(TestSettings.defaults(), false, Duration.ofSeconds(5), manual,
             RigTime.following(manual), maxActive);
         rig.sonos.publish(Topologies.grouped(1, players));
-        rig.ramps = rig.wiring.keep(RigRamps.of(rig.queues, rig.wiring.dependencies(), rig.states, rig.time.ticker()))
-            .runner();
+        rig.ramps = rig.wiring.ramps(rig);
         rig.queues.start();
         return rig;
     }
@@ -161,11 +153,6 @@ public final class SonosRig implements AutoCloseable {
         SonosRig rig = new SonosRig(settings, false, Duration.ofSeconds(5));
         rig.sonos.publish(Topologies.of(1, players));
         return rig;
-    }
-
-    /** What a queued command's status says, or null while it is not final. */
-    public Outcome outcomeOf(CommandId id) {
-        return queues.status(id).orElseThrow().outcome();
     }
 
     /** A rig whose relative commands wait at most {@code relativeLockWait} for locks, the players in one group. */
@@ -211,51 +198,6 @@ public final class SonosRig implements AutoCloseable {
     /** Runs an action on the publishing thread for every state report, so a test can see what that thread holds. */
     public void onReport(Runnable action) {
         wiring.onReport(action);
-    }
-
-    /** The resource of a numbered player's room. */
-    public ResourceId room(int number) {
-        return SonosKinds.room(states.catalogue().roomOf(FakeIds.player(number)).orElseThrow().key());
-    }
-
-    /** Runs a command through the executor on the calling thread, with a 30 s deadline on manual time. */
-    public Outcome.Executed run(int number, CommandSpec spec) throws InterruptedException {
-        return runAt(number, spec, clock.instant());
-    }
-
-    /** Runs a command that was accepted at {@code enqueuedAt}. */
-    public Outcome.Executed runAt(int number, CommandSpec spec, Instant enqueuedAt) throws InterruptedException {
-        return RigQueues.run(this, room(number), spec, enqueuedAt, Duration.ofSeconds(30));
-    }
-
-    /** Runs a command through the executor on the calling thread, with the given run time. */
-    public Outcome.Executed runUntil(int number, CommandSpec spec, Duration runTime) throws InterruptedException {
-        return RigQueues.run(this, room(number), spec, clock.instant(), runTime);
-    }
-
-    /** How many reports the ramp watch has judged: a test that sends a report waits on it, not on the clock. */
-    public int judged() {
-        return wiring.judged();
-    }
-
-    /** Queues a command on a numbered player's room through the real queues and waits for its outcome. */
-    public Outcome runQueued(int number, CommandSpec spec) throws Exception {
-        return await(queues.enqueue(room(number), spec, CLIENT)).outcome();
-    }
-
-    /** For a rig whose queues have no workers: queues the command so the platform knows it, then runs it here. */
-    public Outcome.Executed runEnqueued(int number, CommandSpec spec) throws InterruptedException {
-        return RigQueues.runEnqueued(this, number, spec);
-    }
-
-    /** Queues a group volume on a numbered player's room through the real queues and waits for its outcome. */
-    public Outcome groupVolume(int number, int volume) throws Exception {
-        return RigQueues.groupVolume(this, number, volume);
-    }
-
-    /** Waits for a queued command to be final. */
-    public CommandStatus await(CommandId id) throws Exception {
-        return RigQueues.await(queues, id);
     }
 
     @Override

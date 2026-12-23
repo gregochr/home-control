@@ -1,7 +1,12 @@
 package org.gregochr.home.sonos.device;
 
+import java.net.InetAddress;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The household as one read of its zone group state. Immutable.
@@ -79,5 +84,30 @@ public record Topology(List<Player> players, List<Group> groups, List<NonRoom> n
      */
     public Optional<PlayerId> coordinatorOf(PlayerId id) {
         return groupOf(id).map(Group::coordinator);
+    }
+
+    /**
+     * The addresses of the household's speakers: the rooms' players and those bonded to them.
+     *
+     * @return the addresses
+     */
+    public Set<InetAddress> speakers() {
+        return Stream.concat(players.stream().map(Player::address), nonRooms.stream().map(NonRoom::address)
+            .filter(Objects::nonNull)).map(found -> found.getAddress()).collect(Collectors.toSet());
+    }
+
+    /**
+     * The addresses of the speakers of one group: its members and those bonded to them.
+     *
+     * @param coordinator the group's coordinator
+     * @return the addresses
+     */
+    public Set<InetAddress> speakersWith(PlayerId coordinator) {
+        List<PlayerId> members = groupOf(coordinator).map(Group::members).orElse(List.of(coordinator));
+        return Stream.concat(
+                players.stream().filter(player -> members.contains(player.id())).map(Player::address),
+                nonRooms.stream().filter(other -> coordinator.equals(other.coordinator())).map(NonRoom::address)
+                    .filter(Objects::nonNull))
+            .map(found -> found.getAddress()).collect(Collectors.toSet());
     }
 }

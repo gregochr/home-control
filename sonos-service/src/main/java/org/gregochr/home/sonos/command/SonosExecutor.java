@@ -49,20 +49,6 @@ public final class SonosExecutor implements CommandExecutor {
     }
 
     /**
-     * Creates the executor with the production timings and the ramp settings given.
-     *
-     * @param transport the speakers
-     * @param states the assembler, for the catalogue and reported fixed output
-     * @param locks the household's locks
-     * @param refreshFavourites asks the favourites cache for one coalesced read, for a favourite found gone
-     * @param ramp the ramp limits
-     */
-    public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-                         Runnable refreshFavourites, SonosRampSettings ramp) {
-        this(transport, states, locks, refreshFavourites, new ClockWaiter(), Timing.DEFAULT, ramp);
-    }
-
-    /**
      * Creates the executor with its timings given, for tests.
      *
      * @param transport the device calls
@@ -75,10 +61,44 @@ public final class SonosExecutor implements CommandExecutor {
      */
     public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
                          Runnable refreshFavourites, Waiter waiter, Timing timing, SonosRampSettings ramp) {
+        this(transport, states, locks, refreshFavourites, waiter, timing, ramp, RelayHook.NONE);
+    }
+
+    /**
+     * Creates the executor with the production timings, the ramp settings and the relay given.
+     *
+     * @param transport the speakers
+     * @param states the assembler
+     * @param locks the household's locks
+     * @param refreshFavourites asks the favourites cache for one coalesced read
+     * @param ramp the ramp limits
+     * @param relay what a play asks of the relay
+     */
+    public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
+                         Runnable refreshFavourites, SonosRampSettings ramp, RelayHook relay) {
+        this(transport, states, locks, refreshFavourites, new ClockWaiter(), Timing.DEFAULT, ramp, relay);
+    }
+
+    /**
+     * Creates the executor with everything given.
+     *
+     * @param transport the speakers
+     * @param states the assembler
+     * @param locks the household's locks
+     * @param refreshFavourites asks the favourites cache for one coalesced read
+     * @param waiter the waits between a regroup's reads
+     * @param timing the waits and limits
+     * @param ramp the ramp limits
+     * @param relay what a play asks of the relay
+     */
+    public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
+                         Runnable refreshFavourites, Waiter waiter, Timing timing, SonosRampSettings ramp,
+                         RelayHook relay) {
         this.relativeLockWait = timing.relativeLockWait();
         this.states = states;
-        this.runners = new CommandRunners(transport, states, locks, refreshFavourites, waiter,
-            timing.verifyCap(), ramp);
+        RampRunners ramps = new RampRunners(transport, states, locks, ramp);
+        this.runners = new CommandRunners(transport, states, locks, ramps, new TopologyRunners(transport, states,
+            locks, refreshFavourites, waiter, timing.verifyCap(), ramps.ramps(), relay), refreshFavourites);
     }
 
     @Override

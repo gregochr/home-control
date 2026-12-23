@@ -65,8 +65,9 @@ x-service: &service
 
 services:
   # Host ports (ufw rules in docs/SETUP.md section 5): 8781 the API, 3400/tcp the speakers' UPnP NOTIFY callbacks,
-  # and 1905/udp the SSDP replies. mDNS discovery needs no port of its own: the speakers' answers arrive on
-  # 5353/udp through ufw's stock before.rules (docs/SETUP.md section 5), so the firewall allows nothing new.
+  # 8791/tcp the radio relay the speakers fetch from, and 1905/udp the SSDP replies. mDNS discovery needs no port of
+  # its own: the speakers' answers arrive on 5353/udp through ufw's stock before.rules (docs/SETUP.md section 5), so
+  # the firewall allows nothing new.
   sonos-service:
     <<: *service
     image: ghcr.io/gregochr/home-control-sonos-service:set-by-deploy-sh

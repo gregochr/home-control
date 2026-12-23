@@ -82,3 +82,9 @@ guessed URI against. Built in PR 8.0.
 The admin app (ADR-0022, ADR-0029) has no login of its own: it is bound to loopback and reached through
 `tailscale serve` or an SSH tunnel, so the tailnet ACL is its access control. That is this ADR's boundary, applied to
 the one browser-facing app.
+
+## Note, 2026-12-23: the radio relay
+
+sonos-service listens on a second port for speakers, 8791/tcp (ADR-0037), with no authentication, as the boundary
+here intends: it admits only the addresses of the household's known speakers, serves only the stations of favourites
+it has learned, and takes no address from a request. `docs/SETUP.md` section 5 allows it from the speakers' subnet.

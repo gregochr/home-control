@@ -21,6 +21,22 @@ changes v1's scope (CLAUDE.md, "Out of scope for v1").
    the CLAUDE.md heading in that repo (a small PR), and update the `~/IdeaProjects/plex-webhooks` paths in this
    repo's CLAUDE.md and `docs/PLAN.md`.
 
+## Ad-free Classic FM on the speakers: keep it that way
+
+*Raised by the owner 2026-12-23, to check once the radio relay (step 11) is live.*
+
+The owner pays for Classic FM Plus and has heard no adverts from the Classic FM Calm favourite (Global Player on Sonos)
+since subscribing. The one advert heard in the office, on 2026-12-22, was on Global's public stream, which the dropout
+test played by its address instead of the favourite.
+
+- **Expected to need no work:** the relay learns the address the speaker itself is given for the favourite, so the room
+  should hear what the favourite plays.
+- **To check after the release:** play the favourite through the relay for a few hours and listen for adverts.
+- **Not known:** why the favourite has none. The speakers list Global Player as a service with no sign-in (read
+  2026-12-23), so it may not depend on the subscription.
+- **Never** play Calm by its public address in place of the favourite, and never copy the phone app's login or tokens
+  into a service. An address may carry a token: treat it as a secret, as step 11 does for every station address.
+
 ## Event history and a Kafka sandbox
 
 *Raised by the owner 2026-12-16 as Kafka for an event bus, partly as a learning exercise for work. The decision is
@@ -31,6 +47,25 @@ each event to SQLite, keyed by service, resource, `epoch` and `seq`, for plain S
 come on at 3 a.m.?"). It covers Sonos and Hue state and what the deck, liminal and CineLight did, through the
 `clientId` on `command` events. The services and the existing clients don't change. A heating service, later,
 joins as one more stream. It needs a STEP plan and the full gates before it is built.
+
+*Radio cuts in the history* (owner 2026-12-23), built with it. Two sources, so one query can show that the line was
+cut, whether the relay hid it and what the room did next:
+- **The relay's cuts** (step 11) go only to the log today. To reach the history they must be in the event stream, for
+  example a last-cut time and a daily count beside `reported.relay` in `household/home`. That is an API addition, so
+  it is designed with the history, not before.
+- **The line checks** of the owner's private stream logger, which see a cut even when nothing plays. They write to the
+  same database as one more source and stay outside home-control. The logger's dated files can be imported, so
+  nothing is lost by waiting. Its data describes the home network: it stays on the box, never in this repo.
+
+*liminal and CineLight events in the history* (owner 2026-12-23), built with it. The services' `command` events
+already show what each client asked for, through `clientId`, but not why: "the film paused", so "the lights came up".
+Use what exists first, and change an app only for what can't be had any other way:
+- **CineLight** acts on Plex webhooks, and Plex can send them to more than one address, so the history could receive
+  them directly. Only CineLight's own decisions, such as choosing not to act, would then be missing.
+- **liminal**'s sessions start and end inside the app. First check whether it already saves them somewhere the
+  history can read; if not, it needs a small change in its own repo.
+
+The STEP plan settles which events are worth keeping.
 
 **Heating planner** (future, after a heating service). Optimum start: given targets such as "kitchen and living
 room 19 °C by 18:00, bedroom 18 °C by 21:00", start each room's heating early enough, using the forecast. It learns

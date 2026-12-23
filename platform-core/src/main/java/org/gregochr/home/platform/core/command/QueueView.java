@@ -33,6 +33,12 @@ record QueueView(RunningCommand running, List<QueuedCommand> queued, List<Queued
         this(running, queued, points, ramp, Map.of());
     }
 
+    /** Whether a ramp is installed, or a ramp's command waits or runs, all as of this one view. */
+    boolean rampAccepted() {
+        return ramp != null || queued.stream().anyMatch(command -> command.spec() instanceof RampCommand)
+            || running != null && running.command().spec() instanceof RampCommand;
+    }
+
     /** When the running command started, on the ticker, if one is running. */
     OptionalLong runningSince() {
         return running == null ? OptionalLong.empty() : OptionalLong.of(running.startedTick());

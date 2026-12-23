@@ -42,12 +42,31 @@ public final class DidlWriter {
     }
 
     /**
+     * Writes the metadata that goes with a relay address: as a stream's, with the favourite's title and art, so the
+     * speaker and the app show the station as before.
+     *
+     * @param title the favourite's title
+     * @param artUri the favourite's art, or null
+     * @param relayUri the relay address
+     * @return the DIDL-Lite document, not yet escaped for a SOAP argument
+     */
+    static String relay(String title, String artUri, String relayUri) {
+        StringWriter out = new StringWriter();
+        write(title, artUri, relayUri, out);
+        return out.toString();
+    }
+
+    /**
      * Writes the metadata to a writer.
      *
      * @param stream the stream
      * @param out where the XML goes
      */
     static void write(StreamTarget stream, Writer out) {
+        write(stream.title(), null, stream.uri(), out);
+    }
+
+    private static void write(String title, String artUri, String uri, Writer out) {
         try {
             XMLStreamWriter writer = XMLOutputFactory.newDefaultFactory().createXMLStreamWriter(out);
             writer.writeStartElement("DIDL-Lite");
@@ -59,11 +78,14 @@ public final class DidlWriter {
             writer.writeAttribute("id", "R:0/0/0");
             writer.writeAttribute("parentID", "R:0/0");
             writer.writeAttribute("restricted", "true");
-            element(writer, "dc", DC_NS, "title", DeviceText.sanitize(stream.title(), DidlParser.TEXT_LENGTH));
+            element(writer, "dc", DC_NS, "title", DeviceText.sanitize(title, DidlParser.TEXT_LENGTH));
             element(writer, "upnp", UPNP_NS, "class", "object.item.audioItem.audioBroadcast");
+            if (artUri != null) {
+                element(writer, "upnp", UPNP_NS, "albumArtURI", artUri);
+            }
             writer.writeStartElement("res");
-            writer.writeAttribute("protocolInfo", protocolInfo(stream.uri()));
-            writer.writeCharacters(stream.uri());
+            writer.writeAttribute("protocolInfo", protocolInfo(uri));
+            writer.writeCharacters(uri);
             writer.writeEndElement();
             writer.writeStartElement("desc");
             writer.writeAttribute("id", "cdudn");

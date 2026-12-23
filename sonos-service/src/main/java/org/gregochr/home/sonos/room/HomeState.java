@@ -18,9 +18,10 @@ import org.gregochr.home.platform.core.state.ReportsOnline;
  * @param eventsSilent true if a subscription has not delivered its first event (check the firewall and
  *     {@code advertise-ip})
  * @param unresolved what matched nothing or collided, as {@code kind/key} labels, sorted
+ * @param relay the radio relay: {@code on}, {@code off} or {@code unreachable} (no speaker can connect to it)
  */
 public record HomeState(String id, boolean online, int playersFound, String discovery, boolean apiDisabled,
-                        boolean eventsSilent, List<String> unresolved) implements ReportsOnline {
+                        boolean eventsSilent, List<String> unresolved, String relay) implements ReportsOnline {
 
     /**
      * Copies the unresolved list.
@@ -29,6 +30,12 @@ public record HomeState(String id, boolean online, int playersFound, String disc
      */
     public HomeState {
         unresolved = List.copyOf(unresolved);
+    }
+
+    /** The state with the relay off. */
+    public HomeState(String id, boolean online, int playersFound, String discovery, boolean apiDisabled,
+                     boolean eventsSilent, List<String> unresolved) {
+        this(id, online, playersFound, discovery, apiDisabled, eventsSilent, unresolved, "off");
     }
 
     /**

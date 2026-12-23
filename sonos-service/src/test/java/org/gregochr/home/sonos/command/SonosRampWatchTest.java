@@ -242,4 +242,41 @@ class SonosRampWatchTest {
         assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), state(lounge, "STOPPED", 38, "a"), ramp))
             .isEqualTo(new WatchResult.Cancel(CancelReason.PAUSED));
     }
+
+    /** A watch told of a reload of the lounge that is under way. */
+    private ReloadWindows reloadingTheLounge() {
+        ReloadWindows windows = new ReloadWindows(rig.time.ticker());
+        watch = new SonosRampWatch(rig.states, () -> NOW, LIFE, stops, windows);
+        windows.begin(List.of(lounge.id()));
+        return windows;
+    }
+
+    @Test
+    void theStopOfAReloadUnderWayIsNotNotedWhileARampIsBeingPaused() {
+        reloadingTheLounge();
+
+        watch.onPausing(state(lounge, "STOPPED", 38, "a"), ramp);
+
+        assertThat(stops.seen(ramp.id())).isFalse();
+    }
+
+    @Test
+    void aPauseDuringAReloadIsSomeonesOwnAndCancels() {
+        reloadingTheLounge();
+
+        assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), state(lounge, "PAUSED", 38, "a"), ramp))
+            .isEqualTo(new WatchResult.Cancel(CancelReason.PAUSED));
+    }
+
+    @Test
+    void oncePlayingAgainAfterAReloadTheNextStopCancels() {
+        ReloadWindows windows = reloadingTheLounge();
+        windows.sent(List.of(lounge.id()));
+        watch.onReport(state(lounge, PLAYING, 38, "a"), state(lounge, "STOPPED", 38, "a"), ramp);
+
+        watch.onReport(state(lounge, "STOPPED", 38, "a"), state(lounge, PLAYING, 38, "a"), ramp);
+
+        assertThat(watch.onReport(state(lounge, PLAYING, 38, "a"), state(lounge, "STOPPED", 38, "a"), ramp))
+            .isEqualTo(new WatchResult.Cancel(CancelReason.PAUSED));
+    }
 }

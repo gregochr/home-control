@@ -14,7 +14,6 @@ import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
-import org.gregochr.home.sonos.device.DeviceCalls;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.StreamTarget;
 import org.gregochr.home.sonos.device.Topology;
@@ -29,7 +28,7 @@ import org.slf4j.LoggerFactory;
  * unreachable ({@code NO_ROUTE}). A call logs its action, the player's hashed id and the kind of result:
  * never a body, a URI or metadata.
  */
-public final class SonosCalls implements DeviceCalls {
+public final class SonosCalls implements RelayCalls {
 
     private static final Logger LOG = LoggerFactory.getLogger(SonosCalls.class);
     private static final String INSTANCE = "0";
@@ -138,6 +137,11 @@ public final class SonosCalls implements DeviceCalls {
     @Override
     public CallResult<Void> leave(PlayerId player, Deadline deadline) {
         return call(player, Action.LEAVE, instance(), deadline, out -> null);
+    }
+
+    @Override
+    public SonosCalls speaker() {
+        return this;
     }
 
     @Override

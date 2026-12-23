@@ -167,8 +167,19 @@ class RelayServerTest {
     @Test
     void anAddressThatIsNotAllowedGetsNothing() throws IOException {
         serve(address -> false, Ticker.system());
-        assertClosedUnanswered(connect());
+        assertClosedUnanswered(request("GET /radio/FV:2/7 HTTP/1.1"));
         assertThat(server.connections()).isZero();
+        assertThat(rig.upstream.opens()).isZero();
+    }
+
+    @Test
+    void anAddressWhoseCheckFailsIsRefusedToo() throws IOException {
+        serve(address -> {
+            throw new IllegalStateException("no topology");
+        }, Ticker.system());
+        assertClosedUnanswered(request("GET /radio/FV:2/7 HTTP/1.1"));
+        assertThat(server.connections()).isZero();
+        assertThat(rig.upstream.opens()).isZero();
     }
 
     @ParameterizedTest
@@ -236,6 +247,25 @@ class RelayServerTest {
         InputStream in = request("GET /radio/FV:2/7 HTTP/1.1").getInputStream();
         Eventually.await("the listener", () -> station.connectedSince(InetAddress.getLoopbackAddress(), 0));
         manual.advance(Duration.ofSeconds(10));
+        assertThat(head(in)).startsWith("HTTP/1.1 503 ");
+        awaitEnding(EndReason.NO_AUDIO);
+    }
+
+    @Test
+    void theTenSecondsAreKeptThoughTheyRunOutJustAsAWaitIsDated() throws IOException {
+        long start = manual.getAsLong();
+        // The time runs out on the connection's own thread, after it has joined and as it dates its next wait: from
+        // then on the clock stands still, so a wait dated past the ten seconds would never end.
+        serve(address -> true, () -> {
+            if ("relay-listener".equals(Thread.currentThread().getName()) && station.listening()
+                    && manual.getAsLong() == start) {
+                manual.advance(Duration.ofSeconds(10));
+            }
+            return manual.getAsLong();
+        });
+
+        InputStream in = request("GET /radio/FV:2/7 HTTP/1.1").getInputStream();
+
         assertThat(head(in)).startsWith("HTTP/1.1 503 ");
         awaitEnding(EndReason.NO_AUDIO);
     }
@@ -375,6 +405,30 @@ class RelayServerTest {
         try (LogCapture log = new LogCapture(RelayServer.class)) {
             server.close();
             assertThat(log.messages()).containsExactly("A relay connection's thread did not stop in time");
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void closingClosesThePortEvenWhileTheAcceptThreadIsBusy() throws IOException {
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch asked = new CountDownLatch(1);
+        // Held on the accept thread itself, where an interrupt closes nothing: only close() can free the port.
+        serve(address -> {
+            asked.countDown();
+            while (release.getCount() > 0) {
+                Thread.onSpinWait();
+            }
+            return false;
+        }, Ticker.system());
+        int port = server.port();
+        connect();
+        Eventually.await("the accept thread", () -> asked.getCount() == 0);
+        try (Socket client = new Socket()) {
+            server.close();
+            InetSocketAddress address = new InetSocketAddress(InetAddress.getLoopbackAddress(), port);
+            assertThatThrownBy(() -> client.connect(address)).isInstanceOf(IOException.class);
         } finally {
             release.countDown();
         }

@@ -81,6 +81,9 @@ public final class CheckedExecutor implements CommandExecutor {
 
     @Override
     public Outcome.Executed execute(QueuedCommand command, ExecutionContext context) throws InterruptedException {
+        if (command.spec() instanceof Marker) {
+            return new Outcome.Succeeded(true, null);
+        }
         park(command);
         try {
             Outcome.Executed result = delegate.execute(command, context);

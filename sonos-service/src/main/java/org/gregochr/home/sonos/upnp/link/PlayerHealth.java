@@ -16,6 +16,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Decides, from the result of every call to a player whatever its source (a command, the probe, a full read, a
  * SUBSCRIBE or a renewal), whether the player is online and whether its API is disabled (STEP-4, "Player health").
+ * A read of what is playing is not noted at all, success or failure: a reload sends on its answer at once, and
+ * noting it takes this monitor (see {@code LinkedTransport.playing}).
  *
  * <p>A hard failure marks the player offline at once: a refused connection, no route, a reset that survived the
  * client's one retry, a SUBSCRIBE or renewal that could not connect, or two consecutive timeouts that each ran

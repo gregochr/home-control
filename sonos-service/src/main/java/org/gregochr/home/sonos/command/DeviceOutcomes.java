@@ -14,6 +14,7 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.Reason;
 import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.SonosProblems;
 
 /**
@@ -230,5 +231,10 @@ final class DeviceOutcomes {
         Map<String, String> extensions = new LinkedHashMap<>(problem.extensions());
         extensions.put(FAILED_STEP, failedStep);
         return new Problem(problem.type(), problem.title(), problem.detail(), extensions);
+    }
+
+    /** Whether a transport state is one that a play-or-pause pauses. */
+    static boolean isPlaying(Object state) {
+        return state == TransportState.PLAYING || state == TransportState.TRANSITIONING;
     }
 }

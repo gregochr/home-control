@@ -14,6 +14,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noCodeUnits;
 
 import java.util.Set;
+import java.util.stream.Stream;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.SAXParserFactory;
@@ -122,7 +123,7 @@ class SonosArchitectureTest {
     private static final String COMMAND = BASE + ".command";
     private static final String[] TRANSPORT_LAYER = {BASE + ".device..", BASE + ".upnp.."};
     private static final String CALLS_ON_A_COORDINATOR =
-        "play|pause|next|previous|transportInfo|playFavourite|playStream";
+        "play|pause|next|previous|transportInfo|playFavourite|playStream|load|clear";
 
     @ArchTest
     static final ArchRule ONLY_COORDINATOR_HOLD_CALLS_A_COORDINATOR = noClasses()
@@ -171,6 +172,14 @@ class SonosArchitectureTest {
             + "ramp's pause needs of the ledger is handed to it as a commit and a check, made or found before");
 
     @ArchTest
+    static final ArchRule THE_FINAL_CHECKS_OF_A_RELAY_MOVE_LOOK_NO_QUEUE_UP = noClasses()
+        .that(areNamedOrNested(COMMAND + ".ReloadRunner").or(areNamedOrNested(COMMAND + ".ReloadSend"))
+            .or(areNamedOrNested(COMMAND + ".ReloadGuard")).or(areNamedOrNested(COMMAND + ".RampCover")))
+        .should(lookAQueueUpForARamp())
+        .because(LOOKS_A_QUEUE_UP + "; a relay move's final checks read the ResourceReads found before the speaker "
+            + "was read");
+
+    @ArchTest
     static final ArchRule XML_FACTORIES_ARE_NEVER_LOOKED_UP = noClasses()
         .should().callMethodWhere(and(
             target(nameMatching("newInstance|newFactory")),
@@ -209,10 +218,25 @@ class SonosArchitectureTest {
         return new ArchCondition<>("call the ledger or the queues") {
             @Override
             public void check(JavaCodeUnit unit, ConditionEvents events) {
-                unit.getMethodCallsFromSelf().stream()
+                Stream.concat(unit.getMethodCallsFromSelf().stream(), unit.getMethodReferencesFromSelf().stream())
                     .filter(call -> call.getTargetOwner().isAssignableTo(CommandLedger.class)
                         || call.getTargetOwner().isAssignableTo(CommandQueues.class))
                     .forEach(call -> events.add(SimpleConditionEvent.satisfied(unit, call.getDescription())));
+            }
+        };
+    }
+
+    /** Holds for a class that calls, or refers to, a ledger or queues method that looks a queue up for a ramp. */
+    private static ArchCondition<JavaClass> lookAQueueUpForARamp() {
+        return new ArchCondition<>("call ramp, rampAccepted or newerApplied on the ledger or the queues") {
+            @Override
+            public void check(JavaClass javaClass, ConditionEvents events) {
+                Stream.concat(javaClass.getMethodCallsFromSelf().stream(),
+                        javaClass.getMethodReferencesFromSelf().stream())
+                    .filter(access -> access.getName().matches("ramp|rampAccepted|newerApplied")
+                        && (access.getTargetOwner().isAssignableTo(CommandLedger.class)
+                            || access.getTargetOwner().isAssignableTo(CommandQueues.class)))
+                    .forEach(access -> events.add(SimpleConditionEvent.satisfied(javaClass, access.getDescription())));
             }
         };
     }

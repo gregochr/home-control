@@ -3,20 +3,23 @@ package org.gregochr.home.sonos.command;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.Topology;
-import org.gregochr.home.sonos.device.TransportState;
 
 /**
  * The one place a call aimed at a group's coordinator is made: play, pause, next, previous, the play-or-pause read, a
- * favourite or a stream, and a ramp's pause at its end (an ArchUnit rule keeps every other class from making them).
+ * favourite or a stream, a reload's load, and a ramp's pause at its end (an ArchUnit rule keeps every other class from
+ * making them).
  * It takes the coordinator's lock C, and then, with C held and after the last lock wait, reads the room's group again
  * and makes the call only if the room is still in the group of the coordinator the lock was taken for.
  *
@@ -104,10 +107,15 @@ final class CoordinatorHold {
     }
 
     /** What marks a played favourite or stream in the state, called with C held after a play that started. */
-    @FunctionalInterface
     interface PlayMark {
 
-        void played(PlayerId coordinator, PlaySpec spec, String uri);
+        void played(PlayerId coordinator, PlaySpec spec, FavouritePlay result);
+
+        /** The relay address to play instead of the favourite's own, or null. */
+        RelaySource relay();
+
+        /** Sends to the relay, unless shutdown has closed it: then the direct send. */
+        <T> T gated(PlayerId coordinator, Supplier<T> relayed, Supplier<T> direct);
     }
 
     /** What runs on the coordinator, with its lock held and the room confirmed in its group. */
@@ -197,6 +205,21 @@ final class CoordinatorHold {
      */
     CallResult<FavouritePlay> playHeld(Run run, PlayerId coordinator, PlaySpec spec, PlayMark mark) {
         return sendPlay(run, spec, coordinator, mark);
+    }
+
+    /** The reload's one send; call it only after its final checks, with the coordinator's lock held. */
+    CallResult<Void> load(Run run, PlayerId coordinator, Favourite favourite, String relayUri, boolean play) {
+        return transport.load(coordinator, favourite, relayUri, play, run::callDeadline);
+    }
+
+    /** A reload's second Play, after one that failed; the caller holds C and has just read the speaker. */
+    CallResult<Void> resume(Run run, PlayerId coordinator) {
+        return transport.play(coordinator, run.callDeadline());
+    }
+
+    /** A reload's clearing of a relay address nothing stands behind; the caller holds C. */
+    CallResult<Void> clear(Run run, PlayerId coordinator) {
+        return transport.clear(coordinator, run.callDeadline());
     }
 
     /**
@@ -292,6 +315,14 @@ final class CoordinatorHold {
         return current.equals(held) ? body.run(held) : Step.movedTo(current);
     }
 
+    /** The room's coordinator as a fresh read has it, if that is not the one that refused a play. */
+    Optional<PlayerId> movedCoordinator(Run run, PlayerId old) {
+        CallResult<Topology> read = transport.readTopology(run.room().player(), run.callDeadline());
+        return read instanceof CallResult.Ok<Topology> ok
+            ? ok.value().groupOf(run.room().player()).map(Group::coordinator).filter(current -> !current.equals(old))
+            : Optional.empty();
+    }
+
     private Optional<Group> cached(Run run) {
         return transport.topology().flatMap(topology -> topology.groupOf(run.room().player()));
     }
@@ -322,31 +353,42 @@ final class CoordinatorHold {
      * right before the send, so nothing waits between it and the send.
      */
     private Step<CallResult<Void>> playOrPause(Run run, Source source, PlayerId coordinator, AtomicBoolean paused) {
-        CallResult<TransportState> state = transport.transportInfo(coordinator, run.callDeadline());
-        if (!(state instanceof CallResult.Ok<TransportState> ok)) {
+        var state = transport.transportInfo(coordinator, run.callDeadline());
+        if (!(state instanceof CallResult.Ok<?> ok)) {
             return Step.sent(state.flatMap(read -> new CallResult.Ok<>(null)));
         }
         return judge(run, source, coordinator, held -> {
-            paused.set(isPlaying(ok.value()));
+            paused.set(DeviceOutcomes.isPlaying(ok.value()));
             return Step.sent(paused.get() ? transport.pause(held, run.callDeadline())
                 : transport.play(held, run.callDeadline()));
         });
     }
 
     private CallResult<FavouritePlay> sendPlay(Run run, PlaySpec spec, PlayerId coordinator, PlayMark mark) {
-        CallResult<FavouritePlay> result = switch (spec) {
-            case FavouriteSpec favourite ->
-                transport.playFavourite(coordinator, favourite.favouriteId(), run::callDeadline);
-            case StreamSpec stream -> transport.playStream(coordinator, stream.stream(), run::callDeadline)
-                .map(started -> FavouritePlay.played(stream.stream().uri()));
+        return switch (spec) {
+            case FavouriteSpec favourite -> {
+                if (mark.relay() == null) {
+                    yield noted(mark, coordinator, spec,
+                        transport.playFavourite(coordinator, favourite.favouriteId(), run::callDeadline));
+                }
+                // The note is made before the gate is let go, so shutdown's hand-back sees the room.
+                yield mark.gated(coordinator,
+                    () -> noted(mark, coordinator, spec, transport.playFavourite(coordinator,
+                        favourite.favouriteId(), mark.relay(), run::callDeadline)),
+                    () -> noted(mark, coordinator, spec,
+                        transport.playFavourite(coordinator, favourite.favouriteId(), run::callDeadline)));
+            }
+            case StreamSpec stream -> noted(mark, coordinator, spec,
+                transport.playStream(coordinator, stream.stream(), run::callDeadline)
+                    .map(started -> FavouritePlay.played(stream.stream().uri())));
         };
-        if (result instanceof CallResult.Ok<FavouritePlay> ok && ok.value().kind() == FavouritePlay.Kind.PLAYED) {
-            mark.played(coordinator, spec, ok.value().uri());
-        }
-        return result;
     }
 
-    private static boolean isPlaying(TransportState state) {
-        return state == TransportState.PLAYING || state == TransportState.TRANSITIONING;
+    private static CallResult<FavouritePlay> noted(PlayMark mark, PlayerId coordinator, PlaySpec spec,
+                                                   CallResult<FavouritePlay> result) {
+        if (result instanceof CallResult.Ok<FavouritePlay> ok && ok.value().kind() == FavouritePlay.Kind.PLAYED) {
+            mark.played(coordinator, spec, ok.value());
+        }
+        return result;
     }
 }

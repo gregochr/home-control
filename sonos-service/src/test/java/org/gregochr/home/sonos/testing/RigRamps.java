@@ -13,6 +13,7 @@ import org.gregochr.home.platform.core.command.RampRunner;
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.platform.core.command.RampWatch;
 import org.gregochr.home.platform.core.command.WatchResult;
+import org.gregochr.home.sonos.command.ReloadWindows;
 import org.gregochr.home.sonos.command.SonosRampPacing;
 import org.gregochr.home.sonos.command.SonosRampSettings;
 import org.gregochr.home.sonos.command.SonosRampWatch;
@@ -25,14 +26,16 @@ final class RigRamps {
     private final RampRunner runner;
 
     /** The runner wiring of a rig. */
-    static RigRamps of(CommandQueues queues, QueueDependencies deps, RoomStates states, LongSupplier ticker) {
-        return new RigRamps(queues, deps, states, ticker);
+    static RigRamps of(CommandQueues queues, QueueDependencies deps, RoomStates states, LongSupplier ticker,
+                       ReloadWindows windows) {
+        return new RigRamps(queues, deps, states, ticker, windows);
     }
 
-    private RigRamps(CommandQueues queues, QueueDependencies deps, RoomStates states, LongSupplier ticker) {
+    private RigRamps(CommandQueues queues, QueueDependencies deps, RoomStates states, LongSupplier ticker,
+                     ReloadWindows windows) {
         SonosRampPacing pacing = new SonosRampPacing();
         SonosRampWatch watch = new SonosRampWatch(states, ticker, SonosRampSettings.DEFAULT.markLifeNanos(),
-            SonosRampSettings.DEFAULT.stops());
+            SonosRampSettings.DEFAULT.stops(), windows);
         this.runner = new RampRunner(queues, deps, new RampPacer() {
             @Override
             public Optional<Long> nextCall(RampView ramp, long nowTick) {

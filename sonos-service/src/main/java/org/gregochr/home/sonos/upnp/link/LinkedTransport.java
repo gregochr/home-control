@@ -15,6 +15,8 @@ import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.RelaySource;
+import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.Reason;
@@ -148,6 +150,29 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
     }
 
     @Override
+    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, RelaySource relay,
+                                                   Deadlines deadlines) {
+        return tracked(coordinator, calls.playFavourite(coordinator, favouriteId, relay, deadlines));
+    }
+
+    @Override
+    public CallResult<Void> load(PlayerId coordinator, Favourite favourite, String relayUri, boolean play,
+                                 Deadlines deadlines) {
+        return tracked(coordinator, calls.load(coordinator, favourite, relayUri, play, deadlines));
+    }
+
+    @Override
+    public CallResult<Playing> playing(PlayerId coordinator, Deadlines deadlines) {
+        // Not noted in PlayerHealth at all: a reload sends on this answer at once, and noting it takes the health
+        // monitor. Neither outcome is noted, as noting failures alone would let two timeouts add up across successes.
+        CallResult<Playing> result = calls.playing(coordinator, deadlines);
+        if (result instanceof CallResult.Unreachable<Playing>) {
+            topologyTrigger.run();
+        }
+        return result;
+    }
+
+    @Override
     public CallResult<List<Favourite>> favourites(PlayerId from, Deadline deadline) {
         return tracked(from, calls.favourites(from, deadline));
     }
@@ -218,5 +243,10 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
             topologyTrigger.run();
         }
         return result;
+    }
+
+    @Override
+    public CallResult<Void> clear(PlayerId coordinator, Deadline deadline) {
+        return tracked(coordinator, calls.clear(coordinator, deadline));
     }
 }

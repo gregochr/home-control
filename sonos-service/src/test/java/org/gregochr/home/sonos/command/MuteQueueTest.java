@@ -8,6 +8,7 @@ import java.util.List;
 
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.command.MuteSpec.Action;
 import org.gregochr.home.sonos.room.MuteValue;
 import org.gregochr.home.sonos.room.VolumeValue;
@@ -119,10 +120,15 @@ class MuteQueueTest {
         try (SonosRig rig = SonosRig.of(1)) {
             rig.runQueued(1, new MuteSpec(Action.MUTE));
             assertThat(rig.store.get(rig.room(1)).desired()).containsKey("mute");
+            // The outcome can be had before the settling timer is set; the state published after it cannot.
+            Eventually.await("the state after the command to be published",
+                () -> rig.store.get(rig.room(1)).pendingCommandId() == null);
 
             rig.scheduler.advance(Duration.ofSeconds(4));
 
-            assertThat(rig.store.get(rig.room(1)).desired()).isNull();
+            // Due now, but put off to a thread of its own if the worker still holds the queue's lock.
+            Eventually.await("the settling mute to be given up",
+                () -> rig.store.get(rig.room(1)).desired() == null);
         }
     }
 }

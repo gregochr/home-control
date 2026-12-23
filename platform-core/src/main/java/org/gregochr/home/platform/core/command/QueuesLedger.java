@@ -106,6 +106,11 @@ final class QueuesLedger implements CommandLedger {
             }
 
             @Override
+            public boolean rampAccepted() {
+                return queue.rampAccepted();
+            }
+
+            @Override
             public boolean newerApplied(CommandFamily family, long sequence) {
                 Objects.requireNonNull(family, "family");
                 return log.newerApplied(resource, family, sequence);

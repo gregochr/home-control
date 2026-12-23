@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import org.gregochr.home.platform.core.ResourceId;
+
 /**
  * Decides what happens to a resource's queue when a command arrives. It is pure: it changes nothing and records
  * nothing, so the queue commits a plan, or a 429, with nothing to undo (docs/STEP-2.md "The enqueue planner").
@@ -68,5 +70,18 @@ final class QueuePlanner {
                 return;
             }
         }
+    }
+
+    /**
+     * Plans a command into a resource's queue, or refuses it. The events its planning settles other commands with
+     * are built here, so that one that cannot be built fails before the queue is touched.
+     */
+    static PlanResult.Plan admit(List<QueuedCommand> queued, QueuedCommand incoming, ResourceId resource) {
+        if (!(plan(queued, incoming) instanceof PlanResult.Plan plan)) {
+            throw Problems.queueFull(resource);
+        }
+        plan.settled().forEach(settled ->
+            settled.outcome().event(settled.command().id(), settled.command().spec().name()));
+        return plan;
     }
 }

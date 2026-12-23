@@ -38,13 +38,15 @@ import org.gregochr.home.sonos.device.OutsideMode;
  * @param pins pinned room and favourite keys
  * @param mdns whether speakers are also looked for over mDNS
  * @param mdnsGroup the link-local multicast group the mDNS search joins, or null when mDNS is off
+ * @param relayEnabled whether radio is relayed (ADR-0037)
+ * @param relayPort the port speakers play from
  * @param artRules whether and from which hosts outside art may be fetched (ADR-0032)
  */
 public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optional<InetAddress> advertiseIp,
                             List<InetAddress> seedIps, String household, int volumeStep, int maxVolume,
                             Map<String, Integer> maxVolumePerRoom, ResourceKey defaultCoordinator,
                             Duration favouritesRefresh, Pins pins, boolean mdns,
-                            InetAddress mdnsGroup, ArtRules artRules) {
+                            InetAddress mdnsGroup, ArtRules artRules, boolean relayEnabled, int relayPort) {
 
     /** The most any volume can be. */
     public static final int VOLUME_MAX = 100;
@@ -77,7 +79,8 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
     public record Raw(int serverPort, int eventPort, int ssdpPort, String advertiseIp, List<String> seedIps,
                       String household, int volumeStep, int maxVolume, Map<String, Integer> maxVolumePerRoom,
                       String defaultCoordinator, Duration favouritesRefresh, Map<String, String> roomPins,
-                      Map<String, String> favouritePins, boolean mdns, String mdnsGroup, Art art) {
+                      Map<String, String> favouritePins, boolean mdns, String mdnsGroup, Art art,
+                      Relay relay) {
 
         /**
          * The outside art values as bound.
@@ -86,6 +89,30 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
          * @param outsideHosts host names, each checked by the host rules; used only for {@code listed}
          */
         public record Art(String outside, List<String> outsideHosts) {
+        }
+
+        /**
+         * The radio relay as written ({@code sonos.relay.*}).
+         *
+         * @param enabled whether radio is relayed
+         * @param port the port speakers play from
+         */
+        public record Relay(boolean enabled, int port) {
+
+            /** The values when the section is absent. */
+            public static final Relay DEFAULT = new Relay(true, 8791);
+        }
+
+        /**
+         * Settings with the relay as it is by default.
+         */
+        public Raw(int serverPort, int eventPort, int ssdpPort, String advertiseIp, List<String> seedIps,
+                   String household, int volumeStep, int maxVolume, Map<String, Integer> maxVolumePerRoom,
+                   String defaultCoordinator, Duration favouritesRefresh, Map<String, String> roomPins,
+                   Map<String, String> favouritePins, boolean mdns, String mdnsGroup, Art art) {
+            this(serverPort, eventPort, ssdpPort, advertiseIp, seedIps, household, volumeStep, maxVolume,
+                maxVolumePerRoom, defaultCoordinator, favouritesRefresh, roomPins, favouritePins, mdns, mdnsGroup,
+                art, Relay.DEFAULT);
         }
     }
 
@@ -97,6 +124,7 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
      * @throws IllegalArgumentException naming the property that breaks a rule
      */
     public static SonosSettings parse(Raw raw) {
+        int relayPort = relayPort(raw);
         return new SonosSettings(port("server-port", raw.serverPort()), port("event-port", raw.eventPort()),
             port("ssdp-port", raw.ssdpPort()), advertise(raw.advertiseIp()), seeds(raw.seedIps()),
             household(raw.household()), range("volume-step", raw.volumeStep(), 1, MAX_STEP),
@@ -104,7 +132,7 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
             coordinator(raw.defaultCoordinator()), refresh(raw.favouritesRefresh()),
             new Pins(PinChecks.check("sonos.pins.rooms", entries(raw.roomPins())),
                 PinChecks.check("sonos.pins.favourites", entries(raw.favouritePins()))), raw.mdns(),
-            mdnsGroup(raw.mdns(), raw.mdnsGroup()), artRules(raw.art()));
+            mdnsGroup(raw.mdns(), raw.mdnsGroup()), artRules(raw.art()), raw.relay().enabled(), relayPort);
     }
 
     /**
@@ -115,7 +143,8 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
      */
     public SonosSettings withArtRules(ArtRules rules) {
         return new SonosSettings(serverPort, eventPort, ssdpPort, advertiseIp, seedIps, household, volumeStep,
-            maxVolume, maxVolumePerRoom, defaultCoordinator, favouritesRefresh, pins, mdns, mdnsGroup, rules);
+            maxVolume, maxVolumePerRoom, defaultCoordinator, favouritesRefresh, pins, mdns, mdnsGroup, rules,
+            relayEnabled, relayPort);
     }
 
     /**
@@ -126,6 +155,14 @@ public record SonosSettings(int serverPort, int eventPort, int ssdpPort, Optiona
      */
     public int capOf(String key) {
         return maxVolumePerRoom.getOrDefault(key, maxVolume);
+    }
+
+    private static int relayPort(Raw raw) {
+        int port = port("relay.port", raw.relay().port());
+        if (port == raw.serverPort() || port == raw.eventPort()) {
+            throw new IllegalArgumentException("sonos.relay.port must differ from server-port and event-port");
+        }
+        return port;
     }
 
     private static int port(String name, int value) {

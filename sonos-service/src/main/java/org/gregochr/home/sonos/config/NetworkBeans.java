@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Optional;
 
 import org.gregochr.home.sonos.room.SonosSettings;
+import org.gregochr.home.sonos.upnp.OutsideTlsChannel;
+import org.gregochr.home.sonos.upnp.StreamingUpstream;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.gregochr.home.sonos.upnp.link.LinkSettings;
 import org.gregochr.home.sonos.upnp.link.LinkTimings;
@@ -64,6 +66,17 @@ public class NetworkBeans {
     @Bean
     SpeakerEndpointPolicy speakerEndpointPolicy(SpeakerAddresses addresses) {
         return addresses.policy();
+    }
+
+    /**
+     * How the radio relay reaches the network: its listening port and its connections to the stations.
+     *
+     * @return the real network
+     */
+    @Bean
+    RelayNetwork relayNetwork() {
+        return new RelayNetwork(InetSocketAddress::new, OutsideTlsChannel::certificateFetchesAreOff,
+            StreamingUpstream::production);
     }
 
     /**

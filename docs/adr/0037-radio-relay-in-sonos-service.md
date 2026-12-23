@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted, 2026-12-22, by the owner (`docs/STEP-11.md`, section 9). Not built yet.
+Accepted, 2026-12-22, by the owner (`docs/STEP-11.md`, section 9). Built in steps 11a and 11b (2026-12-23); the
+hardware checks in STEP-11 section 6 follow its deploy.
 
 ## Context
 
@@ -16,6 +17,8 @@ gap. A prototype hid 7 of 7 real cuts. The owner wants it to apply by itself to 
 - sonos-service pulls a station's stream itself and serves it to the speakers from its own port, joining a new connection
   to the old one inside the speaker's buffer.
 - It learns a station's address from what the speaker reports while playing it. No station is configured.
+- The address a speaker is given names the favourite and which version of it (a hash of its URI), so a room keeps what it
+  was given when the favourite is edited and another room is moved with the new one.
 - Anything that is not one continuous MP3 or AAC stream, or cannot be relayed for any reason, plays directly as before.
 - This makes the service a fetcher of outside audio, under ADR-0032's address rules, for addresses
   learned from a speaker only, never for a URL a caller sends.

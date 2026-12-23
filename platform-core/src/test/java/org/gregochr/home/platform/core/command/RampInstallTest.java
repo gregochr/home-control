@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.state.CancelReason;
@@ -204,5 +205,36 @@ class RampInstallTest {
         assertThat(rig.ramp("lounge")).isEmpty();
         assertThat(RampCommands.cancel(rig.h.queues, QueueHarness.room("lounge"), null))
             .isInstanceOf(RampCommands.Cancellation.NoRamp.class);
+    }
+
+    @Test
+    void aRampIsAcceptedFromTheMomentItIsQueuedUntilItIsGone() {
+        rig.h.enqueue("lounge", nudge());
+        rig.h.enqueue("lounge", dusk());
+
+        assertThat(rig.ramp("lounge")).isEmpty();
+        assertThat(rig.h.queues.ledger().reads(QueueHarness.room("lounge")).rampAccepted()).isTrue();
+        assertThat(rig.h.queues.ledger().reads(kitchen).rampAccepted()).isFalse();
+        rig.h.runNext("lounge");
+        rig.h.runNext("lounge");
+        assertThat(rig.h.queues.ledger().reads(QueueHarness.room("lounge")).rampAccepted()).isTrue();
+    }
+
+    @Test
+    void aRampStillResolvingIsAcceptedAndOtherCommandsAreNot() {
+        rig.h.enqueue("kitchen", nudge());
+        assertThat(rig.h.queues.ledger().reads(kitchen).rampAccepted()).isFalse();
+        rig.h.runNext("kitchen");
+        rig.h.enqueue("lounge", dusk());
+        AtomicBoolean during = new AtomicBoolean();
+        rig.rampExecutor = (command, context) -> {
+            during.set(rig.h.queues.ledger().reads(QueueHarness.room("lounge")).rampAccepted());
+            return new Outcome.Succeeded(true, null);
+        };
+
+        rig.h.runNext("lounge");
+
+        assertThat(during).isTrue();
+        assertThat(rig.h.queues.ledger().reads(QueueHarness.room("lounge")).rampAccepted()).isFalse();
     }
 }

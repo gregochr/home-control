@@ -16,6 +16,7 @@ import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -59,7 +60,10 @@ public final class RoomStates implements DeviceListener {
     private final Map<PlayerId, PlayerParts> parts = new ConcurrentHashMap<>();
     private final Map<PlayerId, Played> played = new HashMap<>();
     private final Map<PlayerId, String> models = new HashMap<>();
-    private List<Favourite> favourites = List.of();
+    private volatile List<Favourite> favourites = List.of();
+    private volatile boolean favouritesKnown;
+    private String relay = "off";
+    private final StateProjector.Lookups lookups;
     private Topology topology;
     private long lastReadSeq = Long.MIN_VALUE;
     private Catalogue published;
@@ -93,6 +97,7 @@ public final class RoomStates implements DeviceListener {
         this.settings = settings;
         this.lock = lock;
         this.artIds = artIds;
+        this.lookups = StateProjector.Lookups.with(artIds);
     }
 
     /**
@@ -177,6 +182,46 @@ public final class RoomStates implements DeviceListener {
     }
 
     /**
+     * Records the state of the radio relay, shown in {@code household/home}.
+     *
+     * @param status {@code on}, {@code off} or {@code unreachable}
+     */
+    public void relayStatus(String status) {
+        lock.run(() -> {
+            if (!relay.equals(status)) {
+                relay = status;
+                publish();
+            }
+        });
+    }
+
+    /**
+     * The favourite as the last browse listed it, if it is listed at this URI.
+     *
+     * @param favouriteId the favourite's hashed id
+     * @param uri its own URI
+     * @return the favourite, or empty
+     */
+    public Optional<Favourite> listed(String favouriteId, String uri) {
+        return favourites.stream().filter(found -> FavouriteIds.of(found.id()).equals(favouriteId)
+            && uri.equals(found.uri())).findFirst();
+    }
+
+    /**
+     * Records the own URI of a favourite the relay has taken a room with, so that its relay address still maps to it
+     * if the favourite is deleted or edited.
+     *
+     * @param favouriteId the favourite's hashed id
+     * @param uri the favourite's own URI
+     */
+    public void relayHolds(String favouriteId, String uri) {
+        lock.run(() -> {
+            lookups.relayHeld().keep(favouriteId, uri, uri);
+            publish();
+        });
+    }
+
+    /**
      * Applies a topology a command has just read itself, so every affected room's state is published before the
      * command succeeds. The same read reaches the listener path too, which does nothing new with it.
      *
@@ -252,6 +297,15 @@ public final class RoomStates implements DeviceListener {
     }
 
     /**
+     * Whether the favourites have been read, however few there are.
+     *
+     * @return true once a list has been loaded
+     */
+    public boolean favouritesKnown() {
+        return favouritesKnown;
+    }
+
+    /**
      * Takes a newly read list of favourites.
      *
      * @param loaded the favourites
@@ -259,6 +313,7 @@ public final class RoomStates implements DeviceListener {
     public void favouritesLoaded(List<Favourite> loaded) {
         lock.run(() -> {
             favourites = List.copyOf(loaded);
+            favouritesKnown = true;
             refresh();
         });
     }
@@ -314,7 +369,7 @@ public final class RoomStates implements DeviceListener {
         for (Catalogue.RoomEntry room : current.rooms()) {
             PlayerStatus status = transport.status(room.player());
             reports.report(room.resource(), StateProjector.room(room, current, topology, parts, played, status,
-                artIds));
+                lookups));
         }
     }
 
@@ -334,7 +389,8 @@ public final class RoomStates implements DeviceListener {
             }
         }
         HouseholdStatus household = transport.household();
-        reports.report(SonosKinds.HOME, StateProjector.home(current, household, anyUsable, apiDisabled));
+        reports.report(SonosKinds.HOME, StateProjector.home(current, household, anyUsable, apiDisabled,
+            relay));
     }
 
     private void warnAboutUnresolved(Catalogue next) {
