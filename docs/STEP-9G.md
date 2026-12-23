@@ -95,10 +95,10 @@ because a ramp from a level to itself is refused.
 1. Settle any `Unknown`, then read a fresh state.
 2. The rooms to use are the configured ones that are online. The first of them is the coordinator. One dead speaker never
    silences the others; a push names the missing rooms. If none is online, wait.
-3. The goal: the coordinator is `PLAYING` one of the wake favourites, its `members` are exactly the rooms in use, none is
+3. The goal: the coordinator is `PLAYING` the wake favourite, its `members` are exactly the rooms in use, none is
    `muted`, and either this run's own play succeeded or every volume is at least the start level (or the room's cap).
 4. Not met: `unmute` each muted room, and play the favourite with `members` and `volume` at the start level. A `Refused`
-   favourite takes turns with the second one (question 1), so a temporary 404 still comes right.
+   favourite is tried again like any other failure, so a temporary 404 still comes right. Nothing else is played instead.
 5. A play that succeeded has 20 s to show `PLAYING` before it is sent again.
 
 A push goes out after 60 s without music ("still trying"), and another if the deadline passes. Once the goal is met, a room
@@ -181,11 +181,10 @@ Against a fake service (JDK `HttpServer`), with an injected clock and no sleeps:
   past its end, and a cancelled session.
 - The follower: resume, snapshot replacing state, silence, a service down at start.
 
-## 6. Questions for the owner
-1. **If the chosen favourite cannot play at wake time, what should happen?** Default: play a second favourite chosen in
-   Settings, and send a push.
-2. **Favourites offered:** radio only. Default: yes; playlists can end mid-wake.
-3. **Test Bench:** delete it. Default: yes.
+## 6. Owner decisions (2026-12-23)
+1. If the chosen favourite cannot play at wake time, liminal keeps trying it and **alerts**. It plays nothing else instead.
+2. Settings offers radio favourites only, because a playlist can end mid-wake (the plan's default, not objected to).
+3. The Test Bench is deleted (the plan's default, not objected to).
 
 ## 7. Review log
 2026-12-23, two lenses (reliability; facts and buildability), 23 findings, 5 of them raised by both. All folded in. The
