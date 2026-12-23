@@ -1,0 +1,52 @@
+package org.gregochr.home.sonos.command;
+
+import java.util.Optional;
+
+import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouriteRouting;
+import org.gregochr.home.sonos.device.Playing;
+import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.room.RelayUris;
+
+/** What a reload requires of what the speaker and the browse say. */
+final class ReloadGuard {
+
+    private ReloadGuard() {
+    }
+
+    /**
+     * What to load: for the relay the favourite as listed now, if its address is still the one learned; for the
+     * station the copy kept from when the relay took the room, which a deleted or edited favourite does not change.
+     */
+    static Optional<Favourite> favourite(ReloadSpec spec, Optional<Favourite> listed) {
+        ReloadSpec.Target target = spec.favourite();
+        if (!spec.move().relayed() && target.copy() != null) {
+            return Optional.of(target.copy());
+        }
+        return listed.filter(found -> FavouriteRouting.of(found) instanceof FavouriteRouting.Route.Direct)
+            .filter(found -> target.uri() == null || found.uri().equals(target.uri()));
+    }
+
+    /**
+     * Why the speaker's own answer forbids the reload, or empty if it does not: the room no longer holds what it is
+     * moved from, or is not in a state the move may find.
+     */
+    static Optional<ReloadSpec.Result> refusal(ReloadSpec spec, Playing now) {
+        ReloadSpec.Move move = spec.move();
+        TransportState state = now.transport();
+        boolean between = state == TransportState.STOPPED || state == TransportState.TRANSITIONING;
+        if (!loaded(spec, now) || move.resume() && !between) {
+            return Optional.of(ReloadSpec.Result.MOVED_ON);
+        }
+        return move.from().contains(state) ? Optional.empty() : Optional.of(ReloadSpec.Result.SKIPPED);
+    }
+
+    /** Whether the speaker is still loaded with what the reload moves it from. */
+    private static boolean loaded(ReloadSpec spec, Playing now) {
+        if (spec.move().relayed()) {
+            return RelayUris.sameMedia(spec.favourite().uri(), now.mediaUri());
+        }
+        return RelayUris.favouriteId(now.mediaUri()).filter(spec.favourite().id()::equals).isPresent()
+            || spec.move().resume() && RelayUris.sameMedia(spec.favourite().uri(), now.mediaUri());
+    }
+}

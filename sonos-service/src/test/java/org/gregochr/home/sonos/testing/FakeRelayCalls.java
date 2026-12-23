@@ -1,14 +1,18 @@
 package org.gregochr.home.sonos.testing;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.FavouritePlay;
+import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.RelaySource;
@@ -22,6 +26,22 @@ abstract class FakeRelayCalls implements SonosTransport {
     final Map<PlayerId, TransportState> transports = new ConcurrentHashMap<>();
     private final Map<PlayerId, String> media = new ConcurrentHashMap<>();
     private final Map<PlayerId, String> tracks = new ConcurrentHashMap<>();
+    private final List<Applied> applied = new CopyOnWriteArrayList<>();
+
+    private record Applied(Step step, PlayerId player, CallResult.Failure<?> failure) {
+    }
+
+    /** The favourites this household lists. */
+    abstract CallResult<List<Favourite>> favouritesRead();
+
+    /** The favourite of an id as this household lists it, or a plain one of the URI. */
+    private Favourite listed(String favouriteId, String uri) {
+        Favourite plain = new Favourite(favouriteId, favouriteId, FavouriteType.INSTANT_PLAY, uri, null, null, null,
+            null);
+        return favouritesRead() instanceof CallResult.Ok<List<Favourite>> ok
+            ? ok.value().stream().filter(found -> FavouriteIds.of(found.id()).equals(favouriteId)).findFirst()
+                .orElse(plain) : plain;
+    }
 
     /** Logs a call and answers it, unless it is to fail or wait. */
     abstract <T> CallResult<T> run(Step step, PlayerId player, Deadline deadline, String text,
@@ -59,19 +79,27 @@ abstract class FakeRelayCalls implements SonosTransport {
         }
     }
 
+    /**
+     * As the real client does it: the relay address is set, which stops the player, and then played; if either fails
+     * the favourite is played directly.
+     */
     @Override
     public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, RelaySource relay,
                                                    Deadlines deadlines) {
-        String text = "playFavourite(" + FakeSonos.number(coordinator) + ",relay)";
-        return run(Step.PLAY, coordinator, deadlines.next(), text, () -> {
-            CallResult<FavouritePlay> played = playedFavourite(favouriteId, deadlines);
-            if (played instanceof CallResult.Ok<FavouritePlay> ok && relay.favouriteUri().equals(ok.value().uri())) {
-                media.put(coordinator, relay.relayUri());
-                transports.put(coordinator, TransportState.PLAYING);
-                return new CallResult.Ok<>(new FavouritePlay(ok.value().kind(), ok.value().uri(), true));
-            }
-            return played;
-        });
+        CallResult<FavouritePlay> found = playedFavourite(favouriteId, deadlines);
+        if (!(found instanceof CallResult.Ok<FavouritePlay> ok)
+                || !relay.favouriteUri().equals(ok.value().uri())) {
+            return found;
+        }
+        CallResult<Void> started = setAndPlay(coordinator, "playFavourite(" + FakeSonos.number(coordinator)
+            + ",relay)", relay.relayUri(), true, deadlines);
+        if (started instanceof CallResult.Ok<Void>) {
+            return new CallResult.Ok<>(new FavouritePlay(ok.value().kind(), ok.value().uri(),
+                listed(favouriteId, relay.favouriteUri()), false));
+        }
+        return setAndPlay(coordinator, "playFavourite(" + FakeSonos.number(coordinator) + ",direct)",
+            relay.favouriteUri(), true, deadlines)
+            .map(done -> new FavouritePlay(ok.value().kind(), ok.value().uri(), null, true));
     }
 
     @Override
@@ -79,11 +107,50 @@ abstract class FakeRelayCalls implements SonosTransport {
                                  Deadlines deadlines) {
         String text = "load(" + FakeSonos.number(coordinator) + "," + (relayUri == null ? "own" : "relay") + ","
             + (play ? "play" : "keep") + ")";
-        return run(Step.PLAY, coordinator, deadlines.next(), text, () -> {
-            media.put(coordinator, relayUri == null ? favourite.uri() : relayUri);
-            transports.put(coordinator, play ? TransportState.PLAYING : TransportState.STOPPED);
+        return setAndPlay(coordinator, text, relayUri == null ? favourite.uri() : relayUri, play, deadlines);
+    }
+
+    @Override
+    public CallResult<Void> clear(PlayerId coordinator, Deadline deadline) {
+        return run(Step.SET_URI, coordinator, deadline, "clear(" + FakeSonos.number(coordinator) + ")", () -> {
+            media.put(coordinator, "");
+            transports.put(coordinator, TransportState.STOPPED);
             return new CallResult.Ok<>(null);
         });
+    }
+
+    /**
+     * Makes the next call of a step to one player take effect and still fail, as a call that timed out may have.
+     */
+    public void failAfterApplying(Step step, int player, CallResult.Failure<?> failure) {
+        applied.add(new Applied(step, FakeIds.player(player), failure));
+    }
+
+    private CallResult<Void> setAndPlay(PlayerId coordinator, String text, String uri, boolean play,
+                                        Deadlines deadlines) {
+        CallResult<Void> set = late(Step.SET_URI, coordinator, run(Step.SET_URI, coordinator, deadlines.next(), text,
+            () -> {
+                media.put(coordinator, uri);
+                transports.put(coordinator, TransportState.STOPPED);
+                return new CallResult.Ok<>(null);
+            }));
+        return play ? set.flatMap(done -> late(Step.PLAY, coordinator, play(coordinator, deadlines.next()))) : set;
+    }
+
+    private CallResult<Void> late(Step step, PlayerId player, CallResult<Void> result) {
+        for (Applied failure : applied) {
+            if (failure.step() == step && failure.player().equals(player) && applied.remove(failure)) {
+                return failure.failure().retype();
+            }
+        }
+        return result;
+    }
+
+    /** A Play sent to a player that has something loaded starts it. */
+    void started(PlayerId player) {
+        if (media.containsKey(player)) {
+            transports.put(player, TransportState.PLAYING);
+        }
     }
 
     @Override

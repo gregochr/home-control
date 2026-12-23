@@ -58,14 +58,19 @@ class RelayEdgeTest {
     }
 
     @Test
-    void aLeftOverAddressOfNoListedFavouriteIsLeftAsItIs() throws Exception {
+    void aLeftOverAddressOfNoListedFavouriteIsClearedOnceAndNotPlayed() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1), false)) {
+            relay.listed();
             leftOver(relay, "fedcba9876543210");
 
             relay.tick();
+            relay.reportsBack(1);
+            relay.advance(Duration.ofMinutes(2));
             relay.tick();
 
-            assertThat(relay.reloads()).isEmpty();
+            assertThat(relay.reloads()).hasSize(1);
+            assertThat(relay.rig.sonos.calls()).contains("clear(1)").doesNotContain("play(1)");
+            assertThat(relay.rig.sonos.mediaNow(1)).isEmpty();
         }
     }
 
@@ -73,11 +78,11 @@ class RelayEdgeTest {
     void aLeftOverRoomIsGivenUpAfterFiveTries() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1), false)) {
             leftOver(relay, RelayRig.id());
-            relay.rig.sonos.failAlways(Step.PLAY, 1, timedOut(Step.PLAY));
+            relay.rig.sonos.failAlways(Step.SET_URI, 1, timedOut(Step.SET_URI));
 
             for (int i = 0; i < 8; i++) {
                 relay.tick();
-                relay.advance(Duration.ofSeconds(31));
+                relay.advance(Duration.ofSeconds(61));
             }
 
             assertThat(relay.reloads()).hasSize(RelayHandBack.ATTEMPTS);
@@ -134,11 +139,9 @@ class RelayEdgeTest {
     @Test
     void aVerdictThatArrivesWhileTheRoomRebuffersMovesItOncePlayingAgain() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
-            relay.judgeAtOnce = false;
+            relay.duringVerdict(() -> relay.shows(1, TransportState.TRANSITIONING, RelayRig.URI));
             relay.playsDirectly(1);
             relay.tick();
-            relay.shows(1, TransportState.TRANSITIONING, RelayRig.URI);
-            relay.judges.forEach(Runnable::run);
 
             relay.tick();
             assertThat(relay.loads()).isEmpty();
@@ -152,12 +155,8 @@ class RelayEdgeTest {
     @Test
     void aRoomPausedBeforeItsMoveIsNeverMoved() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
-            relay.judgeAtOnce = false;
+            relay.duringVerdict(() -> relay.shows(1, TransportState.PAUSED, RelayRig.URI));
             relay.playsDirectly(1);
-            relay.tick();
-            relay.shows(1, TransportState.PAUSED, RelayRig.URI);
-            relay.judges.forEach(Runnable::run);
-
             relay.tick();
             relay.shows(1, TransportState.PLAYING, RelayRig.URI);
             relay.tick();
@@ -226,7 +225,7 @@ class RelayEdgeTest {
             relay.plays.played(FakeIds.player(1), new StreamSpec(null, null, null),
                 FavouritePlay.played("http://h.example.com/s"), null);
 
-            assertThat(relay.plays.intent(FakeIds.player(1))).isEmpty();
+            assertThat(relay.plays.rooms().of(FakeIds.player(1)).intent).isNull();
         }
     }
 
@@ -238,7 +237,7 @@ class RelayEdgeTest {
 
             relay.plays.observed(FakeIds.player(1), "x-rincon-queue:1");
 
-            assertThat(relay.plays.intent(FakeIds.player(1))).isEmpty();
+            assertThat(relay.plays.rooms().of(FakeIds.player(1)).intent).isNull();
         }
     }
 
@@ -251,19 +250,20 @@ class RelayEdgeTest {
 
             relay.plays.observed(FakeIds.player(1), "x-rincon-queue:1");
 
-            assertThat(relay.plays.intent(FakeIds.player(1))).isPresent();
+            assertThat(relay.plays.rooms().of(FakeIds.player(1)).intent).isNotNull();
         }
     }
 
     @Test
-    void aFavouriteWithNoUriIsNeverATarget() throws Exception {
+    void aLeftOverAddressOfAFavouriteThatNowHasNoUriIsCleared() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1), false)) {
             relay.rig.states.favouritesLoaded(RelayRig.favourites(null));
             leftOver(relay, RelayRig.id());
+            relay.rig.sonos.favouritesAre(new CallResult.Ok<>(RelayRig.favourites(null)));
 
             relay.tick();
 
-            assertThat(relay.reloads()).isEmpty();
+            assertThat(relay.rig.sonos.calls()).contains("clear(1)").doesNotContain("play(1)");
         }
     }
 
@@ -331,24 +331,34 @@ class RelayEdgeTest {
     @ValueSource(strings = {"unlisted", "media", "direct", "closed"})
     void aMoveThatIsWaitingIsDroppedWhenTheRoomNoLongerAsksForIt(String why) throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
-            relay.judgeAtOnce = false;
+            relay.duringVerdict(() -> drop(relay, why));
             relay.playsDirectly(1);
-            relay.tick();
-            switch (why) {
-                case "unlisted" -> relay.rig.states.favouritesLoaded(RelayRig.favourites(null));
-                case "media" -> relay.shows(1, TransportState.PLAYING, "x-rincon-queue:1");
-                case "direct" -> {
-                    for (int i = 0; i < RelayPlays.RELOADS_MOST; i++) {
-                        relay.plays.reloaded(FakeIds.player(1));
-                    }
-                }
-                default -> relay.plays.close();
-            }
-            relay.judges.forEach(Runnable::run);
 
+            relay.tick();
             relay.tick();
 
             assertThat(relay.loads()).isEmpty();
+        }
+    }
+
+    private static void drop(RelayRig relay, String why) {
+        try {
+            dropChecked(relay, why);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static void dropChecked(RelayRig relay, String why) throws Exception {
+        switch (why) {
+            case "unlisted" -> relay.rig.states.favouritesLoaded(RelayRig.favourites(null));
+            case "media" -> relay.shows(1, TransportState.PLAYING, "x-rincon-queue:1");
+            case "direct" -> {
+                for (int i = 0; i < RelayRoom.RELOADS_MOST; i++) {
+                    relay.plays.rooms().of(FakeIds.player(1)).reloaded();
+                }
+            }
+            default -> relay.plays.close(Duration.ZERO);
         }
     }
 

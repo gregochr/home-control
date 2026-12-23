@@ -14,6 +14,8 @@ import org.gregochr.home.sonos.relay.Verdict;
 /** A station that is whatever a test says it is: nothing is opened and nothing waits. */
 public final class FakeStation implements RelayStation {
 
+    private volatile boolean listening;
+
     private final StationAddress address;
     private final AtomicInteger audioAsked = new AtomicInteger();
     private volatile Runnable onAwaitAudio = () -> { };
@@ -105,5 +107,15 @@ public final class FakeStation implements RelayStation {
     @Override
     public List<Ending> endings() {
         return endings;
+    }
+
+    /** Sets whether a speaker is being served. */
+    public void listening(boolean served) {
+        this.listening = served;
+    }
+
+    @Override
+    public boolean listening() {
+        return listening;
     }
 }

@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.testing;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.testing.AdvancingWaiter;
 import org.gregochr.home.platform.core.testing.ManualClock;
@@ -12,6 +13,7 @@ import org.gregochr.home.sonos.command.RelayHook;
 import org.gregochr.home.sonos.command.ReloadWindows;
 import org.gregochr.home.sonos.command.SonosExecutor;
 import org.gregochr.home.sonos.command.SonosRampSettings;
+import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
 
@@ -39,6 +41,16 @@ public final class SwitchedRelayHook implements RelayHook {
     @Override
     public void played(PlayerId coordinator, PlaySpec spec, FavouritePlay result, Offer offer) {
         hook.played(coordinator, spec, result, offer);
+    }
+
+    @Override
+    public <T> T send(Supplier<T> open, Supplier<T> closed) {
+        return hook.send(open, closed);
+    }
+
+    @Override
+    public void took(String favouriteId, String alias, Favourite favourite) {
+        hook.took(favouriteId, alias, favourite);
     }
 
     /** The executor of a rig, which asks this relay. */

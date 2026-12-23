@@ -56,7 +56,7 @@ class RelayMoveTest {
             relay.rig.runQueued(1, relay.spec());
             relay.reportsBack(1);
 
-            assertThat(relay.rig.sonos.calls()).containsExactly("playFavourite(1,relay)");
+            assertThat(relay.rig.sonos.calls()).containsExactly("playFavourite(1,relay)", "play(1)");
             assertThat(relay.reported(1).favourite()).isEqualTo(RelayRig.ALIAS);
         }
     }
@@ -82,19 +82,24 @@ class RelayMoveTest {
     @ValueSource(strings = {"pause", "play", "next", "ramp", "group", "member", "stream", "favourite"})
     void aCommandToTheGroupBetweenLearningAndTheReloadMeansNothingIsSent(String command) throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.ramping(1, 2))) {
-            relay.judgeAtOnce = false;
+            relay.duringVerdict(() -> send(relay, command));
             relay.playsDirectly(1);
             relay.tick();
-
-            send(relay, command);
-            relay.judges.forEach(Runnable::run);
             relay.tick();
 
             assertThat(relay.loads()).isEmpty();
         }
     }
 
-    private static void send(RelayRig relay, String command) throws Exception {
+    private static void send(RelayRig relay, String command) {
+        try {
+            sendChecked(relay, command);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static void sendChecked(RelayRig relay, String command) throws Exception {
         String lounge = key(relay, 1);
         String member = key(relay, 2);
         switch (command) {
@@ -119,13 +124,12 @@ class RelayMoveTest {
     @Test
     void aCommandAcceptedWhileTheReloadReadsTheSpeakerStopsTheSend() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
-            relay.judgeAtOnce = false;
+            relay.duringVerdict(() -> relay.judgeAtOnce = false);
             relay.playsDirectly(1);
             relay.tick();
-            relay.judges.forEach(Runnable::run);
             // The reload's own direct read waits here, with the coordinator's lock held.
             Gate read = relay.rig.sonos.hold(Step.TRANSPORT_INFO, 1);
-            relay.supervisor.tick();
+            relay.judges.forEach(judge -> new Thread(judge).start());
             read.awaitEntered();
 
             relay.commands.transport(key(relay, 1), TransportSpec.Action.PAUSE, "test");
@@ -141,10 +145,9 @@ class RelayMoveTest {
     @ValueSource(strings = {"paused", "other media", "regrouped"})
     void theDirectReadUnderTheLockStopsTheSendWhenTheSpeakerHasMovedOnUnheard(String change) throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1, 2))) {
-            relay.judgeAtOnce = false;
+            relay.duringVerdict(() -> relay.judgeAtOnce = false);
             relay.playsDirectly(1);
             relay.tick();
-            relay.judges.forEach(Runnable::run);
             // Done in the Sonos app, and no event has arrived.
             switch (change) {
                 case "paused" -> relay.rig.sonos.transportOf(1, TransportState.PAUSED);
@@ -152,7 +155,8 @@ class RelayMoveTest {
                 default -> relay.rig.sonos.readsAnswer(new CallResult.Ok<>(Topologies.groups(2, new int[] {2, 1})));
             }
 
-            relay.tick();
+            relay.releaseJudges();
+            relay.settle();
 
             assertThat(relay.reloads()).hasSize(1);
             assertThat(relay.loads()).isEmpty();
@@ -162,11 +166,9 @@ class RelayMoveTest {
     @Test
     void aRegroupSeenByTheLinkStopsTheSend() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1, 2))) {
-            relay.judgeAtOnce = false;
+            relay.duringVerdict(() -> relay.rig.sonos.publish(Topologies.grouped(2, 1, 2)));
             relay.playsDirectly(1);
             relay.tick();
-            relay.rig.sonos.publish(Topologies.grouped(2, 1, 2));
-            relay.judges.forEach(Runnable::run);
 
             relay.tick();
 
@@ -235,13 +237,13 @@ class RelayMoveTest {
                 relay.judgeAtOnce = !"no audio".equals(why) && !"switched off".equals(why);
                 relay.playsDirectly(1);
                 relay.tick();
-                relay.judges.forEach(Runnable::run);
+                relay.releaseJudges();
             }
             if ("no audio".equals(why)) {
                 relay.stations.get(0).audio = false;
             }
             if ("switched off".equals(why)) {
-                relay.plays.close();
+                relay.plays.close(Duration.ZERO);
             }
             relay.rig.sonos.clearCalls();
 
@@ -351,9 +353,9 @@ class RelayMoveTest {
             assertThat(List.of(known.toString(),
                 new RelaySource(RelayRig.URI, known.relayUri()).toString(),
                 new Playing(TransportState.PLAYING, RelayRig.URI, RelayRig.TRACK).toString(),
-                new ReloadSpec.Target("a", RelayRig.ALIAS, RelayRig.URI).toString(),
+                new ReloadSpec.Target("a", RelayRig.ALIAS, RelayRig.URI, null).toString(),
                 new StationAddress(RelayRig.TRACK.substring("aac://".length())).toString(),
-                relay.plays.intent(FakeIds.player(1)).orElseThrow().toString()))
+                relay.plays.rooms().of(FakeIds.player(1)).intent.toString()))
                 .allSatisfy(text -> assertThat(text).doesNotContain("SECRET").doesNotContain("/radio/")
                     .doesNotContain("sid=254"));
         }

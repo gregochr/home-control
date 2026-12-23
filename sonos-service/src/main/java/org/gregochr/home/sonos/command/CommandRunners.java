@@ -16,11 +16,11 @@ final class CommandRunners {
     private final ReloadRunner reloads;
 
     CommandRunners(SonosTransport transport, RoomStates states, HouseholdLocks locks, RampRunners ramps,
-                   TopologyRunners topology) {
+                   TopologyRunners topology, Runnable refreshFavourites) {
         this.ramps = ramps;
         this.volumes = new VolumeRunners(transport, states, locks, ramps.ramps());
         this.topology = topology;
-        this.reloads = new ReloadRunner(transport, states, locks);
+        this.reloads = new ReloadRunner(transport, states, locks, refreshFavourites);
         this.mutes = new MuteRunner(transport);
     }
 

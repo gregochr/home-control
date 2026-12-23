@@ -4,11 +4,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executor;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 
-import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -38,33 +36,30 @@ public final class RelaySupervisor {
     }
 
     private final Parts parts;
-    private final LongSupplier ticker;
     private final RelayObserver observer;
     private final RelayFallbacks fallbacks;
     private final RelayLearning learning;
     private final RelayHandBack handBack;
-    /** Held while a tick runs, so that the hand-back starts after the tick under way. */
+    /** Held while a tick runs, so that two never run together. */
     private final ReentrantLock ticking = new ReentrantLock();
 
     /**
      * Creates the supervisor.
      *
      * @param parts what it works with
-     * @param judges runs each wait for a station's verdict, off the tick's thread
+     * @param judges runs every read of a speaker and wait for a station, off the tick's thread
      * @param ticker the monotonic source
      */
     public RelaySupervisor(Parts parts, Executor judges, LongSupplier ticker) {
         this.parts = Objects.requireNonNull(parts, "parts");
-        this.ticker = ticker;
-        RelayReloads reloads =
-            new RelayReloads(parts.queue(), parts.states(), parts.plays(), parts.windows(), ticker);
+        RelayReloads reloads = new RelayReloads(parts.queue(), parts.states(), parts.directory(), parts.plays(),
+            parts.windows());
         this.observer = new RelayObserver(parts.directory(), parts.plays(), parts.states(), parts.transport());
-        this.fallbacks = new RelayFallbacks(parts.directory(), parts.plays(), reloads, parts.counts(), observer,
+        this.fallbacks = new RelayFallbacks(parts.directory(), parts.plays(), reloads, parts.counts(),
             parts.transport());
         this.learning = new RelayLearning(parts.directory(), parts.plays(), reloads, parts.counts(), parts.states(),
-            parts.transport(), observer, judges, ticker);
-        this.handBack = new RelayHandBack(observer, reloads, parts.plays(), parts.counts(), parts.transport(),
-            ticker);
+            parts.transport(), judges, ticker);
+        this.handBack = new RelayHandBack(reloads, parts.plays(), parts.counts(), parts.transport());
     }
 
     /**
@@ -88,11 +83,11 @@ public final class RelaySupervisor {
             }
             handBack.recover();
             fallbacks.checkConnections();
-            List<PlayerId> leftOver = List.copyOf(observer.leftOver());
-            coordinators().stream().filter(coordinator -> !leftOver.contains(coordinator)).forEach(coordinator -> {
-                fallbacks.watch(coordinator);
-                learning.watch(coordinator);
-            });
+            coordinators().stream().filter(coordinator -> !parts.plays().rooms().of(coordinator).leftOver)
+                .forEach(coordinator -> {
+                    fallbacks.watch(coordinator);
+                    learning.watch(coordinator);
+                });
             learning.movePending();
         } finally {
             ticking.unlock();
@@ -100,22 +95,15 @@ public final class RelaySupervisor {
     }
 
     /**
-     * Stops moving rooms onto the relay and hands every room on it back to its station.
+     * Stops moving rooms onto the relay and queues the reload of every room on it back to its station. It waits only
+     * for relay addresses already being sent, never for a tick.
      *
-     * @param patience the longest to wait for the reloads
+     * @param patience the longest to wait for those sends
      * @throws InterruptedException if interrupted while waiting
      */
     public void handBack(Duration patience) throws InterruptedException {
-        parts.plays().close();
-        Deadline until = Deadline.after(ticker, patience);
-        boolean alone = ticking.tryLock(patience.toNanos(), TimeUnit.NANOSECONDS);
-        try {
-            handBack.handBack(until.remaining());
-        } finally {
-            if (alone) {
-                ticking.unlock();
-            }
-        }
+        parts.plays().close(patience);
+        handBack.handBack();
     }
 
     private List<PlayerId> coordinators() {

@@ -241,6 +241,11 @@ public final class FakeSonos extends FakeRelayCalls {
     }
 
     @Override
+    CallResult<List<Favourite>> favouritesRead() {
+        return favourites;
+    }
+
+    @Override
     CallResult<FavouritePlay> playedFavourite(String favouriteId, Deadlines deadlines) {
         favouriteIds.add(favouriteId);
         compound.accept(deadlines);
@@ -297,8 +302,10 @@ public final class FakeSonos extends FakeRelayCalls {
 
     @Override
     public CallResult<Void> play(PlayerId coordinator, Deadline deadline) {
-        return run(Step.PLAY, coordinator, deadline, "play(" + number(coordinator) + ")",
-            () -> new CallResult.Ok<>(null));
+        return run(Step.PLAY, coordinator, deadline, "play(" + number(coordinator) + ")", () -> {
+            started(coordinator);
+            return new CallResult.Ok<>(null);
+        });
     }
 
     @Override

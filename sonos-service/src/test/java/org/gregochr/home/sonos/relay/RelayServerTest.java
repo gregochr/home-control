@@ -167,8 +167,19 @@ class RelayServerTest {
     @Test
     void anAddressThatIsNotAllowedGetsNothing() throws IOException {
         serve(address -> false, Ticker.system());
-        assertClosedUnanswered(connect());
+        assertClosedUnanswered(request("GET /radio/FV:2/7 HTTP/1.1"));
         assertThat(server.connections()).isZero();
+        assertThat(rig.upstream.opens()).isZero();
+    }
+
+    @Test
+    void anAddressWhoseCheckFailsIsRefusedToo() throws IOException {
+        serve(address -> {
+            throw new IllegalStateException("no topology");
+        }, Ticker.system());
+        assertClosedUnanswered(request("GET /radio/FV:2/7 HTTP/1.1"));
+        assertThat(server.connections()).isZero();
+        assertThat(rig.upstream.opens()).isZero();
     }
 
     @ParameterizedTest

@@ -23,6 +23,8 @@ import org.gregochr.home.sonos.testing.SoapAnswers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** The calls the radio relay makes: playing and loading a relay address, and the one direct read it learns from. */
 class SonosRelayCallsTest {
@@ -74,12 +76,42 @@ class SonosRelayCallsTest {
             "object.item.audioItem.audioBroadcast", null, art);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"SetAVTransportURI", "Play"})
+    void aPlayThatFaultsThroughTheRelayIsPlayedDirectlyInTheSameCommand(String action) throws Exception {
+        speaker.once(action, new Answer(500, Fixtures.text("soap/fault-701.xml")));
+
+        CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(1),
+            new RelaySource(OWN, RELAY), deadlines());
+
+        FavouritePlay played = ((CallResult.Ok<FavouritePlay>) result).value();
+        assertThat(played.kind()).isEqualTo(FavouritePlay.Kind.PLAYED);
+        assertThat(played.relayed()).isFalse();
+        assertThat(played.missedRelay()).isTrue();
+        assertThat(actions()).endsWith("SetAVTransportURI", "Play");
+        assertThat(speaker.requests().get(speaker.requests().size() - 2).body()).contains("x-sonosapi-stream")
+            .doesNotContain("x-rincon-mp3radio");
+    }
+
+    @Test
+    void clearingSendsAnEmptyAddressAndNoPlay() {
+        assertThat(calls.clear(PLAYER, harness.later())).isInstanceOf(CallResult.Ok.class);
+
+        assertThat(actions()).containsExactly("SetAVTransportURI");
+        assertThat(speaker.requests().get(0).body()).contains("<CurrentURI></CurrentURI>");
+    }
+
     @Test
     void aFavouriteStillOfTheLearnedUriIsGivenTheRelayAddressWithItsTitle() throws Exception {
         CallResult<FavouritePlay> result = calls.playFavourite(PLAYER, favouriteId(1),
             new RelaySource(OWN, RELAY), deadlines());
 
-        assertThat(result).isEqualTo(new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.PLAYED, OWN, true)));
+        FavouritePlay played = ((CallResult.Ok<FavouritePlay>) result).value();
+        assertThat(played.kind()).isEqualTo(FavouritePlay.Kind.PLAYED);
+        assertThat(played.uri()).isEqualTo(OWN);
+        assertThat(played.relayed()).isTrue();
+        assertThat(played.relayedFrom().uri()).isEqualTo(OWN);
+        assertThat(played.missedRelay()).isFalse();
         assertThat(actions()).containsExactly("Browse", "SetAVTransportURI", "Play");
         String body = speaker.requests().get(1).body();
         assertThat(body).contains("<CurrentURI>" + RELAY + "</CurrentURI>");

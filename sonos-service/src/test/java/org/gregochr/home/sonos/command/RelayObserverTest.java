@@ -60,6 +60,7 @@ class RelayObserverTest {
             relay.tick();
             relay.reportsBack(1);
             relay.supervisor.handBack(Duration.ofSeconds(6));
+            relay.settle();
 
             assertThat(log.everything()).allSatisfy(line -> assertThat(line).doesNotContain("SECRET")
                 .doesNotContain("/radio/").doesNotContain("stream.example.com").doesNotContain("sid=254"));

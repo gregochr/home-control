@@ -365,6 +365,10 @@ not new conventions.
      which would otherwise wait on them);
   5. unsubscribe from devices.
 
+  `sonos-service` with rooms on the radio relay first waits, at most 2 s, for relay addresses already being sent,
+  and queues the reload that hands each room back to its station; those run within the drain of step 2, and the relay
+  port is closed after it (`docs/STEP-11.md` 3.5).
+
 ### 3.4 State and events
 
 - State is per resource: `{"reported":{…},"desired":{"<family>":…}|null,"pendingCommandId":"…"|null,

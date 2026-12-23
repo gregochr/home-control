@@ -45,7 +45,7 @@ class RelayBoundsTest {
     @Test
     void theConnectionIsCheckedAtFiveSecondsAndNotBeforeAndTheMissIsWarnedOnceOnly() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1, 2, 3));
-                LogCapture log = new LogCapture(RelayFallbacks.class)) {
+                LogCapture log = new LogCapture(RelayPlays.class)) {
             relay.onNewStation = station -> station.connected = false;
             relay.moved(1);
             for (int room = 2; room <= 3; room++) {
@@ -72,20 +72,20 @@ class RelayBoundsTest {
     void theThirdReloadCountsOnlyWithinFifteenMinutesAndTheRoomIsDirectForExactlyAnHour() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             var room = FakeIds.player(1);
-            relay.plays.reloaded(room);
-            relay.plays.reloaded(room);
+            relay.plays.rooms().of(room).reloaded();
+            relay.plays.rooms().of(room).reloaded();
             relay.advance(Duration.ofMinutes(15));
-            relay.plays.reloaded(room);
-            relay.plays.reloaded(room);
-            assertThat(relay.plays.direct(room)).isFalse();
+            relay.plays.rooms().of(room).reloaded();
+            relay.plays.rooms().of(room).reloaded();
+            assertThat(relay.plays.rooms().of(room).direct()).isFalse();
 
-            relay.plays.reloaded(room);
+            relay.plays.rooms().of(room).reloaded();
 
-            assertThat(relay.plays.direct(room)).isTrue();
+            assertThat(relay.plays.rooms().of(room).direct()).isTrue();
             relay.advance(Duration.ofHours(1).minus(ONE_NANO));
-            assertThat(relay.plays.direct(room)).isTrue();
+            assertThat(relay.plays.rooms().of(room).direct()).isTrue();
             relay.advance(ONE_NANO);
-            assertThat(relay.plays.direct(room)).isFalse();
+            assertThat(relay.plays.rooms().of(room).direct()).isFalse();
         }
     }
 
@@ -93,27 +93,29 @@ class RelayBoundsTest {
     void theTwoReloadsBeforeTheThirdLeaveTheRoomOnTheRelay() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             var room = FakeIds.player(1);
-            relay.plays.reloaded(room);
+            relay.plays.rooms().of(room).reloaded();
             relay.advance(Duration.ofMinutes(15).minus(ONE_NANO));
-            relay.plays.reloaded(room);
-            assertThat(relay.plays.direct(room)).isFalse();
+            relay.plays.rooms().of(room).reloaded();
+            assertThat(relay.plays.rooms().of(room).direct()).isFalse();
 
-            relay.plays.reloaded(room);
+            relay.plays.rooms().of(room).reloaded();
 
-            assertThat(relay.plays.direct(room)).isTrue();
+            assertThat(relay.plays.rooms().of(room).direct()).isTrue();
         }
     }
 
     @Test
-    void aFailedReloadWaitsFiveSecondsExactlyAndARecoveryStopsAfterFiveTries() throws Exception {
+    void aFailedReloadWaitsFiveThenTwiceAsLongAndARecoveryStopsAfterFiveTries() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1), false)) {
             RelayEdgeTest.leftOver(relay, RelayRig.id());
-            relay.rig.sonos.failAlways(Step.PLAY, 1, new CallResult.TimedOut<>(Step.PLAY, false));
+            relay.rig.sonos.failAlways(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI, false));
             relay.tick();
             assertThat(relay.reloads()).hasSize(1);
 
-            for (int tries = 2; tries <= 5; tries++) {
-                relay.advance(Duration.ofSeconds(5).minus(ONE_NANO));
+            int tries = 1;
+            for (int seconds : new int[] {5, 10, 20, 40}) {
+                tries++;
+                relay.advance(Duration.ofSeconds(seconds).minus(ONE_NANO));
                 relay.tick();
                 assertThat(relay.reloads()).hasSize(tries - 1);
                 relay.advance(ONE_NANO);

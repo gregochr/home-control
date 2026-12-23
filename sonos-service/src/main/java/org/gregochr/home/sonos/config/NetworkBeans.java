@@ -69,12 +69,9 @@ public class NetworkBeans {
     }
 
     /**
-     * The SSDP socket, bound to the fixed {@code ssdp-port} on the interface that reaches the speakers: the
-     * {@code advertise-ip} if set, else the route to the SSDP group, else every interface.
+     * How the radio relay reaches the network: its listening port and its connections to the stations.
      *
-     * @param settings the owner's validated configuration
-     * @param link the link settings, whose route finds the interface
-     * @return the channel
+     * @return the real network
      */
     @Bean
     RelayNetwork relayNetwork() {
@@ -82,6 +79,14 @@ public class NetworkBeans {
             StreamingUpstream::production);
     }
 
+    /**
+     * The SSDP socket, bound to the fixed {@code ssdp-port} on the interface that reaches the speakers: the
+     * {@code advertise-ip} if set, else the route to the SSDP group, else every interface.
+     *
+     * @param settings the owner's validated configuration
+     * @param link the link settings, whose route finds the interface
+     * @return the channel
+     */
     @Bean
     SsdpChannel ssdpChannel(SonosSettings settings, LinkSettings link) {
         return channel(settings, link.route(), new InetSocketAddress(InetAddress.ofLiteral(SSDP_GROUP),

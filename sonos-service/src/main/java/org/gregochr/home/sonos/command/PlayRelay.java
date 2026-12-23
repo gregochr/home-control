@@ -1,5 +1,6 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.function.Supplier;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
@@ -29,10 +30,19 @@ final class PlayRelay {
             }
 
             @Override
+            public <T> T gated(Supplier<T> relayed, Supplier<T> direct) {
+                return relay.send(relayed, direct);
+            }
+
+            @Override
             public void played(PlayerId coordinator, PlaySpec played, FavouritePlay result) {
                 switch (played) {
-                    case FavouriteSpec favourite ->
+                    case FavouriteSpec favourite -> {
                         states.playedFavourite(coordinator, favourite.alias(), result.uri());
+                        if (result.relayed()) {
+                            states.relayHolds(favourite.favouriteId(), result.relayedFrom().uri());
+                        }
+                    }
                     case StreamSpec stream ->
                         states.playedStream(coordinator, stream.stream().title(), result.uri());
                 }

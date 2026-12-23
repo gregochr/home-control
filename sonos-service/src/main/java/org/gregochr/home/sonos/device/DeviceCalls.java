@@ -197,4 +197,13 @@ public interface DeviceCalls {
      * @return what it is doing, or why a call failed
      */
     CallResult<Playing> playing(PlayerId coordinator, Deadlines deadlines);
+
+    /**
+     * Empties a coordinator of what it is loaded with, sending no Play: for a relay address nothing stands behind.
+     *
+     * @param coordinator the group's coordinator
+     * @param deadline when the call must be over
+     * @return nothing, or why it failed
+     */
+    CallResult<Void> clear(PlayerId coordinator, Deadline deadline);
 }

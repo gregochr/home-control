@@ -238,4 +238,9 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
         }
         return result;
     }
+
+    @Override
+    public CallResult<Void> clear(PlayerId coordinator, Deadline deadline) {
+        return tracked(coordinator, calls.clear(coordinator, deadline));
+    }
 }

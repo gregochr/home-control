@@ -1,10 +1,7 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Player;
@@ -33,10 +30,6 @@ final class RelayObserver implements DeviceListener {
     private final RelayPlays plays;
     private final RoomStates states;
     private final SonosTransport transport;
-    private final Map<PlayerId, TransportState> firstTransport = new ConcurrentHashMap<>();
-    private final Map<PlayerId, String> loaded = new ConcurrentHashMap<>();
-    private final Map<PlayerId, TransportState> last = new ConcurrentHashMap<>();
-    private final Set<PlayerId> leftOver = ConcurrentHashMap.newKeySet();
 
     RelayObserver(RelayDirectory directory, RelayPlays plays, RoomStates states, SonosTransport transport) {
         this.directory = directory;
@@ -45,50 +38,31 @@ final class RelayObserver implements DeviceListener {
         this.transport = transport;
     }
 
-    /** The transport state the player last reported, or null. */
-    TransportState transportOf(PlayerId player) {
-        return last.get(player);
-    }
-
-    /** What the player last reported it is loaded with, a relay address as it is, or null. */
-    String mediaOf(PlayerId player) {
-        return loaded.get(player);
-    }
-
-    /** The players that held a relay address when first heard of, and have not been dealt with. */
-    Set<PlayerId> leftOver() {
-        return Set.copyOf(leftOver);
-    }
-
-    /** A left-over relay address has been dealt with. */
-    void cleared(PlayerId player) {
-        leftOver.remove(player);
-    }
-
-    /** Whether the player was playing when first heard of. */
-    boolean firstPlaying(PlayerId player) {
-        return firstTransport.get(player) == TransportState.PLAYING;
-    }
-
     @Override
     public void playerReport(PlayerId player, PlayerReport report) {
+        RelayRoom room = plays.rooms().of(player);
         String uri = report.avTransportUri();
         if (uri != null) {
+            boolean relay = RelayUris.favouriteId(uri).isPresent();
+            RelayRoom.Intent intent = room.intent;
             // A first report of an address this service gave is not a left-over one.
-            if (loaded.put(player, uri) == null && RelayUris.favouriteId(uri).isPresent()
-                    && plays.intent(player).filter(RelayPlays.Intent::relayed).isEmpty()) {
-                leftOver.add(player);
+            if (room.media == null && relay && (intent == null || !intent.relayed())) {
+                room.leftOver = true;
             }
-            if (RelayUris.favouriteId(uri).isEmpty()) {
-                leftOver.remove(player);
+            room.media = uri;
+            if (!relay) {
+                room.leftOver = false;
             }
             plays.observed(player, uri);
         }
         TransportState now = report.transport();
         if (now != null) {
-            firstTransport.putIfAbsent(player, now);
-            TransportState before = last.put(player, now);
-            RelayUris.favouriteId(loaded.get(player)).ifPresent(favourite -> log(player, favourite, before, now));
+            if (room.firstTransport == null) {
+                room.firstTransport = now;
+            }
+            TransportState before = room.transport;
+            room.transport = now;
+            RelayUris.favouriteId(room.media).ifPresent(favourite -> log(player, favourite, before, now));
         }
     }
 

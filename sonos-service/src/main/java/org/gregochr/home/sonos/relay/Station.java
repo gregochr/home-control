@@ -103,6 +103,14 @@ public final class Station implements RelayStation {
         }
     }
 
+    @Override
+    public boolean listening() {
+        lock.lock();
+        boolean served = listeners > 0;
+        lock.unlock();
+        return served;
+    }
+
     /** Whether valid audio has arrived within the silence that would count as a cut. */
     public boolean flowing() {
         lock.lock();

@@ -470,7 +470,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   itself is not resumed, and a station started in the Sonos app is not moved to the relay. The service moves rooms with
   its own `reload` command, guarded by a direct read and a per-room count of accepted transport, play, ramp and grouping
   commands (volume and mute do not count); the station address is never in state, events, problems or logs; all relay
-  knowledge is in memory, so it is learned again after a restart.
+  knowledge is in memory, so it is learned again after a restart. A room is started by the service only if a command of
+  its own stopped it (a failed load), or it was playing when a crashed run left it, and never after a later command; a room
+  left on a relay address whose favourite is no longer known is cleared, not played.
   [ADR-0037](docs/adr/0037-radio-relay-in-sonos-service.md)
 - A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
   accepted, since the later `light` turns the room on anyway.

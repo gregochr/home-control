@@ -11,14 +11,15 @@ import org.gregochr.home.sonos.room.RelayDirectory;
 import org.springframework.context.SmartLifecycle;
 
 /**
- * Starts the relay and its once-a-second tick. It stops before the link and the command queues: it hands every room
- * back to its station while commands can still run, then closes the relay (docs/STEP-11.md 3.5).
+ * Starts the relay and its once-a-second tick. It stops before the link and the command queues, and queues the reloads
+ * that hand every room back to its station: the queues' own drain runs them, so the whole stop has that one limit. The
+ * relay is closed after the drain, by {@link RelayClose} (docs/STEP-11.md 3.5).
  */
 final class RelayLifecycle implements SmartLifecycle {
 
     static final Duration TICK = Duration.ofSeconds(1);
-    /** The longest shutdown waits for the rooms to be handed back; the stop grace period is 20 s. */
-    static final Duration HAND_BACK = Duration.ofSeconds(6);
+    /** The longest shutdown waits for relay addresses already being sent to finish. */
+    static final Duration SENDS_UNDER_WAY = Duration.ofSeconds(2);
 
     private final RelayRuntime runtime;
     private final RelayDirectory directory;
@@ -52,11 +53,10 @@ final class RelayLifecycle implements SmartLifecycle {
             tick.cancel();
         }
         try {
-            supervisor.handBack(HAND_BACK);
+            supervisor.handBack(SENDS_UNDER_WAY);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        runtime.close();
     }
 
     @Override

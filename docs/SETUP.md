@@ -6,7 +6,7 @@ It must be on the same LAN as the Sonos speakers and the Hue bridge.
 | Part | Runs as | Port |
 |---|---|---|
 | Bitfocus Companion (owns the USB Stream Deck) | systemd service `companion` | 8000 (web UI and HTTP API) |
-| `sonos-service` | Docker, host network | 8781, plus 3400 for speaker events |
+| `sonos-service` | Docker, host network | 8781, plus 3400 for speaker events and 8791 for the radio relay |
 | `hue-service` | Docker, host network | 8782 |
 | `deck-adapter` | Docker, host network | 8783 |
 

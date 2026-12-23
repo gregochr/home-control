@@ -32,9 +32,9 @@ class RelayReloadTest {
     private final List<ReloadSpec.Result> results = new CopyOnWriteArrayList<>();
 
     private ReloadSpec spec(RelayRig relay, String targetUri, TransportState from, boolean unchanged) {
-        return new ReloadSpec(FakeIds.player(1), new ReloadSpec.Target(RelayRig.id(), RelayRig.ALIAS, targetUri),
-            RELAY + RelayRig.id(), Set.of(from), Set.of(from), () -> unchanged, relay.rig.relayHook.windows,
-            results::add);
+        return new ReloadSpec(FakeIds.player(1), new ReloadSpec.Target(RelayRig.id(), RelayRig.ALIAS, targetUri, null),
+            ReloadSpec.Move.toRelay(RELAY + RelayRig.id(), Set.of(from)), () -> unchanged,
+            relay.rig.relayHook.windows, relay.plays, results::add);
     }
 
     private void run(RelayRig relay, ReloadSpec spec) throws Exception {
@@ -45,10 +45,10 @@ class RelayReloadTest {
     @ParameterizedTest
     @CsvSource({
         "sent, SENT",
-        "otherUri, SKIPPED",
+        "otherUri, MOVED_ON",
         "otherState, SKIPPED",
         "changed, SKIPPED",
-        "otherMedia, SKIPPED",
+        "otherMedia, MOVED_ON",
         "shortcut, SKIPPED",
         "gone, SKIPPED",
         "notCoordinating, SKIPPED"
@@ -122,25 +122,6 @@ class RelayReloadTest {
 
             assertThat(new QueuedReloads(relay.rig.queues)
                 .enqueue(relay.rig.room(1), spec(relay, RelayRig.URI, TransportState.PLAYING, true))).isEmpty();
-        }
-    }
-
-    @Test
-    void aReloadThatOutlastsThePatienceIsLeftRunning() throws Exception {
-        try (RelayRig relay = new RelayRig(SonosRig.of(1), false)) {
-            relay.playsDirectly(1);
-            Gate gate = relay.rig.sonos.hold(Step.BROWSE, 1);
-            QueuedReloads reloads = new QueuedReloads(relay.rig.queues);
-            CommandId id = reloads
-                .enqueue(relay.rig.room(1), spec(relay, RelayRig.URI, TransportState.PLAYING, true)).orElseThrow();
-            gate.awaitEntered();
-
-            reloads.await(id, Duration.ofMillis(20));
-
-            assertThat(results).isEmpty();
-            gate.release();
-            relay.rig.await(id);
-            assertThat(results).containsExactly(ReloadSpec.Result.SENT);
         }
     }
 }

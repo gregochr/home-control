@@ -11,6 +11,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.relay.StationAddress;
 import org.gregochr.home.sonos.relay.Verdict;
@@ -47,7 +48,7 @@ public final class RelayDirectory {
     }
 
     private static final class Entry {
-
+        private boolean stale;
         private final String favouriteUri;
         private final StationAddress address;
         private final RelayStation station;
@@ -61,6 +62,20 @@ public final class RelayDirectory {
         }
     }
 
+    /**
+     * The copy of a favourite kept from when the relay took a room with it.
+     *
+     * @param alias the favourite's key at the time, or null
+     * @param favourite the favourite as the browse listed it
+     */
+    public record Held(String alias, Favourite favourite) {
+
+        @Override
+        public String toString() {
+            return "Held[alias=" + alias + "]";
+        }
+    }
+
     /** How often a station has had no good audio, and until when that is remembered. */
     private record Strikes(int count, Deadline forgetAt) {
     }
@@ -71,6 +86,7 @@ public final class RelayDirectory {
     private final int port;
     private final Map<String, Entry> entries = new HashMap<>();
     private final Map<String, Strikes> strikes = new HashMap<>();
+    private final Map<String, Held> held = new HashMap<>();
     private boolean on;
     private boolean everConnected;
     private int misses;
@@ -119,7 +135,7 @@ public final class RelayDirectory {
         Optional<InetAddress> host = advertised.get();
         synchronized (this) {
             Entry entry = entries.get(favouriteId);
-            if (!on || unreachable() || host.isEmpty() || entry == null || entry.phase != Phase.SUITABLE
+            if (!on || unreachable() || host.isEmpty() || entry == null || entry.phase != Phase.SUITABLE || entry.stale
                     || waiting(entry)) {
                 return Optional.empty();
             }
@@ -150,7 +166,7 @@ public final class RelayDirectory {
             return false;
         }
         Entry entry = entries.get(favouriteId);
-        if (entry == null || !entry.favouriteUri.equals(favouriteUri)) {
+        if (entry == null || entry.stale || !entry.favouriteUri.equals(favouriteUri)) {
             return true;
         }
         return switch (entry.phase) {
@@ -169,6 +185,13 @@ public final class RelayDirectory {
      * @return the station to judge
      */
     public synchronized RelayStation learn(String favouriteId, String favouriteUri, StationAddress address) {
+        Entry known = entries.get(favouriteId);
+        if (known != null && known.stale && known.favouriteUri.equals(favouriteUri) && known.address.equals(address)) {
+            // The same station after all: it is judged again, and its listeners stay.
+            known.stale = false;
+            known.phase = Phase.JUDGING;
+            return known.station;
+        }
         RelayStation station = stations.apply(address);
         entries.put(favouriteId, new Entry(favouriteUri, address, station));
         return station;
@@ -224,12 +247,56 @@ public final class RelayDirectory {
     }
 
     /**
-     * Forgets a station, so that the next direct play learns its address again.
+     * Forgets a station nothing is listening to, so that the next direct play learns its address again.
      *
      * @param favouriteId the favourite's hashed id
      */
     public synchronized void forget(String favouriteId) {
         entries.remove(favouriteId);
+    }
+
+    /**
+     * Stops offering a station that rooms are still listening to and learns it again, leaving it to be served: they
+     * ride out the cut under the ordinary rule for silence.
+     *
+     * @param favouriteId the favourite's hashed id
+     */
+    public synchronized void stale(String favouriteId) {
+        Entry entry = entries.get(favouriteId);
+        if (entry != null) {
+            entry.stale = true;
+        }
+    }
+
+    /**
+     * Tells whether a favourite's station can still be served: it is known and not judged unsuitable.
+     *
+     * @param favouriteId the favourite's hashed id
+     * @return true if it can
+     */
+    public synchronized boolean servable(String favouriteId) {
+        Entry entry = entries.get(favouriteId);
+        return entry != null && entry.phase != Phase.UNSUITABLE;
+    }
+
+    /**
+     * Keeps a favourite's copy for as long as rooms may hold its relay address.
+     *
+     * @param favouriteId the favourite's hashed id
+     * @param copy the favourite
+     */
+    public synchronized void hold(String favouriteId, Held copy) {
+        held.put(favouriteId, copy);
+    }
+
+    /**
+     * The copy kept of a favourite.
+     *
+     * @param favouriteId the favourite's hashed id
+     * @return the copy, or empty if the relay never took a room with it since start-up
+     */
+    public synchronized Optional<Held> held(String favouriteId) {
+        return Optional.ofNullable(held.get(favouriteId));
     }
 
     /**

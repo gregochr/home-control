@@ -41,6 +41,22 @@ class RelayPartsTest {
         assertThat(windows.stopping("b")).isFalse();
     }
 
+    @Test
+    void aPlayingReportWithNoStopBeforeItLeavesTheWindowOpenForTheLateStop() {
+        AtomicLong nanos = new AtomicLong();
+        ReloadWindows windows = new ReloadWindows(nanos::get);
+        List<String> rooms = List.of("a");
+        windows.begin(rooms);
+        windows.sent(rooms);
+
+        // The report of what played before the reload.
+        windows.playing("a");
+
+        assertThat(windows.stopping("a")).isTrue();
+        windows.playing("a");
+        assertThat(windows.stopping("a")).isFalse();
+    }
+
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"x-rincon-queue:1", "aac://" + "ftp://stream.example.com/one"})
@@ -129,13 +145,15 @@ class RelayPartsTest {
 
     @Test
     void aReloadSpecSaysWhereItGoesAndNothingOfItsAddresses() {
-        ReloadSpec.Target target = new ReloadSpec.Target("0123456789abcdef", "radio_one", "x-sonosapi-stream:s1");
-        ReloadSpec spec = new ReloadSpec(FakeIds.player(1), target, "x-rincon-mp3radio://192.0.2.1:8791/radio/x",
-            Set.of(TransportState.PLAYING), Set.of(TransportState.PLAYING), () -> true,
-            new ReloadWindows(() -> 0L), result -> { });
+        ReloadSpec.Target target = new ReloadSpec.Target("0123456789abcdef", "radio_one", "x-sonosapi-stream:s1",
+            null);
+        ReloadSpec spec = new ReloadSpec(FakeIds.player(1), target, ReloadSpec.Move.toRelay(
+            "x-rincon-mp3radio://192.0.2.1:8791/radio/x", Set.of(TransportState.PLAYING)), () -> true,
+            new ReloadWindows(() -> 0L), RelayHook.NONE, result -> { });
 
         assertThat(spec.name()).isEqualTo("reload");
         assertThat(spec.settlesOnApply()).isTrue();
-        assertThat(spec.toString()).isEqualTo("ReloadSpec[favourite=Target[alias=radio_one], toRelay=true]");
+        assertThat(spec.toString()).isEqualTo(
+            "ReloadSpec[favourite=Target[alias=radio_one], Move[toRelay=true, from=[PLAYING], playIn=[PLAYING]]]");
     }
 }

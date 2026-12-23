@@ -24,7 +24,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * The relay's sockets and threads: the upstream, the stations and the server the speakers connect to. If any of them
- * cannot be made the relay stays off, with one warning, and the service starts as usual (docs/STEP-11.md 3.7).
+ * cannot be made the relay stays off, with one warning, and the service starts as usual (docs/STEP-11.md 3.5).
  */
 final class RelayRuntime {
 

@@ -10,9 +10,10 @@ import java.util.Objects;
  * @param uri the media URI now playing: the favourite's own, whether it was loaded directly or queued (the
  *     coordinator's AVTransport URI is then its queue), or null unless {@link Kind#PLAYED}. A relayed play names the
  *     favourite's own URI too, which is what state maps the relay address back to
- * @param relayed whether the speaker was given the relay address
+ * @param relayedFrom the favourite as the browse listed it, when the speaker was given the relay address; else null
+ * @param missedRelay whether the relay address failed and the favourite was then played directly
  */
-public record FavouritePlay(Kind kind, String uri, boolean relayed) {
+public record FavouritePlay(Kind kind, String uri, Favourite relayedFrom, boolean missedRelay) {
 
     /** What a favourite's play came to. */
     public enum Kind {
@@ -43,7 +44,12 @@ public record FavouritePlay(Kind kind, String uri, boolean relayed) {
      * @param uri the media URI, or null
      */
     public FavouritePlay(Kind kind, String uri) {
-        this(kind, uri, false);
+        this(kind, uri, null, false);
+    }
+
+    /** Whether the speaker was given the relay address. */
+    public boolean relayed() {
+        return relayedFrom != null;
     }
 
     /**

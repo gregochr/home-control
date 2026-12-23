@@ -44,7 +44,7 @@ final class FavouritePlays {
         }
         return switch (FavouriteRouting.of(found.get())) {
             case FavouriteRouting.Route.Direct direct -> relay != null && relay.favouriteUri().equals(direct.uri())
-                ? relayed(coordinator, found.get(), relay, deadlines) : direct(coordinator, direct, deadlines);
+                ? relayed(coordinator, found.get(), direct, relay, deadlines) : direct(coordinator, direct, deadlines);
             case FavouriteRouting.Route.Queued queued -> queued(coordinator, queued, deadlines);
             case FavouriteRouting.Route.None _ ->
                 new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.NO_PLAYABLE_URI, null));
@@ -63,10 +63,15 @@ final class FavouritePlays {
         return play ? loaded.flatMap(done -> calls.play(coordinator, deadlines.next())) : loaded;
     }
 
-    private CallResult<FavouritePlay> relayed(PlayerId coordinator, Favourite favourite, RelaySource relay,
+    /** A play through the relay that fails at either call is played directly once, in the same command. */
+    private CallResult<FavouritePlay> relayed(PlayerId coordinator, Favourite favourite,
+                                              FavouriteRouting.Route.Direct direct, RelaySource relay,
                                               Deadlines deadlines) {
-        return load(coordinator, favourite, relay.relayUri(), true, deadlines)
-            .map(started -> new FavouritePlay(FavouritePlay.Kind.PLAYED, relay.favouriteUri(), true));
+        CallResult<Void> started = load(coordinator, favourite, relay.relayUri(), true, deadlines);
+        return started instanceof CallResult.Ok<Void>
+            ? new CallResult.Ok<>(new FavouritePlay(FavouritePlay.Kind.PLAYED, relay.favouriteUri(), favourite, false))
+            : direct(coordinator, direct, deadlines).map(played -> new FavouritePlay(played.kind(), played.uri(), null,
+                true));
     }
 
     CallResult<Void> stream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines) {

@@ -61,6 +61,7 @@ public final class RoomStates implements DeviceListener {
     private final Map<PlayerId, String> models = new HashMap<>();
     private List<Favourite> favourites = List.of();
     private String relay = "off";
+    private final Map<String, String> relayHeld = new HashMap<>();
     private Topology topology;
     private long lastReadSeq = Long.MIN_VALUE;
     private Catalogue published;
@@ -188,6 +189,20 @@ public final class RoomStates implements DeviceListener {
                 relay = status;
                 publish();
             }
+        });
+    }
+
+    /**
+     * Records the own URI of a favourite the relay has taken a room with, so that its relay address still maps to it
+     * if the favourite is deleted or edited.
+     *
+     * @param favouriteId the favourite's hashed id
+     * @param uri the favourite's own URI
+     */
+    public void relayHolds(String favouriteId, String uri) {
+        lock.run(() -> {
+            relayHeld.put(favouriteId, uri);
+            publish();
         });
     }
 
@@ -329,7 +344,7 @@ public final class RoomStates implements DeviceListener {
         for (Catalogue.RoomEntry room : current.rooms()) {
             PlayerStatus status = transport.status(room.player());
             reports.report(room.resource(), StateProjector.room(room, current, topology, parts, played, status,
-                artIds));
+                new StateProjector.Lookups(artIds, relayHeld)));
         }
     }
 

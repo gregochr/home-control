@@ -20,6 +20,7 @@ class LinkedTransportRelayTest {
         try (LinkRig rig = new LinkRig(1, 2)) {
             assertThat(rig.transport.playing(rig.player(1), rig::later)).isInstanceOf(CallResult.Ok.class);
             rig.transport.load(rig.player(1), favourite, RELAY, false, rig::later);
+            rig.transport.clear(rig.player(1), rig.later());
             rig.transport.playFavourite(rig.player(1), "0123456789abcdef",
                 new RelaySource("x-sonosapi-stream:s1", RELAY), rig::later);
 

@@ -2,7 +2,6 @@ package org.gregochr.home.sonos.command;
 
 import java.net.InetAddress;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -31,7 +30,8 @@ import org.gregochr.home.sonos.testing.SonosRig;
 
 /**
  * A rig with the relay: real queues, the supervisor, fake stations and one radio favourite. A test drives the
- * supervisor by calling {@link #tick()}; a station's verdict is judged inside the tick.
+ * supervisor by calling {@link #tick()}; what the supervisor runs aside (a learning read with its verdict, a wait for
+ * audio) runs inside the tick unless a test holds it back.
  */
 final class RelayRig implements AutoCloseable {
 
@@ -51,7 +51,7 @@ final class RelayRig implements AutoCloseable {
     final SonosCommands commands;
     final RelaySupervisor supervisor;
     /** Verdicts wait here when a test holds them back. */
-    final List<Runnable> judges = new ArrayList<>();
+    final List<Runnable> judges = new CopyOnWriteArrayList<>();
     boolean judgeAtOnce = true;
     /** What a new station does before the supervisor first asks it anything. */
     Consumer<FakeStation> onNewStation = station -> { };
@@ -136,6 +136,18 @@ final class RelayRig implements AutoCloseable {
         rig.runQueued(player, spec());
         rig.sonos.loadedOf(player, URI, TRACK);
         shows(player, TransportState.PLAYING, URI);
+    }
+
+    /** Does something while the next new station is being judged, after its address has been read. */
+    void duringVerdict(Runnable action) {
+        onNewStation = station -> station.onAwaitVerdict(action);
+    }
+
+    /** Runs what was held back, and holds nothing back from then on. */
+    void releaseJudges() {
+        judgeAtOnce = true;
+        judges.forEach(Runnable::run);
+        judges.clear();
     }
 
     void tick() throws Exception {

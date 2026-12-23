@@ -21,6 +21,15 @@ final class StateProjector {
     }
 
     /**
+     * What a room's state is worked out with beside what the speakers say.
+     *
+     * @param artIds makes the id of the room's art
+     * @param relayHeld the own URIs of the favourites the relay has taken rooms with, by favourite id
+     */
+    record Lookups(ArtIds artIds, Map<String, String> relayHeld) {
+    }
+
+    /**
      * A room's state. A relay address is mapped back to its favourite's own URI first, so the favourite and the
      * media key are as they are for a station played directly.
      *
@@ -30,12 +39,12 @@ final class StateProjector {
      * @param parts everything reported so far, by player
      * @param played what the service last played on each coordinator, to name a favourite or a stream
      * @param status whether the room's player is online
-     * @param artIds makes the id of the room's art
+     * @param lookups what else the state is worked out with
      * @return the state
      */
     static RoomState room(Catalogue.RoomEntry room, Catalogue catalogue, Topology topology,
                           Map<PlayerId, PlayerParts> parts, Map<PlayerId, Played> played, PlayerStatus status,
-                          ArtIds artIds) {
+                          Lookups lookups) {
         if (room.sleeping()) {
             return RoomState.asleep(room.id());
         }
@@ -44,14 +53,14 @@ final class StateProjector {
         PlayerParts own = parts.getOrDefault(room.player(), PlayerParts.EMPTY);
         PlayerParts shared = parts.getOrDefault(coordinator, PlayerParts.EMPTY);
         Played mark = played.get(coordinator);
-        String mediaUri = RelayUris.unmapped(shared.mediaUri(), catalogue);
+        String mediaUri = RelayUris.unmapped(shared.mediaUri(), catalogue, lookups.relayHeld());
         boolean playedNow = mark != null && MediaUris.same(mark.uri(), mediaUri);
         return new RoomState(room.id(), status.usable(), status.apiDisabled(), grouping.coordinator(),
             grouping.members(), shared.transport() == null ? null : shared.transport().name(), own.volume(),
             own.muted(), own.fixedVolume(), TrackLeaks.clean(shared.track(), mark, shared.avTransportUri()),
             source(shared.source()),
             favourite(catalogue, mediaUri, playedNow ? mark : null),
-            playedNow ? mark.streamTitle() : null, idOf(artRef(shared, artIds.rules()), artIds),
+            playedNow ? mark.streamTitle() : null, idOf(artRef(shared, lookups.artIds().rules()), lookups.artIds()),
             MediaUris.key(mediaUri));
     }
 

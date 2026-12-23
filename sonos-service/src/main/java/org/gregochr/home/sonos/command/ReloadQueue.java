@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.command;
 
-import java.time.Duration;
 import java.util.Collection;
 import java.util.Optional;
 
@@ -23,15 +22,6 @@ public interface ReloadQueue {
      * @return the command's id, or empty if the queue refused it
      */
     Optional<CommandId> enqueue(ResourceId room, ReloadSpec spec);
-
-    /**
-     * Waits for a queued command to be final.
-     *
-     * @param id the command
-     * @param patience the longest to wait
-     * @throws InterruptedException if interrupted while waiting
-     */
-    void await(CommandId id, Duration patience) throws InterruptedException;
 
     /**
      * Tells whether a ramp covers any of the players.

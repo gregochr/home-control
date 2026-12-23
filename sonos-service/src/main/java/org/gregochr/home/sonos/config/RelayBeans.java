@@ -86,6 +86,11 @@ public class RelayBeans {
     }
 
     @Bean
+    RelayClose relayClose(RelayRuntime runtime) {
+        return new RelayClose(runtime);
+    }
+
+    @Bean
     @DependsOn("linkLifecycle")
     RelayLifecycle relayLifecycle(RelayRuntime runtime, RelayDirectory directory, RelaySupervisor supervisor,
             Scheduler scheduler, @Qualifier("relayExecutor") ExecutorService executor) {

@@ -13,6 +13,7 @@ import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.Verdict;
+import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -159,32 +160,39 @@ class RelayFallbackTest {
     }
 
     @Test
-    void theThirdReloadInFifteenMinutesLeavesTheRoomDirectForAnHour() throws Exception {
+    void aMoveToTheRelayIsRefusedUnlessAReloadBackWouldStillFitTheLimit() throws Exception {
         try (RelayRig relay = onTheRelay()) {
-            // Reload one was the move. Two: back to the station.
+            // Reload one was the move. Two: back to the station. A move now would leave no room to come back.
             relay.stations.get(0).silence = Duration.ofSeconds(10);
             relay.tick();
             relay.reportsBack(1);
             relay.stations.get(0).silence = Duration.ZERO;
             relay.advance(Duration.ofMinutes(6));
-            relay.rig.runQueued(1, relay.spec());
-            relay.reportsBack(1);
-            assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(relay.relayUri());
-            // Three.
-            relay.stations.get(0).silence = Duration.ofSeconds(10);
-            relay.tick();
-            relay.reportsBack(1);
-            relay.stations.get(0).silence = Duration.ZERO;
-            relay.advance(Duration.ofMinutes(20));
             relay.rig.sonos.clearCalls();
 
             relay.rig.runQueued(1, relay.spec());
 
             assertThat(relay.rig.sonos.calls()).containsExactly("playFavourite(1)");
-            relay.advance(Duration.ofMinutes(41));
+            relay.advance(Duration.ofMinutes(10));
             relay.rig.sonos.clearCalls();
             relay.rig.runQueued(1, relay.spec());
-            assertThat(relay.rig.sonos.calls()).containsExactly("playFavourite(1,relay)");
+            assertThat(relay.rig.sonos.calls()).containsExactly("playFavourite(1,relay)", "play(1)");
+        }
+    }
+
+    @Test
+    void aReloadBackToTheStationIsSentEvenWhenTheLimitIsUsedUp() throws Exception {
+        try (RelayRig relay = onTheRelay()) {
+            var room = relay.plays.rooms().of(FakeIds.player(1));
+            room.reloaded();
+            room.reloaded();
+            assertThat(room.direct()).isTrue();
+            relay.stations.get(0).silence = Duration.ofSeconds(10);
+            relay.rig.sonos.clearCalls();
+
+            relay.tick();
+
+            assertThat(relay.loads()).containsExactly(BACK);
         }
     }
 
@@ -212,6 +220,7 @@ class RelayFallbackTest {
                 }
 
                 relay.supervisor.handBack(Duration.ofSeconds(6));
+                relay.settle();
 
                 assertThat(relay.loads()).containsExactly(playing ? BACK : "load(1,own,keep)");
             }
@@ -222,6 +231,7 @@ class RelayFallbackTest {
     void afterShutdownHasBegunNothingMovesToTheRelay() throws Exception {
         try (RelayRig relay = onTheRelay()) {
             relay.supervisor.handBack(Duration.ofSeconds(6));
+            relay.settle();
             relay.rig.sonos.clearCalls();
 
             relay.rig.runQueued(1, relay.spec());
@@ -262,7 +272,7 @@ class RelayFallbackTest {
             assertThat(relay.reloads()).isEmpty();
 
             relay.rig.states.favouritesLoaded(RelayRig.favourites(RelayRig.URI));
-            relay.rig.sonos.failNext(Step.PLAY, 1, new CallResult.TimedOut<>(Step.PLAY, false));
+            relay.rig.sonos.failNext(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI, false));
             relay.tick();
             relay.tick();
             assertThat(relay.reloads()).hasSize(1);

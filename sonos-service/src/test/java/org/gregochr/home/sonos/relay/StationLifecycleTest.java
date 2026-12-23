@@ -52,6 +52,20 @@ class StationLifecycleTest {
     }
 
     @Test
+    void aStationIsListeningOnlyWhileASpeakerIsBeingServed() {
+        ScriptedUpstream.Connection connection = rig.upstream.connection().data(SOME);
+        Station station = rig.station();
+        assertThat(station.listening()).isFalse();
+        Listener listener = station.listen(Rig.SPEAKER).orElseThrow();
+        connection.awaitParked();
+
+        assertThat(station.listening()).isTrue();
+        listener.close();
+
+        assertThat(station.listening()).isFalse();
+    }
+
+    @Test
     void aListenerJoiningAsTheLingerRunsOutKeepsTheSameConnection() {
         ScriptedUpstream.Gate gate = new ScriptedUpstream.Gate();
         ScriptedUpstream.Connection connection = rig.upstream.connection().data(SOME).gate(gate).data(SOME);

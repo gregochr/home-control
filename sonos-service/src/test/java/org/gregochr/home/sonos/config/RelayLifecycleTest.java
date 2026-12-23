@@ -19,6 +19,7 @@ import org.gregochr.home.sonos.device.SourceKind;
 import org.gregochr.home.sonos.device.TrackState;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.RelayDirectory;
+import org.gregochr.home.sonos.testing.Marker;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.junit.jupiter.api.Test;
 
@@ -63,6 +64,7 @@ class RelayLifecycleTest {
             rig.scheduler.advance(Duration.ofMillis(999));
             assertThat(household(rig)).contains("relay=unreachable");
             lifecycle.stop();
+            rig.await(rig.queues.enqueue(rig.room(1), new Marker(), "marker"));
 
             assertThat(rig.sonos.calls()).contains("load(1,own,play)");
             assertThat(lifecycle.isRunning()).isFalse();

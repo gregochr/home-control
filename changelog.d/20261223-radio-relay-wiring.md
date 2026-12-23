@@ -8,3 +8,6 @@ stops, and recovers rooms left on the relay when it starts. `household/home` rep
 `unreachable`), and the service's own moves appear as `reload` commands. New optional settings:
 `sonos.relay.enabled` (default true) and `sonos.relay.port` (default 8791), which needs a firewall rule
 (`docs/SETUP.md` section 5).
+
+A move or play through the relay that fails leaves the room playing its station directly; a room that a failed call
+leaves stopped is started again, up to five tries, unless someone has stopped or changed it meanwhile.

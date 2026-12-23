@@ -90,6 +90,21 @@ class RelayRuntimeTest {
     }
 
     @Test
+    void theRelayIsClosedOnePhaseAfterTheQueuesHaveDrained() {
+        start(Optional.of(network(0, true, null)), on());
+        RelayClose close = new RelayClose(runtime);
+        close.start();
+        assertThat(close.isRunning()).isTrue();
+        assertThat(upstreamClosed).isFalse();
+
+        close.stop();
+
+        assertThat(upstreamClosed).isTrue();
+        assertThat(close.isRunning()).isFalse();
+        assertThat(close.getPhase()).isEqualTo(Integer.MAX_VALUE - 1);
+    }
+
+    @Test
     void withNoNetworkOrSwitchedOffNothingIsOpened() {
         assertThat(start(Optional.empty(), on()).status()).isEqualTo("off");
         SonosSettings off = TestSettings.relay(false, 8791);

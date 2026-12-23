@@ -1,14 +1,16 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.Optional;
+import java.util.function.Supplier;
 
+import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.relay.RelayStation;
 
 /** What a play asks of the relay. */
-public interface RelayHook {
+public interface RelayHook extends RelayGate {
 
     /** No relay: every play is as it was. */
     RelayHook NONE = new RelayHook() {
@@ -20,6 +22,16 @@ public interface RelayHook {
         @Override
         public void played(PlayerId coordinator, PlaySpec spec, FavouritePlay result, Offer offer) {
             // Nothing is remembered.
+        }
+
+        @Override
+        public <T> T send(Supplier<T> open, Supplier<T> closed) {
+            return open.get();
+        }
+
+        @Override
+        public void took(String favouriteId, String alias, Favourite favourite) {
+            // Nothing takes a room.
         }
     };
 

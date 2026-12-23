@@ -1,52 +1,51 @@
 package org.gregochr.home.sonos.command;
 
-import java.time.Duration;
 import java.util.Collection;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
-import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.command.CommandId;
-import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.PlayerId;
-import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.Catalogue;
+import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RoomStates;
 
-/** Queues reloads, and remembers which coordinator has one on its way. */
+/** Queues reloads, and notes on the coordinator's record what became of each. */
 final class RelayReloads {
-
-    /** How long a queued reload is waited for before another may be queued, should it never report. */
-    static final Duration IN_FLIGHT = Duration.ofSeconds(30);
-    /** How long a room is left alone after a reload of it failed. */
-    static final Duration AFTER_A_FAILURE = Duration.ofSeconds(5);
 
     private final ReloadQueue queue;
     private final RoomStates states;
+    private final RelayDirectory directory;
     private final RelayPlays plays;
     private final ReloadWindows windows;
-    private final LongSupplier ticker;
-    private final Map<PlayerId, Deadline> inFlight = new ConcurrentHashMap<>();
 
-    RelayReloads(ReloadQueue queue, RoomStates states, RelayPlays plays, ReloadWindows windows,
-                 LongSupplier ticker) {
+    RelayReloads(ReloadQueue queue, RoomStates states, RelayDirectory directory, RelayPlays plays,
+                 ReloadWindows windows) {
         this.queue = queue;
         this.states = states;
+        this.directory = directory;
         this.plays = plays;
         this.windows = windows;
-        this.ticker = ticker;
     }
 
-    /** A favourite by its hashed id, if the catalogue lists it with a URI. */
+    /** A favourite to move to the relay: as the catalogue lists it now, if it does with a URI. */
     Optional<ReloadSpec.Target> target(String favouriteId) {
         return states.catalogue().favourites().stream()
             .filter(favourite -> favourite.id().equals(favouriteId) && favourite.uri() != null)
-            .map(favourite -> new ReloadSpec.Target(favouriteId, favourite.key().value(), favourite.uri()))
+            .map(favourite -> new ReloadSpec.Target(favouriteId, favourite.key().value(), favourite.uri(), null))
             .findFirst();
+    }
+
+    /**
+     * What a room holding a favourite's relay address is given back: the copy kept when the relay took it, else the
+     * catalogue's, else only the id, for which the room is cleared.
+     */
+    ReloadSpec.Target stationTarget(String favouriteId) {
+        return directory.held(favouriteId)
+            .map(held -> new ReloadSpec.Target(favouriteId, held.alias(), held.favourite().uri(), held.favourite()))
+            .or(() -> target(favouriteId))
+            .orElseGet(() -> new ReloadSpec.Target(favouriteId, null, null, null));
     }
 
     boolean favouritesListed() {
@@ -57,21 +56,10 @@ final class RelayReloads {
         return queue.rampCovers(states.catalogue(), players);
     }
 
-    void await(CommandId id, Duration patience) throws InterruptedException {
-        queue.await(id, patience);
-    }
-
-    boolean busy(PlayerId coordinator) {
-        Deadline until = inFlight.get(coordinator);
-        return until != null && !until.hasPassed();
-    }
-
-    /** Where a reload goes and in which states it may act. */
-    record Move(String relayUri, Set<TransportState> from, Set<TransportState> playIn) {
-
-        static Move toStation(Set<TransportState> from, Set<TransportState> playIn) {
-            return new Move(null, from, playIn);
-        }
+    /** Whether nothing is on its way to the coordinator and no failure is still being left alone. */
+    boolean ready(PlayerId coordinator) {
+        RelayRoom room = plays.rooms().of(coordinator);
+        return !room.busy() && !room.backingOff();
     }
 
     /**
@@ -79,29 +67,52 @@ final class RelayReloads {
      *
      * @return the command's id, or empty if the coordinator has no room or the queue refused it
      */
-    Optional<CommandId> send(PlayerId coordinator, ReloadSpec.Target favourite, Move move, BooleanSupplier unchanged,
-                             Consumer<ReloadSpec.Result> done) {
-        Optional<Catalogue.RoomEntry> room = states.catalogue().roomOf(coordinator);
-        if (room.isEmpty()) {
+    Optional<CommandId> send(PlayerId coordinator, ReloadSpec.Target favourite, ReloadSpec.Move move,
+                             BooleanSupplier unchanged, Consumer<ReloadSpec.Result> done) {
+        Optional<Catalogue.RoomEntry> entry = states.catalogue().roomOf(coordinator);
+        if (entry.isEmpty()) {
             return Optional.empty();
         }
-        inFlight.put(coordinator, Deadline.after(ticker, IN_FLIGHT));
-        ReloadSpec spec = new ReloadSpec(coordinator, favourite, move.relayUri(), move.from(), move.playIn(),
-            unchanged, windows, result -> {
-                if (result == ReloadSpec.Result.FAILED) {
-                    inFlight.put(coordinator, Deadline.after(ticker, AFTER_A_FAILURE));
-                } else {
-                    inFlight.remove(coordinator);
-                }
-                if (result == ReloadSpec.Result.SENT) {
-                    plays.reloaded(coordinator);
-                }
-                done.accept(result);
-            });
-        Optional<CommandId> queued = queue.enqueue(room.get().resource(), spec);
+        RelayRoom room = plays.rooms().of(coordinator);
+        room.claim();
+        ReloadSpec spec = new ReloadSpec(coordinator, favourite, move, unchanged, windows, plays, result -> {
+            note(room, favourite, move, unchanged, result);
+            done.accept(result);
+        });
+        Optional<CommandId> queued = queue.enqueue(entry.get().resource(), spec);
         if (queued.isEmpty()) {
-            inFlight.remove(coordinator);
+            room.release();
         }
         return queued;
+    }
+
+    private static void note(RelayRoom room, ReloadSpec.Target favourite, ReloadSpec.Move move,
+                             BooleanSupplier unchanged, ReloadSpec.Result result) {
+        room.release();
+        switch (result) {
+            case SENT -> {
+                // What was just set, until the speaker's event says so: the next tick must not act on the old address.
+                room.media = address(favourite, move);
+                room.settled();
+                if (!move.resume()) {
+                    room.reloaded();
+                }
+            }
+            case SKIPPED, FAILED, MOVED_ON -> room.failed(unchanged);
+            case OWED -> {
+                room.failed(unchanged);
+                room.owe(favourite.id(), unchanged);
+            }
+            case RAMP -> {
+                // Tried again when the ramp has ended.
+            }
+        }
+    }
+
+    private static String address(ReloadSpec.Target favourite, ReloadSpec.Move move) {
+        if (move.relayed()) {
+            return move.relayUri();
+        }
+        return favourite.uri() == null ? "" : favourite.uri();
     }
 }

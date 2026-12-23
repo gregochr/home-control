@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.upnp;
 
 import java.util.Objects;
 
+import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Deadlines;
 import org.gregochr.home.sonos.device.DeviceCalls;
@@ -29,6 +30,11 @@ interface RelayCalls extends DeviceCalls {
     default CallResult<Void> load(PlayerId coordinator, Favourite favourite, String relayUri, boolean play,
                                   Deadlines deadlines) {
         return new FavouritePlays(speaker()).load(coordinator, favourite, relayUri, play, deadlines);
+    }
+
+    @Override
+    default CallResult<Void> clear(PlayerId coordinator, Deadline deadline) {
+        return speaker().setUri(coordinator, "", "", deadline);
     }
 
     @Override

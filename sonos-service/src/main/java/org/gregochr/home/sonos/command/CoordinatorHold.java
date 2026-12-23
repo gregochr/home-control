@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.command;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.time.Deadline;
@@ -112,6 +113,9 @@ final class CoordinatorHold {
 
         /** The relay address to play instead of the favourite's own, or null. */
         RelaySource relay();
+
+        /** Sends to the relay, unless shutdown has closed it: then the direct send. */
+        <T> T gated(Supplier<T> relayed, Supplier<T> direct);
     }
 
     /** What runs on the coordinator, with its lock held and the room confirmed in its group. */
@@ -206,6 +210,16 @@ final class CoordinatorHold {
     /** The reload's one send; call it only after its final checks, with the coordinator's lock held. */
     CallResult<Void> load(Run run, PlayerId coordinator, Favourite favourite, String relayUri, boolean play) {
         return transport.load(coordinator, favourite, relayUri, play, run::callDeadline);
+    }
+
+    /** A reload's second Play, after one that failed; the caller holds C and has just read the speaker. */
+    CallResult<Void> resume(Run run, PlayerId coordinator) {
+        return transport.play(coordinator, run.callDeadline());
+    }
+
+    /** A reload's clearing of a relay address nothing stands behind; the caller holds C. */
+    CallResult<Void> clear(Run run, PlayerId coordinator) {
+        return transport.clear(coordinator, run.callDeadline());
     }
 
     /**
@@ -351,13 +365,27 @@ final class CoordinatorHold {
     }
 
     private CallResult<FavouritePlay> sendPlay(Run run, PlaySpec spec, PlayerId coordinator, PlayMark mark) {
-        CallResult<FavouritePlay> result = switch (spec) {
-            case FavouriteSpec favourite -> mark.relay() == null
-                ? transport.playFavourite(coordinator, favourite.favouriteId(), run::callDeadline)
-                : transport.playFavourite(coordinator, favourite.favouriteId(), mark.relay(), run::callDeadline);
-            case StreamSpec stream -> transport.playStream(coordinator, stream.stream(), run::callDeadline)
-                .map(started -> FavouritePlay.played(stream.stream().uri()));
+        return switch (spec) {
+            case FavouriteSpec favourite -> {
+                if (mark.relay() == null) {
+                    yield noted(mark, coordinator, spec,
+                        transport.playFavourite(coordinator, favourite.favouriteId(), run::callDeadline));
+                }
+                // The note is made before the gate is let go, so shutdown's hand-back sees the room.
+                yield mark.gated(
+                    () -> noted(mark, coordinator, spec, transport.playFavourite(coordinator,
+                        favourite.favouriteId(), mark.relay(), run::callDeadline)),
+                    () -> noted(mark, coordinator, spec,
+                        transport.playFavourite(coordinator, favourite.favouriteId(), run::callDeadline)));
+            }
+            case StreamSpec stream -> noted(mark, coordinator, spec,
+                transport.playStream(coordinator, stream.stream(), run::callDeadline)
+                    .map(started -> FavouritePlay.played(stream.stream().uri())));
         };
+    }
+
+    private static CallResult<FavouritePlay> noted(PlayMark mark, PlayerId coordinator, PlaySpec spec,
+                                                   CallResult<FavouritePlay> result) {
         if (result instanceof CallResult.Ok<FavouritePlay> ok && ok.value().kind() == FavouritePlay.Kind.PLAYED) {
             mark.played(coordinator, spec, ok.value());
         }

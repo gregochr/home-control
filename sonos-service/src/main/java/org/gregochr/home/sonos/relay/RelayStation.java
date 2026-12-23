@@ -45,4 +45,11 @@ public interface RelayStation {
 
     /** The latest connections that ended, oldest first. */
     List<Ending> endings();
+
+    /**
+     * Tells whether any speaker is being served now.
+     *
+     * @return true if one is
+     */
+    boolean listening();
 }

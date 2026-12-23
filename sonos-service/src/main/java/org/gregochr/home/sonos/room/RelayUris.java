@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.room;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -83,11 +84,14 @@ public final class RelayUris {
         return MediaUris.same(first, second);
     }
 
-    /** The URI state works with: a relay address of a known favourite is that favourite's own URI. */
-    static String unmapped(String uri, Catalogue catalogue) {
-        return favouriteId(uri).flatMap(id -> catalogue.favourites().stream()
-                .filter(favourite -> favourite.id().equals(id) && favourite.uri() != null)
-                .map(Catalogue.FavouriteEntry::uri).findFirst())
+    /**
+     * The URI state works with: a relay address is the favourite's own URI, from the copy kept when the relay took
+     * the room, else from the catalogue.
+     */
+    static String unmapped(String uri, Catalogue catalogue, Map<String, String> held) {
+        return favouriteId(uri).flatMap(id -> Optional.ofNullable(held.get(id)).or(() -> catalogue.favourites()
+                .stream().filter(favourite -> favourite.id().equals(id) && favourite.uri() != null)
+                .map(Catalogue.FavouriteEntry::uri).findFirst()))
             .orElse(uri);
     }
 }
