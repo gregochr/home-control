@@ -91,11 +91,13 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
 - **Shutdown:** before the queues stop, and within the 20 s grace period, every room playing the relay is reloaded to the
   station.
 - **Start-up after a crash:** once favourites are loaded, any room holding a relay address, in any transport state, is given
-  the favourite instead. It plays only if the first report said `PLAYING`; a room found `STOPPED` stays stopped but works
-  when play is next pressed.
+  the favourite instead. It plays only if the first report said `PLAYING` and no command for the room has been
+  accepted since start-up; a room found `STOPPED` stays stopped but works when play is next pressed.
 - The two above also run with `sonos.relay.enabled: false`. **Rolling back to a release without the relay** therefore needs
   nothing by hand after a clean stop.
 - The relay port cannot be bound: the service starts anyway, with the relay `off`.
+- **A reload that fails** is not tried again for 5 s. A room left over from an earlier run is given 5 tries; after that it
+  is left as it is, and nothing else reloads it, until it is loaded with something else.
 
 ### 3.6 State
 - **The relay URI** is `x-rincon-mp3radio://<advertised ip>:8791/radio/<favourite id>`, for AAC as well as MP3 (the
