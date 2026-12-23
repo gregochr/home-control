@@ -34,7 +34,7 @@ class RampAcceptedViewTest {
     /** Asked on a thread of its own, so that an answer that waits for the lock fails the test instead of hanging. */
     private boolean acceptedFromOutside() throws Exception {
         CompletableFuture<Boolean> answer = new CompletableFuture<>();
-        Thread.ofPlatform().daemon().start(() -> answer.complete(rig.h.queues.ledger().rampAccepted(lounge)));
+        Thread.ofPlatform().daemon().start(() -> answer.complete(rig.h.queues.ledger().reads(lounge).rampAccepted()));
         return answer.get(TestPatience.NETWORK.toNanos(), TimeUnit.NANOSECONDS);
     }
 
@@ -65,7 +65,7 @@ class RampAcceptedViewTest {
         enqueueRamp();
         List<Boolean> seen = new CopyOnWriteArrayList<>();
         rig.h.clock.tickWith(() -> {
-            seen.add(rig.h.queues.ledger().rampAccepted(lounge));
+            seen.add(rig.h.queues.ledger().reads(lounge).rampAccepted());
             return 0L;
         });
 
@@ -73,6 +73,6 @@ class RampAcceptedViewTest {
 
         assertThat(seen).isNotEmpty().containsOnly(true);
         assertThat(rig.ramp("lounge")).isPresent();
-        assertThat(rig.h.queues.ledger().rampAccepted(lounge)).isTrue();
+        assertThat(rig.h.queues.ledger().reads(lounge).rampAccepted()).isTrue();
     }
 }

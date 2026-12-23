@@ -1,9 +1,14 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
+import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.command.ResourceReads;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteIds;
@@ -17,11 +22,13 @@ import org.gregochr.home.sonos.room.RoomStates;
 
 /**
  * Runs a reload: T for reading, then the coordinator's lock. In order: the browse and the household read; for a move to
- * the relay the gate, and behind it the hand-back copy and the state's note of the address; then the speaker's direct
- * read of what it is doing, which is the last thing that may block, so that a stop or a pause made during any of those
- * waits is seen; then the final checks, which wait for nothing (that read, the ramps, shutdown, the group as the link
- * holds it and the command counts); then the send, which plays according to that read. A reload that finds anything
- * changed sends nothing and ends as a no-op.
+ * the relay the gate, and behind it the hand-back copy and the state's note of the address, the catalogue and every
+ * room's ramp reads; then the speaker's direct read of what it is doing, which is the last thing that may block, so
+ * that a stop or a pause made during any of those waits is seen; then the final checks, which wait for nothing (that
+ * read, the ramps through the reads already found, shutdown, the group as the link holds it and the command counts);
+ * then the send, which plays according to that read. No lock or monitor of the service is taken between the read and
+ * the send ({@code ConcurrentHashMap} operations aside). A reload that finds anything changed sends nothing and ends
+ * as a no-op.
  */
 final class ReloadRunner {
 
@@ -108,40 +115,70 @@ final class ReloadRunner {
     }
 
     /**
-     * Reads what the speaker is doing, then makes the final checks, none of which waits for anything, and sends:
-     * nothing that can block comes between that read and the send. The ramps are read from the queues' published views,
-     * so a ramp accepted during any earlier wait is seen.
+     * Finds what the ramp check reads, reads what the speaker is doing, then makes the final checks, none of which
+     * waits for anything, and sends: nothing that can block comes between that read and the send. Looking a room's
+     * queue up takes the queues' registry monitor, so it is done before the read; the reads found then read the
+     * queues' published views, so a ramp accepted during any earlier wait is seen. A group member whose room was not
+     * in the catalogue then has nothing prepared, so nothing is sent to the relay.
      */
     private Attempt onPlayback(Run run, ReloadSpec spec, Optional<Favourite> favourite, Optional<Group> group,
                                ReloadOnce done) {
+        Catalogue catalogue = states.catalogue();
+        Map<ResourceId, ResourceReads> ramps = spec.move().relayed() ? rampReads(run, catalogue) : Map.of();
         CallResult<Playing> playing = transport.playing(spec.coordinator(), run::callDeadline);
         if (playing instanceof CallResult.Failure<Playing> failure) {
             return Attempt.failed(failure);
         }
         Playing now = ((CallResult.Ok<Playing>) playing).value();
+        Optional<ReloadSpec.Result> held = held(spec, favourite, group, now, catalogue, ramps);
+        if (held.isPresent()) {
+            return Attempt.skipped(held.get());
+        }
+        List<String> rooms = group.orElseThrow().members().stream()
+            .flatMap(player -> catalogue.roomOf(player).stream()).map(Catalogue.RoomEntry::id).toList();
+        return send(run, spec, favourite.orElse(null), rooms, now, done);
+    }
+
+    /** The final checks, none of which waits for anything: why nothing is sent, or empty to send. */
+    private Optional<ReloadSpec.Result> held(ReloadSpec spec, Optional<Favourite> favourite, Optional<Group> group,
+                                             Playing now, Catalogue catalogue,
+                                             Map<ResourceId, ResourceReads> ramps) {
         if (group.isEmpty()) {
-            return Attempt.skipped(ReloadSpec.Result.SKIPPED);
+            return Optional.of(ReloadSpec.Result.SKIPPED);
         }
         Optional<ReloadSpec.Result> refusal = ReloadGuard.refusal(spec, now);
         if (refusal.isPresent() || favourite.isEmpty() && spec.favourite().uri() != null) {
-            return Attempt.skipped(refusal.orElse(ReloadSpec.Result.SKIPPED));
+            return Optional.of(refusal.orElse(ReloadSpec.Result.SKIPPED));
         }
-        Catalogue catalogue = states.catalogue();
-        if (spec.move().relayed()
-                && RampCover.covers(catalogue, group.get().members(), run.context().ledger()::ramp,
-                    run.context().ledger()::rampAccepted)) {
-            return Attempt.skipped(ReloadSpec.Result.RAMP);
+        Optional<ReloadSpec.Result> ramped = spec.move().relayed()
+            ? rampHolds(catalogue, group.get(), ramps) : Optional.empty();
+        if (ramped.isPresent()) {
+            return ramped;
         }
-        List<String> rooms = group.get().members().stream()
-            .flatMap(player -> catalogue.roomOf(player).stream()).map(Catalogue.RoomEntry::id).toList();
         boolean stillCoordinating = transport.topology().flatMap(topology -> topology.groupOf(spec.coordinator()))
             .filter(found -> spec.coordinator().equals(found.coordinator())).isPresent();
         // Shutdown may have begun since the gate let this move in: it sends nothing more to the relay.
         boolean shutDown = spec.move().relayed() && spec.gate().closed();
-        if (shutDown || !stillCoordinating || !spec.unchanged().getAsBoolean()) {
-            return Attempt.skipped(ReloadSpec.Result.SKIPPED);
+        return shutDown || !stillCoordinating || !spec.unchanged().getAsBoolean()
+            ? Optional.of(ReloadSpec.Result.SKIPPED) : Optional.empty();
+    }
+
+    /**
+     * Why the ramps hold a move to the relay back, or empty: a member with no room in the catalogue has no reads
+     * prepared, so nothing is known of its ramps; else a ramp covers a member. It waits for nothing.
+     */
+    private static Optional<ReloadSpec.Result> rampHolds(Catalogue catalogue, Group group,
+                                                         Map<ResourceId, ResourceReads> ramps) {
+        if (group.members().stream().anyMatch(player -> catalogue.roomOf(player).isEmpty())) {
+            return Optional.of(ReloadSpec.Result.SKIPPED);
         }
-        return send(run, spec, favourite.orElse(null), rooms, now, done);
+        return RampCover.covers(catalogue, group.members(), room -> ramps.get(room).ramp(),
+            room -> ramps.get(room).rampAccepted()) ? Optional.of(ReloadSpec.Result.RAMP) : Optional.empty();
+    }
+
+    private static Map<ResourceId, ResourceReads> rampReads(Run run, Catalogue catalogue) {
+        return catalogue.rooms().stream().map(Catalogue.RoomEntry::resource)
+            .collect(Collectors.toMap(Function.identity(), run.context().ledger()::reads));
     }
 
     private Attempt send(Run run, ReloadSpec spec, Favourite favourite, List<String> rooms, Playing now,

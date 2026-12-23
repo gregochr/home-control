@@ -40,6 +40,6 @@ public final class QueuedReloads implements ReloadQueue {
     @Override
     public boolean rampCovers(Catalogue catalogue, Collection<PlayerId> players) {
         return RampCover.covers(catalogue, players, room -> RampCommands.ramp(queues, room),
-            queues.ledger()::rampAccepted);
+            room -> queues.ledger().reads(room).rampAccepted());
     }
 }

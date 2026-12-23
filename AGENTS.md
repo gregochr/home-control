@@ -379,10 +379,14 @@ Where a decision has an architecture decision record, the entry links to it (`do
     order (round 3c): first every step that can block (the locks, a device read, and the ledger calls that take a
     queue's lock or the queues' registry monitor: `commitPausing`, `pointAimed`, `pointRefused`, and, round 3f,
     `CommandLedger.reads` and `sequenceOf`, which a member makes in `Member.prepare` and a ramp's pause makes before it
-    takes C); then the final checks, all lock-free (the room's group from the link's volatile cache, `RampStops.seen`
+    takes C, and a reload to the relay makes for every room before it reads the speaker); then the final checks, all
+    lock-free (the room's group from the link's volatile cache, `RampStops.seen`
     (a concurrent map), the point's volatile fence, and what `ResourceReads` found: the ramp's published view and the
     applied log, a concurrent map; `CommandLedger.ramp(resource)` and `newerApplied` look the queue up under a monitor
-    on every call and are never final checks, which two ArchUnit rules keep); then the send. A ramp's pause also asks,
+    on every call and are never final checks, which ArchUnit rules keep; `ReloadRunner` asks
+    `ResourceReads.ramp` and `rampAccepted` only, and sends nothing to the relay for a group with a member it has no
+    reads for. A successful read of what a speaker is playing is not noted in the link's player health, whose monitor
+    would otherwise lie between a reload's last read and its send); then the send. A ramp's pause also asks,
     as its last final check under C, whether a tracked member was written since the ramp's base (a set-volume that
     landed while the end waited for C cannot cancel a committed ramp, so it ends done with no pause). **No wait of any kind, including a ledger queue lock, between the
     final checks and the send** (a held lock cannot stop `TopologyCache` publishing, and a cancel lands without C or

@@ -163,7 +163,9 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
 
     @Override
     public CallResult<Playing> playing(PlayerId coordinator, Deadlines deadlines) {
-        return tracked(coordinator, calls.playing(coordinator, deadlines));
+        CallResult<Playing> result = calls.playing(coordinator, deadlines);
+        // A reload sends on this answer at once, and noting it takes the health monitor: a success is not noted.
+        return result instanceof CallResult.Ok<Playing> ? result : tracked(coordinator, result);
     }
 
     @Override

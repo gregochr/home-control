@@ -42,7 +42,9 @@ station directly. It is queued on the coordinator's queue like any command and h
 - **Order:** the browse and the household read; for a move to the relay the shutdown gate, the hand-back copy and state's
   note of the address; then the direct read of what the speaker is doing, the last thing that may wait, so a stop or pause
   pressed in the Sonos app during an earlier wait is seen (no command counts it); then the checks, none of which waits
-  (ramps included, read from the queues' published views, and whether shutdown has begun since the gate let the move in);
+  (ramps included, read from the queues' published views through reads found for every room before the speaker was read,
+  so no lock or monitor of the service is taken between that read and the send, and nothing is sent to the relay for a
+  group with a member that has no room in the catalogue; and whether shutdown has begun since the gate let the move in);
   then the send.
 - Accepted: the copy and the note of a move that is then refused are kept, as a successful move's are. If that favourite was
   edited while another room played it through the relay, that room's state shows the edited favourite from then on.

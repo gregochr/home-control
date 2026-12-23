@@ -246,29 +246,14 @@ public interface CommandLedger {
     OptionalLong sequenceOf(CommandId command);
 
     /**
-     * The ramp installed on a resource, as last published; it takes no lock.
+     * The ramp installed on a resource, as last published. It takes no queue lock, but looking the queue up takes the
+     * queues' registry monitor, so it is not a final check: those use {@link #reads(ResourceId)}.
      *
      * @param resource the resource
      * @return the ramp, or empty
      * @throws IllegalArgumentException if the resource is not registered
      */
     Optional<RampView> ramp(ResourceId resource);
-
-    /**
-     * Tells whether a resource has a ramp accepted and not over: installed, or its command queued or resolving. A
-     * caller that would disturb the device uses it, as a ramp that is about to start reads what it finds.
-     *
-     * <p>Locking: it takes no lock; it reads that one queue's published view, which holds a ramp command from before
-     * its enqueue returns until the ramp is over. The default sees only an installed ramp, for a ledger of a test that
-     * queues none.
-     *
-     * @param resource the resource
-     * @return true if it has one
-     * @throws IllegalArgumentException if the resource is not registered
-     */
-    default boolean rampAccepted(ResourceId resource) {
-        return ramp(resource).isPresent();
-    }
 
     /**
      * The commit point of a ramp that ends by pausing (STEP-9 2.9): from here the ramp can no longer be cancelled.

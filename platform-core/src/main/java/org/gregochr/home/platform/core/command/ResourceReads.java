@@ -22,6 +22,15 @@ public interface ResourceReads {
     Optional<RampView> ramp();
 
     /**
+     * Tells whether the resource has a ramp accepted and not over: installed, or its command queued or resolving. A
+     * caller that would disturb the device uses it, as a ramp that is about to start reads what it finds. It reads
+     * the queue's published view, which holds a ramp command from before its enqueue returns until the ramp is over.
+     *
+     * @return true if it has one
+     */
+    boolean rampAccepted();
+
+    /**
      * Tells whether a command accepted after {@code sequence} has already applied something of the family to the
      * resource (one read of a concurrent map).
      *

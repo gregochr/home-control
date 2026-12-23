@@ -2,10 +2,16 @@ package org.gregochr.home.sonos.upnp.link;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
+import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.RelaySource;
+import org.gregochr.home.sonos.testing.Fixtures;
 import org.junit.jupiter.api.Test;
 
 class LinkedTransportRelayTest {
@@ -18,6 +24,7 @@ class LinkedTransportRelayTest {
             "x-sonosapi-stream:s1", "<DIDL/>", "object.item.audioItem.audioBroadcast");
 
         try (LinkRig rig = new LinkRig(1, 2)) {
+            rig.speaker(1).answer("SetAVTransportURI", Fixtures.text("soap/set-av-transport-uri-response.xml"));
             assertThat(rig.transport.playing(rig.player(1), rig::later)).isInstanceOf(CallResult.Ok.class);
             rig.transport.load(rig.player(1), favourite, RELAY, false, rig::later);
             rig.transport.clear(rig.player(1), rig.later());
@@ -27,6 +34,25 @@ class LinkedTransportRelayTest {
             assertThat(rig.speaker(1).requests()).isNotEmpty();
             assertThat(rig.speaker(2).requests()).isEmpty();
             assertThat(rig.transport.status(rig.player(1)).online()).isTrue();
+        }
+    }
+
+    @Test
+    void aReadOfWhatPlaysAnswersWithoutTheHealthMonitorAndAFailureIsStillNoted() throws Exception {
+        try (LinkRig rig = new LinkRig(1)) {
+            rig.health.reachable(rig.player(1));
+            CompletableFuture<CallResult<Playing>> read = new CompletableFuture<>();
+            synchronized (rig.health) {
+                Thread.ofPlatform().daemon()
+                    .start(() -> read.complete(rig.transport.playing(rig.player(1), rig::later)));
+                assertThat(read.get(TestPatience.NETWORK.toMillis(), TimeUnit.MILLISECONDS))
+                    .isInstanceOf(CallResult.Ok.class);
+            }
+
+            rig.speaker(1).close();
+
+            assertThat(rig.transport.playing(rig.player(1), rig::later)).isInstanceOf(CallResult.Unreachable.class);
+            assertThat(rig.transport.status(rig.player(1)).online()).isFalse();
         }
     }
 }

@@ -7,6 +7,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.command.CommandId;
@@ -20,6 +22,7 @@ import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.sonos.testing.SonosRig;
+import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -148,6 +151,57 @@ class ReloadPlaybackOrderTest {
 
             assertThat(results).containsExactly(ReloadSpec.Result.RAMP);
             assertThat(sends(relay)).isEmpty();
+        }
+    }
+
+    @Test
+    void nothingTakesTheQueuesMonitorBetweenTheSpeakersReadAndTheSend() throws Exception {
+        try (RelayRig relay = loaded(SonosRig.of(1), TransportState.PLAYING)) {
+            CountDownLatch held = new CountDownLatch(1);
+            CountDownLatch sent = new CountDownLatch(1);
+            CountDownLatch sentWhileHeld = new CountDownLatch(1);
+            Thread holder = Thread.ofPlatform().daemon().unstarted(() -> {
+                synchronized (relay.rig.queues) {
+                    held.countDown();
+                    if (await(sent)) {
+                        sentWhileHeld.countDown();
+                    }
+                }
+            });
+            relay.rig.sonos.onCall(call -> {
+                if ("playing(1)".equals(call)) {
+                    holder.start();
+                    await(held);
+                } else if ("play(1)".equals(call)) {
+                    sent.countDown();
+                }
+            });
+
+            reload(relay, relay.plays);
+
+            holder.join(TestPatience.NETWORK);
+            assertThat(sentWhileHeld.getCount()).isZero();
+            assertThat(results).containsExactly(ReloadSpec.Result.SENT);
+        }
+    }
+
+    @Test
+    void aMemberWithNoRoomInTheCatalogueHasNothingPreparedSoNothingIsSent() throws Exception {
+        try (RelayRig relay = loaded(SonosRig.of(1), TransportState.PLAYING)) {
+            relay.rig.sonos.readsAnswer(new CallResult.Ok<>(Topologies.groups(2, new int[] {1, 2})));
+
+            reload(relay, relay.plays);
+
+            assertThat(results).containsExactly(ReloadSpec.Result.SKIPPED);
+            assertThat(sends(relay)).isEmpty();
+        }
+    }
+
+    private static boolean await(CountDownLatch latch) {
+        try {
+            return latch.await(TestPatience.NETWORK.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
         }
     }
 }

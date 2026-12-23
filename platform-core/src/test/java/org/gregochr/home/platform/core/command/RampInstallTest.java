@@ -213,28 +213,28 @@ class RampInstallTest {
         rig.h.enqueue("lounge", dusk());
 
         assertThat(rig.ramp("lounge")).isEmpty();
-        assertThat(rig.h.queues.ledger().rampAccepted(QueueHarness.room("lounge"))).isTrue();
-        assertThat(rig.h.queues.ledger().rampAccepted(kitchen)).isFalse();
+        assertThat(rig.h.queues.ledger().reads(QueueHarness.room("lounge")).rampAccepted()).isTrue();
+        assertThat(rig.h.queues.ledger().reads(kitchen).rampAccepted()).isFalse();
         rig.h.runNext("lounge");
         rig.h.runNext("lounge");
-        assertThat(rig.h.queues.ledger().rampAccepted(QueueHarness.room("lounge"))).isTrue();
+        assertThat(rig.h.queues.ledger().reads(QueueHarness.room("lounge")).rampAccepted()).isTrue();
     }
 
     @Test
     void aRampStillResolvingIsAcceptedAndOtherCommandsAreNot() {
         rig.h.enqueue("kitchen", nudge());
-        assertThat(rig.h.queues.ledger().rampAccepted(kitchen)).isFalse();
+        assertThat(rig.h.queues.ledger().reads(kitchen).rampAccepted()).isFalse();
         rig.h.runNext("kitchen");
         rig.h.enqueue("lounge", dusk());
         AtomicBoolean during = new AtomicBoolean();
         rig.rampExecutor = (command, context) -> {
-            during.set(rig.h.queues.ledger().rampAccepted(QueueHarness.room("lounge")));
+            during.set(rig.h.queues.ledger().reads(QueueHarness.room("lounge")).rampAccepted());
             return new Outcome.Succeeded(true, null);
         };
 
         rig.h.runNext("lounge");
 
         assertThat(during).isTrue();
-        assertThat(rig.h.queues.ledger().rampAccepted(QueueHarness.room("lounge"))).isFalse();
+        assertThat(rig.h.queues.ledger().reads(QueueHarness.room("lounge")).rampAccepted()).isFalse();
     }
 }
