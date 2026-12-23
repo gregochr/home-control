@@ -21,6 +21,21 @@ changes v1's scope (CLAUDE.md, "Out of scope for v1").
    the CLAUDE.md heading in that repo (a small PR), and update the `~/IdeaProjects/plex-webhooks` paths in this
    repo's CLAUDE.md and `docs/PLAN.md`.
 
+## Ad-free Classic FM (Global Player Plus) on the speakers
+
+*Raised by the owner 2026-12-23, to look at once the radio relay (step 11) has merged.*
+
+The owner pays for the ad-free version. The Global Player app plays it, in the car too, but Classic FM Calm in a room
+has had adverts. In this order, stopping at the first that works:
+1. **Sign in to Global Player on Sonos**, if it offers that, save the favourite again and listen. Nothing to build.
+   Not checked yet: whether Global offers Plus on Sonos at all.
+2. **Check the relay carries it.** The relay learns whatever address the speaker is given, so it should need no
+   change; a format it can't relay plays directly, without protection from cuts.
+3. **If Sonos can't have it**, look for a way Global supports. Not an option: copying the phone app's login or tokens
+   into a service.
+
+An address for a paid stream may carry a token: treat it as a secret, as step 11 does for every station address.
+
 ## Event history and a Kafka sandbox
 
 *Raised by the owner 2026-12-16 as Kafka for an event bus, partly as a learning exercise for work. The decision is
