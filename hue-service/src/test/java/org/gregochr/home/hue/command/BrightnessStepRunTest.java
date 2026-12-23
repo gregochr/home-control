@@ -85,6 +85,14 @@ class BrightnessStepRunTest {
         return rig.kit.fake().requestsTo(ROOM_PATH).stream().map(FakeBridge.Recorded::body).toList();
     }
 
+    /**
+     * Waits for the room's settling value to be given up. An expiry that is due while the worker still holds the
+     * queue's lock is run by a thread of its own, so it may come just after the clock has moved.
+     */
+    private void givenUp(String what) {
+        Eventually.await(what, () -> desired(Fx.ROOM_1) == null);
+    }
+
     private Object desired(ResourceId group) {
         Map<String, Object> desired = rig.store.get(group).desired();
         return desired == null ? null : desired.get("lighting");
@@ -113,7 +121,7 @@ class BrightnessStepRunTest {
         rig.scheduler.advance(Duration.ofMillis(999));
         assertThat(desired(Fx.ROOM_1)).isEqualTo(Lighting.ofOn(false));
         rig.scheduler.advance(Duration.ofMillis(1));
-        assertThat(desired(Fx.ROOM_1)).as("the off's own timer, not a new one").isNull();
+        givenUp("the off's own timer, not a new one, to run out");
     }
 
     @Test
@@ -170,6 +178,7 @@ class BrightnessStepRunTest {
         rig.scheduler.advance(Duration.ofSeconds(1));
         run(Fx.ROOM_1, step(UP));
         rig.scheduler.advance(Duration.ofSeconds(1));
+        givenUp("the on's own limit to run out");
 
         run(Fx.ROOM_1, step(UP));
 
