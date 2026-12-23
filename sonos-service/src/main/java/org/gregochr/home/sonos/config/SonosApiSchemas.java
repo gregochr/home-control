@@ -140,7 +140,8 @@ final class SonosApiSchemas {
             string("discovery").required().oneOf("ssdp", "mdns", "seed", "none"),
             bool("apiDisabled").required().describe("Any player refuses the service"),
             bool("eventsSilent").required().describe("A speaker subscription delivered no event"),
-            strings("unresolved").required().describe("What matched nothing or collided, as kind/key labels"))
+            strings("unresolved").required().describe("What matched nothing or collided, as kind/key labels"),
+            string("relay").required().oneOf("on", "off", "unreachable").describe("The radio relay"))
             .describe("The service's status");
     }
 }

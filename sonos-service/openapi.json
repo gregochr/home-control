@@ -208,6 +208,11 @@
             "minimum" : 0,
             "type" : "integer"
           },
+          "relay" : {
+            "description" : "The radio relay",
+            "enum" : [ "on", "off", "unreachable" ],
+            "type" : "string"
+          },
           "unresolved" : {
             "description" : "What matched nothing or collided, as kind/key labels",
             "items" : {
@@ -216,7 +221,7 @@
             "type" : "array"
           }
         },
-        "required" : [ "apiDisabled", "discovery", "eventsSilent", "online", "playersFound", "unresolved" ],
+        "required" : [ "apiDisabled", "discovery", "eventsSilent", "online", "playersFound", "relay", "unresolved" ],
         "type" : "object"
       },
       "LastProblemWire" : {
