@@ -21,20 +21,21 @@ changes v1's scope (CLAUDE.md, "Out of scope for v1").
    the CLAUDE.md heading in that repo (a small PR), and update the `~/IdeaProjects/plex-webhooks` paths in this
    repo's CLAUDE.md and `docs/PLAN.md`.
 
-## Ad-free Classic FM (Global Player Plus) on the speakers
+## Ad-free Classic FM on the speakers: keep it that way
 
-*Raised by the owner 2026-12-23, to look at once the radio relay (step 11) has merged.*
+*Raised by the owner 2026-12-23, to check once the radio relay (step 11) is live.*
 
-The owner pays for the ad-free version. The Global Player app plays it, in the car too, but Classic FM Calm in a room
-has had adverts. In this order, stopping at the first that works:
-1. **Sign in to Global Player on Sonos**, if it offers that, save the favourite again and listen. Nothing to build.
-   Not checked yet: whether Global offers Plus on Sonos at all.
-2. **Check the relay carries it.** The relay learns whatever address the speaker is given, so it should need no
-   change; a format it can't relay plays directly, without protection from cuts.
-3. **If Sonos can't have it**, look for a way Global supports. Not an option: copying the phone app's login or tokens
-   into a service.
+The owner pays for Classic FM Plus and has heard no adverts from the Classic FM Calm favourite (Global Player on Sonos)
+since subscribing. The one advert heard in the office, on 2026-12-22, was on Global's public stream, which the dropout
+test played by its address instead of the favourite.
 
-An address for a paid stream may carry a token: treat it as a secret, as step 11 does for every station address.
+- **Expected to need no work:** the relay learns the address the speaker itself is given for the favourite, so the room
+  should hear what the favourite plays.
+- **To check after the release:** play the favourite through the relay for a few hours and listen for adverts.
+- **Not known:** why the favourite has none. The speakers list Global Player as a service with no sign-in (read
+  2026-12-23), so it may not depend on the subscription.
+- **Never** play Calm by its public address in place of the favourite, and never copy the phone app's login or tokens
+  into a service. An address may carry a token: treat it as a secret, as step 11 does for every station address.
 
 ## Event history and a Kafka sandbox
 
