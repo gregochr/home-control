@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Deadlines;
@@ -18,6 +21,7 @@ import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.CallsHarness;
 import org.gregochr.home.sonos.testing.FakeSpeaker;
 import org.gregochr.home.sonos.testing.FakeSpeaker.Answer;
+import org.gregochr.home.sonos.testing.FakeSpeaker.Held;
 import org.gregochr.home.sonos.testing.Fixtures;
 import org.gregochr.home.sonos.testing.SoapAnswers;
 import org.junit.jupiter.api.AfterEach;
@@ -185,8 +189,29 @@ class SonosRelayCallsTest {
             assertThat(playing.mediaUri()).isNotNull();
             assertThat(playing.trackUri()).isNotNull();
         });
-        assertThat(actions()).containsExactly("GetTransportInfo", "GetMediaInfo", "GetPositionInfo",
-            "GetMediaInfo");
+        assertThat(actions()).containsExactly("GetMediaInfo", "GetPositionInfo", "GetMediaInfo",
+            "GetTransportInfo");
+    }
+
+    @Test
+    void aPauseMadeWhileTheAddressesAreReadIsSeen() throws Exception {
+        speaker.answer("GetTransportInfo", Fixtures.text("soap/transport-info.xml"));
+        speaker.always("GetMediaInfo", new Answer(200, Fixtures.text("soap/media-info.xml")));
+        CountDownLatch gate = speaker.gate();
+        speaker.always("GetPositionInfo",
+            new Held(gate, new Answer(200, Fixtures.text("soap/position-info.xml"))));
+
+        CompletableFuture<CallResult<Playing>> read =
+            CompletableFuture.supplyAsync(() -> calls.playing(PLAYER, deadlines()));
+        while (!speaker.awaitRequest().soapAction().contains("GetPositionInfo")) {
+            // Every request before it has been answered.
+        }
+        speaker.answer("GetTransportInfo",
+            Fixtures.text("soap/transport-info.xml").replace(">PLAYING<", ">PAUSED_PLAYBACK<"));
+        gate.countDown();
+
+        assertThat(read.get(30, TimeUnit.SECONDS)).isInstanceOfSatisfying(CallResult.Ok.class,
+            ok -> assertThat(((Playing) ok.value()).transport()).isEqualTo(TransportState.PAUSED));
     }
 
     @Test

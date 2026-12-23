@@ -3,7 +3,6 @@ package org.gregochr.home.sonos.command;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
-import java.util.List;
 
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.FavouritePlay;
@@ -265,8 +264,7 @@ class RelayFallbackTest {
 
     @Test
     void aLeftOverRoomWaitsForTheFavouritesAndIsTriedAgainIfTheReloadFails() throws Exception {
-        try (RelayRig relay = new RelayRig(SonosRig.of(1), false)) {
-            relay.rig.states.favouritesLoaded(List.of());
+        try (RelayRig relay = new RelayRig(SonosRig.of(1), false, false)) {
             leftOver(relay, TransportState.PLAYING);
             relay.tick();
             assertThat(relay.reloads()).isEmpty();

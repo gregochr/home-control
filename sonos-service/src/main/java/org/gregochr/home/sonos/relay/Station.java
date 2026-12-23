@@ -118,7 +118,7 @@ public final class Station implements RelayStation {
 
     /** Whether valid audio has arrived within the silence that would count as a cut. */
     public boolean flowing() {
-        return locked(() -> flowingLocked());
+        return locked(this::flowingLocked);
     }
 
     /** How long there has been no audio: since the last of it, or since opening. Zero when not open. */
@@ -167,7 +167,7 @@ public final class Station implements RelayStation {
     /** The latest connections that ended, oldest first. */
     @Override
     public List<Ending> endings() {
-        return locked(() -> history.endings());
+        return locked(history::endings);
     }
 
     /** Stops the station for good: its upstream is closed and its listeners end. */
@@ -290,7 +290,7 @@ public final class Station implements RelayStation {
     }
 
     boolean wanted() {
-        return locked(() -> wantedLocked());
+        return locked(this::wantedLocked);
     }
 
     /** Publishes the open stream so that closing can end it; false if the station closed meanwhile. */
@@ -337,11 +337,11 @@ public final class Station implements RelayStation {
     }
 
     byte[] held() {
-        return locked(() -> ring.held());
+        return locked(ring::held);
     }
 
     long audioNanos() {
-        return locked(() -> ring.audioNanos());
+        return locked(ring::audioNanos);
     }
 
     void append(byte[] data, int from, int length) {

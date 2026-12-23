@@ -39,11 +39,12 @@ interface RelayCalls extends DeviceCalls {
 
     @Override
     default CallResult<Playing> playing(PlayerId coordinator, Deadlines deadlines) {
-        return transportInfo(coordinator, deadlines.next()).flatMap(state ->
-            speaker().mediaInfo(coordinator, deadlines.next()).flatMap(before ->
-                speaker().positionInfo(coordinator, deadlines.next()).flatMap(position ->
-                    speaker().mediaInfo(coordinator, deadlines.next())
-                        .map(after -> paired(state, before, position, after)))));
+        // The state last: a pause made while the addresses are read must not be answered with what played before it.
+        return speaker().mediaInfo(coordinator, deadlines.next()).flatMap(before ->
+            speaker().positionInfo(coordinator, deadlines.next()).flatMap(position ->
+                speaker().mediaInfo(coordinator, deadlines.next()).flatMap(after ->
+                    transportInfo(coordinator, deadlines.next())
+                        .map(state -> paired(state, before, position, after)))));
     }
 
     private static Playing paired(TransportState state, PlayerReport before, PlayerReport position,

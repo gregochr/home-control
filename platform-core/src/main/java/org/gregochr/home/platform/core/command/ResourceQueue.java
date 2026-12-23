@@ -409,7 +409,7 @@ final class ResourceQueue extends LockedQueue {
             .map(QueuedCommand::id);
     }
 
-    /** Names the running command if it is of the family and was accepted before {@code intoSequence}. */
+    /** Whether a ramp is installed here, or its command waits or runs. */
     boolean rampAccepted() {
         lock.lock();
         try {
@@ -419,6 +419,7 @@ final class ResourceQueue extends LockedQueue {
         }
     }
 
+    /** Names the running command if it is of the family and was accepted before {@code intoSequence}. */
     Optional<CommandId> runningBefore(CommandFamily family, long intoSequence) {
         lock.lock();
         try {

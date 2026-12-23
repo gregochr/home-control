@@ -49,7 +49,7 @@ final class RelayReloads {
     }
 
     boolean favouritesListed() {
-        return !states.catalogue().favourites().isEmpty();
+        return states.favouritesKnown();
     }
 
     boolean rampCovers(Collection<PlayerId> players) {

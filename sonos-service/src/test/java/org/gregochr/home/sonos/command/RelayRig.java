@@ -62,6 +62,11 @@ final class RelayRig implements AutoCloseable {
 
     /** A rig whose relay is switched on, or left off as with {@code sonos.relay.enabled: false}. */
     RelayRig(SonosRig rig, boolean on) {
+        this(rig, on, true);
+    }
+
+    /** A rig that, unless listed, has not yet read the household's favourites. */
+    RelayRig(SonosRig rig, boolean on, boolean listed) {
         this.rig = rig;
         this.directory = new RelayDirectory(rig.time.ticker(), address -> {
             FakeStation station = new FakeStation(address);
@@ -86,7 +91,9 @@ final class RelayRig implements AutoCloseable {
         if (on) {
             directory.switchOn();
         }
-        rig.states.favouritesLoaded(favourites(URI));
+        if (listed) {
+            rig.states.favouritesLoaded(favourites(URI));
+        }
     }
 
     static List<Favourite> favourites(String uri) {

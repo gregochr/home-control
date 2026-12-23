@@ -60,6 +60,7 @@ public final class RoomStates implements DeviceListener {
     private final Map<PlayerId, Played> played = new HashMap<>();
     private final Map<PlayerId, String> models = new HashMap<>();
     private List<Favourite> favourites = List.of();
+    private volatile boolean favouritesKnown;
     private String relay = "off";
     private final Map<String, String> relayHeld = new HashMap<>();
     private Topology topology;
@@ -282,6 +283,15 @@ public final class RoomStates implements DeviceListener {
     }
 
     /**
+     * Whether the favourites have been read, however few there are.
+     *
+     * @return true once a list has been loaded
+     */
+    public boolean favouritesKnown() {
+        return favouritesKnown;
+    }
+
+    /**
      * Takes a newly read list of favourites.
      *
      * @param loaded the favourites
@@ -289,6 +299,7 @@ public final class RoomStates implements DeviceListener {
     public void favouritesLoaded(List<Favourite> loaded) {
         lock.run(() -> {
             favourites = List.copyOf(loaded);
+            favouritesKnown = true;
             refresh();
         });
     }
