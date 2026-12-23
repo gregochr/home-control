@@ -120,7 +120,7 @@ final class ReloadRunner {
         if (!spec.move().relayed()) {
             return guarded(run, spec, favourite, group, now, done);
         }
-        return spec.gate().send(() -> {
+        return spec.gate().send(spec.coordinator(), spec.favourite().id(), () -> {
             spec.gate().took(spec.favourite().id(), spec.favourite().alias(), favourite);
             states.relayHolds(spec.favourite().id(), favourite.uri());
             return guarded(run, spec, favourite, group, now, done);

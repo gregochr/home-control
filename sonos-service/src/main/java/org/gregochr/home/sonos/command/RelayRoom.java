@@ -3,6 +3,8 @@ package org.gregochr.home.sonos.command;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
@@ -25,6 +27,8 @@ final class RelayRoom {
     static final Duration LONGEST_WAIT = Duration.ofSeconds(60);
     /** How long a reload that never answers holds the next one back. */
     static final Duration IN_FLIGHT = Duration.ofSeconds(30);
+    /** The favourites last sent to the relay that shutdown still looks for: each costs one queued reload. */
+    static final int REMEMBERED = 4;
 
     /** A favourite this service played here. */
     record Intent(String favouriteId, String uri, boolean relayed, boolean seen) {
@@ -68,6 +72,7 @@ final class RelayRoom {
 
     private final LongSupplier ticker;
     private final Deque<Deadline> reloads = new ArrayDeque<>();
+    private final Set<String> sent = new LinkedHashSet<>();
     private Deadline directUntil;
     private Deadline inFlight;
     private Deadline waitUntil;
@@ -104,6 +109,22 @@ final class RelayRoom {
     }
 
     /** Changes the check, unless another has taken its place. */
+    /**
+     * A favourite's relay address is about to be sent here. The note is kept when the send ends, however it ends: a
+     * call that failed or timed out may still have set the address, and no report of it need have come.
+     */
+    synchronized void sending(String favouriteId) {
+        sent.remove(favouriteId);
+        sent.add(favouriteId);
+        if (sent.size() > REMEMBERED) {
+            sent.remove(sent.iterator().next());
+        }
+    }
+
+    synchronized Set<String> sentToRelay() {
+        return new LinkedHashSet<>(sent);
+    }
+
     synchronized void swapCheck(Check expected, Check next) {
         if (check == expected) {
             check = next;

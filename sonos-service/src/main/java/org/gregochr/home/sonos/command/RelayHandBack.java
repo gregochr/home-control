@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.Set;
 
@@ -10,7 +11,6 @@ import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.TransportState;
-import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RelayUris;
 
 /**
@@ -33,11 +33,8 @@ final class RelayHandBack {
     private final RelayPlays plays;
     private final CommandCounts counts;
     private final SonosTransport transport;
-    private final RelayDirectory directory;
 
-    RelayHandBack(RelayReloads reloads, RelayPlays plays, CommandCounts counts, SonosTransport transport,
-                  RelayDirectory directory) {
-        this.directory = directory;
+    RelayHandBack(RelayReloads reloads, RelayPlays plays, CommandCounts counts, SonosTransport transport) {
         this.reloads = reloads;
         this.plays = plays;
         this.counts = counts;
@@ -88,23 +85,24 @@ final class RelayHandBack {
     }
 
     private void handBack(PlayerId coordinator, RelayRoom room) {
+        // Sent by this run, perhaps by a command still on its way: the reload waits for the coordinator's lock, so it
+        // reads the speaker after that command, whichever room's queue the command is on. The cached topology is not
+        // asked here, as such a command may be about to change who leads.
+        Set<String> favourites = new LinkedHashSet<>(room.sentToRelay());
         boolean coordinates = transport.topology().flatMap(topology -> topology.groupOf(coordinator))
             .map(Group::coordinator).filter(coordinator::equals).isPresent();
-        if (!coordinates) {
-            return;
-        }
-        RelayRoom.Owed owed = room.owed;
-        if (owed != null && owed.unchanged().getAsBoolean()) {
-            reloads.send(coordinator, reloads.stationTarget(owed.favouriteId()),
-                new ReloadSpec.Move(null, STOPPED, STOPPED, true), owed.unchanged(), result -> { });
+        if (coordinates) {
+            RelayRoom.Owed owed = room.owed;
+            if (owed != null && owed.unchanged().getAsBoolean()) {
+                reloads.send(coordinator, reloads.stationTarget(owed.favouriteId()),
+                    new ReloadSpec.Move(null, STOPPED, STOPPED, true), owed.unchanged(), result -> { });
+            }
+            // Left on the relay by an earlier run: known only from what the speaker has reported.
+            RelayUris.favouriteId(room.media).ifPresent(favourites::add);
         }
         // Queued too after a debt: the Play that seemed to fail may have worked. No command count stands in its way,
-        // only what the speaker says under the lock: a room on its way to the relay is not yet seen there.
-        RelayRoom.Intent intent = room.intent;
-        RelayUris.favouriteId(room.media)
-            .or(() -> Optional.ofNullable(intent).map(RelayRoom.Intent::favouriteId)
-                .filter(id -> directory.held(id).isPresent()))
-            .ifPresent(favouriteId -> reloads.send(coordinator, reloads.stationTarget(favouriteId),
-                ReloadSpec.Move.toStation(ANY, HEARD), () -> true, result -> { }));
+        // only what the speaker says under the lock.
+        favourites.forEach(favouriteId -> reloads.send(coordinator, reloads.stationTarget(favouriteId),
+            ReloadSpec.Move.toStation(ANY, HEARD), () -> true, result -> { }));
     }
 }

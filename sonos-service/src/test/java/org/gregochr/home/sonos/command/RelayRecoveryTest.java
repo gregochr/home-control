@@ -243,7 +243,7 @@ class RelayRecoveryTest {
                 }
             });
 
-            relay.plays.send(() -> {
+            relay.plays.send(ONE, RelayRig.id(), () -> {
                 closer.start();
                 try {
                     closer.join(Duration.ofSeconds(30));
@@ -274,7 +274,7 @@ class RelayRecoveryTest {
     @Test
     void withNoRelayNothingIsOfferedKeptOrHeldShut() {
         assertThat(RelayHook.NONE.offer("id", ONE)).isEmpty();
-        assertThat(RelayHook.NONE.<String>send(() -> "open", () -> "closed")).isEqualTo("open");
+        assertThat(RelayHook.NONE.<String>send(ONE, "id", () -> "open", () -> "closed")).isEqualTo("open");
         RelayHook.NONE.took("id", "alias", null);
         assertThat(new RelayDirectory.Held("alias", RelayRig.radio("FV:2/1", "One", "u")))
             .hasToString("Held[alias=alias]");

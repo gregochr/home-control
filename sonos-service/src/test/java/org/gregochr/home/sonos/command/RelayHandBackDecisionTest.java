@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Set;
 
 import org.gregochr.home.sonos.device.TransportState;
-import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -101,21 +100,32 @@ class RelayHandBackDecisionTest {
         }
     }
 
-    @ParameterizedTest
-    @CsvSource({"false, 0", "true, 1"})
-    void shutdownSendsARoomOnItsWayToTheRelayOnlyWhenItWasTakenThere(boolean held, int reloads) {
-        try (RelayScript script = new RelayScript(1)) {
-            RelayRoom room = script.room(1);
-            room.media = RelayRig.URI;
-            room.intent = new RelayRoom.Intent(RelayRig.id(), RelayRig.URI, false, true);
-            if (held) {
-                script.relay.directory.hold(RelayRig.id(),
-                    new RelayDirectory.Held(RelayRig.ALIAS, RelayRig.favourites(RelayRig.URI).get(0)));
-            }
+    @Test
+    void shutdownSendsEveryRoomThisRunSentToTheRelayThoughNoReportOfItHasCome() {
+        try (RelayScript script = new RelayScript(1, 2)) {
+            script.room(2).media = RelayRig.URI;
+            script.room(2).sending(RelayRig.id());
+            // Whoever leads now: the send under way may be what makes this room the leader.
+            script.relay.rig.sonos.publish(Topologies.grouped(2, 1, 2));
 
             script.handBack.handBack();
 
-            assertThat(script.sent).hasSize(reloads);
+            assertThat(script.sent).singleElement().satisfies(spec -> {
+                assertThat(spec.coordinator()).isEqualTo(RelayScript.player(2));
+                assertThat(spec.favourite().id()).isEqualTo(RelayRig.id());
+            });
+        }
+    }
+
+    @Test
+    void onlyTheLastFewFavouritesSentToARoomAreLookedFor() {
+        try (RelayScript script = new RelayScript(1)) {
+            RelayRoom room = script.room(1);
+            for (String id : new String[] {"a", "b", "c", "a", "d", "e"}) {
+                room.sending(id);
+            }
+
+            assertThat(room.sentToRelay()).containsExactly("c", "a", "d", "e");
         }
     }
 }

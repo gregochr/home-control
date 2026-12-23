@@ -115,7 +115,7 @@ final class CoordinatorHold {
         RelaySource relay();
 
         /** Sends to the relay, unless shutdown has closed it: then the direct send. */
-        <T> T gated(Supplier<T> relayed, Supplier<T> direct);
+        <T> T gated(PlayerId coordinator, Supplier<T> relayed, Supplier<T> direct);
     }
 
     /** What runs on the coordinator, with its lock held and the room confirmed in its group. */
@@ -372,7 +372,7 @@ final class CoordinatorHold {
                         transport.playFavourite(coordinator, favourite.favouriteId(), run::callDeadline));
                 }
                 // The note is made before the gate is let go, so shutdown's hand-back sees the room.
-                yield mark.gated(
+                yield mark.gated(coordinator,
                     () -> noted(mark, coordinator, spec, transport.playFavourite(coordinator,
                         favourite.favouriteId(), mark.relay(), run::callDeadline)),
                     () -> noted(mark, coordinator, spec,

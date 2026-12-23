@@ -30,8 +30,9 @@ final class PlayRelay {
             }
 
             @Override
-            public <T> T gated(Supplier<T> relayed, Supplier<T> direct) {
-                return relay.send(relayed, direct);
+            public <T> T gated(PlayerId coordinator, Supplier<T> relayed, Supplier<T> direct) {
+                // Only a favourite is offered the relay.
+                return relay.send(coordinator, ((FavouriteSpec) spec).favouriteId(), relayed, direct);
             }
 
             @Override

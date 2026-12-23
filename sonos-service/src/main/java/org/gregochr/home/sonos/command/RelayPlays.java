@@ -158,7 +158,9 @@ public final class RelayPlays implements RelayHook {
     }
 
     @Override
-    public <T> T send(Supplier<T> open, Supplier<T> otherwise) {
+    public <T> T send(PlayerId coordinator, String favouriteId, Supplier<T> open, Supplier<T> otherwise) {
+        // Noted before "closed" is read: either this sees the gate closed, or the hand-back sees the note.
+        rooms.of(coordinator).sending(favouriteId);
         gate.readLock().lock();
         try {
             return closed ? otherwise.get() : open.get();

@@ -44,8 +44,8 @@ public final class SwitchedRelayHook implements RelayHook {
     }
 
     @Override
-    public <T> T send(Supplier<T> open, Supplier<T> closed) {
-        return hook.send(open, closed);
+    public <T> T send(PlayerId coordinator, String favouriteId, Supplier<T> open, Supplier<T> closed) {
+        return hook.send(coordinator, favouriteId, open, closed);
     }
 
     @Override

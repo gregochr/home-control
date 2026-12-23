@@ -146,7 +146,7 @@ class RelayKeepTest {
             CountDownLatch sending = new CountDownLatch(1);
             CountDownLatch finish = new CountDownLatch(1);
             AtomicBoolean sent = new AtomicBoolean();
-            Thread sender = new Thread(() -> relay.plays.send(() -> {
+            Thread sender = new Thread(() -> relay.plays.send(FakeIds.player(1), RelayRig.id(), () -> {
                 sending.countDown();
                 await(finish);
                 sent.set(true);

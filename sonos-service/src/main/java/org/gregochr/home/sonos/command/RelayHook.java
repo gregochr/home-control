@@ -25,7 +25,7 @@ public interface RelayHook extends RelayGate {
         }
 
         @Override
-        public <T> T send(Supplier<T> open, Supplier<T> closed) {
+        public <T> T send(PlayerId coordinator, String favouriteId, Supplier<T> open, Supplier<T> closed) {
             return open.get();
         }
 

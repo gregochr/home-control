@@ -102,11 +102,18 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
 - **A quiet room on a station that can no longer be served** (forgotten or unsuitable) while `PAUSED` or `STOPPED` is given
   the favourite's own address without playing.
 - **Shutdown:** before the queues stop, a room still owed its music (below) is queued to be started, and every room playing
-  the relay, or being moved to it, is queued for a reload to the station (both for a room that is owed and on the relay: the
-  `Play` that seemed to fail may have worked). No command count stops the hand-back; the direct read under the lock does. The
-  queues' own 8 s drain runs them and the relay is closed after it, so hand-backs finish by about 10 s of the 20 s grace
-  period. Shutdown first waits, at most 2 s, for relay addresses already being sent; it does not wait for a tick. A play or
-  move that had not yet sent the relay address goes direct or is dropped.
+  the relay is queued for a reload to the station (both for a room that is owed and on the relay: the `Play` that seemed
+  to fail may have worked). So is every room this run has sent a relay address to: a play or a move notes the coordinator
+  and the favourite before its first call, inside the gate, and the note outlives the send, so a send that lasts longer
+  than shutdown waits for it, or fails after setting the address, is still looked for. The reload waits for the
+  coordinator's lock, so it reads the speaker after a send under way, whichever room's queue that command is on; a room
+  that holds no relay address is sent nothing. No command count stops the hand-back; the direct read under the lock
+  does. The queues' own 8 s drain runs them and the relay is closed after it, so hand-backs finish by about 10 s of the
+  20 s grace period. Shutdown first waits, at most 2 s, for relay addresses already being sent; it does not wait for a
+  tick. A play or move that had not yet passed the gate goes direct or is dropped.
+- **What the hand-back cannot reach** is left to start-up recovery (below): a command still running when the drain ends;
+  a speaker that acts on a call that timed out after the hand-back has read it; a room regrouped during the drain, so
+  that another room takes over the stream; and a hand-back whose own reads fail, or whose room's queue is full.
 - **Start-up after a crash:** once favourites are loaded, any room holding a relay address, in any transport state, is given
   the favourite instead. It plays only if the first report said `PLAYING` and no command for the room has been
   accepted since start-up; a room found `STOPPED` stays stopped but works when play is next pressed. The room stops being
