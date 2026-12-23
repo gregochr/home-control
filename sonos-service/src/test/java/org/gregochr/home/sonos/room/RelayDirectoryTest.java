@@ -209,4 +209,27 @@ class RelayDirectoryTest {
         assertThat(RelayUris.isFavouriteId(ID)).isTrue();
         assertThat(RelayUris.isFavouriteId("nope")).isFalse();
     }
+
+    @Test
+    void anUnreachableRelayWantsNothingLearned() {
+        learned(Verdict.SUITABLE);
+        directory.forget(ID);
+        directory.missed();
+        directory.missed();
+        directory.missed();
+
+        assertThat(directory.status()).isEqualTo("unreachable");
+        assertThat(directory.wantsLearning(ID, URI)).isFalse();
+    }
+
+    @Test
+    void anOldStrikeForNoAudioIsForgottenAndTheWaitStartsAgainFromTheShortest() {
+        learned(Verdict.SUITABLE);
+        directory.noAudio(ID);
+        advance(Duration.ofDays(2));
+        directory.noAudio(ID);
+        advance(Duration.ofMinutes(5).plusSeconds(1));
+
+        assertThat(directory.offer(ID)).isPresent();
+    }
 }

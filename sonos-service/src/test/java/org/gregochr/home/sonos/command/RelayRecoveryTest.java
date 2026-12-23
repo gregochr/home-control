@@ -342,7 +342,9 @@ class RelayRecoveryTest {
             relay.tick();
 
             assertThat(sends(relay)).containsExactly("load(1,own,play)", "play(1)", "play(1)");
-            assertThat(relay.plays.rooms().of(ONE).owed == null).isEqualTo(ours);
+            // Playing its own it needs nothing; playing something else it is someone else's. Neither is owed.
+            assertThat(relay.plays.rooms().of(ONE).owed).isNull();
+            assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(ours ? RelayRig.URI : "x-rincon-queue:1");
         }
     }
 

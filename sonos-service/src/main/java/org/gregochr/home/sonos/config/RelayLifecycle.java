@@ -27,7 +27,7 @@ final class RelayLifecycle implements SmartLifecycle {
     private final Scheduler scheduler;
     private final Executor executor;
     private final AtomicBoolean running = new AtomicBoolean();
-    private ScheduledHandle tick;
+    private ScheduledHandle ticking;
 
     RelayLifecycle(RelayRuntime runtime, RelayDirectory directory, RelaySupervisor supervisor, Scheduler scheduler,
                    Executor executor) {
@@ -42,15 +42,15 @@ final class RelayLifecycle implements SmartLifecycle {
     public void start() {
         runtime.start(directory);
         // The tick runs with the relay off too: it recovers rooms left holding a relay address.
-        tick = scheduler.scheduleAtFixedRate(() -> executor.execute(supervisor::tick), TICK, TICK);
+        ticking = scheduler.scheduleAtFixedRate(() -> executor.execute(supervisor::tick), TICK, TICK);
         running.set(true);
     }
 
     @Override
     public void stop() {
         running.set(false);
-        if (tick != null) {
-            tick.cancel();
+        if (ticking != null) {
+            ticking.cancel();
         }
         try {
             supervisor.handBack(SENDS_UNDER_WAY);

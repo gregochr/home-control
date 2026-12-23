@@ -252,6 +252,25 @@ class RelayServerTest {
     }
 
     @Test
+    void theTenSecondsAreKeptThoughTheyRunOutJustAsAWaitIsDated() throws IOException {
+        long start = manual.getAsLong();
+        // The time runs out on the connection's own thread, after it has joined and as it dates its next wait: from
+        // then on the clock stands still, so a wait dated past the ten seconds would never end.
+        serve(address -> true, () -> {
+            if ("relay-listener".equals(Thread.currentThread().getName()) && station.listening()
+                    && manual.getAsLong() == start) {
+                manual.advance(Duration.ofSeconds(10));
+            }
+            return manual.getAsLong();
+        });
+
+        InputStream in = request("GET /radio/FV:2/7 HTTP/1.1").getInputStream();
+
+        assertThat(head(in)).startsWith("HTTP/1.1 503 ");
+        awaitEnding(EndReason.NO_AUDIO);
+    }
+
+    @Test
     void closingEndsEveryConnectionAndFreesThePort() throws IOException {
         ScriptedUpstream.Connection upstream = rig.upstream.connection().data(AUDIO);
         serve();

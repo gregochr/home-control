@@ -82,24 +82,47 @@ final class ReloadSend {
     private Sent playAgain(Run run, ReloadSpec spec, Favourite favourite, CallResult.Failure<?> failure,
                            String target) {
         PlayerId coordinator = spec.coordinator();
-        if (hold.resume(run, coordinator) instanceof CallResult.Ok<Void> || playing(run, coordinator, target)) {
+        if (hold.resume(run, coordinator) instanceof CallResult.Ok<Void>) {
             return new Sent(ReloadSpec.Result.SENT, null, true);
         }
-        if (spec.move().relayed() && station(run, coordinator, favourite)) {
+        // Read again: only a room found stopped with what was set is sent anything more.
+        Optional<Playing> now = read(run, coordinator);
+        if (now.isEmpty() || now.get().mediaUri() == null) {
+            return new Sent(ReloadSpec.Result.OWED, failure, true);
+        }
+        if (!RelayUris.sameMedia(target, now.get().mediaUri())) {
+            return new Sent(ReloadSpec.Result.MOVED_ON, failure, false);
+        }
+        if (heard(now.get())) {
+            return new Sent(ReloadSpec.Result.SENT, null, true);
+        }
+        if (now.get().transport() == TransportState.PAUSED) {
             return new Sent(ReloadSpec.Result.FELL_BACK, failure, true);
         }
-        return new Sent(ReloadSpec.Result.OWED, failure, true);
+        if (now.get().transport() != TransportState.STOPPED) {
+            return new Sent(ReloadSpec.Result.OWED, failure, true);
+        }
+        return spec.move().relayed() ? station(run, coordinator, favourite, failure, target)
+            : new Sent(ReloadSpec.Result.OWED, failure, true);
     }
 
-    /** Whether loading the station directly left the room playing it. */
-    private boolean station(Run run, PlayerId coordinator, Favourite favourite) {
-        return hold.load(run, coordinator, favourite, null, true) instanceof CallResult.Ok<Void>
-            || playing(run, coordinator, favourite.uri());
-    }
-
-    private boolean playing(Run run, PlayerId coordinator, String uri) {
-        return read(run, coordinator).filter(now -> heard(now) && RelayUris.sameMedia(uri, now.mediaUri()))
-            .isPresent();
+    /** The station's own address, after the relay's would not play; a load that fails is read, not taken on trust. */
+    private Sent station(Run run, PlayerId coordinator, Favourite favourite, CallResult.Failure<?> failure,
+                         String relayTarget) {
+        Sent fellBack = new Sent(ReloadSpec.Result.FELL_BACK, failure, true);
+        if (hold.load(run, coordinator, favourite, null, true) instanceof CallResult.Ok<Void>) {
+            return fellBack;
+        }
+        Optional<Playing> now = read(run, coordinator);
+        if (now.isEmpty() || now.get().mediaUri() == null) {
+            return new Sent(ReloadSpec.Result.OWED, failure, true);
+        }
+        boolean own = RelayUris.sameMedia(favourite.uri(), now.get().mediaUri());
+        if (!own && !RelayUris.sameMedia(relayTarget, now.get().mediaUri())) {
+            return new Sent(ReloadSpec.Result.MOVED_ON, failure, false);
+        }
+        boolean leftBe = now.get().transport() == TransportState.PAUSED || own && heard(now.get());
+        return leftBe ? fellBack : new Sent(ReloadSpec.Result.OWED, failure, true);
     }
 
     private Optional<Playing> read(Run run, PlayerId coordinator) {

@@ -183,6 +183,8 @@ final class RelayFallbacks {
                 // Given up: nothing reloads it again until what it holds changes.
                 room.leftOver = true;
                 room.recoveries = RelayHandBack.ATTEMPTS;
+                // And not by this tick either: a load stops the room, and nothing would watch what it then owed.
+                return true;
             }
             return false;
         }
