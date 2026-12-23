@@ -151,7 +151,14 @@ nothing played).
 
 **A load is two calls.** `SetAVTransportURI` stops the room and `Play` starts it, and either can fail or time out after
 working. So after a failure the room is read. If it holds the new address and is not playing, `Play` is sent once more; for a
-move to the relay that still fails, the station is loaded in the same hold. A room still not playing is **owed its music**,
+move to the relay that still fails, the station is loaded in the same hold.
+
+The load and its first `Play` are one unit, with no check between them: a command accepted meanwhile waits for the
+coordinator's lock, so it runs after both and wins, and skipping that `Play` would leave a waiting play-or-pause to find
+the room `STOPPED` and start it. Every further send (the second `Play`, the station) is made only if, looked at after the
+read and right before the send, the player still leads its group and no room of it has been commanded since; if not,
+nothing more is sent and nothing is owed. During a shutdown the relay address is not played a second time, but the station
+is still loaded. A room still not playing is **owed its music**,
 and so is one that does not show the new address after a failure that may yet have been delivered (a timeout, a reset). The
 debt is paid from the tick, only while no command has been accepted for the group and only if a direct read finds the room
 `STOPPED` on what was set (or still heard on a station that has failed): at most 5 tries, then one warning. A try the queue

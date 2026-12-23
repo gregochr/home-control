@@ -126,7 +126,8 @@ final class ReloadRunner {
     private Attempt onPlayback(Run run, ReloadSpec spec, Optional<Favourite> favourite, Optional<Group> group,
                                ReloadOnce done) {
         Catalogue catalogue = states.catalogue();
-        Map<ResourceId, ResourceReads> ramps = spec.move().relayed() ? rampReads(run, catalogue) : Map.of();
+        // Used only for a move to the relay.
+        Map<ResourceId, ResourceReads> ramps = rampReads(run, catalogue);
         CallResult<Playing> playing = transport.playing(spec.coordinator(), run::callDeadline);
         if (playing instanceof CallResult.Failure<Playing> failure) {
             return Attempt.failed(failure);
@@ -157,11 +158,9 @@ final class ReloadRunner {
         if (ramped.isPresent()) {
             return ramped;
         }
-        boolean stillCoordinating = transport.topology().flatMap(topology -> topology.groupOf(spec.coordinator()))
-            .filter(found -> spec.coordinator().equals(found.coordinator())).isPresent();
         // Shutdown may have begun since the gate let this move in: it sends nothing more to the relay.
         boolean shutDown = spec.move().relayed() && spec.gate().closed();
-        return shutDown || !stillCoordinating || !spec.unchanged().getAsBoolean()
+        return shutDown || ReloadGuard.overtaken(spec, transport)
             ? Optional.of(ReloadSpec.Result.SKIPPED) : Optional.empty();
     }
 
@@ -193,7 +192,8 @@ final class ReloadRunner {
         } finally {
             spec.windows().sent(rooms);
         }
-        if (favourite != null && sent.loaded()) {
+        // Nothing is loaded by a clear, which has no favourite.
+        if (sent.loaded()) {
             states.playedFavourite(spec.coordinator(), spec.favourite().alias(), spec.favourite().uri());
         }
         done.accept(sent.result());

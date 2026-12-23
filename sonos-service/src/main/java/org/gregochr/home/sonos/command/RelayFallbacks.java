@@ -89,10 +89,9 @@ final class RelayFallbacks {
 
     /** Whether there is nothing left to check: the speaker connected, or it coordinates no group now. */
     private boolean ended(PlayerId coordinator, RelayRoom.Check check) {
-        boolean known = transport.topology().flatMap(topology -> topology.player(coordinator)).isPresent();
         boolean coordinates = transport.topology().flatMap(topology -> topology.groupOf(coordinator))
             .map(Group::coordinator).filter(coordinator::equals).isPresent();
-        if (!known || !coordinates) {
+        if (!coordinates) {
             return true;
         }
         if (!connected(coordinator, check)) {
@@ -176,7 +175,8 @@ final class RelayFallbacks {
         Set<TransportState> from = stillOnAFailedStation(coordinator, room, owed.key()) ? TRIED : STOPPED;
         Optional<CommandId> queued = reloads.send(coordinator, reloads.stationTarget(owed.key()),
             new ReloadSpec.Move(null, from, from, true), owed.unchanged(), result -> {
-                if (result == ReloadSpec.Result.SENT || result == ReloadSpec.Result.MOVED_ON) {
+                // A reload that was sent has paid it already.
+                if (result == ReloadSpec.Result.MOVED_ON) {
                     room.paid();
                 }
             });

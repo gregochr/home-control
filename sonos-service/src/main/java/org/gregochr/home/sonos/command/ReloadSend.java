@@ -14,6 +14,12 @@ import org.gregochr.home.sonos.room.RelayUris;
  * A reload's calls, made with the coordinator's lock held. A load is a SetAVTransportURI, which stops the room, and
  * then a Play, and either can fail: the room is then read, Play is tried once more, a move to the relay gives way to
  * the station, and a room still stopped is reported as owed its music (docs/STEP-11.md 3.5).
+ *
+ * <p>The first load and its Play are one unit, with no check between them: a command accepted meanwhile waits for the
+ * coordinator's lock, so it runs after both and wins, and a play-or-pause that found the room stopped by a load without
+ * its Play would start it. Anything sent after that pair is sent only if the reload has not been overtaken
+ * ({@link ReloadGuard#overtaken}), looked at after the read and right before the send; an overtaken one owes the room
+ * nothing.
  */
 final class ReloadSend {
 
@@ -60,14 +66,13 @@ final class ReloadSend {
         String relayUri = spec.move().relayUri();
         Optional<Playing> now = read(run, coordinator);
         if (now.isEmpty()) {
-            return new Sent(ReloadSpec.Result.OWED, failure, false);
+            return owed(spec, failure, false);
         }
         String target = relayUri == null ? favourite.uri() : relayUri;
         if (!RelayUris.sameMedia(target, now.get().mediaUri())) {
             // Not there yet. Unless the speaker certainly did nothing, it may still arrive and stop the room.
-            ReloadSpec.Result result = spec.move().resume() || !DeviceOutcomes.notDelivered(failure)
-                ? ReloadSpec.Result.OWED : ReloadSpec.Result.FAILED;
-            return new Sent(result, failure, false);
+            return spec.move().resume() || !DeviceOutcomes.notDelivered(failure)
+                ? owed(spec, failure, false) : new Sent(ReloadSpec.Result.FAILED, failure, false);
         }
         if (heard(now.get())) {
             return new Sent(ReloadSpec.Result.SENT, null, true);
@@ -82,13 +87,25 @@ final class ReloadSend {
     private Sent playAgain(Run run, ReloadSpec spec, Favourite favourite, CallResult.Failure<?> failure,
                            String target) {
         PlayerId coordinator = spec.coordinator();
+        if (ReloadGuard.overtaken(spec, transport)) {
+            return new Sent(ReloadSpec.Result.FELL_BACK, failure, true);
+        }
+        // Shutting down: the relay's address is not played again, but the station may still be loaded.
+        if (spec.move().relayed() && spec.gate().closed()) {
+            return station(run, spec, favourite, failure, target);
+        }
         if (hold.resume(run, coordinator) instanceof CallResult.Ok<Void>) {
             return new Sent(ReloadSpec.Result.SENT, null, true);
         }
-        // Read again: only a room found stopped with what was set is sent anything more.
-        Optional<Playing> now = read(run, coordinator);
+        return playedTwice(run, spec, favourite, failure, target);
+    }
+
+    /** Play failed twice. Read again: only a room found stopped with what was set is sent anything more. */
+    private Sent playedTwice(Run run, ReloadSpec spec, Favourite favourite, CallResult.Failure<?> failure,
+                             String target) {
+        Optional<Playing> now = read(run, spec.coordinator());
         if (now.isEmpty() || now.get().mediaUri() == null) {
-            return new Sent(ReloadSpec.Result.OWED, failure, true);
+            return owed(spec, failure, true);
         }
         if (!RelayUris.sameMedia(target, now.get().mediaUri())) {
             return new Sent(ReloadSpec.Result.MOVED_ON, failure, false);
@@ -99,30 +116,41 @@ final class ReloadSend {
         if (now.get().transport() == TransportState.PAUSED) {
             return new Sent(ReloadSpec.Result.FELL_BACK, failure, true);
         }
-        if (now.get().transport() != TransportState.STOPPED) {
-            return new Sent(ReloadSpec.Result.OWED, failure, true);
+        if (now.get().transport() != TransportState.STOPPED || !spec.move().relayed()) {
+            return owed(spec, failure, true);
         }
-        return spec.move().relayed() ? station(run, coordinator, favourite, failure, target)
-            : new Sent(ReloadSpec.Result.OWED, failure, true);
+        return station(run, spec, favourite, failure, target);
     }
 
     /** The station's own address, after the relay's would not play; a load that fails is read, not taken on trust. */
-    private Sent station(Run run, PlayerId coordinator, Favourite favourite, CallResult.Failure<?> failure,
+    private Sent station(Run run, ReloadSpec spec, Favourite favourite, CallResult.Failure<?> failure,
                          String relayTarget) {
+        PlayerId coordinator = spec.coordinator();
         Sent fellBack = new Sent(ReloadSpec.Result.FELL_BACK, failure, true);
+        if (ReloadGuard.overtaken(spec, transport)) {
+            return fellBack;
+        }
         if (hold.load(run, coordinator, favourite, null, true) instanceof CallResult.Ok<Void>) {
             return fellBack;
         }
         Optional<Playing> now = read(run, coordinator);
         if (now.isEmpty() || now.get().mediaUri() == null) {
-            return new Sent(ReloadSpec.Result.OWED, failure, true);
+            return owed(spec, failure, true);
         }
         boolean own = RelayUris.sameMedia(favourite.uri(), now.get().mediaUri());
         if (!own && !RelayUris.sameMedia(relayTarget, now.get().mediaUri())) {
             return new Sent(ReloadSpec.Result.MOVED_ON, failure, false);
         }
         boolean leftBe = now.get().transport() == TransportState.PAUSED || own && heard(now.get());
-        return leftBe ? fellBack : new Sent(ReloadSpec.Result.OWED, failure, true);
+        return leftBe ? fellBack : owed(spec, failure, true);
+    }
+
+    /** The room is owed its music, unless a later command or a regroup has ended the claim on it. */
+    private Sent owed(ReloadSpec spec, CallResult.Failure<?> failure, boolean loaded) {
+        if (!ReloadGuard.overtaken(spec, transport)) {
+            return new Sent(ReloadSpec.Result.OWED, failure, loaded);
+        }
+        return new Sent(loaded ? ReloadSpec.Result.FELL_BACK : ReloadSpec.Result.FAILED, failure, loaded);
     }
 
     private Optional<Playing> read(Run run, PlayerId coordinator) {

@@ -43,12 +43,8 @@ final class PlayRelay {
             @Override
             public void played(PlayerId coordinator, PlaySpec played, FavouritePlay result) {
                 switch (played) {
-                    case FavouriteSpec favourite -> {
+                    case FavouriteSpec favourite ->
                         states.playedFavourite(coordinator, favourite.alias(), result.uri());
-                        if (result.relayed()) {
-                            states.relayHolds(favourite.favouriteId(), result.relayedFrom().uri());
-                        }
-                    }
                     case StreamSpec stream ->
                         states.playedStream(coordinator, stream.stream().title(), result.uri());
                 }
@@ -79,7 +75,7 @@ final class PlayRelay {
         relay.send(coordinator, RelayKey.of(id, uri), () -> {
             states.listed(id, uri).ifPresent(copy -> relay.took(id, favourite.alias(), copy));
             states.relayHolds(id, uri);
-            return true;
-        }, () -> false);
+            return null;
+        }, () -> null);
     }
 }

@@ -5,6 +5,7 @@ import java.util.Optional;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteRouting;
 import org.gregochr.home.sonos.device.Playing;
+import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.room.RelayUris;
 
@@ -25,6 +26,16 @@ final class ReloadGuard {
         }
         return listed.filter(found -> FavouriteRouting.of(found) instanceof FavouriteRouting.Route.Direct)
             .filter(found -> target.uri() == null || found.uri().equals(target.uri()));
+    }
+
+    /**
+     * Whether a reload has been overtaken since it was decided on, so that it sends nothing more: the player leads no
+     * group now, or a room of the group has been commanded or regrouped. It waits for nothing and takes no lock.
+     */
+    static boolean overtaken(ReloadSpec spec, SonosTransport transport) {
+        boolean coordinates = transport.topology().flatMap(topology -> topology.groupOf(spec.coordinator()))
+            .filter(found -> spec.coordinator().equals(found.coordinator())).isPresent();
+        return !coordinates || !spec.unchanged().getAsBoolean();
     }
 
     /**

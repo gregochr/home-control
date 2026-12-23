@@ -10,4 +10,5 @@ stops, and recovers rooms left on the relay when it starts. `household/home` rep
 (`docs/SETUP.md` section 5).
 
 A move or play through the relay that fails leaves the room playing its station directly; a room that a failed call
-leaves stopped is started again, up to five tries, unless someone has stopped or changed it meanwhile.
+leaves stopped is started again, up to five tries, unless someone has stopped or changed it meanwhile. Recovering
+from a failed call, nothing more is sent once a room has been commanded or regrouped.

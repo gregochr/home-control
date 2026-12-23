@@ -95,10 +95,12 @@ class RelayRoomStationTest {
                 default -> address(77);
             });
             replaced(relay);
+            int reloads = relay.reloads().size();
 
             relay.tick();
 
             assertThat(relay.loads()).isEmpty();
+            assertThat(relay.reloads()).hasSize(reloads);
         }
     }
 

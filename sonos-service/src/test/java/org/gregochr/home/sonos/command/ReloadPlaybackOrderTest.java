@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.config.QueuedReloads;
 import org.gregochr.home.sonos.device.CallResult;
@@ -119,6 +120,26 @@ class ReloadPlaybackOrderTest {
             });
 
             reload(relay, TestGates.waiting(relay, where, ramp));
+
+            assertThat(results).containsExactly(ReloadSpec.Result.RAMP);
+            assertThat(sends(relay)).isEmpty();
+        }
+    }
+
+    @Test
+    void aGroupRampStartedOnARoomThatHasSinceLeftStillHoldsTheMoveBack() throws Exception {
+        try (RelayRig relay = loaded(SonosRig.ramping(1, 2), TransportState.PLAYING)) {
+            relay.rig.sonos.volumeOf(2, 40);
+            relay.rig.sonos.report(2, Bodies.volume(40));
+            String room = relay.rig.room(2).path().substring("rooms/".length());
+            relay.commands.ramp(room, Bodies.json("""
+                {"rampKey":"r1","curve":"linear","from":40,"to":20,"durationMs":5000}"""), "test");
+            Eventually.await("the ramp", () -> relay.rig.queues.ledger().ramp(relay.rig.room(2))
+                .filter(view -> view.bases().containsKey(relay.rig.room(1))).isPresent());
+            // Regrouped in the Sonos app: room 2, where the ramp is, is no longer with room 1.
+            relay.rig.sonos.publish(Topologies.of(3, 1, 2));
+
+            reload(relay, relay.plays);
 
             assertThat(results).containsExactly(ReloadSpec.Result.RAMP);
             assertThat(sends(relay)).isEmpty();

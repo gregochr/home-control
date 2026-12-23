@@ -476,7 +476,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   its own `reload` command, guarded by a direct read and a per-room count of accepted transport, play, ramp and grouping
   commands (volume and mute do not count); the station address is never in state, events, problems or logs; all relay
   knowledge is in memory, so it is learned again after a restart. A room is started by the service only if a command of
-  its own stopped it (a failed load), or it was playing when a crashed run left it, and never after a later command; a room
+  its own stopped it (a failed load), or it was playing when a crashed run left it, and never after a later command (a
+  load and its first `Play` are one unit that a waiting command follows; every send after that pair first checks for a
+  later command or a regroup); a room
   left on a relay address whose favourite is no longer known is cleared, not played. The relay address names the
   favourite and its version (a hash of its URI); copies are kept and looked up by both, never by the favourite alone, and
   only the version now known is served (STEP-11 3.5, 3.6). A room is judged by the
