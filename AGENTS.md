@@ -474,7 +474,7 @@ Where a decision has an architecture decision record, the entry links to it (`do
   address from the speaker, never from a caller or config; anything it cannot relay plays directly. A room that stops by
   itself is not resumed, and a station started in the Sonos app is not moved to the relay. The service moves rooms with
   its own `reload` command, guarded by a direct read and a per-room count of accepted transport, play, ramp and grouping
-  commands (volume and mute do not count); the station address is never in state, events, problems or logs; all relay
+  commands (volume and mute do not count; "accepted" is by the queue, so a refused command ends no claim); the station address is never in state, events, problems or logs; all relay
   knowledge is in memory, so it is learned again after a restart. A room is started by the service only if a command of
   its own stopped it (a failed load), or it was playing when a crashed run left it, and never after a later command (a
   load and its first `Play` are one unit that a waiting command follows; every send after that pair first checks for a

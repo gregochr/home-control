@@ -38,7 +38,9 @@ Everything that moves a playing room between the station and the relay is one ne
 station directly. It is queued on the coordinator's queue like any command and holds the usual locks.
 - **Guard, checked under the coordinator lock right before sending:** a direct read says the coordinator, the favourite and
   `PLAYING` are as they were, and the coordinator's command count is unchanged. That count is new: every transport, play,
-  ramp and grouping command on any room of the group raises it when accepted. If the guard fails, nothing is sent.
+  ramp and grouping command on any room of the group raises it when the queue accepts it: under the queue's lock, after the
+  last thing that can refuse it and before it can run. A command answered 404, 429 or 503, and a ramp posted again, raise
+  nothing. If the guard fails, nothing is sent.
 - **Order:** the browse and the household read; for a move to the relay the shutdown gate, the hand-back copy and state's
   note of the address; then the direct read of what the speaker is doing, the last thing that may wait, so a stop or pause
   pressed in the Sonos app during an earlier wait is seen (no command counts it); then the checks, none of which waits
