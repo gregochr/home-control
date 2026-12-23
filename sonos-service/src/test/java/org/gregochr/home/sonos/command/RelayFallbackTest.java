@@ -293,7 +293,7 @@ class RelayFallbackTest {
 
     /** The speaker's first report names a relay address from an earlier run and an earlier host address. */
     private static void leftOver(RelayRig relay, TransportState state) {
-        String old = "x-rincon-mp3radio://192.0.2.99:8791/radio/" + RelayRig.id();
+        String old = "x-rincon-mp3radio://192.0.2.99:8791/radio/" + RelayRig.named();
         relay.listed();
         relay.rig.sonos.transportOf(1, state);
         relay.rig.sonos.loadedOf(1, old, null);

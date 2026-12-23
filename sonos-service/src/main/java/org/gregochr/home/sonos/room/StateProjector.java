@@ -24,9 +24,14 @@ final class StateProjector {
      * What a room's state is worked out with beside what the speakers say.
      *
      * @param artIds makes the id of the room's art
-     * @param relayHeld the own URIs of the favourites the relay has taken rooms with, by favourite id
+     * @param relayHeld the own URIs of the favourite versions the relay has taken rooms with
      */
-    record Lookups(ArtIds artIds, Map<String, String> relayHeld) {
+    record Lookups(ArtIds artIds, KeptVersions<String> relayHeld) {
+
+        /** With nothing held yet. */
+        static Lookups with(ArtIds artIds) {
+            return new Lookups(artIds, new KeptVersions<>());
+        }
     }
 
     /**

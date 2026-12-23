@@ -35,7 +35,7 @@ class RelayEdgeTest {
     }
 
     static void leftOver(RelayRig relay, String favouriteId) {
-        String old = OLD + favouriteId;
+        String old = OLD + favouriteId + "-0000000000000000";
         relay.listed();
         relay.rig.sonos.transportOf(1, TransportState.PLAYING);
         relay.rig.sonos.loadedOf(1, old, null);

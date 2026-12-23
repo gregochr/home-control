@@ -12,6 +12,7 @@ import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.SonosRig;
 import org.gregochr.home.sonos.testing.Topologies;
@@ -39,7 +40,7 @@ class RelayLateTest {
             };
             RelayGate gate = new RelayGate() {
                 @Override
-                public <T> T send(PlayerId coordinator, String favouriteId, Supplier<T> open, Supplier<T> closed) {
+                public <T> T send(PlayerId coordinator, RelayKey key, Supplier<T> open, Supplier<T> closed) {
                     return open.get();
                 }
 

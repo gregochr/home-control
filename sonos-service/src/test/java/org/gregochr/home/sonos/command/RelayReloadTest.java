@@ -33,7 +33,7 @@ class RelayReloadTest {
 
     private ReloadSpec spec(RelayRig relay, String targetUri, TransportState from, boolean unchanged) {
         return new ReloadSpec(FakeIds.player(1), new ReloadSpec.Target(RelayRig.id(), RelayRig.ALIAS, targetUri, null),
-            ReloadSpec.Move.toRelay(RELAY + RelayRig.id(), Set.of(from)), () -> unchanged,
+            ReloadSpec.Move.toRelay(RELAY + RelayRig.named(), Set.of(from)), () -> unchanged,
             relay.rig.relayHook.windows, relay.plays, results::add);
     }
 

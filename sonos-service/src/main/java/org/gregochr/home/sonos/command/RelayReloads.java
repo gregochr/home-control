@@ -9,6 +9,7 @@ import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.room.Catalogue;
 import org.gregochr.home.sonos.room.RelayDirectory;
+import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RoomStates;
 
 /** Queues reloads, and notes on the coordinator's record what became of each. */
@@ -38,14 +39,15 @@ final class RelayReloads {
     }
 
     /**
-     * What a room holding a favourite's relay address is given back: the copy kept when the relay took it, else the
-     * catalogue's, else only the id, for which the room is cleared.
+     * What a room holding a relay address is given back: the copy of that version kept when the relay took it, else the
+     * catalogue's favourite (an earlier run's address), else only the key, for which the room is cleared.
      */
-    ReloadSpec.Target stationTarget(String favouriteId) {
-        return directory.held(favouriteId)
-            .map(held -> new ReloadSpec.Target(favouriteId, held.alias(), held.favourite().uri(), held.favourite()))
-            .or(() -> target(favouriteId))
-            .orElseGet(() -> new ReloadSpec.Target(favouriteId, null, null, null));
+    ReloadSpec.Target stationTarget(RelayKey key) {
+        return directory.held(key)
+            .map(held -> new ReloadSpec.Target(key, held.alias(), held.favourite().uri(), held.favourite()))
+            .or(() -> target(key.favouriteId())
+                .map(listed -> new ReloadSpec.Target(key, listed.alias(), listed.uri(), null)))
+            .orElseGet(() -> new ReloadSpec.Target(key, null, null, null));
     }
 
     boolean favouritesListed() {
@@ -108,7 +110,7 @@ final class RelayReloads {
             case SKIPPED, FAILED, FELL_BACK, MOVED_ON -> room.failed(unchanged);
             case OWED -> {
                 room.failed(unchanged);
-                room.owe(favourite.id(), unchanged);
+                room.owe(favourite.key(), unchanged);
             }
             case RAMP -> {
                 // Tried again when the ramp has ended.

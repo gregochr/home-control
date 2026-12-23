@@ -17,6 +17,7 @@ import org.gregochr.home.sonos.relay.StationAddress;
 import org.gregochr.home.sonos.relay.Stations;
 import org.gregochr.home.sonos.relay.Upstream;
 import org.gregochr.home.sonos.room.RelayDirectory;
+import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RelayUris;
 import org.gregochr.home.sonos.room.SonosSettings;
 import org.slf4j.Logger;
@@ -69,7 +70,7 @@ final class RelayRuntime {
         }
         stations = new Stations(upstream, ticker, new ClockWaiter());
         server = new RelayServer(net.bind().apply(settings.relayPort()), this::isSpeaker,
-            path -> RelayUris.isFavouriteId(path) ? served(directory, path) : Optional.empty(), ticker);
+            path -> RelayUris.keyOfPath(path).flatMap(key -> served(directory, key)), ticker);
         try {
             server.start();
         } catch (IOException e) {
@@ -91,8 +92,8 @@ final class RelayRuntime {
             .anyMatch(known -> known.getAddress().equals(address))).orElse(false);
     }
 
-    private static Optional<Station> served(RelayDirectory directory, String favouriteId) {
-        return directory.station(favouriteId).filter(Station.class::isInstance).map(Station.class::cast);
+    private static Optional<Station> served(RelayDirectory directory, RelayKey key) {
+        return directory.served(key).filter(Station.class::isInstance).map(Station.class::cast);
     }
 
     /** Stops the server, the stations and the upstream. */

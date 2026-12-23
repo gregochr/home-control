@@ -46,8 +46,6 @@ station directly. It is queued on the coordinator's queue like any command and h
   so no lock or monitor of the service is taken between that read and the send, and nothing is sent to the relay for a
   group with a member that has no room in the catalogue; and whether shutdown has begun since the gate let the move in);
   then the send.
-- Accepted: the copy and the note of a move that is then refused are kept, as a successful move's are. If that favourite was
-  edited while another room played it through the relay, that room's state shows the edited favourite from then on.
 - **Ramps:** a reload to the relay is not started while a ramp covers a room of the group; it is tried again when the ramp
   ends. A reload to the station never cancels a ramp: the ramp watch treats the two addresses as one media and ignores the
   `STOPPED` that the reload itself causes: the watch leaves a room's stops alone until it has seen it stop and then play
@@ -133,7 +131,12 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
 
 **The favourite's copy.** When the relay takes a room, the favourite's own address and metadata are kept in memory and used
 for the reload back, the hand-back and state, so a favourite deleted or edited while playing still falls back and keeps its
-media key. After a crash the copy is gone: a room whose favourite is no longer listed is **cleared** (an empty address,
+media key. A copy is kept **for each version** of the favourite, a version being its own URI (3.6): a room's fallback, owed
+retry, recovery, hand-back and state use the version in the address that room holds or was sent, so another room moved
+with the edited favourite, or a move of it that is then refused, changes nothing for this one. The eight versions taken
+last are kept per favourite: dropping one only once no room holds, was sent, is owed or awaits it would have to be agreed
+with every move in progress, and eight edits while one room holds the oldest are not to be expected (that room would then
+be given the favourite as listed). A version nothing is kept of (an earlier run) is given the favourite as listed. After a crash the copy is gone: a room whose favourite is no longer listed is **cleared** (an empty address,
 nothing played).
 
 **A load is two calls.** `SetAVTransportURI` stops the room and `Play` starts it, and either can fail or time out after
@@ -155,8 +158,10 @@ from an earlier run is given 5 tries (and 5 more at music such a try left owed);
 loaded with something else. A reload back to the station does not need the browse when the favourite's copy is kept.
 
 ### 3.6 State
-- **The relay URI** is `x-rincon-mp3radio://<advertised ip>:8791/radio/<favourite id>`, for AAC as well as MP3 (the
-  prototype has played AAC this way all along). So `source` stays `radio`.
+- **The relay URI** is `x-rincon-mp3radio://<advertised ip>:8791/radio/<favourite id>-<version>`, for AAC as well as MP3
+  (the prototype has played AAC this way all along). So `source` stays `radio`. The version is 16 hex characters of a
+  SHA-256 over the favourite's own URI: a hash and not a counter, so an address from an earlier run never matches another
+  version by accident. A station learned again for the same URI keeps the version.
 - State maps it back to the favourite's own URI before working out `favourite` and the media key, so deck buttons light as
   before.
 - The metadata sent with it carries the favourite's title and art. `DidlWriter` cannot write art today; that is new.
@@ -176,8 +181,10 @@ stop by themselves, that log decides how to build the resume.
 - Plain `http` is allowed, because the speaker would have used it. Ports 80, 443 and 1024 to 65535.
 - At most one redirect, checked again from scratch, and never from `https` to `http`.
 - The address may carry a token, so it is a secret: never logged, never in a `toString`, state or problem.
-- The relay port answers only `GET` and `HEAD` for `/radio/<favourite id>`, only for learned stations, and only to known
-  speakers' addresses. At most 32 connections; a request head of at most 8 KB within 5 s.
+- The relay port answers only `GET` and `HEAD` for `/radio/<favourite id>-<version>`, only for learned stations of that
+  version, and only to known speakers' addresses. An address of a version since replaced is refused like a station that can
+  no longer be served: connections already open stay on their station, and a room that must connect again is given its own
+  copy of the favourite. At most 32 connections; a request head of at most 8 KB within 5 s.
 - Not JDK `HttpServer`: it sends an endless body chunked and has no write timeout. A small socket server on virtual threads
   sends `Connection: close` with no length, and closes a listener whose write is stuck for 30 s.
 
@@ -196,7 +203,7 @@ A new Spring-free package `relay` in `sonos-service`, which knows nothing of roo
 - **The upstream client is new**, in `upnp`: the art client is TLS-only, buffers whole images and runs under one deadline.
   Only `OutsideLookups`, `PublicAddresses`, `LocalAddresses` and `OutsideHost` are shared. It gets its own lookup pool, so
   art can never delay a reconnect.
-- `RelayDirectory` (in `room`) maps a favourite id to its address and verdict. `ReloadSpec` and its runner are in `command`.
+- `RelayDirectory` (in `room`) maps a favourite id to its address and verdict, and keeps the copies by id and version. `ReloadSpec` and its runner are in `command`.
 - Config, both optional: `sonos.relay.enabled` (default true), `sonos.relay.port` (default 8791).
 - **Also changes:** `SonosLayersArchitectureTest` (the new layer), ADR-0014 and ADR-0032 (notes), `AGENTS.md`, PLAN 3.5, 4
   and 5.5, `openapi.json` and `docs/API.md` (`reported.relay`, the `reload` command, ramps), SETUP section 5 (firewall),

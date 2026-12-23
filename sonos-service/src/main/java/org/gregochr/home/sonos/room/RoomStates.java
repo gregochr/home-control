@@ -62,7 +62,7 @@ public final class RoomStates implements DeviceListener {
     private List<Favourite> favourites = List.of();
     private volatile boolean favouritesKnown;
     private String relay = "off";
-    private final Map<String, String> relayHeld = new HashMap<>();
+    private final StateProjector.Lookups lookups;
     private Topology topology;
     private long lastReadSeq = Long.MIN_VALUE;
     private Catalogue published;
@@ -96,6 +96,7 @@ public final class RoomStates implements DeviceListener {
         this.settings = settings;
         this.lock = lock;
         this.artIds = artIds;
+        this.lookups = StateProjector.Lookups.with(artIds);
     }
 
     /**
@@ -202,7 +203,7 @@ public final class RoomStates implements DeviceListener {
      */
     public void relayHolds(String favouriteId, String uri) {
         lock.run(() -> {
-            relayHeld.put(favouriteId, uri);
+            lookups.relayHeld().keep(favouriteId, uri, uri);
             publish();
         });
     }
@@ -355,7 +356,7 @@ public final class RoomStates implements DeviceListener {
         for (Catalogue.RoomEntry room : current.rooms()) {
             PlayerStatus status = transport.status(room.player());
             reports.report(room.resource(), StateProjector.room(room, current, topology, parts, played, status,
-                new StateProjector.Lookups(artIds, relayHeld)));
+                lookups));
         }
     }
 

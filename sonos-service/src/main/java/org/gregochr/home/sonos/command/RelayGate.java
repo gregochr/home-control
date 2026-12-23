@@ -4,6 +4,7 @@ import java.util.function.Supplier;
 
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.room.RelayKey;
 
 /**
  * The last check before a relay address is sent, made with the coordinator's lock held: once shutdown has begun
@@ -16,13 +17,13 @@ public interface RelayGate {
      * can wait, so that shutdown's hand-back sees a send however long it takes (docs/STEP-11.md 3.5).
      *
      * @param coordinator the coordinator the address is sent to
-     * @param favouriteId the favourite's hashed id
+     * @param key the favourite and the version of it the address names
      * @param open what to do while the relay is open, held open until it returns
      * @param closed what to do otherwise
      * @param <T> what either returns
      * @return the result
      */
-    <T> T send(PlayerId coordinator, String favouriteId, Supplier<T> open, Supplier<T> closed);
+    <T> T send(PlayerId coordinator, RelayKey key, Supplier<T> open, Supplier<T> closed);
 
     /**
      * Whether shutdown has begun. Lock-free: a move that was let in asks it again in its final checks, as shutdown

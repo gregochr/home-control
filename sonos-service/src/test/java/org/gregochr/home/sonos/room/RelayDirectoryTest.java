@@ -58,7 +58,7 @@ class RelayDirectoryTest {
         learned(Verdict.SUITABLE);
 
         assertThat(directory.offer(ID)).hasValueSatisfying(known -> assertThat(known.relayUri())
-            .isEqualTo("x-rincon-mp3radio://127.0.0.1:8791/radio/" + ID));
+            .isEqualTo("x-rincon-mp3radio://127.0.0.1:8791/radio/" + ID + "-" + RelayKey.of(ID, URI).version()));
         host.set(InetAddress.getByName("::1"));
         assertThat(directory.offer(ID)).isEmpty();
         host.set(null);
@@ -204,10 +204,11 @@ class RelayDirectoryTest {
 
     @Test
     void onlyAnIpv4HostMakesARelayAddress() throws Exception {
-        assertThat(RelayUris.of(InetAddress.getByName("::1"), 8791, ID)).isEmpty();
+        assertThat(RelayUris.of(InetAddress.getByName("::1"), 8791, RelayKey.of(ID, URI))).isEmpty();
         assertThat(RelayUris.isRadio(URI)).isTrue();
-        assertThat(RelayUris.isFavouriteId(ID)).isTrue();
-        assertThat(RelayUris.isFavouriteId("nope")).isFalse();
+        assertThat(RelayUris.keyOfPath(ID + "-fedcba9876543210")).contains(new RelayKey(ID, "fedcba9876543210"));
+        assertThat(RelayUris.keyOfPath(ID)).isEmpty();
+        assertThat(RelayUris.keyOfPath("nope")).isEmpty();
     }
 
     @Test
@@ -231,5 +232,53 @@ class RelayDirectoryTest {
         advance(Duration.ofMinutes(5).plusSeconds(1));
 
         assertThat(directory.offer(ID)).isPresent();
+    }
+
+    @Test
+    void anAddressIsServedOnlyWhileItsVersionIsTheOneKnown() {
+        String edited = "x-sonosapi-stream:s2";
+        RelayKey old = RelayKey.of(ID, URI);
+        learned(Verdict.SUITABLE);
+        assertThat(directory.served(old)).contains(made.get(0));
+        assertThat(directory.servable(old)).isTrue();
+
+        directory.judged(ID, directory.learn(ID, edited, ADDRESS), Verdict.SUITABLE);
+
+        assertThat(directory.served(old)).isEmpty();
+        assertThat(directory.servable(old)).isFalse();
+        assertThat(directory.served(RelayKey.of(ID, edited))).contains(made.get(1));
+    }
+
+    @Test
+    void theSameFavouriteLearnedAtANewStationKeepsItsVersion() {
+        learned(Verdict.SUITABLE);
+
+        directory.learn(ID, URI, new StationAddress("https://stream.example.com/moved"));
+
+        assertThat(directory.served(RelayKey.of(ID, URI))).contains(made.get(1));
+    }
+
+    @Test
+    void theCopiesOfTheVersionsTakenLastAreKept() {
+        for (int version = 0; version < KeptVersions.MOST; version++) {
+            directory.hold(RelayKey.of(ID, URI + version), copy());
+        }
+        // Taken again, the first is the newest; one more then drops the second.
+        directory.hold(RelayKey.of(ID, URI + 0), copy());
+        directory.hold(RelayKey.of(ID, URI + KeptVersions.MOST), copy());
+
+        assertThat(directory.held(RelayKey.of(ID, URI + 0))).isPresent();
+        assertThat(directory.held(RelayKey.of(ID, URI + 1))).isEmpty();
+        assertThat(directory.held(RelayKey.of(ID, URI + 2))).isPresent();
+        assertThat(directory.held(RelayKey.of("fedcba9876543210", URI))).isEmpty();
+    }
+
+    @Test
+    void aKeyShowsNeitherTheFavouriteNorTheVersion() {
+        assertThat(RelayKey.of(ID, URI)).hasToString("RelayKey[redacted]");
+    }
+
+    private static RelayDirectory.Held copy() {
+        return new RelayDirectory.Held("alias", null);
     }
 }

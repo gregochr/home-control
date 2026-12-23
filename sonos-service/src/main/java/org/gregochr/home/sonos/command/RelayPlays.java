@@ -12,9 +12,9 @@ import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
-import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.room.RelayDirectory;
+import org.gregochr.home.sonos.room.RelayKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -68,8 +68,7 @@ public final class RelayPlays implements RelayHook {
             noAudioInTime(favouriteId, known.get());
             return Optional.empty();
         }
-        return Optional.of(new Offer(new RelaySource(known.get().favouriteUri(), known.get().relayUri()),
-            known.get().station(), since));
+        return Optional.of(Offer.of(known.get(), since));
     }
 
     /**
@@ -96,10 +95,10 @@ public final class RelayPlays implements RelayHook {
             miss();
         }
         if (result.relayed()) {
-            room.give(favourite.favouriteId(), offer.station());
+            RelayKey key = RelayKey.of(favourite.favouriteId(), result.relayedFrom().uri());
+            room.give(key, offer.station());
             took(favourite.favouriteId(), favourite.alias(), result.relayedFrom());
-            check(coordinator, favourite.favouriteId(), offer.station(), offer.since(),
-                counts.unchangedSincePlay(coordinator));
+            check(coordinator, key, offer.station(), offer.since(), counts.unchangedSincePlay(coordinator));
         }
     }
 
@@ -112,16 +111,16 @@ public final class RelayPlays implements RelayHook {
     }
 
     /** Notes a check that the coordinator connects to the station it was just given. */
-    void check(PlayerId coordinator, String favouriteId, RelayStation station, long since,
+    void check(PlayerId coordinator, RelayKey key, RelayStation station, long since,
                BooleanSupplier unchanged) {
-        rooms.of(coordinator).check = new RelayRoom.Check(favouriteId, station, since,
+        rooms.of(coordinator).check = new RelayRoom.Check(key, station, since,
             Deadline.after(ticker, CONNECT_WITHIN), unchanged, false, false);
     }
 
     /** A reload gave the coordinator a relay address of a station. */
-    void movedToRelay(PlayerId coordinator, String favouriteId, RelayStation station) {
+    void movedToRelay(PlayerId coordinator, RelayKey key, RelayStation station) {
         RelayRoom room = rooms.of(coordinator);
-        room.give(favouriteId, station);
+        room.give(key, station);
         room.onRelay(true);
     }
 
@@ -132,7 +131,7 @@ public final class RelayPlays implements RelayHook {
 
     @Override
     public void took(String favouriteId, String alias, Favourite favourite) {
-        directory.hold(favouriteId, new RelayDirectory.Held(alias, favourite));
+        directory.hold(RelayKey.of(favouriteId, favourite.uri()), new RelayDirectory.Held(alias, favourite));
     }
 
     RelayRooms rooms() {
@@ -158,9 +157,9 @@ public final class RelayPlays implements RelayHook {
     }
 
     @Override
-    public <T> T send(PlayerId coordinator, String favouriteId, Supplier<T> open, Supplier<T> otherwise) {
+    public <T> T send(PlayerId coordinator, RelayKey key, Supplier<T> open, Supplier<T> otherwise) {
         // Noted before "closed" is read: either this sees the gate closed, or the hand-back sees the note.
-        rooms.of(coordinator).sending(favouriteId);
+        rooms.of(coordinator).sending(key);
         gate.readLock().lock();
         try {
             return closed ? otherwise.get() : open.get();

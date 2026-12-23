@@ -33,6 +33,8 @@ abstract class FakeRelayCalls implements SonosTransport {
     private record Applied(Step step, PlayerId player, CallResult.Failure<?> failure) {
     }
 
+    private final List<String> loaded = new CopyOnWriteArrayList<>();
+
     /** The favourites this household lists. */
     abstract CallResult<List<Favourite>> favouritesRead();
 
@@ -56,6 +58,14 @@ abstract class FakeRelayCalls implements SonosTransport {
     public void loadedOf(int player, String mediaUri, String trackUri) {
         keep(media, FakeIds.player(player), mediaUri);
         keep(tracks, FakeIds.player(player), trackUri);
+    }
+
+    /**
+     * Each load asked for: the player, the URI and metadata of the favourite it was given, and {@code relay} if it was
+     * sent the relay's address.
+     */
+    public List<String> loadedFavourites() {
+        return List.copyOf(loaded);
     }
 
     /** What a fake player is loaded with now. */
@@ -109,6 +119,8 @@ abstract class FakeRelayCalls implements SonosTransport {
                                  Deadlines deadlines) {
         String text = "load(" + FakeSonos.number(coordinator) + "," + (relayUri == null ? "own" : "relay") + ","
             + (play ? "play" : "keep") + ")";
+        loaded.add(FakeSonos.number(coordinator) + " " + favourite.uri() + " " + favourite.metadata()
+            + (relayUri == null ? "" : " relay"));
         return setAndPlay(coordinator, text, relayUri == null ? favourite.uri() : relayUri, play, deadlines);
     }
 

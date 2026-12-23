@@ -51,7 +51,7 @@ final class ReloadGuard {
         if (spec.move().relayed()) {
             return RelayUris.sameMedia(spec.favourite().uri(), now.mediaUri());
         }
-        return RelayUris.favouriteId(now.mediaUri()).filter(spec.favourite().id()::equals).isPresent()
+        return RelayUris.key(now.mediaUri()).filter(spec.favourite().key()::equals).isPresent()
             || spec.move().resume() && RelayUris.sameMedia(spec.favourite().uri(), now.mediaUri());
     }
 }

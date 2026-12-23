@@ -16,6 +16,7 @@ import org.gregochr.home.sonos.command.SonosRampSettings;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.room.RelayKey;
 
 /** The relay of a rig: none, until a test gives it one. */
 public final class SwitchedRelayHook implements RelayHook {
@@ -44,8 +45,8 @@ public final class SwitchedRelayHook implements RelayHook {
     }
 
     @Override
-    public <T> T send(PlayerId coordinator, String favouriteId, Supplier<T> open, Supplier<T> closed) {
-        return hook.send(coordinator, favouriteId, open, closed);
+    public <T> T send(PlayerId coordinator, RelayKey key, Supplier<T> open, Supplier<T> closed) {
+        return hook.send(coordinator, key, open, closed);
     }
 
     @Override

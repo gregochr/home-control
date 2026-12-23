@@ -37,7 +37,7 @@ class RelayFallbackDecisionTest {
         RelayRoom room = script.room(1);
         room.media = media;
         room.transport = transport;
-        room.owed = new RelayRoom.Owed(RelayRig.id(), () -> true, 0);
+        room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> true, 0);
         return room;
     }
 
@@ -45,7 +45,7 @@ class RelayFallbackDecisionTest {
     void aDebtSomeoneHasOvertakenIsDroppedAndTheRoomIsStillWatched() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, script.relay.relayUri(), TransportState.PLAYING);
-            room.owed = new RelayRoom.Owed(RelayRig.id(), () -> false, 0);
+            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> false, 0);
 
             script.fallbacks.watch(RelayScript.player(1));
 
@@ -73,7 +73,7 @@ class RelayFallbackDecisionTest {
     void aCommandThatArrivesDuringTheLastSilentReloadKeepsThatTickFromSendingAgain() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, script.relay.relayUri(), TransportState.STOPPED);
-            room.owed = new RelayRoom.Owed(RelayRig.id(), () -> true, RelayFallbacks.OWED_TRIES);
+            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> true, RelayFallbacks.OWED_TRIES);
             script.then = spec -> {
                 script.relay.counts.accepted(Set.of(RelayScript.player(1)));
                 spec.done().accept(ReloadSpec.Result.SKIPPED);
@@ -126,7 +126,7 @@ class RelayFallbackDecisionTest {
     void givingUpOnARoomHeardPlayingItsOwnStationLeavesItWatchedAsBefore() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, RelayRig.URI, TransportState.PLAYING);
-            room.owed = new RelayRoom.Owed(RelayRig.id(), () -> true, RelayFallbacks.OWED_TRIES);
+            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> true, RelayFallbacks.OWED_TRIES);
 
             script.fallbacks.watch(RelayScript.player(1));
 
@@ -140,7 +140,7 @@ class RelayFallbackDecisionTest {
     void givingUpOnARoomHeardOnAFailedStationSendsItNothingNotEvenInTheSameTick() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, script.relay.relayUri(), TransportState.PLAYING);
-            room.owed = new RelayRoom.Owed(RelayRig.id(), () -> true, RelayFallbacks.OWED_TRIES);
+            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> true, RelayFallbacks.OWED_TRIES);
 
             script.fallbacks.watch(RelayScript.player(1));
 
@@ -159,7 +159,7 @@ class RelayFallbackDecisionTest {
             RelayRoom room = script.room(1);
             room.media = script.relay.relayUri();
             room.transport = TransportState.PLAYING;
-            room.give(RelayRig.OTHER, other);
+            room.give(RelayKeys.other(), other);
 
             script.fallbacks.watch(RelayScript.player(1));
 
@@ -181,7 +181,7 @@ class RelayFallbackDecisionTest {
             RelayRoom room = script.room(1);
             room.media = script.relay.relayUri();
             room.transport = TransportState.PLAYING;
-            room.give(RelayRig.id(), old);
+            room.give(RelayKeys.listed(), old);
 
             script.fallbacks.watch(RelayScript.player(1));
 
@@ -191,7 +191,7 @@ class RelayFallbackDecisionTest {
     }
 
     private static RelayRoom.Check due(RelayScript script, FakeStation station) {
-        script.relay.plays.check(RelayScript.player(1), RelayRig.id(), station, 0L,
+        script.relay.plays.check(RelayScript.player(1), RelayKeys.listed(), station, 0L,
             script.relay.counts.unchanged(RelayScript.player(1)));
         script.relay.advance(RelayPlays.CONNECT_WITHIN.plusSeconds(1));
         return script.room(1).check;

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Set;
 
+import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.Test;
@@ -92,7 +93,7 @@ class RelayHandBackDecisionTest {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = script.room(1);
             room.media = RelayRig.URI;
-            room.owed = new RelayRoom.Owed(RelayRig.id(), () -> false, 0);
+            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> false, 0);
 
             script.handBack.handBack();
 
@@ -104,7 +105,7 @@ class RelayHandBackDecisionTest {
     void shutdownSendsEveryRoomThisRunSentToTheRelayThoughNoReportOfItHasCome() {
         try (RelayScript script = new RelayScript(1, 2)) {
             script.room(2).media = RelayRig.URI;
-            script.room(2).sending(RelayRig.id());
+            script.room(2).sending(RelayKeys.listed());
             // Whoever leads now: the send under way may be what makes this room the leader.
             script.relay.rig.sonos.publish(Topologies.grouped(2, 1, 2));
 
@@ -122,10 +123,14 @@ class RelayHandBackDecisionTest {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = script.room(1);
             for (String id : new String[] {"a", "b", "c", "a", "d", "e"}) {
-                room.sending(id);
+                room.sending(named(id));
             }
 
-            assertThat(room.sentToRelay()).containsExactly("c", "a", "d", "e");
+            assertThat(room.sentToRelay()).containsExactly(named("c"), named("a"), named("d"), named("e"));
         }
+    }
+
+    private static RelayKey named(String favouriteId) {
+        return new RelayKey(favouriteId, "0000000000000000");
     }
 }

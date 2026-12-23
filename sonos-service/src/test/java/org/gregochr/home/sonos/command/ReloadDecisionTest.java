@@ -252,7 +252,7 @@ class ReloadDecisionTest {
             if (fails) {
                 relay.rig.sonos.failAlways(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI, false));
             }
-            var nothing = new ReloadSpec.Target(RelayRig.id(), null, null, null);
+            var nothing = new ReloadSpec.Target(RelayKeys.listed(), null, null, null);
 
             Outcome outcome = run(relay, new ReloadSpec(RelayScript.player(1), nothing, toStation(false), () -> true,
                 relay.rig.relayHook.windows, relay.plays, results::add));

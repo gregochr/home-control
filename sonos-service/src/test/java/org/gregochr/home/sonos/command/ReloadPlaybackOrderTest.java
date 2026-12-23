@@ -9,15 +9,12 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.config.QueuedReloads;
 import org.gregochr.home.sonos.device.CallResult;
-import org.gregochr.home.sonos.device.Favourite;
-import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.testing.Bodies;
@@ -45,32 +42,6 @@ class ReloadPlaybackOrderTest {
         return relay;
     }
 
-    /** The real gate, with something happening to the household while the reload waits to get in, or inside it. */
-    private static RelayGate waiting(RelayRig relay, String where, Runnable meanwhile) {
-        return new RelayGate() {
-            @Override
-            public <T> T send(PlayerId coordinator, String favouriteId, Supplier<T> open, Supplier<T> closed) {
-                if ("gate".equals(where)) {
-                    meanwhile.run();
-                }
-                return relay.plays.send(coordinator, favouriteId, open, closed);
-            }
-
-            @Override
-            public boolean closed() {
-                return relay.plays.closed();
-            }
-
-            @Override
-            public void took(String favouriteId, String alias, Favourite favourite) {
-                if ("note".equals(where)) {
-                    meanwhile.run();
-                }
-                relay.plays.took(favouriteId, alias, favourite);
-            }
-        };
-    }
-
     private Outcome reload(RelayRig relay, RelayGate gate) throws Exception {
         ReloadSpec spec = new ReloadSpec(RelayScript.player(1),
             new ReloadSpec.Target(RelayRig.id(), RelayRig.ALIAS, RelayRig.URI, null),
@@ -90,7 +61,7 @@ class ReloadPlaybackOrderTest {
     @CsvSource({"gate, STOPPED", "gate, PAUSED", "note, STOPPED", "note, PAUSED"})
     void aRoomStoppedInTheSonosAppDuringAWaitIsSentNothing(String where, TransportState pressed) throws Exception {
         try (RelayRig relay = loaded(SonosRig.of(1), TransportState.PLAYING)) {
-            Outcome outcome = reload(relay, waiting(relay, where,
+            Outcome outcome = reload(relay, TestGates.waiting(relay, where,
                 () -> relay.rig.sonos.transportOf(1, pressed)));
 
             assertThat(results).containsExactly(ReloadSpec.Result.SKIPPED);
@@ -103,7 +74,7 @@ class ReloadPlaybackOrderTest {
     @ValueSource(strings = {"gate", "note"})
     void aRoomThatIsPlayingByTheEndOfTheWaitIsMoved(String where) throws Exception {
         try (RelayRig relay = loaded(SonosRig.of(1), TransportState.STOPPED)) {
-            reload(relay, waiting(relay, where,
+            reload(relay, TestGates.waiting(relay, where,
                 () -> relay.rig.sonos.transportOf(1, TransportState.PLAYING)));
 
             assertThat(results).containsExactly(ReloadSpec.Result.SENT);
@@ -147,7 +118,7 @@ class ReloadPlaybackOrderTest {
                 }
             });
 
-            reload(relay, waiting(relay, where, ramp));
+            reload(relay, TestGates.waiting(relay, where, ramp));
 
             assertThat(results).containsExactly(ReloadSpec.Result.RAMP);
             assertThat(sends(relay)).isEmpty();

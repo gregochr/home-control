@@ -107,7 +107,7 @@ final class ReloadRunner {
         if (!spec.move().relayed() || group.isEmpty() || favourite.isEmpty()) {
             return onPlayback(run, spec, favourite, group, done);
         }
-        return spec.gate().send(coordinator, spec.favourite().id(), () -> {
+        return spec.gate().send(coordinator, spec.favourite().key(), () -> {
             spec.gate().took(spec.favourite().id(), spec.favourite().alias(), favourite.get());
             states.relayHolds(spec.favourite().id(), favourite.get().uri());
             return onPlayback(run, spec, favourite, group, done);

@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.command.RampView;
 import org.gregochr.home.sonos.config.QueuedReloads;
@@ -32,7 +31,8 @@ class RelayUntestedEndsTest {
     private final List<ReloadSpec.Result> results = new CopyOnWriteArrayList<>();
 
     private ReloadSpec spec(RelayRig relay, String uri, ReloadSpec.Move move, Favourite copy, RelayGate gate) {
-        return new ReloadSpec(RelayScript.player(1), new ReloadSpec.Target(RelayRig.id(), RelayRig.ALIAS, uri, copy),
+        return new ReloadSpec(RelayScript.player(1), new ReloadSpec.Target(RelayKeys.listed(),
+            RelayRig.ALIAS, uri, copy),
             move, () -> true, relay.rig.relayHook.windows, gate, results::add);
     }
 
@@ -97,24 +97,7 @@ class RelayUntestedEndsTest {
             relay.listed();
             relay.shows(1, TransportState.PLAYING, RelayRig.URI);
             List<ReloadSpec.Result> atRelease = new CopyOnWriteArrayList<>();
-            RelayGate gate = new RelayGate() {
-                @Override
-                public <T> T send(org.gregochr.home.sonos.device.PlayerId coordinator, String favouriteId,
-                                  Supplier<T> open, Supplier<T> closed) {
-                    T value = open.get();
-                    atRelease.addAll(results);
-                    return value;
-                }
-
-                @Override
-                public boolean closed() {
-                    return false;
-                }
-
-                @Override
-                public void took(String favouriteId, String alias, Favourite favourite) {
-                }
-            };
+            RelayGate gate = TestGates.beforeLettingGo(() -> atRelease.addAll(results));
 
             run(relay, spec(relay, RelayRig.URI,
                 ReloadSpec.Move.toRelay(relay.relayUri(), Set.of(TransportState.PLAYING)), null, gate));
@@ -158,7 +141,7 @@ class RelayUntestedEndsTest {
         try (RelayScript script = new RelayScript(1)) {
             FakeStation station = learned(script);
             station.refused = refused;
-            heard(script, script.relay.relayUri(), TransportState.STOPPED).give(RelayRig.id(), station);
+            heard(script, script.relay.relayUri(), TransportState.STOPPED).give(RelayKeys.listed(), station);
 
             script.fallbacks.watch(RelayScript.player(1));
 
@@ -171,7 +154,7 @@ class RelayUntestedEndsTest {
     void aTickThatSendsAnOwedRoomSendsItNothingElse(TransportState transport, int tries) {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = heard(script, script.relay.relayUri(), transport);
-            room.owed = new RelayRoom.Owed(RelayRig.id(), () -> true, tries);
+            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> true, tries);
             // A ramp's answer releases the room at once, so only the tick's own end stops a second send.
             script.answer(ReloadSpec.Result.RAMP);
 
@@ -185,7 +168,7 @@ class RelayUntestedEndsTest {
     void givingUpOnADebtStillLooksAtWhatTheRoomIsHeardOnNow() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = heard(script, script.relay.relayUri(), TransportState.PLAYING);
-            room.owed = new RelayRoom.Owed(org.gregochr.home.sonos.device.FavouriteIds.of(RelayRig.OTHER),
+            room.owed = new RelayRoom.Owed(RelayKeys.other(),
                 () -> true, RelayFallbacks.OWED_TRIES);
 
             script.fallbacks.watch(RelayScript.player(1));

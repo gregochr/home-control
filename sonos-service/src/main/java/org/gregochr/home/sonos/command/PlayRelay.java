@@ -5,6 +5,7 @@ import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.device.SonosTransport;
+import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RoomStates;
 
 /** What one play asks of the relay and marks in the state. */
@@ -32,7 +33,8 @@ final class PlayRelay {
             @Override
             public <T> T gated(PlayerId coordinator, Supplier<T> relayed, Supplier<T> direct) {
                 // Only a favourite is offered the relay.
-                return relay.send(coordinator, ((FavouriteSpec) spec).favouriteId(), relayed, direct);
+                RelayKey key = RelayKey.of(((FavouriteSpec) spec).favouriteId(), offer.source().favouriteUri());
+                return relay.send(coordinator, key, relayed, direct);
             }
 
             @Override

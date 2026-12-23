@@ -154,7 +154,7 @@ class RelayReviewTest {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
             relay.shows(1, TransportState.PLAYING, relay.relayUri());
-            relay.plays.rooms().of(ONE).owe(RelayRig.id(), () -> true);
+            relay.plays.rooms().of(ONE).owe(RelayKeys.listed(), () -> true);
             relay.rig.sonos.clearCalls();
 
             relay.supervisor.handBack(Duration.ZERO);
@@ -224,7 +224,7 @@ class RelayReviewTest {
 
             assertThat(relay.rig.sonos.mediaNow(1)).isEqualTo(RelayRig.URI);
             // The new station is not blamed for the old one.
-            assertThat(relay.directory.servable(RelayRig.id())).isTrue();
+            assertThat(relay.directory.servable(RelayKeys.listed())).isTrue();
         }
     }
 

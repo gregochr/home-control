@@ -8,6 +8,8 @@ import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.relay.RelayStation;
+import org.gregochr.home.sonos.room.RelayDirectory;
+import org.gregochr.home.sonos.room.RelayKey;
 
 /** What a play asks of the relay. */
 public interface RelayHook extends RelayGate {
@@ -25,7 +27,7 @@ public interface RelayHook extends RelayGate {
         }
 
         @Override
-        public <T> T send(PlayerId coordinator, String favouriteId, Supplier<T> open, Supplier<T> closed) {
+        public <T> T send(PlayerId coordinator, RelayKey key, Supplier<T> open, Supplier<T> closed) {
             return open.get();
         }
 
@@ -48,6 +50,11 @@ public interface RelayHook extends RelayGate {
      * @param since the ticker reading before the speaker could have connected
      */
     record Offer(RelaySource source, RelayStation station, long since) {
+
+        /** The offer of a station known now. */
+        static Offer of(RelayDirectory.Known known, long since) {
+            return new Offer(new RelaySource(known.favouriteUri(), known.relayUri()), known.station(), since);
+        }
     }
 
     /**

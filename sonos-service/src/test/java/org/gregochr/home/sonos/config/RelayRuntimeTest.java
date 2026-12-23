@@ -169,6 +169,18 @@ class RelayRuntimeTest {
     }
 
     @Test
+    void anAddressOfAReplacedVersionIsNotFound() throws Exception {
+        String id = "0123456789abcdef";
+        RelayDirectory directory = start(Optional.of(network(0, true, null)), on());
+        sonos.publish(Topologies.of(1, 1));
+        directory.learn(id, "x-sonosapi-stream:s2", new org.gregochr.home.sonos.relay.StationAddress(
+            "http://stream.example.com/one"));
+        var replaced = org.gregochr.home.sonos.room.RelayKey.of(id, "x-sonosapi-stream:s1");
+
+        assertThat(answer("/radio/" + id + "-" + replaced.version())).startsWith("HTTP/1.1 404");
+    }
+
+    @Test
     void aStationCannotBeMadeWhileTheRelayIsOff() {
         start(Optional.empty(), on());
 

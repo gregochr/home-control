@@ -81,10 +81,10 @@ class RelayRecordDecisionTest {
     void onlyTheDebtThatWasReadIsReplaced() {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = script.room(1);
-            var newer = new RelayRoom.Owed(RelayRig.id(), () -> true, 0);
+            var newer = new RelayRoom.Owed(RelayKeys.listed(), () -> true, 0);
             room.owed = newer;
 
-            room.swapOwed(new RelayRoom.Owed(RelayRig.OTHER, () -> true, 0), null);
+            room.swapOwed(new RelayRoom.Owed(RelayKeys.other(), () -> true, 0), null);
 
             assertThat(room.owed).isSameAs(newer);
         }
@@ -149,7 +149,7 @@ class RelayRecordDecisionTest {
 
             assertThat(script.room(1).given.station()).isSameAs(station);
             assertThat(script.room(1).check).isNotNull();
-            assertThat(script.relay.directory.held(RelayRig.id())).isPresent();
+            assertThat(script.relay.directory.held(RelayKeys.listed())).isPresent();
         }
     }
 
@@ -159,7 +159,7 @@ class RelayRecordDecisionTest {
             script.room(1).intent = new RelayRoom.Intent(RelayRig.id(), RelayRig.URI, false, true);
             FakeStation station = new FakeStation(TrackAddress.of(RelayRig.TRACK).orElseThrow());
 
-            script.relay.plays.movedToRelay(ONE, RelayRig.id(), station);
+            script.relay.plays.movedToRelay(ONE, RelayKeys.listed(), station);
 
             assertThat(script.room(1).intent.relayed()).isTrue();
             assertThat(script.room(1).given.station()).isSameAs(station);
@@ -172,7 +172,7 @@ class RelayRecordDecisionTest {
             send(script, nothing());
             assertThat(script.room(1).busy()).isTrue();
 
-            script.reloads.send(RelayScript.player(9), script.reloads.stationTarget(RelayRig.id()), nothing(),
+            script.reloads.send(RelayScript.player(9), script.reloads.stationTarget(RelayKeys.listed()), nothing(),
                 () -> true, result -> { });
 
             assertThat(script.room(9).backingOff()).isTrue();
@@ -185,7 +185,7 @@ class RelayRecordDecisionTest {
             RelayRoom room = script.room(1);
             room.failed(() -> true);
             room.failed(() -> true);
-            room.owed = new RelayRoom.Owed(RelayRig.id(), () -> true, 0);
+            room.owed = new RelayRoom.Owed(RelayKeys.listed(), () -> true, 0);
             script.answer(ReloadSpec.Result.SENT);
 
             send(script, nothing());
@@ -216,7 +216,7 @@ class RelayRecordDecisionTest {
             script.relay.rig.states.favouritesLoaded(List.of());
             script.answer(ReloadSpec.Result.SENT);
 
-            script.reloads.send(ONE, script.reloads.stationTarget(RelayRig.id()), nothing(), () -> true,
+            script.reloads.send(ONE, script.reloads.stationTarget(RelayKeys.listed()), nothing(), () -> true,
                 result -> { });
 
             assertThat(script.room(1).media).isEmpty();

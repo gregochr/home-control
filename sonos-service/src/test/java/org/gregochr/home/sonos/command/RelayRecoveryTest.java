@@ -12,6 +12,7 @@ import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.StationAddress;
 import org.gregochr.home.sonos.room.RelayDirectory;
+import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Gate;
@@ -134,7 +135,7 @@ class RelayRecoveryTest {
     void shutdownHandsBackARoomWhoseOwedMusicSomeoneHasSinceCommanded() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
-            relay.plays.rooms().of(ONE).owe(RelayRig.id(), () -> false);
+            relay.plays.rooms().of(ONE).owe(RelayKeys.listed(), () -> false);
             relay.rig.sonos.clearCalls();
 
             relay.supervisor.handBack(Duration.ZERO);
@@ -203,15 +204,15 @@ class RelayRecoveryTest {
             room.swapCheck(null, null);
             assertThat(room.check).isSameAs(check);
 
-            room.owe("one", () -> true);
+            room.owe(named("one"), () -> true);
             room.owed = room.owed.tried();
-            room.owe("one", () -> true);
+            room.owe(named("one"), () -> true);
             assertThat(room.owed.tries()).isEqualTo(1);
-            room.owe("two", () -> true);
+            room.owe(named("two"), () -> true);
             assertThat(room.owed.tries()).isZero();
             // One that a command has since voided is replaced, so the new debt has its own stamp and tries.
-            room.owed = new RelayRoom.Owed("two", () -> false, 3);
-            room.owe("two", () -> true);
+            room.owed = new RelayRoom.Owed(named("two"), () -> false, 3);
+            room.owe(named("two"), () -> true);
             assertThat(room.owed.tries()).isZero();
 
             room.claim();
@@ -225,7 +226,7 @@ class RelayRecoveryTest {
     @Test
     void aMoveForARoomNeverPlayedHereIsNotRemembered() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
-            relay.plays.movedToRelay(ONE, "id", new org.gregochr.home.sonos.testing.FakeStation(
+            relay.plays.movedToRelay(ONE, named("id"), new org.gregochr.home.sonos.testing.FakeStation(
                 new StationAddress("https://stream.example.com/one")));
 
             assertThat(relay.plays.rooms().of(ONE).intent).isNull();
@@ -243,7 +244,7 @@ class RelayRecoveryTest {
                 }
             });
 
-            relay.plays.send(ONE, RelayRig.id(), () -> {
+            relay.plays.send(ONE, RelayKeys.listed(), () -> {
                 closer.start();
                 try {
                     closer.join(Duration.ofSeconds(30));
@@ -274,7 +275,7 @@ class RelayRecoveryTest {
     @Test
     void withNoRelayNothingIsOfferedKeptOrHeldShut() {
         assertThat(RelayHook.NONE.offer("id", ONE)).isEmpty();
-        assertThat(RelayHook.NONE.<String>send(ONE, "id", () -> "open", () -> "closed")).isEqualTo("open");
+        assertThat(RelayHook.NONE.<String>send(ONE, named("id"), () -> "open", () -> "closed")).isEqualTo("open");
         RelayHook.NONE.took("id", "alias", null);
         assertThat(new RelayDirectory.Held("alias", RelayRig.radio("FV:2/1", "One", "u")))
             .hasToString("Held[alias=alias]");
@@ -433,11 +434,11 @@ class RelayRecoveryTest {
             assertThat(relay.stations).isEmpty();
 
             relay.directory.stale("id");
-            assertThat(relay.directory.servable("id")).isFalse();
+            assertThat(relay.directory.servable(RelayKey.of("id", "uri"))).isFalse();
             relay.directory.learn("id", "uri", new StationAddress("https://stream.example.com/one"));
-            assertThat(relay.directory.servable("id")).isTrue();
+            assertThat(relay.directory.servable(RelayKey.of("id", "uri"))).isTrue();
             relay.directory.unsuitable("id");
-            assertThat(relay.directory.servable("id")).isFalse();
+            assertThat(relay.directory.servable(RelayKey.of("id", "uri"))).isFalse();
         }
     }
 
@@ -467,5 +468,9 @@ class RelayRecoveryTest {
 
             assertThat(relay.reloads()).hasSize(before);
         }
+    }
+
+    private static RelayKey named(String favouriteId) {
+        return new RelayKey(favouriteId, "0000000000000000");
     }
 }

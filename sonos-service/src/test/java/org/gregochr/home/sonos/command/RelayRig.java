@@ -105,6 +105,11 @@ final class RelayRig implements AutoCloseable {
             "object.item.audioItem.audioBroadcast");
     }
 
+    /** What a relay address says after {@code /radio/} for the favourite as listed. */
+    static String named() {
+        return id() + "-" + RelayKeys.listed().version();
+    }
+
     static String id() {
         return FavouriteIds.of(FAVOURITE);
     }
@@ -192,7 +197,7 @@ final class RelayRig implements AutoCloseable {
     }
 
     String relayUri() {
-        return "x-rincon-mp3radio://127.0.0.1:8791/radio/" + id();
+        return "x-rincon-mp3radio://127.0.0.1:8791/radio/" + named();
     }
 
     void advance(Duration time) {

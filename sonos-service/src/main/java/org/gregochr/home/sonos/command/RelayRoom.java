@@ -10,6 +10,7 @@ import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RelayUris;
 import org.gregochr.home.sonos.relay.RelayStation;
 
@@ -27,7 +28,7 @@ final class RelayRoom {
     static final Duration LONGEST_WAIT = Duration.ofSeconds(60);
     /** How long a reload that never answers holds the next one back. */
     static final Duration IN_FLIGHT = Duration.ofSeconds(30);
-    /** The favourites last sent to the relay that shutdown still looks for: each costs one queued reload. */
+    /** The favourite versions last sent to the relay that shutdown still looks for: each costs one queued reload. */
     static final int REMEMBERED = 4;
 
     /** A favourite this service played here. */
@@ -40,29 +41,29 @@ final class RelayRoom {
     }
 
     /** The station the room was given a relay address of, which may no longer be the directory's. */
-    record Given(String favouriteId, RelayStation station) {
+    record Given(RelayKey key, RelayStation station) {
     }
 
     /** A speaker given a relay address that has not yet been seen to connect. */
-    record Check(String favouriteId, RelayStation station, long since, Deadline due, BooleanSupplier unchanged,
+    record Check(RelayKey key, RelayStation station, long since, Deadline due, BooleanSupplier unchanged,
                  boolean counted, boolean restamped) {
 
         /** The check after its miss has been counted. */
         Check missed() {
-            return new Check(favouriteId, station, since, due, unchanged, true, restamped);
+            return new Check(key, station, since, due, unchanged, true, restamped);
         }
 
         /** The check guarded from now: the room has been commanded since, so nothing may start it. */
         Check restamp(BooleanSupplier fromNow) {
-            return new Check(favouriteId, station, since, due, fromNow, counted, true);
+            return new Check(key, station, since, due, fromNow, counted, true);
         }
     }
 
     /** Music this service stopped and has not started again. */
-    record Owed(String favouriteId, BooleanSupplier unchanged, int tries) {
+    record Owed(RelayKey key, BooleanSupplier unchanged, int tries) {
 
         Owed tried() {
-            return new Owed(favouriteId, unchanged, tries + 1);
+            return new Owed(key, unchanged, tries + 1);
         }
     }
 
@@ -72,7 +73,7 @@ final class RelayRoom {
 
     private final LongSupplier ticker;
     private final Deque<Deadline> reloads = new ArrayDeque<>();
-    private final Set<String> sent = new LinkedHashSet<>();
+    private final Set<RelayKey> sent = new LinkedHashSet<>();
     private Deadline directUntil;
     private Deadline inFlight;
     private Deadline waitUntil;
@@ -112,15 +113,15 @@ final class RelayRoom {
      * A favourite's relay address is about to be sent here. The note is kept when the send ends, however it ends: a
      * call that failed or timed out may still have set the address, and no report of it need have come.
      */
-    synchronized void sending(String favouriteId) {
-        sent.remove(favouriteId);
-        sent.add(favouriteId);
+    synchronized void sending(RelayKey key) {
+        sent.remove(key);
+        sent.add(key);
         if (sent.size() > REMEMBERED) {
             sent.remove(sent.iterator().next());
         }
     }
 
-    synchronized Set<String> sentToRelay() {
+    synchronized Set<RelayKey> sentToRelay() {
         return new LinkedHashSet<>(sent);
     }
 
@@ -163,8 +164,8 @@ final class RelayRoom {
     }
 
     /** The room was given a relay address of the station. */
-    void give(String favouriteId, RelayStation station) {
-        given = new Given(favouriteId, station);
+    void give(RelayKey key, RelayStation station) {
+        given = new Given(key, station);
     }
 
     /** A reload moved the room onto the relay, or back to its station. */
@@ -187,9 +188,9 @@ final class RelayRoom {
     }
 
     /** Remembers that the room is owed its music; the tries already made at it are kept. */
-    synchronized void owe(String favouriteId, BooleanSupplier unchanged) {
-        if (owed == null || !owed.favouriteId().equals(favouriteId) || !owed.unchanged().getAsBoolean()) {
-            owed = new Owed(favouriteId, unchanged, 0);
+    synchronized void owe(RelayKey key, BooleanSupplier unchanged) {
+        if (owed == null || !owed.key().equals(key) || !owed.unchanged().getAsBoolean()) {
+            owed = new Owed(key, unchanged, 0);
         }
     }
 

@@ -173,7 +173,8 @@ final class RelayLearning {
     private void send(PlayerId coordinator, RelayRoom.Pending move, ReloadSpec.Target favourite,
                       RelayDirectory.Known known) {
         long since = ticker.getAsLong();
-        if (plays.closed()) {
+        // The station known may be of the favourite as it was before an edit: its address is of another version.
+        if (plays.closed() || !known.favouriteUri().equals(favourite.uri())) {
             return;
         }
         if (!known.station().awaitAudio(Deadline.after(ticker, RelayPlays.AUDIO_WAIT))) {
@@ -184,8 +185,8 @@ final class RelayLearning {
         Optional<CommandId> queued = reloads.send(coordinator, favourite,
             ReloadSpec.Move.toRelay(known.relayUri(), PLAYING), move.unchanged(), result -> {
                 if (result == ReloadSpec.Result.SENT) {
-                    plays.movedToRelay(coordinator, favourite.id(), known.station());
-                    plays.check(coordinator, favourite.id(), known.station(), since, move.unchanged());
+                    plays.movedToRelay(coordinator, favourite.key(), known.station());
+                    plays.check(coordinator, favourite.key(), known.station(), since, move.unchanged());
                 } else if (result == ReloadSpec.Result.SKIPPED || result == ReloadSpec.Result.FAILED
                         || result == ReloadSpec.Result.RAMP) {
                     // Nothing was loaded: tried again, after the back-off the reload's note sets.

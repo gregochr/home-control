@@ -1,11 +1,13 @@
 package org.gregochr.home.sonos.command;
 
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.device.TransportState;
 
 /**
@@ -31,12 +33,34 @@ public record ReloadSpec(PlayerId coordinator, Target favourite, Move move, Bool
     /**
      * Which favourite a reload is of.
      *
-     * @param id the favourite's hashed id
+     * @param key the favourite and the version of it that the relay address moved from or to names; for an earlier
+     *     run's address that need not be the version of {@code uri}
      * @param alias the favourite's key, or null
      * @param uri the favourite's own URI, or null if it is no longer known: the room is then only cleared
      * @param copy the favourite as it was when the relay took the room, or null
      */
-    public record Target(String id, String alias, String uri, Favourite copy) {
+    public record Target(RelayKey key, String alias, String uri, Favourite copy) {
+
+        /**
+         * A favourite as it is listed: the version is that of its URI.
+         *
+         * @param id the favourite's hashed id
+         * @param alias the favourite's key, or null
+         * @param uri the favourite's own URI
+         * @param copy the favourite, or null
+         */
+        public Target(String id, String alias, String uri, Favourite copy) {
+            this(RelayKey.of(id, Objects.toString(uri, "")), alias, uri, copy);
+        }
+
+        /**
+         * The favourite's hashed id.
+         *
+         * @return the id
+         */
+        public String id() {
+            return key.favouriteId();
+        }
 
         @Override
         public String toString() {

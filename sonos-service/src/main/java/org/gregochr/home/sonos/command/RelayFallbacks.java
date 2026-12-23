@@ -14,6 +14,7 @@ import org.gregochr.home.sonos.device.TransportState;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.relay.Verdict;
 import org.gregochr.home.sonos.room.RelayDirectory;
+import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RelayUris;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -109,7 +110,7 @@ final class RelayFallbacks {
         RelayRoom.Check sent = current;
         ReloadSpec.Move move = sent.restamped() ? ReloadSpec.Move.toStation(ANY, HEARD)
             : ReloadSpec.Move.toStation(ANY, TRIED);
-        reloads.send(coordinator, reloads.stationTarget(sent.favouriteId()), move, sent.unchanged(), result -> {
+        reloads.send(coordinator, reloads.stationTarget(sent.key()), move, sent.unchanged(), result -> {
             if (result == ReloadSpec.Result.SENT || result == ReloadSpec.Result.MOVED_ON) {
                 room.swapCheck(sent, null);
             }
@@ -123,22 +124,22 @@ final class RelayFallbacks {
             return;
         }
         TransportState now = room.transport;
-        Optional<String> favouriteId = RelayUris.favouriteId(room.media);
-        if (now == null || favouriteId.isEmpty() || !reloads.ready(coordinator)) {
+        Optional<RelayKey> key = RelayUris.key(room.media);
+        if (now == null || key.isEmpty() || !reloads.ready(coordinator)) {
             return;
         }
-        Optional<RelayStation> given = given(room, favouriteId.get());
-        if (HEARD.contains(now) && failed(favouriteId.get(), given)) {
-            back(coordinator, favouriteId.get(), ReloadSpec.Move.toStation(HEARD, HEARD));
-        } else if (SILENT.contains(now) && (!directory.servable(favouriteId.get())
+        Optional<RelayStation> given = given(room, key.get());
+        if (HEARD.contains(now) && failed(key.get(), given)) {
+            back(coordinator, key.get(), ReloadSpec.Move.toStation(HEARD, HEARD));
+        } else if (SILENT.contains(now) && (!directory.servable(key.get())
                 || given.filter(RelayStation::refused).isPresent())) {
             // Nothing will serve this address when the room is started: give it the favourite's own, silently.
-            back(coordinator, favouriteId.get(), ReloadSpec.Move.toStation(SILENT, Set.of()));
+            back(coordinator, key.get(), ReloadSpec.Move.toStation(SILENT, Set.of()));
         }
     }
 
-    private void back(PlayerId coordinator, String favouriteId, ReloadSpec.Move move) {
-        reloads.send(coordinator, reloads.stationTarget(favouriteId), move, counts.unchanged(coordinator),
+    private void back(PlayerId coordinator, RelayKey key, ReloadSpec.Move move) {
+        reloads.send(coordinator, reloads.stationTarget(key), move, counts.unchanged(coordinator),
             result -> { });
     }
 
@@ -161,8 +162,8 @@ final class RelayFallbacks {
         RelayRoom.Owed tried = owed.tried();
         room.swapOwed(owed, tried);
         // A room still heard on a station that has failed is moved off it too: the load that was to do so was lost.
-        Set<TransportState> from = stillOnAFailedStation(room, owed.favouriteId()) ? TRIED : STOPPED;
-        Optional<CommandId> queued = reloads.send(coordinator, reloads.stationTarget(owed.favouriteId()),
+        Set<TransportState> from = stillOnAFailedStation(room, owed.key()) ? TRIED : STOPPED;
+        Optional<CommandId> queued = reloads.send(coordinator, reloads.stationTarget(owed.key()),
             new ReloadSpec.Move(null, from, from, true), owed.unchanged(), result -> {
                 if (result == ReloadSpec.Result.SENT || result == ReloadSpec.Result.MOVED_ON) {
                     room.paid();
@@ -179,7 +180,7 @@ final class RelayFallbacks {
     private boolean giveUp(PlayerId coordinator, RelayRoom room, RelayRoom.Owed owed) {
         room.swapOwed(owed, null);
         if (HEARD.contains(room.transport)) {
-            if (stillOnAFailedStation(room, owed.favouriteId())) {
+            if (stillOnAFailedStation(room, owed.key())) {
                 // Given up: nothing reloads it again until what it holds changes.
                 room.leftOver = true;
                 room.recoveries = RelayHandBack.ATTEMPTS;
@@ -189,33 +190,34 @@ final class RelayFallbacks {
             return false;
         }
         LOG.warn("A room the relay left stopped could not be started again after {} tries", OWED_TRIES);
-        back(coordinator, owed.favouriteId(), ReloadSpec.Move.toStation(STOPPED, Set.of()));
+        back(coordinator, owed.key(), ReloadSpec.Move.toStation(STOPPED, Set.of()));
         return true;
     }
 
-    private boolean stillOnAFailedStation(RelayRoom room, String favouriteId) {
-        return RelayUris.favouriteId(room.media).filter(favouriteId::equals).isPresent()
-            && failed(favouriteId, given(room, favouriteId));
+    private boolean stillOnAFailedStation(RelayRoom room, RelayKey key) {
+        return RelayUris.key(room.media).filter(key::equals).isPresent() && failed(key, given(room, key));
     }
 
-    /** The station the room was given, if it was one of this favourite's. */
-    private static Optional<RelayStation> given(RelayRoom room, String favouriteId) {
+    /** The station the room was given, if it was one of this version's. */
+    private static Optional<RelayStation> given(RelayRoom room, RelayKey key) {
         RelayRoom.Given given = room.given;
-        return given != null && given.favouriteId().equals(favouriteId)
-            ? Optional.of(given.station()) : Optional.empty();
+        return given != null && given.key().equals(key) ? Optional.of(given.station()) : Optional.empty();
     }
 
     /**
      * Whether the room's station is no good. The directory is told only when that station is still the one it serves,
-     * and leaves it alone for a time.
+     * and leaves it alone for a time. A room on a replaced version stays on the station it was given while that one
+     * still has listeners; once it has none, nothing will take the room back, so its station is no good.
      */
-    private boolean failed(String favouriteId, Optional<RelayStation> given) {
-        Optional<RelayStation> served = directory.station(favouriteId);
-        if (served.isEmpty()) {
+    private boolean failed(RelayKey key, Optional<RelayStation> given) {
+        String favouriteId = key.favouriteId();
+        Optional<RelayStation> known = directory.station(favouriteId);
+        Optional<RelayStation> served = directory.served(key);
+        if (known.isEmpty() || served.isEmpty() && given.filter(RelayStation::listening).isEmpty()) {
             return true;
         }
-        RelayStation found = given.orElse(served.get());
-        boolean current = found == served.get();
+        RelayStation found = given.orElseGet(() -> served.orElseThrow());
+        boolean current = served.filter(station -> station == found).isPresent();
         if (found.verdict() == Verdict.UNSUITABLE || found.failedJoins() >= JOINS_MOST) {
             if (current) {
                 directory.unsuitable(favouriteId);

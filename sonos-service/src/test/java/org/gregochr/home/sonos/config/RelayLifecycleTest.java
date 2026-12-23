@@ -49,7 +49,8 @@ class RelayLifecycleTest {
             RelayRuntime runtime = new RelayRuntime(Optional.empty(), rig.settings, rig.sonos, rig.time.ticker());
             RelayLifecycle lifecycle =
                 new RelayLifecycle(runtime, directory, supervisor, rig.scheduler, Runnable::run);
-            String relay = "x-rincon-mp3radio://192.0.2.20:8791/radio/" + FavouriteIds.of("FV:2/1");
+            String relay = "x-rincon-mp3radio://192.0.2.20:8791/radio/" + FavouriteIds.of("FV:2/1")
+                + "-0000000000000000";
 
             lifecycle.start();
             assertThat(lifecycle.isRunning()).isTrue();

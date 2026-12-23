@@ -50,12 +50,14 @@ public final class RelayDirectory {
     private static final class Entry {
         private boolean stale;
         private final String favouriteUri;
+        private final RelayKey key;
         private final StationAddress address;
         private final RelayStation station;
         private Phase phase = Phase.JUDGING;
         private Deadline notBefore;
 
-        private Entry(String favouriteUri, StationAddress address, RelayStation station) {
+        private Entry(String favouriteId, String favouriteUri, StationAddress address, RelayStation station) {
+            this.key = RelayKey.of(favouriteId, favouriteUri);
             this.favouriteUri = favouriteUri;
             this.address = address;
             this.station = station;
@@ -86,7 +88,7 @@ public final class RelayDirectory {
     private final int port;
     private final Map<String, Entry> entries = new HashMap<>();
     private final Map<String, Strikes> strikes = new HashMap<>();
-    private final Map<String, Held> held = new HashMap<>();
+    private final KeptVersions<Held> held = new KeptVersions<>();
     private boolean on;
     private boolean everConnected;
     private int misses;
@@ -139,7 +141,7 @@ public final class RelayDirectory {
                     || waiting(entry)) {
                 return Optional.empty();
             }
-            return RelayUris.of(host.get(), port, favouriteId)
+            return RelayUris.of(host.get(), port, entry.key)
                 .map(relay -> new Known(entry.station, entry.favouriteUri, relay));
         }
     }
@@ -152,6 +154,18 @@ public final class RelayDirectory {
      */
     public synchronized Optional<RelayStation> station(String favouriteId) {
         return Optional.ofNullable(entries.get(favouriteId)).map(entry -> entry.station);
+    }
+
+    /**
+     * The station that serves an address: the favourite's, if it is still of that version. An address of a version that
+     * has been replaced is served no more; connections already open stay on their station.
+     *
+     * @param key what the address names
+     * @return the station, or empty
+     */
+    public synchronized Optional<RelayStation> served(RelayKey key) {
+        return Optional.ofNullable(entries.get(key.favouriteId())).filter(entry -> entry.key.equals(key))
+            .map(entry -> entry.station);
     }
 
     /**
@@ -193,7 +207,7 @@ public final class RelayDirectory {
             return known.station;
         }
         RelayStation station = stations.apply(address);
-        entries.put(favouriteId, new Entry(favouriteUri, address, station));
+        entries.put(favouriteId, new Entry(favouriteId, favouriteUri, address, station));
         return station;
     }
 
@@ -269,34 +283,34 @@ public final class RelayDirectory {
     }
 
     /**
-     * Tells whether a favourite's station can still be served: it is known and not judged unsuitable.
+     * Tells whether an address can still be served: its version is the one known, and not judged unsuitable.
      *
-     * @param favouriteId the favourite's hashed id
+     * @param key what the address names
      * @return true if it can
      */
-    public synchronized boolean servable(String favouriteId) {
-        Entry entry = entries.get(favouriteId);
-        return entry != null && entry.phase != Phase.UNSUITABLE;
+    public synchronized boolean servable(RelayKey key) {
+        Entry entry = entries.get(key.favouriteId());
+        return entry != null && entry.key.equals(key) && entry.phase != Phase.UNSUITABLE;
     }
 
     /**
-     * Keeps a favourite's copy for as long as rooms may hold its relay address.
+     * Keeps a version's copy for as long as rooms may hold its relay address.
      *
-     * @param favouriteId the favourite's hashed id
+     * @param key the favourite and its version
      * @param copy the favourite
      */
-    public synchronized void hold(String favouriteId, Held copy) {
-        held.put(favouriteId, copy);
+    public synchronized void hold(RelayKey key, Held copy) {
+        held.keep(key, copy);
     }
 
     /**
-     * The copy kept of a favourite.
+     * The copy kept of a version.
      *
-     * @param favouriteId the favourite's hashed id
-     * @return the copy, or empty if the relay never took a room with it since start-up
+     * @param key the favourite and its version
+     * @return the copy, or empty if the relay took no room with it since start-up, or it is no longer kept
      */
-    public synchronized Optional<Held> held(String favouriteId) {
-        return Optional.ofNullable(held.get(favouriteId));
+    public synchronized Optional<Held> held(RelayKey key) {
+        return held.get(key);
     }
 
     /**
