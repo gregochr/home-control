@@ -98,9 +98,14 @@ final class Puller implements Runnable {
             LOG.warn("A relayed station's connection failed unexpectedly: {}", e.getClass().getSimpleName());
         } finally {
             station.detach();
-            if (station.audioNanos() > before && ticker.getAsLong() - began >= SOUND_CONNECTION.toNanos()) {
-                failures = 0;
-            }
+            settle(before, began);
+        }
+    }
+
+    /** Starts the delays again after a connection that added audio and lasted. */
+    private void settle(long audioBefore, long began) {
+        if (station.audioNanos() > audioBefore && ticker.getAsLong() - began >= SOUND_CONNECTION.toNanos()) {
+            failures = 0;
         }
     }
 

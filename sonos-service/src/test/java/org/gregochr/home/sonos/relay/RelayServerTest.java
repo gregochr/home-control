@@ -147,6 +147,7 @@ class RelayServerTest {
         "GET /radio/other HTTP/1.1, 404 Not Found",
         "GET /radio/ HTTP/1.1, 404 Not Found",
         "GET /FV:2/7 HTTP/1.1, 404 Not Found",
+        "GET /xadio/FV:2/7 HTTP/1.1, 404 Not Found",
         "POST /radio/FV:2/7 HTTP/1.1, 405 Method Not Allowed"})
     void everythingElseIsRefused(String line, String status) throws IOException {
         serve();
@@ -174,7 +175,11 @@ class RelayServerTest {
     @CsvSource({"GET /radio/FV:2/7 SPDY/3", "nonsense", "GET /radio/FV:2/7"})
     void aRequestThatIsNotHttpIsClosed(String line) throws IOException {
         serve();
-        assertClosedUnanswered(request(line));
+        try (LogCapture log = new LogCapture(RelayServer.class)) {
+            assertClosedUnanswered(request(line));
+            Eventually.await("the connection to go", () -> server.connections() == 0);
+            assertThat(log.messages()).isEmpty();
+        }
     }
 
     @Test
@@ -281,9 +286,64 @@ class RelayServerTest {
         }) {
             long began = Ticker.system().getAsLong();
             server.accept(failing);
+            assertThat(Thread.currentThread().isInterrupted()).isFalse();
             assertThat(accepts).hasValue(2);
             assertThat(Duration.ofNanos(Ticker.system().getAsLong() - began)).isGreaterThan(Duration.ofMillis(900));
         }
+    }
+
+    @Test
+    void anInterruptWhileAcceptsFailIsKept() throws IOException {
+        serve();
+        AtomicInteger accepts = new AtomicInteger();
+        try (ServerSocket failing = new ServerSocket() {
+            @Override
+            public Socket accept() throws IOException {
+                accepts.incrementAndGet();
+                throw new IOException("no descriptors");
+            }
+
+            @Override
+            public boolean isClosed() {
+                return accepts.get() >= 2;
+            }
+        }) {
+            Thread.currentThread().interrupt();
+            server.accept(failing);
+            assertThat(Thread.interrupted()).isTrue();
+        }
+    }
+
+    @Test
+    void aSocketThatCannotBeBoundIsClosed() throws IOException {
+        serve();
+        RelayServer second = new RelayServer(
+            new InetSocketAddress(InetAddress.getLoopbackAddress(), server.port()), address -> true,
+            id -> Optional.empty(), Ticker.system());
+        try (ServerSocket socket = new ServerSocket()) {
+            assertThatThrownBy(() -> second.bind(socket)).isInstanceOf(IOException.class);
+            assertThat(socket.isClosed()).isTrue();
+        }
+    }
+
+    @Test
+    void closingStopsEveryThreadAtOnce() throws IOException {
+        // On a ticker that stands still, a listener's thread waits until it is interrupted.
+        serve(address -> true, manual);
+        request("GET /radio/FV:2/7 HTTP/1.1");
+        Eventually.await("the listener", () -> station.connectedSince(InetAddress.getLoopbackAddress(), 0));
+        try (LogCapture log = new LogCapture(RelayServer.class)) {
+            server.close();
+            assertThat(log.messages()).isEmpty();
+        }
+    }
+
+    @Test
+    void anInterruptedCloseKeepsTheInterrupt() throws IOException {
+        serve();
+        Thread.currentThread().interrupt();
+        server.close();
+        assertThat(Thread.interrupted()).isTrue();
     }
 
     @Test
@@ -322,6 +382,18 @@ class RelayServerTest {
 
     @Test
     void theRequestHeadIsReadByItsRules() throws IOException {
+        // A stray CR before the end of a line, and a bare LF in a header, are not the end of the head.
+        assertThat(parse("GET /a HTTP/1.1\r\r\n\r\n")).contains(new RequestHead("GET", "/a", false));
+        assertThat(parse("GET /a HTTP/1.1\r\nX: a\n\r\nIcy-MetaData: 1\r\n\r\n"))
+            .contains(new RequestHead("GET", "/a", true));
+        assertThat(parse("GET /a HTTP/1.1\r\nX: a\0b\r\n\r\n")).contains(new RequestHead("GET", "/a", false));
+        assertThat(parse("GET /a HTTP/1.1\r\nUpgrade: 1\r\n\r\n")).contains(new RequestHead("GET", "/a", false));
+        assertThat(parse("GET /a HTTP/1.1\r\nIcy-MetaData: 1\r\nX: y\r\n\r\n"))
+            .contains(new RequestHead("GET", "/a", true));
+        String start = "GET /a HTTP/1.1\r\nX: ";
+        String most = start + "a".repeat(RequestHead.MOST - start.length() - 4) + "\r\n\r\n";
+        assertThat(parse(most)).isPresent();
+        assertThat(parse(most.replace("X: ", "X: a"))).isEmpty();
         assertThat(parse("\r\n\r\n")).isEmpty();
         assertThat(parse("GET /a?b HTTP/1.1\r\nX: a\rb\r\nnocolon\r\nIcy-MetaData: 0\r\n\r\n"))
             .contains(new RequestHead("GET", "/a", false));

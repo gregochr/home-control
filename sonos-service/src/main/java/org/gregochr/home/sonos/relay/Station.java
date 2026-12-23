@@ -95,7 +95,6 @@ public final class Station {
             }
             listeners++;
             history.connected(from, ticker.getAsLong());
-            changed.signalAll();
             return Optional.of(new Listener(this, from));
         } finally {
             lock.unlock();
@@ -203,9 +202,8 @@ public final class Station {
     private boolean openAndAwait(Deadline deadline, BooleanSupplier ready) {
         lock.lock();
         try {
-            if (!ensureRunning()) {
-                return ready.getAsBoolean();
-            }
+            // A station that cannot be started is not running, so nothing is waited for.
+            ensureRunning();
             idleSince = ticker.getAsLong();
             while (!ready.getAsBoolean() && running && !closed && !deadline.hasPassed()) {
                 waiter.awaitUntil(changed, deadline);
@@ -231,7 +229,6 @@ public final class Station {
             return false;
         }
         running = true;
-        ring.clear();
         heardAudio = false;
         silenceLimit = Puller.SILENCE_LEAST;
         startedAt = ticker.getAsLong();
@@ -282,7 +279,8 @@ public final class Station {
     void ownerEnded() {
         lock.lock();
         try {
-            if (running && owner == Thread.currentThread()) {
+            // Another owner means that this thread was given up already and a new run has begun.
+            if (owner == Thread.currentThread()) {
                 stoppedLocked();
             }
         } finally {
@@ -477,11 +475,9 @@ public final class Station {
         try {
             long now = ticker.getAsLong();
             listeners--;
-            if (listeners == 0) {
-                idleSince = now;
-            }
+            // The linger counts from here once nobody listens; until then this is not looked at.
+            idleSince = now;
             history.ended(new Ending(from, reason, now));
-            changed.signalAll();
         } finally {
             lock.unlock();
         }

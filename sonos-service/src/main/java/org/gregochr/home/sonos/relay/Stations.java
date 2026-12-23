@@ -78,6 +78,11 @@ public final class Stations implements AutoCloseable {
         return true;
     }
 
+    /** Whether a station has a place, that is, a thread pulling its audio. */
+    synchronized boolean pulls(Station station) {
+        return running.contains(station);
+    }
+
     synchronized void release(Station station) {
         running.remove(station);
     }

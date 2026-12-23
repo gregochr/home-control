@@ -98,6 +98,14 @@ class IcyTest {
     }
 
     @Test
+    void aBlockIsAsLongAsItsTextNeedsAndNoLonger() {
+        // "StreamTitle='a';" is 16 bytes: one unit, with no padding after it.
+        byte[] wrapped = new IcyWriter(1).wrap(new byte[1], "a");
+        assertThat(wrapped).isEqualTo(Frames.join(new byte[1], new byte[] {1},
+            "StreamTitle='a';".getBytes(StandardCharsets.US_ASCII)));
+    }
+
+    @Test
     void theWriterSendsAChangedTitleAndCannotBeBrokenByItsText() {
         IcyWriter writer = new IcyWriter(4);
         ByteArrayOutputStream out = new ByteArrayOutputStream();

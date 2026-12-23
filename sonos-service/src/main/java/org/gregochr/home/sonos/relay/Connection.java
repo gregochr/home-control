@@ -61,7 +61,8 @@ final class Connection implements IcyReader.Sink {
         icy.feed(data, count);
         if (collected != null) {
             join();
-        } else if (station.verdict() == Verdict.PENDING) {
+        } else {
+            // The station keeps only the first verdict.
             pace.judge(station.audioNanos(), ticker.getAsLong(), count).ifPresent(station::judge);
         }
     }
@@ -118,27 +119,23 @@ final class Connection implements IcyReader.Sink {
     private void appendFrom(byte[] data, int from, int size) {
         collected = null;
         finder = null;
-        int done = from;
         String inForce = null;
         for (Title title : titles) {
             if (title.at() <= from) {
                 inForce = title.text();
-                continue;
             }
-            inForce = tellIfAny(inForce);
-            station.append(data, done, title.at() - done);
-            tell(title.text());
-            done = title.at();
         }
-        tellIfAny(inForce);
+        if (inForce != null) {
+            tell(inForce);
+        }
+        int done = from;
+        for (Title title : titles) {
+            if (title.at() > from) {
+                station.append(data, done, title.at() - done);
+                tell(title.text());
+                done = title.at();
+            }
+        }
         station.append(data, done, size - done);
-        titles.clear();
-    }
-
-    private String tellIfAny(String title) {
-        if (title != null) {
-            tell(title);
-        }
-        return null;
     }
 }

@@ -141,7 +141,7 @@ class AudioRingTest {
         byte[] audio = Frames.audio(Codec.AAC, 1, 5_000);
         for (byte[] part : Frames.chunks(audio, 1_500)) {
             ring.append(part, 0, part.length);
-            assertThat(ring.capacity()).isLessThanOrEqualTo(200_000);
+            assertThat(ring.capacity()).isBetween((int) (ring.end() - ring.base()), 200_000);
         }
         assertThat(ring.held()).isEqualTo(Frames.slice(audio, (int) ring.base(), audio.length));
     }
