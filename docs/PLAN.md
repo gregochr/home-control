@@ -1902,6 +1902,10 @@ and cover everything:
     adds `carriesOver`, so a step holds no state it only assumed (3.4), and makes a restore settle on apply (6.6). One PR, then a hardware check with a
     real dial.
 
+11. **Radio that survives cut connections** (owner, 2026-12-22), planned in `docs/STEP-11.md`, decided in ADR-0037:
+    sonos-service learns a radio favourite's address from the speaker, pulls the stream itself and joins a new connection
+    to a cut one inside the speaker's buffer. No station is configured. Probes first, then two PRs (11a, 11b).
+
 **After v1.** Ideas kept for later, lowest priority last, are in `docs/BACKLOG.md` (adaptive lighting, 2026-12-09).
 A post-v1 idea from step 8, not built: a service-side `durationMs` on each command outcome, so a client such as the
 admin app's Commands page can show how long a command took without a wall clock of its own (STEP-8, 8c).

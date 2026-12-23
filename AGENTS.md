@@ -465,6 +465,10 @@ Where a decision has an architecture decision record, the entry links to it (`do
   - an up queued before an all-off that merges with one accepted after it outlives the all-off's sweep (as for `light`);
   - a ramp without `from` straight after a step may start from the last reported level, that step behind.
   [ADR-0036](docs/adr/0036-relative-brightness-by-the-bridge.md)
+- Radio favourites may be relayed by sonos-service to hide cut connections (step 11, not built yet). It learns a station's
+  address from the speaker, never from a caller or config; anything it cannot relay plays directly. A room that stops by
+  itself is not resumed, and a station started in the Sonos app is not moved to the relay.
+  [ADR-0037](docs/adr/0037-radio-relay-in-sonos-service.md)
 - A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
   accepted, since the later `light` turns the room on anyway.
 - Only the legacy `root-bridge` Hue CA ships; the newer Hue root needs an unpublished intermediate. Recovery is an
