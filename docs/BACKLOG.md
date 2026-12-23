@@ -32,6 +32,15 @@ come on at 3 a.m.?"). It covers Sonos and Hue state and what the deck, liminal a
 `clientId` on `command` events. The services and the existing clients don't change. A heating service, later,
 joins as one more stream. It needs a STEP plan and the full gates before it is built.
 
+*Radio cuts in the history* (owner 2026-12-23), built with it. Two sources, so one query can show that the line was
+cut, whether the relay hid it and what the room did next:
+- **The relay's cuts** (step 11) go only to the log today. To reach the history they must be in the event stream, for
+  example a last-cut time and a daily count beside `reported.relay` in `household/home`. That is an API addition, so
+  it is designed with the history, not before.
+- **The line checks** of the owner's private stream logger, which see a cut even when nothing plays. They write to the
+  same database as one more source and stay outside home-control. The logger's dated files can be imported, so
+  nothing is lost by waiting. Its data describes the home network: it stays on the box, never in this repo.
+
 **Heating planner** (future, after a heating service). Optimum start: given targets such as "kitchen and living
 room 19 °C by 18:00, bedroom 18 °C by 21:00", start each room's heating early enough, using the forecast. It learns
 each room's warm-up from the history table: a physical model (radiator power and heat loss, fitted from cool-downs,
