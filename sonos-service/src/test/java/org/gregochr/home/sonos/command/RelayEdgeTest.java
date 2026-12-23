@@ -34,7 +34,7 @@ class RelayEdgeTest {
         return new CallResult.TimedOut<>(step, false);
     }
 
-    private static void leftOver(RelayRig relay, String favouriteId) {
+    static void leftOver(RelayRig relay, String favouriteId) {
         String old = OLD + favouriteId;
         relay.listed();
         relay.rig.sonos.transportOf(1, TransportState.PLAYING);
@@ -104,10 +104,10 @@ class RelayEdgeTest {
     void aTrackWithNoAddressIsNotAskedAgainForFiveMinutes() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.playsDirectly(1);
-            relay.track(1, "x-sonos-mms:nothing");
+            relay.reportsTrack(1, "x-sonos-mms:nothing");
 
             relay.tick();
-            relay.track(1, RelayRig.TRACK);
+            relay.reportsTrack(1, RelayRig.TRACK);
             relay.advance(Duration.ofMinutes(4));
             relay.tick();
             assertThat(relay.stations).isEmpty();

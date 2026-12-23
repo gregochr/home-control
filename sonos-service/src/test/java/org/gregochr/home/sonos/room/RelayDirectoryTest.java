@@ -162,6 +162,38 @@ class RelayDirectoryTest {
         assertThat(directory.missed()).isFalse();
     }
 
+    @Test
+    void theWaitsEndExactlyWhenTheyShould() {
+        learned(Verdict.PENDING);
+        advance(Duration.ofMinutes(5).minusNanos(1));
+        assertThat(directory.wantsLearning(ID, URI)).isFalse();
+        advance(Duration.ofNanos(1));
+        assertThat(directory.wantsLearning(ID, URI)).isTrue();
+
+        learned(Verdict.UNSUITABLE);
+        advance(Duration.ofHours(24).minusNanos(1));
+        assertThat(directory.wantsLearning(ID, URI)).isFalse();
+        advance(Duration.ofNanos(1));
+        assertThat(directory.wantsLearning(ID, URI)).isTrue();
+    }
+
+    @Test
+    void theRelayIsUnreachableForExactlyAnHourAndThenNeedsThreeMissesAgain() {
+        directory.switchOn();
+        directory.missed();
+        directory.missed();
+        directory.missed();
+
+        advance(Duration.ofHours(1).minusNanos(1));
+        assertThat(directory.status()).isEqualTo("unreachable");
+        advance(Duration.ofNanos(1));
+
+        assertThat(directory.status()).isEqualTo("on");
+        assertThat(directory.missed()).isFalse();
+        assertThat(directory.missed()).isFalse();
+        assertThat(directory.missed()).isTrue();
+    }
+
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"x-rincon-stream:line-in", "x-rincon-queue:1", ""})

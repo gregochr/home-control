@@ -18,6 +18,8 @@ public final class FakeStation implements RelayStation {
     private final AtomicInteger audioAsked = new AtomicInteger();
     private volatile Runnable onAwaitAudio = () -> { };
     private volatile Runnable onAwaitVerdict = () -> { };
+    private volatile Duration audioPatience;
+    private volatile Duration verdictPatience;
     /** The verdict, at once. */
     public volatile Verdict verdict = Verdict.SUITABLE;
     /** Whether audio arrives in time. */
@@ -40,6 +42,16 @@ public final class FakeStation implements RelayStation {
         return address;
     }
 
+    /** How long the last wait for audio was allowed. */
+    public Duration audioPatience() {
+        return audioPatience;
+    }
+
+    /** How long the last wait for the verdict was allowed. */
+    public Duration verdictPatience() {
+        return verdictPatience;
+    }
+
     /** How many times audio was waited for. */
     public int audioAsked() {
         return audioAsked.get();
@@ -58,12 +70,14 @@ public final class FakeStation implements RelayStation {
     @Override
     public boolean awaitAudio(Deadline deadline) {
         audioAsked.incrementAndGet();
+        audioPatience = deadline.remaining();
         onAwaitAudio.run();
         return audio;
     }
 
     @Override
     public Verdict awaitVerdict(Deadline deadline) {
+        verdictPatience = deadline.remaining();
         onAwaitVerdict.run();
         return verdict;
     }

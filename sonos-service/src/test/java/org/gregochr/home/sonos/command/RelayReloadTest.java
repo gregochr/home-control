@@ -8,12 +8,14 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.config.QueuedReloads;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouriteType;
 import org.gregochr.home.sonos.device.Step;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.testing.Bodies;
 import org.gregochr.home.sonos.testing.FakeIds;
 import org.gregochr.home.sonos.testing.Gate;
 import org.gregochr.home.sonos.testing.SonosRig;
@@ -91,6 +93,24 @@ class RelayReloadTest {
             relay.rig.await(id);
 
             assertThat(results).containsExactly(ReloadSpec.Result.SKIPPED);
+            assertThat(relay.loads()).isEmpty();
+        }
+    }
+
+    @Test
+    void aRampOverTheGroupHoldsAReloadToTheRelayBack() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.ramping(1, 2), false)) {
+            relay.playsDirectly(1);
+            relay.rig.sonos.volumeOf(2, 40);
+            relay.rig.sonos.report(2, Bodies.volume(40));
+            String key = relay.rig.room(2).path().substring("rooms/".length());
+            relay.commands.ramp(key, Bodies.json("""
+                {"rampKey":"r1","curve":"linear","from":40,"to":20,"durationMs":5000}"""), "test");
+            Eventually.await("the ramp", () -> relay.rig.queues.ledger().ramp(relay.rig.room(2)).isPresent());
+
+            run(relay, spec(relay, RelayRig.URI, TransportState.PLAYING, true));
+
+            assertThat(results).containsExactly(ReloadSpec.Result.RAMP);
             assertThat(relay.loads()).isEmpty();
         }
     }

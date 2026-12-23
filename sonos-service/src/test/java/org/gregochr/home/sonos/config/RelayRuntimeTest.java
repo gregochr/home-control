@@ -20,6 +20,7 @@ import org.gregochr.home.sonos.relay.Upstream;
 import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.SonosSettings;
 import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.LogCapture;
 import org.gregochr.home.sonos.testing.TestSettings;
 import org.gregochr.home.sonos.testing.Topologies;
 import org.junit.jupiter.api.AfterEach;
@@ -100,7 +101,12 @@ class RelayRuntimeTest {
 
     @Test
     void withCertificateFetchesOnTheRelayIsOffAndTheUpstreamIsNeverAskedFor() {
-        assertThat(start(Optional.of(network(0, false, null)), on()).status()).isEqualTo("off");
+        try (LogCapture log = new LogCapture(RelayRuntime.class)) {
+            assertThat(start(Optional.of(network(0, false, null)), on()).status()).isEqualTo("off");
+
+            assertThat(log.messages())
+                .containsExactly("The radio relay is off: a JDK setting lets a certificate cause a fetch");
+        }
 
         assertThat(opened).hasValue(0);
     }
@@ -117,9 +123,13 @@ class RelayRuntimeTest {
         try (ServerSocket taken = new ServerSocket()) {
             taken.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
 
-            RelayDirectory directory = start(Optional.of(network(taken.getLocalPort(), true, null)), on());
+            try (LogCapture log = new LogCapture(RelayRuntime.class)) {
+                RelayDirectory directory = start(Optional.of(network(taken.getLocalPort(), true, null)), on());
 
-            assertThat(directory.status()).isEqualTo("off");
+                assertThat(directory.status()).isEqualTo("off");
+                assertThat(log.messages()).containsExactly(
+                    "The radio relay is off: its port " + on().relayPort() + " could not be opened");
+            }
             assertThat(upstreamClosed).isTrue();
         }
     }

@@ -90,10 +90,10 @@ final class RelayRig implements AutoCloseable {
     }
 
     static List<Favourite> favourites(String uri) {
-        return List.of(favourite(FAVOURITE, "Radio One", uri), favourite(OTHER, "Radio Two", OTHER_URI));
+        return List.of(radio(FAVOURITE, "Radio One", uri), radio(OTHER, "Radio Two", OTHER_URI));
     }
 
-    static Favourite favourite(String id, String name, String uri) {
+    static Favourite radio(String id, String name, String uri) {
         return new Favourite(id, name, FavouriteType.INSTANT_PLAY, uri, "<DIDL/>",
             "object.item.audioItem.audioBroadcast");
     }
@@ -120,7 +120,7 @@ final class RelayRig implements AutoCloseable {
     }
 
     /** The speaker's direct read reports this track address. */
-    void track(int player, String trackUri) {
+    void reportsTrack(int player, String trackUri) {
         rig.sonos.loadedOf(player, rig.sonos.mediaNow(player), trackUri);
     }
 
