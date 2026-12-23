@@ -63,6 +63,8 @@ final class ReloadRunner {
     Outcome.Executed run(Run run, ReloadSpec spec) throws InterruptedException, HouseholdLocks.LockWaitException {
         ReloadOnce done = new ReloadOnce(spec.done());
         try {
+            // From here its end is certain to be told, however long its waits and calls take.
+            spec.done().started();
             Attempt attempt = locks.underTopologyRead(run.lockDeadline(),
                 () -> locks.underCoordinator(spec.coordinator(), run.lockDeadline(), () -> attempt(run, spec, done)));
             done.accept(attempt.result());
@@ -183,10 +185,14 @@ final class ReloadRunner {
 
     private Attempt send(Run run, ReloadSpec spec, Favourite favourite, List<String> rooms, Playing now,
                          ReloadOnce done) {
+        ReloadSend.Sent sent;
         spec.windows().begin(rooms);
-        ReloadSend.Sent sent = favourite == null ? sends.clear(run, spec.coordinator())
-            : sends.load(run, spec, favourite, spec.move().playIn().contains(now.transport()));
-        spec.windows().sent(rooms);
+        try {
+            sent = favourite == null ? sends.clear(run, spec.coordinator())
+                : sends.load(run, spec, favourite, spec.move().playIn().contains(now.transport()));
+        } finally {
+            spec.windows().sent(rooms);
+        }
         if (favourite != null && sent.loaded()) {
             states.playedFavourite(spec.coordinator(), spec.favourite().alias(), spec.favourite().uri());
         }

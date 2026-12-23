@@ -27,7 +27,10 @@ final class RelayRoom {
     /** The first wait after a reload that did not happen; it doubles up to {@link #LONGEST_WAIT}. */
     static final Duration FIRST_WAIT = Duration.ofSeconds(5);
     static final Duration LONGEST_WAIT = Duration.ofSeconds(60);
-    /** How long a reload that never answers holds the next one back. */
+    /**
+     * How long a reload that is queued and never run holds the next one back. One that runs holds it back until it
+     * ends, however long its calls take.
+     */
     static final Duration IN_FLIGHT = Duration.ofSeconds(30);
     /** The favourite versions last sent to the relay that shutdown still looks for: each costs one queued reload. */
     static final int REMEMBERED = 4;
@@ -77,6 +80,7 @@ final class RelayRoom {
     private final Set<RelayKey> sent = new LinkedHashSet<>();
     private Deadline directUntil;
     private Deadline inFlight;
+    private boolean running;
     private Deadline waitUntil;
     private BooleanSupplier waitingSince;
     private int strikes;
@@ -202,7 +206,7 @@ final class RelayRoom {
     }
 
     synchronized boolean busy() {
-        return inFlight != null && !inFlight.hasPassed();
+        return running || inFlight != null && !inFlight.hasPassed();
     }
 
     /** Whether a reload that did not happen is still being left alone; a new command ends the wait. */
@@ -221,7 +225,13 @@ final class RelayRoom {
         inFlight = Deadline.after(ticker, IN_FLIGHT);
     }
 
+    /** The queued reload has begun to run. */
+    synchronized void running() {
+        running = true;
+    }
+
     synchronized void release() {
+        running = false;
         inFlight = null;
     }
 

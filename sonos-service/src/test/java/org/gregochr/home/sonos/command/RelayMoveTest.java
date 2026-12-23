@@ -313,15 +313,90 @@ class RelayMoveTest {
         }
     }
 
+    @Test
+    void aStopMoreThanTenSecondsIntoTheReloadsCallsIsStillTheReloadsOwn() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.ramping(1, 2))) {
+            relay.moved(1);
+            CommandId ramp = ramping(relay, 20_000);
+            RampPump.advance(relay.rig, 2, 1);
+            relay.stations.get(0).silence = Duration.ofSeconds(11);
+            Gate load = relay.rig.sonos.hold(Step.PLAY, 1);
+            relay.supervisor.tick();
+            load.awaitEntered();
+
+            // The calls have taken their time, and only now does the speaker say it stopped.
+            relay.advance(Duration.ofSeconds(11));
+            int judged = relay.rig.judged();
+            relay.rig.sonos.report(1, Bodies.transport(TransportState.STOPPED));
+            Eventually.await("the watch to see the stop", () -> relay.rig.judged() > judged);
+            load.release();
+            relay.settle();
+            relay.rig.sonos.report(1, Bodies.transport(TransportState.PLAYING));
+            RampPump.advance(relay.rig, 2, 20);
+
+            assertThat(relay.rig.await(ramp).outcome()).isInstanceOf(Outcome.Succeeded.class);
+            assertThat(relay.rig.sonos.volumeNow(2)).isEqualTo(20);
+        }
+    }
+
+    @Test
+    void aReloadStillRunningAfterThirtySecondsHasNoSecondOneQueuedBehindIt() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
+            relay.moved(1);
+            relay.rig.sonos.clearCalls();
+            relay.stations.get(0).silence = Duration.ofSeconds(11);
+            Gate load = relay.rig.sonos.hold(Step.PLAY, 1);
+            relay.supervisor.tick();
+            load.awaitEntered();
+            int reloads = relay.reloads().size();
+
+            relay.advance(Duration.ofSeconds(31));
+            relay.supervisor.tick();
+            load.release();
+            relay.settle();
+
+            // The one that was running, and nothing behind it.
+            assertThat(relay.reloads()).hasSize(reloads + 1);
+            assertThat(relay.loads()).containsExactly("load(1,own,play)");
+        }
+    }
+
+    @Test
+    void aSendThatThrowsStillLimitsHowLongAStopIsTakenForTheReloadsOwn() throws Exception {
+        try (RelayRig relay = new RelayRig(SonosRig.ramping(1, 2))) {
+            relay.moved(1);
+            CommandId ramp = ramping(relay, 60_000);
+            RampPump.advance(relay.rig, 2, 1);
+            relay.stations.get(0).silence = Duration.ofSeconds(11);
+            relay.rig.sonos.onCall(call -> {
+                if (call.startsWith("load(1")) {
+                    throw new IllegalStateException("a fault in a send");
+                }
+            });
+            relay.tick();
+            relay.rig.sonos.onCall(call -> { });
+            relay.stations.get(0).silence = Duration.ZERO;
+
+            relay.advance(ReloadWindows.LONGEST);
+            relay.rig.sonos.report(1, Bodies.transport(TransportState.STOPPED));
+
+            assertThat(relay.rig.await(ramp).outcome()).isNotNull().isNotInstanceOf(Outcome.Succeeded.class);
+        }
+    }
+
     /** Ramps the second room of the group from 40 to 20 over 5 s, and waits until the ramp is installed. */
     private static CommandId ramping(RelayRig relay) throws Exception {
+        return ramping(relay, 5_000);
+    }
+
+    private static CommandId ramping(RelayRig relay, int millis) throws Exception {
         if (relay.loads().isEmpty()) {
             relay.playsDirectly(1);
         }
         relay.rig.sonos.volumeOf(2, 40);
         relay.rig.sonos.report(2, Bodies.volume(40));
         CommandId ramp = relay.commands.ramp(key(relay, 2), Bodies.json("""
-            {"rampKey":"r1","curve":"linear","from":40,"to":20,"durationMs":5000}"""), "test");
+            {"rampKey":"r1","curve":"linear","from":40,"to":20,"durationMs":%d}""".formatted(millis)), "test");
         Eventually.await("the ramp to be installed",
             () -> relay.rig.queues.ledger().ramp(relay.rig.room(2)).isPresent());
         return ramp;

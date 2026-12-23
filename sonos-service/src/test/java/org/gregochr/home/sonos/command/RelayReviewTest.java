@@ -370,6 +370,8 @@ class RelayReviewTest {
         ticker.advance(ReloadWindows.LONGEST.minusNanos(1));
 
         assertThat(windows.stopping("room")).isTrue();
+        ticker.advance(Duration.ofNanos(1));
+        assertThat(windows.stopping("room")).isFalse();
     }
 
     @Test

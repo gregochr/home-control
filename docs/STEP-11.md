@@ -49,7 +49,9 @@ station directly. It is queued on the coordinator's queue like any command and h
 - **Ramps:** a reload to the relay is not started while a ramp covers a room of the group; it is tried again when the ramp
   ends. A reload to the station never cancels a ramp: the ramp watch treats the two addresses as one media and ignores the
   `STOPPED` that the reload itself causes: the watch leaves a room's stops alone until it has seen it stop and then play
-  again after the reload's calls, or for 10 s at most, counted from when those calls were made.
+  again after the reload's calls, or for 10 s at most, counted from when those calls were made (with no limit while they
+  are still being made). A reload that has begun to run holds the next one for its coordinator back until it ends; one
+  only queued, for 30 s.
 - It appears in `GET /v1/commands` and as a `command` event with client id `sonos-service`.
 - At most 3 reloads per room in 15 minutes. After that the room stays on the station directly for an hour (3.5, Limits).
 

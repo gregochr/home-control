@@ -25,10 +25,19 @@ import org.gregochr.home.sonos.device.TransportState;
  * @param done told what became of it, before the gate is let go
  */
 public record ReloadSpec(PlayerId coordinator, Target favourite, Move move, BooleanSupplier unchanged,
-                         ReloadWindows windows, RelayGate gate, Consumer<Result> done) implements SonosSpec {
+                         ReloadWindows windows, RelayGate gate, Done done) implements SonosSpec {
 
     /** The client a reload is queued as. */
     public static final String CLIENT = "sonos-service";
+
+    /** Told how a reload goes. */
+    public interface Done extends Consumer<Result> {
+
+        /** The reload has begun to run: {@link #accept} is now certain to follow. */
+        default void started() {
+            // Most callers only want to know how it ended.
+        }
+    }
 
     /**
      * Which favourite a reload is of.

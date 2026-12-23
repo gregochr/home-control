@@ -78,10 +78,19 @@ final class RelayReloads {
             return Optional.empty();
         }
         room.claim();
-        ReloadSpec spec = new ReloadSpec(coordinator, favourite, move, unchanged, windows, plays, result -> {
-            note(room, favourite, move, unchanged, result);
-            done.accept(result);
-        });
+        ReloadSpec.Done noted = new ReloadSpec.Done() {
+            @Override
+            public void started() {
+                room.running();
+            }
+
+            @Override
+            public void accept(ReloadSpec.Result result) {
+                note(room, favourite, move, unchanged, result);
+                done.accept(result);
+            }
+        };
+        ReloadSpec spec = new ReloadSpec(coordinator, favourite, move, unchanged, windows, plays, noted);
         Optional<CommandId> queued = queue.enqueue(entry.get().resource(), spec);
         if (queued.isEmpty()) {
             room.release();
