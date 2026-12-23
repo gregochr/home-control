@@ -55,8 +55,6 @@ final class OutsideResponses {
     private static final int OK = 200;
     private static final int SPACE = 0x20;
     private static final int DELETE = 0x7F;
-    private static final int CARRIAGE_RETURN = '\r';
-    private static final int LINE_FEED = '\n';
     private static final int CHUNK_BUFFER = 8_192;
 
     /** What the headers said that matters; everything else is dropped. */
@@ -316,34 +314,12 @@ final class OutsideResponses {
         }
     }
 
-    /**
-     * Reads one line ending in CRLF. A bare LF, a line longer than the limit and a leading space or tab (a folded
-     * header) are refused; the end of the stream first is an {@link EOFException}.
-     */
+    /** Reads one line by the rules of {@link HttpLines}. */
     private String line(int limit) throws IOException, Refusal {
-        StringBuilder line = new StringBuilder();
-        while (true) {
-            int next = in.read();
-            if (next < 0) {
-                throw new EOFException("Answer cut short");
-            }
-            if (next == LINE_FEED) {
-                throw new Refusal(ArtRefusal.BAD_RESPONSE);
-            }
-            if (next == CARRIAGE_RETURN) {
-                int after = in.read();
-                if (after < 0) {
-                    throw new EOFException("Answer cut short");
-                }
-                if (after != LINE_FEED) {
-                    throw new Refusal(ArtRefusal.BAD_RESPONSE);
-                }
-                return line.toString();
-            }
-            if (line.length() >= limit) {
-                throw new Refusal(ArtRefusal.BAD_RESPONSE);
-            }
-            line.append((char) next);
+        String line = HttpLines.read(in, limit);
+        if (line == null) {
+            throw new Refusal(ArtRefusal.BAD_RESPONSE);
         }
+        return line;
     }
 }
