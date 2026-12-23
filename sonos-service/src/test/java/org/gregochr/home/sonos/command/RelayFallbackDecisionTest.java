@@ -91,7 +91,8 @@ class RelayFallbackDecisionTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"SENT, false", "MOVED_ON, false", "FAILED, true", "SKIPPED, true", "FELL_BACK, true"})
+    @CsvSource({"SENT, false", "MOVED_ON, false", "FAILED, true", "SKIPPED, true", "FELL_BACK, true",
+        "OWED, true", "RAMP, true"})
     void aDebtIsPaidOnlyWhenTheRoomWasSentItsMusicOrHasMovedOn(ReloadSpec.Result result, boolean stillOwed) {
         try (RelayScript script = new RelayScript(1)) {
             RelayRoom room = owing(script, RelayRig.URI, TransportState.STOPPED);

@@ -411,6 +411,30 @@ class RelayServerTest {
     }
 
     @Test
+    void closingClosesThePortEvenWhileTheAcceptThreadIsBusy() throws IOException {
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch asked = new CountDownLatch(1);
+        // Held on the accept thread itself, where an interrupt closes nothing: only close() can free the port.
+        serve(address -> {
+            asked.countDown();
+            while (release.getCount() > 0) {
+                Thread.onSpinWait();
+            }
+            return false;
+        }, Ticker.system());
+        int port = server.port();
+        connect();
+        Eventually.await("the accept thread", () -> asked.getCount() == 0);
+        try {
+            server.close();
+            InetAddress loopback = InetAddress.getLoopbackAddress();
+            assertThatThrownBy(() -> new Socket(loopback, port).close()).isInstanceOf(IOException.class);
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
     void theRequestHeadIsReadByItsRules() throws IOException {
         // A stray CR before the end of a line, and a bare LF in a header, are not the end of the head.
         assertThat(parse("GET /a HTTP/1.1\r\r\n\r\n")).contains(new RequestHead("GET", "/a", false));
