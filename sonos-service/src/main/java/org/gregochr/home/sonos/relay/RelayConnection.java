@@ -29,7 +29,6 @@ final class RelayConnection {
     private final AtomicReference<EndReason> ended = new AtomicReference<>();
     /** When the request head, or the write now running, must be done; null when neither is. */
     private final AtomicReference<Deadline> due = new AtomicReference<>();
-    private volatile boolean writing;
 
     RelayConnection(Socket socket, Function<String, Optional<Station>> stations, LongSupplier ticker) {
         this.socket = socket;
@@ -42,7 +41,8 @@ final class RelayConnection {
     void expire() {
         Deadline deadline = due.get();
         if (deadline != null && deadline.hasPassed()) {
-            end(writing ? EndReason.WRITE_STUCK : EndReason.CLIENT_CLOSED);
+            // A late request head has no listener yet, so only a stuck write is ever reported.
+            end(EndReason.WRITE_STUCK);
         }
     }
 
@@ -105,8 +105,7 @@ final class RelayConnection {
         boolean started = false;
         try {
             while (ended.get() == null) {
-                Deadline slice = Deadline.after(ticker, SLICE);
-                Optional<Chunk> chunk = listener.next(started ? slice : slice.earlier(first));
+                Optional<Chunk> chunk = listener.next(Deadline.after(ticker, SLICE));
                 if (chunk.isPresent()) {
                     if (!started) {
                         write(out, headers(station, titles != null));
@@ -155,14 +154,12 @@ final class RelayConnection {
     }
 
     private void write(OutputStream out, byte[] bytes) throws IOException {
-        writing = true;
         due.set(Deadline.after(ticker, RelayServer.WRITE_TIME));
         try {
             out.write(bytes);
             out.flush();
         } finally {
             due.set(null);
-            writing = false;
         }
     }
 }

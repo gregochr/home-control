@@ -123,6 +123,13 @@ class StationSuitabilityTest {
     }
 
     @Test
+    void aStationThatAnswersAnErrorAndThenRecoversIsJudgedSuitable() {
+        rig.upstream.connection().status(503);
+        assertThat(judged(live(16))).isEqualTo(Verdict.SUITABLE);
+        assertThat(rig.upstream.opens()).isEqualTo(2);
+    }
+
+    @Test
     void anAnswerWithNoTypeIsUnsuitable() {
         assertThat(judged(rig.upstream.connection().type(null).data(frames(20)))).isEqualTo(Verdict.UNSUITABLE);
     }

@@ -55,7 +55,8 @@ final class IcyReader {
                 int size = (data[at] & 0xFF) * UNIT;
                 at++;
                 filled = 0;
-                block = size == 0 ? null : new byte[size];
+                // An empty block is over as soon as it is looked at.
+                block = new byte[size];
                 untilBlock = interval;
             }
         }

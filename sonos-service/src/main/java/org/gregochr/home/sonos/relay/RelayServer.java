@@ -81,6 +81,14 @@ public final class RelayServer implements AutoCloseable {
      */
     public synchronized void start() throws IOException {
         ServerSocket socket = new ServerSocket();
+        bind(socket);
+        server = socket;
+        run("relay-accept", () -> accept(socket));
+        run("relay-sweep", this::sweepUntilStopped);
+    }
+
+    /** Binds a new socket to the port, closing it if that fails. */
+    void bind(ServerSocket socket) throws IOException {
         boolean bound = false;
         try {
             socket.setReuseAddress(true);
@@ -91,9 +99,6 @@ public final class RelayServer implements AutoCloseable {
                 socket.close();
             }
         }
-        server = socket;
-        run("relay-accept", () -> accept(socket));
-        run("relay-sweep", this::sweepUntilStopped);
     }
 
     /** The port listened on; only after {@link #start}. */

@@ -7,7 +7,7 @@ package org.gregochr.home.sonos.relay;
 final class FrameScanner {
 
     /** The bytes needed to judge a header. */
-    static final int HEADER = 7;
+    static final int HEADER_BYTES = 7;
 
     /** A frame: its length in bytes and how long its audio plays. */
     record Frame(int length, long nanos) {
@@ -32,7 +32,8 @@ final class FrameScanner {
     /**
      * Judges the header at an offset.
      *
-     * @return the frame, or null if the bytes there are no frame header; at least {@link #HEADER} bytes must be there
+     * @return the frame, or null if the bytes there are no frame header; at least
+     *     {@link #HEADER_BYTES} bytes must be there
      */
     static Frame header(byte[] data, int at) {
         if ((data[at] & SYNC) != SYNC) {
@@ -47,9 +48,10 @@ final class FrameScanner {
      * @return the offset, or -1 if there is none in {@code [from, end)}
      */
     static int firstFrame(byte[] data, int from, int end) {
-        for (int at = from; at + HEADER <= end; at++) {
+        for (int at = from; at + HEADER_BYTES <= end; at++) {
             Frame frame = header(data, at);
-            if (frame != null && at + frame.length() + HEADER <= end && header(data, at + frame.length()) != null) {
+            if (frame != null && at + frame.length() + HEADER_BYTES <= end
+                    && header(data, at + frame.length()) != null) {
                 return at;
             }
         }
@@ -59,7 +61,7 @@ final class FrameScanner {
     private static Frame adts(byte[] data, int at) {
         int rateIndex = (data[at + 2] >> 2) & 0x0F;
         int length = (data[at + 3] & 0x03) << 11 | (data[at + 4] & SYNC) << 3 | (data[at + 5] & SYNC) >> 5;
-        if (rateIndex >= ADTS_RATES.length || length < HEADER) {
+        if (rateIndex >= ADTS_RATES.length || length < HEADER_BYTES) {
             return null;
         }
         int blocks = (data[at + 6] & 0x03) + 1;

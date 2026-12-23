@@ -81,8 +81,7 @@ final class AudioRing {
         int count = length - skip;
         makeRoom(count);
         if (skip > 0) {
-            // More than the ring holds at once: only the newest of it is kept.
-            discardTo(end);
+            // More than the ring holds at once: only the newest of it is kept, and making room has emptied it.
             end += skip;
             base = end;
             ready = end;
@@ -183,9 +182,10 @@ final class AudioRing {
 
     private void makeRoom(int count) {
         while (end + count - base > maxBytes) {
-            Mark first = frames.pollFirst();
+            // Without frames, or with one, just enough bytes go.
+            frames.pollFirst();
             Mark next = frames.peekFirst();
-            long to = first != null && next != null ? next.position() : end + count - maxBytes;
+            long to = next != null ? next.position() : end + count - maxBytes;
             discardTo(Math.min(to, end));
         }
         int held = (int) (end - base);
@@ -243,7 +243,7 @@ final class AudioRing {
 
     /** Records the frame at {@code scanned}; false when it is not all there yet. */
     private boolean nextFrame() {
-        if (end - scanned < FrameScanner.HEADER) {
+        if (end - scanned < FrameScanner.HEADER_BYTES) {
             return false;
         }
         FrameScanner.Frame frame = FrameScanner.header(store, offset + (int) (scanned - base));

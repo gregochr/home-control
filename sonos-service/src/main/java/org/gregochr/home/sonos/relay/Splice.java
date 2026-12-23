@@ -21,7 +21,7 @@ final class Splice {
         List<Start> starts = new ArrayList<>();
         long played = 0;
         int at = FrameScanner.firstFrame(data, 0, end);
-        while (at >= 0 && at + FrameScanner.HEADER <= end) {
+        while (at >= 0 && at + FrameScanner.HEADER_BYTES <= end) {
             FrameScanner.Frame frame = FrameScanner.header(data, at);
             if (frame == null || at + frame.length() > end) {
                 break;

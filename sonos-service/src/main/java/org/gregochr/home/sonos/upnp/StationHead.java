@@ -19,13 +19,14 @@ import org.gregochr.home.sonos.relay.UnsuitableException;
  */
 record StationHead(int status, Map<String, String> headers) {
 
-    private static final Pattern STATUS = Pattern.compile("(?:HTTP/1\\.[01]|ICY) ([0-9]{3})(?: .*)?");
+    private static final int OK = 200;
+    private static final Pattern STATUS_LINE = Pattern.compile("(?:HTTP/1\\.[01]|ICY) ([0-9]{3})(?: .*)?");
     private static final Pattern DIGITS = Pattern.compile("[0-9]{1,9}");
     private static final Set<String> KEPT = Set.of("content-type", "content-length", "content-encoding",
         "transfer-encoding", "icy-metaint", "location");
 
     static StationHead read(InputStream in) throws IOException {
-        Matcher status = STATUS.matcher(line(in, OutsideResponses.STATUS_LINE_MAX));
+        Matcher status = STATUS_LINE.matcher(line(in, OutsideResponses.STATUS_LINE_MAX));
         if (!status.matches()) {
             throw bad();
         }
@@ -49,8 +50,9 @@ record StationHead(int status, Map<String, String> headers) {
         return headers.get(name);
     }
 
+    /** The title interval of the audio; an answer that is not {@code 200} has no audio, so none. */
     int metadataInterval() throws IOException {
-        String value = header("icy-metaint");
+        String value = status == OK ? header("icy-metaint") : null;
         if (value == null) {
             return 0;
         }
@@ -60,8 +62,14 @@ record StationHead(int status, Map<String, String> headers) {
         return Integer.parseInt(value);
     }
 
-    /** The body is read as it comes, so no coding of any kind is accepted. */
+    /**
+     * The body is read as it comes, so no coding of any kind is accepted. Only a {@code 200} body is ever read:
+     * judging another answer's would refuse for good a station that is only busy or moved.
+     */
     private void checkPlain() throws IOException {
+        if (status != OK) {
+            return;
+        }
         for (String name : new String[] {"content-encoding", "transfer-encoding"}) {
             if (!"identity".equalsIgnoreCase(headers.getOrDefault(name, "identity"))) {
                 throw new UnsuitableException();
