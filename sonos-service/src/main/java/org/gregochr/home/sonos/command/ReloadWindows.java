@@ -39,10 +39,10 @@ public final class ReloadWindows {
         rooms.forEach(room -> windows.put(room, new Window(Deadline.after(ticker, LONGEST), false, false)));
     }
 
-    /** The reload's calls have been made. */
+    /** The reload's calls have been made: the limit counts from now, so that slow calls do not use it up. */
     void sent(Collection<String> rooms) {
         rooms.forEach(room -> windows.computeIfPresent(room,
-            (key, open) -> new Window(open.until(), true, open.stopped())));
+            (key, open) -> new Window(Deadline.after(ticker, LONGEST), true, open.stopped())));
     }
 
     /** Whether a room's stop is the reload's own. */

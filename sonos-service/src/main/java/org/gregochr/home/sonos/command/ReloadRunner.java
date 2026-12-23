@@ -67,15 +67,18 @@ final class ReloadRunner {
     private Attempt attempt(Run run, ReloadSpec spec, ReloadOnce done) {
         PlayerId coordinator = spec.coordinator();
         CallResult<List<Favourite>> browse = transport.favourites(coordinator, run.callDeadline());
-        if (browse instanceof CallResult.Failure<List<Favourite>> failure) {
-            return Attempt.failed(failure);
+        if (browse instanceof CallResult.Ok<List<Favourite>> ok) {
+            Optional<Favourite> listed = ok.value().stream()
+                .filter(found -> FavouriteIds.of(found.id()).equals(spec.favourite().id())).findFirst();
+            if (listed.isEmpty()) {
+                refreshFavourites.run();
+            }
+            return onSpeaker(run, spec, listed, done);
         }
-        Optional<Favourite> listed = ((CallResult.Ok<List<Favourite>>) browse).value().stream()
-            .filter(found -> FavouriteIds.of(found.id()).equals(spec.favourite().id())).findFirst();
-        if (listed.isEmpty()) {
-            refreshFavourites.run();
-        }
-        return onSpeaker(run, spec, listed, done);
+        // Back to the station, the kept copy says what to load: a failed browse does not stand in the way.
+        return !spec.move().relayed() && spec.favourite().copy() != null
+            ? onSpeaker(run, spec, Optional.empty(), done)
+            : Attempt.failed((CallResult.Failure<List<Favourite>>) browse);
     }
 
     /** What the household and the speaker say, read directly, and the ramps. */
@@ -102,7 +105,8 @@ final class ReloadRunner {
         }
         Catalogue catalogue = states.catalogue();
         if (spec.move().relayed()
-                && RampCover.covers(catalogue, group.get().members(), run.context().ledger()::ramp)) {
+                && RampCover.covers(catalogue, group.get().members(), run.context().ledger()::ramp,
+                    run.context().ledger()::rampAccepted)) {
             return Attempt.skipped(ReloadSpec.Result.RAMP);
         }
         return checked(run, spec, favourite.orElse(null), group.get(), now, done);

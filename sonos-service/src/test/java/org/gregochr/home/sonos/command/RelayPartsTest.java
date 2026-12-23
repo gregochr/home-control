@@ -121,9 +121,9 @@ class RelayPartsTest {
             Eventually.await("the ramp", () -> rig.queues.ledger().ramp(rig.room(2)).isPresent());
 
             assertThat(RampCover.covers(rig.states.catalogue(), List.of(FakeIds.player(2)),
-                room -> RampCommands.ramp(rig.queues, room))).isTrue();
+                room -> RampCommands.ramp(rig.queues, room), room -> false)).isTrue();
             assertThat(RampCover.covers(rig.states.catalogue(), List.of(FakeIds.player(1)),
-                room -> RampCommands.ramp(rig.queues, room))).isFalse();
+                room -> RampCommands.ramp(rig.queues, room), room -> false)).isFalse();
         }
     }
 
@@ -139,7 +139,7 @@ class RelayPartsTest {
             var view = RampCommands.ramp(rig.queues, rig.room(2));
 
             assertThat(RampCover.covers(rig.states.catalogue(), List.of(FakeIds.player(2)),
-                room -> room.equals(rig.room(1)) ? view : java.util.Optional.empty())).isTrue();
+                room -> room.equals(rig.room(1)) ? view : java.util.Optional.empty(), room -> false)).isTrue();
         }
     }
 

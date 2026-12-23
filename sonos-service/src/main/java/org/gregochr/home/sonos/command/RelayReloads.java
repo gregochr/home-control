@@ -70,10 +70,11 @@ final class RelayReloads {
     Optional<CommandId> send(PlayerId coordinator, ReloadSpec.Target favourite, ReloadSpec.Move move,
                              BooleanSupplier unchanged, Consumer<ReloadSpec.Result> done) {
         Optional<Catalogue.RoomEntry> entry = states.catalogue().roomOf(coordinator);
+        RelayRoom room = plays.rooms().of(coordinator);
         if (entry.isEmpty()) {
+            room.failed(unchanged);
             return Optional.empty();
         }
-        RelayRoom room = plays.rooms().of(coordinator);
         room.claim();
         ReloadSpec spec = new ReloadSpec(coordinator, favourite, move, unchanged, windows, plays, result -> {
             note(room, favourite, move, unchanged, result);
@@ -82,6 +83,7 @@ final class RelayReloads {
         Optional<CommandId> queued = queue.enqueue(entry.get().resource(), spec);
         if (queued.isEmpty()) {
             room.release();
+            room.failed(unchanged);
         }
         return queued;
     }
@@ -94,11 +96,16 @@ final class RelayReloads {
                 // What was just set, until the speaker's event says so: the next tick must not act on the old address.
                 room.media = address(favourite, move);
                 room.settled();
+                room.paid();
+                if (!move.relayed()) {
+                    // It can be moved again, once the station is learned again.
+                    room.onRelay(false);
+                }
                 if (!move.resume()) {
                     room.reloaded();
                 }
             }
-            case SKIPPED, FAILED, MOVED_ON -> room.failed(unchanged);
+            case SKIPPED, FAILED, FELL_BACK, MOVED_ON -> room.failed(unchanged);
             case OWED -> {
                 room.failed(unchanged);
                 room.owe(favourite.id(), unchanged);

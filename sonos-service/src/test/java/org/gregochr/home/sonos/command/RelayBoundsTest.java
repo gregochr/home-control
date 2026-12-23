@@ -105,7 +105,7 @@ class RelayBoundsTest {
     }
 
     @Test
-    void aFailedReloadWaitsFiveThenTwiceAsLongAndARecoveryStopsAfterFiveTries() throws Exception {
+    void aFailedReloadWaitsFiveThenTwiceAsLongUpToAMinute() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1), false)) {
             RelayEdgeTest.leftOver(relay, RelayRig.id());
             relay.rig.sonos.failAlways(Step.SET_URI, 1, new CallResult.TimedOut<>(Step.SET_URI, false));
@@ -124,8 +124,7 @@ class RelayBoundsTest {
             }
             relay.advance(Duration.ofMinutes(1));
             relay.tick();
-
-            assertThat(relay.reloads()).hasSize(5);
+            assertThat(relay.reloads()).hasSize(6);
         }
     }
 

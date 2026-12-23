@@ -204,13 +204,16 @@ class StationLifecycleTest {
         gate.awaitReached();
         four.stream().skip(1).forEach(station -> station.listen(Rig.SPEAKER).orElseThrow());
         Station fifth = rig.station();
+        assertThat(fifth.refused()).isFalse();
         assertThat(fifth.listen(Rig.SPEAKER)).isEmpty();
+        assertThat(fifth.refused()).isTrue();
         assertThat(fifth.awaitAudio(rig.soon())).isFalse();
         first.close();
         rig.ticker.advance(Duration.ofSeconds(61));
         gate.release();
         rig.awaitStopped(four.getFirst());
         assertThat(fifth.listen(Rig.SPEAKER)).isPresent();
+        assertThat(fifth.refused()).isFalse();
     }
 
     @Test
@@ -226,6 +229,8 @@ class StationLifecycleTest {
         assertThat(listener.ended()).isTrue();
         assertThat(station.listen(Rig.SPEAKER)).isEmpty();
         assertThat(rig.station().listen(Rig.SPEAKER)).isEmpty();
+        // Closed is not the same as turned away for want of a place.
+        assertThat(station.refused()).isFalse();
         assertThat(rig.upstream.opens()).isEqualTo(1);
     }
 

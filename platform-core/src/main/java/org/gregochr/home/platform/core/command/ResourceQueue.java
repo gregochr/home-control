@@ -410,6 +410,15 @@ final class ResourceQueue extends LockedQueue {
     }
 
     /** Names the running command if it is of the family and was accepted before {@code intoSequence}. */
+    boolean rampAccepted() {
+        lock.lock();
+        try {
+            return lane.accepted(queued, running);
+        } finally {
+            lock.unlock();
+        }
+    }
+
     Optional<CommandId> runningBefore(CommandFamily family, long intoSequence) {
         lock.lock();
         try {

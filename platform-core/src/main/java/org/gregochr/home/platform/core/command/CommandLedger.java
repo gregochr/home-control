@@ -255,6 +255,21 @@ public interface CommandLedger {
     Optional<RampView> ramp(ResourceId resource);
 
     /**
+     * Tells whether a resource has a ramp accepted and not over: installed, or its command queued or resolving. A
+     * caller that would disturb the device uses it, as a ramp that is about to start reads what it finds.
+     *
+     * <p>Locking: it takes that one queue's lock and no other. The default sees only an installed ramp, for a ledger
+     * of a test that queues none.
+     *
+     * @param resource the resource
+     * @return true if it has one
+     * @throws IllegalArgumentException if the resource is not registered
+     */
+    default boolean rampAccepted(ResourceId resource) {
+        return ramp(resource).isPresent();
+    }
+
+    /**
      * The commit point of a ramp that ends by pausing (STEP-9 2.9): from here the ramp can no longer be cancelled.
      *
      * @param resource the resource the ramp is on

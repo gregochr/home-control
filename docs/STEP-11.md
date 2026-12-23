@@ -42,7 +42,7 @@ station directly. It is queued on the coordinator's queue like any command and h
 - **Ramps:** a reload to the relay is not started while a ramp covers a room of the group; it is tried again when the ramp
   ends. A reload to the station never cancels a ramp: the ramp watch treats the two addresses as one media and ignores the
   `STOPPED` that the reload itself causes: the watch leaves a room's stops alone until it has seen it stop and then play
-  again after the reload's calls, or for 10 s at most.
+  again after the reload's calls, or for 10 s at most, counted from when those calls were made.
 - It appears in `GET /v1/commands` and as a `command` event with client id `sonos-service`.
 - At most 3 reloads per room in 15 minutes. After that the room stays on the station directly for an hour (3.5, Limits).
 
@@ -61,7 +61,10 @@ The address is kept in memory by favourite id, with the favourite's own URI; whe
 a restart each station is learned again on its first play. An unsuitable station is not tried again for 24 hours.
 
 A favourite started in the Sonos app is learned from but not reloaded (section 9). When a station is judged suitable,
-every coordinator playing that favourite directly by a command of this service is moved. The direct read, the wait for the
+every coordinator playing that favourite directly by a command of this service is moved. A move that loaded nothing (skipped,
+refused by the queue, or certainly never delivered) stays pending and is tried again with the back-off of 3.5; one that fell
+back to the station is not repeated. A room sent back to its station can be moved again once the station is learned again.
+A ramp that is queued or resolving holds a move back as a running one does. The direct read, the wait for the
 verdict and the wait for audio before a move run off the tick's thread, at most one of them for a coordinator at a time.
 
 ### 3.3 Playing a known station
@@ -93,12 +96,17 @@ Each of these ends with a guarded reload to the station, which also fetches a fr
   is `unreachable`: one warning is logged, and it is tried again after an hour. The check stays until the speaker connects,
   the room is found to hold something else, or the reload to the station has been sent; a failed reload, or a command to the
   group, does not drop it. After a command the reload still moves the room off the relay but no longer starts a stopped room.
+- **A speaker turned away** because four other stations held all the places (a room that was paused): the room is given its
+  station, and played only if it is still heard.
+- The station judged is the one the room was given, not one learned since under the same favourite.
 - **A quiet room on a station that can no longer be served** (forgotten or unsuitable) while `PAUSED` or `STOPPED` is given
   the favourite's own address without playing.
-- **Shutdown:** before the queues stop, every room playing the relay is queued for a reload to the station, and a room still
-  owed its music (below) is started. The queues' own 8 s drain runs them and the relay is closed after it, so the whole stop
-  has one limit inside the 20 s grace period. Shutdown first waits, at most 2 s, for relay addresses already being sent; it
-  does not wait for a tick. A play or move that had not yet sent the relay address goes direct or is dropped.
+- **Shutdown:** before the queues stop, a room still owed its music (below) is queued to be started, and every room playing
+  the relay, or being moved to it, is queued for a reload to the station (both for a room that is owed and on the relay: the
+  `Play` that seemed to fail may have worked). No command count stops the hand-back; the direct read under the lock does. The
+  queues' own 8 s drain runs them and the relay is closed after it, so hand-backs finish by about 10 s of the 20 s grace
+  period. Shutdown first waits, at most 2 s, for relay addresses already being sent; it does not wait for a tick. A play or
+  move that had not yet sent the relay address goes direct or is dropped.
 - **Start-up after a crash:** once favourites are loaded, any room holding a relay address, in any transport state, is given
   the favourite instead. It plays only if the first report said `PLAYING` and no command for the room has been
   accepted since start-up; a room found `STOPPED` stays stopped but works when play is next pressed. The room stops being
@@ -114,17 +122,21 @@ nothing played).
 
 **A load is two calls.** `SetAVTransportURI` stops the room and `Play` starts it, and either can fail or time out after
 working. So after a failure the room is read. If it holds the new address and is not playing, `Play` is sent once more; for a
-move to the relay that still fails, the station is loaded in the same hold. A room still not playing is **owed its music**:
-it is retried from the tick, only while no command has been accepted for the group and only if a direct read finds it
-`STOPPED` on what was set, at most 5 times, then one warning. A favourite **play** that fails through the relay is played
-directly once, in the same command, and counts as a miss towards `unreachable`.
+move to the relay that still fails, the station is loaded in the same hold. A room still not playing is **owed its music**,
+and so is one that does not show the new address after a failure that may yet have been delivered (a timeout, a reset). The
+debt is paid from the tick, only while no command has been accepted for the group and only if a direct read finds the room
+`STOPPED` on what was set (or still heard on a station that has failed): at most 5 tries, then one warning. A try the queue
+refuses (an offline speaker, a full queue) is not counted. The debt ends as soon as the room reports `PLAYING`, so a room
+stopped later is never restarted. A favourite **play** that fails through the relay is played directly once, in the same
+command, and counts as a miss towards `unreachable`.
 
 **Limits.** A reload that fails or is skipped is tried again after 5, 10, 20, 40 and then every 60 s for that room, until one
 succeeds or a new command is accepted. A skipped reload whose favourite is missing from the browse asks for a favourites
 refresh. A room is moved to the relay only while a reload back would still fit the limit of 3 in 15 minutes; a reload to the
 station is never refused by the limit. A station with listeners is not forgotten because another play got no audio within
 2 s: it is no longer offered until it has been learned again, and its listeners are left to the 10 s rule. A room left over
-from an earlier run is given 5 tries; after that it is left as it is until it is loaded with something else.
+from an earlier run is given 5 tries (and 5 more at music such a try left owed); after that it is left as it is until it is
+loaded with something else. A reload back to the station does not need the browse when the favourite's copy is kept.
 
 ### 3.6 State
 - **The relay URI** is `x-rincon-mp3radio://<advertised ip>:8791/radio/<favourite id>`, for AAC as well as MP3 (the

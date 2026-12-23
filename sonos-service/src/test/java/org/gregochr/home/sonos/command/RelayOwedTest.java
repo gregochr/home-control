@@ -148,7 +148,7 @@ class RelayOwedTest {
                 case "commanded" -> relay.commands.transport("room_1", TransportSpec.Action.PAUSE, "test");
                 case "other media" -> relay.rig.sonos.loadedOf(1, "x-rincon-queue:1", null);
                 case "paused" -> relay.rig.sonos.transportOf(1, TransportState.PAUSED);
-                default -> relay.rig.sonos.transportOf(1, TransportState.PLAYING);
+                default -> relay.shows(1, TransportState.PLAYING, RelayRig.URI);
             }
             relay.settle();
             relay.rig.sonos.clearCalls();
@@ -169,6 +169,7 @@ class RelayOwedTest {
         try (RelayRig relay = quiet(); LogCapture log = new LogCapture(RelayFallbacks.class)) {
             relay.rig.sonos.failAlways(Step.PLAY, 1, timedOut(Step.PLAY));
             relay.tick();
+            relay.reportsBack(1);
             relay.rig.sonos.clearCalls();
 
             for (int i = 0; i < 12; i++) {

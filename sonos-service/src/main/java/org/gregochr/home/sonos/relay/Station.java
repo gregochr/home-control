@@ -9,6 +9,7 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Waiter;
@@ -43,6 +44,7 @@ public final class Station implements RelayStation {
     private Thread owner;
     private boolean running;
     private boolean closed;
+    private boolean refused;
     private int listeners;
     private long idleSince;
     private long startedAt;
@@ -93,6 +95,7 @@ public final class Station implements RelayStation {
         lock.lock();
         try {
             if (!ensureRunning()) {
+                refused = !closed && verdict != Verdict.UNSUITABLE;
                 return Optional.empty();
             }
             listeners++;
@@ -105,20 +108,17 @@ public final class Station implements RelayStation {
 
     @Override
     public boolean listening() {
-        lock.lock();
-        boolean served = listeners > 0;
-        lock.unlock();
-        return served;
+        return locked(() -> listeners > 0);
+    }
+
+    @Override
+    public boolean refused() {
+        return locked(() -> refused);
     }
 
     /** Whether valid audio has arrived within the silence that would count as a cut. */
     public boolean flowing() {
-        lock.lock();
-        try {
-            return flowingLocked();
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> flowingLocked());
     }
 
     /** How long there has been no audio: since the last of it, or since opening. Zero when not open. */
@@ -138,33 +138,18 @@ public final class Station implements RelayStation {
     /** The joins that found no match in the last ten minutes. */
     @Override
     public int failedJoins() {
-        lock.lock();
-        try {
-            return history.failedJoins(ticker.getAsLong());
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> history.failedJoins(ticker.getAsLong()));
     }
 
     /** The verdict so far. */
     @Override
     public Verdict verdict() {
-        lock.lock();
-        try {
-            return verdict;
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> verdict);
     }
 
     /** The upstream's content type, once it has answered. */
     public Optional<String> contentType() {
-        lock.lock();
-        try {
-            return Optional.ofNullable(contentType);
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> Optional.ofNullable(contentType));
     }
 
     /**
@@ -176,23 +161,13 @@ public final class Station implements RelayStation {
      */
     @Override
     public boolean connectedSince(InetAddress from, long since) {
-        lock.lock();
-        try {
-            return history.connectedSince(from, since);
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> history.connectedSince(from, since));
     }
 
     /** The latest connections that ended, oldest first. */
     @Override
     public List<Ending> endings() {
-        lock.lock();
-        try {
-            return history.endings();
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> history.endings());
     }
 
     /** Stops the station for good: its upstream is closed and its listeners end. */
@@ -212,6 +187,16 @@ public final class Station implements RelayStation {
             stream.close();
         }
         Stations.stop(thread);
+    }
+
+    /** Reads with the lock held. */
+    private <T> T locked(Supplier<T> read) {
+        lock.lock();
+        try {
+            return read.get();
+        } finally {
+            lock.unlock();
+        }
     }
 
     private boolean openAndAwait(Deadline deadline, BooleanSupplier ready) {
@@ -244,6 +229,7 @@ public final class Station implements RelayStation {
             return false;
         }
         running = true;
+        refused = false;
         heardAudio = false;
         silenceLimit = Puller.SILENCE_LEAST;
         startedAt = ticker.getAsLong();
@@ -304,12 +290,7 @@ public final class Station implements RelayStation {
     }
 
     boolean wanted() {
-        lock.lock();
-        try {
-            return wantedLocked();
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> wantedLocked());
     }
 
     /** Publishes the open stream so that closing can end it; false if the station closed meanwhile. */
@@ -352,30 +333,15 @@ public final class Station implements RelayStation {
     }
 
     boolean holdsAudio() {
-        lock.lock();
-        try {
-            return ring.end() > ring.base();
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> ring.end() > ring.base());
     }
 
     byte[] held() {
-        lock.lock();
-        try {
-            return ring.held();
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> ring.held());
     }
 
     long audioNanos() {
-        lock.lock();
-        try {
-            return ring.audioNanos();
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> ring.audioNanos());
     }
 
     void append(byte[] data, int from, int length) {
@@ -394,12 +360,7 @@ public final class Station implements RelayStation {
     }
 
     Set<String> titlesReplaced(long overlap) {
-        lock.lock();
-        try {
-            return ring.titlesReplaced(overlap);
-        } finally {
-            lock.unlock();
-        }
+        return locked(() -> ring.titlesReplaced(overlap));
     }
 
     void title(String title) {

@@ -2,6 +2,7 @@ package org.gregochr.home.platform.core.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Optional;
 import java.util.UUID;
 
 import org.gregochr.home.platform.core.ResourceId;
@@ -85,5 +86,16 @@ class RampAimedTest {
 
         Mockito.verify(plain).pointRefused(lounge, ramp);
         Mockito.verifyNoMoreInteractions(plain);
+    }
+
+    @Test
+    void aLedgerThatQueuesNothingAcceptsOnlyTheRampItHasInstalled() {
+        CommandLedger plain = Mockito.mock(CommandLedger.class, Mockito.CALLS_REAL_METHODS);
+        rig.install("lounge", rig.spec("dusk", RampRig.plan(RampRig.GLIDING, 80, 20, 60_000)));
+        Mockito.doReturn(rig.ramp("lounge")).when(plain).ramp(lounge);
+
+        assertThat(plain.rampAccepted(lounge)).isTrue();
+        Mockito.doReturn(Optional.empty()).when(plain).ramp(lounge);
+        assertThat(plain.rampAccepted(lounge)).isFalse();
     }
 }

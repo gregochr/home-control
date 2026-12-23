@@ -180,7 +180,7 @@ class RelayRecoveryTest {
     }
 
     @Test
-    void aCheckWhoseReloadLeavesTheRoomOwedHandsOverToTheRetries() throws Exception {
+    void aCheckWhoseReloadLeavesTheRoomOwedKeepsBoth() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.onNewStation = station -> station.connected = false;
             relay.moved(1);
@@ -189,7 +189,7 @@ class RelayRecoveryTest {
 
             relay.tick();
 
-            assertThat(relay.plays.rooms().of(ONE).check).isNull();
+            assertThat(relay.plays.rooms().of(ONE).check).isNotNull();
             assertThat(relay.plays.rooms().of(ONE).owed).isNotNull();
         }
     }
@@ -225,7 +225,8 @@ class RelayRecoveryTest {
     @Test
     void aMoveForARoomNeverPlayedHereIsNotRemembered() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
-            relay.plays.movedToRelay(ONE);
+            relay.plays.movedToRelay(ONE, "id", new org.gregochr.home.sonos.testing.FakeStation(
+                new StationAddress("https://stream.example.com/one")));
 
             assertThat(relay.plays.rooms().of(ONE).intent).isNull();
         }
@@ -360,10 +361,11 @@ class RelayRecoveryTest {
     }
 
     @Test
-    void anOwedRoomThatIsStillChangingStateIsStarted() throws Exception {
+    void anOwedRoomThatIsStillChangingStateIsNotSentToUntilItSettles() throws Exception {
         try (RelayRig relay = quiet()) {
             failPlays(relay, 2);
             relay.tick();
+            relay.stations.get(0).silence = Duration.ZERO;
             relay.rig.sonos.transportOf(1, TransportState.TRANSITIONING);
             relay.rig.sonos.clearCalls();
             relay.advance(Duration.ofSeconds(5));

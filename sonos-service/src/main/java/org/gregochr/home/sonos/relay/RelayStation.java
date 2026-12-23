@@ -52,4 +52,11 @@ public interface RelayStation {
      * @return true if one is
      */
     boolean listening();
+
+    /**
+     * Whether a speaker was last turned away because other stations held all the places.
+     *
+     * @return true if it was, and the station has not run since
+     */
+    boolean refused();
 }

@@ -4,10 +4,13 @@ import java.util.EnumSet;
 import java.util.Optional;
 import java.util.Set;
 
+import org.gregochr.home.platform.core.command.CommandId;
+
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.room.RelayDirectory;
 import org.gregochr.home.sonos.room.RelayUris;
 
 /**
@@ -30,8 +33,11 @@ final class RelayHandBack {
     private final RelayPlays plays;
     private final CommandCounts counts;
     private final SonosTransport transport;
+    private final RelayDirectory directory;
 
-    RelayHandBack(RelayReloads reloads, RelayPlays plays, CommandCounts counts, SonosTransport transport) {
+    RelayHandBack(RelayReloads reloads, RelayPlays plays, CommandCounts counts, SonosTransport transport,
+                  RelayDirectory directory) {
+        this.directory = directory;
         this.reloads = reloads;
         this.plays = plays;
         this.counts = counts;
@@ -55,18 +61,21 @@ final class RelayHandBack {
     }
 
     private void recover(PlayerId player, RelayRoom room, String favouriteId) {
-        room.recoveries++;
         // A room is started again only if it was playing and nobody has commanded it since the service started.
         boolean untouched = counts.uncommanded(player);
         Set<TransportState> playIn = untouched && room.firstTransport == TransportState.PLAYING ? WAS_PLAYING : HEARD;
-        reloads.send(player, reloads.stationTarget(favouriteId), ReloadSpec.Move.toStation(ANY, playIn),
-            counts.unchanged(player), result -> {
+        Optional<CommandId> queued = reloads.send(player, reloads.stationTarget(favouriteId),
+            ReloadSpec.Move.toStation(ANY, playIn), counts.unchanged(player), result -> {
                 // A room left stopped is from now on owed its music, which has tries of its own.
                 if (result == ReloadSpec.Result.SENT || result == ReloadSpec.Result.MOVED_ON
                         || result == ReloadSpec.Result.OWED) {
                     room.leftOver = false;
                 }
             });
+        // A reload the queue refused was no try.
+        if (queued.isPresent()) {
+            room.recoveries++;
+        }
     }
 
     /**
@@ -88,12 +97,14 @@ final class RelayHandBack {
         if (owed != null && owed.unchanged().getAsBoolean()) {
             reloads.send(coordinator, reloads.stationTarget(owed.favouriteId()),
                 new ReloadSpec.Move(null, STOPPED, STOPPED, true), owed.unchanged(), result -> { });
-            return;
         }
+        // Queued too after a debt: the Play that seemed to fail may have worked. No command count stands in its way,
+        // only what the speaker says under the lock: a room on its way to the relay is not yet seen there.
         RelayRoom.Intent intent = room.intent;
         RelayUris.favouriteId(room.media)
-            .or(() -> Optional.ofNullable(intent).filter(RelayRoom.Intent::relayed).map(RelayRoom.Intent::favouriteId))
+            .or(() -> Optional.ofNullable(intent).map(RelayRoom.Intent::favouriteId)
+                .filter(id -> directory.held(id).isPresent()))
             .ifPresent(favouriteId -> reloads.send(coordinator, reloads.stationTarget(favouriteId),
-                ReloadSpec.Move.toStation(ANY, HEARD), counts.unchanged(coordinator), result -> { }));
+                ReloadSpec.Move.toStation(ANY, HEARD), () -> true, result -> { }));
     }
 }

@@ -64,15 +64,16 @@ final class ReloadSend {
         }
         String target = relayUri == null ? favourite.uri() : relayUri;
         if (!RelayUris.sameMedia(target, now.get().mediaUri())) {
-            // The new address never reached the speaker.
-            ReloadSpec.Result result = spec.move().resume() ? ReloadSpec.Result.OWED : ReloadSpec.Result.FAILED;
+            // Not there yet. Unless the speaker certainly did nothing, it may still arrive and stop the room.
+            ReloadSpec.Result result = spec.move().resume() || !DeviceOutcomes.notDelivered(failure)
+                ? ReloadSpec.Result.OWED : ReloadSpec.Result.FAILED;
             return new Sent(result, failure, false);
         }
         if (heard(now.get())) {
             return new Sent(ReloadSpec.Result.SENT, null, true);
         }
         if (now.get().transport() == TransportState.PAUSED) {
-            return new Sent(ReloadSpec.Result.FAILED, failure, true);
+            return new Sent(ReloadSpec.Result.FELL_BACK, failure, true);
         }
         return playAgain(run, spec, favourite, failure, target);
     }
@@ -85,7 +86,7 @@ final class ReloadSend {
             return new Sent(ReloadSpec.Result.SENT, null, true);
         }
         if (spec.move().relayed() && station(run, coordinator, favourite)) {
-            return new Sent(ReloadSpec.Result.FAILED, failure, true);
+            return new Sent(ReloadSpec.Result.FELL_BACK, failure, true);
         }
         return new Sent(ReloadSpec.Result.OWED, failure, true);
     }

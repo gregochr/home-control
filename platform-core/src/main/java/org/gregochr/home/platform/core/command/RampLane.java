@@ -78,6 +78,12 @@ final class RampLane {
 
     // What lock-free readers see
 
+    /** Whether a ramp is installed, or a ramp's command waits or runs here. */
+    boolean accepted(List<QueuedCommand> queued, RunningCommand running) {
+        return view().isPresent() || queued.stream().anyMatch(command -> command.spec() instanceof RampCommand)
+            || running != null && running.command().spec() instanceof RampCommand;
+    }
+
     Optional<RampView> view() {
         return Optional.ofNullable(active).map(ActiveRamp::view);
     }

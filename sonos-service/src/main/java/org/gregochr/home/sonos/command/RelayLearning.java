@@ -9,6 +9,7 @@ import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
+import org.gregochr.home.platform.core.command.CommandId;
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -180,15 +181,20 @@ final class RelayLearning {
             return;
         }
         RelayRoom room = plays.rooms().of(coordinator);
-        reloads.send(coordinator, favourite, ReloadSpec.Move.toRelay(known.relayUri(), PLAYING), move.unchanged(),
-            result -> {
+        Optional<CommandId> queued = reloads.send(coordinator, favourite,
+            ReloadSpec.Move.toRelay(known.relayUri(), PLAYING), move.unchanged(), result -> {
                 if (result == ReloadSpec.Result.SENT) {
-                    plays.movedToRelay(coordinator);
+                    plays.movedToRelay(coordinator, favourite.id(), known.station());
                     plays.check(coordinator, favourite.id(), known.station(), since, move.unchanged());
-                } else if (result == ReloadSpec.Result.RAMP) {
+                } else if (result == ReloadSpec.Result.SKIPPED || result == ReloadSpec.Result.FAILED
+                        || result == ReloadSpec.Result.RAMP) {
+                    // Nothing was loaded: tried again, after the back-off the reload's note sets.
                     room.pending = move;
                 }
             });
+        if (queued.isEmpty()) {
+            room.pending = move;
+        }
     }
 
     private Set<PlayerId> members(PlayerId coordinator) {

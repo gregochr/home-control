@@ -15,7 +15,6 @@ import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.RelaySource;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.room.RelayDirectory;
-import org.gregochr.home.sonos.room.RelayUris;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -88,16 +87,16 @@ public final class RelayPlays implements RelayHook {
     @Override
     public void played(PlayerId coordinator, PlaySpec spec, FavouritePlay result, Offer offer) {
         RelayRoom room = rooms.of(coordinator);
-        room.played();
         if (!(spec instanceof FavouriteSpec favourite)) {
-            room.intent = null;
+            room.played(null);
             return;
         }
-        room.intent = new RelayRoom.Intent(favourite.favouriteId(), result.uri(), result.relayed(), false);
+        room.played(new RelayRoom.Intent(favourite.favouriteId(), result.uri(), result.relayed(), false));
         if (result.missedRelay()) {
             miss();
         }
         if (result.relayed()) {
+            room.give(favourite.favouriteId(), offer.station());
             took(favourite.favouriteId(), favourite.alias(), result.relayedFrom());
             check(coordinator, favourite.favouriteId(), offer.station(), offer.since(),
                 counts.unchangedSincePlay(coordinator));
@@ -119,31 +118,16 @@ public final class RelayPlays implements RelayHook {
             Deadline.after(ticker, CONNECT_WITHIN), unchanged, false, false);
     }
 
-    /** A reload gave the coordinator a relay address. */
-    void movedToRelay(PlayerId coordinator) {
+    /** A reload gave the coordinator a relay address of a station. */
+    void movedToRelay(PlayerId coordinator, String favouriteId, RelayStation station) {
         RelayRoom room = rooms.of(coordinator);
-        RelayRoom.Intent intent = room.intent;
-        if (intent != null) {
-            room.intent = new RelayRoom.Intent(intent.favouriteId(), intent.uri(), true, intent.seen());
-        }
+        room.give(favouriteId, station);
+        room.onRelay(true);
     }
 
-    /**
-     * A speaker reported what it is loaded with: once it has shown what was started, anything else ends the note.
-     */
+    /** A speaker reported what it is loaded with. */
     void observed(PlayerId player, String uri) {
-        RelayRoom room = rooms.of(player);
-        RelayRoom.Intent intent = room.intent;
-        if (intent == null) {
-            return;
-        }
-        boolean same = RelayUris.sameMedia(intent.uri(), uri)
-            || RelayUris.favouriteId(uri).filter(intent.favouriteId()::equals).isPresent();
-        if (same) {
-            room.intent = new RelayRoom.Intent(intent.favouriteId(), intent.uri(), intent.relayed(), true);
-        } else if (intent.seen()) {
-            room.intent = null;
-        }
+        rooms.of(player).observed(uri);
     }
 
     @Override

@@ -80,12 +80,13 @@ class RelayEdgeTest {
             leftOver(relay, RelayRig.id());
             relay.rig.sonos.failAlways(Step.SET_URI, 1, timedOut(Step.SET_URI));
 
-            for (int i = 0; i < 8; i++) {
+            for (int i = 0; i < 6; i++) {
                 relay.tick();
                 relay.advance(Duration.ofSeconds(61));
             }
 
-            assertThat(relay.reloads()).hasSize(RelayHandBack.ATTEMPTS);
+            // The recovery, whose load may yet have arrived, then the tries at the music it then owes.
+            assertThat(relay.reloads()).hasSize(1 + RelayFallbacks.OWED_TRIES);
         }
     }
 

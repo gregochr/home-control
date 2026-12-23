@@ -27,6 +27,8 @@ abstract class FakeRelayCalls implements SonosTransport {
     private final Map<PlayerId, String> media = new ConcurrentHashMap<>();
     private final Map<PlayerId, String> tracks = new ConcurrentHashMap<>();
     private final List<Applied> applied = new CopyOnWriteArrayList<>();
+    private final List<Applied> deferred = new CopyOnWriteArrayList<>();
+    private final List<Runnable> onTheWay = new CopyOnWriteArrayList<>();
 
     private record Applied(Step step, PlayerId player, CallResult.Failure<?> failure) {
     }
@@ -130,8 +132,17 @@ abstract class FakeRelayCalls implements SonosTransport {
                                         Deadlines deadlines) {
         CallResult<Void> set = late(Step.SET_URI, coordinator, run(Step.SET_URI, coordinator, deadlines.next(), text,
             () -> {
-                media.put(coordinator, uri);
-                transports.put(coordinator, TransportState.STOPPED);
+                Runnable arrive = () -> {
+                    media.put(coordinator, uri);
+                    transports.put(coordinator, TransportState.STOPPED);
+                };
+                for (Applied held : deferred) {
+                    if (held.player().equals(coordinator) && deferred.remove(held)) {
+                        onTheWay.add(arrive);
+                        return held.failure().retype();
+                    }
+                }
+                arrive.run();
                 return new CallResult.Ok<>(null);
             }));
         return play ? set.flatMap(done -> late(Step.PLAY, coordinator, play(coordinator, deadlines.next()))) : set;
@@ -144,6 +155,17 @@ abstract class FakeRelayCalls implements SonosTransport {
             }
         }
         return result;
+    }
+
+    /** Makes the next SetAVTransportURI to a player time out and arrive only when {@link #applyNow} says. */
+    public void applyLater(Step step, int player, CallResult.Failure<?> failure) {
+        deferred.add(new Applied(step, FakeIds.player(player), failure));
+    }
+
+    /** Lets every call held back by {@link #applyLater} arrive. */
+    public void applyNow() {
+        onTheWay.forEach(Runnable::run);
+        onTheWay.clear();
     }
 
     /** A Play sent to a player that has something loaded starts it. */

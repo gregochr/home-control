@@ -4,6 +4,8 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
 
+import org.gregochr.home.platform.core.command.CommandId;
+
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -108,8 +110,7 @@ final class RelayFallbacks {
         ReloadSpec.Move move = sent.restamped() ? ReloadSpec.Move.toStation(ANY, HEARD)
             : ReloadSpec.Move.toStation(ANY, TRIED);
         reloads.send(coordinator, reloads.stationTarget(sent.favouriteId()), move, sent.unchanged(), result -> {
-            if (result == ReloadSpec.Result.SENT || result == ReloadSpec.Result.MOVED_ON
-                    || result == ReloadSpec.Result.OWED) {
+            if (result == ReloadSpec.Result.SENT || result == ReloadSpec.Result.MOVED_ON) {
                 room.swapCheck(sent, null);
             }
         });
@@ -126,9 +127,11 @@ final class RelayFallbacks {
         if (now == null || favouriteId.isEmpty() || !reloads.ready(coordinator)) {
             return;
         }
-        if (HEARD.contains(now) && failed(favouriteId.get())) {
+        Optional<RelayStation> given = given(room, favouriteId.get());
+        if (HEARD.contains(now) && failed(favouriteId.get(), given)) {
             back(coordinator, favouriteId.get(), ReloadSpec.Move.toStation(HEARD, HEARD));
-        } else if (SILENT.contains(now) && !directory.servable(favouriteId.get())) {
+        } else if (SILENT.contains(now) && (!directory.servable(favouriteId.get())
+                || given.filter(RelayStation::refused).isPresent())) {
             // Nothing will serve this address when the room is started: give it the favourite's own, silently.
             back(coordinator, favouriteId.get(), ReloadSpec.Move.toStation(SILENT, Set.of()));
         }
@@ -146,43 +149,83 @@ final class RelayFallbacks {
             return false;
         }
         if (!owed.unchanged().getAsBoolean()) {
-            room.owed = null;
+            room.swapOwed(owed, null);
             return false;
         }
         if (!reloads.ready(coordinator)) {
             return true;
         }
         if (owed.tries() >= OWED_TRIES) {
-            room.owed = null;
-            LOG.warn("A room the relay left stopped could not be started again after {} tries", OWED_TRIES);
-            back(coordinator, owed.favouriteId(), ReloadSpec.Move.toStation(STOPPED, Set.of()));
-            return true;
+            return giveUp(coordinator, room, owed);
         }
-        room.owed = owed.tried();
-        reloads.send(coordinator, reloads.stationTarget(owed.favouriteId()),
-            new ReloadSpec.Move(null, STOPPED, STOPPED, true), owed.unchanged(), result -> {
+        RelayRoom.Owed tried = owed.tried();
+        room.swapOwed(owed, tried);
+        // A room still heard on a station that has failed is moved off it too: the load that was to do so was lost.
+        Set<TransportState> from = stillOnAFailedStation(room, owed.favouriteId()) ? TRIED : STOPPED;
+        Optional<CommandId> queued = reloads.send(coordinator, reloads.stationTarget(owed.favouriteId()),
+            new ReloadSpec.Move(null, from, from, true), owed.unchanged(), result -> {
                 if (result == ReloadSpec.Result.SENT || result == ReloadSpec.Result.MOVED_ON) {
-                    room.owed = null;
+                    room.paid();
                 }
             });
+        if (queued.isEmpty()) {
+            // Refused, so it was no try: a speaker may be offline for much longer than the tries last.
+            room.swapOwed(tried, owed);
+        }
         return true;
     }
 
-    /** Whether the station is no good, leaving it alone for a time if so. */
-    private boolean failed(String favouriteId) {
-        Optional<RelayStation> station = directory.station(favouriteId);
-        if (station.isEmpty()) {
+    /** After the last try: a heard room is left to the ordinary checks, a stopped one is taken off the relay. */
+    private boolean giveUp(PlayerId coordinator, RelayRoom room, RelayRoom.Owed owed) {
+        room.swapOwed(owed, null);
+        if (HEARD.contains(room.transport)) {
+            if (stillOnAFailedStation(room, owed.favouriteId())) {
+                // Given up: nothing reloads it again until what it holds changes.
+                room.leftOver = true;
+                room.recoveries = RelayHandBack.ATTEMPTS;
+            }
+            return false;
+        }
+        LOG.warn("A room the relay left stopped could not be started again after {} tries", OWED_TRIES);
+        back(coordinator, owed.favouriteId(), ReloadSpec.Move.toStation(STOPPED, Set.of()));
+        return true;
+    }
+
+    private boolean stillOnAFailedStation(RelayRoom room, String favouriteId) {
+        return RelayUris.favouriteId(room.media).filter(favouriteId::equals).isPresent()
+            && failed(favouriteId, given(room, favouriteId));
+    }
+
+    /** The station the room was given, if it was one of this favourite's. */
+    private static Optional<RelayStation> given(RelayRoom room, String favouriteId) {
+        RelayRoom.Given given = room.given;
+        return given != null && given.favouriteId().equals(favouriteId)
+            ? Optional.of(given.station()) : Optional.empty();
+    }
+
+    /**
+     * Whether the room's station is no good. The directory is told only when that station is still the one it serves,
+     * and leaves it alone for a time.
+     */
+    private boolean failed(String favouriteId, Optional<RelayStation> given) {
+        Optional<RelayStation> served = directory.station(favouriteId);
+        if (served.isEmpty()) {
             return true;
         }
-        RelayStation found = station.get();
+        RelayStation found = given.orElse(served.get());
+        boolean current = found == served.get();
         if (found.verdict() == Verdict.UNSUITABLE || found.failedJoins() >= JOINS_MOST) {
-            directory.unsuitable(favouriteId);
+            if (current) {
+                directory.unsuitable(favouriteId);
+            }
             return true;
         }
         if (found.silence().compareTo(SILENCE_MOST) >= 0) {
-            directory.noAudio(favouriteId);
+            if (current) {
+                directory.noAudio(favouriteId);
+            }
             return true;
         }
-        return false;
+        return found.refused();
     }
 }

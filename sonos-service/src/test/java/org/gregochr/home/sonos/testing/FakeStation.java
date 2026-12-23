@@ -32,6 +32,8 @@ public final class FakeStation implements RelayStation {
     public volatile int failedJoins;
     /** Whether the speaker connected. */
     public volatile boolean connected = true;
+    /** Whether a speaker was turned away for want of a place. */
+    public volatile boolean refused;
     /** How connections ended. */
     public volatile List<Ending> endings = List.of();
 
@@ -117,5 +119,10 @@ public final class FakeStation implements RelayStation {
     @Override
     public boolean listening() {
         return listening;
+    }
+
+    @Override
+    public boolean refused() {
+        return refused;
     }
 }

@@ -8,6 +8,7 @@ import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.room.RelayUris;
 import org.gregochr.home.sonos.relay.RelayStation;
 
 /**
@@ -32,6 +33,10 @@ final class RelayRoom {
         public String toString() {
             return "Intent[redacted]";
         }
+    }
+
+    /** The station the room was given a relay address of, which may no longer be the directory's. */
+    record Given(String favouriteId, RelayStation station) {
     }
 
     /** A speaker given a relay address that has not yet been seen to connect. */
@@ -78,6 +83,7 @@ final class RelayRoom {
     volatile boolean leftOver;
     int recoveries;
     volatile Intent intent;
+    volatile Given given;
     volatile Check check;
     volatile Owed owed;
     volatile Pending pending;
@@ -104,14 +110,59 @@ final class RelayRoom {
         }
     }
 
-    /** Ends whatever was still to be done: the room has just been played. */
-    synchronized void played() {
+    /**
+     * Ends whatever was still to be done: the room has just been played.
+     *
+     * @param played the favourite played, or null if it was something else
+     */
+    synchronized void played(Intent played) {
+        intent = played;
         leftOver = false;
         check = null;
         owed = null;
         pending = null;
         inFlight = null;
         settled();
+    }
+
+    /**
+     * A speaker reported what it is loaded with: once it has shown what was started, anything else ends the note.
+     */
+    synchronized void observed(String uri) {
+        if (intent == null) {
+            return;
+        }
+        boolean same = RelayUris.sameMedia(intent.uri(), uri)
+            || RelayUris.favouriteId(uri).filter(intent.favouriteId()::equals).isPresent();
+        if (same) {
+            intent = new Intent(intent.favouriteId(), intent.uri(), intent.relayed(), true);
+        } else if (intent.seen()) {
+            intent = null;
+        }
+    }
+
+    /** The room was given a relay address of the station. */
+    void give(String favouriteId, RelayStation station) {
+        given = new Given(favouriteId, station);
+    }
+
+    /** A reload moved the room onto the relay, or back to its station. */
+    synchronized void onRelay(boolean relayed) {
+        if (intent != null) {
+            intent = new Intent(intent.favouriteId(), intent.uri(), relayed, intent.seen());
+        }
+    }
+
+    /** Changes the debt, unless it has been paid or replaced. */
+    synchronized void swapOwed(Owed expected, Owed next) {
+        if (owed == expected) {
+            owed = next;
+        }
+    }
+
+    /** The room has been heard playing: nothing is owed it. */
+    synchronized void paid() {
+        owed = null;
     }
 
     /** Remembers that the room is owed its music; the tries already made at it are kept. */
