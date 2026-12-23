@@ -53,7 +53,8 @@ station directly. It is queued on the coordinator's queue like any command and h
 3. The relay opens it. It is suitable when it answers 200 (`ICY 200 OK` counts), its type is `audio/mpeg`, `audio/aac` or
    `audio/aacp`, it has no `Content-Length`, its audio parses as MP3 or ADTS frames, and after the opening burst it arrives
    at about real-time speed. A file sent without a length fails that last test.
-4. The room is reloaded to the relay: one gap of about 1 to 2 s, a few seconds into the first play.
+4. The room is reloaded to the relay: one gap of about 1 to 2 s. The verdict takes about 11 s of one connection (a 3 s
+   burst, then 8 s measured), so the first automatic reload comes roughly 11 to 15 s into the first play.
 
 The address is kept in memory by favourite id, with the favourite's own URI; when that URI changes it is learned again. After
 a restart each station is learned again on its first play. An unsuitable station is not tried again for 24 hours.
@@ -129,10 +130,12 @@ A new Spring-free package `relay` in `sonos-service`, which knows nothing of roo
 | Class | Job |
 |---|---|
 | `Station` | the ring, positions, listeners, and the only thread that owns the upstream |
-| `Upstream` (port) | opens an address, gives audio blocks and titles |
+| `Upstream` (port) | opens an address, gives the answer's head, its raw bytes and its metadata interval |
 | `JoinFinder`, `FrameScanner`, `IcyReader`, `IcyWriter` | pure functions |
 | `RelayServer` | the socket server |
 
+- **The `relay` package strips ICY**, not the client: the client returns the raw bytes and the interval. The client
+  speaks HTTP/1.0 and refuses a chunked or otherwise coded answer.
 - **The upstream client is new**, in `upnp`: the art client is TLS-only, buffers whole images and runs under one deadline.
   Only `OutsideLookups`, `PublicAddresses`, `LocalAddresses` and `OutsideHost` are shared. It gets its own lookup pool, so
   art can never delay a reconnect.
@@ -156,7 +159,7 @@ A new Spring-free package `relay` in `sonos-service`, which knows nothing of roo
 | PR | Contents |
 |---|---|
 | 11a | The `relay` package and the upstream client, with their tests. Nothing uses them yet |
-| 11b | Learning, `reload`, playing through the relay, state, fallbacks, shutdown and start-up, config and docs, and log lines for rebuffers and for how a relayed room's connection ended |
+| 11b | Learning, `reload`, playing through the relay, state, fallbacks, shutdown and start-up, config and docs, and log lines for rebuffers and for how a relayed room's connection ended. Also: turn the relay off with one warning when certificate fetching is on (ADR-0032), and set `networkaddress.cache.negative.ttl` to 1 at start-up, with a test, because the JDK's 10 s cache of a failed lookup would outlast the 10 s fallback |
 
 Both are foundational: two review lenses each before the PR opens. The prototype is stopped just before 11b is deployed,
 since it uses the same port.

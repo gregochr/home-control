@@ -19,6 +19,15 @@ final class StreamRules {
             && stream.metadataInterval() >= 0 && stream.metadataInterval() <= METADATA_INTERVAL_MOST;
     }
 
+    /** Whether two media types carry the same frames: {@code audio/aac} and {@code audio/aacp} do. */
+    static boolean sameCodec(String type, String other) {
+        return codec(type).equals(codec(other));
+    }
+
+    private static String codec(String type) {
+        return "audio/aacp".equals(type) ? "audio/aac" : type;
+    }
+
     /** The type without its parameters, in lower case; empty when there is none. */
     static String mediaType(String contentType) {
         if (contentType == null) {

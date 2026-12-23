@@ -140,7 +140,9 @@ class StationLifecycleTest {
         ScriptedUpstream.Connection connection = rig.upstream.connection().data(SOME)
             .data(SOME, Duration.ofMillis(100)).data(SOME, Duration.ofSeconds(2)).data(SOME)
             .data(SOME, Duration.ofSeconds(5));
-        rig.station().listen(Rig.SPEAKER).orElseThrow();
+        Station station = rig.station();
+        station.judge(Verdict.SUITABLE);
+        station.listen(Rig.SPEAKER).orElseThrow();
         connection.awaitParked();
         assertThat(rig.upstream.timeouts()).containsExactly(Duration.ofMillis(2_500), Duration.ofMillis(2_500),
             Duration.ofMillis(2_500), Duration.ofSeconds(6), Duration.ofSeconds(6), Duration.ofSeconds(8));
@@ -199,7 +201,8 @@ class StationLifecycleTest {
 
     @Test
     void closingEndsTheUpstreamAndTheListenersAndNothingOpensAfter() throws InterruptedException {
-        ScriptedUpstream.Connection connection = rig.upstream.connection().data(SOME);
+        // Deaf to interrupts, so that only closing the stream ends its read.
+        ScriptedUpstream.Connection connection = rig.upstream.connection().deaf().data(SOME);
         Station station = rig.station();
         Listener listener = station.listen(Rig.SPEAKER).orElseThrow();
         connection.awaitParked();
@@ -229,14 +232,16 @@ class StationLifecycleTest {
     @Test
     void closingWhileAnAddressIsBeingOpenedClosesWhatItGets() throws InterruptedException {
         ScriptedUpstream.Gate opening = new ScriptedUpstream.Gate();
-        ScriptedUpstream.Connection connection = rig.upstream.connection().openingAt(opening).data(SOME);
+        // Were it pulled after all, its length would judge the station unsuitable.
+        ScriptedUpstream.Connection connection = rig.upstream.connection().openingAt(opening).withLength();
         Station station = rig.station();
         station.listen(Rig.SPEAKER).orElseThrow();
         opening.awaitReached();
         station.close();
         opening.release();
         connection.awaitClosed();
-        assertThat(station.held()).isEmpty();
+        assertThat(station.verdict()).isEqualTo(Verdict.PENDING);
+        assertThat(station.contentType()).isEmpty();
     }
 
     @Test
@@ -253,7 +258,7 @@ class StationLifecycleTest {
         Station station = rig.station();
         station.listen(Rig.SPEAKER).orElseThrow();
         Eventually.await("the read", () -> !rig.upstream.timeouts().isEmpty());
-        try (LogCapture log = new LogCapture(Station.class)) {
+        try (LogCapture log = new LogCapture(Stations.class)) {
             station.close();
             assertThat(log.messages()).containsExactly("A relayed station's thread did not stop in time");
         } finally {
@@ -339,5 +344,53 @@ class StationLifecycleTest {
                 .containsExactly("A relayed station's connection failed unexpectedly: IllegalStateException");
             assertThat(log.everything().toString()).doesNotContain("sEcReT", "station.example.com");
         }
+    }
+
+    @Test
+    void aStationNotYetJudgedWaitsLongEnoughToLearnALongGap() {
+        ScriptedUpstream.Connection connection = rig.upstream.connection();
+        for (int block = 0; block < 8; block++) {
+            connection.after(Duration.ofSeconds(3), Frames.audio(Codec.AAC, block, 47));
+        }
+        Station station = rig.station();
+        station.listen(Rig.SPEAKER).orElseThrow();
+        Eventually.await("a verdict or a second connection",
+            () -> station.verdict() != Verdict.PENDING || rig.upstream.opens() > 1);
+        assertThat(station.verdict()).isEqualTo(Verdict.SUITABLE);
+        assertThat(rig.upstream.opens()).isEqualTo(1);
+    }
+
+    @Test
+    void aNewConnectionThatHasSentNothingIsGivenTheShortestTime() {
+        rig.upstream.connection().data(SOME).data(SOME, Duration.ofSeconds(2)).end();
+        ScriptedUpstream.Connection second = rig.upstream.connection().data(SOME);
+        Station station = rig.station();
+        station.judge(Verdict.SUITABLE);
+        station.listen(Rig.SPEAKER).orElseThrow();
+        second.awaitParked();
+        assertThat(rig.upstream.timeouts()).containsExactly(Duration.ofMillis(2_500), Duration.ofMillis(2_500),
+            Duration.ofSeconds(6), Duration.ofMillis(2_500), Duration.ofSeconds(6));
+    }
+
+    @Test
+    void aLongGapIsNotCarriedIntoTheStationsNextRun() {
+        ScriptedUpstream.Gate gate = new ScriptedUpstream.Gate();
+        rig.upstream.connection().data(SOME).data(SOME, Duration.ofSeconds(2)).gate(gate);
+        ScriptedUpstream.Connection second = rig.upstream.connection().data(SOME);
+        Station station = rig.station();
+        station.judge(Verdict.SUITABLE);
+        Listener listener = station.listen(Rig.SPEAKER).orElseThrow();
+        gate.awaitReached();
+        listener.close();
+        rig.ticker.advance(Duration.ofSeconds(61));
+        gate.release();
+        rig.awaitStopped(station);
+        int before = rig.upstream.timeouts().size();
+        station.listen(Rig.SPEAKER).orElseThrow();
+        second.awaitParked();
+        assertThat(rig.upstream.timeouts().subList(before, rig.upstream.timeouts().size()))
+            .containsExactly(Duration.ofMillis(2_500), Duration.ofMillis(2_500));
+        rig.ticker.advance(Duration.ofMillis(2_500));
+        assertThat(station.flowing()).isFalse();
     }
 }

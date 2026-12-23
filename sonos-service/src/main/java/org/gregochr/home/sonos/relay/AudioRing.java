@@ -4,7 +4,9 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Set;
 
 /**
  * The last stretch of a station's audio, read by absolute position, with where its frames and titles start. It is
@@ -115,6 +117,30 @@ final class AudioRing {
         }
     }
 
+    /** The bytes of storage in use, never more than the bound. */
+    int capacity() {
+        return store.length;
+    }
+
+    /**
+     * The titles that were in force within the last {@code overlap} bytes and have since been replaced, so that a
+     * replay of those bytes must not tell of them again.
+     */
+    Set<String> titlesReplaced(long overlap) {
+        Set<String> replaced = new HashSet<>();
+        Title previous = null;
+        for (Title title : titles) {
+            if (previous != null && title.position() >= end - overlap) {
+                replaced.add(previous.text());
+            }
+            previous = title;
+        }
+        if (previous != null) {
+            replaced.remove(previous.text());
+        }
+        return replaced;
+    }
+
     /** Everything held, the unfinished frame included. */
     byte[] held() {
         return copy(base, end);
@@ -169,7 +195,7 @@ final class AudioRing {
         int needed = held + count;
         int capacity = store.length;
         if (needed > capacity / 2) {
-            capacity = (int) Math.min(2L * maxBytes, Math.max(FIRST_CAPACITY, 2L * needed));
+            capacity = (int) Math.min(maxBytes, Math.max(FIRST_CAPACITY, 2L * needed));
         }
         byte[] next = capacity == store.length ? store : new byte[capacity];
         System.arraycopy(store, offset, next, 0, held);

@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Optional;
 
 import org.gregochr.home.sonos.device.OutsideHost;
+import org.gregochr.home.sonos.relay.UnsuitableException;
 
 /**
  * A station address that has passed the rules (docs/STEP-11.md section 4): {@code http} or {@code https}, an outside
@@ -28,8 +29,8 @@ record StationUrl(boolean tls, OutsideHost host, int port, String target) {
         try {
             return of(new URI(new URI(text).toASCIIString()));
         } catch (URISyntaxException e) {
-            // Its message holds the address, so only its type is kept.
-            throw refused(e.getClass().getSimpleName());
+            // Its message holds the address, so none of it is kept.
+            throw new UnsuitableException();
         }
     }
 
@@ -40,11 +41,11 @@ record StationUrl(boolean tls, OutsideHost host, int port, String target) {
             URI base = new URI((tls ? "https://" : "http://") + authority() + target);
             next = base.resolve(new URI(location));
         } catch (URISyntaxException | IllegalArgumentException e) {
-            throw refused(e.getClass().getSimpleName());
+            throw new UnsuitableException();
         }
         StationUrl judged = parse(next.toString());
         if (tls && !judged.tls()) {
-            throw refused("downgrade");
+            throw new UnsuitableException();
         }
         return judged;
     }
@@ -58,7 +59,7 @@ record StationUrl(boolean tls, OutsideHost host, int port, String target) {
         boolean tls = tls(uri.getScheme());
         Optional<OutsideHost> host = OutsideHost.parse(uri.getHost());
         if (host.isEmpty() || uri.getRawUserInfo() != null || uri.getRawFragment() != null) {
-            throw refused("rules");
+            throw new UnsuitableException();
         }
         String path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
         String query = uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery();
@@ -68,7 +69,7 @@ record StationUrl(boolean tls, OutsideHost host, int port, String target) {
     private static boolean tls(String scheme) throws IOException {
         String lowered = scheme == null ? "" : scheme.toLowerCase(Locale.ROOT);
         if (!"https".equals(lowered) && !"http".equals(lowered)) {
-            throw refused("scheme");
+            throw new UnsuitableException();
         }
         return "https".equals(lowered);
     }
@@ -78,13 +79,9 @@ record StationUrl(boolean tls, OutsideHost host, int port, String target) {
             return tls ? HTTPS : HTTP;
         }
         if (given != HTTP && given != HTTPS && (given < UNPRIVILEGED || given > HIGHEST)) {
-            throw refused("port");
+            throw new UnsuitableException();
         }
         return given;
-    }
-
-    private static IOException refused(String why) {
-        return new IOException("Station address refused: " + why);
     }
 
     @Override

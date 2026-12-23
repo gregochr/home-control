@@ -144,4 +144,27 @@ class StationSuitabilityTest {
         after.awaitParked();
         assertThat(station.verdict()).isEqualTo(Verdict.SUITABLE);
     }
+
+    @Test
+    void anUnsuitableAnswerJudgesAtOnceAndIsNotTriedAgain() {
+        rig.upstream.connection().unsuitable();
+        ScriptedUpstream.Connection second = rig.upstream.connection();
+        Station station = rig.station();
+        station.listen(Rig.SPEAKER).orElseThrow();
+        Eventually.await("a verdict or another connection",
+            () -> station.verdict() != Verdict.PENDING || second.isParked());
+        assertThat(station.verdict()).isEqualTo(Verdict.UNSUITABLE);
+        assertThat(rig.upstream.opens()).isEqualTo(1);
+    }
+
+    @Test
+    void afterASuitableVerdictAnUnsuitableAnswerIsOnlyAFailedConnection() {
+        live(16).end();
+        rig.upstream.connection().unsuitable();
+        ScriptedUpstream.Connection third = rig.upstream.connection();
+        Station station = rig.station();
+        station.listen(Rig.SPEAKER).orElseThrow();
+        third.awaitParked();
+        assertThat(station.verdict()).isEqualTo(Verdict.SUITABLE);
+    }
 }

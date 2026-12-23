@@ -78,7 +78,7 @@ class StreamingUpstreamRedirectTest extends StationClientHarness {
         TlsHost secure = closed(new TlsHost(FakeTls.serverContext(TestPki.leafForName(root, "station.example.com")),
             out -> out.write(("HTTP/1.1 302 Found\r\nLocation: http://station.example.com/" + SECRET
                 + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII))));
-        assertRefused(client(TlsHost.clientTrusting(root), port -> secure.port()),
+        assertUnsuitable(client(TlsHost.clientTrusting(root), port -> secure.port()),
             "https://station.example.com/a");
         assertThat(ports).containsExactly(443);
     }
@@ -87,11 +87,17 @@ class StreamingUpstreamRedirectTest extends StationClientHarness {
     @ValueSource(strings = {"HTTP/1.1 302 Found\r\nLocation: http://station.example.com/again\r\n\r\n",
         "HTTP/1.1 302 Found\r\n\r\n",
         "HTTP/1.1 302 Found\r\nLocation: /a\r\nLocation: /b\r\n\r\n",
-        "HTTP/1.1 302 Found\r\nLocation: http://inside.example.com/\r\n\r\n",
-        "HTTP/1.1 302 Found\r\nLocation: http://station.example.com:22/\r\n\r\n",
+        "HTTP/1.1 302 Found\r\nLocation: http://inside.example.com/\r\n\r\n"})
+    void aSecondOrFailingRedirectMayBeTriedAgain(String answer) throws Exception {
+        assertRetryable(client(host(ScriptedHost.reply(answer))), "http://station.example.com/a?t=" + SECRET);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"HTTP/1.1 302 Found\r\nLocation: http://station.example.com:22/\r\n\r\n",
+        "HTTP/1.1 302 Found\r\nLocation: http://192.0.2.7/\r\n\r\n",
         "HTTP/1.1 302 Found\r\nLocation: http://station.example.com/bad path/sEcReT\r\n\r\n"})
-    void aSecondOrBadRedirectIsRefused(String answer) throws Exception {
-        assertRefused(client(host(ScriptedHost.reply(answer))), "http://station.example.com/a?t=" + SECRET);
+    void aRedirectToARefusedAddressIsUnsuitable(String answer) throws Exception {
+        assertUnsuitable(client(host(ScriptedHost.reply(answer))), "http://station.example.com/a?t=" + SECRET);
     }
 
     @Test

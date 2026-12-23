@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
+import org.gregochr.home.platform.core.time.Ticker;
 
 /**
  * An upstream that plays a script per connection on the station's own thread, and moves the manual ticker as it goes.
@@ -69,6 +70,8 @@ final class ScriptedUpstream implements Upstream {
         private boolean length;
         private int metadata;
         private boolean refused;
+        private boolean unsuitable;
+        private boolean deaf;
         private Gate closing;
         private Gate opening;
         private final Deque<Step> steps = new ArrayDeque<>();
@@ -100,6 +103,31 @@ final class ScriptedUpstream implements Upstream {
         Connection refused() {
             refused = true;
             return this;
+        }
+
+        /** The open finds an answer that no retry can make usable. */
+        Connection unsuitable() {
+            unsuitable = true;
+            return this;
+        }
+
+        /** Once parked, only closing ends the read: an interrupt does not. */
+        Connection deaf() {
+            deaf = true;
+            return this;
+        }
+
+        /** Delivers bytes after a silence, unless the read gives up first. */
+        Connection after(Duration silence, byte[] bytes) {
+            return then((connection, into, timeout) -> {
+                if (silence.compareTo(timeout) > 0) {
+                    connection.upstream.ticker.advance(timeout);
+                    throw new SocketTimeoutException("silent");
+                }
+                connection.upstream.ticker.advance(silence);
+                System.arraycopy(bytes, 0, into, 0, bytes.length);
+                return bytes.length;
+            });
         }
 
         /** The open waits here before it answers. */
@@ -209,12 +237,28 @@ final class ScriptedUpstream implements Upstream {
                 return step.read(this, into, timeout);
             }
             parked.countDown();
-            try {
-                closed.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
+            awaitClose();
+            throw new IOException("closed");
+        }
+
+        private void awaitClose() {
+            Deadline patience = Deadline.after(Ticker.system(), TestPatience.SOCKET);
+            boolean interrupted = false;
+            while (closed.getCount() > 0 && !patience.hasPassed()) {
+                try {
+                    if (closed.await(patience.remainingNanos(), TimeUnit.NANOSECONDS)) {
+                        break;
+                    }
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                    if (!deaf) {
+                        break;
+                    }
+                }
+            }
+            if (interrupted) {
                 Thread.currentThread().interrupt();
             }
-            throw new IOException("closed");
         }
 
         @Override
@@ -269,6 +313,9 @@ final class ScriptedUpstream implements Upstream {
         opened.add(next);
         if (next.refused) {
             throw new IOException("refused");
+        }
+        if (next.unsuitable) {
+            throw new UnsuitableException();
         }
         most.accumulateAndGet(open.incrementAndGet(), Math::max);
         return next;

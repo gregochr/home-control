@@ -43,7 +43,6 @@ final class Puller implements Runnable {
     @Override
     public void run() {
         try {
-            failures = 0;
             while (station.carryOn()) {
                 connect();
                 station.pause(DELAYS.get(Math.min(failures, DELAYS.size() - 1)));
@@ -52,6 +51,17 @@ final class Puller implements Runnable {
         } finally {
             station.ownerEnded();
         }
+    }
+
+    /**
+     * How long the next read may bring nothing. A station not yet judged gets the longest, so that a long gap that
+     * is normal for it is seen to end and learnt; a new connection that has sent nothing yet gets the shortest.
+     */
+    private Duration patience(boolean received) {
+        if (station.verdict() == Verdict.PENDING) {
+            return SILENCE_MOST;
+        }
+        return received ? threshold() : SILENCE_LEAST;
     }
 
     /** The silence that counts as a cut: three times the longest normal gap, within its bounds. */
@@ -77,6 +87,9 @@ final class Puller implements Runnable {
             if (station.attach(stream)) {
                 pull(stream);
             }
+        } catch (UnsuitableException e) {
+            // Only before anything has been judged; a station that has played is just tried again.
+            station.judge(Verdict.UNSUITABLE);
         } catch (IOException e) {
             // A cut, a refusal or an unreachable host: all are tried again. Nothing of them is kept, since it
             // could carry the address.
@@ -99,13 +112,18 @@ final class Puller implements Runnable {
             station.judge(Verdict.UNSUITABLE);
             return;
         }
-        station.contentType(StreamRules.mediaType(stream.contentType()));
+        String type = StreamRules.mediaType(stream.contentType());
+        if (station.holdsAudio() && !StreamRules.sameCodec(type, station.contentType().orElse(type))) {
+            // Its frames cannot follow the ones held: a failed connection, so that the silence goes on.
+            return;
+        }
+        station.contentType(type);
         Connection connection = new Connection(station, ticker, stream.metadataInterval());
         byte[] block = new byte[16_384];
         long lastData = 0;
         boolean any = false;
         while (station.wanted()) {
-            int count = stream.read(block, threshold());
+            int count = stream.read(block, patience(any));
             if (count < 0) {
                 return;
             }

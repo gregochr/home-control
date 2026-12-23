@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.upnp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import javax.net.ssl.SSLContext;
@@ -54,7 +55,7 @@ class StreamingUpstreamTest extends StationClientHarness {
         "http://[::1]/", "http://2130706433/", "http://station.example.com/a b",
         "http:station.example.com", "http://printer.local/", ""})
     void anAddressOutsideTheRulesIsRefusedUnlooked(String url) throws Exception {
-        assertRefused(client(SSLContext.getDefault(), port -> port), url);
+        assertUnsuitable(client(SSLContext.getDefault(), port -> port), url);
         assertThat(looked).isEmpty();
         assertThat(ports).isEmpty();
     }
@@ -62,19 +63,41 @@ class StreamingUpstreamTest extends StationClientHarness {
     @ParameterizedTest
     @ValueSource(strings = {"inside.example.com", "unknown.example.com"})
     void aNameThatResolvesBadlyIsNeverConnectedTo(String name) throws Exception {
-        assertRefused(client(SSLContext.getDefault(), port -> port), "http://" + name + "/?t=" + SECRET);
+        assertRetryable(client(SSLContext.getDefault(), port -> port), "http://" + name + "/?t=" + SECRET);
         assertThat(ports).isEmpty();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"HTTP/2 200\r\n\r\n", "nonsense\r\n\r\n", "HTTP/1.1 200 OK\n\n",
-        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n",
         "HTTP/1.1 200 OK\r\nContent-Type: audio/aac\r\nContent-Type: text/html\r\n\r\n",
-        "HTTP/1.1 200 OK\r\nicy-metaint: many\r\n\r\n", "HTTP/1.1 200 OK\r\nno colon\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nno colon\r\n\r\n",
         "HTTP/1.1 200 OK\r\n: nameless\r\n\r\n", "HTTP/1.1 200 OK\r\nbare\rCR: x\r\n\r\n",
         "HTTP/1.1 200 OK\r\nContent-Type: audio/aac\r\n"})
-    void aBadHeadIsRefused(String answer) throws Exception {
-        assertRefused(client(host(ScriptedHost.reply(answer))), "http://station.example.com/a?t=" + SECRET);
+    void aBadHeadIsRefusedAndMayBeTriedAgain(String answer) throws Exception {
+        assertRetryable(client(host(ScriptedHost.reply(answer))), "http://station.example.com/a?t=" + SECRET);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n", "HTTP/1.1 200 OK\r\nicy-metaint: many\r\n\r\n"})
+    void aCodedBodyOrABadTitleIntervalIsUnsuitable(String answer) throws Exception {
+        assertUnsuitable(client(host(ScriptedHost.reply(answer))), "http://station.example.com/a?t=" + SECRET);
+    }
+
+    @Test
+    void theProductionClientIsRefusedWhileCertificatesMayCauseFetches() {
+        String setting = "com.sun.net.ssl.checkRevocation";
+        String before = System.getProperty(setting);
+        System.setProperty(setting, "true");
+        try {
+            assertThatThrownBy(StreamingUpstream::production).isInstanceOf(IllegalStateException.class);
+        } finally {
+            if (before == null) {
+                System.clearProperty(setting);
+            } else {
+                System.setProperty(setting, before);
+            }
+        }
     }
 
     @Test

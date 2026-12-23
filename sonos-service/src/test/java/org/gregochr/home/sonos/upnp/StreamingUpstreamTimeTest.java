@@ -7,16 +7,20 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.SSLContext;
 
+import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.platform.core.time.Deadline;
@@ -60,13 +64,15 @@ class StreamingUpstreamTimeTest extends StationClientHarness {
         AtomicReference<Throwable> ended = new AtomicReference<>();
         Thread reader = Thread.ofVirtual().start(
             () -> ended.set(catchThrowable(() -> stream.read(new byte[10], TestPatience.SOCKET))));
+        // Only once the reader is inside the socket read.
+        Eventually.await("the read", () -> Arrays.stream(reader.getStackTrace())
+            .anyMatch(frame -> frame.getClassName().endsWith("NioSocketImpl")));
         stream.close();
         assertThat(reader.join(TestPatience.NETWORK)).isTrue();
         assertThat(ended.get()).isInstanceOf(IOException.class).isNotInstanceOf(SocketTimeoutException.class);
     }
 
-    private void assertOpenEndsAtTheDeadline(ScriptedHost.Script script, String url) throws Exception {
-        StreamingUpstream client = client(host(script));
+    private void assertOpenEndsAtTheDeadline(StreamingUpstream client, String url) throws Exception {
         AtomicReference<Throwable> ended = new AtomicReference<>();
         Thread opener = Thread.ofVirtual().start(() -> ended.set(catchThrowable(() -> client.open(
             new StationAddress(url), Deadline.after(Ticker.system(), Duration.ofSeconds(1))))));
@@ -74,27 +80,41 @@ class StreamingUpstreamTimeTest extends StationClientHarness {
         assertThat(ended.get()).isInstanceOf(IOException.class);
     }
 
-    private static void trickle(OutputStream out) throws Exception {
+    private static void trickle(OutputStream out, AtomicInteger sent) throws Exception {
         CountDownLatch never = new CountDownLatch(1);
         // Each byte comes well within any socket timeout, for longer than the test waits.
         for (int at = 0; at < 1_000; at++) {
             out.write('H');
             out.flush();
+            sent.incrementAndGet();
             never.await(100, TimeUnit.MILLISECONDS);
         }
     }
 
     @Test
     void aHeadThatTricklesIsEndedAtTheDeadline() throws Exception {
-        assertOpenEndsAtTheDeadline(StreamingUpstreamTimeTest::trickle, "http://station.example.com/");
+        assertOpenEndsAtTheDeadline(client(host(out -> trickle(out, new AtomicInteger()))),
+            "http://station.example.com/");
     }
 
     @Test
-    void aHandshakeThatNeverAnswersIsEndedAtTheDeadline() throws Exception {
-        CountDownLatch done = new CountDownLatch(1);
-        closing.add(done::countDown);
-        assertOpenEndsAtTheDeadline(out -> done.await(TestPatience.SOCKET_SECONDS, TimeUnit.SECONDS),
+    void aHandshakeThatNeverEndsIsEndedAtTheDeadline() throws Exception {
+        // Not a ScriptedHost: it waits for a request head, which a handshake never sends.
+        ServerSocket raw = closed(new ServerSocket(0, 1, InetAddress.getLoopbackAddress()));
+        AtomicInteger sent = new AtomicInteger();
+        Thread.ofVirtual().start(() -> {
+            try (Socket accepted = raw.accept()) {
+                // A TLS record that says it is long, then comes a byte at a time: no socket time-out ever passes.
+                accepted.getOutputStream().write(new byte[] {0x16, 0x03, 0x03, 0x40, 0x00});
+                trickle(accepted.getOutputStream(), sent);
+            } catch (Exception e) {
+                // The client has gone.
+            }
+        });
+        assertOpenEndsAtTheDeadline(client(SSLContext.getDefault(), port -> raw.getLocalPort()),
             "https://station.example.com/");
+        // It was the trickle that was cut short, not a handshake that failed at once.
+        assertThat(sent.get()).isGreaterThanOrEqualTo(5);
     }
 
     @Test

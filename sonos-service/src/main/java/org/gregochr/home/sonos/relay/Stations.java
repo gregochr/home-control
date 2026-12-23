@@ -9,6 +9,8 @@ import java.util.Set;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Waiter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Makes stations and bounds them: at most {@link #MOST} pull audio at once, and a station that asks for a fifth place
@@ -21,6 +23,8 @@ public final class Stations implements AutoCloseable {
 
     /** How long closing waits for a station's thread. */
     static final Duration STOP_WAIT = Duration.ofSeconds(2);
+
+    private static final Logger LOG = LoggerFactory.getLogger(Stations.class);
 
     private final Upstream upstream;
     private final LongSupplier ticker;
@@ -49,6 +53,21 @@ public final class Stations implements AutoCloseable {
      */
     public Station create(StationAddress address) {
         return new Station(Objects.requireNonNull(address, "address"), upstream, ticker, waiter, this);
+    }
+
+    /** Interrupts a station's thread and waits a bounded time for it to end. */
+    static void stop(Thread thread) {
+        if (thread == null) {
+            return;
+        }
+        thread.interrupt();
+        try {
+            if (!thread.join(STOP_WAIT)) {
+                LOG.warn("A relayed station's thread did not stop in time");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     synchronized boolean claim(Station station) {

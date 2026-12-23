@@ -35,5 +35,9 @@ gap. A prototype hid 7 of 7 real cuts. The owner wants it to apply by itself to 
 - Cuts are inaudible for the stations it covers, and song titles still show.
 - Radio now depends on this service while it plays. A clean stop hands rooms back to the station first, with a short gap;
   a crash can leave a room stopped.
+- Accepted risk: a station may use plain `http`, so the TLS name check that ADR-0032 relies on for a name resolving to
+  the home's own public address does not apply. A device posing as a speaker could make the service send one blind `GET`
+  there. Accepted because such a device is already on the LAN and can send the same request itself, and nothing is
+  returned unless it is audio.
 - One more port is open to the speakers, and it needs a firewall rule. Without the rule, radio plays directly.
 - The Sonos app shows a relayed station as a plain stream with its name, not as the favourite.

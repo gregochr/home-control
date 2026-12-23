@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 
 /**
@@ -35,17 +37,24 @@ final class Connection implements IcyReader.Sink {
     private final List<Title> titles = new ArrayList<>();
     private Collected collected;
     private JoinFinder finder;
+    /** Titles the ring has already left behind, not told again until the replay has said something else. */
+    private Set<String> behind = Set.of();
 
     Connection(Station station, LongSupplier ticker, int metadataInterval) {
+        this(station, ticker, metadataInterval, JoinFinder::new);
+    }
+
+    Connection(Station station, LongSupplier ticker, int metadataInterval, Function<byte[], JoinFinder> finders) {
         this.station = station;
         this.ticker = ticker;
         this.icy = new IcyReader(metadataInterval, this);
-        this.opened = ticker.getAsLong();
-        this.pace = new Pace(station.audioNanos(), opened);
         if (station.holdsAudio()) {
             collected = new Collected();
-            finder = new JoinFinder(station.held());
+            finder = finders.apply(station.held());
         }
+        // Read only now, so that building the finder does not use up the time allowed for the join.
+        this.opened = ticker.getAsLong();
+        this.pace = new Pace(station.audioNanos(), opened);
     }
 
     void accept(byte[] data, int count) throws IOException {
@@ -71,6 +80,13 @@ final class Connection implements IcyReader.Sink {
         if (collected != null) {
             titles.add(new Title(collected.size(), title));
         } else {
+            tell(title);
+        }
+    }
+
+    private void tell(String title) {
+        if (!behind.contains(title)) {
+            behind = Set.of();
             station.title(title);
         }
     }
@@ -80,6 +96,7 @@ final class Connection implements IcyReader.Sink {
         int size = collected.size();
         int at = finder.find(data, size);
         if (at >= 0) {
+            behind = station.titlesReplaced(at);
             appendFrom(data, at, size);
         } else if (size >= JOIN_BYTES || ticker.getAsLong() - opened >= JOIN_TIME.toNanos()) {
             continueByTime(data, size);
@@ -97,30 +114,30 @@ final class Connection implements IcyReader.Sink {
         appendFrom(data, at, size);
     }
 
-    /** Puts the collected audio from an offset into the ring, each title where it was. */
+    /** Puts the collected audio from an offset into the ring: the title in force there, then each later one. */
     private void appendFrom(byte[] data, int from, int size) {
         collected = null;
         finder = null;
         int done = from;
-        String before = null;
+        String inForce = null;
         for (Title title : titles) {
             if (title.at() <= from) {
-                before = title.text();
+                inForce = title.text();
                 continue;
             }
-            before = announce(before);
+            inForce = tellIfAny(inForce);
             station.append(data, done, title.at() - done);
-            station.title(title.text());
+            tell(title.text());
             done = title.at();
         }
-        announce(before);
+        tellIfAny(inForce);
         station.append(data, done, size - done);
         titles.clear();
     }
 
-    private String announce(String title) {
+    private String tellIfAny(String title) {
         if (title != null) {
-            station.title(title);
+            tell(title);
         }
         return null;
     }

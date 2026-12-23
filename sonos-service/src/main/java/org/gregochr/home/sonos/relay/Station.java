@@ -4,6 +4,7 @@ import java.net.InetAddress;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
@@ -11,8 +12,6 @@ import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Waiter;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * One station: a ring of its last {@link #KEPT} of audio that every listener reads by position, filled by the one
@@ -20,8 +19,6 @@ import org.slf4j.LoggerFactory;
  * asked in the last {@link #LINGER}. The lock guards the fields and is never held across any input or output.
  */
 public final class Station {
-
-    private static final Logger LOG = LoggerFactory.getLogger(Station.class);
 
     /** How long the upstream stays open after the last listener or request. */
     public static final Duration LINGER = Duration.ofSeconds(60);
@@ -35,7 +32,7 @@ public final class Station {
     private final LongSupplier ticker;
     private final Waiter waiter;
     private final Stations stations;
-    private final Puller puller;
+    private final Upstream upstream;
 
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition changed = lock.newCondition();
@@ -60,7 +57,7 @@ public final class Station {
         this.ticker = ticker;
         this.waiter = waiter;
         this.stations = stations;
-        this.puller = new Puller(this, upstream, ticker);
+        this.upstream = upstream;
     }
 
     /**
@@ -200,21 +197,7 @@ public final class Station {
         if (stream != null) {
             stream.close();
         }
-        stop(thread);
-    }
-
-    private static void stop(Thread thread) {
-        if (thread == null) {
-            return;
-        }
-        thread.interrupt();
-        try {
-            if (!thread.join(Stations.STOP_WAIT)) {
-                LOG.warn("A relayed station's thread did not stop in time");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
+        Stations.stop(thread);
     }
 
     private boolean openAndAwait(Deadline deadline, BooleanSupplier ready) {
@@ -250,9 +233,11 @@ public final class Station {
         running = true;
         ring.clear();
         heardAudio = false;
+        silenceLimit = Puller.SILENCE_LEAST;
         startedAt = ticker.getAsLong();
         idleSince = startedAt;
-        owner = Thread.ofVirtual().name("relay-station").unstarted(puller);
+        // Its own puller: the gaps and failures of an earlier run are not carried over.
+        owner = Thread.ofVirtual().name("relay-station").unstarted(new Puller(this, upstream, ticker));
         owner.start();
         return true;
     }
@@ -390,6 +375,15 @@ public final class Station {
                 lastAudioAt = ticker.getAsLong();
                 changed.signalAll();
             }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    Set<String> titlesReplaced(long overlap) {
+        lock.lock();
+        try {
+            return ring.titlesReplaced(overlap);
         } finally {
             lock.unlock();
         }

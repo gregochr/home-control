@@ -20,6 +20,7 @@ import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.sonos.device.OutsideHost;
 import org.gregochr.home.sonos.relay.StationAddress;
+import org.gregochr.home.sonos.relay.UnsuitableException;
 import org.gregochr.home.sonos.relay.Upstream;
 import org.gregochr.home.sonos.testing.Ip;
 import org.gregochr.home.sonos.testing.ScriptedHost;
@@ -107,9 +108,21 @@ abstract class StationClientHarness {
         }
     }
 
-    static void assertRefused(StreamingUpstream client, String url) {
+    static Throwable assertRefused(StreamingUpstream client, String url) {
         Throwable thrown = catchThrowable(() -> open(client, url));
         assertThat(thrown).isInstanceOf(IOException.class);
         assertNothingSecret(thrown);
+        return thrown;
+    }
+
+    /** Refused for good: nothing to retry, and no message that could hold anything. */
+    static void assertUnsuitable(StreamingUpstream client, String url) {
+        Throwable thrown = assertRefused(client, url);
+        assertThat(thrown).isInstanceOf(UnsuitableException.class).hasNoCause();
+        assertThat(thrown.getMessage()).isNull();
+    }
+
+    static void assertRetryable(StreamingUpstream client, String url) {
+        assertThat(assertRefused(client, url)).isNotInstanceOf(UnsuitableException.class);
     }
 }

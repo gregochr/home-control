@@ -2,8 +2,14 @@ package org.gregochr.home.sonos.relay;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
+import java.time.Duration;
+
 import org.gregochr.home.sonos.relay.Frames.Codec;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class JoinFinderTest {
 
@@ -68,5 +74,34 @@ class JoinFinderTest {
     void aShortHistoryIsMatchedWhole() {
         byte[] history = Frames.slice(LOUD, 0, 1_000);
         assertThat(find(history, LOUD)).isEqualTo(1_000);
+    }
+
+    @ParameterizedTest(name = "in parts of {0}")
+    @ValueSource(ints = {1_500, 1_000_000})
+    void anEarlierSilenceInTheReplayIsNotTheJoinHoweverTheDataIsSplit(int part) {
+        // About 3 s of history, ending in just over 8 kB of digital silence.
+        byte[] quiet = Frames.silence(Codec.AAC, 41);
+        byte[] history = Frames.join(Frames.slice(LOUD, 0, 1_200), quiet);
+        byte[] before = Frames.join(Frames.audio(Codec.AAC, 8, 40), quiet);
+        byte[] data = Frames.join(before, history, MORE);
+        JoinFinder finder = new JoinFinder(history);
+        int found = -1;
+        for (int end = Math.min(part, data.length); found < 0; end = Math.min(end + part, data.length)) {
+            found = finder.find(data, end);
+            if (end == data.length) {
+                break;
+            }
+        }
+        assertThat(found).isEqualTo(before.length + history.length);
+    }
+
+    @Test
+    void aLongSilenceCostsTimeInProportionToItsLength() {
+        // 4 MB, nearly all silence: searching the history again for every longer tail takes seconds.
+        byte[] history = Frames.join(LOUD, Frames.silence(Codec.AAC, 20_000));
+        ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+        long before = threads.getCurrentThreadCpuTime();
+        new JoinFinder(history);
+        assertThat(Duration.ofNanos(threads.getCurrentThreadCpuTime() - before)).isLessThan(Duration.ofSeconds(3));
     }
 }

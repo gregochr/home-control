@@ -9,6 +9,8 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.gregochr.home.sonos.relay.UnsuitableException;
+
 /**
  * The bounded head of a station's answer, {@code ICY 200 OK} included.
  *
@@ -53,7 +55,7 @@ record StationHead(int status, Map<String, String> headers) {
             return 0;
         }
         if (!DIGITS.matcher(value).matches()) {
-            throw bad();
+            throw new UnsuitableException();
         }
         return Integer.parseInt(value);
     }
@@ -62,7 +64,7 @@ record StationHead(int status, Map<String, String> headers) {
     private void checkPlain() throws IOException {
         for (String name : new String[] {"content-encoding", "transfer-encoding"}) {
             if (!"identity".equalsIgnoreCase(headers.getOrDefault(name, "identity"))) {
-                throw bad();
+                throw new UnsuitableException();
             }
         }
         metadataInterval();

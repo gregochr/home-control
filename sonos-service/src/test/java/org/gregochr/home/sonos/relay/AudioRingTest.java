@@ -134,4 +134,15 @@ class AudioRingTest {
         append(ring, Frames.audio(Codec.AAC, 2, 3));
         assertThat(ring.read(0, 10_000).audio()).isEqualTo(Frames.audio(Codec.AAC, 2, 3));
     }
+
+    @Test
+    void theStorageNeverExceedsTheBound() {
+        AudioRing ring = new AudioRing(200_000, LONG);
+        byte[] audio = Frames.audio(Codec.AAC, 1, 5_000);
+        for (byte[] part : Frames.chunks(audio, 1_500)) {
+            ring.append(part, 0, part.length);
+            assertThat(ring.capacity()).isLessThanOrEqualTo(200_000);
+        }
+        assertThat(ring.held()).isEqualTo(Frames.slice(audio, (int) ring.base(), audio.length));
+    }
 }

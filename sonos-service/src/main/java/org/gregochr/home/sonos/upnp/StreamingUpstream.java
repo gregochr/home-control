@@ -17,6 +17,7 @@ import javax.net.ssl.SSLContext;
 
 import org.gregochr.home.platform.core.time.Deadline;
 import org.gregochr.home.sonos.relay.StationAddress;
+import org.gregochr.home.sonos.relay.UnsuitableException;
 import org.gregochr.home.sonos.relay.Upstream;
 
 /**
@@ -49,8 +50,12 @@ public final class StreamingUpstream implements Upstream, AutoCloseable {
      *
      * @return the client
      * @throws GeneralSecurityException if the trust store cannot be loaded
+     * @throws IllegalStateException if a JDK setting lets a certificate cause a fetch (ADR-0032)
      */
     public static StreamingUpstream production() throws GeneralSecurityException {
+        if (!OutsideTlsChannel.certificateFetchesAreOff()) {
+            throw new IllegalStateException("A JDK setting lets a certificate cause a fetch");
+        }
         SSLContext context = OutsideTlsChannel.defaultContext();
         return new StreamingUpstream(OutsideLookups.production(), port -> new OutsideTlsChannel(context, port));
     }
@@ -90,6 +95,8 @@ public final class StreamingUpstream implements Upstream, AutoCloseable {
         }
         try {
             return connect(url, pinned.address(), deadline);
+        } catch (UnsuitableException e) {
+            throw e;
         } catch (IOException e) {
             // A socket's or a certificate's message can name the host.
             throw new IOException("The station could not be opened: " + e.getClass().getSimpleName());

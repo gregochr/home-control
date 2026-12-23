@@ -2,6 +2,7 @@ package org.gregochr.home.sonos.relay;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -10,6 +11,7 @@ import org.gregochr.home.sonos.relay.Frames.Codec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Cutting a station's connection and joining the next: what listeners hear is the uncut stream, byte for byte.
@@ -125,6 +127,7 @@ class StationJoinTest {
                 .data(Frames.slice(other, 0, 200 * length))
                 .data(Frames.slice(other, 200 * length, 250 * length), Duration.ofSeconds(3));
             Station station = rig.station();
+            station.judge(Verdict.SUITABLE);
             station.listen(Rig.SPEAKER).orElseThrow();
             second.awaitParked();
             // 2.5 s of silence and 3 s of looking make 5.5 s missing: 86 frames of 64 ms are the nearest.
@@ -144,6 +147,7 @@ class StationJoinTest {
             ScriptedUpstream.Connection third = rig.upstream.connection()
                 .chunks(Frames.slice(audio, cut - 14_000, audio.length), PART);
             Station station = rig.station();
+            station.judge(Verdict.SUITABLE);
             station.listen(Rig.SPEAKER).orElseThrow();
             third.awaitParked();
             assertThat(station.held()).isEqualTo(audio);
@@ -213,6 +217,98 @@ class StationJoinTest {
             third.awaitParked();
             assertThat(station.held()).isEqualTo(audio);
             assertThat(station.failedJoins()).isEqualTo(1);
+        }
+    }
+
+    /** What a listener hears of the titles, each change once. */
+    private static String titlesHeard(Rig rig, Listener listener, int bytes) throws InterruptedException {
+        StringBuilder titles = new StringBuilder();
+        String last = null;
+        for (int read = 0; read < bytes;) {
+            Chunk chunk = listener.next(rig.soon()).orElseThrow();
+            if (!chunk.title().equals(last)) {
+                last = chunk.title();
+                titles.append(last).append(';');
+            }
+            read += chunk.audio().length;
+        }
+        return titles.toString();
+    }
+
+    @ParameterizedTest(name = "ring saw the change: {0}")
+    @ValueSource(booleans = {true, false})
+    void aTitleIsNotToldAgainAfterItWasReplacedButANewOneStillIs(boolean sawIt) throws InterruptedException {
+        byte[] audio = Frames.audio(Codec.AAC, 1, 150);
+        int cut = 20_000;
+        int start = cut - 14_000;
+        try (Rig rig = new Rig()) {
+            // Either the change came just before the cut, or the block telling of it had not come yet.
+            byte[] first = sawIt
+                ? Frames.join(Frames.icy(Frames.slice(audio, 0, cut - 2_000), INTERVAL, "Old"),
+                    Frames.icy(Frames.slice(audio, cut - 2_000, cut), INTERVAL, "New"))
+                : Frames.icy(Frames.slice(audio, 0, cut), INTERVAL, "Old");
+            rig.upstream.connection().metadata(INTERVAL).chunks(first, PART).end();
+            // The replay's blocks fall elsewhere: it names the new song later than the join, or before it.
+            int change = sawIt ? cut + 3_000 : cut - 3_000;
+            ScriptedUpstream.Connection second = rig.upstream.connection().metadata(INTERVAL).chunks(Frames.join(
+                Frames.icy(Frames.slice(audio, start, change), INTERVAL, "Old"),
+                Frames.icy(Frames.slice(audio, change, audio.length), INTERVAL, "New")), PART);
+            Station station = rig.station();
+            station.listen(Rig.SPEAKER).orElseThrow();
+            second.awaitParked();
+            Listener listener = station.listen(Rig.SPEAKER).orElseThrow();
+            assertThat(titlesHeard(rig, listener, audio.length)).isEqualTo(";Old;New;");
+        }
+    }
+
+    @Test
+    void anAnswerOfAnotherCodecIsAFailedConnectionAndAacpIsTheSameAsAac() {
+        byte[] audio = Frames.audio(Codec.AAC, 1, 150);
+        int cut = 90 * Codec.AAC.length();
+        try (Rig rig = new Rig()) {
+            rig.upstream.connection().chunks(Frames.slice(audio, 0, cut), PART).end();
+            rig.upstream.connection().type("audio/mpeg").data(Frames.audio(Codec.MP3, 2, 50));
+            ScriptedUpstream.Connection third = rig.upstream.connection().type("audio/aacp")
+                .chunks(Frames.slice(audio, cut - 14_000, audio.length), PART);
+            Station station = rig.station();
+            station.listen(Rig.SPEAKER).orElseThrow();
+            third.awaitParked();
+            assertThat(station.held()).isEqualTo(audio);
+            assertThat(station.failedJoins()).isZero();
+            assertThat(station.contentType()).contains("audio/aacp");
+        }
+    }
+
+    @Test
+    void anotherCodecLeavesTheTypeAloneAndTheSilenceGrowing() {
+        byte[] audio = Frames.audio(Codec.AAC, 1, 90);
+        try (Rig rig = new Rig()) {
+            rig.upstream.connection().chunks(audio, PART).silence();
+            rig.upstream.connection().type("audio/mpeg").data(Frames.audio(Codec.MP3, 2, 50));
+            rig.upstream.connection().type("audio/mpeg");
+            ScriptedUpstream.Connection fourth = rig.upstream.connection();
+            Station station = rig.station();
+            station.judge(Verdict.SUITABLE);
+            station.listen(Rig.SPEAKER).orElseThrow();
+            fourth.awaitParked();
+            assertThat(station.held()).isEqualTo(audio);
+            assertThat(station.contentType()).contains("audio/aac");
+            assertThat(station.silence()).isGreaterThanOrEqualTo(Puller.SILENCE_LEAST.plusMillis(500));
+        }
+    }
+
+    @Test
+    void theTimeForTheJoinStartsWhenTheSearchIsReady() throws IOException {
+        byte[] audio = Frames.audio(Codec.AAC, 1, 50);
+        try (Rig rig = new Rig()) {
+            Station station = rig.station();
+            station.append(audio, 0, audio.length);
+            Connection connection = new Connection(station, rig.ticker, 0, held -> {
+                rig.ticker.advance(Connection.JOIN_TIME);
+                return new JoinFinder(held);
+            });
+            connection.accept(Frames.audio(Codec.AAC, 9, 5), 5 * Codec.AAC.length());
+            assertThat(station.failedJoins()).isZero();
         }
     }
 }

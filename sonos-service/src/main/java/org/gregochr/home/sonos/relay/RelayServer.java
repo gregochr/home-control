@@ -26,7 +26,7 @@ import org.slf4j.LoggerFactory;
  * The socket server speakers play from: {@code GET} and {@code HEAD} of {@code /radio/<id>} only, to allowed
  * addresses only, at most {@link #CONNECTIONS_MOST} at once (docs/STEP-11.md, section 4). An answer has no length
  * and ends with the connection, which the JDK's {@code HttpServer} cannot send; a sweep closes a connection whose
- * request head is late or whose write is stuck.
+ * request head is late or one of whose writes takes too long.
  */
 public final class RelayServer implements AutoCloseable {
 
@@ -36,7 +36,7 @@ public final class RelayServer implements AutoCloseable {
     public static final int CONNECTIONS_MOST = 32;
     /** How long a request head may take to arrive. */
     static final Duration HEAD_TIME = Duration.ofSeconds(5);
-    /** How long one write may make no progress. */
+    /** How long one write may take, all of it. */
     static final Duration WRITE_TIME = Duration.ofSeconds(30);
 
     private static final Duration SWEEP_EVERY = Duration.ofMillis(500);
@@ -47,7 +47,7 @@ public final class RelayServer implements AutoCloseable {
     private final Function<String, Optional<Station>> stations;
     private final LongSupplier ticker;
     private final Semaphore room = new Semaphore(CONNECTIONS_MOST);
-    private final Set<RelayConnection> open = ConcurrentHashMap.newKeySet();
+    private final Set<RelayConnection> open;
     private final Set<Thread> threads = ConcurrentHashMap.newKeySet();
     private final CountDownLatch stopping = new CountDownLatch(1);
     private ServerSocket server;
@@ -62,6 +62,12 @@ public final class RelayServer implements AutoCloseable {
      */
     public RelayServer(InetSocketAddress bind, Predicate<InetAddress> allowed,
             Function<String, Optional<Station>> stations, LongSupplier ticker) {
+        this(bind, allowed, stations, ticker, ConcurrentHashMap.newKeySet());
+    }
+
+    RelayServer(InetSocketAddress bind, Predicate<InetAddress> allowed,
+            Function<String, Optional<Station>> stations, LongSupplier ticker, Set<RelayConnection> open) {
+        this.open = open;
         this.bind = Objects.requireNonNull(bind, "bind");
         this.allowed = Objects.requireNonNull(allowed, "allowed");
         this.stations = Objects.requireNonNull(stations, "stations");
@@ -132,6 +138,25 @@ public final class RelayServer implements AutoCloseable {
         return open.size();
     }
 
+    /** How many more connections there is room for. */
+    int room() {
+        return room.availablePermits();
+    }
+
+    private static void log(RuntimeException fault) {
+        // Only its type: its text could hold anything.
+        LOG.warn("A relay connection failed unexpectedly: {}", fault.getClass().getSimpleName());
+    }
+
+    private boolean mayConnect(Socket client) {
+        try {
+            return allowed.test(client.getInetAddress());
+        } catch (RuntimeException e) {
+            log(e);
+            return false;
+        }
+    }
+
     private void run(String name, Runnable task) {
         Thread thread = Thread.ofVirtual().name(name).unstarted(() -> {
             try {
@@ -174,7 +199,7 @@ public final class RelayServer implements AutoCloseable {
     }
 
     void admit(Socket client) throws IOException {
-        if (!allowed.test(client.getInetAddress()) || !room.tryAcquire()) {
+        if (!mayConnect(client) || !room.tryAcquire()) {
             client.close();
             return;
         }
@@ -183,9 +208,12 @@ public final class RelayServer implements AutoCloseable {
         run("relay-listener", () -> {
             try {
                 connection.serve();
+            } catch (RuntimeException e) {
+                log(e);
             } finally {
-                open.remove(connection);
+                // In this order: whoever sees the connection gone finds room for the next.
                 room.release();
+                open.remove(connection);
             }
         });
         if (stopping.getCount() == 0) {
