@@ -87,7 +87,7 @@ public final class RelayDirectory {
     private final Supplier<Optional<InetAddress>> advertised;
     private final int port;
     private final Map<String, Entry> entries = new HashMap<>();
-    private final Map<String, Strikes> strikes = new HashMap<>();
+    private final KeptVersions<Strikes> strikes = new KeptVersions<>();
     private final KeptVersions<Held> held = new KeptVersions<>();
     private boolean on;
     private boolean everConnected;
@@ -234,39 +234,38 @@ public final class RelayDirectory {
      * Leaves a station alone after no good audio: 5 minutes, doubling to 24 hours.
      *
      * @param favouriteId the favourite's hashed id
+     * @param station the station found silent; nothing is done if another has taken its place
      */
-    public synchronized void noAudio(String favouriteId) {
-        Entry entry = entries.get(favouriteId);
-        if (entry == null || waiting(entry)) {
-            return;
-        }
-        Strikes before = strikes.get(favouriteId);
-        int count = before == null || before.forgetAt().hasPassed() ? 0 : before.count();
-        Duration quiet = QUIET_FIRST.multipliedBy(1L << Math.min(count, 16));
-        Duration bounded = quiet.compareTo(QUIET_MOST) > 0 ? QUIET_MOST : quiet;
-        strikes.put(favouriteId, new Strikes(count + 1, Deadline.after(ticker, bounded.plus(QUIET_MOST))));
-        entry.notBefore = Deadline.after(ticker, bounded);
+    public synchronized void noAudio(String favouriteId, RelayStation station) {
+        current(favouriteId, station).filter(entry -> !waiting(entry)).ifPresent(entry -> {
+            Strikes before = strikes.get(entry.key).orElse(null);
+            int count = before == null || before.forgetAt().hasPassed() ? 0 : before.count();
+            Duration quiet = QUIET_FIRST.multipliedBy(1L << Math.min(count, 16));
+            Duration bounded = quiet.compareTo(QUIET_MOST) > 0 ? QUIET_MOST : quiet;
+            strikes.keep(entry.key, new Strikes(count + 1, Deadline.after(ticker, bounded.plus(QUIET_MOST))));
+            entry.notBefore = Deadline.after(ticker, bounded);
+        });
     }
 
     /**
      * Judges a station unsuitable, after too many failed joins.
      *
      * @param favouriteId the favourite's hashed id
+     * @param station the station judged; nothing is done if another has taken its place
      */
-    public synchronized void unsuitable(String favouriteId) {
-        Entry entry = entries.get(favouriteId);
-        if (entry != null && entry.phase != Phase.UNSUITABLE) {
-            leave(entry, Phase.UNSUITABLE, UNSUITABLE_FOR);
-        }
+    public synchronized void unsuitable(String favouriteId, RelayStation station) {
+        current(favouriteId, station).filter(entry -> entry.phase != Phase.UNSUITABLE)
+            .ifPresent(entry -> leave(entry, Phase.UNSUITABLE, UNSUITABLE_FOR));
     }
 
     /**
      * Forgets a station nothing is listening to, so that the next direct play learns its address again.
      *
      * @param favouriteId the favourite's hashed id
+     * @param station the station to forget; nothing is done if another has taken its place
      */
-    public synchronized void forget(String favouriteId) {
-        entries.remove(favouriteId);
+    public synchronized void forget(String favouriteId, RelayStation station) {
+        current(favouriteId, station).ifPresent(entry -> entries.remove(favouriteId));
     }
 
     /**
@@ -274,12 +273,15 @@ public final class RelayDirectory {
      * ride out the cut under the ordinary rule for silence.
      *
      * @param favouriteId the favourite's hashed id
+     * @param station the station; nothing is done if another has taken its place
      */
-    public synchronized void stale(String favouriteId) {
-        Entry entry = entries.get(favouriteId);
-        if (entry != null) {
-            entry.stale = true;
-        }
+    public synchronized void stale(String favouriteId, RelayStation station) {
+        current(favouriteId, station).ifPresent(entry -> entry.stale = true);
+    }
+
+    /** The favourite's entry, if the station is still its station. */
+    private Optional<Entry> current(String favouriteId, RelayStation station) {
+        return Optional.ofNullable(entries.get(favouriteId)).filter(entry -> entry.station == station);
     }
 
     /**

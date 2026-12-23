@@ -8,7 +8,6 @@ import java.util.Optional;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.ClockWaiter;
-import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.relay.RelayServer;
 import org.gregochr.home.sonos.relay.RelayStation;
@@ -88,8 +87,7 @@ final class RelayRuntime {
 
     /** Only the household's speakers may connect. */
     private boolean isSpeaker(InetAddress address) {
-        return transport.topology().map(topology -> topology.players().stream().map(Player::address)
-            .anyMatch(known -> known.getAddress().equals(address))).orElse(false);
+        return transport.topology().map(topology -> topology.speakers().contains(address)).orElse(false);
     }
 
     private static Optional<Station> served(RelayDirectory directory, RelayKey key) {

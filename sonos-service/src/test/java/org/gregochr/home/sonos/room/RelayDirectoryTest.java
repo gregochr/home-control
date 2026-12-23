@@ -10,6 +10,8 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.gregochr.home.sonos.testing.Current;
+import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.relay.StationAddress;
 import org.gregochr.home.sonos.relay.Verdict;
 import org.gregochr.home.sonos.testing.FakeStation;
@@ -95,9 +97,9 @@ class RelayDirectoryTest {
         learned(Verdict.SUITABLE);
         assertThat(directory.wantsLearning(ID, URI)).isFalse();
 
-        directory.noAudio(ID);
+        Current.noAudio(directory, ID);
         assertThat(directory.wantsLearning(ID, URI)).isFalse();
-        directory.noAudio(ID);
+        Current.noAudio(directory, ID);
         advance(Duration.ofMinutes(5).plusSeconds(1));
 
         assertThat(directory.wantsLearning(ID, URI)).isTrue();
@@ -108,10 +110,10 @@ class RelayDirectoryTest {
     void theQuietSpellsStopGrowingAtADay() {
         learned(Verdict.SUITABLE);
         for (int strike = 0; strike < 12; strike++) {
-            directory.noAudio(ID);
+            Current.noAudio(directory, ID);
             advance(Duration.ofHours(24).plusSeconds(1));
         }
-        directory.noAudio(ID);
+        Current.noAudio(directory, ID);
 
         advance(Duration.ofHours(24).minusSeconds(2));
         assertThat(directory.offer(ID)).isEmpty();
@@ -127,7 +129,7 @@ class RelayDirectoryTest {
 
         directory.judged(ID, old, Verdict.SUITABLE);
         assertThat(directory.offer(ID)).isEmpty();
-        directory.forget(ID);
+        Current.forget(directory, ID);
         directory.judged(ID, current, Verdict.SUITABLE);
 
         assertThat(directory.offer(ID)).isEmpty();
@@ -137,11 +139,11 @@ class RelayDirectoryTest {
     @Test
     void judgingUnsuitableTwiceDoesNotStartTheDayAgain() {
         learned(Verdict.SUITABLE);
-        directory.unsuitable(ID);
+        Current.unsuitable(directory, ID);
         advance(Duration.ofHours(23));
-        directory.unsuitable(ID);
-        directory.unsuitable("fedcba9876543210");
-        directory.noAudio("fedcba9876543210");
+        Current.unsuitable(directory, ID);
+        Current.unsuitable(directory, "fedcba9876543210");
+        Current.noAudio(directory, "fedcba9876543210");
         advance(Duration.ofHours(1).plusSeconds(1));
 
         assertThat(directory.wantsLearning(ID, URI)).isTrue();
@@ -214,7 +216,7 @@ class RelayDirectoryTest {
     @Test
     void anUnreachableRelayWantsNothingLearned() {
         learned(Verdict.SUITABLE);
-        directory.forget(ID);
+        Current.forget(directory, ID);
         directory.missed();
         directory.missed();
         directory.missed();
@@ -226,9 +228,9 @@ class RelayDirectoryTest {
     @Test
     void anOldStrikeForNoAudioIsForgottenAndTheWaitStartsAgainFromTheShortest() {
         learned(Verdict.SUITABLE);
-        directory.noAudio(ID);
+        Current.noAudio(directory, ID);
         advance(Duration.ofDays(2));
-        directory.noAudio(ID);
+        Current.noAudio(directory, ID);
         advance(Duration.ofMinutes(5).plusSeconds(1));
 
         assertThat(directory.offer(ID)).isPresent();
@@ -280,5 +282,32 @@ class RelayDirectoryTest {
 
     private static RelayDirectory.Held copy() {
         return new RelayDirectory.Held("alias", null);
+    }
+
+    @Test
+    void whatIsSaidOfAStationThatHasBeenReplacedChangesNothing() {
+        learned(Verdict.SUITABLE);
+        RelayStation old = made.get(0);
+        directory.judged(ID, directory.learn(ID, URI + "2", ADDRESS), Verdict.SUITABLE);
+
+        directory.noAudio(ID, old);
+        directory.unsuitable(ID, old);
+        directory.stale(ID, old);
+        directory.forget(ID, old);
+
+        assertThat(directory.offer(ID)).isPresent();
+    }
+
+    @Test
+    void anEditedFavouriteStartsWithTheShortestWait() {
+        learned(Verdict.SUITABLE);
+        directory.noAudio(ID, made.get(0));
+        advance(Duration.ofMinutes(5).plusSeconds(1));
+        directory.judged(ID, directory.learn(ID, URI + "2", ADDRESS), Verdict.SUITABLE);
+        directory.noAudio(ID, made.get(1));
+
+        advance(Duration.ofMinutes(5).plusSeconds(1));
+
+        assertThat(directory.offer(ID)).isPresent();
     }
 }

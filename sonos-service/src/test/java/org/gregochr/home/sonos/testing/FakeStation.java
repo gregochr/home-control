@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.testing;
 import java.net.InetAddress;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gregochr.home.platform.core.time.Deadline;
@@ -14,7 +15,12 @@ import org.gregochr.home.sonos.relay.Verdict;
 /** A station that is whatever a test says it is: nothing is opened and nothing waits. */
 public final class FakeStation implements RelayStation {
 
+    /** Where a listener nothing is said about comes from: an address of no known speaker. */
+    private static final InetAddress SOMEONE = InetAddress.ofLiteral("192.0.2.200");
+
     private volatile boolean listening;
+    private volatile Set<InetAddress> from = Set.of();
+    private volatile Set<InetAddress> connectedFrom;
 
     private final StationAddress address;
     private final AtomicInteger audioAsked = new AtomicInteger();
@@ -103,7 +109,22 @@ public final class FakeStation implements RelayStation {
 
     @Override
     public boolean connectedSince(InetAddress from, long since) {
-        return connected;
+        return connectedFrom == null ? connected : connectedFrom.contains(from);
+    }
+
+    /** Says which addresses have connected, in place of {@link #connected} for them all. */
+    public void connectedFrom(InetAddress... addresses) {
+        this.connectedFrom = Set.of(addresses);
+    }
+
+    /** Says which addresses are being served now. */
+    public void listensFrom(InetAddress... addresses) {
+        this.from = Set.of(addresses);
+    }
+
+    @Override
+    public Set<InetAddress> listeningFrom() {
+        return from.isEmpty() && listening ? Set.of(SOMEONE) : from;
     }
 
     @Override
@@ -118,7 +139,7 @@ public final class FakeStation implements RelayStation {
 
     @Override
     public boolean listening() {
-        return listening;
+        return listening || !from.isEmpty();
     }
 
     @Override

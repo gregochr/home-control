@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.device.CallResult;
@@ -272,7 +273,7 @@ class RelayEdgeTest {
     void aRoomWhoseReloadFailsIsNotTriedAgainForFiveSeconds() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
-            relay.directory.forget(RelayRig.id());
+            Current.forget(relay.directory, RelayRig.id());
             relay.rig.sonos.failAlways(Step.PLAY, 1, timedOut(Step.PLAY));
             int before = relay.reloads().size();
 

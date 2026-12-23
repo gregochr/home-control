@@ -479,7 +479,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
   its own stopped it (a failed load), or it was playing when a crashed run left it, and never after a later command; a room
   left on a relay address whose favourite is no longer known is cleared, not played. The relay address names the
   favourite and its version (a hash of its URI); copies are kept and looked up by both, never by the favourite alone, and
-  only the version now known is served (STEP-11 3.5, 3.6). The eight versions taken last are kept per favourite.
+  only the version now known is served (STEP-11 3.5, 3.6). A room is judged by the
+  station its own group's speakers are connected to, not by whether anyone hears the favourite's station; known speakers
+  include bonded players (a stereo pair's other speaker, a sub, surrounds), which the relay admits. The eight versions taken last are kept per favourite.
   [ADR-0037](docs/adr/0037-radio-relay-in-sonos-service.md)
 - A `light` accepted before an all-off may merge with one accepted after it and so outlive the all-off's sweep;
   accepted, since the later `light` turns the room on anyway.

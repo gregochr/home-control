@@ -1,10 +1,11 @@
 package org.gregochr.home.sonos.command;
 
+import java.net.InetAddress;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.gregochr.home.sonos.device.DeviceListener;
-import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.SonosTransport;
@@ -83,17 +84,14 @@ final class RelayObserver implements DeviceListener {
         }
     }
 
-    /** How the speaker's last connection to the station ended, or {@code open} if none has. */
+    /** How the last connection of the room's speakers to the station ended, or {@code open} if none has. */
     private String connection(PlayerId player, RelayRoom relayed, RelayKey key) {
-        Optional<Player> speaker = transport.topology().flatMap(topology -> topology.player(player));
-        RelayRoom.Given given = relayed.given;
+        Set<InetAddress> speakers = RoomSpeakers.of(transport, player).mine();
         // A room on a replaced version is still on the station it was given, which the directory no longer serves.
-        Optional<RelayStation> station = given != null && given.key().equals(key)
-            ? Optional.of(given.station()) : directory.served(key);
+        Optional<RelayStation> station = relayed.given(key).or(() -> directory.served(key));
         List<Ending> endings = station.map(RelayStation::endings).orElse(List.of());
-        return speaker.flatMap(found -> endings.stream()
-                .filter(ending -> ending.from().equals(found.address().getAddress()))
-                .reduce((earlier, later) -> later))
+        return endings.stream().filter(ending -> speakers.contains(ending.from()))
+            .reduce((earlier, later) -> later)
             .map(ending -> ending.reason().name()).orElse("open");
     }
 

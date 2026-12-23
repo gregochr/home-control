@@ -412,4 +412,22 @@ class StationLifecycleTest {
         rig.ticker.advance(Duration.ofMillis(2_500));
         assertThat(station.flowing()).isFalse();
     }
+
+    @Test
+    void theAddressesServedAreThoseWithAConnectionStillOpen() {
+        Station station = rig.station();
+        InetAddress other = InetAddress.ofLiteral("192.0.2.9");
+        Listener first = station.listen(Rig.SPEAKER).orElseThrow();
+        Listener again = station.listen(Rig.SPEAKER).orElseThrow();
+        Listener partner = station.listen(other).orElseThrow();
+        assertThat(station.listeningFrom()).containsExactlyInAnyOrder(Rig.SPEAKER, other);
+
+        first.close();
+        partner.close();
+        assertThat(station.listeningFrom()).containsExactly(Rig.SPEAKER);
+
+        again.close();
+        assertThat(station.listeningFrom()).isEmpty();
+        assertThat(station.listening()).isFalse();
+    }
 }

@@ -71,33 +71,32 @@ public final class ZoneGroupStateParser {
             default -> throw new XmlRejectedException(Rejection.UNEXPECTED_STRUCTURE);
         };
         Map<PlayerId, Player> players = new LinkedHashMap<>();
-        Map<PlayerId, NonRoom.Kind> nonRooms = new LinkedHashMap<>();
+        Map<PlayerId, NonRoom> nonRooms = new LinkedHashMap<>();
         List<Group> groups = new ArrayList<>();
         for (XmlNode zoneGroup : zoneGroups.children("ZoneGroup")) {
             readGroup(zoneGroup, players, nonRooms).ifPresent(groups::add);
         }
-        List<NonRoom> nonRoomList = nonRooms.entrySet().stream()
-            .map(entry -> new NonRoom(entry.getKey(), entry.getValue())).toList();
+        List<NonRoom> nonRoomList = List.copyOf(nonRooms.values());
         return new Topology(List.copyOf(players.values()), groups, nonRoomList, vanished(root));
     }
 
     private Optional<Group> readGroup(XmlNode zoneGroup, Map<PlayerId, Player> players,
-                                      Map<PlayerId, NonRoom.Kind> nonRooms) {
+                                      Map<PlayerId, NonRoom> nonRooms) {
         List<PlayerId> members = new ArrayList<>();
+        PlayerId listed = zoneGroup.attribute("Coordinator").flatMap(PlayerId::parse).orElse(null);
         for (XmlNode member : zoneGroup.children("ZoneGroupMember")) {
-            readMember(member, players, nonRooms).filter(id -> !members.contains(id)).ifPresent(members::add);
+            readMember(member, listed, players, nonRooms).filter(id -> !members.contains(id)).ifPresent(members::add);
         }
         if (members.isEmpty()) {
             return Optional.empty();
         }
-        PlayerId coordinator = zoneGroup.attribute("Coordinator").flatMap(PlayerId::parse)
-            .filter(members::contains).orElse(null);
+        PlayerId coordinator = Optional.ofNullable(listed).filter(members::contains).orElse(null);
         return Optional.of(new Group(coordinator, members));
     }
 
     /** Reads one member; returns its id if it is a room that was accepted. */
-    private Optional<PlayerId> readMember(XmlNode member, Map<PlayerId, Player> players,
-                                          Map<PlayerId, NonRoom.Kind> nonRooms) {
+    private Optional<PlayerId> readMember(XmlNode member, PlayerId coordinator, Map<PlayerId, Player> players,
+                                          Map<PlayerId, NonRoom> nonRooms) {
         Optional<PlayerId> id = member.attribute("UUID").flatMap(PlayerId::parse);
         if (id.isEmpty()) {
             reportOnce("invalid-id", "Ignoring a zone group member with an invalid id");
@@ -105,14 +104,15 @@ public final class ZoneGroupStateParser {
         }
         for (XmlNode satellite : member.children("Satellite")) {
             satellite.attribute("UUID").flatMap(PlayerId::parse)
-                .ifPresent(satelliteId -> nonRooms.putIfAbsent(satelliteId, NonRoom.Kind.SATELLITE));
+                .ifPresent(satelliteId -> nonRooms.putIfAbsent(satelliteId,
+                    nonRoom(satelliteId, NonRoom.Kind.SATELLITE, satellite, coordinator)));
         }
         if (TRUE.equals(member.attribute("IsZoneBridge").orElse(""))) {
-            nonRooms.putIfAbsent(id.get(), NonRoom.Kind.BRIDGE);
+            nonRooms.putIfAbsent(id.get(), new NonRoom(id.get(), NonRoom.Kind.BRIDGE));
             return Optional.empty();
         }
         if (TRUE.equals(member.attribute("Invisible").orElse(""))) {
-            nonRooms.putIfAbsent(id.get(), NonRoom.Kind.INVISIBLE);
+            nonRooms.putIfAbsent(id.get(), nonRoom(id.get(), NonRoom.Kind.INVISIBLE, member, coordinator));
             return Optional.empty();
         }
         Optional<InetSocketAddress> address = member.attribute("Location").flatMap(this::address);
@@ -124,6 +124,11 @@ public final class ZoneGroupStateParser {
         }
         players.putIfAbsent(id.get(), new Player(id.get(), name, address.get(), bootSeq(member)));
         return id;
+    }
+
+    private NonRoom nonRoom(PlayerId id, NonRoom.Kind kind, XmlNode element, PlayerId coordinator) {
+        InetSocketAddress address = element.attribute("Location").flatMap(this::address).orElse(null);
+        return new NonRoom(id, kind, address, coordinator);
     }
 
     private List<VanishedDevice> vanished(XmlNode root) {

@@ -77,9 +77,9 @@ public final class RelayPlays implements RelayHook {
      */
     void noAudioInTime(String favouriteId, RelayDirectory.Known known) {
         if (known.station().listening()) {
-            directory.stale(favouriteId);
+            directory.stale(favouriteId, known.station());
         } else {
-            directory.forget(favouriteId);
+            directory.forget(favouriteId, known.station());
         }
     }
 

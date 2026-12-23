@@ -16,6 +16,7 @@ import org.gregochr.home.platform.core.command.DeviceReports;
 import org.gregochr.home.platform.core.state.GoneState;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.FavouriteIds;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -59,7 +60,7 @@ public final class RoomStates implements DeviceListener {
     private final Map<PlayerId, PlayerParts> parts = new ConcurrentHashMap<>();
     private final Map<PlayerId, Played> played = new HashMap<>();
     private final Map<PlayerId, String> models = new HashMap<>();
-    private List<Favourite> favourites = List.of();
+    private volatile List<Favourite> favourites = List.of();
     private volatile boolean favouritesKnown;
     private String relay = "off";
     private final StateProjector.Lookups lookups;
@@ -192,6 +193,18 @@ public final class RoomStates implements DeviceListener {
                 publish();
             }
         });
+    }
+
+    /**
+     * The favourite as the last browse listed it, if it is listed at this URI.
+     *
+     * @param favouriteId the favourite's hashed id
+     * @param uri its own URI
+     * @return the favourite, or empty
+     */
+    public Optional<Favourite> listed(String favouriteId, String uri) {
+        return favourites.stream().filter(found -> FavouriteIds.of(found.id()).equals(favouriteId)
+            && uri.equals(found.uri())).findFirst();
     }
 
     /**

@@ -10,17 +10,23 @@ import java.util.Optional;
  * are kept per favourite. Dropping one only when no room holds, was sent, is owed or awaits it would have to be agreed
  * with every move in progress; a version is added only when a favourite's URI is edited and a room is then moved, so
  * {@code MOST} edits while one room still holds the oldest are not to be expected, and that room would then be given
- * the favourite as it is listed. Not thread safe: its owner locks.
+ * the favourite as it is listed. The same bound holds for any other note made of each version.
  *
  * @param <V> what is kept
  */
-final class KeptVersions<V> {
+public final class KeptVersions<V> {
 
     static final int MOST = 8;
 
     private final Map<String, Map<String, V>> kept = new HashMap<>();
 
-    void keep(RelayKey key, V value) {
+    /**
+     * Keeps what is given of a version, dropping the one kept longest if there are too many.
+     *
+     * @param key the favourite and its version
+     * @param value what to keep
+     */
+    public synchronized void keep(RelayKey key, V value) {
         Map<String, V> versions = kept.computeIfAbsent(key.favouriteId(), id -> new LinkedHashMap<>());
         // Taken again, it is the newest again.
         versions.remove(key.version());
@@ -30,12 +36,24 @@ final class KeptVersions<V> {
         }
     }
 
-    /** Keeps what is given of the version of a favourite that its URI names. */
-    void keep(String favouriteId, String favouriteUri, V value) {
+    /**
+     * Keeps what is given of the version of a favourite that its URI names.
+     *
+     * @param favouriteId the favourite's hashed id
+     * @param favouriteUri the favourite's own URI
+     * @param value what to keep
+     */
+    public void keep(String favouriteId, String favouriteUri, V value) {
         keep(RelayKey.of(favouriteId, favouriteUri), value);
     }
 
-    Optional<V> get(RelayKey key) {
+    /**
+     * What is kept of a version.
+     *
+     * @param key the favourite and its version
+     * @return it, or empty
+     */
+    public synchronized Optional<V> get(RelayKey key) {
         return Optional.ofNullable(kept.getOrDefault(key.favouriteId(), Map.of()).get(key.version()));
     }
 }

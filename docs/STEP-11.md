@@ -96,16 +96,23 @@ address.** Otherwise the favourite plays directly, so an old address can never c
 ### 3.5 Never worse than today
 Each of these ends with a guarded reload to the station, which also fetches a fresh address:
 - **No good audio for 10 s**, whatever the reason: refused, any error status, DNS, a changed type. The speaker still has
-  buffer left. The station is then left alone for 5 minutes, doubling to 24 hours.
+  buffer left. The station is then left alone for 5 minutes, doubling to 24 hours (counted for each version of the
+  favourite, as is the wait before its address is read again).
 - **3 failed joins in 10 minutes:** the station is judged unsuitable.
-- **The speaker never reached the relay:** checked 5 s after a play or reload, with no lock held, for a connection from that
-  coordinator's own address. After 3 such misses with no speaker ever having connected (a missing firewall rule), the relay
+- **The speaker never reached the relay:** checked 5 s after a play or reload, with no lock held, for a connection from any
+  speaker of the coordinator's group, a bonded one included, to the station it was given or one since made for that
+  address. After 3 such misses with no speaker ever having connected (a missing firewall rule), the relay
   is `unreachable`: one warning is logged, and it is tried again after an hour. The check stays until the speaker connects,
   the room is found to hold something else, or the reload to the station has been sent; a failed reload, or a command to the
   group, does not drop it. After a command the reload still moves the room off the relay but no longer starts a stopped room.
 - **A speaker turned away** because four other stations held all the places (a room that was paused): the room is given its
   station, and played only if it is still heard.
-- The station judged is the one the room was given, not one learned since under the same favourite.
+- **A room is judged by the station its own speakers are connected to now**, any of its group's, bonded ones included (in
+  a stereo pair the other speaker may be the one fetching). A connection from an address of no known speaker counts as
+  possibly the room's. The station last seen on or given is judged only while one of them is on it; else the one served,
+  by the rules above, so a short absence is no failure. A room on none, whose address is served no more, is given its own
+  copy. That another room still hears a station says nothing of this one. What is found wrong with a station is noted only
+  while it is still the favourite's.
 - **A quiet room on a station that can no longer be served** (forgotten or unsuitable) while `PAUSED` or `STOPPED` is given
   the favourite's own address without playing.
 - **Shutdown:** before the queues stop, a room still owed its music (below) is queued to be started, and every room playing
@@ -136,7 +143,8 @@ retry, recovery, hand-back and state use the version in the address that room ho
 with the edited favourite, or a move of it that is then refused, changes nothing for this one. The eight versions taken
 last are kept per favourite: dropping one only once no room holds, was sent, is owed or awaits it would have to be agreed
 with every move in progress, and eight edits while one room holds the oldest are not to be expected (that room would then
-be given the favourite as listed). A version nothing is kept of (an earlier run) is given the favourite as listed. After a crash the copy is gone: a room whose favourite is no longer listed is **cleared** (an empty address,
+be given the favourite as listed). A play notes the copy and state's mapping as a reload does: inside the gate and
+before anything is sent or finally checked, so a load that timed out and yet took effect has them. A version nothing is kept of (an earlier run) is given the favourite as listed. After a crash the copy is gone: a room whose favourite is no longer listed is **cleared** (an empty address,
 nothing played).
 
 **A load is two calls.** `SetAVTransportURI` stops the room and `Play` starts it, and either can fail or time out after
@@ -182,7 +190,8 @@ stop by themselves, that log decides how to build the resume.
 - At most one redirect, checked again from scratch, and never from `https` to `http`.
 - The address may carry a token, so it is a secret: never logged, never in a `toString`, state or problem.
 - The relay port answers only `GET` and `HEAD` for `/radio/<favourite id>-<version>`, only for learned stations of that
-  version, and only to known speakers' addresses. An address of a version since replaced is refused like a station that can
+  version, and only to known speakers' addresses (rooms' players and those bonded to them: a stereo pair's other speaker,
+  a sub or surrounds). An address of a version since replaced is refused like a station that can
   no longer be served: connections already open stay on their station, and a room that must connect again is given its own
   copy of the favourite. At most 32 connections; a request head of at most 8 KB within 5 s.
 - Not JDK `HttpServer`: it sends an endless body chunked and has no write timeout. A small socket server on virtual threads

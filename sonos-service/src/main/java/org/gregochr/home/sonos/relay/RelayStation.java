@@ -3,6 +3,7 @@ package org.gregochr.home.sonos.relay;
 import java.net.InetAddress;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 
 import org.gregochr.home.platform.core.time.Deadline;
 
@@ -52,6 +53,13 @@ public interface RelayStation {
      * @return true if one is
      */
     boolean listening();
+
+    /**
+     * The addresses being served now: whose speaker is on this station.
+     *
+     * @return the addresses
+     */
+    Set<InetAddress> listeningFrom();
 
     /**
      * Whether a speaker was last turned away because other stations held all the places.

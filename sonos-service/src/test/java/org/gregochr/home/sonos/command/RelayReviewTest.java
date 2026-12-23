@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.List;
 
+import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.platform.core.testing.ManualTicker;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
@@ -216,7 +217,9 @@ class RelayReviewTest {
     @Test
     void theStationTheRoomWasGivenIsJudgedNotItsReplacement() throws Exception {
         try (RelayRig relay = quiet()) {
-            relay.directory.stale(RelayRig.id());
+            // The room's speaker is still on the station it was given.
+            relay.stations.get(0).listening(true);
+            Current.stale(relay.directory, RelayRig.id());
             relay.directory.learn(RelayRig.id(), RelayRig.URI,
                 new org.gregochr.home.sonos.relay.StationAddress("https://stream.example.com/moved"));
 

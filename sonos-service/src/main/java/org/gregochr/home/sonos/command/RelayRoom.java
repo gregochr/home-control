@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.LinkedHashSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
@@ -40,7 +41,7 @@ final class RelayRoom {
         }
     }
 
-    /** The station the room was given a relay address of, which may no longer be the directory's. */
+    /** The station the room was last given, or seen on: it may no longer be the directory's. */
     record Given(RelayKey key, RelayStation station) {
     }
 
@@ -161,6 +162,12 @@ final class RelayRoom {
         } else if (intent.seen()) {
             intent = null;
         }
+    }
+
+    /** The station the room was last given, or seen on, if it was one of this version's. */
+    Optional<RelayStation> given(RelayKey key) {
+        Given last = given;
+        return last != null && last.key().equals(key) ? Optional.of(last.station()) : Optional.empty();
     }
 
     /** The room was given a relay address of the station. */

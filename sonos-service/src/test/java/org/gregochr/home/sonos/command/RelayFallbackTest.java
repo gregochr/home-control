@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 
+import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.PlayerReport;
@@ -56,7 +57,7 @@ class RelayFallbackTest {
             assertThat(relay.directory.offer(RelayRig.id())).isEmpty();
             relay.advance(Duration.ofMinutes(5).plusSeconds(1));
             assertThat(relay.directory.offer(RelayRig.id())).isPresent();
-            relay.directory.noAudio(RelayRig.id());
+            Current.noAudio(relay.directory, RelayRig.id());
             relay.advance(Duration.ofMinutes(10).minusSeconds(1));
             assertThat(relay.directory.offer(RelayRig.id())).isEmpty();
             relay.advance(Duration.ofSeconds(2));
@@ -96,7 +97,7 @@ class RelayFallbackTest {
     @Test
     void aRelayAddressWithNoStationBehindItIsMovedOff() throws Exception {
         try (RelayRig relay = onTheRelay()) {
-            relay.directory.forget(RelayRig.id());
+            Current.forget(relay.directory, RelayRig.id());
 
             relay.tick();
 

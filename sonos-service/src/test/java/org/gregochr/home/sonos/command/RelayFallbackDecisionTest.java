@@ -173,6 +173,8 @@ class RelayFallbackDecisionTest {
         try (RelayScript script = new RelayScript(1)) {
             FakeStation old = learned(script, RelayRig.TRACK);
             learned(script, RelayRig.OTHER_TRACK);
+            // The room's speaker is still on the old one.
+            old.listening(true);
             if ("silent".equals(fault)) {
                 old.silence = Duration.ofMinutes(1);
             } else {

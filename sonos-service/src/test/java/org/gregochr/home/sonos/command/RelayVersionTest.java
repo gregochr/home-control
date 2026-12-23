@@ -46,8 +46,6 @@ class RelayVersionTest {
     /** Room 2 plays the edited favourite directly, ready for the tick that learns and moves it. */
     private static void playsTheNewOne(RelayRig relay) throws Exception {
         edit(relay);
-        // The same favourite's station is not read again at once.
-        relay.advance(Duration.ofMinutes(1));
         relay.rig.sonos.favouritePlayIs(new CallResult.Ok<>(FavouritePlay.played(NEW_URI)));
         relay.rig.runQueued(2, relay.spec());
         relay.rig.sonos.loadedOf(2, NEW_URI, RelayRig.OTHER_TRACK);

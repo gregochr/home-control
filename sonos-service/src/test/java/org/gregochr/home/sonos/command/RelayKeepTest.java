@@ -8,6 +8,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.testing.Eventually;
 import org.gregochr.home.sonos.device.CallResult;
@@ -228,7 +229,7 @@ class RelayKeepTest {
             relay.shows(1, state, relay.relayUri());
             relay.tick();
             assertThat(relay.loads()).containsExactly("load(1,relay,play)");
-            relay.directory.unsuitable(RelayRig.id());
+            Current.unsuitable(relay.directory, RelayRig.id());
 
             relay.tick();
 

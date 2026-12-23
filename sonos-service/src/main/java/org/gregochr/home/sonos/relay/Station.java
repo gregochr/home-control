@@ -1,6 +1,8 @@
 package org.gregochr.home.sonos.relay;
 
 import java.net.InetAddress;
+import java.util.Map;
+import java.util.HashMap;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -46,6 +48,8 @@ public final class Station implements RelayStation {
     private boolean closed;
     private boolean refused;
     private int listeners;
+    /** The connections open now, by the address they came from. */
+    private final Map<InetAddress, Integer> serving = new HashMap<>();
     private long idleSince;
     private long startedAt;
     private long lastAudioAt;
@@ -99,6 +103,7 @@ public final class Station implements RelayStation {
                 return Optional.empty();
             }
             listeners++;
+            serving.merge(from, 1, Integer::sum);
             history.connected(from, ticker.getAsLong());
             return Optional.of(new Listener(this, from));
         } finally {
@@ -109,6 +114,11 @@ public final class Station implements RelayStation {
     @Override
     public boolean listening() {
         return locked(() -> listeners > 0);
+    }
+
+    @Override
+    public Set<InetAddress> listeningFrom() {
+        return locked(() -> Set.copyOf(serving.keySet()));
     }
 
     @Override
@@ -451,6 +461,7 @@ public final class Station implements RelayStation {
         try {
             long now = ticker.getAsLong();
             listeners--;
+            serving.computeIfPresent(from, (address, open) -> open == 1 ? null : open - 1);
             // The linger counts from here once nobody listens; until then this is not looked at.
             idleSince = now;
             history.ended(new Ending(from, reason, now));

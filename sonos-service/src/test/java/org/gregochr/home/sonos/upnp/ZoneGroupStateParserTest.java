@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.upnp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.InetAddress;
@@ -39,7 +40,11 @@ class ZoneGroupStateParserTest {
         Topology topology = fixture("stereo-pair");
 
         assertThat(topology.players()).extracting(Player::roomName).containsExactly("Lounge");
-        assertThat(topology.nonRooms()).containsExactly(new NonRoom(FakeIds.player(2), NonRoom.Kind.INVISIBLE));
+        assertThat(topology.nonRooms()).extracting(NonRoom::id, NonRoom::kind, NonRoom::coordinator)
+            .containsExactly(tuple(FakeIds.player(2), NonRoom.Kind.INVISIBLE, FakeIds.player(1)));
+        // The bonded player fetches a relayed stream itself, so its address counts as the room's.
+        assertThat(topology.speakers()).hasSize(2).isEqualTo(topology.speakersWith(FakeIds.player(1)));
+        assertThat(topology.nonRooms().get(0)).hasToString("NonRoom[kind=INVISIBLE]");
         assertThat(topology.groups()).hasSize(1);
         assertThat(topology.groups().get(0).coordinator()).isEqualTo(FakeIds.player(1));
         assertThat(topology.groups().get(0).members()).containsExactly(FakeIds.player(1));
@@ -50,8 +55,10 @@ class ZoneGroupStateParserTest {
         Topology topology = fixture("home-theatre");
 
         assertThat(topology.players()).extracting(Player::roomName).containsExactly("Den");
-        assertThat(topology.nonRooms()).containsExactly(new NonRoom(FakeIds.player(4), NonRoom.Kind.SATELLITE),
-            new NonRoom(FakeIds.player(5), NonRoom.Kind.SATELLITE));
+        assertThat(topology.nonRooms()).extracting(NonRoom::id, NonRoom::kind, NonRoom::coordinator)
+            .containsExactly(tuple(FakeIds.player(4), NonRoom.Kind.SATELLITE, FakeIds.player(3)),
+                tuple(FakeIds.player(5), NonRoom.Kind.SATELLITE, FakeIds.player(3)));
+        assertThat(topology.speakersWith(FakeIds.player(3))).hasSize(3);
     }
 
     @Test

@@ -1,10 +1,8 @@
 package org.gregochr.home.sonos.command;
 
 import java.time.Duration;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
@@ -20,7 +18,9 @@ import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.relay.StationAddress;
 import org.gregochr.home.sonos.relay.Verdict;
 import org.gregochr.home.sonos.room.Catalogue;
+import org.gregochr.home.sonos.room.KeptVersions;
 import org.gregochr.home.sonos.room.RelayDirectory;
+import org.gregochr.home.sonos.room.RelayKey;
 import org.gregochr.home.sonos.room.RelayUris;
 import org.gregochr.home.sonos.room.RoomStates;
 
@@ -49,7 +49,8 @@ final class RelayLearning {
     private final SonosTransport transport;
     private final Executor judges;
     private final LongSupplier ticker;
-    private final Map<String, Deadline> later = new ConcurrentHashMap<>();
+    /** When each version of a favourite may be read again. */
+    private final KeptVersions<Deadline> later = new KeptVersions<>();
 
     RelayLearning(RelayDirectory directory, RelayPlays plays, RelayReloads reloads, CommandCounts counts,
                   RoomStates states, SonosTransport transport, Executor judges, LongSupplier ticker) {
@@ -71,10 +72,11 @@ final class RelayLearning {
             return;
         }
         favourite(room, media).ifPresent(found -> {
-            Deadline wait = later.get(found.id());
-            if ((wait == null || wait.hasPassed()) && directory.wantsLearning(found.id(), found.uri())
+            RelayKey version = RelayKey.of(found.id(), found.uri());
+            if (later.get(version).map(Deadline::hasPassed).orElse(true)
+                    && directory.wantsLearning(found.id(), found.uri())
                     && room.startWork()) {
-                later.put(found.id(), Deadline.after(ticker, READ_AGAIN));
+                later.keep(version, Deadline.after(ticker, READ_AGAIN));
                 // Stamped now: a command accepted before the read runs counts too.
                 BooleanSupplier unchanged = counts.unchanged(coordinator);
                 aside(room, () -> learn(coordinator, found, unchanged));
@@ -114,7 +116,7 @@ final class RelayLearning {
         }
         Optional<StationAddress> address = TrackAddress.of(ok.value().trackUri());
         if (address.isEmpty()) {
-            later.put(favourite.id(), Deadline.after(ticker, NO_ADDRESS_AGAIN));
+            later.keep(favourite.id(), favourite.uri(), Deadline.after(ticker, NO_ADDRESS_AGAIN));
             return;
         }
         RelayStation station = directory.learn(favourite.id(), favourite.uri(), address.get());

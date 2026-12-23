@@ -1,13 +1,14 @@
 package org.gregochr.home.sonos.command;
 
+import java.net.InetAddress;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.gregochr.home.platform.core.command.CommandId;
 
 import org.gregochr.home.sonos.device.Group;
-import org.gregochr.home.sonos.device.Player;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.device.TransportState;
@@ -88,17 +89,28 @@ final class RelayFallbacks {
 
     /** Whether there is nothing left to check: the speaker connected, or it coordinates no group now. */
     private boolean ended(PlayerId coordinator, RelayRoom.Check check) {
-        Optional<Player> speaker = transport.topology().flatMap(topology -> topology.player(coordinator));
+        boolean known = transport.topology().flatMap(topology -> topology.player(coordinator)).isPresent();
         boolean coordinates = transport.topology().flatMap(topology -> topology.groupOf(coordinator))
             .map(Group::coordinator).filter(coordinator::equals).isPresent();
-        if (speaker.isEmpty() || !coordinates) {
+        if (!known || !coordinates) {
             return true;
         }
-        if (!check.station().connectedSince(speaker.get().address().getAddress(), check.since())) {
+        if (!connected(coordinator, check)) {
             return false;
         }
         directory.connected();
         return true;
+    }
+
+    /**
+     * Whether any speaker of the room has connected since the check was made: to the station it was given the address
+     * of, or to one made since for the same address.
+     */
+    private boolean connected(PlayerId coordinator, RelayRoom.Check check) {
+        Set<InetAddress> speakers = RoomSpeakers.of(transport, coordinator).mine();
+        return Stream.concat(Stream.of(check.station()), directory.served(check.key()).stream())
+            .anyMatch(station -> speakers.stream()
+                .anyMatch(speaker -> station.connectedSince(speaker, check.since())));
     }
 
     private void sendBack(PlayerId coordinator, RelayRoom room, RelayRoom.Check due) {
@@ -128,11 +140,10 @@ final class RelayFallbacks {
         if (now == null || key.isEmpty() || !reloads.ready(coordinator)) {
             return;
         }
-        Optional<RelayStation> given = given(room, key.get());
-        if (HEARD.contains(now) && failed(key.get(), given)) {
+        if (HEARD.contains(now) && failed(coordinator, room, key.get())) {
             back(coordinator, key.get(), ReloadSpec.Move.toStation(HEARD, HEARD));
         } else if (SILENT.contains(now) && (!directory.servable(key.get())
-                || given.filter(RelayStation::refused).isPresent())) {
+                || judged(coordinator, room, key.get()).filter(RelayStation::refused).isPresent())) {
             // Nothing will serve this address when the room is started: give it the favourite's own, silently.
             back(coordinator, key.get(), ReloadSpec.Move.toStation(SILENT, Set.of()));
         }
@@ -162,7 +173,7 @@ final class RelayFallbacks {
         RelayRoom.Owed tried = owed.tried();
         room.swapOwed(owed, tried);
         // A room still heard on a station that has failed is moved off it too: the load that was to do so was lost.
-        Set<TransportState> from = stillOnAFailedStation(room, owed.key()) ? TRIED : STOPPED;
+        Set<TransportState> from = stillOnAFailedStation(coordinator, room, owed.key()) ? TRIED : STOPPED;
         Optional<CommandId> queued = reloads.send(coordinator, reloads.stationTarget(owed.key()),
             new ReloadSpec.Move(null, from, from, true), owed.unchanged(), result -> {
                 if (result == ReloadSpec.Result.SENT || result == ReloadSpec.Result.MOVED_ON) {
@@ -180,7 +191,7 @@ final class RelayFallbacks {
     private boolean giveUp(PlayerId coordinator, RelayRoom room, RelayRoom.Owed owed) {
         room.swapOwed(owed, null);
         if (HEARD.contains(room.transport)) {
-            if (stillOnAFailedStation(room, owed.key())) {
+            if (stillOnAFailedStation(coordinator, room, owed.key())) {
                 // Given up: nothing reloads it again until what it holds changes.
                 room.leftOver = true;
                 room.recoveries = RelayHandBack.ATTEMPTS;
@@ -194,40 +205,47 @@ final class RelayFallbacks {
         return true;
     }
 
-    private boolean stillOnAFailedStation(RelayRoom room, RelayKey key) {
-        return RelayUris.key(room.media).filter(key::equals).isPresent() && failed(key, given(room, key));
-    }
-
-    /** The station the room was given, if it was one of this version's. */
-    private static Optional<RelayStation> given(RelayRoom room, RelayKey key) {
-        RelayRoom.Given given = room.given;
-        return given != null && given.key().equals(key) ? Optional.of(given.station()) : Optional.empty();
+    private boolean stillOnAFailedStation(PlayerId coordinator, RelayRoom room, RelayKey key) {
+        return RelayUris.key(room.media).filter(key::equals).isPresent() && failed(coordinator, room, key);
     }
 
     /**
-     * Whether the room's station is no good. The directory is told only when that station is still the one it serves,
-     * and leaves it alone for a time. A room on a replaced version stays on the station it was given while that one
-     * still has listeners; once it has none, nothing will take the room back, so its station is no good.
+     * The station a room's speakers are connected to now: the one it was last seen or given on, while one of them is,
+     * else the one served, which is then remembered as the room's.
      */
-    private boolean failed(RelayKey key, Optional<RelayStation> given) {
-        String favouriteId = key.favouriteId();
-        Optional<RelayStation> known = directory.station(favouriteId);
-        Optional<RelayStation> served = directory.served(key);
-        if (known.isEmpty() || served.isEmpty() && given.filter(RelayStation::listening).isEmpty()) {
+    private Optional<RelayStation> connected(PlayerId coordinator, RelayRoom room, RelayKey key) {
+        RoomSpeakers speakers = RoomSpeakers.of(transport, coordinator);
+        Optional<RelayStation> given = room.given(key).filter(speakers::on);
+        if (given.isPresent()) {
+            return given;
+        }
+        Optional<RelayStation> served = directory.served(key).filter(speakers::on);
+        served.ifPresent(station -> room.give(key, station));
+        return served;
+    }
+
+    /** The station to judge a room by: the one its speakers are on, else the one that would serve it. */
+    private Optional<RelayStation> judged(PlayerId coordinator, RelayRoom room, RelayKey key) {
+        return connected(coordinator, room, key).or(() -> directory.served(key));
+    }
+
+    /**
+     * Whether the room's station is no good; the directory then leaves it alone for a time, if it is still the
+     * favourite's. A room whose speakers are on no station, and whose address is served no more, has none that could
+     * take it back. A short absence from a station that is still served is no failure.
+     */
+    private boolean failed(PlayerId coordinator, RelayRoom room, RelayKey key) {
+        Optional<RelayStation> judged = judged(coordinator, room, key);
+        if (judged.isEmpty()) {
             return true;
         }
-        RelayStation found = given.orElseGet(() -> served.orElseThrow());
-        boolean current = served.filter(station -> station == found).isPresent();
+        RelayStation found = judged.get();
         if (found.verdict() == Verdict.UNSUITABLE || found.failedJoins() >= JOINS_MOST) {
-            if (current) {
-                directory.unsuitable(favouriteId);
-            }
+            directory.unsuitable(key.favouriteId(), found);
             return true;
         }
         if (found.silence().compareTo(SILENCE_MOST) >= 0) {
-            if (current) {
-                directory.noAudio(favouriteId);
-            }
+            directory.noAudio(key.favouriteId(), found);
             return true;
         }
         return found.refused();

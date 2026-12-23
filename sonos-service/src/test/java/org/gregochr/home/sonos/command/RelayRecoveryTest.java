@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.gregochr.home.sonos.testing.Current;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.Step;
@@ -100,7 +101,7 @@ class RelayRecoveryTest {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.moved(1);
             relay.shows(1, TransportState.STOPPED, relay.relayUri());
-            relay.directory.unsuitable(RelayRig.id());
+            Current.unsuitable(relay.directory, RelayRig.id());
             relay.rig.sonos.clearCalls();
             relay.rig.sonos.failNext(Step.SET_URI, 1, timedOut(Step.SET_URI));
 
@@ -302,9 +303,9 @@ class RelayRecoveryTest {
     void aStationLearnedAgainFromAnotherAddressIsANewOne() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             var first = relay.directory.learn("id", "uri", new StationAddress("https://stream.example.com/one"));
-            relay.directory.stale("id");
+            Current.stale(relay.directory, "id");
             var moved = relay.directory.learn("id", "uri", new StationAddress("https://stream.example.com/two"));
-            relay.directory.stale("id");
+            Current.stale(relay.directory, "id");
             var other = relay.directory.learn("id", "other", new StationAddress("https://stream.example.com/two"));
 
             assertThat(moved).isNotSameAs(first);
@@ -433,11 +434,11 @@ class RelayRecoveryTest {
             relay.tick();
             assertThat(relay.stations).isEmpty();
 
-            relay.directory.stale("id");
+            Current.stale(relay.directory, "id");
             assertThat(relay.directory.servable(RelayKey.of("id", "uri"))).isFalse();
             relay.directory.learn("id", "uri", new StationAddress("https://stream.example.com/one"));
             assertThat(relay.directory.servable(RelayKey.of("id", "uri"))).isTrue();
-            relay.directory.unsuitable("id");
+            Current.unsuitable(relay.directory, "id");
             assertThat(relay.directory.servable(RelayKey.of("id", "uri"))).isFalse();
         }
     }
