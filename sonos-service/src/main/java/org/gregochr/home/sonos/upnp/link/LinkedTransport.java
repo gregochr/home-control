@@ -163,9 +163,13 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
 
     @Override
     public CallResult<Playing> playing(PlayerId coordinator, Deadlines deadlines) {
+        // Not noted in PlayerHealth at all: a reload sends on this answer at once, and noting it takes the health
+        // monitor. Neither outcome is noted, as noting failures alone would let two timeouts add up across successes.
         CallResult<Playing> result = calls.playing(coordinator, deadlines);
-        // A reload sends on this answer at once, and noting it takes the health monitor: a success is not noted.
-        return result instanceof CallResult.Ok<Playing> ? result : tracked(coordinator, result);
+        if (result instanceof CallResult.Unreachable<Playing>) {
+            topologyTrigger.run();
+        }
+        return result;
     }
 
     @Override

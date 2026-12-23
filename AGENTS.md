@@ -385,8 +385,9 @@ Where a decision has an architecture decision record, the entry links to it (`do
     applied log, a concurrent map; `CommandLedger.ramp(resource)` and `newerApplied` look the queue up under a monitor
     on every call and are never final checks, which ArchUnit rules keep; `ReloadRunner` asks
     `ResourceReads.ramp` and `rampAccepted` only, and sends nothing to the relay for a group with a member it has no
-    reads for. A successful read of what a speaker is playing is not noted in the link's player health, whose monitor
-    would otherwise lie between a reload's last read and its send); then the send. A ramp's pause also asks,
+    reads for. A read of what a speaker is playing is not noted in the link's player health at all, success or failure: its
+    monitor would otherwise lie between a reload's last read and its send, and noting failures alone would let two
+    timeouts add up across successes); then the send. A ramp's pause also asks,
     as its last final check under C, whether a tracked member was written since the ramp's base (a set-volume that
     landed while the end waited for C cannot cancel a committed ramp, so it ends done with no pause). **No wait of any kind, including a ledger queue lock, between the
     final checks and the send** (a held lock cannot stop `TopologyCache` publishing, and a cancel lands without C or
