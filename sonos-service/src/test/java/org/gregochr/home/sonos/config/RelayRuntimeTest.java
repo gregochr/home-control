@@ -1,6 +1,8 @@
 package org.gregochr.home.sonos.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -133,12 +135,57 @@ class RelayRuntimeTest {
         assertThat(answer()).startsWith("HTTP/1.1 404");
     }
 
-    /** What the server says to a request for an unknown station; empty if it hangs up unheard. */
+    @Test
+    void aPathThatIsNoFavouriteIdIsNotFound() throws Exception {
+        start(Optional.of(network(0, true, null)), on());
+        sonos.publish(Topologies.of(1, 1));
+
+        assertThat(answer("/radio/not-an-id")).startsWith("HTTP/1.1 404");
+    }
+
+    @Test
+    void aStationCannotBeMadeWhileTheRelayIsOff() {
+        start(Optional.empty(), on());
+
+        assertThatThrownBy(() -> runtime.create(new org.gregochr.home.sonos.relay.StationAddress(
+            "http://stream.example.com/one"))).isInstanceOf(NullPointerException.class)
+            .hasMessage("the relay is off");
+    }
+
+    @Test
+    void anUpstreamThatFailsToCloseIsLoggedAndLeftAtThat() {
+        RelayNetwork network = new RelayNetwork(ignored -> new InetSocketAddress(InetAddress.getLoopbackAddress(),
+            0), () -> true, () -> new FailingUpstream());
+        start(Optional.of(network), on());
+
+        assertThatCode(runtime::close).doesNotThrowAnyException();
+    }
+
+    /** An upstream whose close fails. */
+    private static final class FailingUpstream implements Upstream, AutoCloseable {
+
+        @Override
+        public Stream open(org.gregochr.home.sonos.relay.StationAddress address,
+                           org.gregochr.home.platform.core.time.Deadline deadline) throws IOException {
+            throw new IOException("no station in a test");
+        }
+
+        @Override
+        public void close() throws IOException {
+            throw new IOException("will not close");
+        }
+    }
+
     private String answer() throws IOException {
+        return answer("/radio/0123456789abcdef");
+    }
+
+    /** What the server says to a request for the path; empty if it hangs up unheard. */
+    private String answer(String path) throws IOException {
         try (Socket client = new Socket(InetAddress.getLoopbackAddress(), runtime.port())) {
             client.setSoTimeout(10_000);
             try {
-                client.getOutputStream().write("GET /radio/0123456789abcdef HTTP/1.0\r\n\r\n"
+                client.getOutputStream().write(("GET " + path + " HTTP/1.0\r\n\r\n")
                     .getBytes(StandardCharsets.US_ASCII));
                 return new String(client.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
             } catch (SocketException reset) {

@@ -1,0 +1,180 @@
+package org.gregochr.home.sonos.room;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.InetAddress;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.gregochr.home.sonos.relay.StationAddress;
+import org.gregochr.home.sonos.relay.Verdict;
+import org.gregochr.home.sonos.testing.FakeStation;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** What the relay knows about each favourite's station (docs/STEP-11.md 3.1 and 3.5). */
+class RelayDirectoryTest {
+
+    private static final String ID = "0123456789abcdef";
+    private static final String URI = "x-sonosapi-stream:s1";
+    private static final StationAddress ADDRESS = new StationAddress("https://stream.example.com/one");
+
+    private final AtomicLong nanos = new AtomicLong();
+    private final List<FakeStation> made = new ArrayList<>();
+    private final AtomicReference<InetAddress> host = new AtomicReference<>(InetAddress.getLoopbackAddress());
+    private final RelayDirectory directory = new RelayDirectory(nanos::get, address -> {
+        FakeStation station = new FakeStation(address);
+        made.add(station);
+        return station;
+    }, () -> Optional.ofNullable(host.get()), 8791);
+
+    private void advance(Duration time) {
+        nanos.addAndGet(time.toNanos());
+    }
+
+    private void learned(Verdict verdict) {
+        directory.switchOn();
+        directory.judged(ID, directory.learn(ID, URI, ADDRESS), verdict);
+    }
+
+    @Test
+    void switchedOffItOffersAndWantsNothing() {
+        directory.judged(ID, directory.learn(ID, URI, ADDRESS), Verdict.SUITABLE);
+
+        assertThat(directory.status()).isEqualTo("off");
+        assertThat(directory.offer(ID)).isEmpty();
+        assertThat(directory.wantsLearning(ID, URI)).isFalse();
+    }
+
+    @Test
+    void aSuitableStationIsOfferedOnlyAtAnIpv4AddressThatIsKnown() throws Exception {
+        learned(Verdict.SUITABLE);
+
+        assertThat(directory.offer(ID)).hasValueSatisfying(known -> assertThat(known.relayUri())
+            .isEqualTo("x-rincon-mp3radio://127.0.0.1:8791/radio/" + ID));
+        host.set(InetAddress.getByName("::1"));
+        assertThat(directory.offer(ID)).isEmpty();
+        host.set(null);
+        assertThat(directory.offer(ID)).isEmpty();
+        assertThat(directory.offer("fedcba9876543210")).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"UNSUITABLE, PT23H59M, PT2M", "PENDING, PT4M59S, PT2S"})
+    void aStationThatWasNotSuitableIsNotOfferedAndIsLearnedAgainLater(Verdict verdict, Duration before,
+                                                                      Duration after) {
+        learned(verdict);
+
+        assertThat(directory.offer(ID)).isEmpty();
+        advance(before);
+        assertThat(directory.wantsLearning(ID, URI)).isFalse();
+        advance(after);
+        assertThat(directory.wantsLearning(ID, URI)).isTrue();
+    }
+
+    @Test
+    void anUnknownOrChangedFavouriteIsWantedAndOneBeingJudgedIsNot() {
+        directory.switchOn();
+        assertThat(directory.wantsLearning(ID, URI)).isTrue();
+
+        directory.learn(ID, URI, ADDRESS);
+
+        assertThat(directory.wantsLearning(ID, URI)).isFalse();
+        assertThat(directory.wantsLearning(ID, "x-sonosapi-stream:s2")).isTrue();
+    }
+
+    @Test
+    void aSuitableStationIsWantedAgainOnlyOnceAQuietSpellHasPassed() {
+        learned(Verdict.SUITABLE);
+        assertThat(directory.wantsLearning(ID, URI)).isFalse();
+
+        directory.noAudio(ID);
+        assertThat(directory.wantsLearning(ID, URI)).isFalse();
+        directory.noAudio(ID);
+        advance(Duration.ofMinutes(5).plusSeconds(1));
+
+        assertThat(directory.wantsLearning(ID, URI)).isTrue();
+        assertThat(directory.offer(ID)).isPresent();
+    }
+
+    @Test
+    void theQuietSpellsStopGrowingAtADay() {
+        learned(Verdict.SUITABLE);
+        for (int strike = 0; strike < 12; strike++) {
+            directory.noAudio(ID);
+            advance(Duration.ofHours(24).plusSeconds(1));
+        }
+        directory.noAudio(ID);
+
+        advance(Duration.ofHours(24).minusSeconds(2));
+        assertThat(directory.offer(ID)).isEmpty();
+        advance(Duration.ofSeconds(3));
+        assertThat(directory.offer(ID)).isPresent();
+    }
+
+    @Test
+    void aVerdictForAReplacedOrForgottenStationIsDropped() {
+        directory.switchOn();
+        var old = directory.learn(ID, URI, ADDRESS);
+        var current = directory.learn(ID, URI, ADDRESS);
+
+        directory.judged(ID, old, Verdict.SUITABLE);
+        assertThat(directory.offer(ID)).isEmpty();
+        directory.forget(ID);
+        directory.judged(ID, current, Verdict.SUITABLE);
+
+        assertThat(directory.offer(ID)).isEmpty();
+        assertThat(directory.station(ID)).isEmpty();
+    }
+
+    @Test
+    void judgingUnsuitableTwiceDoesNotStartTheDayAgain() {
+        learned(Verdict.SUITABLE);
+        directory.unsuitable(ID);
+        advance(Duration.ofHours(23));
+        directory.unsuitable(ID);
+        directory.unsuitable("fedcba9876543210");
+        directory.noAudio("fedcba9876543210");
+        advance(Duration.ofHours(1).plusSeconds(1));
+
+        assertThat(directory.wantsLearning(ID, URI)).isTrue();
+    }
+
+    @Test
+    void threeMissesAreNeededAndAConnectionEndsTheSpell() {
+        directory.switchOn();
+        assertThat(directory.missed()).isFalse();
+        assertThat(directory.missed()).isFalse();
+        assertThat(directory.missed()).isTrue();
+        assertThat(directory.status()).isEqualTo("unreachable");
+        assertThat(directory.wantsLearning(ID, URI)).isFalse();
+
+        directory.connected();
+
+        assertThat(directory.status()).isEqualTo("on");
+        assertThat(directory.missed()).isFalse();
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"x-rincon-stream:line-in", "x-rincon-queue:1", ""})
+    void whatIsNotRadioOrARelayAddressIsNotTakenForOne(String uri) {
+        assertThat(RelayUris.isRadio(uri)).isFalse();
+        assertThat(RelayUris.favouriteId(uri)).isEmpty();
+    }
+
+    @Test
+    void onlyAnIpv4HostMakesARelayAddress() throws Exception {
+        assertThat(RelayUris.of(InetAddress.getByName("::1"), 8791, ID)).isEmpty();
+        assertThat(RelayUris.isRadio(URI)).isTrue();
+        assertThat(RelayUris.isFavouriteId(ID)).isTrue();
+        assertThat(RelayUris.isFavouriteId("nope")).isFalse();
+    }
+}

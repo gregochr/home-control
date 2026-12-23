@@ -73,11 +73,13 @@ final class RelayHandBack {
             return;
         }
         var favourite = RelayUris.favouriteId(observer.mediaOf(player)).flatMap(reloads::target);
-        if (favourite.isEmpty() || before.made() >= ATTEMPTS) {
-            if (favourite.isEmpty()) {
-                LOG.debug("A left-over relay address names no favourite that is listed");
-            }
+        if (favourite.isEmpty()) {
+            LOG.debug("A left-over relay address names no favourite that is listed");
             observer.cleared(player);
+            return;
+        }
+        // A room given up on stays left over, so that nothing else reloads it either, until its media changes.
+        if (before.made() >= ATTEMPTS) {
             return;
         }
         tries.put(player, new Tries(before.made() + 1, Deadline.after(ticker, AGAIN)));

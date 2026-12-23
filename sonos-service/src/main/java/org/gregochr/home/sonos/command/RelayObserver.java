@@ -79,6 +79,9 @@ final class RelayObserver implements DeviceListener {
                     && plays.intent(player).filter(RelayPlays.Intent::relayed).isEmpty()) {
                 leftOver.add(player);
             }
+            if (RelayUris.favouriteId(uri).isEmpty()) {
+                leftOver.remove(player);
+            }
             plays.observed(player, uri);
         }
         TransportState now = report.transport();

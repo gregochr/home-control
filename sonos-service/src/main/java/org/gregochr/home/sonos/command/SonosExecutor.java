@@ -49,20 +49,6 @@ public final class SonosExecutor implements CommandExecutor {
     }
 
     /**
-     * Creates the executor with the production timings and the ramp settings given.
-     *
-     * @param transport the speakers
-     * @param states the assembler, for the catalogue and reported fixed output
-     * @param locks the household's locks
-     * @param refreshFavourites asks the favourites cache for one coalesced read, for a favourite found gone
-     * @param ramp the ramp limits
-     */
-    public SonosExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-                         Runnable refreshFavourites, SonosRampSettings ramp) {
-        this(transport, states, locks, refreshFavourites, new ClockWaiter(), Timing.DEFAULT, ramp);
-    }
-
-    /**
      * Creates the executor with its timings given, for tests.
      *
      * @param transport the device calls

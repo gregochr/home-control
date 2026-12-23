@@ -111,9 +111,7 @@ final class CoordinatorHold {
         void played(PlayerId coordinator, PlaySpec spec, FavouritePlay result);
 
         /** The relay address to play instead of the favourite's own, or null. */
-        default RelaySource relay() {
-            return null;
-        }
+        RelaySource relay();
     }
 
     /** What runs on the coordinator, with its lock held and the room confirmed in its group. */

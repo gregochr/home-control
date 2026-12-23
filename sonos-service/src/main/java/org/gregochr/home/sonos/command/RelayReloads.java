@@ -22,6 +22,8 @@ final class RelayReloads {
 
     /** How long a queued reload is waited for before another may be queued, should it never report. */
     static final Duration IN_FLIGHT = Duration.ofSeconds(30);
+    /** How long a room is left alone after a reload of it failed. */
+    static final Duration AFTER_A_FAILURE = Duration.ofSeconds(5);
 
     private final ReloadQueue queue;
     private final RoomStates states;
@@ -86,7 +88,11 @@ final class RelayReloads {
         inFlight.put(coordinator, Deadline.after(ticker, IN_FLIGHT));
         ReloadSpec spec = new ReloadSpec(coordinator, favourite, move.relayUri(), move.from(), move.playIn(),
             unchanged, windows, result -> {
-                inFlight.remove(coordinator);
+                if (result == ReloadSpec.Result.FAILED) {
+                    inFlight.put(coordinator, Deadline.after(ticker, AFTER_A_FAILURE));
+                } else {
+                    inFlight.remove(coordinator);
+                }
                 if (result == ReloadSpec.Result.SENT) {
                     plays.reloaded(coordinator);
                 }
