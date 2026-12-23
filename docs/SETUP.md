@@ -193,7 +193,16 @@ has a second SSH connection open. Replace `192.0.2.0/24` with the real LAN subne
    sudo ufw allow from 192.0.2.0/24 to any port 1905 proto udp
    ```
 
-5. Turn it on, and check from a second terminal that SSH still connects, over Tailscale **and** over the LAN address,
+5. Then the radio relay's port, 8791/tcp (`sonos.relay.port`), from the speakers' subnet only: the speakers fetch
+   radio from it (ADR-0037). Without the rule radio still plays, directly from the station: after three tries that no
+   speaker connects for, the service warns once and `household/home` shows `relay: unreachable` for an hour. On a box
+   where ufw is already on, add the rule by itself.
+
+   ```bash
+   sudo ufw allow from 192.0.2.0/24 to any port 8791 proto tcp
+   ```
+
+6. Turn it on, and check from a second terminal that SSH still connects, over Tailscale **and** over the LAN address,
    before closing the first:
 
    ```bash

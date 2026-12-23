@@ -255,7 +255,7 @@ The body of an outcome (the same shape in `GET /v1/commands/{id}`, in each item 
 | Field | Meaning |
 |---|---|
 | `commandId` | The command's id. |
-| `command` | The command's name: `play`, `pause`, `playpause`, `next`, `previous`, `volume-up`, `volume-down`, `set-volume`, `group-volume`, `mute`, `unmute`, `mute-toggle`, `group`, `ungroup`, `group-toggle`, `favourite`, `stream` (Sonos); `on`, `off`, `toggle`, `brightness-up`, `brightness-down`, `light`, `recall`, `all-off`, `snapshot`, `restore` (Hue). |
+| `command` | The command's name: `play`, `pause`, `playpause`, `next`, `previous`, `volume-up`, `volume-down`, `set-volume`, `group-volume`, `mute`, `unmute`, `mute-toggle`, `group`, `ungroup`, `group-toggle`, `favourite`, `stream`, `reload` (Sonos; queued by the service itself); `on`, `off`, `toggle`, `brightness-up`, `brightness-down`, `light`, `recall`, `all-off`, `snapshot`, `restore` (Hue). |
 | `status` | One of the statuses above. |
 | `intoCommandId` | For `superseded` and `merged`. |
 | `cancelReason` | For `cancelled`: why, from the list above. Present exactly when `status` is `cancelled`. |
@@ -444,7 +444,18 @@ settling).
 | `discovery` | How the speakers were found: `ssdp`, `mdns`, `seed` (configured addresses) or `none`. |
 | `apiDisabled` | `true` while any player refuses the service. A diagnostic; `online` does not fold it in. |
 | `eventsSilent` | `true` if a speaker subscription delivered no event: the firewall, or the advertised address, is wrong. |
+| `relay` | The radio relay: `on`, `off` (switched off, or it could not start) or `unreachable` (no speaker could connect to its port; radio plays directly for an hour). |
 | `unresolved` | What matched nothing or collided, as `kind/key` labels, sorted: a pin, the default coordinator, a per-room cap, the household, or two rooms whose names make the same key. They answer 404 until fixed. |
+
+### Radio through the relay
+
+sonos-service may play a radio favourite through its own relay, so that a cut connection to the station is not heard
+(ADR-0037). Nothing changes for a client: the room's `favourite`, source and track are the same, and no address is
+ever shown. To move a room on or off the relay the service queues a command of its own, `reload`, which you will see
+in `GET /v1/commands` and as `command` events with the client id `sonos-service`. It sends nothing (and succeeds as a
+no-op) if anything has been done to the room's group since it was decided on, and it never cancels a ramp: a reload
+towards the relay waits for a ramp over the group to end, and a ramp carries on through a reload back to the station.
+A station started in the Sonos app is left as it is.
 
 ### GET /v1/state
 

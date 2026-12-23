@@ -1,6 +1,7 @@
 package org.gregochr.home.sonos.command;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -41,6 +42,7 @@ public final class SonosCommands {
     private final SonosSettings settings;
     private final Runnable refreshFavourites;
     private final RampIntake intake;
+    private final CommandCounts counts;
 
     /**
      * Creates the enqueue path.
@@ -54,6 +56,23 @@ public final class SonosCommands {
      */
     public SonosCommands(RoomLookup rooms, SonosTransport transport, CommandQueues queues, SonosSettings settings,
                          Runnable refreshFavourites, RampIntake intake) {
+        this(rooms, transport, queues, settings, refreshFavourites, intake, new CommandCounts(transport));
+    }
+
+    /**
+     * Creates the enqueue path, counting the commands a reload is guarded by into {@code counts}.
+     *
+     * @param rooms finds a room by key
+     * @param transport the speakers
+     * @param queues the platform's command queues
+     * @param settings the owner's configuration
+     * @param refreshFavourites asks the favourites cache for one coalesced read
+     * @param intake turns a ramp body into its command
+     * @param counts the accepted commands of each room
+     */
+    public SonosCommands(RoomLookup rooms, SonosTransport transport, CommandQueues queues, SonosSettings settings,
+                         Runnable refreshFavourites, RampIntake intake, CommandCounts counts) {
+        this.counts = counts;
         this.intake = intake;
         this.refreshFavourites = refreshFavourites;
         this.rooms = rooms;
@@ -74,6 +93,7 @@ public final class SonosCommands {
         Topology topology = household();
         Catalogue.RoomEntry entry = rooms.find(room);
         available(entry, topology, true);
+        counted(entry);
         return queues.enqueue(SonosKinds.room(entry.key()), new TransportSpec(action), clientId);
     }
 
@@ -138,6 +158,7 @@ public final class SonosCommands {
         Catalogue.RoomEntry entry = rooms.find(room);
         RampSpec spec = intake.spec(body);
         available(entry, topology, false);
+        counted(entry);
         return queues.enqueue(SonosKinds.room(entry.key()), spec, clientId);
     }
 
@@ -191,6 +212,7 @@ public final class SonosCommands {
         }
         available(entry, topology, false);
         available(target, topology, true);
+        counted(entry, target);
         return queues.enqueue(SonosKinds.room(entry.key()), GroupingSpec.group(entry.key().value(), to), clientId);
     }
 
@@ -205,6 +227,7 @@ public final class SonosCommands {
         Topology topology = household();
         Catalogue.RoomEntry entry = rooms.find(room);
         available(entry, topology, false);
+        counted(entry);
         return queues.enqueue(SonosKinds.room(entry.key()), GroupingSpec.ungroup(entry.key().value()), clientId);
     }
 
@@ -227,6 +250,7 @@ public final class SonosCommands {
         }
         available(entry, topology, false);
         available(target, topology, !together(entry, target, topology));
+        counted(entry, target);
         return queues.enqueue(SonosKinds.room(entry.key()), GroupingSpec.toggle(entry.key().value(), to), clientId);
     }
 
@@ -250,6 +274,7 @@ public final class SonosCommands {
         Integer volume = Validation.optionalVolume(body);
         // A play that names members skips the coordinator check: its write phase decides who the coordinator is.
         available(entry, topology, members == null);
+        counts.acceptedPlay(players(entry, members));
         return queues.enqueue(SonosKinds.room(entry.key()),
             new FavouriteSpec(favourite.key().value(), favourite.id(), members, volume), clientId);
     }
@@ -270,8 +295,22 @@ public final class SonosCommands {
         Integer volume = Validation.optionalVolume(body);
         // A play that names members skips the coordinator check: its write phase decides who the coordinator is.
         available(entry, topology, members == null);
+        counts.accepted(players(entry, members));
         return queues.enqueue(SonosKinds.room(entry.key()),
             new StreamSpec(Validation.stream(body), members, volume), clientId);
+    }
+
+    /** Counts a command against its room, before it is queued, so that a reload decided earlier sends nothing. */
+    private void counted(Catalogue.RoomEntry... named) {
+        counts.accepted(Arrays.stream(named).map(Catalogue.RoomEntry::player).toList());
+    }
+
+    private List<PlayerId> players(Catalogue.RoomEntry entry, List<String> members) {
+        List<PlayerId> players = new ArrayList<>(List.of(entry.player()));
+        if (members != null) {
+            members.forEach(key -> rooms.findOptional(key).ifPresent(room -> players.add(room.player())));
+        }
+        return players;
     }
 
     private String defaultCoordinator() {

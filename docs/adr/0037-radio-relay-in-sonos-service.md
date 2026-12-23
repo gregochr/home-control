@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted, 2026-12-22, by the owner (`docs/STEP-11.md`, section 9). Not built yet.
+Accepted, 2026-12-22, by the owner (`docs/STEP-11.md`, section 9). Built in steps 11a and 11b (2026-12-23); the
+hardware checks in STEP-11 section 6 follow its deploy.
 
 ## Context
 

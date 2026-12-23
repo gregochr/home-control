@@ -162,4 +162,39 @@ public interface DeviceCalls {
      * @return nothing, or why a call failed
      */
     CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines);
+
+    /**
+     * As {@link #playFavourite}, but gives the speaker the relay address if the favourite still has the URI its station
+     * was learned from and is played directly; otherwise it is played as usual.
+     *
+     * @param coordinator the group's coordinator
+     * @param favouriteId the favourite's hashed id
+     * @param relay where the relay is
+     * @param deadlines gives each device call of the sequence its own deadline
+     * @return what came of it, saying whether the relay address was given
+     */
+    CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, RelaySource relay,
+                                            Deadlines deadlines);
+
+    /**
+     * Loads a favourite that has just been browsed, as itself or through the relay, and plays it if asked.
+     *
+     * @param coordinator the group's coordinator
+     * @param favourite the favourite, played directly (its route is direct)
+     * @param relayUri the relay address to give the speaker, or null for the favourite's own
+     * @param play whether to start playing once loaded
+     * @param deadlines gives each device call its own deadline
+     * @return nothing, or why a call failed
+     */
+    CallResult<Void> load(PlayerId coordinator, Favourite favourite, String relayUri, boolean play,
+                          Deadlines deadlines);
+
+    /**
+     * Reads what a coordinator is doing: its transport state, media URI and current track URI, in one read.
+     *
+     * @param coordinator the group's coordinator
+     * @param deadlines gives each device call its own deadline
+     * @return what it is doing, or why a call failed
+     */
+    CallResult<Playing> playing(PlayerId coordinator, Deadlines deadlines);
 }

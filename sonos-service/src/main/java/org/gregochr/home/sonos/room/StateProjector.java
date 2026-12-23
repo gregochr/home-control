@@ -21,7 +21,8 @@ final class StateProjector {
     }
 
     /**
-     * A room's state.
+     * A room's state. A relay address is mapped back to its favourite's own URI first, so the favourite and the
+     * media key are as they are for a station played directly.
      *
      * @param room the room
      * @param catalogue the catalogue, which names the other rooms of the group
@@ -43,7 +44,7 @@ final class StateProjector {
         PlayerParts own = parts.getOrDefault(room.player(), PlayerParts.EMPTY);
         PlayerParts shared = parts.getOrDefault(coordinator, PlayerParts.EMPTY);
         Played mark = played.get(coordinator);
-        String mediaUri = shared.mediaUri();
+        String mediaUri = RelayUris.unmapped(shared.mediaUri(), catalogue);
         boolean playedNow = mark != null && MediaUris.same(mark.uri(), mediaUri);
         return new RoomState(room.id(), status.usable(), status.apiDisabled(), grouping.coordinator(),
             grouping.members(), shared.transport() == null ? null : shared.transport().name(), own.volume(),
@@ -115,14 +116,16 @@ final class StateProjector {
      * @param anyUsable whether any player is usable (online and not refusing the service): the reported
      *     {@code online}, as the commands' household check refuses only when every player refuses
      * @param apiDisabled whether any player refuses the service, kept as a diagnostic
+     * @param relay the radio relay's state
      * @return the state
      */
-    static HomeState home(Catalogue catalogue, HouseholdStatus household, boolean anyUsable, boolean apiDisabled) {
+    static HomeState home(Catalogue catalogue, HouseholdStatus household, boolean anyUsable, boolean apiDisabled,
+                          String relay) {
         List<String> unresolved = catalogue.unresolved().stream().map(Catalogue.Unresolved::label).distinct().sorted()
             .toList();
         return new HomeState(household.chosen(), anyUsable, household.playersFound(),
             household.discovery().name().toLowerCase(Locale.ROOT), apiDisabled, household.eventsSilent(),
-            unresolved);
+            unresolved, relay);
     }
 
     private static String source(SourceKind kind) {

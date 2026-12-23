@@ -23,6 +23,8 @@ import org.gregochr.home.platform.core.testing.ManualClock;
 import org.gregochr.home.platform.core.testing.ManualScheduler;
 import org.gregochr.home.platform.core.testing.TestPatience;
 import org.gregochr.home.sonos.room.SonosFamilyProjection;
+import org.gregochr.home.sonos.room.RoomStates;
+import org.gregochr.home.sonos.room.SonosKinds;
 
 /** What a {@link SonosRig} needs to build the real queues and to run one command straight through the executor. */
 final class RigQueues {
@@ -37,6 +39,16 @@ final class RigQueues {
     }
 
     /** What the queues, and a ramp runner on them, are built from. */
+    /** The state store of a rig, on its manual clock and time. */
+    static StateStore store(ManualClock clock, LongSupplier ticker, ManualScheduler scheduler) {
+        return new StateStore(SonosKinds.SERVICE, clock, ticker, scheduler, UUID.randomUUID());
+    }
+
+    /** The resource of a numbered player's room. */
+    static ResourceId room(RoomStates states, int number) {
+        return SonosKinds.room(states.catalogue().roomOf(FakeIds.player(number)).orElseThrow().key());
+    }
+
     static QueueDependencies dependencies(StateStore store, ManualClock clock, LongSupplier ticker,
             ManualScheduler scheduler, CommandExecutor executor) {
         return new QueueDependencies(store, clock, scheduler, executor, new SonosFamilyProjection(),

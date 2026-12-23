@@ -145,8 +145,9 @@ A new Spring-free package `relay` in `sonos-service`, which knows nothing of roo
   and 5.5, `openapi.json` and `docs/API.md` (`reported.relay`, the `reload` command, ramps), SETUP section 5 (firewall),
   `config.example.yaml`.
 
-## 6. Probes before 11b
-11a does not depend on them. With the prototype, on the office pair, by the planning session. They are audible, so the owner is asked first.
+## 6. Probes, run as hardware checks after 11b is deployed
+They are not run before 11b: neither 11a nor 11b waits for them. After 11b is deployed, on the office pair, by the planning
+session. They are audible, so the owner is asked first.
 
 | | Question |
 |---|---|

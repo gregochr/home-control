@@ -14,10 +14,11 @@ final class TopologyRunners {
     private final PlayRunner plays;
 
     TopologyRunners(SonosTransport transport, RoomStates states, HouseholdLocks locks, Runnable refreshFavourites,
-                    Waiter waiter, Duration verifyCap, SonosRamps ramps) {
+                    Waiter waiter, Duration verifyCap, SonosRamps ramps, RelayHook relay) {
         TopologyWork work = new TopologyWork(transport, states, waiter, verifyCap);
         this.groupings = new GroupRunner(transport, states, locks, work);
-        this.plays = new PlayRunner(transport, states, locks, work, refreshFavourites, ramps);
+        this.plays = new PlayRunner(transport, states, locks, work, refreshFavourites, ramps,
+            new PlayRelay(relay, transport, states));
     }
 
     Outcome.Executed group(Run run, GroupingSpec spec) throws InterruptedException,

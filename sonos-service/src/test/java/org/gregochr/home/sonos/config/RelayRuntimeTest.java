@@ -1,0 +1,149 @@
+package org.gregochr.home.sonos.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketException;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.gregochr.home.sonos.relay.Upstream;
+import org.gregochr.home.sonos.room.RelayDirectory;
+import org.gregochr.home.sonos.room.SonosSettings;
+import org.gregochr.home.sonos.testing.FakeSonos;
+import org.gregochr.home.sonos.testing.TestSettings;
+import org.gregochr.home.sonos.testing.Topologies;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/** The relay's sockets: when it is on, and whom it admits (docs/STEP-11.md 3.7 and 4). */
+@Timeout(30)
+class RelayRuntimeTest {
+
+    private final FakeSonos sonos = new FakeSonos();
+    private final AtomicInteger opened = new AtomicInteger();
+    private final AtomicBoolean upstreamClosed = new AtomicBoolean();
+    private RelayRuntime runtime;
+
+    /** An upstream that notes it was closed, and never reaches a station. */
+    private final class ClosedUpstream implements Upstream, AutoCloseable {
+
+        @Override
+        public Stream open(org.gregochr.home.sonos.relay.StationAddress address,
+                           org.gregochr.home.platform.core.time.Deadline deadline) throws IOException {
+            throw new IOException("no station in a test");
+        }
+
+        @Override
+        public void close() {
+            upstreamClosed.set(true);
+        }
+    }
+
+    private RelayNetwork network(int port, boolean fetchesOff, GeneralSecurityException failure) {
+        return new RelayNetwork(ignored -> new InetSocketAddress(InetAddress.getLoopbackAddress(), port),
+            () -> fetchesOff, () -> {
+                opened.incrementAndGet();
+                if (failure != null) {
+                    throw failure;
+                }
+                return new ClosedUpstream();
+            });
+    }
+
+    private RelayDirectory start(Optional<RelayNetwork> network, SonosSettings settings) {
+        runtime = new RelayRuntime(network, settings, sonos, System::nanoTime);
+        RelayDirectory directory = new RelayDirectory(System::nanoTime, runtime::create, Optional::empty, 8791);
+        runtime.start(directory);
+        return directory;
+    }
+
+    @AfterEach
+    void stop() {
+        if (runtime != null) {
+            runtime.close();
+        }
+    }
+
+    private static SonosSettings on() {
+        return TestSettings.defaults();
+    }
+
+    @Test
+    void withAnOpenPortTheRelayIsOnAndClosingItClosesTheUpstream() {
+        RelayDirectory directory = start(Optional.of(network(0, true, null)), on());
+
+        assertThat(directory.status()).isEqualTo("on");
+        runtime.close();
+        assertThat(upstreamClosed).isTrue();
+    }
+
+    @Test
+    void withNoNetworkOrSwitchedOffNothingIsOpened() {
+        assertThat(start(Optional.empty(), on()).status()).isEqualTo("off");
+        SonosSettings off = TestSettings.relay(false, 8791);
+
+        assertThat(start(Optional.of(network(0, true, null)), off).status()).isEqualTo("off");
+
+        assertThat(opened).hasValue(0);
+    }
+
+    @Test
+    void withCertificateFetchesOnTheRelayIsOffAndTheUpstreamIsNeverAskedFor() {
+        assertThat(start(Optional.of(network(0, false, null)), on()).status()).isEqualTo("off");
+
+        assertThat(opened).hasValue(0);
+    }
+
+    @Test
+    void anUpstreamThatCannotBeMadeLeavesTheRelayOff() {
+        RelayNetwork failing = network(0, true, new GeneralSecurityException("no trust store"));
+
+        assertThat(start(Optional.of(failing), on()).status()).isEqualTo("off");
+    }
+
+    @Test
+    void aPortThatIsTakenLeavesTheRelayOffAndTheServiceGoesOn() throws Exception {
+        try (ServerSocket taken = new ServerSocket()) {
+            taken.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+
+            RelayDirectory directory = start(Optional.of(network(taken.getLocalPort(), true, null)), on());
+
+            assertThat(directory.status()).isEqualTo("off");
+            assertThat(upstreamClosed).isTrue();
+        }
+    }
+
+    @Test
+    void onlyAKnownSpeakersAddressIsAdmitted() throws Exception {
+        start(Optional.of(network(0, true, null)), on());
+
+        assertThat(answer()).isEmpty();
+
+        sonos.publish(Topologies.of(1, 1));
+
+        assertThat(answer()).startsWith("HTTP/1.1 404");
+    }
+
+    /** What the server says to a request for an unknown station; empty if it hangs up unheard. */
+    private String answer() throws IOException {
+        try (Socket client = new Socket(InetAddress.getLoopbackAddress(), runtime.port())) {
+            client.setSoTimeout(10_000);
+            try {
+                client.getOutputStream().write("GET /radio/0123456789abcdef HTTP/1.0\r\n\r\n"
+                    .getBytes(StandardCharsets.US_ASCII));
+                return new String(client.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
+            } catch (SocketException reset) {
+                return "";
+            }
+        }
+    }
+}

@@ -45,6 +45,11 @@ class ShutdownOrderTest {
             return new BeanPostProcessor() {
                 @Override
                 public Object postProcessAfterInitialization(Object bean, String name) {
+                    if (bean instanceof RelayLifecycle relay) {
+                        RelayLifecycle spied = Mockito.spy(relay);
+                        doAnswer(call -> note("stopRelay", queues, call.callRealMethod())).when(spied).stop();
+                        return spied;
+                    }
                     if (!(bean instanceof SonosLink link)) {
                         return bean;
                     }
@@ -97,6 +102,7 @@ class ShutdownOrderTest {
         context.close();
 
         assertThat(EVENTS).containsExactly(
+            "stopRelay while the queues accept",
             "stopScheduling while the queues accept",
             "unsubscribeAll while the queues refuse",
             "stopListener while the queues refuse");

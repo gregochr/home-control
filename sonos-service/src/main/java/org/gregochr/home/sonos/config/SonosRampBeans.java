@@ -12,6 +12,7 @@ import org.gregochr.home.platform.core.command.RampWatch;
 import org.gregochr.home.platform.core.command.WatchResult;
 import org.gregochr.home.platform.core.time.Ticker;
 import org.gregochr.home.platform.web.HomePlatformWebAutoConfiguration;
+import org.gregochr.home.sonos.command.ReloadWindows;
 import org.gregochr.home.sonos.command.SonosRampPacing;
 import org.gregochr.home.sonos.command.SonosRampSettings;
 import org.gregochr.home.sonos.command.SonosRampWatch;
@@ -75,8 +76,8 @@ public class SonosRampBeans {
      */
     @Bean
     RampWatch rampWatch(RoomStates states, @Qualifier(HomePlatformWebAutoConfiguration.TICKER) LongSupplier ticker,
-            SonosRampSettings ramps) {
-        SonosRampWatch watch = new SonosRampWatch(states, ticker, ramps.markLifeNanos(), ramps.stops());
+            SonosRampSettings ramps, ReloadWindows reloads) {
+        SonosRampWatch watch = new SonosRampWatch(states, ticker, ramps.markLifeNanos(), ramps.stops(), reloads);
         return new RampWatch() {
             @Override
             public WatchResult onReport(Object previous, Object reported, RampView ramp) {

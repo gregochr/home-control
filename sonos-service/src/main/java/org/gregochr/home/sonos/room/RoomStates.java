@@ -60,6 +60,7 @@ public final class RoomStates implements DeviceListener {
     private final Map<PlayerId, Played> played = new HashMap<>();
     private final Map<PlayerId, String> models = new HashMap<>();
     private List<Favourite> favourites = List.of();
+    private String relay = "off";
     private Topology topology;
     private long lastReadSeq = Long.MIN_VALUE;
     private Catalogue published;
@@ -174,6 +175,20 @@ public final class RoomStates implements DeviceListener {
     public OptionalInt volumeOf(PlayerId player) {
         Integer volume = parts.getOrDefault(player, PlayerParts.EMPTY).volume();
         return volume == null ? OptionalInt.empty() : OptionalInt.of(volume);
+    }
+
+    /**
+     * Records the state of the radio relay, shown in {@code household/home}.
+     *
+     * @param status {@code on}, {@code off} or {@code unreachable}
+     */
+    public void relayStatus(String status) {
+        lock.run(() -> {
+            if (!relay.equals(status)) {
+                relay = status;
+                publish();
+            }
+        });
     }
 
     /**
@@ -334,7 +349,8 @@ public final class RoomStates implements DeviceListener {
             }
         }
         HouseholdStatus household = transport.household();
-        reports.report(SonosKinds.HOME, StateProjector.home(current, household, anyUsable, apiDisabled));
+        reports.report(SonosKinds.HOME, StateProjector.home(current, household, anyUsable, apiDisabled,
+            relay));
     }
 
     private void warnAboutUnresolved(Catalogue next) {

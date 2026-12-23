@@ -488,6 +488,8 @@ No auth in v1. The boundary is the network (below). One platform filter covers e
   Docker publishes no ports, so ufw rules apply.
   - 8781 and 8782 from the LAN subnet and `tailscale0`;
   - 3400/tcp from the speaker subnet only;
+  - 8791/tcp (the radio relay, step 11) from the speaker subnet only. The server itself admits only the known
+    speakers' addresses and serves nothing but the stations of favourites (ADR-0037);
   - 8783 (deck-adapter: `/actuator/health` and `GET /v1/variables`, names and push status, never values) is bound
     to `127.0.0.1` with `server.address`;
   - 8784 (admin-app, step 8) is bound to `127.0.0.1` only, fixed in its `application.yaml` and enforced at startup by
@@ -573,6 +575,9 @@ sonos:
   mdns-group: 224.0.0.251      # the mDNS group (RFC 6762): link-local multicast, read only when mdns is on
   seed-ips: []                 # rarely needed: speakers (IP literals) to ask if SSDP and mDNS find nothing
   household: ""                # blank: the only household found; else its hashed id from GET /v1/catalogue (5.3)
+  relay:                       # radio that survives cut connections (STEP-11, ADR-0037)
+    enabled: true
+    port: 8791                 # the speakers fetch relayed radio here
   volume-step: 3
   max-volume: 60               # every volume command clamps to this
   max-volume-per-room: {}      # optional: room key -> cap (0-100), replacing max-volume for that room
@@ -723,7 +728,8 @@ household id, null until chosen), `online` (true while any player is usable: it 
 service; the household's command check refuses only when every player refuses), `playersFound`, `unresolved` (pins,
 the default coordinator, per-room caps or the household that matched nothing), `discovery` (`ssdp`, `mdns`, `seed` or
 `none`), `apiDisabled` (any player refuses; a diagnostic that `online` does not fold in) and
-`eventsSilent` (a subscription got no NOTIFY: check ufw and `advertise-ip`; 5.7). This is where "discovery found 0
+`eventsSilent` (a subscription got no NOTIFY: check ufw and `advertise-ip`; 5.7) and `relay` (`on`, `off` or
+`unreachable`: the radio relay, step 11; `unreachable` means no speaker could connect to its port). This is where "discovery found 0
 players" and an unresolved name show, not in health (3.6).
 
 **Failures** map to problems as in STEP-4's failure table: UPnP 701 and 711 → `conflict` (`not-available`), 714 →
@@ -850,6 +856,12 @@ fields, and the whole sequence is **one command**, queued on the room (the coord
   which favourites have a route.
 - Faults 402/701/714/800 fail the command with the room and alias; a favourite whose music service is no longer
   signed in fails every time, which the problem says.
+- **Radio through the relay** (step 11, `docs/STEP-11.md`, ADR-0037). A direct radio favourite whose station has been
+  learned and judged suitable is played as `x-rincon-mp3radio://<host>:8791/radio/<favourite id>` with the favourite's
+  title and art; state maps that address back to the favourite, so nothing a client sees changes. A room is moved on
+  or off the relay by the internal `reload` command (client id `sonos-service`), which checks under the coordinator
+  lock, by a direct read and a count of accepted commands, that nothing was done to the group since it was decided on.
+  Anything the relay cannot serve well plays directly.
 
 ### 5.6 Stream URLs (for liminal)
 

@@ -40,4 +40,13 @@ public final class TestSettings {
             Duration.ofMinutes(10), roomPins, favouritePins, true, "224.0.0.251",
             new SonosSettings.Raw.Art("any", List.of()));
     }
+
+    /** The defaults, with the relay as given. */
+    public static SonosSettings relay(boolean enabled, int port) {
+        SonosSettings base = defaults();
+        return new SonosSettings(base.serverPort(), base.eventPort(), base.ssdpPort(), base.advertiseIp(),
+            base.seedIps(), base.household(), base.volumeStep(), base.maxVolume(), base.maxVolumePerRoom(),
+            base.defaultCoordinator(), base.favouritesRefresh(), base.pins(), base.mdns(), base.mdnsGroup(),
+            base.artRules(), enabled, port);
+    }
 }

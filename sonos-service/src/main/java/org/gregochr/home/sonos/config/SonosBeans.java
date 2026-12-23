@@ -2,6 +2,8 @@ package org.gregochr.home.sonos.config;
 
 
 import org.gregochr.home.platform.core.command.AvailabilityCheck;
+import org.gregochr.home.sonos.command.CommandCounts;
+import org.gregochr.home.sonos.command.RelayPlays;
 import org.gregochr.home.sonos.command.SonosRampSettings;
 import org.gregochr.home.platform.core.command.ReportedOnlineAvailability;
 import org.gregochr.home.platform.core.command.CommandExecutor;
@@ -123,8 +125,8 @@ public class SonosBeans {
      */
     @Bean
     CommandExecutor commandExecutor(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-            FavouritesCache favourites, SonosRampSettings ramps) {
-        return new SonosExecutor(transport, states, locks, favourites::requestOnMiss, ramps);
+            FavouritesCache favourites, SonosRampSettings ramps, RelayPlays relay) {
+        return new SonosExecutor(transport, states, locks, favourites::requestOnMiss, ramps, relay);
     }
 
     /**
@@ -140,8 +142,8 @@ public class SonosBeans {
      */
     @Bean
     SonosCommands sonosCommands(RoomLookup lookup, SonosTransport transport, CommandQueues queues,
-            SonosSettings settings, FavouritesCache favourites, RampIntake intake) {
-        return new SonosCommands(lookup, transport, queues, settings, favourites::requestOnMiss, intake);
+            SonosSettings settings, FavouritesCache favourites, RampIntake intake, CommandCounts counts) {
+        return new SonosCommands(lookup, transport, queues, settings, favourites::requestOnMiss, intake, counts);
     }
 
     /**

@@ -15,6 +15,8 @@ import org.gregochr.home.sonos.device.Favourite;
 import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.HouseholdStatus;
 import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.RelaySource;
+import org.gregochr.home.sonos.device.Playing;
 import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.PlayerStatus;
 import org.gregochr.home.sonos.device.Reason;
@@ -145,6 +147,23 @@ public final class LinkedTransport implements SonosTransport, DeviceStatusProvid
     @Override
     public CallResult<Void> playStream(PlayerId coordinator, StreamTarget stream, Deadlines deadlines) {
         return tracked(coordinator, calls.playStream(coordinator, stream, deadlines));
+    }
+
+    @Override
+    public CallResult<FavouritePlay> playFavourite(PlayerId coordinator, String favouriteId, RelaySource relay,
+                                                   Deadlines deadlines) {
+        return tracked(coordinator, calls.playFavourite(coordinator, favouriteId, relay, deadlines));
+    }
+
+    @Override
+    public CallResult<Void> load(PlayerId coordinator, Favourite favourite, String relayUri, boolean play,
+                                 Deadlines deadlines) {
+        return tracked(coordinator, calls.load(coordinator, favourite, relayUri, play, deadlines));
+    }
+
+    @Override
+    public CallResult<Playing> playing(PlayerId coordinator, Deadlines deadlines) {
+        return tracked(coordinator, calls.playing(coordinator, deadlines));
     }
 
     @Override

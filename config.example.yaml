@@ -28,6 +28,9 @@ sonos:
     outside-hosts: []          # exact host names, used only when outside is listed (ADR-0032)
   seed-ips: []                 # rarely needed now: speakers (IP literals) to ask if SSDP and mDNS find nothing
   household: ""                # blank: the only household found; else its hashed id from GET /v1/catalogue
+  relay:                       # radio that survives cut connections (ADR-0037); the port needs a firewall rule
+    enabled: true              # false: every favourite plays directly
+    port: 8791
   volume-step: 3
   max-volume: 60               # every volume command clamps to this
   max-volume-per-room: {}      # optional: room key -> cap (0-100), replacing max-volume for that room

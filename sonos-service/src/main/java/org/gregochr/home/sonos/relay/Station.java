@@ -18,7 +18,7 @@ import org.gregochr.home.platform.core.time.Waiter;
  * thread that owns the upstream connection (docs/STEP-11.md 3.4). That thread runs only while someone listens or has
  * asked in the last {@link #LINGER}. The lock guards the fields and is never held across any input or output.
  */
-public final class Station {
+public final class Station implements RelayStation {
 
     /** How long the upstream stays open after the last listener or request. */
     public static final Duration LINGER = Duration.ofSeconds(60);
@@ -66,6 +66,7 @@ public final class Station {
      * @param deadline when to give up
      * @return true if valid audio is flowing
      */
+    @Override
     public boolean awaitAudio(Deadline deadline) {
         return openAndAwait(deadline, this::flowingLocked);
     }
@@ -76,6 +77,7 @@ public final class Station {
      * @param deadline when to give up
      * @return the verdict so far
      */
+    @Override
     public Verdict awaitVerdict(Deadline deadline) {
         openAndAwait(deadline, () -> verdict != Verdict.PENDING);
         return verdict();
@@ -113,6 +115,7 @@ public final class Station {
     }
 
     /** How long there has been no audio: since the last of it, or since opening. Zero when not open. */
+    @Override
     public Duration silence() {
         lock.lock();
         try {
@@ -126,6 +129,7 @@ public final class Station {
     }
 
     /** The joins that found no match in the last ten minutes. */
+    @Override
     public int failedJoins() {
         lock.lock();
         try {
@@ -136,6 +140,7 @@ public final class Station {
     }
 
     /** The verdict so far. */
+    @Override
     public Verdict verdict() {
         lock.lock();
         try {
@@ -162,6 +167,7 @@ public final class Station {
      * @param since a ticker reading; only a connection at or after it counts
      * @return true if one has
      */
+    @Override
     public boolean connectedSince(InetAddress from, long since) {
         lock.lock();
         try {
@@ -172,6 +178,7 @@ public final class Station {
     }
 
     /** The latest connections that ended, oldest first. */
+    @Override
     public List<Ending> endings() {
         lock.lock();
         try {

@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Optional;
 
 import org.gregochr.home.sonos.room.SonosSettings;
+import org.gregochr.home.sonos.upnp.OutsideTlsChannel;
+import org.gregochr.home.sonos.upnp.StreamingUpstream;
 import org.gregochr.home.sonos.upnp.SpeakerEndpointPolicy;
 import org.gregochr.home.sonos.upnp.link.LinkSettings;
 import org.gregochr.home.sonos.upnp.link.LinkTimings;
@@ -74,6 +76,12 @@ public class NetworkBeans {
      * @param link the link settings, whose route finds the interface
      * @return the channel
      */
+    @Bean
+    RelayNetwork relayNetwork() {
+        return new RelayNetwork(InetSocketAddress::new, OutsideTlsChannel::certificateFetchesAreOff,
+            StreamingUpstream::production);
+    }
+
     @Bean
     SsdpChannel ssdpChannel(SonosSettings settings, LinkSettings link) {
         return channel(settings, link.route(), new InetSocketAddress(InetAddress.ofLiteral(SSDP_GROUP),

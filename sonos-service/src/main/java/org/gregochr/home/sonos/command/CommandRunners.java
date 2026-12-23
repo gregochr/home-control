@@ -1,10 +1,8 @@
 package org.gregochr.home.sonos.command;
 
-import java.time.Duration;
 
 import org.gregochr.home.platform.core.command.Outcome;
 import org.gregochr.home.platform.core.command.RampPoint;
-import org.gregochr.home.platform.core.time.Waiter;
 import org.gregochr.home.sonos.device.SonosTransport;
 import org.gregochr.home.sonos.room.RoomStates;
 
@@ -15,13 +13,14 @@ final class CommandRunners {
     private final VolumeRunners volumes;
     private final TopologyRunners topology;
     private final MuteRunner mutes;
+    private final ReloadRunner reloads;
 
-    CommandRunners(SonosTransport transport, RoomStates states, HouseholdLocks locks,
-                   Runnable refreshFavourites, Waiter waiter, Duration verifyCap, SonosRampSettings ramp) {
-        this.ramps = new RampRunners(transport, states, locks, ramp);
+    CommandRunners(SonosTransport transport, RoomStates states, HouseholdLocks locks, RampRunners ramps,
+                   TopologyRunners topology) {
+        this.ramps = ramps;
         this.volumes = new VolumeRunners(transport, states, locks, ramps.ramps());
-        this.topology = new TopologyRunners(transport, states, locks, refreshFavourites, waiter, verifyCap,
-            ramps.ramps());
+        this.topology = topology;
+        this.reloads = new ReloadRunner(transport, states, locks);
         this.mutes = new MuteRunner(transport);
     }
 
@@ -40,6 +39,7 @@ final class CommandRunners {
             case GroupingSpec grouping -> topology.group(run, grouping);
             case PlaySpec play -> topology.play(run, play);
             case MuteSpec mute -> mutes.run(run, mute);
+            case ReloadSpec reload -> reloads.run(run, reload);
         };
     }
 }

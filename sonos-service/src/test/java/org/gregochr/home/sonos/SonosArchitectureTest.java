@@ -122,7 +122,7 @@ class SonosArchitectureTest {
     private static final String COMMAND = BASE + ".command";
     private static final String[] TRANSPORT_LAYER = {BASE + ".device..", BASE + ".upnp.."};
     private static final String CALLS_ON_A_COORDINATOR =
-        "play|pause|next|previous|transportInfo|playFavourite|playStream";
+        "play|pause|next|previous|transportInfo|playFavourite|playStream|load";
 
     @ArchTest
     static final ArchRule ONLY_COORDINATOR_HOLD_CALLS_A_COORDINATOR = noClasses()

@@ -45,7 +45,7 @@ class SonosLayersArchitectureTest {
         .whereLayer("Room").mayOnlyBeAccessedByLayers("Api", "Command", "Config", "Art")
         .whereLayer("Link").mayOnlyBeAccessedByLayers("Config")
         .whereLayer("Upnp").mayOnlyBeAccessedByLayers("Link", "Config")
-        .whereLayer("Relay").mayOnlyBeAccessedByLayers("Upnp", "Config")
+        .whereLayer("Relay").mayOnlyBeAccessedByLayers("Upnp", "Config", "Room", "Command")
         .whereLayer("Device").mayOnlyBeAccessedByLayers("Command", "Room", "Upnp", "Link", "Config", "Art")
         .because("config wires, api answers HTTP, command and room hold the behaviour, and only the wiring reaches "
             + "the speaker client, which they see through the device seam");

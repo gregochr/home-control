@@ -1,6 +1,5 @@
 package org.gregochr.home.sonos.command;
 
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -11,7 +10,6 @@ import org.gregochr.home.sonos.device.FavouritePlay;
 import org.gregochr.home.sonos.device.Group;
 import org.gregochr.home.sonos.device.PlayerId;
 import org.gregochr.home.sonos.device.SonosTransport;
-import org.gregochr.home.sonos.device.Topology;
 import org.gregochr.home.sonos.room.RoomStates;
 
 /**
@@ -30,16 +28,18 @@ final class PlayRunner {
     private final RoomStates states;
     private final HouseholdLocks locks;
     private final PlayWrites writes;
-    private final Runnable refreshFavourites;
+    private final PlayOutcomes outcomes;
     private final CoordinatorHold hold;
+    private final PlayRelay relay;
 
     PlayRunner(SonosTransport transport, RoomStates states, HouseholdLocks locks, TopologyWork work,
-               Runnable refreshFavourites, SonosRamps ramps) {
+               Runnable refreshFavourites, SonosRamps ramps, PlayRelay relay) {
+        this.relay = relay;
         this.transport = transport;
         this.states = states;
         this.locks = locks;
         this.writes = new PlayWrites(transport, states, work, locks, ramps);
-        this.refreshFavourites = refreshFavourites;
+        this.outcomes = new PlayOutcomes(refreshFavourites);
         this.hold = new CoordinatorHold(locks, transport);
     }
 
@@ -49,15 +49,18 @@ final class PlayRunner {
      */
     Outcome.Executed run(Run run, PlaySpec spec) throws InterruptedException {
         Outcome.Executed outcome;
+        // Opening the station waits, so it happens before any lock.
+        CoordinatorHold.PlayMark mark = relay.open(run, spec);
         try {
-            outcome = spec.writesFirst() ? afterWrites(run, spec) : readOnly(run, spec);
+            outcome = spec.writesFirst() ? afterWrites(run, spec, mark) : readOnly(run, spec, mark);
         } catch (HouseholdLocks.LockWaitException e) {
             outcome = DeviceOutcomes.lockWait();
         }
-        return DeviceOutcomes.withContext(outcome, context(spec, run));
+        return DeviceOutcomes.withContext(outcome, PlayOutcomes.context(spec, run));
     }
 
-    private Outcome.Executed readOnly(Run run, PlaySpec spec) throws InterruptedException,
+    private Outcome.Executed readOnly(Run run, PlaySpec spec, CoordinatorHold.PlayMark mark)
+        throws InterruptedException,
         HouseholdLocks.LockWaitException {
         return locks.underTopologyRead(run.lockDeadline(), () -> {
             Optional<Group> group = transport.topology()
@@ -68,8 +71,9 @@ final class PlayRunner {
             }
             PlayerId coordinator = group.get().coordinator();
             CoordinatorHold.Result<CallResult<FavouritePlay>> first = hold.play(run, coordinator,
-                CoordinatorHold.Source.CACHE, run.lockDeadline(), spec, this::mark);
-            return first.failure() != null ? first.failure() : afterFirst(run, spec, first.sentTo(), first.value());
+                CoordinatorHold.Source.CACHE, run.lockDeadline(), spec, mark);
+            return first.failure() != null ? first.failure()
+                : afterFirst(run, spec, mark, first.sentTo(), first.value());
         });
     }
 
@@ -78,7 +82,8 @@ final class PlayRunner {
      * while T is still held for writing, so no reader can reach the coordinator between the regroup and the play. A
      * refusal is followed by one more read and, if the coordinator changed, one more play, under T read again.
      */
-    private Outcome.Executed afterWrites(Run run, PlaySpec spec) throws InterruptedException,
+    private Outcome.Executed afterWrites(Run run, PlaySpec spec, CoordinatorHold.PlayMark mark)
+        throws InterruptedException,
         HouseholdLocks.LockWaitException {
         // No lock is held while waiting for older volume commands; see PlayWrites.awaitOlderVolumes.
         PlayWrites.Older older = writes.awaitOlderVolumes(run, spec);
@@ -93,71 +98,35 @@ final class PlayRunner {
             // A failed write plays nothing, but the lock API still wants a coordinator to lock: this room's own.
             return done.failure() == null ? done.coordinator() : run.room().player();
         }, () -> written.get().failure() == null
-            ? Optional.of(hold.playHeld(run, written.get().coordinator(), spec, this::mark)) : Optional.empty());
+            ? Optional.of(hold.playHeld(run, written.get().coordinator(), spec, mark))
+            : Optional.empty());
         if (first.isEmpty()) {
             return written.get().failure();
         }
         PlayerId coordinator = written.get().coordinator();
         if (!(first.get() instanceof CallResult.Refused<FavouritePlay>)) {
-            return outcome(spec, run, first.get());
+            return outcomes.of(spec, run, first.get());
         }
-        return locks.underTopologyRead(run.commandDeadline(), () -> afterFirst(run, spec, coordinator, first.get()));
+        return locks.underTopologyRead(run.commandDeadline(),
+            () -> afterFirst(run, spec, mark, coordinator, first.get()));
     }
 
     /**
      * After the first play: a refusal is followed by a fresh read and, if the coordinator moved, one more play, which
      * re-reads the group directly once the new coordinator's lock is held ({@link CoordinatorHold}).
      */
-    private Outcome.Executed afterFirst(Run run, PlaySpec spec, PlayerId coordinator,
+    private Outcome.Executed afterFirst(Run run, PlaySpec spec, CoordinatorHold.PlayMark mark, PlayerId coordinator,
                                         CallResult<FavouritePlay> first) throws InterruptedException,
         HouseholdLocks.LockWaitException {
         if (!(first instanceof CallResult.Refused<FavouritePlay>)) {
-            return outcome(spec, run, first);
+            return outcomes.of(spec, run, first);
         }
-        Optional<PlayerId> moved = movedCoordinator(run, coordinator);
+        Optional<PlayerId> moved = hold.movedCoordinator(run, coordinator);
         if (moved.isEmpty()) {
-            return outcome(spec, run, first);
+            return outcomes.of(spec, run, first);
         }
         CoordinatorHold.Result<CallResult<FavouritePlay>> retry = hold.play(run, moved.get(),
-            CoordinatorHold.Source.DIRECT, run.commandDeadline(), spec, this::mark);
-        return retry.failure() != null ? retry.failure() : outcome(spec, run, retry.value());
-    }
-
-    /** After a refusal: the room's coordinator as a fresh read has it, if that is not the one that refused. */
-    private Optional<PlayerId> movedCoordinator(Run run, PlayerId old) {
-        CallResult<Topology> read = transport.readTopology(run.room().player(), run.callDeadline());
-        return read instanceof CallResult.Ok<Topology> ok
-            ? ok.value().groupOf(run.room().player()).map(Group::coordinator).filter(current -> !current.equals(old))
-            : Optional.empty();
-    }
-
-    private void mark(PlayerId coordinator, PlaySpec spec, String uri) {
-        switch (spec) {
-            case FavouriteSpec favourite -> states.playedFavourite(coordinator, favourite.alias(), uri);
-            case StreamSpec stream -> states.playedStream(coordinator, stream.stream().title(), uri);
-        }
-    }
-
-    private Outcome.Executed outcome(PlaySpec spec, Run run, CallResult<FavouritePlay> result) {
-        Map<String, String> context = context(spec, run);
-        return switch (result) {
-            case CallResult.Failure<FavouritePlay> failure -> DeviceOutcomes.failed(failure, context);
-            case CallResult.Ok<FavouritePlay> ok -> switch (ok.value().kind()) {
-                case PLAYED -> new Outcome.Succeeded(false, null);
-                case GONE -> {
-                    refreshFavourites.run();
-                    yield DeviceOutcomes.favouriteGone(context);
-                }
-                case NO_PLAYABLE_URI -> DeviceOutcomes.noPlayableUri(context);
-            };
-        };
-    }
-
-    /** The room and the favourite a play's problem names; a stream's problem names the room only. */
-    private static Map<String, String> context(PlaySpec spec, Run run) {
-        return switch (spec) {
-            case FavouriteSpec favourite -> Map.of("room", run.room().key().value(), "favourite", favourite.alias());
-            case StreamSpec _ -> Map.of("room", run.room().key().value());
-        };
+            CoordinatorHold.Source.DIRECT, run.commandDeadline(), spec, mark);
+        return retry.failure() != null ? retry.failure() : outcomes.of(spec, run, retry.value());
     }
 }
