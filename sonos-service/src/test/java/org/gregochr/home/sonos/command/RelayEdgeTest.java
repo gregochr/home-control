@@ -399,7 +399,7 @@ class RelayEdgeTest {
             tick.start();
             await(stuck);
 
-            relay.supervisor.handBack(Duration.ofMillis(50));
+            relay.supervisor.giveBack(Duration.ofMillis(50));
 
             assertThat(relay.plays.closed()).isTrue();
             assertThat(tick.isAlive()).isTrue();

@@ -71,8 +71,10 @@ class ResourceQueueEdgeTest {
     void anAbortedQueueRefusesCommandsAndRunsNothing() {
         QueueAborts.abort(h, "lounge");
 
-        assertThatThrownBy(() -> queue().enqueue(new QueuedCommand(TestSpecs.on(), new CommandId(new UUID(7, 7)),
-            QueueHarness.room("lounge"), h.clock.instant(), "c"), () -> { })).isInstanceOfSatisfying(
+        ResourceQueue aborted = queue();
+        QueuedCommand late = new QueuedCommand(TestSpecs.on(), new CommandId(new UUID(7, 7)),
+            QueueHarness.room("lounge"), h.clock.instant(), "c");
+        assertThatThrownBy(() -> aborted.enqueue(late, () -> { })).isInstanceOfSatisfying(
             CommandRejectedException.class, e -> assertThat(e.problem().type()).isEqualTo(ProblemType.SHUTTING_DOWN));
         assertThat(queue().runNext()).isFalse();
         assertThat(queue().isClosed()).isTrue();

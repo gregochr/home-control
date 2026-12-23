@@ -54,8 +54,8 @@ class RelaySurvivorTest {
             var station = new FakeStation(null);
             room.give(RelayKeys.listed(), station);
 
-            assertThat(room.given(RelayKeys.listed())).contains(station);
-            assertThat(room.given(RelayKey.of(RelayRig.id(), RelayRig.OTHER_URI))).isEmpty();
+            assertThat(room.stationGivenFor(RelayKeys.listed())).contains(station);
+            assertThat(room.stationGivenFor(RelayKey.of(RelayRig.id(), RelayRig.OTHER_URI))).isEmpty();
         }
     }
 
@@ -162,7 +162,7 @@ class RelaySurvivorTest {
                 ReloadSpec.Move.toRelay(relay.relayUri(), Set.of(TransportState.PLAYING)));
 
             assertThat(results).containsExactly(ReloadSpec.Result.SKIPPED);
-            assertThat(relay.directory.held(RelayKeys.listed())).isEmpty();
+            assertThat(relay.directory.copyHeld(RelayKeys.listed())).isEmpty();
             assertThat(relay.plays.rooms().of(RelayScript.player(1)).sentToRelay()).isEmpty();
         }
     }

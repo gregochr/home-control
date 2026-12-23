@@ -139,7 +139,7 @@ class RelayRecoveryTest {
             relay.plays.rooms().of(ONE).owe(RelayKeys.listed(), () -> false);
             relay.rig.sonos.clearCalls();
 
-            relay.supervisor.handBack(Duration.ZERO);
+            relay.supervisor.giveBack(Duration.ZERO);
             relay.settle();
 
             assertThat(sends(relay)).containsExactly("load(1,own,play)", "play(1)");
@@ -156,7 +156,7 @@ class RelayRecoveryTest {
             relay.advance(Duration.ofSeconds(5));
 
             relay.tick();
-            relay.supervisor.handBack(Duration.ZERO);
+            relay.supervisor.giveBack(Duration.ZERO);
             relay.settle();
 
             assertThat(relay.plays.rooms().of(FakeIds.player(2)).check).isNull();

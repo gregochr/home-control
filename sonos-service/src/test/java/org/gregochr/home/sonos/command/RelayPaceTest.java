@@ -110,7 +110,7 @@ class RelayPaceTest {
             relay.rig.sonos.clearCalls();
             Gate browse = relay.rig.sonos.hold(Step.BROWSE, 1);
 
-            relay.supervisor.handBack(Duration.ofSeconds(2));
+            relay.supervisor.giveBack(Duration.ofSeconds(2));
 
             browse.awaitEntered();
             assertThat(relay.loads()).isEmpty();

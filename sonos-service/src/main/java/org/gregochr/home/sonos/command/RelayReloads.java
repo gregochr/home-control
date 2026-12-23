@@ -43,7 +43,7 @@ final class RelayReloads {
      * catalogue's favourite (an earlier run's address), else only the key, for which the room is cleared.
      */
     ReloadSpec.Target stationTarget(RelayKey key) {
-        return directory.held(key)
+        return directory.copyHeld(key)
             .map(held -> new ReloadSpec.Target(key, held.alias(), held.favourite().uri(), held.favourite()))
             .or(() -> target(key.favouriteId())
                 .map(listed -> new ReloadSpec.Target(key, listed.alias(), listed.uri(), null)))
@@ -81,7 +81,7 @@ final class RelayReloads {
         ReloadSpec.Done noted = new ReloadSpec.Done() {
             @Override
             public void started() {
-                room.running();
+                room.runStarted();
             }
 
             @Override

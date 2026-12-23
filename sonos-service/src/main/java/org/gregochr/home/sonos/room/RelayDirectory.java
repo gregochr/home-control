@@ -311,7 +311,7 @@ public final class RelayDirectory {
      * @param key the favourite and its version
      * @return the copy, or empty if the relay took no room with it since start-up, or it is no longer kept
      */
-    public synchronized Optional<Held> held(RelayKey key) {
+    public synchronized Optional<Held> copyHeld(RelayKey key) {
         return held.get(key);
     }
 

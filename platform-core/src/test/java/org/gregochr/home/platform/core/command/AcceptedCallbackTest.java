@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.gregochr.home.platform.core.ResourceId;
 import org.gregochr.home.platform.core.problem.CommandRejectedException;
 import org.gregochr.home.platform.core.problem.ProblemType;
 import org.gregochr.home.platform.core.testing.FakeCommandSpec;
@@ -30,7 +31,8 @@ class AcceptedCallbackTest {
     }
 
     private void assertRejected(ProblemType type) {
-        assertThatThrownBy(() -> enqueue(plain(), "rejected")).isInstanceOfSatisfying(
+        FakeCommandSpec spec = plain();
+        assertThatThrownBy(() -> enqueue(spec, "rejected")).isInstanceOfSatisfying(
             CommandRejectedException.class, refused -> assertThat(refused.problem().type()).isEqualTo(type));
     }
 
@@ -74,9 +76,12 @@ class AcceptedCallbackTest {
     void aCallbackThatThrowsLeavesTheQueueAsItWas() {
         CommandId on = h.enqueue(LOUNGE, TestSpecs.on());
 
-        assertThatThrownBy(() -> h.queues.enqueue(room(LOUNGE), TestSpecs.off(), "test", () -> {
+        ResourceId lounge = room(LOUNGE);
+        CommandSpec off = TestSpecs.off();
+        Runnable failing = () -> {
             throw new IllegalStateException("not told");
-        })).hasMessage("not told");
+        };
+        assertThatThrownBy(() -> h.queues.enqueue(lounge, off, "test", failing)).hasMessage("not told");
 
         assertThat(h.state(LOUNGE).pendingCommandId()).isEqualTo(on.toString());
         assertThat(h.queues.status(on).orElseThrow().outcome()).isNull();

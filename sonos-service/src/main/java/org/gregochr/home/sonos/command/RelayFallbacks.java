@@ -215,7 +215,7 @@ final class RelayFallbacks {
      */
     private Optional<RelayStation> connected(PlayerId coordinator, RelayRoom room, RelayKey key) {
         RoomSpeakers speakers = RoomSpeakers.of(transport, coordinator);
-        Optional<RelayStation> given = room.given(key).filter(speakers::on);
+        Optional<RelayStation> given = room.stationGivenFor(key).filter(speakers::on);
         if (given.isPresent()) {
             return given;
         }

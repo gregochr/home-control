@@ -101,7 +101,7 @@ public final class RelaySupervisor {
      * @param patience the longest to wait for those sends
      * @throws InterruptedException if interrupted while waiting
      */
-    public void handBack(Duration patience) throws InterruptedException {
+    public void giveBack(Duration patience) throws InterruptedException {
         parts.plays().close(patience);
         handBack.handBack();
     }

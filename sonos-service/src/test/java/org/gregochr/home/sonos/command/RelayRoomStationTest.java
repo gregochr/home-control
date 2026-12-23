@@ -186,7 +186,7 @@ class RelayRoomStationTest {
 
             relay.rig.runQueued(2, relay.spec());
 
-            assertThat(relay.directory.held(RelayKeys.listed())).map(RelayDirectory.Held::alias)
+            assertThat(relay.directory.copyHeld(RelayKeys.listed())).map(RelayDirectory.Held::alias)
                 .contains(RelayRig.ALIAS);
         }
     }

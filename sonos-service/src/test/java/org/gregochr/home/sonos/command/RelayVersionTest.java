@@ -149,7 +149,7 @@ class RelayVersionTest {
         try (RelayRig relay = oneOnTheRelay()) {
             bothOnTheRelay(relay);
 
-            relay.supervisor.handBack(Duration.ZERO);
+            relay.supervisor.giveBack(Duration.ZERO);
             relay.settle();
 
             assertThat(givenToRoom(relay, 1)).last().isEqualTo(OLD_LOAD);

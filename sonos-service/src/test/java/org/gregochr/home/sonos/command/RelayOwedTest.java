@@ -186,7 +186,7 @@ class RelayOwedTest {
     @Test
     void shutdownStartsARoomThatIsStillOwed() throws Exception {
         try (RelayRig relay = owed()) {
-            relay.supervisor.handBack(Duration.ZERO);
+            relay.supervisor.giveBack(Duration.ZERO);
             relay.settle();
 
             assertPlayingItsStation(relay);

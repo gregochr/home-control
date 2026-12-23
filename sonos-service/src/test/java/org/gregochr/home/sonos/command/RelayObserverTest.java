@@ -59,7 +59,7 @@ class RelayObserverTest {
             relay.advance(Duration.ofSeconds(6));
             relay.tick();
             relay.reportsBack(1);
-            relay.supervisor.handBack(Duration.ofSeconds(6));
+            relay.supervisor.giveBack(Duration.ofSeconds(6));
             relay.settle();
 
             assertThat(log.everything()).allSatisfy(line -> assertThat(line).doesNotContain("SECRET")

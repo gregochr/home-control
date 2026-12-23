@@ -53,7 +53,7 @@ final class RelayLifecycle implements SmartLifecycle {
             ticking.cancel();
         }
         try {
-            supervisor.handBack(SENDS_UNDER_WAY);
+            supervisor.giveBack(SENDS_UNDER_WAY);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

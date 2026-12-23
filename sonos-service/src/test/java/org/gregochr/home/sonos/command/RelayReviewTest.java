@@ -158,7 +158,7 @@ class RelayReviewTest {
             relay.plays.rooms().of(ONE).owe(RelayKeys.listed(), () -> true);
             relay.rig.sonos.clearCalls();
 
-            relay.supervisor.handBack(Duration.ZERO);
+            relay.supervisor.giveBack(Duration.ZERO);
             relay.settle();
 
             assertThat(sends(relay)).containsExactly("load(1,own,play)", "play(1)");
@@ -175,7 +175,7 @@ class RelayReviewTest {
             volume.awaitEntered();
             relay.rig.sonos.clearCalls();
 
-            relay.supervisor.handBack(Duration.ZERO);
+            relay.supervisor.giveBack(Duration.ZERO);
             // Accepted after the hand-back is queued, so it is in the counts by the time the hand-back runs.
             relay.commands.transport("room_1", TransportSpec.Action.PLAY, "test");
             volume.release();
@@ -194,7 +194,7 @@ class RelayReviewTest {
             set.awaitEntered();
             relay.rig.sonos.clearCalls();
 
-            relay.supervisor.handBack(Duration.ZERO);
+            relay.supervisor.giveBack(Duration.ZERO);
             set.release();
             relay.settle();
 

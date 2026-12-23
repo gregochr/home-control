@@ -38,7 +38,7 @@ class RelayShutdownSendTest {
 
     /** Shutdown with no patience at all for the send under way, which then goes on. */
     private static void shutDownThen(RelayRig relay, Runnable release) throws Exception {
-        relay.supervisor.handBack(Duration.ZERO);
+        relay.supervisor.giveBack(Duration.ZERO);
         release.run();
         relay.settle();
     }

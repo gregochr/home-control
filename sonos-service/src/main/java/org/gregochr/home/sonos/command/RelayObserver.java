@@ -88,7 +88,7 @@ final class RelayObserver implements DeviceListener {
     private String connection(PlayerId player, RelayRoom relayed, RelayKey key) {
         Set<InetAddress> speakers = RoomSpeakers.of(transport, player).mine();
         // A room on a replaced version is still on the station it was given, which the directory no longer serves.
-        Optional<RelayStation> station = relayed.given(key).or(() -> directory.served(key));
+        Optional<RelayStation> station = relayed.stationGivenFor(key).or(() -> directory.served(key));
         List<Ending> endings = station.map(RelayStation::endings).orElse(List.of());
         return endings.stream().filter(ending -> speakers.contains(ending.from()))
             .reduce((earlier, later) -> later)

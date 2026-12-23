@@ -149,7 +149,7 @@ class RelayRecordDecisionTest {
 
             assertThat(script.room(1).given.station()).isSameAs(station);
             assertThat(script.room(1).check).isNotNull();
-            assertThat(script.relay.directory.held(RelayKeys.listed())).isPresent();
+            assertThat(script.relay.directory.copyHeld(RelayKeys.listed())).isPresent();
         }
     }
 

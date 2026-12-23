@@ -169,7 +169,7 @@ final class RelayRoom {
     }
 
     /** The station the room was last given, or seen on, if it was one of this version's. */
-    Optional<RelayStation> given(RelayKey key) {
+    Optional<RelayStation> stationGivenFor(RelayKey key) {
         Given last = given;
         return last != null && last.key().equals(key) ? Optional.of(last.station()) : Optional.empty();
     }
@@ -226,7 +226,7 @@ final class RelayRoom {
     }
 
     /** The queued reload has begun to run. */
-    synchronized void running() {
+    synchronized void runStarted() {
         running = true;
     }
 

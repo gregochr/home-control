@@ -213,7 +213,7 @@ class RelayKeepTest {
     @Test
     void aFavouriteDeletedWhilePlayingIsStillHandedBack() throws Exception {
         try (RelayRig relay = deleted()) {
-            relay.supervisor.handBack(Duration.ZERO);
+            relay.supervisor.giveBack(Duration.ZERO);
             relay.settle();
 
             assertThat(relay.loads()).containsExactly(BACK);

@@ -180,7 +180,7 @@ class RelaySeenDecisionTest {
     void afterTheHandBackATickDoesNothingMore() throws Exception {
         try (RelayRig relay = new RelayRig(SonosRig.of(1))) {
             relay.listed();
-            relay.supervisor.handBack(Duration.ZERO);
+            relay.supervisor.giveBack(Duration.ZERO);
             relay.settle();
             relay.shows(1, TransportState.STOPPED, relay.relayUri());
             room(relay).leftOver = true;

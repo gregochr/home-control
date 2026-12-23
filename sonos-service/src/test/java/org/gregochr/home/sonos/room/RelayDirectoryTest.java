@@ -269,10 +269,10 @@ class RelayDirectoryTest {
         directory.hold(RelayKey.of(ID, URI + 0), copy());
         directory.hold(RelayKey.of(ID, URI + KeptVersions.MOST), copy());
 
-        assertThat(directory.held(RelayKey.of(ID, URI + 0))).isPresent();
-        assertThat(directory.held(RelayKey.of(ID, URI + 1))).isEmpty();
-        assertThat(directory.held(RelayKey.of(ID, URI + 2))).isPresent();
-        assertThat(directory.held(RelayKey.of("fedcba9876543210", URI))).isEmpty();
+        assertThat(directory.copyHeld(RelayKey.of(ID, URI + 0))).isPresent();
+        assertThat(directory.copyHeld(RelayKey.of(ID, URI + 1))).isEmpty();
+        assertThat(directory.copyHeld(RelayKey.of(ID, URI + 2))).isPresent();
+        assertThat(directory.copyHeld(RelayKey.of("fedcba9876543210", URI))).isEmpty();
     }
 
     @Test

@@ -219,7 +219,7 @@ class RelayFallbackTest {
                     relay.shows(1, TransportState.STOPPED, relay.relayUri());
                 }
 
-                relay.supervisor.handBack(Duration.ofSeconds(6));
+                relay.supervisor.giveBack(Duration.ofSeconds(6));
                 relay.settle();
 
                 assertThat(relay.loads()).containsExactly(playing ? BACK : "load(1,own,keep)");
@@ -230,7 +230,7 @@ class RelayFallbackTest {
     @Test
     void afterShutdownHasBegunNothingMovesToTheRelay() throws Exception {
         try (RelayRig relay = onTheRelay()) {
-            relay.supervisor.handBack(Duration.ofSeconds(6));
+            relay.supervisor.giveBack(Duration.ofSeconds(6));
             relay.settle();
             relay.rig.sonos.clearCalls();
 
