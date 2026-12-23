@@ -25,6 +25,14 @@ public interface RelayGate {
     <T> T send(PlayerId coordinator, String favouriteId, Supplier<T> open, Supplier<T> closed);
 
     /**
+     * Whether shutdown has begun. Lock-free: a move that was let in asks it again in its final checks, as shutdown
+     * may have begun while it read the speaker.
+     *
+     * @return true once no more rooms are to be taken to the relay
+     */
+    boolean closed();
+
+    /**
      * A room is about to be given a favourite's relay address: the favourite as it is now is kept, for as long as
      * rooms may hold that address.
      *

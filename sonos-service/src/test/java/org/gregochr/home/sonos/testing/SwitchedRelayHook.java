@@ -49,6 +49,11 @@ public final class SwitchedRelayHook implements RelayHook {
     }
 
     @Override
+    public boolean closed() {
+        return hook.closed();
+    }
+
+    @Override
     public void took(String favouriteId, String alias, Favourite favourite) {
         hook.took(favouriteId, alias, favourite);
     }

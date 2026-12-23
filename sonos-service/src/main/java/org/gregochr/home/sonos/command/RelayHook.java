@@ -30,6 +30,11 @@ public interface RelayHook extends RelayGate {
         }
 
         @Override
+        public boolean closed() {
+            return false;
+        }
+
+        @Override
         public void took(String favouriteId, String alias, Favourite favourite) {
             // Nothing takes a room.
         }

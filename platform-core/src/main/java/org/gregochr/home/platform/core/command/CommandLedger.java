@@ -258,8 +258,9 @@ public interface CommandLedger {
      * Tells whether a resource has a ramp accepted and not over: installed, or its command queued or resolving. A
      * caller that would disturb the device uses it, as a ramp that is about to start reads what it finds.
      *
-     * <p>Locking: it takes that one queue's lock and no other. The default sees only an installed ramp, for a ledger
-     * of a test that queues none.
+     * <p>Locking: it takes no lock; it reads that one queue's published view, which holds a ramp command from before
+     * its enqueue returns until the ramp is over. The default sees only an installed ramp, for a ledger of a test that
+     * queues none.
      *
      * @param resource the resource
      * @return true if it has one

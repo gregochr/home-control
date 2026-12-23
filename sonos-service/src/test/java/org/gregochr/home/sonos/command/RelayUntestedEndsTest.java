@@ -107,6 +107,11 @@ class RelayUntestedEndsTest {
                 }
 
                 @Override
+                public boolean closed() {
+                    return false;
+                }
+
+                @Override
                 public void took(String favouriteId, String alias, Favourite favourite) {
                 }
             };
@@ -255,6 +260,11 @@ class RelayUntestedEndsTest {
 
             assertThat(script.relay.stations).hasSize(1);
         }
+    }
+
+    @Test
+    void noRelayIsNeverShuttingDown() {
+        assertThat(RelayHook.NONE.closed()).isFalse();
     }
 
     @Test

@@ -1,0 +1,153 @@
+package org.gregochr.home.sonos.command;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
+
+import org.gregochr.home.platform.core.command.CommandId;
+import org.gregochr.home.platform.core.command.Outcome;
+import org.gregochr.home.platform.core.testing.TestPatience;
+import org.gregochr.home.sonos.config.QueuedReloads;
+import org.gregochr.home.sonos.device.CallResult;
+import org.gregochr.home.sonos.device.Favourite;
+import org.gregochr.home.sonos.device.PlayerId;
+import org.gregochr.home.sonos.device.Step;
+import org.gregochr.home.sonos.device.TransportState;
+import org.gregochr.home.sonos.testing.Bodies;
+import org.gregochr.home.sonos.testing.SonosRig;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * The speaker's direct read is the last thing a move to the relay waits for: what happens to the room during any
+ * earlier wait is seen, and no events need report it (a stop pressed in the Sonos app changes neither the URI nor a
+ * command count).
+ */
+class ReloadPlaybackOrderTest {
+
+    private final List<ReloadSpec.Result> results = new CopyOnWriteArrayList<>();
+
+    private static RelayRig loaded(SonosRig rig, TransportState state) {
+        RelayRig relay = new RelayRig(rig, false);
+        relay.listed();
+        relay.shows(1, state, RelayRig.URI);
+        relay.rig.sonos.clearCalls();
+        return relay;
+    }
+
+    /** The real gate, with something happening to the household while the reload waits to get in, or inside it. */
+    private static RelayGate waiting(RelayRig relay, String where, Runnable meanwhile) {
+        return new RelayGate() {
+            @Override
+            public <T> T send(PlayerId coordinator, String favouriteId, Supplier<T> open, Supplier<T> closed) {
+                if ("gate".equals(where)) {
+                    meanwhile.run();
+                }
+                return relay.plays.send(coordinator, favouriteId, open, closed);
+            }
+
+            @Override
+            public boolean closed() {
+                return relay.plays.closed();
+            }
+
+            @Override
+            public void took(String favouriteId, String alias, Favourite favourite) {
+                if ("note".equals(where)) {
+                    meanwhile.run();
+                }
+                relay.plays.took(favouriteId, alias, favourite);
+            }
+        };
+    }
+
+    private Outcome reload(RelayRig relay, RelayGate gate) throws Exception {
+        ReloadSpec spec = new ReloadSpec(RelayScript.player(1),
+            new ReloadSpec.Target(RelayRig.id(), RelayRig.ALIAS, RelayRig.URI, null),
+            ReloadSpec.Move.toRelay(relay.relayUri(), Set.of(TransportState.PLAYING)), () -> true,
+            relay.rig.relayHook.windows, gate, results::add);
+        CommandId id = new QueuedReloads(relay.rig.queues).enqueue(relay.rig.room(1), spec).orElseThrow();
+        relay.rig.await(id);
+        return relay.rig.queues.outcomes().find(id).orElseThrow().outcome();
+    }
+
+    private static List<String> sends(RelayRig relay) {
+        return relay.rig.sonos.calls().stream()
+            .filter(call -> call.startsWith("load(") || call.startsWith("play(")).toList();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"gate, STOPPED", "gate, PAUSED", "note, STOPPED", "note, PAUSED"})
+    void aRoomStoppedInTheSonosAppDuringAWaitIsSentNothing(String where, TransportState pressed) throws Exception {
+        try (RelayRig relay = loaded(SonosRig.of(1), TransportState.PLAYING)) {
+            Outcome outcome = reload(relay, waiting(relay, where,
+                () -> relay.rig.sonos.transportOf(1, pressed)));
+
+            assertThat(results).containsExactly(ReloadSpec.Result.SKIPPED);
+            assertThat(outcome).isEqualTo(new Outcome.Succeeded(true, null));
+            assertThat(sends(relay)).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"gate", "note"})
+    void aRoomThatIsPlayingByTheEndOfTheWaitIsMoved(String where) throws Exception {
+        try (RelayRig relay = loaded(SonosRig.of(1), TransportState.STOPPED)) {
+            reload(relay, waiting(relay, where,
+                () -> relay.rig.sonos.transportOf(1, TransportState.PLAYING)));
+
+            assertThat(results).containsExactly(ReloadSpec.Result.SENT);
+            assertThat(sends(relay)).containsExactly("load(1,relay,play)", "play(1)");
+        }
+    }
+
+    @Test
+    void aReadThatFailsInsideTheGateSendsNothingAndLetsTheGateGo() throws Exception {
+        try (RelayRig relay = loaded(SonosRig.of(1), TransportState.PLAYING)) {
+            relay.rig.sonos.failAlways(Step.TRANSPORT_INFO, 1, new CallResult.TimedOut<>(Step.PLAY, false));
+
+            Outcome outcome = reload(relay, relay.plays);
+
+            assertThat(results).containsExactly(ReloadSpec.Result.FAILED);
+            assertThat(outcome).isInstanceOf(Outcome.Failed.class);
+            assertThat(sends(relay)).isEmpty();
+            // Returns at once only if nothing still holds the gate.
+            assertTimeoutPreemptively(TestPatience.NETWORK, () -> relay.plays.close(Duration.ofHours(1)));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"gate", "note", "read"})
+    void aRampAcceptedDuringAWaitHoldsTheMoveBack(String where) throws Exception {
+        try (RelayRig relay = loaded(SonosRig.ramping(1), TransportState.PLAYING)) {
+            String room = relay.rig.room(1).path().substring("rooms/".length());
+            relay.rig.sonos.volumeOf(1, 40);
+            relay.rig.sonos.report(1, Bodies.volume(40));
+            Runnable ramp = () -> {
+                try {
+                    relay.commands.ramp(room, Bodies.json("""
+                        {"rampKey":"r1","curve":"linear","from":40,"to":20,"durationMs":5000}"""), "test");
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            relay.rig.sonos.onCall(call -> {
+                if ("read".equals(where) && "playing(1)".equals(call)) {
+                    ramp.run();
+                }
+            });
+
+            reload(relay, waiting(relay, where, ramp));
+
+            assertThat(results).containsExactly(ReloadSpec.Result.RAMP);
+            assertThat(sends(relay)).isEmpty();
+        }
+    }
+}

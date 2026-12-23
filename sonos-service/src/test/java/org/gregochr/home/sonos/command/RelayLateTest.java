@@ -44,6 +44,11 @@ class RelayLateTest {
                 }
 
                 @Override
+                public boolean closed() {
+                    return false;
+                }
+
+                @Override
                 public void took(String favouriteId, String alias, Favourite favourite) {
                     meanwhile.run();
                 }

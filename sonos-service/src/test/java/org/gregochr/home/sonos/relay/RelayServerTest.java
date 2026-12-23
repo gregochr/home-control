@@ -425,10 +425,10 @@ class RelayServerTest {
         int port = server.port();
         connect();
         Eventually.await("the accept thread", () -> asked.getCount() == 0);
-        try {
+        try (Socket client = new Socket()) {
             server.close();
-            InetAddress loopback = InetAddress.getLoopbackAddress();
-            assertThatThrownBy(() -> new Socket(loopback, port).close()).isInstanceOf(IOException.class);
+            InetSocketAddress address = new InetSocketAddress(InetAddress.getLoopbackAddress(), port);
+            assertThatThrownBy(() -> client.connect(address)).isInstanceOf(IOException.class);
         } finally {
             release.countDown();
         }

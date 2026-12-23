@@ -39,6 +39,13 @@ station directly. It is queued on the coordinator's queue like any command and h
 - **Guard, checked under the coordinator lock right before sending:** a direct read says the coordinator, the favourite and
   `PLAYING` are as they were, and the coordinator's command count is unchanged. That count is new: every transport, play,
   ramp and grouping command on any room of the group raises it when accepted. If the guard fails, nothing is sent.
+- **Order:** the browse and the household read; for a move to the relay the shutdown gate, the hand-back copy and state's
+  note of the address; then the direct read of what the speaker is doing, the last thing that may wait, so a stop or pause
+  pressed in the Sonos app during an earlier wait is seen (no command counts it); then the checks, none of which waits
+  (ramps included, read from the queues' published views, and whether shutdown has begun since the gate let the move in);
+  then the send.
+- Accepted: the copy and the note of a move that is then refused are kept, as a successful move's are. If that favourite was
+  edited while another room played it through the relay, that room's state shows the edited favourite from then on.
 - **Ramps:** a reload to the relay is not started while a ramp covers a room of the group; it is tried again when the ramp
   ends. A reload to the station never cancels a ramp: the ramp watch treats the two addresses as one media and ignores the
   `STOPPED` that the reload itself causes: the watch leaves a room's stops alone until it has seen it stop and then play

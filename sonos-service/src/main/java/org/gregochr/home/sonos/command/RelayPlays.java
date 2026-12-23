@@ -139,8 +139,8 @@ public final class RelayPlays implements RelayHook {
         return rooms;
     }
 
-    /** Whether shutdown has begun. */
-    boolean closed() {
+    @Override
+    public boolean closed() {
         return closed;
     }
 
