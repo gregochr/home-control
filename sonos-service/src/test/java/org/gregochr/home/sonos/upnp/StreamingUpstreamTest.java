@@ -84,6 +84,16 @@ class StreamingUpstreamTest extends StationClientHarness {
         assertUnsuitable(client(host(ScriptedHost.reply(answer))), "http://station.example.com/a?t=" + SECRET);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"Transfer-Encoding: chunked", "Content-Encoding: gzip", "icy-metaint: many"})
+    void anErrorAnswerIsJustItsStatusWhateverItsBodyIs(String header) throws Exception {
+        ScriptedHost server = host(ScriptedHost.reply("HTTP/1.1 503 Busy\r\n" + header + "\r\n\r\n"));
+        try (Upstream.Stream stream = open(client(server), "http://station.example.com/a")) {
+            assertThat(stream.status()).isEqualTo(503);
+            assertThat(stream.metadataInterval()).isZero();
+        }
+    }
+
     @Test
     void theProductionClientIsRefusedWhileCertificatesMayCauseFetches() {
         String setting = "com.sun.net.ssl.checkRevocation";

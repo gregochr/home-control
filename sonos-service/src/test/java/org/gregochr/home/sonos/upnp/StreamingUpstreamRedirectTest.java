@@ -47,6 +47,18 @@ class StreamingUpstreamRedirectTest extends StationClientHarness {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"Transfer-Encoding: chunked", "Content-Encoding: gzip", "icy-metaint: many"})
+    void aRedirectIsFollowedWhateverItsOwnBodyIs(String header) throws Exception {
+        AtomicReference<String> answer = new AtomicReference<>(
+            "HTTP/1.1 302 Found\r\nLocation: /b\r\n" + header + "\r\n\r\n");
+        ScriptedHost server = host(out -> out.write(answer.getAndSet(HEAD + "THERE")
+            .getBytes(StandardCharsets.US_ASCII)));
+        try (Upstream.Stream stream = open(client(server), "http://station.example.com/a")) {
+            assertThat(body(stream)).isEqualTo("THERE");
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {301, 303, 307, 308})
     void aRelativeRedirectIsResolvedAgainstTheAddress(int status) throws Exception {
         AtomicReference<String> answer = new AtomicReference<>(
