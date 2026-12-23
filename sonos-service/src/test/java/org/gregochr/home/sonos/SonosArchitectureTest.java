@@ -70,8 +70,8 @@ class SonosArchitectureTest {
     static final ArchRule THE_UPNP_CLIENT_USES_ONLY_THE_SEAM_THE_JDK_XML_SLF4J_AND_PLATFORM_CORE = classes()
         .that().resideInAPackage("org.gregochr.home.sonos.upnp")
         .should().onlyDependOnClassesThat().resideInAnyPackage("org.gregochr.home.sonos.upnp",
-            "org.gregochr.home.sonos.device..", "java..", "javax..", "org.slf4j..",
-            "org.gregochr.home.platform.core..");
+            "org.gregochr.home.sonos.device..", "org.gregochr.home.sonos.relay..", "java..", "javax..",
+            "org.slf4j..", "org.gregochr.home.platform.core..");
 
     @ArchTest
     static final ArchRule THE_LINK_PACKAGE_ADDS_ONLY_ITSELF_AND_THE_JDK_HTTP_SERVER = classes()

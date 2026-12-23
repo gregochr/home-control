@@ -19,7 +19,8 @@ import org.gregochr.home.platform.core.testing.PackageSlices;
  * {@code upnp} are the speaker client, which only the wiring reaches. {@code device} is the seam the client
  * implements and {@code command} and {@code room} call; {@code api} never reaches it, and it uses none of them. The
  * application class lives in {@code config}, and the root package holds no class. A package that is not listed is in
- * no layer, so the rule that lists every package fails until its direction is decided here.
+ * no layer, so the rule that lists every package fails until its direction is decided here. {@code relay} is the radio
+ * relay engine: it uses none of the others, {@code upnp} implements its upstream port and only the wiring makes it.
  */
 @AnalyzeClasses(packages = "org.gregochr.home.sonos", importOptions = ImportOption.DoNotIncludeTests.class)
 class SonosLayersArchitectureTest {
@@ -33,6 +34,7 @@ class SonosLayersArchitectureTest {
         .layer("Command").definedBy(BASE + ".command..")
         .layer("Art").definedBy(BASE + ".art..")
         .layer("Room").definedBy(BASE + ".room..")
+        .layer("Relay").definedBy(BASE + ".relay..")
         .layer("Link").definedBy(BASE + ".upnp.link..")
         .layer("Upnp").definedBy(BASE + ".upnp")
         .layer("Device").definedBy(BASE + ".device..")
@@ -43,6 +45,7 @@ class SonosLayersArchitectureTest {
         .whereLayer("Room").mayOnlyBeAccessedByLayers("Api", "Command", "Config", "Art")
         .whereLayer("Link").mayOnlyBeAccessedByLayers("Config")
         .whereLayer("Upnp").mayOnlyBeAccessedByLayers("Link", "Config")
+        .whereLayer("Relay").mayOnlyBeAccessedByLayers("Upnp", "Config")
         .whereLayer("Device").mayOnlyBeAccessedByLayers("Command", "Room", "Upnp", "Link", "Config", "Art")
         .because("config wires, api answers HTTP, command and room hold the behaviour, and only the wiring reaches "
             + "the speaker client, which they see through the device seam");
@@ -50,8 +53,16 @@ class SonosLayersArchitectureTest {
     @ArchTest
     static final ArchRule EVERY_CLASS_IS_IN_A_LAYER = classes()
         .should().resideInAnyPackage(BASE + ".config..", BASE + ".api..", BASE + ".command..",
-            BASE + ".room..", BASE + ".art..", BASE + ".upnp", BASE + ".upnp.link..", BASE + ".device..")
+            BASE + ".room..", BASE + ".art..", BASE + ".upnp", BASE + ".upnp.link..", BASE + ".device..",
+            BASE + ".relay..")
         .because("a new package must be added to the layers above, with the direction its dependencies may take");
+
+    @ArchTest
+    static final ArchRule THE_RELAY_STANDS_ALONE = classes().that().resideInAPackage(BASE + ".relay..")
+        .should().onlyDependOnClassesThat()
+        .resideInAnyPackage(BASE + ".relay..", "org.gregochr.home.platform.core.time..", "org.slf4j..",
+            "java..")
+        .because("the relay engine knows nothing of rooms, UPnP, favourites or Spring");
 
     @ArchTest
     static final ArchRule THE_PACKAGES_HAVE_NO_CYCLES = slices().assignedFrom(PackageSlices.of(BASE))
