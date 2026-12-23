@@ -101,12 +101,12 @@ public final class FakeSonos extends FakeRelayCalls {
         statuses.put(FakeIds.player(player), new PlayerStatus(online, apiDisabled));
     }
 
-    /** Sets whether a join or a leave changes the topology the fake reads out (default true). */
     /** What a favourite or stream play does with its deadlines once it has the first, as a later call of it would. */
     public void onCompoundPlay(Consumer<Deadlines> action) {
         this.compound = action;
     }
 
+    /** Sets whether a join or a leave changes the topology the fake reads out (default true). */
     public void regroupsApply(boolean applies) {
         this.regroupsApply = applies;
     }

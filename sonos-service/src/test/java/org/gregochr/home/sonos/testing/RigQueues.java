@@ -38,7 +38,6 @@ final class RigQueues {
         return new CommandQueues(dependencies(store, clock, ticker, scheduler, executor));
     }
 
-    /** What the queues, and a ramp runner on them, are built from. */
     /** The state store of a rig, on its manual clock and time. */
     static StateStore store(ManualClock clock, LongSupplier ticker, ManualScheduler scheduler) {
         return new StateStore(SonosKinds.SERVICE, clock, ticker, scheduler, UUID.randomUUID());
@@ -49,6 +48,7 @@ final class RigQueues {
         return SonosKinds.room(states.catalogue().roomOf(FakeIds.player(number)).orElseThrow().key());
     }
 
+    /** What the queues, and a ramp runner on them, are built from. */
     static QueueDependencies dependencies(StateStore store, ManualClock clock, LongSupplier ticker,
             ManualScheduler scheduler, CommandExecutor executor) {
         return new QueueDependencies(store, clock, scheduler, executor, new SonosFamilyProjection(),

@@ -118,10 +118,6 @@ public final class SonosRampWatch {
     }
 
     /**
-     * Tells whether the room has stopped or changed source, and remembers whether and from what it has played. The
-     * state is touched by the reports of one room at a time, but a pair of rooms may report together.
-     */
-    /**
      * Sees a report while the ramp's device is being paused at its end: a room that settles stopped is noted, so a
      * pause that is tried again leaves it be.
      *
@@ -135,6 +131,10 @@ public final class SonosRampWatch {
         }
     }
 
+    /**
+     * Tells whether the room has stopped or changed source, and remembers whether and from what it has played. The
+     * state is touched by the reports of one room at a time, but a pair of rooms may report together.
+     */
     private boolean stopped(RoomState before, RoomState after, Key key) {
         String now = after.playback();
         if (now == null) {

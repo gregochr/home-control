@@ -108,7 +108,6 @@ final class RelayRoom {
         working = false;
     }
 
-    /** Changes the check, unless another has taken its place. */
     /**
      * A favourite's relay address is about to be sent here. The note is kept when the send ends, however it ends: a
      * call that failed or timed out may still have set the address, and no report of it need have come.
@@ -125,6 +124,7 @@ final class RelayRoom {
         return new LinkedHashSet<>(sent);
     }
 
+    /** Changes the check, unless another has taken its place. */
     synchronized void swapCheck(Check expected, Check next) {
         if (check == expected) {
             check = next;
