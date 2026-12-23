@@ -59,14 +59,7 @@ abstract class StationClientHarness {
      * connections go to loopback, at the port that the given one stands for.
      */
     StreamingUpstream client(SSLContext tls, java.util.function.IntUnaryOperator actual) {
-        OutsideLookups lookups = new OutsideLookups(name -> {
-            looked.add(name);
-            if (name.startsWith("unknown.")) {
-                throw new UnknownHostException(name);
-            }
-            return new InetAddress[] {name.startsWith("inside.") ? Ip.v4(192, 168, 1, 9) : PUBLIC};
-        }, new LocalAddresses(List::of));
-        return closed(new StreamingUpstream(lookups, port -> {
+        return closed(new StreamingUpstream(lookups(), port -> {
             ports.add(port);
             OutsideTlsChannel real = new OutsideTlsChannel(tls, actual.applyAsInt(port));
             return new OutsideChannel() {
@@ -82,6 +75,16 @@ abstract class StationClientHarness {
                 }
             };
         }));
+    }
+
+    OutsideLookups lookups() {
+        return new OutsideLookups(name -> {
+            looked.add(name);
+            if (name.startsWith("unknown.")) {
+                throw new UnknownHostException(name);
+            }
+            return new InetAddress[] {name.startsWith("inside.") ? Ip.v4(192, 168, 1, 9) : PUBLIC};
+        }, new LocalAddresses(List::of));
     }
 
     StreamingUpstream client(ScriptedHost server) throws Exception {

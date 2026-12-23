@@ -20,13 +20,13 @@ import org.gregochr.home.sonos.relay.UnsuitableException;
 record StationHead(int status, Map<String, String> headers) {
 
     private static final int OK = 200;
-    private static final Pattern STATUS = Pattern.compile("(?:HTTP/1\\.[01]|ICY) ([0-9]{3})(?: .*)?");
+    private static final Pattern STATUS_LINE = Pattern.compile("(?:HTTP/1\\.[01]|ICY) ([0-9]{3})(?: .*)?");
     private static final Pattern DIGITS = Pattern.compile("[0-9]{1,9}");
     private static final Set<String> KEPT = Set.of("content-type", "content-length", "content-encoding",
         "transfer-encoding", "icy-metaint", "location");
 
     static StationHead read(InputStream in) throws IOException {
-        Matcher status = STATUS.matcher(line(in, OutsideResponses.STATUS_LINE_MAX));
+        Matcher status = STATUS_LINE.matcher(line(in, OutsideResponses.STATUS_LINE_MAX));
         if (!status.matches()) {
             throw bad();
         }

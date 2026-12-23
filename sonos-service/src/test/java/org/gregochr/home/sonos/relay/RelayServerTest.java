@@ -222,6 +222,7 @@ class RelayServerTest {
         socket.close();
         awaitEnding(EndReason.CLIENT_CLOSED);
         Eventually.await("the connection to go", () -> server.connections() == 0);
+        assertThat(station.endings()).extracting(Ending::reason).containsExactly(EndReason.CLIENT_CLOSED);
     }
 
     @Test

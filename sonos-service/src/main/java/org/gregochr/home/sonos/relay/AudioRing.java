@@ -243,7 +243,7 @@ final class AudioRing {
 
     /** Records the frame at {@code scanned}; false when it is not all there yet. */
     private boolean nextFrame() {
-        if (end - scanned < FrameScanner.HEADER) {
+        if (end - scanned < FrameScanner.HEADER_BYTES) {
             return false;
         }
         FrameScanner.Frame frame = FrameScanner.header(store, offset + (int) (scanned - base));
