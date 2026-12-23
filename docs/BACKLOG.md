@@ -41,6 +41,13 @@ cut, whether the relay hid it and what the room did next:
   same database as one more source and stay outside home-control. The logger's dated files can be imported, so
   nothing is lost by waiting. Its data describes the home network: it stays on the box, never in this repo.
 
+*liminal and CineLight events in the history* (owner 2026-12-23), built with it. The services' `command` events
+already show what each client asked for, through `clientId`, but not why. Each app would add its own events, such as a
+film starting, pausing or reaching its credits in CineLight, or a session or wind-down starting and ending in
+liminal, so one query can tie "the film paused" to "the lights came up". Open questions for the STEP plan: which
+events each app has, and whether the history reads them from a stream each app serves, as it does the services, or
+the apps write them to it. This part does change both apps, in their own repos.
+
 **Heating planner** (future, after a heating service). Optimum start: given targets such as "kitchen and living
 room 19 °C by 18:00, bedroom 18 °C by 21:00", start each room's heating early enough, using the forecast. It learns
 each room's warm-up from the history table: a physical model (radiator power and heat loss, fitted from cool-downs,
