@@ -1018,6 +1018,8 @@ Both repositories are mothballed: no compatibility, no migration of saved data b
 
 ### liminal
 
+**The detailed plan is `docs/STEP-9G.md` (2026-12-23), which replaces this section where they differ.**
+
 - **Delete:**
   - `FadeCurve`, `FadeStep`, `DuskLightFadeCalculator`, `DuskLightFadeStepCalculator`, `DuskLightFadeScheduler`,
     `HueFadeStepJob`, `HueService`, `HueChaosConfig`;

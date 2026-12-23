@@ -1,0 +1,193 @@
+# Step 9g: liminal moves onto home-control
+
+liminal is the owner's wake-up and sleep app (`~/IdeaProjects/liminal`, Java 25, Spring Boot, Quartz, React). This is
+the detailed plan for step 9g of `docs/STEP-9.md` §4. Where the two differ, this file is right. The code described is
+liminal `origin/main` at 153e5a0. Nobody uses liminal yet, so there is no cut-over and no data to carry.
+
+## 1. What changes, in one paragraph
+liminal stops talking to speakers, the Sonos cloud, Spotify and the Hue bridge. It asks sonos-service and hue-service to
+play a favourite and to run ramps, follows their event streams for progress, and keeps only what is its own: users,
+alarms, the schedule, snooze, notifications and its screens.
+
+**The rule that ranks every choice:** a silent failure at alarm time is the worst outcome. A wake that cannot play is
+retried, and somebody is told.
+
+## 2. Changes from STEP-9 §4
+| STEP-9 said | Now | Why |
+|---|---|---|
+| Play `POST …/stream` with Classic FM's web address | Play a Sonos **favourite**: `POST …/favourites/{alias}` | The relay (ADR-0037) covers favourites only, a public address may carry adverts, and BACKLOG forbids it for Calm |
+| Skip the play at sleep when the room is `PLAYING` | Skip it when the room is `PLAYING` **and** its group is exactly the configured rooms | Otherwise a room nobody chose is faded and paused, or a chosen one is left out |
+| Ramp posted straight after the play | Ramp posted once the music is known to be playing (3.4) | A failed play must not leave a ramp climbing on a silent room |
+| A restart of liminal loses its sessions | Wakes are saved in the database, and fades are taken up again from the services' `ramp` members | An alarm that was still starting must not be lost, and Stop and Snooze must still work |
+| Shutdown (today's code) pauses the speakers | Shutdown sends nothing | Deploying liminal must not stop the music |
+
+## 3. Design
+### 3.1 Package `homecontrol`
+- `HomeControlSonos`, `HomeControlHue`: `RestClient` on the JDK client, 2 s connect, 12 s overall, `X-Client-Id: liminal`,
+  `Prefer: wait=10`. No Resilience4j: a circuit breaker that opens at alarm time is a silent failure.
+- Every call returns one of four results, so no caller reads a status code. The mapping is total: anything not listed is
+  `Unknown`.
+
+  | Result | Answers |
+  |---|---|
+  | `Done` | 200 `succeeded`; for a ramp also 202 `running` with `Preference-Applied` |
+  | `NotApplied` | connection refused, 503 at acceptance, 409 `stale`, 429 `queue-full` or `rate-limited` |
+  | `Refused` | 400, 404, `unplayable`, `no-playable-uri`, `fixed-volume`. It may still be temporary: just after a restart a service answers 404 for a good favourite until it has read the list |
+  | `Unknown` | everything else: a timeout, a 202 without `Preference-Applied`, `abandoned`, `device-timeout`, `device-error`, `group-changed`, `regroup-mismatch`, `api-disabled`, 500, 200 with `cancelled` or `superseded` |
+
+- An `Unknown` is settled before anything is sent again. With a command id, `GET /v1/commands/{id}` is read until it has
+  ended. Without one, liminal waits out the 30 s a command may run. Then it reads a fresh `GET /v1/state`. The follower's
+  copy is never used to decide this.
+
+- `HomeControlEvents`: one follower per service, on its own virtual thread. It resumes with `Last-Event-ID`, reconnects
+  after 45 s of nothing with a wait of 1 to 30 s, replaces its state on a `snapshot`, and reports `epoch` changes. It
+  holds the latest state per resource and is the only source of progress.
+- A service that is down never makes liminal's own health check fail; it shows as a banner (3.6).
+
+### 3.2 Sessions
+A session is one sleep or one wake. Ramp keys carry its identity: `sleep-<userId>-<start>`, `dusk-<userId>-<start>`,
+`wake-<alarmId>-<firing>` (times in epoch seconds), the wake key being the same on Sonos and Hue.
+
+- **Stop always wins.** Stop (and Snooze, disable and delete) marks the session cancelled, then sends its calls at once on
+  its own thread. The starting thread checks the mark after **every** call; if it is set, it sends the stop calls again. A
+  `pause` queued behind a slow play goes stale after 5 s, so `pause` is repeated until it succeeds, or a fresh state shows
+  the room not playing with nothing pending. If it has not landed in 60 s, the user is told.
+- **One session per room.** A newer start in a room ends any older session there, whoever's it is. The older one sends
+  nothing more.
+- **Taking up again.** On the first `snapshot` that lists the rooms (a service's first one holds only its status), a ramp
+  whose key has one of its forms, and whose user or alarm exists, becomes a session again. Other clients' ramps are never
+  touched. A snapshot without a session's ramp, in the same epoch, ends that session's tracking.
+- **A service restart** (new `epoch`): liminal waits until the room is listed and online. A sleep re-posts the last seen
+  `ramp` member as it stands (`from`, `startAt` and `durationMs` belong together after a volume nudge); if its end has
+  passed, it sends the end action (pause, lights off). A wake goes back to 3.4's loop, then re-posts its ramp the same way,
+  or sets the target volume if the end has passed.
+
+**How a ramp may end:**
+
+| Outcome | Sleep | Wake |
+|---|---|---|
+| `succeeded` | over | over |
+| `cancelled`: `paused` | over, lights carry on | over, with a push unless liminal paused it. Within 2 minutes of a new epoch, back to the loop |
+| `cancelled`: `replaced`, `overridden`, `deleted` | over | over; the volume stays as somebody left it |
+| `external-change`, `device-offline`, `resource-gone`, `failed`, `ramp-limit`, any other | post it again once with the same key, `startAt` and curve; then pause the room at the original end, and push if that fails | post it again once; then set the target volume at the original end, and push if that fails |
+
+### 3.3 Sleep
+1. If the first room is `PLAYING` and its `members` are exactly the configured rooms, skip the play. Else play the favourite
+   with explicit `members` (`[]` for one room) and no `volume`.
+2. Sonos ramp: `to: 0`, the chosen curve, `durationMs` of the sleep minutes, `thenOff: true`, `from` omitted.
+3. Each Hue room: `cubic`, `to: 0`, mirek 222 to 500, the sleep minutes plus 10, `thenOff: true`, `from` omitted.
+4. Stop: `pause` the room, `off` for each Hue room.
+
+The lights and the music are separate: a failure of one never stops the other. The session ends when both have ended. If the
+play fails, the user sees `sleep:failed` with the reason; it is not retried, because the person is there.
+
+### 3.4 Wake
+**Saved first.** Quartz fires `AlarmJob`, which saves a `WakeRun` (alarm, firing time, deadline 10 minutes on, phase) before
+any call, disables a one-off alarm in the same transaction, starts the session and returns. On start-up liminal resumes every
+unfinished run inside its deadline, and also starts any firing it slept through that is under 10 minutes old. For an older
+one it sends "your alarm was missed". So neither a restart nor a crash can lose a wake silently.
+
+**Lights** go first and on their own: a `wake` ramp per Hue room from the start to the target level, retried until the
+deadline. When the start is at or above the target, or there is no ramp time, `PUT …/light` at the start level instead,
+because a ramp from a level to itself is refused.
+
+**The music is a loop towards a goal**, not a list of steps. Every 15 s, until the goal is met or the deadline passes:
+1. Settle any `Unknown`, then read a fresh state.
+2. The rooms to use are the configured ones that are online. The first of them is the coordinator. One dead speaker never
+   silences the others; a push names the missing rooms. If none is online, wait.
+3. The goal: the coordinator is `PLAYING` one of the wake favourites, its `members` are exactly the rooms in use, none is
+   `muted`, and either this run's own play succeeded or every volume is at least the start level (or the room's cap).
+4. Not met: `unmute` each muted room, and play the favourite with `members` and `volume` at the start level. A `Refused`
+   favourite takes turns with the second one (question 1), so a temporary 404 still comes right.
+5. A play that succeeded has 20 s to show `PLAYING` before it is sent again.
+
+A push goes out after 60 s without music ("still trying"), and another if the deadline passes. Once the goal is met, a room
+that comes back online is left alone.
+
+**The ramp** is posted then: `wake`, `from` the start level, starting now, so the wake is gentle however late it began. An
+alarm with no ramp time, or a start at or above its target, gets none.
+
+**Snooze and stop:** `pause` the room (3.2), and `DELETE` the ramp on each Hue room by its key; 404 `no-ramp` and 409
+`ramp-ending` count as done. Lights stay where they are.
+
+**Existing bugs to fix here:**
+- Snoozing a one-off alarm never rings again: the first firing disables the alarm as it ends, and the snooze's firing skips
+  a disabled alarm. The snooze job carries its own mark, so it rings whatever `enabled` says.
+- Disabling or deleting an alarm leaves its snooze pending, and after a restart Stop cannot cancel one, because it looks in
+  memory. Cancelling uses the Quartz key `snooze-<alarmId>`, and the snooze shown on screen is read from Quartz.
+
+### 3.5 Settings and data
+- `PlaybackConfig` keeps: the wake and sleep favourite keys, the ordered room keys (the first is the coordinator), Hue group
+  resources (`rooms/…` or `zones/…`), names for display, the Sonos and Hue switches, sleep minutes and curve. Everything for
+  Spotify, OAuth, households, the bridge and tokens goes.
+- The pickers read each service's catalogue through liminal's backend. Favourites are those of type `radio` that are
+  `playable`. Only **pinned** keys are safe across a rename, so an unpinned choice shows a note naming the pin to add.
+- Saving checks every key against the catalogue. A zone with a room inside it is refused, as today.
+- The alarm screen shows a room's volume cap when a target is above it. The service clamps the volume; the lights use the
+  number as entered (OD7).
+- **A new, empty database.** `ddl-auto: update` never drops a column, so the old one would keep a Sonos token, a Spotify
+  token and the Hue key, and Quartz's stored jobs would name classes that no longer exist. The compose file moves to a new
+  volume name. The owner registers again, and deletes the old volume when content.
+
+### 3.6 Screens
+`sleep:progress` and `wake:progress` carry `volume`, `startAt` and `endAt` in place of step counts. The struggling push goes
+out at 5 `failures` in a row and "recovered" when they return to 0. A banner appears when a service is unreachable, a chosen
+room is offline, or a chosen favourite or light is missing from the catalogue.
+
+### 3.7 Reaching the services
+liminal's container is on its own Docker network, so it reaches the host's 8781 and 8782 through the network's gateway, and
+the firewall blocks that today. The compose file fixes the subnet, so the address never moves, and the base URLs use the
+gateway's **IP address**: home-control's Host check refuses names that are not on its list. The owner adds one firewall rule
+per port for that subnet. A start-up log line says whether each service answered.
+
+### 3.8 Deleted
+The cloud Sonos stack and its public callback, Spotify, both OAuth flows (and `AuthController`'s half of them), `HueService`,
+the fade calculators and step jobs, the Test Bench screen and its fault injection (it injects faults into clients that no
+longer exist), Resilience4j, `SonosClientTimeoutConfig`, both `local-repo` libraries and the unused environment variables.
+With them go what refers to them: the `Dockerfile`'s copy of `local-repo`, the public paths in `SecurityConfig`, the entries
+in `dependabot.yml` and `codeql-config.yml`, `mock-server.cjs`, and the pom's repository, AOP and analysis entries.
+
+## 4. Pull requests
+| | Repository | Contents |
+|---|---|---|
+| L1 | liminal | `homecontrol`: clients, results, follower. The new package joins the ArchUnit layers and PIT's scope, and PIT runs on pull requests, as in home-control. Consumer pacts: both catalogues, `snapshot`, `GET /v1/state`, a favourite with `members: []` and with `members` and `volume`, its 404, 409 and 503, `unmute`, `PUT …/volume`, `PUT …/light`, and reading a command's outcome. Not used yet |
+| L2 | home-control | L1's pact files and their provider states; `docs/SETUP.md` §5 gains the firewall rule for a client in its own Docker network |
+| L3 | liminal | Sessions, sleep, wake, the snooze fixes, settings, screens, compose; and everything that uses a removed `PlaybackConfig` field is deleted with it, since it would not compile |
+| L4 | liminal | The independent leftovers of 3.8 (Test Bench, Resilience4j, `local-repo`, build and workflow entries) and the documents |
+
+L1 and L3 are foundational: two review lenses each before the PR opens. home-control's merge rules apply to all four. Nothing
+is deployed on the new database before L4 has merged, because `ddl-auto: update` would keep columns that L4 no longer fills.
+
+**Going live** (after home-control's relay is released and checked): the owner adds the firewall rules, deploys, registers,
+picks favourites and rooms, and turns on alerts on each phone. The new database holds no push subscriptions, and without one
+every alert in this plan is silent: a banner says so while an alarm is enabled and no device has alerts on, and Settings
+has a "send a test alert" button. Checks, asked for first because they can be heard: a 3-minute sleep, a 3-minute wake with
+lights, a snooze, a stop during the start, a liminal restart mid-fade, and an alarm with sonos-service stopped.
+
+## 5. Tests that matter
+Against a fake service (JDK `HttpServer`), with an injected clock and no sleeps:
+- Stop at every point of a start, including while a slow play is on the wire and the first `pause` goes stale: the room ends
+  paused and no ramp is left. The same for disable and delete.
+- Wake with the service refusing, timing out, answering `stale`, 404 at first and then well, and finishing a play after the
+  10 s wait: the music plays, and was started once.
+- Music already playing the same favourite in one room, quietly: not mistaken for a wake.
+- One room of two offline, the first room offline, a room muted.
+- liminal killed before the play, between play and ramp, and mid-ramp; and down at the alarm time for 5 and for 30 minutes.
+- The pushes at 60 s, at giving up and for a missed alarm; a failed push does not stop the retries.
+- Every row of the ramp outcome table, for sleep and wake. A failed light never stops the music, and the reverse.
+- A one-off alarm snoozed rings again. Disable, delete and Stop cancel the snooze, also after a restart.
+- Two sessions in one room; another client's ramp left alone.
+- A new `epoch`: a first snapshot with no rooms, a room that plays for a moment and then stops, a ramp nudged before, one
+  past its end, and a cancelled session.
+- The follower: resume, snapshot replacing state, silence, a service down at start.
+
+## 6. Questions for the owner
+1. **If the chosen favourite cannot play at wake time, what should happen?** Default: play a second favourite chosen in
+   Settings, and send a push.
+2. **Favourites offered:** radio only. Default: yes; playlists can end mid-wake.
+3. **Test Bench:** delete it. Default: yes.
+
+## 7. Review log
+2026-12-23, two lenses (reliability; facts and buildability), 23 findings, 5 of them raised by both. All folded in. The
+largest changes: a wake is saved before its first call; its music start became a loop towards a goal read from fresh state;
+the four results became total, with a 404 no longer final; the ramp outcome table; and L3 and L4 redrawn so each compiles.
