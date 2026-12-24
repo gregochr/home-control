@@ -55,7 +55,7 @@ class RelayServerTest {
     }
 
     private void serve(Predicate<InetAddress> allowed, LongSupplier ticker) throws IOException {
-        server = new RelayServer(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), allowed,
+        server = new RelayServer(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), allowed::test,
             id -> "FV:2/7".equals(id) ? Optional.of(station) : Optional.empty(), ticker);
         server.start();
     }

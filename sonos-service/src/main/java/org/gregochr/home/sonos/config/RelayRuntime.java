@@ -5,10 +5,15 @@ import java.net.InetAddress;
 import java.security.GeneralSecurityException;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.LongSupplier;
 
 import org.gregochr.home.platform.core.time.ClockWaiter;
+import org.gregochr.home.sonos.device.DeviceListener;
+import org.gregochr.home.sonos.device.EventService;
 import org.gregochr.home.sonos.device.SonosTransport;
+import org.gregochr.home.sonos.device.Topology;
+import org.gregochr.home.sonos.relay.KnownSpeakers;
 import org.gregochr.home.sonos.relay.RelayServer;
 import org.gregochr.home.sonos.relay.RelayStation;
 import org.gregochr.home.sonos.relay.Station;
@@ -38,12 +43,15 @@ final class RelayRuntime {
     private volatile Stations stations;
     private RelayServer server;
 
+    private final KnownSpeakers known;
+
     RelayRuntime(Optional<RelayNetwork> network, SonosSettings settings, SonosTransport transport,
                  LongSupplier ticker) {
         this.network = network;
         this.settings = settings;
         this.transport = transport;
         this.ticker = ticker;
+        this.known = new KnownSpeakers(this::speakers, this::look, new ClockWaiter());
     }
 
     /** A station for an address. The directory asks only once the relay is on. */
@@ -68,7 +76,7 @@ final class RelayRuntime {
             return;
         }
         stations = new Stations(upstream, ticker, new ClockWaiter());
-        server = new RelayServer(net.bind().apply(settings.relayPort()), this::isSpeaker,
+        server = new RelayServer(net.bind().apply(settings.relayPort()), known,
             path -> RelayUris.keyOfPath(path).flatMap(key -> served(directory, key)), ticker);
         try {
             server.start();
@@ -85,9 +93,23 @@ final class RelayRuntime {
         return server.port();
     }
 
-    /** Only the household's speakers may connect. */
-    private boolean isSpeaker(InetAddress address) {
-        return transport.topology().map(topology -> topology.speakers().contains(address)).orElse(false);
+    /**
+     * What hears of each household, so that a speaker is remembered however short its stay. It only takes notes.
+     *
+     * @return the listener
+     */
+    DeviceListener listener() {
+        return topology -> known.household(topology.speakers());
+    }
+
+    private Set<InetAddress> speakers() {
+        return transport.topology().map(Topology::speakers).orElse(Set.of());
+    }
+
+    /** A speaker nobody knows has connected: the household is read again, in case it has just joined. */
+    private void look() {
+        transport.topology().flatMap(topology -> topology.players().stream().findFirst())
+            .ifPresent(player -> transport.refresh(player.id(), EventService.ZONE_GROUP_TOPOLOGY));
     }
 
     private static Optional<Station> served(RelayDirectory directory, RelayKey key) {

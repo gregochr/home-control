@@ -15,8 +15,6 @@ import org.gregochr.home.platform.core.time.Scheduler;
 import org.gregochr.home.sonos.device.CallResult;
 import org.gregochr.home.sonos.device.DeviceListener;
 import org.gregochr.home.sonos.device.Favourite;
-import org.gregochr.home.sonos.device.PlayerId;
-import org.gregochr.home.sonos.device.PlayerReport;
 import org.gregochr.home.sonos.device.Topology;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -184,20 +182,5 @@ public final class FavouritesCache implements DeviceListener {
     @Override
     public void favouritesChanged() {
         request();
-    }
-
-    @Override
-    public void playerReport(PlayerId player, PlayerReport report) {
-        // Not about favourites.
-    }
-
-    @Override
-    public void statusChanged(PlayerId player) {
-        // Not about favourites.
-    }
-
-    @Override
-    public void householdChanged() {
-        // Not about favourites.
     }
 }

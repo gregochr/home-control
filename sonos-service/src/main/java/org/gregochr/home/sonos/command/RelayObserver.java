@@ -99,19 +99,4 @@ final class RelayObserver implements DeviceListener {
     public void topologyChanged(Topology topology) {
         // Rooms are read from the topology when they are needed.
     }
-
-    @Override
-    public void favouritesChanged() {
-        // The catalogue is read when it is needed.
-    }
-
-    @Override
-    public void statusChanged(PlayerId player) {
-        // Not about the relay.
-    }
-
-    @Override
-    public void householdChanged() {
-        // Not about the relay.
-    }
 }

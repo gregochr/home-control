@@ -206,6 +206,13 @@ stop by themselves, that log decides how to build the resume.
   a sub or surrounds). An address of a version since replaced is refused like a station that can
   no longer be served: connections already open stay on their station, and a room that must connect again is given its own
   copy of the favourite. At most 32 connections; a request head of at most 8 KB within 5 s.
+- A speaker that comes back may connect before any topology names it again: it takes over a relayed stream itself. So an
+  address is known if it has been a speaker's in any topology of this run, not only the current one; at most 64 are
+  remembered, the one seen longest ago forgotten first and never one of the current topology. A speaker given a new
+  address by the router is known once a topology names it. An address never seen is waited for, up to 2 s, on its own
+  thread, at most 4 at once and counted against the 32, while the household is read again. A connection turned away is
+  warned of, without its address, at most once a minute. Which speakers make up a room is still judged by the current
+  topology.
 - Not JDK `HttpServer`: it sends an endless body chunked and has no write timeout. A small socket server on virtual threads
   sends `Connection: close` with no length, and closes a listener whose write is stuck for 30 s.
 

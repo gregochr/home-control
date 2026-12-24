@@ -81,8 +81,12 @@ public class RelayBeans {
     }
 
     @Bean
-    SmartInitializingSingleton listenForRelay(SonosTransport transport, RelaySupervisor supervisor) {
-        return () -> transport.addListener(supervisor.listener());
+    SmartInitializingSingleton listenForRelay(SonosTransport transport, RelaySupervisor supervisor,
+            RelayRuntime runtime) {
+        return () -> {
+            transport.addListener(supervisor.listener());
+            transport.addListener(runtime.listener());
+        };
     }
 
     @Bean

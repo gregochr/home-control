@@ -282,11 +282,6 @@ public final class RoomStates implements DeviceListener {
     }
 
     @Override
-    public void favouritesChanged() {
-        // The favourites cache reads the list and tells favouritesLoaded; the assembler has nothing to do.
-    }
-
-    @Override
     public void statusChanged(PlayerId player) {
         lock.run(this::publish);
     }
